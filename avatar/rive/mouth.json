@@ -1,0 +1,8 @@
+{
+  "file": "mouth.riv",
+  "origin": "rive-app/rive-android app/src/main/res/raw/lip_sync_test.riv (MIT) — the only ready-made viseme asset found; composite over the body's mouth (A10)",
+  "artboard": "Mouth",
+  "stateMachine": "State Machine 1",
+  "inputs": {"numViseme": "number"},
+  "visemes": ["Newtral", "Newtral_short", "A E I", "E e", "Ee_neutra", "O", "U", "L", "S", "T H", "G K", "F V", "F V_top", "CH J SH", "C D N S T X Y Z"]
+}

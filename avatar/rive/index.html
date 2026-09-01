@@ -17,7 +17,7 @@ fetch('body.json').then(r=>r.json()).then(cfg=>{
   const src = q.get('file') || cfg.file;
   let inputs = [];
   const r = new rive.Rive({src, canvas:document.getElementById('c'), autoplay:true,
-    stateMachines: cfg.stateMachine,
+    stateMachines: cfg.stateMachine, artboard: cfg.artboard,
     onAdvance(){ diag.frames++; },
     onLoad(){ inputs = r.stateMachineInputs(cfg.stateMachine) || []; diag.ready = true;
               setAvatarState(q.get('state') || 'idle'); },

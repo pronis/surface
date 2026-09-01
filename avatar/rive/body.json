@@ -1,0 +1,14 @@
+{
+  "file": "body.riv",
+  "origin": "rive-app/rive-flutter example/assets/skills.riv (MIT) — stand-in until the authored body lands",
+  "stateMachine": "State Machine 1",
+  "inputs": {"Intermediate ": "bool", "Expert": "bool"},
+  "states": {
+    "idle":      {"Intermediate ": false, "Expert": false},
+    "listening": {"Intermediate ": true,  "Expert": false},
+    "thinking":  {"Intermediate ": false, "Expert": true},
+    "speaking":  {"Intermediate ": true,  "Expert": true},
+    "working":   {"Intermediate ": false, "Expert": true}
+  },
+  "cues": {"success": null, "uncertainty": null, "warning": null}
+}

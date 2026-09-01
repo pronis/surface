@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>HAI OS avatar — Rive body</title>
+<style>html,body{margin:0;background:transparent}#c{display:block}#fallback{display:none;font:14px system-ui;padding:8px}</style>
+<canvas id="c" width="320" height="320"></canvas><div id="fallback">blob face (Rive body unavailable)</div><pre id="out" hidden></pre>
+<script src="vendor/rive.js"></script>
+<script>
+// One page, one contract: setAvatarState(name) drives the Rive state machine
+// through the mapping in body.json, so swapping body.riv for the authored file
+// changes the mapping only. Offline by construction: the runtime's wasm is vendored.
+rive.RuntimeLoader.setWasmUrl('vendor/rive.wasm');
+const q = new URLSearchParams(location.search);
+const diag = window.__avatar = {ready:false, error:null, frames:0, state:null, inputs:{}, fallback:false};
+const out = document.getElementById('out');
+function report(){ out.textContent = JSON.stringify(diag); }
+function fallback(err){ diag.error = String(err); diag.fallback = true;
+  document.getElementById('c').style.display='none'; document.getElementById('fallback').style.display='block'; report(); }
+fetch('body.json').then(r=>r.json()).then(cfg=>{
+  const src = q.get('file') || cfg.file;
+  let inputs = [];
+  const r = new rive.Rive({src, canvas:document.getElementById('c'), autoplay:true,
+    stateMachines: cfg.stateMachine,
+    onAdvance(){ diag.frames++; },
+    onLoad(){ inputs = r.stateMachineInputs(cfg.stateMachine) || []; diag.ready = true;
+              setAvatarState(q.get('state') || 'idle'); },
+    onLoadError(e){ fallback(e && e.data || e); }});
+  window.setAvatarState = function(name){
+    const want = cfg.states[name]; if(!want){ diag.error = 'unknown state '+name; report(); return; }
+    for(const inp of inputs){
+      if(inp.name in want){ if(cfg.inputs[inp.name]==='trigger'){ if(want[inp.name]) inp.fire(); } else inp.value = want[inp.name]; }
+    }
+    diag.state = name; diag.inputs = Object.fromEntries(inputs.map(i=>[i.name, i.value])); report();
+  };
+  window.fireCue = function(name){ const inp = inputs.find(i=>i.name===cfg.cues[name]); if(inp) inp.fire(); };
+  setTimeout(report, 1500);
+}).catch(fallback);
+</script>

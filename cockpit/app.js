@@ -8,6 +8,8 @@
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it. */
 
+import { createAvatarBridge } from "./avatar/state.js";
+
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 const DOCTOR = qs.get("doctor") || "doctor/last.json";
@@ -19,7 +21,13 @@ const $ = (id) => document.getElementById(id);
 const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
-  avatar: $("avatar") };
+  avatarMode: $("avatar-mode") };
+
+// The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
+// while a tool call is open, ...); the mode badge below it mirrors the
+// server-computed state.avatar.mode, so the two agree even if a client
+// connects mid-run and only gets the mode via STATE_SNAPSHOT.
+const avatar = createAvatarBridge();
 
 const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
@@ -264,6 +272,7 @@ function connect() {
   socket.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
+    avatar.feed(ev);
     handle(ev);
   };
   socket.onclose = (e) => {
@@ -298,14 +307,14 @@ function handle(ev) {
       model.state.activity = model.state.activity || {};
       model.runs.clear();
       for (const [id, row] of Object.entries(model.state.activity)) ingestActivity(id, row);
-      el.avatar.textContent = model.state.avatar?.mode || "idle";
+      el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderLedger();
       renderStrip();
       break;
     }
     case "STATE_DELTA":
       applyPatch(model.state, ev.delta);
-      el.avatar.textContent = model.state.avatar?.mode || "idle";
+      el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       break;
     case "ACTIVITY_SNAPSHOT":

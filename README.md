@@ -81,3 +81,16 @@ in a header, so it goes as the socket's first frame.
 carrying the real `Translator` output for fake bus frames, drives
 chrome-headless-shell over CDP, asserts the four surfaces, clicks Approve for
 real and checks the POST arrived.
+
+## The avatar
+
+`avatar/` is the code-built layered body (`avatar/BODY-PLAN.md`): one canvas,
+six layers, no external assets, drawn procedurally so it renders even with no
+generated art. It carries the same contract as the Rive body in `avatar/rive/`
+— `setAvatarState`/`fireCue`/`setViseme`/`setGaze` and a `window.__avatar`
+diagnostics object — and `avatar/state.js` maps AG-UI events to those calls
+for either body. `avatar/index.html` is the standalone page (for the native
+window); the cockpit embeds `avatar/body.js` directly (reached from
+`cockpit/` through the `cockpit/avatar` symlink) and feeds its own socket
+events through `state.js` next to the badge that mirrors `state.avatar.mode`.
+`avatar/check.sh` is its gate, same shape as `avatar/rive/check.sh`.

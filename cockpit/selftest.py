@@ -114,6 +114,11 @@ class Handler(BaseHTTPRequestHandler):
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css",
         "/doctor/last.json": "fixtures/doctor-last.json",
+        # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
+        # reached in production through the cockpit/avatar symlink; served here by
+        # path since this handler is a fixed whitelist, not a directory walk.
+        "/avatar/body.js": "../avatar/body.js",
+        "/avatar/state.js": "../avatar/state.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}

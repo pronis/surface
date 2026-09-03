@@ -1,0 +1,80 @@
+#!/bin/sh
+# Proof that the code-built body runs offline and obeys the state contract,
+# same shape as rive/check.sh: every state advances frames and reports its
+# name; the viseme changes over time while speaking, driven by the scripted
+# babble since no external viseme stream is feeding it; a fired cue clears on
+# its own within 2s; each state paints a real, non-blank frame into shots/.
+set -eu
+unset DISPLAY WAYLAND_DISPLAY
+cd "$(dirname "$0")"
+B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
+[ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
+PORT=38234
+python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
+trap 'kill $srv 2>/dev/null' EXIT
+sleep 0.5
+
+dump() {
+  # $1 = query string, $2 = virtual-time-budget ms
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
+    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
+}
+
+mkdir -p shots
+shoot() {
+  # $1 = state name -> shots/$1.png, $2 = query string
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
+    --window-size=320,320 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
+    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d)" \
+    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
+}
+
+for s in idle listening thinking working; do shoot "$s" "state=$s"; done
+shoot speaking "state=speaking"
+
+python3 - \
+  "$(dump 'state=idle' 1200)" \
+  "$(dump 'state=listening' 1200)" \
+  "$(dump 'state=thinking' 1200)" \
+  "$(dump 'state=speaking' 1200)" \
+  "$(dump 'state=working' 1200)" \
+  "$(dump 'state=speaking' 300)" \
+  "$(dump 'state=speaking' 900)" \
+  "$(dump 'state=idle&cue=success' 300)" \
+  "$(dump 'state=idle&cue=success' 2500)" \
+<<'PY'
+import json, os, sys
+
+names = ["idle", "listening", "thinking", "speaking", "working"]
+dumps = [json.loads(a) for a in sys.argv[1:6]]
+for name, d in zip(names, dumps):
+    assert d["ready"] and not d["error"], (name, d)
+    assert d["frames"] > 0, (name, "canvas did not advance", d)
+    assert d["state"] == name, (name, d)
+    assert d["fallback"] is True, (name, "no art/base.png shipped, fallback must hold", d)
+    print(f"ok {name:<9} frames={d['frames']} viseme={d['viseme']} cue={d['cue']}")
+
+v1 = json.loads(sys.argv[6])
+v2 = json.loads(sys.argv[7])
+assert v1["viseme"] != v2["viseme"], ("viseme did not change while speaking", v1, v2)
+print(f"ok viseme    changed while speaking: {v1['viseme']} -> {v2['viseme']}")
+
+c1 = json.loads(sys.argv[8])
+c2 = json.loads(sys.argv[9])
+assert c1["cue"] == "success", ("cue not set right after fireCue", c1)
+assert c2["cue"] is None, ("cue did not clear within 2s", c2)
+print("ok cue       fires then clears within 2s")
+
+floor = 8000
+for name in names:
+    path = f"shots/{name}.png"
+    size = os.path.getsize(path)
+    assert size > floor, (name, "screenshot too small, looks blank", size, path)
+    print(f"ok shot      {path} {size}B")
+
+print("OK: code-built body offline, 5 states + viseme change + cue lifecycle + shots")
+PY

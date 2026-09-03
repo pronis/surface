@@ -9,7 +9,10 @@
 <body>
 <header>
   <h1>hai <span>cockpit</span></h1>
-  <div id="avatar" class="avatar">idle</div>
+  <div id="avatar" class="avatar">
+    <canvas id="avatar-canvas" width="320" height="320"></canvas>
+    <span id="avatar-mode">idle</span>
+  </div>
   <div id="link" class="link"><i></i><span id="link-text">connecting…</span></div>
 </header>
 
@@ -37,6 +40,7 @@
   </div>
 </main>
 
+<script src="avatar/body.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

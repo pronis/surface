@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>HAI OS avatar — code-built body</title>
+<style>html,body{margin:0;background:transparent}#avatar-canvas{display:block}</style>
+<canvas id="avatar-canvas" width="320" height="320"></canvas>
+<pre id="out" hidden></pre>
+<script src="body.js"></script>
+<script>
+// Query params for standalone testing, same shape as rive/index.html:
+// state=, viseme=, cue=, gaze=x,y ; ?calibrate=1 draws the anchor overlay.
+(function () {
+  const q = new URLSearchParams(location.search);
+  function apply() {
+    if (q.get("state")) setAvatarState(q.get("state"));
+    if (q.get("viseme") !== null) setViseme(Number(q.get("viseme")));
+    if (q.get("cue")) fireCue(q.get("cue"));
+    if (q.get("gaze")) {
+      const [x, y] = q.get("gaze").split(",").map(Number);
+      setGaze(x, y);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
+  else apply();
+})();
+</script>

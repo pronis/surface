@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+*.pyc
+# Verification artefacts: BODY-PLAN.md's per-state renders, kept out of git.
+avatar/shots/

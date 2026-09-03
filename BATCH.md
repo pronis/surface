@@ -19,7 +19,7 @@ evidence; `PROGRESS.md` carries the per-task detail.
 | `c1f0c0b` | The always-on avatar window: GTK3 + WebKit2 on X11, undecorated, keep-above, anchored to a monitor's work area. |
 | `a39a868` | A2UI generative panels (`CUSTOM a2ui.panel`) rendered through a client-side component catalog. |
 | `fa924e4` | R8 accountability: a SQLite session log of every model-visible event, and a replay view that scrubs a past session in the cockpit. |
-| this commit | `integration/` — the whole batch graded end to end in one browser, and this report. |
+| `de81b23` | `integration/` — the whole batch graded end to end in one browser, and this report. |
 
 The batch gate is `./.conductor-check`: every executable `check.sh` in the tree
 through `chrome-headless-shell` first, then `uv sync --locked`, `ruff` and

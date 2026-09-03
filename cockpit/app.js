@@ -1,5 +1,5 @@
-/* The cockpit: one AG-UI socket in, four surfaces out — activity, ledger,
-   impaired strip, approvals. No build step and no dependency: the page is
+/* The cockpit: one AG-UI socket in, five surfaces out — activity, ledger,
+   impaired strip, approvals, senses feed. No build step and no dependency: the page is
    served as-is from any static root, and every shape it reads is Spec 1's.
 
    Query parameters, all optional:
@@ -15,13 +15,14 @@ const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 const DOCTOR = qs.get("doctor") || "doctor/last.json";
 const PREVIEW = 140;
 const MAX_ROWS = 300;
+const MAX_SENSES = 50;
 const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 
 const $ = (id) => document.getElementById(id);
 const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
-  avatarMode: $("avatar-mode") };
+  avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -33,6 +34,7 @@ const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
   runs: new Map(),       // runId -> ledger row
   approvals: new Map(),  // approvalId -> request payload
+  senses: [],            // Spec 2's ingest contract, triaged, most recent first
   doctor: null,
   link: "connecting",
 };
@@ -199,6 +201,24 @@ function renderLedger() {
   }
   el.tokens.textContent = tokens.toLocaleString();
   el.cost.textContent = costed ? "$" + cost.toFixed(4) : "—";
+}
+
+// -- senses feed (Spec 2's ingest contract, triaged) -------------------------
+
+function renderSenses() {
+  el.senses.replaceChildren();
+  el.sensesCount.textContent = model.senses.length;
+  for (const row of model.senses) {
+    const tr = node("tr", "decision-" + (row.decision || "unknown"));
+    tr.append(
+      node("td", null, row.source ?? "—"),
+      node("td", null, row.kind ?? "—"),
+      node("td", null, typeof row.urgency === "number" ? row.urgency.toFixed(2) : "—"),
+      node("td", "decision", row.decision ?? "—"),
+      node("td", "reason", row.reason ?? ""),
+    );
+    el.senses.append(tr);
+  }
 }
 
 // -- approvals (R1) ---------------------------------------------------------
@@ -396,12 +416,19 @@ function custom(ev) {
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", clip(value), ev.timestamp);
   } else if (ev.name === "sense.message") {
-    pushRow("sense", value.channel || "channel", value.text ?? value.body ?? value, ev.timestamp);
+    pushRow("sense", value.source || value.channel || "channel", value.reason ?? value.text ?? value.body ?? value, ev.timestamp);
+    model.senses.unshift({
+      source: value.source, kind: value.kind, urgency: value.urgency,
+      decision: value.decision, reason: value.reason,
+    });
+    model.senses.length = Math.min(model.senses.length, MAX_SENSES);
+    renderSenses();
   }
 }
 
 renderStrip();
 renderApprovals();
 renderLedger();
+renderSenses();
 loadDoctor();
 connect();

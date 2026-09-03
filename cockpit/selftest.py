@@ -1,11 +1,13 @@
-"""Grades the cockpit page: a real browser, a real click, four surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, five surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
 real `Translator` + `SurfaceState` (both stdlib) fed the fake bus frames the
-pytest suite uses. What is faked is OpenJarvis, never the surface's own code.
+pytest suite uses. What is faked is OpenJarvis (and, for the senses panel,
+Spec 2's ingest contract shape — never senses/'s own code), never the
+surface's own code.
 
-Drive-by-CDP rather than `--dump-dom`: the page's four surfaces only exist after
+Drive-by-CDP rather than `--dump-dom`: the page's five surfaces only exist after
 a socket round-trip, and `--virtual-time-budget` fast-forwards timers past it.
 """
 
@@ -56,6 +58,12 @@ FRAMES = [
                             "risk": "high", "arguments": "rm -rf ~/Documents/scratch"}),
     ("approval_requested", {"agent": "scribe", "approval_id": "a-2", "tool": "mail.send",
                             "risk": "medium", "arguments": "to: mail.alex@example.org"}),
+    # Spec 2's ingest contract, already triaged by the core: source/kind/payload/
+    # urgency/sender plus the fixed table's decision and one-sentence reason.
+    ("channel_message_received", {"source": "dbus-notify", "kind": "toast",
+                                  "payload": {"title": "battery low"}, "urgency": 0.72,
+                                  "sender": "system", "decision": "react",
+                                  "reason": "battery below 15% while a run is in flight"}),
 ]
 
 posted: list[str] = []
@@ -269,6 +277,8 @@ SUMMARY = """(() => {
     totals: [document.getElementById('total-tokens').textContent,
              document.getElementById('total-cost').textContent],
     approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
+    senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
+      [...tr.children].map(td => td.textContent)),
   };
 })()"""
 
@@ -326,7 +336,8 @@ def main() -> int:
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws&token=selftest")
         before = until(lambda: cdp.evaluate(SUMMARY),
-                       lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8)
+                       lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
+                       and len(s["senses"]) >= 1)
         problems = check_render(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
@@ -351,7 +362,8 @@ def main() -> int:
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
-        print(f"OK: cockpit renders four surfaces ({len(png) // 1024}KB painted, {shot})")
+        print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
+        print(f"OK: cockpit renders five surfaces ({len(png) // 1024}KB painted, {shot})")
         return 0
     finally:
         browser.terminate()
@@ -397,6 +409,9 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"errored run not marked in the ledger: {s['ledger']}")
     if s["totals"] != ["18,422", "$0.0143"]:
         bad.append(f"ledger totals wrong: {s['totals']}")
+    if s["senses"] != [["dbus-notify", "toast", "0.72", "react",
+                        "battery below 15% while a run is in flight"]]:
+        bad.append(f"senses feed wrong: {s['senses']}")
     return bad
 
 

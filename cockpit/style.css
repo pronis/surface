@@ -96,6 +96,15 @@ button.approve { border-color: #2c5942; background: #17392a; color: #b9e8cf; }
 button.deny { border-color: #57241c; background: #33170f; color: #f0c3b8; }
 button[disabled] { cursor: default; opacity: .5; }
 
+.senses { width: 100%; border-collapse: collapse; font-size: 12px; }
+.senses th { text-align: left; color: var(--dim); font-weight: normal; border-bottom: 1px solid var(--line); padding: 3px 6px 5px; }
+.senses td { padding: 3px 6px; border-bottom: 1px solid #1a2026; }
+.senses td.reason { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; }
+.senses tr.decision-escalate td.decision { color: var(--bad); }
+.senses tr.decision-react td.decision { color: var(--warn); }
+.senses tr.decision-acknowledge td.decision { color: var(--accent); }
+.senses tr.decision-drop td.decision { color: var(--dim); }
+
 .ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ledger th { text-align: left; color: var(--dim); font-weight: normal; border-bottom: 1px solid var(--line); padding: 3px 6px 5px; }
 .ledger td { padding: 3px 6px; border-bottom: 1px solid #1a2026; }

@@ -153,6 +153,27 @@ def test_channel_messages_are_custom_sense_messages():
     assert only(out, AG.CUSTOM)["name"] == "sense.message"
 
 
+def test_senses_ingest_contract_reaches_the_cockpit_untouched():
+    """Spec 2's ingest contract (source/kind/payload/urgency/sender) plus the
+    core's triage decision/reason ride the bus as channel_message_received and
+    leave here unmodified — the surface consumes the wire contract, not the
+    senses adapter's own code."""
+    t = Translator()
+    out = t.bus(bus(
+        "channel_message_received",
+        source="dbus-notify", kind="toast", payload={"title": "battery low"},
+        urgency=0.72, sender="system", decision="react",
+        reason="battery below 15% while a run is in flight",
+    ))
+    custom = only(out, AG.CUSTOM)
+    assert custom["name"] == "sense.message"
+    assert custom["value"] == {
+        "source": "dbus-notify", "kind": "toast", "payload": {"title": "battery low"},
+        "urgency": 0.72, "sender": "system", "decision": "react",
+        "reason": "battery below 15% while a run is in flight",
+    }
+
+
 def test_approvals_are_custom_and_a_ledger_row():
     t = Translator()
     out = t.bus(bus("approval_requested", agent=AGENT, approval_id="a1", tool="shell"))

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grades cockpit/index.html in a real browser: four surfaces rendered from the
+# Grades cockpit/index.html in a real browser: five surfaces rendered from the
 # real translator, and a real click on Approve reaching the approvals REST.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY

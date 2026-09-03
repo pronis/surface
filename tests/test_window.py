@@ -1,0 +1,43 @@
+"""The window's anchoring math, the one part of it that runs without a display.
+
+`window/hai_window.py` is a script, not a package module, and it imports gi
+lazily so this test works on a box with no GTK at all.
+"""
+
+import importlib.util
+import pathlib
+
+SPEC = importlib.util.spec_from_file_location(
+    "hai_window", pathlib.Path(__file__).resolve().parents[1] / "window" / "hai_window.py"
+)
+hai_window = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(hai_window)
+
+
+def test_top_right_of_a_single_screen():
+    assert hai_window.top_right((0, 0, 1280, 900), (320, 320), 24) == (936, 24)
+
+
+def test_anchors_inside_the_work_area_not_the_monitor():
+    # A panel at the top of the screen shrinks the work area; the window follows.
+    assert hai_window.top_right((0, 40, 1920, 1040), (320, 320), 16) == (1584, 56)
+
+
+def test_follows_a_monitor_to_the_right_of_the_primary():
+    assert hai_window.top_right((1920, 0, 2560, 1440), (400, 400), 20) == (4060, 20)
+
+
+def test_oversized_window_still_lands_on_the_monitor():
+    assert hai_window.top_right((0, 0, 300, 200), (320, 320), 24) == (0, 0)
+
+
+def test_parse_size():
+    assert hai_window.parse_size("320x240") == (320, 240)
+    assert hai_window.parse_size("300X300") == (300, 300)
+
+
+def test_defaults_survive_argparse():
+    args = hai_window.parse_args([])
+    assert args.size == (320, 320)
+    assert args.margin == 24
+    assert args.url.endswith("/avatar/index.html")

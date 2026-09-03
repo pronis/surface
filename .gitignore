@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 # Verification artefacts: BODY-PLAN.md's per-state renders, kept out of git.
 avatar/shots/
+# The native window's grabbed frame, same rule as avatar/shots/.
+window/shots/

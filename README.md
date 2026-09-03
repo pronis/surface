@@ -103,3 +103,36 @@ mouth so `setViseme(n)` reaches a real `numViseme` input today, and when the
 `.riv` is missing it falls back to the blob face itself rather than a placeholder
 line. The authored body — the one thing an agent cannot build, since exporting a
 `.riv` needs the Rive editor — is contracted in `avatar/rive/README.md`.
+
+## The always-on window
+
+`window/hai_window.py` is the frame the avatar lives in on the desktop: one
+GTK3 window holding one WebKit2 view on `avatar/index.html`, undecorated, off
+the taskbar, always on top, anchored `--margin` in from the top-right corner of
+a monitor's work area, and transparent wherever the toolkit allows — an RGBA
+visual when a compositor is running, plus a transparent WebKit background, so
+the page's own `background: transparent` reaches the desktop.
+
+```sh
+python3 -m http.server 8080 &          # anything serving the repo root
+python3 window/hai_window.py --url http://127.0.0.1:8080/avatar/index.html
+```
+
+`--url`, `--size`, `--margin` and `--monitor` (index, `-1` is the primary one)
+all have `HAI_WINDOW_*` environment equivalents. Nothing else is needed: the
+page talks to the gateway itself.
+
+**X11 only.** Always-on-top is `_NET_WM_STATE_ABOVE`, which KDE/X11 honours;
+the hints are set before the window is mapped, so they are on the window itself
+rather than sent to a window manager that may not be there. Under Wayland none
+of that exists and the equivalent is `gtk-layer-shell` — the same window as an
+`overlay`-layer surface anchored top+right, with `set_exclusive_zone(-1)` so it
+overlaps rather than reserves space. That is the port, not this week's build.
+
+`window/check.sh` is its gate: `xvfb-run` gives it a 1280x900 virtual screen,
+`window/selftest.py` launches the window on it and then reads it back from the
+outside with `xprop`/`xdotool` — the window exists, carries
+`_NET_WM_STATE_ABOVE` and `_NET_WM_STATE_SKIP_TASKBAR`, asks for no
+decorations, sits exactly `margin` in from the top-right corner, and grabs a
+non-blank frame of the avatar into `window/shots/` (gitignored). The real
+display is never touched.

@@ -105,6 +105,18 @@ button[disabled] { cursor: default; opacity: .5; }
 .senses tr.decision-acknowledge td.decision { color: var(--accent); }
 .senses tr.decision-drop td.decision { color: var(--dim); }
 
+.panels { display: flex; flex-direction: column; gap: 8px; }
+.a2ui-panel { border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; background: #12171b; }
+.a2ui-heading { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.a2ui-text { margin: 4px 0; color: var(--ink); font-size: 12px; }
+.a2ui-list { margin: 4px 0; padding-left: 16px; }
+.a2ui-list-item { margin: 3px 0; }
+.a2ui-claim { padding: 4px 0; border-bottom: 1px solid #1a2026; }
+.a2ui-claim[data-unverified="true"] { color: var(--warn); }
+.a2ui-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 10px; color: var(--dim); }
+.a2ui-unknown { color: var(--bad); font-size: 11px; border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
+.kind-panel .tag { color: var(--accent); border-color: #234152; }
+
 .ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ledger th { text-align: left; color: var(--dim); font-weight: normal; border-bottom: 1px solid var(--line); padding: 3px 6px 5px; }
 .ledger td { padding: 3px 6px; border-bottom: 1px solid #1a2026; }

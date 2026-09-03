@@ -1,0 +1,10 @@
+{
+  "_comment": "The no-code seam: editing a rule here reshapes every a2ui.panel payload rendered, with no change to app.js. tag/class pick the DOM node; text names the prop copied in as textContent; attrs names props mirrored onto data-* for CSS to key on (see style.css .a2ui-claim[data-unverified]).",
+  "panel":     { "tag": "section", "class": "a2ui-panel" },
+  "heading":   { "tag": "h3",      "class": "a2ui-heading",   "text": "text" },
+  "text":      { "tag": "p",       "class": "a2ui-text",      "text": "text" },
+  "list":      { "tag": "ul",      "class": "a2ui-list" },
+  "listItem":  { "tag": "li",      "class": "a2ui-list-item" },
+  "claim":     { "tag": "div",     "class": "a2ui-claim",     "attrs": ["confidence", "unverified", "source"] },
+  "badge":     { "tag": "span",    "class": "a2ui-badge",     "text": "text" }
+}

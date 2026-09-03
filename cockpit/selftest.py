@@ -1,13 +1,14 @@
-"""Grades the cockpit page: a real browser, a real click, five surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, six surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
 real `Translator` + `SurfaceState` (both stdlib) fed the fake bus frames the
 pytest suite uses. What is faked is OpenJarvis (and, for the senses panel,
-Spec 2's ingest contract shape — never senses/'s own code), never the
-surface's own code.
+Spec 2's ingest contract shape — never senses/'s own code; likewise the a2ui
+panel below stands in for R3's research operator, which has not landed),
+never the surface's own code.
 
-Drive-by-CDP rather than `--dump-dom`: the page's five surfaces only exist after
+Drive-by-CDP rather than `--dump-dom`: the page's six surfaces only exist after
 a socket round-trip, and `--virtual-time-budget` fast-forwards timers past it.
 """
 
@@ -64,6 +65,30 @@ FRAMES = [
                                   "payload": {"title": "battery low"}, "urgency": 0.72,
                                   "sender": "system", "decision": "react",
                                   "reason": "battery below 15% while a run is in flight"}),
+    # Spec 1's a2ui.panel channel, first fed a research-note shape: R3 (research
+    # operator) is not built yet, so this stands in for its formatter, built to
+    # the note shape Spec 5 already commits to — cited claims, unverifiable ones
+    # marked UNVERIFIED, confidence attached — over the generic component catalog.
+    ("a2ui_panel", {"agent": "atlas", "panel": {
+        "component": "panel",
+        "children": [
+            {"component": "heading", "props": {"text": "local LLM eval frameworks"}},
+            {"component": "list", "children": [
+                {"component": "listItem", "children": [{"component": "claim",
+                    "props": {"confidence": 0.86, "source": "lm-evaluation-harness"},
+                    "children": [{"component": "text", "props": {
+                        "text": "lm-evaluation-harness is the most cited open eval "
+                                "runner for local models."}},
+                        {"component": "badge", "props": {"text": "conf 0.86"}}]}]},
+                {"component": "listItem", "children": [{"component": "claim",
+                    "props": {"unverified": True},
+                    "children": [{"component": "text", "props": {
+                        "text": "Most teams eval on held-out prompts, not public "
+                                "benchmarks."}},
+                        {"component": "badge", "props": {"text": "UNVERIFIED"}}]}]},
+            ]},
+        ],
+    }}),
 ]
 
 posted: list[str] = []
@@ -122,6 +147,7 @@ class Handler(BaseHTTPRequestHandler):
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css",
         "/doctor/last.json": "fixtures/doctor-last.json",
+        "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
         # reached in production through the cockpit/avatar symlink; served here by
         # path since this handler is a fixed whitelist, not a directory walk.
@@ -279,6 +305,15 @@ SUMMARY = """(() => {
     approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
+    panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
+      headings: [...p.querySelectorAll('.a2ui-heading')].map(h => h.textContent),
+      claims: [...p.querySelectorAll('.a2ui-claim')].map(c => ({
+        unverified: c.dataset.unverified || null,
+        confidence: c.dataset.confidence || null,
+        text: c.textContent,
+      })),
+      unknown: p.querySelectorAll('.a2ui-unknown').length,
+    })),
   };
 })()"""
 
@@ -337,7 +372,7 @@ def main() -> int:
                  url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws&token=selftest")
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
-                       and len(s["senses"]) >= 1)
+                       and len(s["senses"]) >= 1 and len(s["panels"]) >= 1)
         problems = check_render(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
@@ -363,7 +398,9 @@ def main() -> int:
               f"{before['totals'][1]}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
-        print(f"OK: cockpit renders five surfaces ({len(png) // 1024}KB painted, {shot})")
+        print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "
+              f"UNVERIFIED claim flagged")
+        print(f"OK: cockpit renders six surfaces ({len(png) // 1024}KB painted, {shot})")
         return 0
     finally:
         browser.terminate()
@@ -412,6 +449,18 @@ def check_render(s: dict) -> list[str]:
     if s["senses"] != [["dbus-notify", "toast", "0.72", "react",
                         "battery below 15% while a run is in flight"]]:
         bad.append(f"senses feed wrong: {s['senses']}")
+    if not s["panels"]:
+        bad.append("no a2ui panel rendered")
+    else:
+        panel = s["panels"][0]
+        if panel["headings"] != ["local LLM eval frameworks"]:
+            bad.append(f"panel heading wrong: {panel['headings']}")
+        if len(panel["claims"]) != 2:
+            bad.append(f"panel claims wrong: {panel['claims']}")
+        elif panel["claims"][1]["unverified"] != "true":
+            bad.append(f"unverified claim not flagged: {panel['claims'][1]}")
+        if panel["unknown"]:
+            bad.append(f"panel rendered an unknown-component fallback: {panel}")
     return bad
 
 

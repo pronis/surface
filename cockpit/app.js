@@ -1,28 +1,41 @@
-/* The cockpit: one AG-UI socket in, five surfaces out — activity, ledger,
-   impaired strip, approvals, senses feed. No build step and no dependency: the page is
+/* The cockpit: one AG-UI socket in, six surfaces out — activity, ledger,
+   impaired strip, approvals, senses feed, a2ui panels. No build step and no
+   dependency: the page is
    served as-is from any static root, and every shape it reads is Spec 1's.
 
    Query parameters, all optional:
      gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
      doctor=<url>        D5's machine/doctor/last.json  (default doctor/last.json)
+     catalog=<url>       the a2ui component catalog     (default a2ui-catalog.json)
      token=<secret>      the shared local token; kept in localStorage, then
-                         dropped from the URL so a reload does not carry it. */
+                         dropped from the URL so a reload does not carry it.
+
+   A2UI panels (CUSTOM {name:"a2ui.panel"}, Spec 1) render through a catalog-driven
+   tree builder (a2uiNode, below), not through google/A2UI's own renderers (Lit,
+   React, Angular, Flutter — v0.9) or Vercel's json-render: both assume a bundler
+   and a UI framework, and this page has neither by design (see above). A catalog
+   entry maps one component type to a DOM tag/class/prop, which is the same shape
+   A2UI itself describes (a type resolved through a client-side catalog) at a
+   fraction of the dependency weight — the lighter renderer that still works. */
 
 import { createAvatarBridge } from "./avatar/state.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 const DOCTOR = qs.get("doctor") || "doctor/last.json";
+const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
 const PREVIEW = 140;
 const MAX_ROWS = 300;
 const MAX_SENSES = 50;
+const MAX_PANELS = 20;
 const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 
 const $ = (id) => document.getElementById(id);
 const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
-  avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count") };
+  avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
+  panels: $("panels"), panelsCount: $("panels-count") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -35,6 +48,8 @@ const model = {
   runs: new Map(),       // runId -> ledger row
   approvals: new Map(),  // approvalId -> request payload
   senses: [],            // Spec 2's ingest contract, triaged, most recent first
+  panels: [],            // a2ui.panel values, most recent first
+  catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   link: "connecting",
 };
@@ -145,6 +160,17 @@ async function loadDoctor() {
   renderStrip();
 }
 
+async function loadCatalog() {
+  // "When present": an empty catalog just means every component renders as
+  // the a2ui-unknown fallback below, never a thrown error.
+  try {
+    const res = await fetch(CATALOG, { cache: "no-store" });
+    if (!res.ok) return;
+    model.catalog = await res.json();
+  } catch { return; }
+  renderPanels();
+}
+
 // -- the activity stream ----------------------------------------------------
 
 const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in place
@@ -219,6 +245,38 @@ function renderSenses() {
     );
     el.senses.append(tr);
   }
+}
+
+// -- a2ui panels (Spec 1's generative-panel channel) -------------------------
+
+/** One CUSTOM {name:"a2ui.panel"} value -> a DOM tree, keyed off `model.catalog`
+    (cockpit/a2ui-catalog.json — the no-code seam: editing that file reshapes
+    every panel below with no change here). A type the catalog does not name, or
+    a payload that is not an object, renders as a visible a2ui-unknown marker
+    rather than throwing: the value crossed the wire from the core, untrusted. */
+function a2uiNode(value) {
+  if (!value || typeof value !== "object") return node("span", "a2ui-unknown", text(value));
+  const type = value.component;
+  const rule = model.catalog[type];
+  const n = node(rule ? rule.tag : "div", rule ? rule.class : "a2ui-unknown");
+  if (!rule) n.dataset.unknownComponent = String(type);
+  const props = value.props || {};
+  if (rule?.text && props[rule.text] !== undefined) n.textContent = text(props[rule.text]);
+  for (const key of rule?.attrs || []) {
+    if (props[key] !== undefined) n.dataset[key] = String(props[key]);
+  }
+  for (const child of value.children || []) n.append(a2uiNode(child));
+  return n;
+}
+
+function renderPanels() {
+  el.panels.replaceChildren();
+  el.panelsCount.textContent = model.panels.length;
+  if (!model.panels.length) {
+    el.panels.append(node("p", "empty", "No panels yet."));
+    return;
+  }
+  for (const value of model.panels) el.panels.append(a2uiNode(value));
 }
 
 // -- approvals (R1) ---------------------------------------------------------
@@ -423,6 +481,11 @@ function custom(ev) {
     });
     model.senses.length = Math.min(model.senses.length, MAX_SENSES);
     renderSenses();
+  } else if (ev.name === "a2ui.panel") {
+    model.panels.unshift(value);
+    model.panels.length = Math.min(model.panels.length, MAX_PANELS);
+    renderPanels();
+    pushRow("panel", (value && value.component) || "panel", "", ev.timestamp);
   }
 }
 
@@ -430,5 +493,7 @@ renderStrip();
 renderApprovals();
 renderLedger();
 renderSenses();
+renderPanels();
 loadDoctor();
+loadCatalog();
 connect();

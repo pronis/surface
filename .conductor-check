@@ -1,26 +1,47 @@
 #!/bin/sh
 # conductor gate: runs after every task's commit, non-zero reverts the task.
-# Sidecar convention (nexus docs/week/RULES.md): pyproject.toml + committed
-# uv.lock, .venv ignored, tests under tests/. Grows with the repo.
+# Sidecar convention (hai-os/RULES.md): pyproject.toml + committed uv.lock,
+# .venv ignored, tests under tests/. Grows with the repo.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
 UV="$HOME/.local/bin/uv"
-if [ ! -f pyproject.toml ]; then
-  echo "OK: no pyproject.toml yet — nothing to gate"; exit 0
+ran=""
+
+# Browser selftests run first and unconditionally. This repo's deliverables are
+# pages; a python-only gate grades them on reading alone, and this repo had no
+# pyproject.toml at all, so the gate was returning OK without running anything.
+# Each check.sh starts its own server and browser inside one process, because a
+# sandboxed Bash call gets its own network namespace. Each must leave the tree
+# clean — the dirty check below is what catches one that does not.
+for c in $(find . -name check.sh -type f -perm -u+x \
+                  -not -path './.git/*' -not -path './node_modules/*' \
+                  -not -path './.venv/*' | sort); do
+  echo "--- $c"
+  "$c" || { echo "FAIL: $c"; exit 1; }
+  ran="$ran $c"
+done
+
+if [ -f pyproject.toml ]; then
+  if [ ! -f uv.lock ]; then
+    echo "FAIL: pyproject.toml without a committed uv.lock — run uv lock and commit it"; exit 1
+  fi
+  "$UV" sync --locked --all-extras -q
+  "$UV" run --no-sync ruff check .
+  set +e
+  "$UV" run --no-sync pytest -q -p no:cacheprovider tests
+  rc=$?
+  set -e
+  if [ "$rc" = 5 ]; then
+    ran="$ran ruff(no-tests-collected)"
+  else
+    [ "$rc" = 0 ] || exit "$rc"
+    ran="$ran ruff pytest"
+  fi
 fi
-if [ ! -f uv.lock ]; then
-  echo "FAIL: pyproject.toml without a committed uv.lock — run uv lock and commit it"; exit 1
-fi
-"$UV" sync --locked --all-extras -q
-"$UV" run --no-sync ruff check .
-set +e
-"$UV" run --no-sync pytest -q -p no:cacheprovider tests
-rc=$?
-set -e
-if [ "$rc" = 5 ]; then echo "OK: ruff; no tests collected yet"; exit 0; fi
-[ "$rc" = 0 ] || exit "$rc"
+
 if [ -n "$(git status --porcelain)" ]; then
   echo "FAIL: the gate left the tree dirty — $(git status --porcelain | head -3 | tr '\n' ' ')"; exit 1
 fi
-echo "OK: ruff pytest"
+[ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
+echo "OK:$ran"

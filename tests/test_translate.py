@@ -1,0 +1,219 @@
+"""Every row of Spec 1's mapping table, asserted against the translator."""
+
+from __future__ import annotations
+
+from hai_surface.agui import EventType as AG
+from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator
+from tests.fakes import bus, chunk
+
+AGENT = "agent-uuid-1"
+
+
+def types(events: list[dict]) -> list[str]:
+    return [e["type"] for e in events]
+
+
+def only(events: list[dict], type_: str) -> dict:
+    matches = [e for e in events if e["type"] == type_]
+    assert len(matches) == 1, f"expected one {type_}, got {types(events)}"
+    return matches[0]
+
+
+def test_tick_start_is_run_started_on_the_agent_thread():
+    t = Translator()
+    out = t.bus(bus("agent_tick_start", agent_id=AGENT, agent_name="scout"))
+    started = only(out, AG.RUN_STARTED)
+    assert started["threadId"] == AGENT
+    # Nothing on the wire carries a run id; the adapter mints one.
+    assert started["runId"].startswith("run-")
+
+
+def test_turn_start_thread_comes_from_the_agent_key():
+    t = Translator()
+    started = only(t.bus(bus("agent_turn_start", agent=AGENT, input="hi")), AG.RUN_STARTED)
+    assert started["threadId"] == AGENT
+
+
+def test_agentless_events_land_on_the_sidecar_session_thread():
+    t = Translator()
+    started = only(t.bus(bus("agent_tick_start")), AG.RUN_STARTED)
+    assert started["threadId"] == t.session_id
+
+
+def test_tick_end_is_run_finished_and_carries_the_run_id():
+    t = Translator()
+    run_id = only(t.bus(bus("agent_tick_start", agent_id=AGENT)), AG.RUN_STARTED)["runId"]
+    out = t.bus(bus("agent_tick_end", agent_id=AGENT, status="ok", duration=1.5))
+    finished = only(out, AG.RUN_FINISHED)
+    assert finished["runId"] == run_id
+    assert finished["result"] == {"status": "ok", "duration": 1.5}
+
+
+def test_tick_error_is_run_error_with_message_and_code():
+    t = Translator()
+    t.bus(bus("agent_tick_start", agent_id=AGENT))
+    error = only(
+        t.bus(bus("agent_tick_error", agent_id=AGENT, error="boom", code="E1")), AG.RUN_ERROR
+    )
+    assert error["message"] == "boom"
+    assert error["code"] == "E1"
+
+
+def test_a_second_report_of_one_turn_does_not_open_a_second_run():
+    # The bus and the named chat frames both announce the same turn once
+    # `server.stream_events` is on.
+    t = Translator()
+    assert types(t.bus(bus("agent_tick_start", agent_id=AGENT))).count(AG.RUN_STARTED) == 1
+    assert AG.RUN_STARTED not in types(t.named("agent_turn_start", {"agent": AGENT}))
+
+
+def test_workflow_skill_and_operator_events_are_steps():
+    t = Translator()
+    for name, key, value in [
+        ("workflow_node_start", "node", "plan"),
+        ("skill_execute_start", "skill", "search"),
+        ("operator_tick_start", "operator", "watch"),
+    ]:
+        step = only(t.bus(bus(name, agent=AGENT, **{key: value})), AG.STEP_STARTED)
+        assert step["stepName"] == value
+    assert only(t.bus(bus("workflow_node_end", agent=AGENT, node="plan")), AG.STEP_FINISHED)
+
+
+def test_tool_call_start_names_the_tool_and_mints_a_call_id():
+    t = Translator()
+    out = t.bus(bus("tool_call_start", agent=AGENT, tool="search", arguments={"q": "x"}))
+    start = only(out, AG.TOOL_CALL_START)
+    assert start["toolCallName"] == "search"
+    assert start["toolCallId"].startswith("call-")
+
+
+def test_tool_call_end_pairs_fifo_per_agent_and_tool():
+    t = Translator()
+    first = only(t.bus(bus("tool_call_start", agent=AGENT, tool="search")), AG.TOOL_CALL_START)
+    second = only(t.bus(bus("tool_call_start", agent=AGENT, tool="search")), AG.TOOL_CALL_START)
+    other = only(t.bus(bus("tool_call_start", agent=AGENT, tool="shell")), AG.TOOL_CALL_START)
+    def end(tool):
+        ended = t.bus(bus("tool_call_end", agent=AGENT, tool=tool, success=True))
+        return only(ended, AG.TOOL_CALL_END)
+
+    ends = [end("search"), end("shell"), end("search")]
+    assert [e["toolCallId"] for e in ends] == [
+        first["toolCallId"],
+        other["toolCallId"],
+        second["toolCallId"],
+    ]
+
+
+def test_tool_call_end_emits_a_truncated_result():
+    t = Translator()
+    t.bus(bus("tool_call_start", agent=AGENT, tool="read"))
+    out = t.bus(bus("tool_call_end", agent=AGENT, tool="read", result="x" * 5000, success=True))
+    result = only(out, AG.TOOL_CALL_RESULT)
+    assert len(result["content"]) == TOOL_RESULT_PREVIEW + 1
+    assert result["content"].endswith("…")
+
+
+def test_inference_drives_the_global_avatar_mode():
+    t = Translator()
+    delta = only(t.bus(bus("inference_start", model="qwen", engine="llama")), AG.STATE_DELTA)
+    assert delta["delta"] == [{"op": "replace", "path": "/avatar/mode", "value": "thinking"}]
+    # No agent key on inference events, so the indicator is global, never per-thread.
+    assert delta["threadId"] == t.session_id
+    back = only(t.bus(bus("inference_end", model="qwen")), AG.STATE_DELTA)
+    assert back["delta"][0]["value"] == "idle"
+
+
+def test_a_tool_call_with_no_speech_puts_the_avatar_to_work():
+    t = Translator()
+    out = t.bus(bus("tool_call_start", agent=AGENT, tool="shell"))
+    assert only(out, AG.STATE_DELTA)["delta"][0]["value"] == "working"
+
+
+def test_security_events_are_custom_plus_an_impaired_delta():
+    t = Translator()
+    for name, part in [
+        ("security_alert", "security"),
+        ("capability_denied", "capability"),
+        ("taint_violation", "taint"),
+        ("loop_guard_triggered", "loop_guard"),
+        ("tool_timeout", "tools"),
+        ("agent_budget_exceeded", "budget"),
+        ("agent_stall_detected", "liveness"),
+    ]:
+        out = t.bus(bus(name, agent=AGENT, detail="d"))
+        assert only(out, AG.CUSTOM)["name"] == "security.event"
+        assert only(out, AG.STATE_DELTA)["delta"] == [
+            {"op": "add", "path": f"/impaired/{part}", "value": name}
+        ]
+
+
+def test_channel_messages_are_custom_sense_messages():
+    t = Translator()
+    out = t.bus(bus("channel_message_received", agent=AGENT, text="hello"))
+    assert only(out, AG.CUSTOM)["name"] == "sense.message"
+
+
+def test_approvals_are_custom_and_a_ledger_row():
+    t = Translator()
+    out = t.bus(bus("approval_requested", agent=AGENT, approval_id="a1", tool="shell"))
+    assert only(out, AG.CUSTOM)["name"] == "approval.requested"
+    row = only(out, AG.ACTIVITY_SNAPSHOT)
+    assert row["activityType"] == "approval"
+    assert row["messageId"] == "approval-a1"
+    resolved = t.bus(bus("approval_resolved", agent=AGENT, approval_id="a1", decision="allow"))
+    assert only(resolved, AG.CUSTOM)["name"] == "approval.resolved"
+
+
+def test_a2ui_panels_ride_inside_ag_ui():
+    t = Translator()
+    out = t.bus(bus("a2ui_panel", agent=AGENT, panel={"kind": "form"}))
+    assert only(out, AG.CUSTOM)["value"] == {"kind": "form"}
+
+
+def test_telemetry_is_dropped_by_default_and_raw_only_on_request():
+    t = Translator()
+    for name in ("memory_store", "trace_step", "telemetry_record", "session_start"):
+        assert t.bus(bus(name, agent=AGENT)) == []
+    debug = Translator(raw=True)
+    assert types(debug.bus(bus("telemetry_record", agent=AGENT))) == [AG.RAW]
+
+
+def test_a_chat_turn_is_one_text_message():
+    t = Translator()
+    out = t.chat_chunk(chunk("chatcmpl-abc"))
+    assert only(out, AG.TEXT_MESSAGE_START)["messageId"] == "chatcmpl-abc"
+    body = t.chat_chunk(chunk("chatcmpl-abc", content="hel"))
+    assert only(body, AG.TEXT_MESSAGE_CONTENT)["delta"] == "hel"
+    tail = t.chat_chunk(chunk("chatcmpl-abc", finish="stop", usage={"total_tokens": 9}))
+    assert only(tail, AG.TEXT_MESSAGE_END)["messageId"] == "chatcmpl-abc"
+    assert only(tail, AG.RUN_FINISHED)["result"]["usage"] == {"total_tokens": 9}
+
+
+def test_the_agent_branchs_single_content_chunk_is_a_whole_message():
+    # `_handle_agent_stream` without `server.stream_events` sends the answer once.
+    t = Translator()
+    events = t.chat_chunk(chunk("chatcmpl-one")) + t.chat_chunk(
+        chunk("chatcmpl-one", content="the whole answer")
+    ) + t.chat_chunk(chunk("chatcmpl-one", finish="stop"))
+    assert types(events).count(AG.TEXT_MESSAGE_CONTENT) == 1
+    assert only(events, AG.TEXT_MESSAGE_END)
+
+
+def test_the_chat_run_id_is_the_chatcmpl_id():
+    t = Translator()
+    started = only(t.chat_start("chatcmpl-xyz"), AG.RUN_STARTED)
+    assert started["runId"] == "chatcmpl-xyz"
+
+
+def test_named_chat_frames_translate_like_bus_events():
+    # `stream_bridge._format_named_event` reuses the bus payloads verbatim.
+    t = Translator()
+    assert only(t.named("agent_turn_start", {"agent": AGENT}), AG.RUN_STARTED)
+    assert only(t.named("tool_call_start", {"agent": AGENT, "tool": "search"}), AG.TOOL_CALL_START)
+
+
+def test_speaking_wins_over_working():
+    t = Translator()
+    assert only(t.speaking(True), AG.STATE_DELTA)["delta"][0]["value"] == "speaking"
+    assert t.bus(bus("tool_call_start", agent=AGENT, tool="shell")) and t._avatar_mode == "speaking"
+    assert only(t.speaking(False), AG.STATE_DELTA)["delta"][0]["value"] == "working"

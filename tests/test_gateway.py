@@ -1,0 +1,149 @@
+"""The gateway's own socket: the token, and the snapshot that is the truth."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+
+from hai_surface.agui import EventType as AG
+from hai_surface.config import Config
+from hai_surface.gateway import Gateway
+from tests.fakes import bus, chat_source, chunk
+
+TOKEN = "shared-local-token"
+AGENT = "agent-uuid-1"
+
+
+async def read_until(ws, type_, limit=40):
+    """Collect events up to and including the first one of `type_`."""
+    seen = []
+    for _ in range(limit):
+        seen.append(json.loads(await asyncio.wait_for(ws.recv(), 5)))
+        if seen[-1]["type"] == type_:
+            return seen
+    raise AssertionError(f"never saw {type_}, got {[e['type'] for e in seen]}")
+
+
+@pytest.fixture
+async def running():
+    gateway = Gateway(
+        Config(token=TOKEN, host="127.0.0.1", port=0),
+        chat=chat_source(
+            [
+                chunk("chatcmpl-abc"),
+                chunk("chatcmpl-abc", content="hi there"),
+                chunk("chatcmpl-abc", finish="stop"),
+            ]
+        ),
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        yield gateway, f"ws://127.0.0.1:{port}"
+
+
+async def test_a_connect_with_no_credential_is_refused(running):
+    _, url = running
+    async with connect(url) as ws:
+        await ws.send(json.dumps({"type": "hello"}))
+        with pytest.raises(ConnectionClosed):
+            await asyncio.wait_for(ws.recv(), 5)
+    assert ws.close_code == 1008
+
+
+async def test_a_connect_with_the_wrong_token_is_refused(running):
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": "guess"}) as ws:
+        with pytest.raises(ConnectionClosed):
+            await asyncio.wait_for(ws.recv(), 5)
+    assert ws.close_code == 1008
+
+
+async def test_the_token_may_arrive_as_the_first_message(running):
+    _, url = running
+    async with connect(url) as ws:
+        await ws.send(json.dumps({"type": "auth", "token": TOKEN}))
+        first = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        assert first["type"] == AG.STATE_SNAPSHOT
+
+
+async def test_a_bearer_header_authenticates_too(running):
+    _, url = running
+    async with connect(url, additional_headers={"authorization": f"Bearer {TOKEN}"}) as ws:
+        assert json.loads(await asyncio.wait_for(ws.recv(), 5))["type"] == AG.STATE_SNAPSHOT
+
+
+async def test_connect_opens_with_both_snapshots(running):
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        first = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        second = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert [first["type"], second["type"]] == [AG.STATE_SNAPSHOT, AG.MESSAGES_SNAPSHOT]
+    assert first["snapshot"]["avatar"]["mode"] == "idle"
+
+
+async def test_live_events_reach_a_connected_client_numbered_per_thread(running):
+    gateway, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+        await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
+        events = await read_until(ws, AG.TOOL_CALL_START)
+    on_thread = [e["seq"] for e in events if e["threadId"] == AGENT]
+    assert on_thread == list(range(1, len(on_thread) + 1))
+
+
+async def test_a_reconnect_gets_the_state_built_while_it_was_away(running):
+    gateway, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+    # Everything below happens with no client attached: nothing is replayed later.
+    await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+    await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
+    await gateway.ingest_bus(bus("security_alert", agent=AGENT, detail="prompt injection"))
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        state = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        messages = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert state["snapshot"]["avatar"]["mode"] == "working"
+    assert state["snapshot"]["impaired"] == {"security": "security_alert"}
+    rows = state["snapshot"]["activity"].values()
+    assert {r["activityType"] for r in rows} == {"run", "tool", "security"}
+    assert messages["messages"] == []
+
+
+async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
+    gateway, url = running
+    await gateway.run_chat({"type": "chat", "messages": [{"role": "user", "content": "hey"}]})
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await asyncio.wait_for(ws.recv(), 5)
+        messages = json.loads(await asyncio.wait_for(ws.recv(), 5))["messages"]
+    assert [(m["role"], m["content"]) for m in messages] == [
+        ("user", "hey"),
+        ("assistant", "hi there"),
+    ]
+
+
+async def test_a_client_asking_to_resync_is_snapshotted_not_replayed(running):
+    gateway, url = running
+    await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "resync"}))
+        again = await read_until(ws, AG.MESSAGES_SNAPSHOT)
+    assert again[0]["type"] == AG.STATE_SNAPSHOT
+    assert again[0]["snapshot"]["avatar"]["mode"] == "thinking"
+
+
+async def test_a_failing_chat_relay_surfaces_as_a_run_error():
+    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+
+    async def broken(request):
+        raise RuntimeError("upstream refused")
+        yield  # pragma: no cover - makes this an async generator
+
+    gateway._chat = broken
+    await gateway.run_chat({"messages": [{"role": "user", "content": "x"}]})
+    assert gateway.state.state["avatar"]["mode"] == "idle"

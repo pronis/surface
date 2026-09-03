@@ -1,0 +1,365 @@
+"""Spec 1's mapping table, as code: OpenJarvis bus + chat frames → AG-UI events.
+
+Two feeds arrive here — the event bus (`/v1/agents/events`, state) and the chat
+SSE path (content) — and leave as one AG-UI stream. Neither feed carries a
+`threadId`, a `runId` or a tool-call id, so this module mints all three:
+
+* `threadId` — the managed-agent uuid, which rides under `agent_id` on tick
+  events and `agent` on turn/tool events; the sidecar's own session id for
+  agentless chat.
+* `runId` — the `chatcmpl-<hex12>` for a chat run; an id assigned on
+  `agent_tick_start`/`agent_turn_start` and closed on the matching end for a bus
+  run. Single-flight per agent is safe: `start_tick` rejects a concurrent tick.
+* tool-call id — synthesised on start, paired start→end FIFO per `(agent, tool)`.
+
+The named lifecycle frames of the chat path (`server/stream_bridge.py`, mounted
+at `routes.py:713` behind `server.stream_events`, and the hand-rolled ones of
+`agent_manager_routes._stream_managed_agent`) carry the same payloads as the bus
+events of the same name, so both feeds share one translation path. A run already
+open on a thread does not get a second `RUN_STARTED` when both feeds report it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict, deque
+from typing import Any
+
+from hai_surface.agui import EventType as AG
+from hai_surface.agui import event
+
+# R10: the surface gets a preview of a tool result, never the payload.
+TOOL_RESULT_PREVIEW = 512
+
+_STEP_EVENTS = {
+    "workflow_node_start": ("STARTED", "node"),
+    "workflow_node_end": ("FINISHED", "node"),
+    "skill_execute_start": ("STARTED", "skill"),
+    "skill_execute_end": ("FINISHED", "skill"),
+    "operator_tick_start": ("STARTED", "operator"),
+    "operator_tick_end": ("FINISHED", "operator"),
+}
+
+# R12: the cockpit shows which part is degraded, never silently answers worse.
+_IMPAIRED_EVENTS = {
+    "security_alert": "security",
+    "security_block": "security",
+    "capability_denied": "capability",
+    "taint_violation": "taint",
+    "loop_guard_triggered": "loop_guard",
+    "tool_timeout": "tools",
+    "agent_budget_exceeded": "budget",
+    "agent_stall_detected": "liveness",
+}
+
+# Telemetry, not state: the avatar needs neither. A debug consumer opts in to RAW.
+_DROPPED = {
+    "memory_store", "memory_retrieve", "trace_step", "trace_complete",
+    "telemetry_record", "session_start", "session_end", "batch_start", "batch_end",
+    "a2a_task_received", "a2a_task_completed", "optimize_run_start",
+    "optimize_trial_start", "optimize_trial_end", "optimize_run_end",
+    "scheduler_task_start", "scheduler_task_end", "agent_learning_started",
+    "agent_learning_completed", "chat_exchange_completed", "feedback_received",
+    "agent_message_received", "agent_checkpoint_saved", "security_scan",
+    "workflow_start", "workflow_end",
+}
+
+
+def _preview(value: Any) -> str:
+    text = value if isinstance(value, str) else repr(value)
+    return text if len(text) <= TOOL_RESULT_PREVIEW else text[:TOOL_RESULT_PREVIEW] + "…"
+
+
+class Translator:
+    """Stateful because the wire is not: ids, pairing and avatar mode live here."""
+
+    def __init__(self, session_id: str | None = None, *, raw: bool = False) -> None:
+        self.session_id = session_id or f"session-{uuid.uuid4().hex[:12]}"
+        self.raw = raw
+        self._runs: dict[str, str] = {}
+        self._tool_calls: dict[tuple[str, str], deque[str]] = defaultdict(deque)
+        self._messages: dict[str, str] = {}
+        self._avatar_mode = "idle"
+        self._speaking = False
+
+    # -- threading ----------------------------------------------------------
+
+    def _thread(self, data: dict) -> str:
+        return data.get("agent_id") or data.get("agent") or self.session_id
+
+    def _mode(self, mode: str, thread_id: str) -> list[dict]:
+        """`avatar.mode` is global — INFERENCE_START carries no agent key."""
+        if mode == self._avatar_mode:
+            return []
+        self._avatar_mode = mode
+        return [
+            event(
+                AG.STATE_DELTA,
+                thread_id,
+                delta=[{"op": "replace", "path": "/avatar/mode", "value": mode}],
+            )
+        ]
+
+    # -- the bus ------------------------------------------------------------
+
+    def bus(self, payload: dict) -> list[dict]:
+        """One `{type, timestamp, data}` frame from `/v1/agents/events`."""
+        return self.named(payload.get("type", ""), payload.get("data") or {})
+
+    def named(self, name: str, data: dict) -> list[dict]:
+        """One named event, from the bus or from a chat frame's `event:` field."""
+        thread = self._thread(data)
+        if name in ("agent_turn_start", "agent_tick_start"):
+            return self._run_started(thread, data)
+        if name in ("agent_turn_end", "agent_tick_end"):
+            return self._run_finished(thread, data)
+        if name == "agent_tick_error":
+            return self._run_error(thread, data)
+        if name in _STEP_EVENTS:
+            phase, kind = _STEP_EVENTS[name]
+            step = data.get("node") or data.get("skill") or data.get("operator") or kind
+            type_ = AG.STEP_STARTED if phase == "STARTED" else AG.STEP_FINISHED
+            return [event(type_, thread, stepName=str(step))]
+        if name == "tool_call_start":
+            return self._tool_start(thread, data)
+        if name == "tool_call_end":
+            return self._tool_end(thread, data)
+        if name == "inference_start":
+            return self._mode("thinking", thread)
+        if name == "inference_end":
+            return self._mode("working" if self._tool_open() else "idle", thread)
+        if name in _IMPAIRED_EVENTS:
+            return self._impaired(name, thread, data)
+        if name in ("channel_message_received", "channel_message_sent"):
+            # Tainted content: the surface renders it, and nothing it sends back
+            # may embed it as an instruction.
+            return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
+        if name in ("approval_requested", "approval_resolved"):
+            return self._approval(name, thread, data)
+        if name == "a2ui_panel":
+            return [event(AG.CUSTOM, thread, name="a2ui.panel", value=data.get("panel", data))]
+        if self.raw and name in _DROPPED:
+            return [event(AG.RAW, thread, event={"type": name, "data": dict(data)})]
+        return []
+
+    # -- runs ---------------------------------------------------------------
+
+    def _run_started(self, thread: str, data: dict) -> list[dict]:
+        if thread in self._runs:
+            # Bus and chat both reported the same turn; one run, one RUN_STARTED.
+            return []
+        run_id = data.get("run_id") or f"run-{uuid.uuid4().hex[:12]}"
+        self._runs[thread] = run_id
+        out = [event(AG.RUN_STARTED, thread, runId=run_id)]
+        out.append(
+            event(
+                AG.ACTIVITY_SNAPSHOT,
+                thread,
+                messageId=run_id,
+                activityType="run",
+                content={"status": "running", "agent": data.get("agent_name") or thread},
+            )
+        )
+        out.extend(self._mode("thinking", thread))
+        return out
+
+    def _run_finished(self, thread: str, data: dict) -> list[dict]:
+        run_id = self._runs.pop(thread, None)
+        if run_id is None:
+            return []
+        result = {
+            k: data[k]
+            for k in ("status", "duration", "cost", "tokens", "usage")
+            if k in data
+        }
+        out = [event(AG.RUN_FINISHED, thread, runId=run_id, result=result or None)]
+        out.append(
+            event(
+                AG.ACTIVITY_DELTA,
+                thread,
+                messageId=run_id,
+                activityType="run",
+                patch=[{"op": "replace", "path": "/status", "value": data.get("status", "done")}]
+                + [{"op": "add", "path": f"/{k}", "value": v} for k, v in result.items()],
+            )
+        )
+        out.extend(self._mode("idle", thread))
+        return out
+
+    def _run_error(self, thread: str, data: dict) -> list[dict]:
+        run_id = self._runs.pop(thread, None)
+        out = [
+            event(
+                AG.RUN_ERROR,
+                thread,
+                runId=run_id,
+                message=str(data.get("error") or data.get("message") or "agent tick failed"),
+                code=data.get("code"),
+            )
+        ]
+        if run_id:
+            out.append(
+                event(
+                    AG.ACTIVITY_DELTA,
+                    thread,
+                    messageId=run_id,
+                    activityType="run",
+                    patch=[{"op": "replace", "path": "/status", "value": "error"}],
+                )
+            )
+        out.extend(self._mode("idle", thread))
+        return out
+
+    # -- tools --------------------------------------------------------------
+
+    def _tool_open(self) -> bool:
+        return any(self._tool_calls.values())
+
+    def _tool_start(self, thread: str, data: dict) -> list[dict]:
+        tool = str(data.get("tool", "tool"))
+        call_id = f"call-{uuid.uuid4().hex[:12]}"
+        self._tool_calls[(thread, tool)].append(call_id)
+        out = [
+            event(
+                AG.TOOL_CALL_START,
+                thread,
+                toolCallId=call_id,
+                toolCallName=tool,
+                parentMessageId=self._runs.get(thread),
+            ),
+            event(AG.TOOL_CALL_ARGS, thread, toolCallId=call_id, delta=_preview(
+                data.get("arguments", "")
+            )),
+            event(
+                AG.ACTIVITY_SNAPSHOT,
+                thread,
+                messageId=call_id,
+                activityType="tool",
+                content={"tool": tool, "status": "running", "runId": self._runs.get(thread)},
+            ),
+        ]
+        if not self._speaking:
+            out.extend(self._mode("working", thread))
+        return out
+
+    def _tool_end(self, thread: str, data: dict) -> list[dict]:
+        tool = str(data.get("tool", "tool"))
+        queue = self._tool_calls[(thread, tool)]
+        # No tool-call id on the wire: a start and the next end for the same
+        # (agent, tool) are the same call.
+        call_id = queue.popleft() if queue else f"call-{uuid.uuid4().hex[:12]}"
+        status = "ok" if data.get("success", True) else "error"
+        out = [
+            event(AG.TOOL_CALL_END, thread, toolCallId=call_id),
+            event(
+                AG.TOOL_CALL_RESULT,
+                thread,
+                toolCallId=call_id,
+                messageId=call_id,
+                content=_preview(data.get("result", "")),
+            ),
+            event(
+                AG.ACTIVITY_DELTA,
+                thread,
+                messageId=call_id,
+                activityType="tool",
+                patch=[
+                    {"op": "replace", "path": "/status", "value": status},
+                    {"op": "add", "path": "/latency", "value": data.get("latency")},
+                ],
+            ),
+        ]
+        if not self._speaking and not self._tool_open():
+            out.extend(self._mode("thinking" if self._runs else "idle", thread))
+        return out
+
+    # -- degradation and approvals -----------------------------------------
+
+    def _impaired(self, name: str, thread: str, data: dict) -> list[dict]:
+        part = _IMPAIRED_EVENTS[name]
+        return [
+            event(AG.CUSTOM, thread, name="security.event", value={"event": name, **data}),
+            event(
+                AG.STATE_DELTA,
+                thread,
+                delta=[{"op": "add", "path": f"/impaired/{part}", "value": name}],
+            ),
+            event(
+                AG.ACTIVITY_SNAPSHOT,
+                thread,
+                messageId=f"{part}-{name}",
+                activityType="security",
+                content={"event": name, "part": part, "detail": _preview(data)},
+            ),
+        ]
+
+    def _approval(self, name: str, thread: str, data: dict) -> list[dict]:
+        approval_id = str(data.get("approval_id") or data.get("id") or uuid.uuid4().hex[:12])
+        custom = "approval.requested" if name == "approval_requested" else "approval.resolved"
+        return [
+            event(AG.CUSTOM, thread, name=custom, value=dict(data)),
+            event(
+                AG.ACTIVITY_SNAPSHOT,
+                thread,
+                messageId=f"approval-{approval_id}",
+                activityType="approval",
+                content={"status": data.get("decision", "pending"), **data},
+            ),
+        ]
+
+    # -- the chat path ------------------------------------------------------
+
+    def chat_chunk(self, chunk: dict) -> list[dict]:
+        """One unnamed `data:` chunk of the OpenAI-compatible SSE stream.
+
+        The agent branch delivers the whole answer in one content chunk, the
+        direct-engine branch delivers tokens; both shapes fold into the same
+        START / CONTENT* / END triple keyed on the `chatcmpl-` id.
+        """
+        message_id = str(chunk.get("id") or "")
+        thread = chunk.get("threadId") or self.session_id
+        choices = chunk.get("choices") or [{}]
+        delta = choices[0].get("delta") or {}
+        finish = choices[0].get("finish_reason")
+        out: list[dict] = []
+        if message_id and message_id not in self._messages:
+            self._messages[message_id] = ""
+            out.append(
+                event(AG.TEXT_MESSAGE_START, thread, messageId=message_id, role="assistant")
+            )
+        content = delta.get("content")
+        if content:
+            self._messages[message_id] = self._messages.get(message_id, "") + content
+            out.append(
+                event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=content)
+            )
+        if finish:
+            out.append(event(AG.TEXT_MESSAGE_END, thread, messageId=message_id))
+            self._messages.pop(message_id, None)
+            usage = chunk.get("usage")
+            out.append(
+                event(
+                    AG.RUN_FINISHED,
+                    thread,
+                    runId=message_id,
+                    result={"finish_reason": finish, "usage": usage} if usage else
+                    {"finish_reason": finish},
+                )
+            )
+            self._runs.pop(thread, None)
+            out.extend(self._mode("idle", thread))
+        return out
+
+    def chat_start(self, message_id: str, thread_id: str | None = None) -> list[dict]:
+        """A chat request began: the `chatcmpl-` id is the run id (Spec 1)."""
+        thread = thread_id or self.session_id
+        self._runs[thread] = message_id
+        return [event(AG.RUN_STARTED, thread, runId=message_id)] + self._mode("thinking", thread)
+
+    def speaking(self, on: bool, thread_id: str | None = None) -> list[dict]:
+        """TTS start/stop from the voice lane drives `speaking` in the state machine."""
+        self._speaking = on
+        thread = thread_id or self.session_id
+        if on:
+            return self._mode("speaking", thread)
+        return self._mode("working" if self._tool_open() else "idle", thread)

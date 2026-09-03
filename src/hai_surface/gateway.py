@@ -1,0 +1,213 @@
+"""The surface's own WebSocket on :18700 — AG-UI out, authenticated, snapshot-first."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import logging
+import uuid
+from collections.abc import AsyncIterator, Callable
+
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
+
+from hai_surface.agui import Sequencer
+from hai_surface.config import Config
+from hai_surface.state import SurfaceState
+from hai_surface.translate import Translator
+
+logger = logging.getLogger(__name__)
+
+# An OpenAI-shaped client sends the shared token as a bearer; a body sends the header.
+CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
+AUTH_TIMEOUT = 5.0
+# A client this far behind is resynced from the snapshot rather than replayed.
+CLIENT_QUEUE = 256
+
+ChatRunner = Callable[[dict], AsyncIterator[dict]]
+
+
+def presented_token(headers) -> str | None:
+    for name in CREDENTIAL_HEADERS:
+        value = headers.get(name)
+        if not value:
+            continue
+        if name == "authorization":
+            scheme, _, rest = value.partition(" ")
+            if scheme.lower() != "bearer":
+                continue
+            value = rest
+        value = value.strip()
+        if value:
+            return value
+    return None
+
+
+class _Client:
+    __slots__ = ("queue", "desynced")
+
+    def __init__(self) -> None:
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=CLIENT_QUEUE)
+        self.desynced = False
+
+    def offer(self, event: dict) -> None:
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            # Spec 1: on overflow the surface does not replay, it resnapshots.
+            self.desynced = True
+
+
+class Gateway:
+    """Fans one translated AG-UI stream out to every attached body."""
+
+    def __init__(
+        self,
+        config: Config,
+        *,
+        translator: Translator | None = None,
+        chat: ChatRunner | None = None,
+    ) -> None:
+        self.config = config
+        self.translator = translator or Translator(raw=config.raw)
+        self.state = SurfaceState()
+        self._chat = chat
+        self._seq = Sequencer()
+        self._clients: set[_Client] = set()
+        self._lock = asyncio.Lock()
+
+    # -- ingest -------------------------------------------------------------
+
+    async def ingest_bus(self, payload: dict) -> list[dict]:
+        return await self.emit(self.translator.bus(payload))
+
+    async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
+        return await self.emit(self.translator.chat_chunk(chunk))
+
+    async def emit(self, events: list[dict]) -> list[dict]:
+        """Number, fold into the state, then fan out — in that order, under one lock.
+
+        The lock is what makes a snapshot handed to a connecting client consistent
+        with the events that follow it.
+        """
+        if not events:
+            return []
+        async with self._lock:
+            for ev in events:
+                self.stamp(ev)
+                self.state.apply(ev)
+                for client in self._clients:
+                    client.offer(ev)
+        return events
+
+    def stamp(self, ev: dict) -> dict:
+        """Per-thread numbering: a consumer can tell a gap from a pause."""
+        return self._seq.stamp(ev)
+
+    # -- serving ------------------------------------------------------------
+
+    async def handler(self, connection: ServerConnection) -> None:
+        if not await self._authenticate(connection):
+            await connection.close(1008, "unauthorized")
+            return
+        client = _Client()
+        async with self._lock:
+            snapshot = self.state.snapshot(self.translator.session_id)
+            for ev in snapshot:
+                self.stamp(ev)
+            self._clients.add(client)
+        try:
+            for ev in snapshot:
+                await connection.send(json.dumps(ev))
+            pump = asyncio.create_task(self._pump(connection, client))
+            try:
+                async for raw in connection:
+                    await self._on_client_message(connection, client, raw)
+            finally:
+                pump.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await pump
+        except ConnectionClosed:
+            pass
+        finally:
+            self._clients.discard(client)
+
+    async def _authenticate(self, connection: ServerConnection) -> bool:
+        presented = presented_token(connection.request.headers)
+        if presented is None:
+            try:
+                raw = await asyncio.wait_for(connection.recv(), AUTH_TIMEOUT)
+            except (TimeoutError, ConnectionClosed):
+                return False
+            try:
+                presented = (json.loads(raw) or {}).get("token")
+            except (ValueError, AttributeError):
+                return False
+        if not isinstance(presented, str) or not presented:
+            return False
+        return hmac.compare_digest(presented, self.config.token)
+
+    async def _pump(self, connection: ServerConnection, client: _Client) -> None:
+        while True:
+            ev = await client.queue.get()
+            if client.desynced:
+                # Drain what is left: the snapshot supersedes it.
+                while not client.queue.empty():
+                    client.queue.get_nowait()
+                client.desynced = False
+                async with self._lock:
+                    resync = self.state.snapshot(self.translator.session_id)
+                    for item in resync:
+                        self.stamp(item)
+                for item in resync:
+                    await connection.send(json.dumps(item))
+                continue
+            await connection.send(json.dumps(ev))
+
+    async def _on_client_message(
+        self, connection: ServerConnection, client: _Client, raw: str | bytes
+    ) -> None:
+        try:
+            message = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(message, dict):
+            return
+        kind = message.get("type")
+        if kind == "resync":
+            client.desynced = True
+            client.offer({"type": "RESYNC"})
+        elif kind == "chat" and self._chat is not None:
+            await self.run_chat(message)
+
+    async def run_chat(self, request: dict) -> None:
+        """Relay one chat turn: the body asks here, never at the engine directly."""
+        messages = request.get("messages") or []
+        if messages:
+            last = messages[-1]
+            self.state.add_user_message(
+                str(last.get("content", "")), f"user-{uuid.uuid4().hex[:12]}"
+            )
+        started = False
+        try:
+            async for chunk in self._chat(request):
+                if not started:
+                    await self.emit(
+                        self.translator.chat_start(str(chunk.get("id") or "chatcmpl-unknown"))
+                    )
+                    started = True
+                if chunk.get("event"):
+                    await self.emit(self.translator.named(chunk["event"], chunk.get("data") or {}))
+                else:
+                    await self.ingest_chat_chunk(chunk)
+        except Exception as exc:  # noqa: BLE001 - a failed turn is a surface event
+            logger.warning("chat relay failed: %s", exc)
+            await self.emit(
+                self.translator.named("agent_tick_error", {"error": str(exc)})
+            )
+
+    def serve(self):
+        """Async context manager yielding the running server."""
+        return serve(self.handler, self.config.host, self.config.port)

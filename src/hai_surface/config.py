@@ -1,0 +1,57 @@
+"""Runtime configuration: the environment, plus one secret file shared by every sidecar."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+DEFAULT_PORT = 18700
+DEFAULT_TOKEN_FILE = "~/.config/hai/token"
+DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
+
+
+class ConfigError(RuntimeError):
+    """The sidecar cannot start with the configuration it was given."""
+
+
+@dataclass(frozen=True)
+class Config:
+    token: str
+    openjarvis: str = DEFAULT_OPENJARVIS
+    openjarvis_key: str = ""
+    host: str = "127.0.0.1"
+    port: int = DEFAULT_PORT
+    agent_id: str | None = None
+    raw: bool = False
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> Config:
+        env = os.environ if env is None else env
+        token_file = Path(env.get("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+        return cls(
+            token=read_token(token_file),
+            openjarvis=env.get("HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
+            openjarvis_key=env.get("HAI_SURFACE_UPSTREAM_KEY", ""),
+            host=env.get("HAI_SURFACE_HOST", "127.0.0.1"),
+            port=int(env.get("HAI_SURFACE_PORT", DEFAULT_PORT)),
+            agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
+            raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
+        )
+
+    @property
+    def events_url(self) -> str:
+        base = self.openjarvis.replace("https://", "wss://").replace("http://", "ws://")
+        url = f"{base}/v1/agents/events"
+        return f"{url}?agent_id={self.agent_id}" if self.agent_id else url
+
+
+def read_token(path: Path) -> str:
+    """Spec 2 rule 5: one shared local secret, in one file, never in a flag or an env var."""
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise ConfigError(f"shared local token unreadable at {path}: {exc}") from exc
+    if not token:
+        raise ConfigError(f"shared local token file {path} is empty")
+    return token

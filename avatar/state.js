@@ -4,6 +4,10 @@
 // transport, so it works the same whether fed by a live socket or a fixture
 // in a test.
 //
+// `createAvatarBridge` is the pure mapping; `attachAvatarBridge` is the one
+// page-level entry point on top of it, shared by every body page (the blob
+// face, the Rive body, the cockpit's embed) so one module drives them all.
+//
 // Mapping (BODY-PLAN.md): RUN_STARTED/inference -> thinking, TOOL_CALL_* with
 // no speech -> working, speech start/stop -> speaking (+ visemes when the
 // voice lane sends them), a listening flag from the voice/senses lane ->
@@ -93,4 +97,31 @@ export function createAvatarBridge() {
   }
 
   return { feed };
+}
+
+// Page-level entry point: installs window.feedAvatarEvent so any event source
+// — the cockpit socket, the native window, a headless check — reaches whichever
+// body the page loaded, and plays a scripted sequence when the URL carries one
+// (?events=<json array>&step=<ms>), which is how the checks drive the mapping
+// end to end without a gateway.
+export function attachAvatarBridge() {
+  const bridge = createAvatarBridge();
+  if (typeof window === "undefined") return bridge;
+  window.feedAvatarEvent = (ev) => bridge.feed(ev);
+  const q = new URLSearchParams(location.search);
+  const raw = q.get("events");
+  if (raw) playScript(bridge, JSON.parse(raw), Number(q.get("step")) || 150);
+  return bridge;
+}
+
+// The body installs its globals only once its runtime has loaded (the Rive
+// wasm, or body.js's first tick), so wait for it before feeding anything —
+// otherwise the opening events land on a window with no setAvatarState yet.
+function playScript(bridge, events, stepMs) {
+  const ready = () => window.__avatar && (window.__avatar.ready || window.__avatar.fallback);
+  const wait = () => {
+    if (!ready()) return void setTimeout(wait, 25);
+    events.forEach((ev, i) => setTimeout(() => bridge.feed(ev), i * stepMs));
+  };
+  wait();
 }

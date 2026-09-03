@@ -1,21 +1,85 @@
 <!doctype html><meta charset="utf-8"><title>HAI OS avatar — Rive body</title>
-<style>html,body{margin:0;background:transparent}#c{display:block}#fallback{display:none;font:14px system-ui;padding:8px}</style>
-<canvas id="c" width="320" height="320"></canvas><div id="fallback">blob face (Rive body unavailable)</div><pre id="out" hidden></pre>
+<style>
+html,body{margin:0;background:transparent}
+#stage{position:relative;width:320px;height:320px}
+#stage canvas{position:absolute;left:0;top:0}
+#fallback{display:none}
+</style>
+<div id="stage">
+  <canvas id="c" width="320" height="320"></canvas>
+  <canvas id="mouth"></canvas>
+  <div id="fallback"><canvas id="blob-canvas" width="320" height="320"></canvas></div>
+</div>
+<pre id="out" hidden></pre>
 <script src="vendor/rive.js"></script>
 <script>
-// One page, one contract: setAvatarState(name) drives the Rive state machine
-// through the mapping in body.json, so swapping body.riv for the authored file
-// changes the mapping only. Offline by construction: the runtime's wasm is vendored.
+// One page, one contract: setAvatarState/fireCue/setViseme/setGaze drive the
+// Rive state machine through the mapping in body.json, so swapping body.riv
+// for the authored file changes the mapping only. The mouth is a second, small
+// Rive instance composited over the body's mouth region (body.json's
+// mouthOverlay) until the authored body carries its own viseme input — that is
+// the whole of the lip-sync half of the contract today. Offline by
+// construction: the runtime's wasm is vendored.
 rive.RuntimeLoader.setWasmUrl('vendor/rive.wasm');
 const q = new URLSearchParams(location.search);
-const diag = window.__avatar = {ready:false, error:null, frames:0, state:null, inputs:{}, fallback:false};
+const diag = window.__avatar = {ready:false, error:null, frames:0, state:null, inputs:{},
+  viseme:0, cue:null, lastCue:null, gaze:{x:0, y:0}, fallback:false,
+  states:[], visemes:[], cues:[],
+  mouth:{ready:false, error:null, frames:0, input:null}};
 const out = document.getElementById('out');
+const LOG_MAX = 64;
+// The logs are what a single dump has to prove a whole event sequence with:
+// a check reads the transcript instead of racing the clock for each step.
+function log(arr, v, dedupe){
+  if (dedupe && arr[arr.length-1] === v) return;
+  arr.push(v); if (arr.length > LOG_MAX) arr.shift();
+}
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function report(){ out.textContent = JSON.stringify(diag); }
-function fallback(err){ diag.error = String(err); diag.fallback = true;
-  document.getElementById('c').style.display='none'; document.getElementById('fallback').style.display='block'; report(); }
+
+function fallback(err){
+  diag.error = String(err); diag.fallback = true;
+  document.getElementById('c').style.display = 'none';
+  document.getElementById('mouth').style.display = 'none';
+  document.getElementById('fallback').style.display = 'block';
+  // The fallback is the real blob face, not a placeholder line: body.js paints
+  // the same five states into #blob-canvas and takes the contract's globals
+  // over, so events keep driving a body when the Rive file is missing.
+  const s = document.createElement('script');
+  s.src = '../body.js';
+  s.dataset.canvas = 'blob-canvas';
+  s.dataset.out = '';
+  s.onload = () => { diag.blob = window.__avatar; window.__avatar = diag; report(); };
+  s.onerror = () => { diag.error += ' | blob face unavailable'; report(); };
+  document.head.appendChild(s);
+  report();
+}
+
+// -- mouth: second instance, one number input (mouth.json's numViseme 0-14) ---
+let mouthInputs = [], mouthName = 'numViseme';
+function applyViseme(){
+  const inp = mouthInputs.find(i => i.name === mouthName);
+  if (inp) { inp.value = diag.viseme; diag.mouth.input = inp.value; }
+}
+function loadMouth(overlay){
+  const el = document.getElementById('mouth');
+  if (!overlay){ el.hidden = true; return; }
+  el.width = overlay.w; el.height = overlay.h;
+  el.style.left = overlay.x + 'px'; el.style.top = overlay.y + 'px';
+  fetch('mouth.json').then(r => r.json()).then(cfg => {
+    mouthName = Object.keys(cfg.inputs)[0];
+    const m = new rive.Rive({src: cfg.file, canvas: el, autoplay: true,
+      artboard: cfg.artboard, stateMachines: cfg.stateMachine,
+      onAdvance(){ diag.mouth.frames++; },
+      onLoad(){ mouthInputs = m.stateMachineInputs(cfg.stateMachine) || [];
+                diag.mouth.ready = true; applyViseme(); report(); },
+      onLoadError(e){ diag.mouth.error = String(e && e.data || e); report(); }});
+  }).catch(e => { diag.mouth.error = String(e); report(); });
+}
+
 fetch('body.json').then(r=>r.json()).then(cfg=>{
   const src = q.get('file') || cfg.file;
-  let inputs = [];
+  let inputs = [], cueTimer = null;
   const r = new rive.Rive({src, canvas:document.getElementById('c'), autoplay:true,
     stateMachines: cfg.stateMachine, artboard: cfg.artboard,
     onAdvance(){ diag.frames++; },
@@ -27,9 +91,37 @@ fetch('body.json').then(r=>r.json()).then(cfg=>{
     for(const inp of inputs){
       if(inp.name in want){ if(cfg.inputs[inp.name]==='trigger'){ if(want[inp.name]) inp.fire(); } else inp.value = want[inp.name]; }
     }
-    diag.state = name; diag.inputs = Object.fromEntries(inputs.map(i=>[i.name, i.value])); report();
+    diag.state = name; log(diag.states, name, true);
+    diag.inputs = Object.fromEntries(inputs.map(i=>[i.name, i.value])); report();
   };
-  window.fireCue = function(name){ const inp = inputs.find(i=>i.name===cfg.cues[name]); if(inp) inp.fire(); };
+  // A cue is a 1.2 s overlay on both bodies. The stand-in has no trigger to
+  // fire (body.json maps all three to null), so the cue is recorded either
+  // way and fires the input once the authored body brings one.
+  window.fireCue = function(name){
+    if(!(name in cfg.cues)){ diag.error = 'unknown cue '+name; report(); return; }
+    const inp = inputs.find(i=>i.name===cfg.cues[name]);
+    if(inp && inp.fire) inp.fire();
+    diag.cue = name; diag.lastCue = name; log(diag.cues, name);
+    clearTimeout(cueTimer);
+    cueTimer = setTimeout(()=>{ diag.cue = null; report(); }, 1200);
+    report();
+  };
+  window.setViseme = function(n){
+    diag.viseme = clamp(Math.round(Number(n) || 0), 0, 14);
+    log(diag.visemes, diag.viseme, true); applyViseme(); report();
+  };
+  // No gaze input on the stand-in and none in the authored contract yet:
+  // recorded so the contract is answerable on both bodies.
+  window.setGaze = function(x, y){
+    diag.gaze = {x: clamp(Number(x)||0, -1, 1), y: clamp(Number(y)||0, -1, 1)}; report();
+  };
+  loadMouth(q.get('file') ? null : cfg.mouthOverlay);
+  setInterval(report, 250);
   setTimeout(report, 1500);
 }).catch(fallback);
+</script>
+<script type="module">
+// Same module, same mapping, both bodies: AG-UI events in, contract calls out.
+import { attachAvatarBridge } from '../state.js';
+attachAvatarBridge();
 </script>

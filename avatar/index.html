@@ -3,6 +3,12 @@
 <canvas id="avatar-canvas" width="320" height="320"></canvas>
 <pre id="out" hidden></pre>
 <script src="body.js"></script>
+<script type="module">
+// One module for both bodies — avatar/rive/index.html calls the same:
+// AG-UI events in, contract calls out.
+import { attachAvatarBridge } from "./state.js";
+attachAvatarBridge();
+</script>
 <script>
 // Query params for standalone testing, same shape as rive/index.html:
 // state=, viseme=, cue=, gaze=x,y ; ?calibrate=1 draws the anchor overlay.

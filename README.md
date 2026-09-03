@@ -94,3 +94,12 @@ window); the cockpit embeds `avatar/body.js` directly (reached from
 `cockpit/` through the `cockpit/avatar` symlink) and feeds its own socket
 events through `state.js` next to the badge that mirrors `state.avatar.mode`.
 `avatar/check.sh` is its gate, same shape as `avatar/rive/check.sh`.
+
+Both bodies run on that one module. `avatar/rive/index.html` (Blueprint slot 9)
+calls the same `attachAvatarBridge()`, so the cockpit socket, the native window
+and a scripted `?events=` sequence drive the Rive body and the blob face
+identically; it composites `mouth.riv` as a second Rive instance over the body's
+mouth so `setViseme(n)` reaches a real `numViseme` input today, and when the
+`.riv` is missing it falls back to the blob face itself rather than a placeholder
+line. The authored body — the one thing an agent cannot build, since exporting a
+`.riv` needs the Rive editor — is contracted in `avatar/rive/README.md`.

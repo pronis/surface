@@ -11,5 +11,6 @@
     "speaking":  {"isHappy": true,  "isSad": false},
     "working":   {"isHappy": false, "isSad": true}
   },
-  "cues": {"success": null, "uncertainty": null, "warning": null}
+  "cues": {"success": null, "uncertainty": null, "warning": null},
+  "mouthOverlay": {"x": 112, "y": 196, "w": 96, "h": 96}
 }

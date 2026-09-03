@@ -46,8 +46,12 @@
   // art/ is resolved against this script's own URL, not the host page's —
   // a page that embeds body.js from another directory (the cockpit) must
   // still find avatar/art/base.png next to it, not next to itself.
-  const SELF = document.currentScript && document.currentScript.src;
-  const BASE = SELF ? SELF.replace(/[^/]*$/, "") : "";
+  const SELF = document.currentScript;
+  const BASE = SELF && SELF.src ? SELF.src.replace(/[^/]*$/, "") : "";
+  // An embedding page names its own elements: the Rive page loads this body
+  // into its fallback slot and keeps #out for its own diagnostics.
+  const CANVAS_ID = (SELF && SELF.dataset.canvas) || "avatar-canvas";
+  const OUT_ID = SELF && SELF.dataset.out !== undefined ? SELF.dataset.out : "out";
 
   let canvas, ctx, outEl;
   let baseImg = null;
@@ -302,9 +306,9 @@
   }
 
   function init() {
-    canvas = document.getElementById("avatar-canvas");
-    if (!canvas) { diag.error = "no #avatar-canvas element"; return; }
-    outEl = document.getElementById("out");
+    canvas = document.getElementById(CANVAS_ID);
+    if (!canvas) { diag.error = "no #" + CANVAS_ID + " element"; return; }
+    outEl = OUT_ID ? document.getElementById(OUT_ID) : null;
     calibrate = new URLSearchParams(location.search).get("calibrate") === "1";
     ctx = canvas.getContext("2d");
 

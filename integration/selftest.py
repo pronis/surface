@@ -1,0 +1,284 @@
+"""Grades the batch end to end: the real gateway, fed by a fake OpenJarvis, in a browser.
+
+Every other check in this repo fakes one half. `cockpit/selftest.py` drives the
+page off the translator directly; the pytest suite drives the gateway with no
+page at all. This one runs the shipped sidecar — `hai_surface.__main__.run`, its
+own bus client, approvals poll and REST answer — against a fake engine, and
+grades the cockpit, the face and an A2UI panel in one browser on the far side.
+
+One process, because a sandboxed Bash call gets its own network namespace: the
+fake engine, the gateway and the browser all start here.
+
+The fake engine holds its bus and its pending list back until the page is live.
+Spec 1 hands a connecting client a snapshot, never a replay, so events that flow
+before the cockpit attaches are correctly invisible to it — releasing on connect
+is what makes this a test of the live path rather than of the snapshot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "cockpit"))
+
+import selftest as cockpit  # noqa: E402 - the WebSocket wire, the CDP client and the fixture
+
+from hai_surface.__main__ import run as run_gateway  # noqa: E402
+from hai_surface.config import Config  # noqa: E402
+
+FAKE_PORT = 38720
+GW_PORT = 38721
+DEBUG_PORT = 39224
+TOKEN = "integration-token"
+
+# The bus half of the fixture cockpit/selftest.py already grades the page with —
+# minus its approvals, which reach the gateway here the way they do in
+# production: over the pending REST, diffed by the poll source.
+FRAMES = [f for f in cockpit.FRAMES if f[0] != "approval_requested"]
+ACTIONS = [
+    {"id": "a-1", "agent": "atlas", "tool": "shell.run", "risk": "high",
+     "arguments": "rm -rf ~/Documents/scratch"},
+    {"id": "a-2", "agent": "scribe", "tool": "mail.send", "risk": "medium",
+     "arguments": "to: mail.alex@example.org"},
+]
+
+released = threading.Event()
+pending: list[dict] = []
+posted: list[str] = []
+
+STATIC = {
+    "/": "cockpit/index.html", "/index.html": "cockpit/index.html",
+    "/app.js": "cockpit/app.js", "/style.css": "cockpit/style.css",
+    "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
+    "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
+    "/avatar/body.js": "avatar/body.js", "/avatar/state.js": "avatar/state.js",
+}
+TYPES = {".html": "text/html", ".js": "text/javascript",
+         ".css": "text/css", ".json": "application/json"}
+
+
+class Engine(BaseHTTPRequestHandler):
+    """Fake OpenJarvis: the events bus, the approvals REST, and the cockpit's static root."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def _json(self, payload: dict, status: int = 200) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        path = self.path.split("?")[0]
+        if path == "/v1/agents/events":
+            return self.bus()
+        if path == "/v1/approvals/pending":
+            return self._json({"actions": list(pending) if released.is_set() else []})
+        name = STATIC.get(path)
+        if name is None:
+            return self.send_error(404)
+        body = (ROOT / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", TYPES[Path(name).suffix])
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        parts = self.path.strip("/").split("/")
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if len(parts) == 4 and parts[:2] == ["v1", "approvals"] and parts[3] in ("approve", "deny"):
+            posted.append(self.path)
+            pending[:] = [a for a in pending if a["id"] != parts[2]]
+            return self._json({"status": parts[3], "id": parts[2]})
+        self._json({}, 404)
+
+    def bus(self) -> None:
+        """`/v1/agents/events` — the gateway's own websockets client connects here."""
+        self.wfile.write(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: "
+            + cockpit.accept_key(self.headers["Sec-WebSocket-Key"]).encode() + b"\r\n\r\n"
+        )
+        self.wfile.flush()
+        released.wait(60)
+        for name, data in FRAMES:
+            cockpit.send_frame(self.connection, json.dumps({"type": name, "data": data}).encode(),
+                               mask=False)
+            time.sleep(0.05)
+        while True:  # hold the connection open: a return here costs a reconnect
+            frame = cockpit.recv_frame(self.rfile)
+            if frame is None or frame[0] == 0x8:
+                return
+            if frame[0] == 0x9:
+                cockpit.send_frame(self.connection, frame[1], mask=False, opcode=0xA)
+
+
+SUMMARY = cockpit.SUMMARY
+BUTTON = cockpit.BUTTON
+
+# The face is driven by the same live events, through the cockpit's own bridge;
+# window.setAvatarState is looked up per call, so wrapping it records the whole
+# sequence the stream produced rather than only the state it came to rest in.
+SPY = """(() => {
+  window.__states = [];
+  const inner = window.setAvatarState;
+  if (typeof inner !== 'function') return false;
+  window.setAvatarState = (name) => { window.__states.push(name); return inner(name); };
+  return true;
+})()"""
+
+FACE = """(() => {
+  const c = document.getElementById('avatar-canvas');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let ink = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 8) ink++;
+  return {states: window.__states || [], frames: (window.__avatar || {}).frames || 0,
+          error: (window.__avatar || {}).error || null, ink, pixels: d.length / 4};
+})()"""
+
+
+def wait_port(port: int, seconds: float = 20.0) -> bool:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def devtools_target() -> str | None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{DEBUG_PORT}/json/list", timeout=2) as r:
+            pages = [t for t in json.load(r) if t.get("type") == "page"]
+    except OSError:
+        return None
+    return pages[0]["webSocketDebuggerUrl"] if pages else None
+
+
+def fail(why: str, detail: object = None) -> int:
+    print(f"FAIL: {why}")
+    if detail is not None:
+        print(json.dumps(detail, indent=1)[:2000])
+    return 1
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="hai-integration-"))
+    token_file = tmp / "token"
+    token_file.write_text(TOKEN)
+    pending[:] = [dict(a) for a in ACTIONS]
+
+    server = ThreadingHTTPServer(("127.0.0.1", FAKE_PORT), Engine)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    config = Config.from_env({
+        "HAI_TOKEN_FILE": str(token_file),
+        "HAI_SURFACE_UPSTREAM": f"http://127.0.0.1:{FAKE_PORT}",
+        "HAI_SURFACE_PORT": str(GW_PORT),
+        "HAI_SURFACE_SESSION_LOG": str(tmp / "sessions.db"),
+    })
+    threading.Thread(target=lambda: asyncio.run(run_gateway(config)), daemon=True).start()
+    if not wait_port(GW_PORT):
+        return fail(f"the gateway never listened on {GW_PORT}")
+
+    profile = tempfile.mkdtemp(prefix="integration-profile-")
+    shot = Path(tempfile.gettempdir()) / "hai-integration.png"
+    browser = subprocess.Popen(
+        [cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+         "--ozone-platform=headless", "--enable-unsafe-swiftshader",
+         "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
+         "--window-size=1280,900", f"--user-data-dir={profile}",
+         f"--remote-debugging-port={DEBUG_PORT}",
+         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        target = cockpit.until(devtools_target, bool, 20)
+        if not target:
+            return fail("devtools never came up")
+        cdp = cockpit.CDP(target)
+        cdp.call("Page.enable")
+        cdp.call("Runtime.enable")
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{FAKE_PORT}/?gw=ws://127.0.0.1:{GW_PORT}&token={TOKEN}")
+        live = cockpit.until(lambda: cdp.evaluate(SUMMARY), lambda s: "live" in s["link"], 20)
+        if not live or "live" not in live["link"]:
+            return fail(f"the cockpit never reached the gateway: {live and live['link']!r}")
+        if not cdp.evaluate(SPY):
+            return fail("the avatar body never installed setAvatarState")
+        released.set()
+
+        seen = cockpit.until(
+            lambda: cdp.evaluate(SUMMARY),
+            lambda s: len(s["rows"]) >= 8 and len(s["approvals"]) == 2
+            and len(s["senses"]) >= 1 and len(s["panels"]) >= 1, 30)
+        problems = cockpit.check_render(seen) + cdp.errors
+        if problems:
+            return fail("; ".join(problems), seen)
+
+        face = cdp.evaluate(FACE)
+        if face["error"] or face["frames"] < 2:
+            return fail(f"the face is not running: {face}")
+        if "working" not in face["states"]:
+            return fail(f"the stream never drove the face: {face['states']}")
+        if face["ink"] < face["pixels"] * 0.05:
+            return fail(f"the face canvas is near-empty: {face['ink']}/{face['pixels']}")
+
+        button = cockpit.until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
+        if not button:
+            return fail("no Approve button to click", seen)
+        cdp.click(button["x"], button["y"])
+        after = cockpit.until(lambda: cdp.evaluate(SUMMARY), lambda s: len(s["approvals"]) == 1, 20)
+        if [a["id"] for a in pending] != ["a-2"]:
+            return fail(f"the engine still holds {[a['id'] for a in pending]} pending")
+        if posted != ["/v1/approvals/a-1/approve"]:
+            return fail(f"the approvals REST saw {posted}")
+        if len(after["approvals"]) != 1 or after["approvals"][0] != "a-2":
+            return fail(f"the resolution never came back down the socket: {after['approvals']}")
+
+        png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+        shot.write_bytes(png)
+        if len(png) < 50000:
+            return fail(f"screenshot is {len(png)}B — the page painted blank ({shot})")
+
+        print(f"ok gateway   real sidecar on :{GW_PORT}, bus + approvals poll off a fake engine")
+        print(f"ok cockpit   {len(seen['rows'])} activity rows, {len(seen['ledger'])} ledger runs, "
+              f"{len(seen['senses'])} senses row, {len(seen['chips'])} impaired")
+        print(f"ok face      {len(face['states'])} states from the live stream "
+              f"({' -> '.join(face['states'][:4])}…), {face['ink']} lit pixels")
+        print(f"ok panel     a2ui.panel through the real translator, "
+              f"{len(seen['panels'][0]['claims'])} claims, UNVERIFIED flagged")
+        print(f"ok approval  click -> gateway -> POST {posted[0]} -> poll -> card cleared")
+        print(f"OK: batch integrated, {len(png) // 1024}KB painted ({shot})")
+        return 0
+    finally:
+        browser.terminate()
+        browser.wait(timeout=10)
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

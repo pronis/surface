@@ -49,3 +49,35 @@ that falls behind is resnapshotted rather than replayed — so a dropped event
 costs latency and nothing else. A client can ask for the same with
 `{"type":"resync"}`, and starts a chat turn with
 `{"type":"chat","messages":[…]}`.
+
+## The cockpit page
+
+`cockpit/` is one static page — no build step, no dependency — served from any
+static root and pointed at the gateway. Four surfaces, all fed by the same
+socket:
+
+* **activity** — runs, steps and tool calls, each tool row growing in place from
+  its arguments to its truncated result;
+* **run ledger** — one row per run, with the duration, tokens and cost that
+  arrive on `RUN_FINISHED.result`, and a total;
+* **impaired strip** (R12) — every `impaired.*` key of the state, plus every
+  part of D5's `machine/doctor/last.json` that is `wired:false` or not ok, in one
+  strip. Nothing degrades silently: a dropped socket is a chip on it too;
+* **approvals** (R1) — a card per `approval.requested`, Approve/Deny sending
+  `{"type":"approval","id":…,"decision":…}` so the *gateway* POSTs
+  `/v1/approvals/{id}/approve|deny`. The page never holds the upstream key.
+
+```sh
+python3 -m http.server 8080 --directory cockpit
+# then http://127.0.0.1:8080/?token=<the shared token>
+```
+
+`?gw=` overrides the gateway (`ws://127.0.0.1:18700`), `?doctor=` the doctor
+report URL (`doctor/last.json`, absent is fine), `?token=` is stored in
+`localStorage` and dropped from the URL — a browser cannot put the shared token
+in a header, so it goes as the socket's first frame.
+
+`cockpit/check.sh` is the gate: it serves the page against a stdlib WebSocket
+carrying the real `Translator` output for fake bus frames, drives
+chrome-headless-shell over CDP, asserts the four surfaces, clicks Approve for
+real and checks the POST arrived.

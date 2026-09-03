@@ -1,0 +1,398 @@
+/* The cockpit: one AG-UI socket in, four surfaces out — activity, ledger,
+   impaired strip, approvals. No build step and no dependency: the page is
+   served as-is from any static root, and every shape it reads is Spec 1's.
+
+   Query parameters, all optional:
+     gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
+     doctor=<url>        D5's machine/doctor/last.json  (default doctor/last.json)
+     token=<secret>      the shared local token; kept in localStorage, then
+                         dropped from the URL so a reload does not carry it. */
+
+const qs = new URLSearchParams(location.search);
+const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
+const DOCTOR = qs.get("doctor") || "doctor/last.json";
+const PREVIEW = 140;
+const MAX_ROWS = 300;
+const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
+
+const $ = (id) => document.getElementById(id);
+const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
+  approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
+  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
+  avatar: $("avatar") };
+
+const model = {
+  state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
+  runs: new Map(),       // runId -> ledger row
+  approvals: new Map(),  // approvalId -> request payload
+  doctor: null,
+  link: "connecting",
+};
+
+// -- helpers ----------------------------------------------------------------
+
+function readToken() {
+  const given = qs.get("token");
+  if (given) {
+    localStorage.setItem("hai.token", given);
+    qs.delete("token");
+    const rest = qs.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
+  }
+  return localStorage.getItem("hai.token") || "";
+}
+
+const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
+const clip = (v) => { const s = text(v); return s.length > PREVIEW ? s.slice(0, PREVIEW) + "…" : s; };
+const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000).toLocaleTimeString([], { hour12: false });
+
+function node(tag, cls, txt) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (txt !== undefined) n.textContent = txt;
+  return n;
+}
+
+/** JSON Patch (RFC 6902) add/replace/remove — the subset STATE_DELTA carries. */
+function applyPatch(target, patch) {
+  for (const op of patch || []) {
+    const parts = String(op.path || "").split("/").slice(1)
+      .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+    if (!parts.length) continue;
+    let cursor = target;
+    for (const part of parts.slice(0, -1)) {
+      if (typeof cursor[part] !== "object" || cursor[part] === null) cursor[part] = {};
+      cursor = cursor[part];
+    }
+    const key = parts[parts.length - 1];
+    if (op.op === "remove") delete cursor[key];
+    else cursor[key] = op.value;
+  }
+}
+
+function tokensOf(result) {
+  const t = result.tokens ?? result.usage;
+  if (typeof t === "number") return t;
+  if (t && typeof t === "object") {
+    const summed = (t.prompt_tokens || 0) + (t.completion_tokens || 0);
+    return t.total_tokens ?? t.total ?? (summed || null);
+  }
+  return null;
+}
+
+// -- the impaired strip (R12) -----------------------------------------------
+
+/** Doctor parts, read tolerantly: a bare false, or {wired,ok,status,detail}. */
+function doctorChips(report) {
+  const parts = report?.parts || report?.checks || report?.components || report || {};
+  const chips = [];
+  for (const [name, value] of Object.entries(parts)) {
+    if (value === false) { chips.push({ part: name, detail: "wired:false", source: "doctor" }); continue; }
+    if (!value || typeof value !== "object") continue;
+    const wired = value.wired !== false;
+    const status = value.status === undefined ? null : String(value.status).toLowerCase();
+    const ok = value.ok !== false && (status === null || OK_STATUS.includes(status));
+    if (wired && ok) continue;
+    chips.push({
+      part: name,
+      detail: value.detail || value.error || status || (wired ? "impaired" : "wired:false"),
+      source: "doctor",
+    });
+  }
+  return chips;
+}
+
+function renderStrip() {
+  const chips = Object.entries(model.state.impaired || {})
+    .map(([part, detail]) => ({ part, detail: text(detail), source: "bus" }))
+    .concat(doctorChips(model.doctor));
+  if (model.link !== "live") {
+    chips.unshift({ part: "surface gateway", detail: model.link, source: "link" });
+  }
+  el.strip.className = "strip " + (chips.length ? "bad" : "ok");
+  el.strip.replaceChildren();
+  if (!chips.length) {
+    el.strip.append(node("span", "chip ok", "every part wired"));
+    return;
+  }
+  el.strip.append(node("span", "chip-label", "impaired"));
+  for (const c of chips) {
+    const chip = node("span", "chip bad");
+    chip.dataset.part = c.part;
+    chip.dataset.source = c.source;
+    chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
+    el.strip.append(chip);
+  }
+}
+
+async function loadDoctor() {
+  // "When present": D5 writes machine/doctor/last.json, and nothing breaks without it.
+  try {
+    const res = await fetch(DOCTOR, { cache: "no-store" });
+    if (!res.ok) return;
+    model.doctor = await res.json();
+  } catch { return; }
+  renderStrip();
+}
+
+// -- the activity stream ----------------------------------------------------
+
+const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in place
+
+function pushRow(kind, label, preview, ts, key) {
+  const li = node("li", "row kind-" + kind);
+  li.append(node("time", null, clock(ts)), node("span", "tag", kind), node("span", "label", label));
+  const code = node("code", "preview", preview === undefined ? "" : clip(preview));
+  li.append(code);
+  li._preview = code;
+  el.stream.prepend(li);
+  while (el.stream.children.length > MAX_ROWS) el.stream.lastElementChild.remove();
+  if (key) rows.set(key, li);
+  el.streamCount.textContent = el.stream.children.length;
+  return li;
+}
+
+function amend(key, extra, cls) {
+  const li = rows.get(key);
+  if (!li) return null;
+  if (extra !== undefined) li._preview.textContent = clip(extra);
+  if (cls) li.classList.add(cls);
+  return li;
+}
+
+// -- the run ledger ---------------------------------------------------------
+
+function ledgerRow(runId) {
+  let row = model.runs.get(runId);
+  if (!row) { row = { runId, agent: "", status: "running" }; model.runs.set(runId, row); }
+  return row;
+}
+
+function renderLedger() {
+  el.ledger.replaceChildren();
+  let tokens = 0;
+  let cost = 0;
+  let costed = false;
+  for (const row of [...model.runs.values()].reverse()) {
+    const tr = node("tr", "run-" + row.status);
+    tr.dataset.run = row.runId;
+    const cells = [
+      row.runId.replace(/^(run|chatcmpl)-/, ""),
+      row.agent || "—",
+      row.status,
+      row.duration === undefined ? "—" : Number(row.duration).toFixed(1) + "s",
+      row.tokens == null ? "—" : Number(row.tokens).toLocaleString(),
+      row.cost == null ? "—" : "$" + Number(row.cost).toFixed(4),
+    ];
+    for (const c of cells) tr.append(node("td", null, c));
+    el.ledger.append(tr);
+    if (row.tokens != null) tokens += Number(row.tokens);
+    if (row.cost != null) { cost += Number(row.cost); costed = true; }
+  }
+  el.tokens.textContent = tokens.toLocaleString();
+  el.cost.textContent = costed ? "$" + cost.toFixed(4) : "—";
+}
+
+// -- approvals (R1) ---------------------------------------------------------
+
+function approvalId(value) {
+  return String(value.approval_id ?? value.id ?? value.action_id ?? "");
+}
+
+function renderApprovals() {
+  el.approvals.replaceChildren();
+  el.approvalsCount.textContent = model.approvals.size;
+  el.approvalsCount.classList.toggle("hot", model.approvals.size > 0);
+  if (!model.approvals.size) {
+    el.approvals.append(node("p", "empty", "Nothing waiting."));
+    return;
+  }
+  for (const [id, value] of model.approvals) {
+    const card = node("div", "approval");
+    card.dataset.approval = id;
+    const what = value.tool || value.action || value.capability || value.summary || "action";
+    card.append(node("h3", null, String(what)));
+    const who = value.agent_name || value.agent || value.agent_id;
+    const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
+    card.append(meta);
+    const detail = value.arguments ?? value.detail ?? value.reason;
+    if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
+    const buttons = node("div", "buttons");
+    for (const decision of ["approve", "deny"]) {
+      const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
+      b.dataset.decision = decision;
+      b.onclick = () => answer(id, decision, b);
+      buttons.append(b);
+    }
+    card.append(buttons);
+    el.approvals.append(card);
+  }
+}
+
+/** The answer is not an AG-UI event: the gateway POSTs it to
+    /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —
+    so the page never holds the upstream key. */
+function answer(id, decision, button) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  button.closest(".approval").classList.add("answered");
+  for (const b of button.closest(".buttons").children) b.disabled = true;
+  socket.send(JSON.stringify({ type: "approval", id, decision }));
+}
+
+// -- the socket -------------------------------------------------------------
+
+let socket = null;
+let backoff = 500;
+
+function setLink(status, why) {
+  model.link = status;
+  el.link.className = "link " + status;
+  el.linkText.textContent = why ? `${status} · ${why}` : status;
+  renderStrip();
+}
+
+function connect() {
+  setLink("connecting");
+  socket = new WebSocket(GATEWAY);
+  socket.onopen = () => {
+    // The browser cannot set a header on a WebSocket, so the token goes as the
+    // first frame — the form the gateway accepts for exactly this reason.
+    socket.send(JSON.stringify({ token: readToken() }));
+    setLink("live");
+    backoff = 500;
+  };
+  socket.onmessage = (m) => {
+    let ev;
+    try { ev = JSON.parse(m.data); } catch { return; }
+    handle(ev);
+  };
+  socket.onclose = (e) => {
+    setLink(e.code === 1008 ? "unauthorized" : "offline", e.code === 1008 ? "bad or missing token" : "");
+    if (e.code === 1008) return;
+    backoff = Math.min(backoff * 2, 10000);
+    setTimeout(connect, backoff);
+  };
+  socket.onerror = () => socket.close();
+}
+
+function ingestActivity(id, row) {
+  model.state.activity[id] = row;
+  if (row.activityType === "run") {
+    const led = ledgerRow(id);
+    Object.assign(led, {
+      agent: row.agent ?? led.agent,
+      status: row.status ?? led.status,
+      duration: row.duration ?? led.duration,
+      tokens: tokensOf(row) ?? led.tokens,
+      cost: row.cost ?? led.cost,
+    });
+    renderLedger();
+  }
+}
+
+function handle(ev) {
+  switch (ev.type) {
+    case "STATE_SNAPSHOT": {
+      model.state = ev.snapshot || model.state;
+      model.state.impaired = model.state.impaired || {};
+      model.state.activity = model.state.activity || {};
+      model.runs.clear();
+      for (const [id, row] of Object.entries(model.state.activity)) ingestActivity(id, row);
+      el.avatar.textContent = model.state.avatar?.mode || "idle";
+      renderLedger();
+      renderStrip();
+      break;
+    }
+    case "STATE_DELTA":
+      applyPatch(model.state, ev.delta);
+      el.avatar.textContent = model.state.avatar?.mode || "idle";
+      renderStrip();
+      break;
+    case "ACTIVITY_SNAPSHOT":
+      ingestActivity(ev.messageId, { activityType: ev.activityType, ...(ev.content || {}) });
+      break;
+    case "ACTIVITY_DELTA": {
+      const row = model.state.activity[ev.messageId] || { activityType: ev.activityType };
+      applyPatch(row, ev.patch);
+      ingestActivity(ev.messageId, row);
+      break;
+    }
+    case "RUN_STARTED":
+      ledgerRow(ev.runId).status = "running";
+      renderLedger();
+      pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
+      break;
+    case "RUN_FINISHED": {
+      const result = ev.result || {};
+      const row = ledgerRow(ev.runId);
+      Object.assign(row, {
+        status: result.status || "done",
+        duration: result.duration ?? row.duration,
+        tokens: tokensOf(result) ?? row.tokens,
+        cost: result.cost ?? row.cost,
+      });
+      renderLedger();
+      pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
+        row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
+        .filter(Boolean).join(" · "), ev.timestamp);
+      break;
+    }
+    case "RUN_ERROR":
+      if (ev.runId) { ledgerRow(ev.runId).status = "error"; renderLedger(); }
+      pushRow("error", ev.runId || "run", ev.message, ev.timestamp);
+      break;
+    case "STEP_STARTED":
+      pushRow("step", ev.stepName, "started", ev.timestamp);
+      break;
+    case "STEP_FINISHED":
+      pushRow("step", ev.stepName, "finished", ev.timestamp);
+      break;
+    case "TOOL_CALL_START":
+      pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
+      break;
+    case "TOOL_CALL_ARGS":
+      amend(ev.toolCallId, ev.delta);
+      break;
+    case "TOOL_CALL_RESULT":
+      amend(ev.toolCallId, ev.content, "done");
+      break;
+    case "TEXT_MESSAGE_START":
+      pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId);
+      break;
+    case "TEXT_MESSAGE_CONTENT": {
+      const li = rows.get(ev.messageId);
+      if (li) li._preview.textContent = clip((li._preview.dataset.full = (li._preview.dataset.full || "") + ev.delta));
+      break;
+    }
+    case "CUSTOM":
+      custom(ev);
+      break;
+    default:
+      break;
+  }
+}
+
+function custom(ev) {
+  const value = ev.value || {};
+  if (ev.name === "approval.requested") {
+    const id = approvalId(value);
+    model.approvals.set(id, value);
+    renderApprovals();
+    pushRow("approval", value.tool || value.action || id, value.arguments ?? value.detail, ev.timestamp);
+  } else if (ev.name === "approval.resolved") {
+    const id = approvalId(value);
+    model.approvals.delete(id);
+    renderApprovals();
+    pushRow("approval", value.tool || value.action || id, value.decision || "resolved", ev.timestamp);
+  } else if (ev.name === "security.event") {
+    pushRow("security", value.event || "security", clip(value), ev.timestamp);
+  } else if (ev.name === "sense.message") {
+    pushRow("sense", value.channel || "channel", value.text ?? value.body ?? value, ev.timestamp);
+  }
+}
+
+renderStrip();
+renderApprovals();
+renderLedger();
+loadDoctor();
+connect();

@@ -19,6 +19,7 @@ from hai_surface.config import Config
 logger = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 2.0
+POLL_INTERVAL = 2.0
 
 
 async def bus_events(config: Config) -> AsyncIterator[dict]:
@@ -44,6 +45,65 @@ async def bus_events(config: Config) -> AsyncIterator[dict]:
         except Exception as exc:  # noqa: BLE001 - the engine restarting is normal
             logger.info("bus disconnected (%s); retrying", exc)
         await asyncio.sleep(RECONNECT_DELAY)
+
+
+async def poll_approvals(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """`/v1/approvals/pending`, diffed every `POLL_INTERVAL`s into bus-shaped frames.
+
+    Fallback for when the bus does not carry approval events: `ws_bridge`
+    forwards only a fixed event-type whitelist over `/v1/agents/events`, and
+    approvals are not in it. The endpoint lists only what is still pending, so
+    a resolution this loop notices by disappearance carries no status — the
+    surface's own `resolve_approval` POST is what knows the real outcome.
+    """
+    seen: dict[str, dict] = {}
+    url = f"{config.openjarvis}/v1/approvals/pending"
+    headers = {"Authorization": f"Bearer {config.openjarvis_key}"} if config.openjarvis_key else {}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        while True:
+            try:
+                response = await client.get(url, headers=headers)
+                response.raise_for_status()
+                actions = {a["id"]: a for a in response.json().get("actions") or []}
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the engine restarting is normal
+                logger.info("approvals poll failed (%s); retrying", exc)
+                await asyncio.sleep(POLL_INTERVAL)
+                continue
+            for action_id, action in actions.items():
+                if action_id not in seen:
+                    yield {"type": "approval_requested", "data": dict(action)}
+            for action_id in seen.keys() - actions.keys():
+                yield {"type": "approval_resolved", "data": {"id": action_id, "status": "resolved"}}
+            seen = actions
+            await asyncio.sleep(POLL_INTERVAL)
+
+
+async def resolve_approval(
+    config: Config,
+    action_id: str,
+    decision: str,
+    *,
+    always: bool = False,
+    transport: httpx.BaseTransport | None = None,
+) -> dict:
+    """The surface's own answer: POST to the existing `/v1/approvals/{id}/...` REST.
+
+    Never an AG-UI event — the client's decision reaches the engine as a plain
+    POST, same as any other approvals-UI caller.
+    """
+    if decision not in ("approve", "deny"):
+        raise ValueError(f"unknown approval decision: {decision!r}")
+    url = f"{config.openjarvis}/v1/approvals/{action_id}/{decision}"
+    body = {"always": always} if decision == "approve" else None
+    headers = {"Authorization": f"Bearer {config.openjarvis_key}"} if config.openjarvis_key else {}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.post(url, json=body, headers=headers)
+        response.raise_for_status()
+        return response.json()
 
 
 def parse_sse(buffer: str) -> tuple[str | None, str] | None:

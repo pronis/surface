@@ -9,6 +9,10 @@ from pathlib import Path
 DEFAULT_PORT = 18700
 DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
+# ws_bridge forwards only a fixed event-type whitelist over `/v1/agents/events`,
+# and approvals are not in it yet — poll is the only source that works today.
+DEFAULT_APPROVALS_SOURCE = "poll"
+APPROVALS_SOURCES = ("poll", "bus")
 
 
 class ConfigError(RuntimeError):
@@ -24,11 +28,20 @@ class Config:
     port: int = DEFAULT_PORT
     agent_id: str | None = None
     raw: bool = False
+    approvals_source: str = DEFAULT_APPROVALS_SOURCE
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
         env = os.environ if env is None else env
         token_file = Path(env.get("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+        approvals_source = (
+            env.get("HAI_SURFACE_APPROVALS_SOURCE", DEFAULT_APPROVALS_SOURCE).strip().lower()
+        )
+        if approvals_source not in APPROVALS_SOURCES:
+            raise ConfigError(
+                "HAI_SURFACE_APPROVALS_SOURCE must be one of "
+                f"{APPROVALS_SOURCES}, got {approvals_source!r}"
+            )
         return cls(
             token=read_token(token_file),
             openjarvis=env.get("HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
@@ -37,6 +50,7 @@ class Config:
             port=int(env.get("HAI_SURFACE_PORT", DEFAULT_PORT)),
             agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
             raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
+            approvals_source=approvals_source,
         )
 
     @property

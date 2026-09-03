@@ -9,21 +9,35 @@ import sys
 
 from hai_surface.config import Config, ConfigError
 from hai_surface.gateway import Gateway
-from hai_surface.sources import bus_events, chat_frames
+from hai_surface.sources import bus_events, chat_frames, poll_approvals, resolve_approval
 
 
 async def run(config: Config) -> None:
-    gateway = Gateway(config, chat=functools.partial(chat_frames, config))
+    gateway = Gateway(
+        config,
+        chat=functools.partial(chat_frames, config),
+        approvals=functools.partial(resolve_approval, config),
+    )
 
     async def pump_bus() -> None:
         async for payload in bus_events(config):
             await gateway.ingest_bus(payload)
 
+    async def pump_approvals() -> None:
+        async for payload in poll_approvals(config):
+            await gateway.ingest_bus(payload)
+
     async with gateway.serve():
         logging.getLogger("hai_surface").info(
-            "surface gateway on ws://%s:%s", config.host, config.port
+            "surface gateway on ws://%s:%s (approvals: %s)",
+            config.host,
+            config.port,
+            config.approvals_source,
         )
-        await pump_bus()
+        if config.approvals_source == "poll":
+            await asyncio.gather(pump_bus(), pump_approvals())
+        else:
+            await pump_bus()
 
 
 def main() -> int:

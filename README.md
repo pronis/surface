@@ -29,6 +29,19 @@ without it the socket closes 1008.
 | `HAI_SURFACE_HOST` / `HAI_SURFACE_PORT` | `127.0.0.1` / `18700` | where the gateway listens |
 | `HAI_SURFACE_AGENT_ID` | — | follow one agent instead of all |
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
+| `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
+
+**Approvals have two sources behind that one flag.** `poll` GETs
+`/v1/approvals/pending` every couple of seconds and diffs it into the same
+`approval_requested`/`approval_resolved` shape a bus frame carries; `bus`
+trusts those two types to already be arriving over the existing
+`/v1/agents/events` connection. `poll` is the default and, today, the only one
+that works: `ws_bridge` forwards a fixed event-type whitelist over that
+WebSocket, and approvals are not in it yet, so `bus` sees nothing until that
+whitelist changes upstream. Either way an approval **answer** is not an
+AG-UI event — the gateway POSTs the client's decision straight to
+`/v1/approvals/{id}/approve` or `/deny`, the same REST every other approvals
+UI uses.
 
 **The snapshot is the truth, the stream is an optimization.** Every client gets
 `STATE_SNAPSHOT` + `MESSAGES_SNAPSHOT` on connect and on reconnect, and a client

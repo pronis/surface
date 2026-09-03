@@ -8,7 +8,7 @@ import hmac
 import json
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
@@ -27,6 +27,7 @@ AUTH_TIMEOUT = 5.0
 CLIENT_QUEUE = 256
 
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
+ApprovalResolver = Callable[..., Awaitable[dict]]
 
 
 def presented_token(headers) -> str | None:
@@ -69,11 +70,13 @@ class Gateway:
         *,
         translator: Translator | None = None,
         chat: ChatRunner | None = None,
+        approvals: ApprovalResolver | None = None,
     ) -> None:
         self.config = config
         self.translator = translator or Translator(raw=config.raw)
         self.state = SurfaceState()
         self._chat = chat
+        self._approvals = approvals
         self._seq = Sequencer()
         self._clients: set[_Client] = set()
         self._lock = asyncio.Lock()
@@ -181,6 +184,21 @@ class Gateway:
             client.offer({"type": "RESYNC"})
         elif kind == "chat" and self._chat is not None:
             await self.run_chat(message)
+        elif kind == "approval":
+            await self.resolve_approval(message)
+
+    async def resolve_approval(self, message: dict) -> None:
+        """One approval answer: POST to the existing REST, never an emitted event."""
+        if self._approvals is None:
+            return
+        action_id = message.get("id")
+        decision = message.get("decision")
+        if not action_id or decision not in ("approve", "deny"):
+            return
+        try:
+            await self._approvals(str(action_id), decision, always=bool(message.get("always")))
+        except Exception as exc:  # noqa: BLE001 - a failed POST must not kill the socket
+            logger.warning("approval %s %s failed: %s", action_id, decision, exc)
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

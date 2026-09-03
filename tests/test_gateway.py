@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
-from tests.fakes import bus, chat_source, chunk
+from tests.fakes import approval_resolver, bus, chat_source, chunk
 
 TOKEN = "shared-local-token"
 AGENT = "agent-uuid-1"
@@ -135,6 +135,41 @@ async def test_a_client_asking_to_resync_is_snapshotted_not_replayed(running):
         again = await read_until(ws, AG.MESSAGES_SNAPSHOT)
     assert again[0]["type"] == AG.STATE_SNAPSHOT
     assert again[0]["snapshot"]["avatar"]["mode"] == "thinking"
+
+
+async def test_an_approval_answer_is_posted_never_emitted(running):
+    gateway, url = running
+    calls = []
+    gateway._approvals = approval_resolver(calls)
+    await gateway.resolve_approval({"id": "a1", "decision": "approve", "always": True})
+    assert calls == [("a1", "approve", True)]
+
+
+async def test_an_approval_answer_with_no_resolver_configured_is_a_noop():
+    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+    await gateway.resolve_approval({"id": "a1", "decision": "approve"})  # does not raise
+
+
+async def test_an_unknown_decision_never_reaches_the_resolver():
+    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+    calls = []
+    gateway._approvals = approval_resolver(calls)
+    await gateway.resolve_approval({"id": "a1", "decision": "maybe"})
+    assert calls == []
+
+
+async def test_a_client_approval_message_reaches_the_resolver(running):
+    gateway, url = running
+    calls = []
+    gateway._approvals = approval_resolver(calls)
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "approval", "id": "a1", "decision": "deny"}))
+        for _ in range(50):
+            if calls:
+                break
+            await asyncio.sleep(0.02)
+    assert calls == [("a1", "deny", False)]
 
 
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():

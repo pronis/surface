@@ -9,6 +9,7 @@ import sys
 
 from hai_surface.config import Config, ConfigError
 from hai_surface.gateway import Gateway
+from hai_surface.sessionlog import SessionLog
 from hai_surface.sources import bus_events, chat_frames, poll_approvals, resolve_approval
 
 
@@ -17,6 +18,7 @@ async def run(config: Config) -> None:
         config,
         chat=functools.partial(chat_frames, config),
         approvals=functools.partial(resolve_approval, config),
+        log=SessionLog(config.session_log, max_bytes=config.session_log_max_bytes),
     )
 
     async def pump_bus() -> None:

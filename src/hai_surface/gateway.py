@@ -13,8 +13,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface.agui import Sequencer
+from hai_surface.agui import EventType as AG
+from hai_surface.agui import Sequencer, event
 from hai_surface.config import Config
+from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
 
@@ -71,6 +73,7 @@ class Gateway:
         translator: Translator | None = None,
         chat: ChatRunner | None = None,
         approvals: ApprovalResolver | None = None,
+        log: SessionLog | None = None,
     ) -> None:
         self.config = config
         self.translator = translator or Translator(raw=config.raw)
@@ -78,6 +81,7 @@ class Gateway:
         self._chat = chat
         self._approvals = approvals
         self._seq = Sequencer()
+        self.log = log or SessionLog()
         self._clients: set[_Client] = set()
         self._lock = asyncio.Lock()
 
@@ -101,6 +105,7 @@ class Gateway:
             for ev in events:
                 self.stamp(ev)
                 self.state.apply(ev)
+                self.log.append(self.translator.session_id, ev)
                 for client in self._clients:
                     client.offer(ev)
         return events
@@ -120,6 +125,7 @@ class Gateway:
             snapshot = self.state.snapshot(self.translator.session_id)
             for ev in snapshot:
                 self.stamp(ev)
+                self.log.append(self.translator.session_id, ev)
             self._clients.add(client)
         try:
             for ev in snapshot:
@@ -164,6 +170,7 @@ class Gateway:
                     resync = self.state.snapshot(self.translator.session_id)
                     for item in resync:
                         self.stamp(item)
+                        self.log.append(self.translator.session_id, item)
                 for item in resync:
                     await connection.send(json.dumps(item))
                 continue
@@ -186,6 +193,21 @@ class Gateway:
             await self.run_chat(message)
         elif kind == "approval":
             await self.resolve_approval(message)
+        elif kind == "sessions":
+            await connection.send(json.dumps(self._session_list()))
+        elif kind == "replay":
+            await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
+
+    def _session_list(self) -> dict:
+        """R8: which past sessions the cockpit's replay view can pick from."""
+        return event(AG.CUSTOM, self.translator.session_id, name="session.list",
+                     value={"sessions": self.log.sessions()})
+
+    def _session_replay(self, session_id: str | None) -> dict:
+        """R8: one session's full logged sequence, for deterministic scrubbing."""
+        events = self.log.replay(session_id) if session_id else []
+        return event(AG.CUSTOM, self.translator.session_id, name="session.replay",
+                     value={"sessionId": session_id, "events": events})
 
     async def resolve_approval(self, message: dict) -> None:
         """One approval answer: POST to the existing REST, never an emitted event."""

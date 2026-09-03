@@ -13,6 +13,8 @@ DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # and approvals are not in it yet — poll is the only source that works today.
 DEFAULT_APPROVALS_SOURCE = "poll"
 APPROVALS_SOURCES = ("poll", "bus")
+DEFAULT_SESSION_LOG = "~/.local/state/hai-surface/sessions.db"
+DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
 
 
 class ConfigError(RuntimeError):
@@ -29,6 +31,8 @@ class Config:
     agent_id: str | None = None
     raw: bool = False
     approvals_source: str = DEFAULT_APPROVALS_SOURCE
+    session_log: str = DEFAULT_SESSION_LOG
+    session_log_max_bytes: int = DEFAULT_SESSION_LOG_MAX_BYTES
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -51,6 +55,10 @@ class Config:
             agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
             raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
             approvals_source=approvals_source,
+            session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
+            session_log_max_bytes=int(
+                env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
+            ),
         )
 
     @property

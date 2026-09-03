@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
+from hai_surface.sessionlog import SessionLog
 from tests.fakes import approval_resolver, bus, chat_source, chunk
 
 TOKEN = "shared-local-token"
@@ -170,6 +171,47 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
                 break
             await asyncio.sleep(0.02)
     assert calls == [("a1", "deny", False)]
+
+
+async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
+    log = SessionLog()
+    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0), log=log)
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        url = f"ws://127.0.0.1:{port}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            live = [json.loads(await asyncio.wait_for(ws.recv(), 5)) for _ in range(2)]
+            await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+            await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
+            for _ in range(7):
+                live.append(json.loads(await asyncio.wait_for(ws.recv(), 5)))
+    assert log.replay(gateway.translator.session_id) == live
+
+
+async def test_a_client_can_list_and_replay_a_past_session():
+    log = SessionLog()
+    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0), log=log)
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        url = f"ws://127.0.0.1:{port}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "sessions"}))
+            listing = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert listing["name"] == "session.list"
+            assert listing["value"]["sessions"] == [gateway.translator.session_id]
+
+            # Drain the run's three events (ending on the mode's STATE_DELTA) before
+            # asking for a reply, so the reply is not raced by the live pump.
+            await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+            await read_until(ws, AG.STATE_DELTA)
+
+            await ws.send(
+                json.dumps({"type": "replay", "sessionId": gateway.translator.session_id})
+            )
+            replay = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert replay["name"] == "session.replay"
+    assert replay["value"]["events"] == log.replay(gateway.translator.session_id)
 
 
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():

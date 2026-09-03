@@ -125,3 +125,17 @@ button[disabled] { cursor: default; opacity: .5; }
 .run-error td:nth-child(3) { color: var(--bad); }
 .run-running td:nth-child(3) { color: var(--warn); }
 .empty { color: var(--dim); margin: 0; font-size: 12px; }
+
+.replay { display: flex; flex-direction: column; gap: 6px; }
+.replay-controls { display: flex; gap: 8px; }
+.replay-controls select {
+  flex: 1; font: inherit; font-size: 12px; background: #1d242a; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px;
+}
+#replay-scrubber { width: 100%; }
+.replay-position { color: var(--dim); font-size: 11px; text-align: right; }
+.replay-event {
+  margin: 0; max-height: 140px; overflow: auto; font-size: 11px; color: var(--ink);
+  background: #10161a; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px;
+  white-space: pre-wrap; word-break: break-word;
+}

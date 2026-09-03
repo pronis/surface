@@ -1,0 +1,54 @@
+"""R8's accountability log: append-only, replays a session's exact order, size-capped."""
+
+from __future__ import annotations
+
+from hai_surface.sessionlog import SessionLog
+
+
+def test_replay_returns_the_appended_sequence_in_order():
+    log = SessionLog()
+    events = [{"type": "RUN_STARTED", "seq": i} for i in range(1, 6)]
+    for ev in events:
+        log.append("session-a", ev)
+    assert log.replay("session-a") == events
+
+
+def test_sessions_never_seen_are_never_replayed():
+    log = SessionLog()
+    assert log.replay("nope") == []
+    assert log.sessions() == []
+
+
+def test_sessions_list_in_first_seen_order():
+    log = SessionLog()
+    log.append("first", {"seq": 1})
+    log.append("second", {"seq": 1})
+    log.append("first", {"seq": 2})
+    assert log.sessions() == ["first", "second"]
+
+
+def test_pruning_drops_the_oldest_whole_session_and_respects_the_cap(tmp_path):
+    path = tmp_path / "sessions.db"
+    log = SessionLog(path, max_bytes=32_000)
+    padding = "x" * 200
+    for session in range(30):
+        session_id = f"session-{session}"
+        for i in range(5):
+            log.append(session_id, {"seq": i, "padding": padding})
+
+    assert path.stat().st_size <= 32_000
+    remaining = log.sessions()
+    assert 1 < len(remaining) < 30
+    assert "session-0" not in remaining
+    # The newest session is intact: nothing pruned it partially.
+    newest = remaining[-1]
+    assert newest == "session-29"
+    assert len(log.replay(newest)) == 5
+
+
+def test_a_single_oversized_session_is_kept_whole_even_over_cap():
+    log = SessionLog(max_bytes=1)
+    events = [{"seq": i, "padding": "x" * 200} for i in range(10)]
+    for ev in events:
+        log.append("only-one", ev)
+    assert log.replay("only-one") == events

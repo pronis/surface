@@ -48,6 +48,19 @@
         <tfoot><tr><td colspan="4">total</td><td id="total-tokens">0</td><td id="total-cost">—</td></tr></tfoot>
       </table>
     </section>
+    <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
+    <section class="panel">
+      <h2>Replay</h2>
+      <div class="replay">
+        <div class="replay-controls">
+          <select id="replay-session"><option value="">no sessions yet</option></select>
+          <button id="replay-load" type="button" disabled>Load</button>
+        </div>
+        <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
+        <div id="replay-position" class="replay-position">—</div>
+        <pre id="replay-event" class="replay-event">pick a session and load it</pre>
+      </div>
+    </section>
   </div>
 </main>
 

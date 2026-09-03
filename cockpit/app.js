@@ -1,6 +1,6 @@
-/* The cockpit: one AG-UI socket in, six surfaces out — activity, ledger,
-   impaired strip, approvals, senses feed, a2ui panels. No build step and no
-   dependency: the page is
+/* The cockpit: one AG-UI socket in, seven surfaces out — activity, ledger,
+   impaired strip, approvals, senses feed, a2ui panels, session replay. No
+   build step and no dependency: the page is
    served as-is from any static root, and every shape it reads is Spec 1's.
 
    Query parameters, all optional:
@@ -35,7 +35,10 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
   avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
-  panels: $("panels"), panelsCount: $("panels-count") };
+  panels: $("panels"), panelsCount: $("panels-count"),
+  replaySession: $("replay-session"), replayLoad: $("replay-load"),
+  replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
+  replayEvent: $("replay-event") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -52,6 +55,8 @@ const model = {
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   link: "connecting",
+  replaySessions: [],    // R8: past sessions the gateway's log can replay
+  replayEvents: [],      // the loaded session's full logged sequence
 };
 
 // -- helpers ----------------------------------------------------------------
@@ -229,6 +234,46 @@ function renderLedger() {
   el.cost.textContent = costed ? "$" + cost.toFixed(4) : "—";
 }
 
+// -- replay (R8: pick a past session, scrub through its logged sequence) ----
+
+function renderReplaySessions() {
+  el.replaySession.replaceChildren();
+  if (!model.replaySessions.length) {
+    el.replaySession.append(node("option", null, "no sessions yet"));
+    el.replaySession.value = "";
+    el.replayLoad.disabled = true;
+    return;
+  }
+  for (const id of model.replaySessions) {
+    const opt = node("option", null, id);
+    opt.value = id;
+    el.replaySession.append(opt);
+  }
+  el.replaySession.value = model.replaySessions[model.replaySessions.length - 1];
+  el.replayLoad.disabled = false;
+}
+
+function renderReplayAt(index) {
+  const ev = model.replayEvents[index];
+  el.replayPosition.textContent = `${index + 1} / ${model.replayEvents.length}`;
+  el.replayEvent.textContent = ev ? JSON.stringify(ev, null, 1) : "(empty session)";
+}
+
+function loadReplay(sessionId, events) {
+  model.replayEvents = events;
+  el.replayScrubber.max = Math.max(events.length - 1, 0);
+  el.replayScrubber.value = events.length ? events.length - 1 : 0;
+  el.replayScrubber.disabled = events.length === 0;
+  renderReplayAt(events.length ? events.length - 1 : 0);
+}
+
+el.replayLoad.onclick = () => {
+  const sessionId = el.replaySession.value;
+  if (!sessionId || !socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: "replay", sessionId }));
+};
+el.replayScrubber.oninput = () => renderReplayAt(Number(el.replayScrubber.value));
+
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
 function renderSenses() {
@@ -346,6 +391,7 @@ function connect() {
     socket.send(JSON.stringify({ token: readToken() }));
     setLink("live");
     backoff = 500;
+    socket.send(JSON.stringify({ type: "sessions" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -486,6 +532,11 @@ function custom(ev) {
     model.panels.length = Math.min(model.panels.length, MAX_PANELS);
     renderPanels();
     pushRow("panel", (value && value.component) || "panel", "", ev.timestamp);
+  } else if (ev.name === "session.list") {
+    model.replaySessions = value.sessions || [];
+    renderReplaySessions();
+  } else if (ev.name === "session.replay") {
+    loadReplay(value.sessionId, value.events || []);
   }
 }
 
@@ -494,6 +545,7 @@ renderApprovals();
 renderLedger();
 renderSenses();
 renderPanels();
+renderReplaySessions();
 loadDoctor();
 loadCatalog();
 connect();

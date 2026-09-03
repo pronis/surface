@@ -1,4 +1,4 @@
-"""Grades the cockpit page: a real browser, a real click, six surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, seven surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
@@ -205,6 +205,9 @@ class Handler(BaseHTTPRequestHandler):
             out.extend(translator.named(name, data))
         for ev in out:
             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+        # R8: a fake stand-in for the gateway's session log — one session, the
+        # exact sequence just sent, so the replay panel has something real to load.
+        session_log = {translator.session_id: out}
         while True:
             frame = recv_frame(self.rfile)
             if frame is None or frame[0] == 0x8:
@@ -215,6 +218,18 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 message = json.loads(frame[1])
             except ValueError:
+                continue
+            if message.get("type") == "sessions":
+                reply = {"type": "CUSTOM", "name": "session.list",
+                         "value": {"sessions": list(session_log)}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "replay":
+                session_id = message.get("sessionId")
+                reply = {"type": "CUSTOM", "name": "session.replay",
+                         "value": {"sessionId": session_id,
+                                   "events": session_log.get(session_id, [])}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") != "approval":
                 continue
@@ -314,6 +329,10 @@ SUMMARY = """(() => {
       })),
       unknown: p.querySelectorAll('.a2ui-unknown').length,
     })),
+    replaySessions: [...document.querySelectorAll('#replay-session option')]
+      .map(o => o.value).filter(Boolean),
+    replayMax: document.getElementById('replay-scrubber').max,
+    replayText: document.getElementById('replay-event').textContent,
   };
 })()"""
 
@@ -322,6 +341,15 @@ BUTTON = """(() => {
   if (!b) return null;
   const r = b.getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2, label: b.textContent};
+})()"""
+
+LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
+
+SCRUB_TO_START = """(() => {
+  const s = document.getElementById('replay-scrubber');
+  s.value = 0;
+  s.dispatchEvent(new Event('input'));
+  return document.getElementById('replay-event').textContent;
 })()"""
 
 
@@ -387,6 +415,19 @@ def main() -> int:
         if posted != ["/v1/approvals/a-1/approve"]:
             return fail(f"approvals REST saw {posted}")
 
+        # R8: the replay panel — session auto-picked, Load fetches the logged
+        # sequence from the (fake) session log, the scrubber then walks it.
+        if not after["replaySessions"]:
+            return fail("no session offered to replay", after)
+        end_text = after["replayText"]
+        cdp.evaluate(LOAD_REPLAY)
+        loaded = until(lambda: cdp.evaluate(SUMMARY), lambda s: s["replayMax"] != "0", 5)
+        if not loaded or loaded["replayMax"] == "0":
+            return fail(f"replay never loaded: {loaded}", loaded)
+        start_text = cdp.evaluate(SCRUB_TO_START)
+        if start_text == end_text or start_text == loaded["replayText"]:
+            return fail("scrubbing the replay slider did not change the shown event")
+
         png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
         shot.write_bytes(png)
         if len(png) < 20000:
@@ -400,7 +441,9 @@ def main() -> int:
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
         print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "
               f"UNVERIFIED claim flagged")
-        print(f"OK: cockpit renders six surfaces ({len(png) // 1024}KB painted, {shot})")
+        print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
+              f"scrubbing changes the shown event")
+        print(f"OK: cockpit renders seven surfaces ({len(png) // 1024}KB painted, {shot})")
         return 0
     finally:
         browser.terminate()

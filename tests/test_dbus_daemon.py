@@ -96,37 +96,48 @@ def _af_unix_available() -> bool:
 # is covered above, mocked, since reproducing a real competing owner needs a
 # second daemon racing the same private bus for no extra coverage.
 _DRIVER = textwrap.dedent("""
-    import asyncio, json, sys
+    import asyncio, json, sys, threading
     sys.path.insert(0, sys.argv[1])
     from hai_surface.dbus_daemon import own_notifications
     from jeepney import DBusAddress, new_method_call
     from jeepney.io.blocking import open_dbus_connection
 
-    async def main():
-        owned = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        gen = own_notifications(on_owned=lambda: loop.call_soon_threadsafe(owned.set))
+    # The blocking sender runs in its own thread so its synchronous
+    # send_and_get_reply never starves the asyncio daemon that must answer it
+    # (both in one event loop deadlocks). It calls the two non-yielding methods
+    # first and Notify last, because the daemon parks at the first Notify frame
+    # it yields and stops servicing the bus until driven again.
+    owned = threading.Event()
+    result = {}
 
-        async def send_once():
-            await asyncio.wait_for(owned.wait(), 10)
-            notifications = DBusAddress(
-                "/org/freedesktop/Notifications", bus_name="org.freedesktop.Notifications",
-                interface="org.freedesktop.Notifications",
-            )
-            sender = open_dbus_connection(bus="SESSION")
+    def send():
+        owned.wait(10)
+        notifications = DBusAddress(
+            "/org/freedesktop/Notifications", bus_name="org.freedesktop.Notifications",
+            interface="org.freedesktop.Notifications",
+        )
+        sender = open_dbus_connection(bus="SESSION")
+        try:
+            caps = sender.send_and_get_reply(new_method_call(notifications, "GetCapabilities"))
+            info = sender.send_and_get_reply(new_method_call(notifications, "GetServerInformation"))
             reply = sender.send_and_get_reply(
                 new_method_call(
                     notifications, "Notify", "susssasa{sv}i",
                     ("TestApp", 0, "", "Summary text", "Body text", [], {"urgency": ("y", 2)}, -1),
                 )
             )
-            caps = sender.send_and_get_reply(new_method_call(notifications, "GetCapabilities"))
-            info = sender.send_and_get_reply(new_method_call(notifications, "GetServerInformation"))
-            return reply.body[0], list(caps.body[0]), list(info.body[0])
+            result["data"] = (reply.body[0], list(caps.body[0]), list(info.body))
+        finally:
+            sender.close()
 
-        send_task = asyncio.ensure_future(send_once())
+    async def main():
+        gen = own_notifications(on_owned=owned.set)
+        sender_thread = threading.Thread(target=send)
+        sender_thread.start()
         frame = await asyncio.wait_for(gen.__anext__(), 10)
-        notify_id, caps, info = await send_task
+        await gen.aclose()
+        sender_thread.join(10)
+        notify_id, caps, info = result["data"]
         print(json.dumps([frame, notify_id, caps, info]))
 
     asyncio.run(main())

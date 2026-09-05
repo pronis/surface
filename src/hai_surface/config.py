@@ -15,6 +15,11 @@ DEFAULT_APPROVALS_SOURCE = "poll"
 APPROVALS_SOURCES = ("poll", "bus")
 DEFAULT_SESSION_LOG = "~/.local/state/hai-surface/sessions.db"
 DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
+# V2-5c: own org.freedesktop.Notifications outright (route 1) rather than only
+# watching it (route 2, "monitor") — safe to default on, since RequestName is
+# a no-op until dunst is stopped by hand (dbus/README.md).
+DEFAULT_NOTIFICATIONS_ROUTE = "daemon"
+NOTIFICATIONS_ROUTES = ("daemon", "monitor")
 
 
 class ConfigError(RuntimeError):
@@ -33,6 +38,7 @@ class Config:
     approvals_source: str = DEFAULT_APPROVALS_SOURCE
     session_log: str = DEFAULT_SESSION_LOG
     session_log_max_bytes: int = DEFAULT_SESSION_LOG_MAX_BYTES
+    notifications_route: str = DEFAULT_NOTIFICATIONS_ROUTE
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -46,6 +52,16 @@ class Config:
                 "HAI_SURFACE_APPROVALS_SOURCE must be one of "
                 f"{APPROVALS_SOURCES}, got {approvals_source!r}"
             )
+        notifications_route = (
+            env.get("HAI_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
+            .strip()
+            .lower()
+        )
+        if notifications_route not in NOTIFICATIONS_ROUTES:
+            raise ConfigError(
+                "HAI_SURFACE_NOTIFICATIONS_ROUTE must be one of "
+                f"{NOTIFICATIONS_ROUTES}, got {notifications_route!r}"
+            )
         return cls(
             token=read_token(token_file),
             openjarvis=env.get("HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
@@ -55,6 +71,7 @@ class Config:
             agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
             raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
             approvals_source=approvals_source,
+            notifications_route=notifications_route,
             session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
                 env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)

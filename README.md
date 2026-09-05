@@ -30,6 +30,7 @@ without it the socket closes 1008.
 | `HAI_SURFACE_AGENT_ID` | — | follow one agent instead of all |
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
+| `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon` | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
 
 **Approvals have two sources behind that one flag.** `poll` GETs
 `/v1/approvals/pending` every couple of seconds and diffs it into the same
@@ -103,8 +104,12 @@ events through `state.js` next to the badge that mirrors `state.avatar.mode`.
 A `CUSTOM {name:"notification"}` event (translate.py, from a bus `notification`
 frame carrying freedesktop's `app_name`/`summary`/`body`/`urgency`) shows as an
 on-screen toast in `avatar/index.html` until it auto-dismisses, and drives the
-avatar to fire an acknowledging cue — display only, undecided: nothing here
-owns `org.freedesktop.Notifications` or suppresses the desktop's own popup.
+avatar to fire an acknowledging cue. The frame comes from one of two routes,
+picked by `HAI_SURFACE_NOTIFICATIONS_ROUTE` (default `daemon`):
+`hai_surface.dbus_daemon` owns `org.freedesktop.Notifications` outright, so
+nothing else pops once dunst is stopped (`dbus/README.md` — a manual step, not
+part of any task); `hai_surface.dbus_notify` (`monitor`) only watches the bus,
+so the desktop's own daemon keeps popping alongside the avatar.
 
 Both bodies run on that one module. `avatar/rive/index.html` (Blueprint slot 9)
 calls the same `attachAvatarBridge()`, so the cockpit socket, the native window

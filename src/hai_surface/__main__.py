@@ -8,6 +8,7 @@ import logging
 import sys
 
 from hai_surface.config import Config, ConfigError
+from hai_surface.dbus_daemon import own_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
@@ -31,17 +32,24 @@ async def run(config: Config) -> None:
             await gateway.ingest_bus(payload)
 
     async def pump_notifications() -> None:
-        # Route 2 (shadow): the core has no notification bus event of its own
-        # to relay, so the sidecar watches the desktop's own bus directly.
-        async for payload in dbus_notifications():
+        # Route 1 (daemon, default): own org.freedesktop.Notifications outright,
+        # so the avatar becomes the sole surface once dunst is stopped by hand.
+        # Route 2 (monitor): shadow mode, dunst keeps popping — opt in for it.
+        source = (
+            own_notifications()
+            if config.notifications_route == "daemon"
+            else dbus_notifications()
+        )
+        async for payload in source:
             await gateway.ingest_bus(payload)
 
     async with gateway.serve():
         logging.getLogger("hai_surface").info(
-            "surface gateway on ws://%s:%s (approvals: %s)",
+            "surface gateway on ws://%s:%s (approvals: %s, notifications: %s)",
             config.host,
             config.port,
             config.approvals_source,
+            config.notifications_route,
         )
         pumps = [pump_bus(), pump_notifications()]
         if config.approvals_source == "poll":

@@ -54,3 +54,24 @@ def test_an_unknown_approvals_source_is_fatal(tmp_path):
     env = {"HAI_TOKEN_FILE": str(token_file), "HAI_SURFACE_APPROVALS_SOURCE": "webhook"}
     with pytest.raises(ConfigError):
         Config.from_env(env)
+
+
+def test_notifications_route_defaults_to_daemon(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("s3cret")
+    assert Config.from_env({"HAI_TOKEN_FILE": str(token_file)}).notifications_route == "daemon"
+
+
+def test_notifications_route_accepts_monitor(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("s3cret")
+    env = {"HAI_TOKEN_FILE": str(token_file), "HAI_SURFACE_NOTIFICATIONS_ROUTE": "MONITOR"}
+    assert Config.from_env(env).notifications_route == "monitor"
+
+
+def test_an_unknown_notifications_route_is_fatal(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("s3cret")
+    env = {"HAI_TOKEN_FILE": str(token_file), "HAI_SURFACE_NOTIFICATIONS_ROUTE": "webhook"}
+    with pytest.raises(ConfigError):
+        Config.from_env(env)

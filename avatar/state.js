@@ -11,7 +11,8 @@
 // Mapping (BODY-PLAN.md): RUN_STARTED/inference -> thinking, TOOL_CALL_* with
 // no speech -> working, speech start/stop -> speaking (+ visemes when the
 // voice lane sends them), a listening flag from the voice/senses lane ->
-// listening, run outcome -> cue, else idle.
+// listening, run outcome -> cue, a CUSTOM notification -> an on-screen toast
+// plus an acknowledging cue, else idle.
 
 const call = (fn, ...args) => {
   if (typeof window !== "undefined" && typeof window[fn] === "function") window[fn](...args);
@@ -43,6 +44,9 @@ export function createAvatarBridge() {
       call("setGaze", value.x ?? 0, value.y ?? 0);
     } else if (name === "approval.requested") {
       call("fireCue", "uncertainty");
+    } else if (name === "notification") {
+      call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency);
+      call("fireCue", value.urgency === 2 ? "warning" : "uncertainty");
     }
   }
 

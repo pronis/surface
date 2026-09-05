@@ -191,6 +191,26 @@ def test_a2ui_panels_ride_inside_ag_ui():
     assert only(out, AG.CUSTOM)["value"] == {"kind": "form"}
 
 
+def test_notification_rides_inside_ag_ui_undecided():
+    t = Translator()
+    out = t.bus(bus(
+        "notification", agent=AGENT,
+        app_name="Signal", summary="New message", body="a collaborator: call at 4?", urgency=1,
+    ))
+    custom = only(out, AG.CUSTOM)
+    assert custom["name"] == "notification"
+    assert custom["value"] == {
+        "app": "Signal", "summary": "New message", "body": "a collaborator: call at 4?", "urgency": 1,
+    }
+
+
+def test_notification_defaults_missing_fields():
+    t = Translator()
+    out = t.bus(bus("notification", agent=AGENT, summary="Battery low"))
+    value = only(out, AG.CUSTOM)["value"]
+    assert value == {"app": "", "summary": "Battery low", "body": "", "urgency": 1}
+
+
 def test_telemetry_is_dropped_by_default_and_raw_only_on_request():
     t = Translator()
     for name in ("memory_store", "trace_step", "telemetry_record", "session_start"):

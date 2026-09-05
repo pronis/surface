@@ -136,6 +136,24 @@ class Translator:
             return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
         if name in ("approval_requested", "approval_resolved"):
             return self._approval(name, thread, data)
+        if name == "notification":
+            # Display only (V2-5a): every notification the surface receives
+            # rides straight through as-is, undecided — no triage, no
+            # suppression of the desktop's own popup. That is sense.message's
+            # job once a decision exists; this event has none.
+            return [
+                event(
+                    AG.CUSTOM,
+                    thread,
+                    name="notification",
+                    value={
+                        "app": data.get("app_name") or data.get("app") or "",
+                        "summary": data.get("summary", ""),
+                        "body": data.get("body", ""),
+                        "urgency": data.get("urgency", 1),
+                    },
+                )
+            ]
         if name == "a2ui_panel":
             return [event(AG.CUSTOM, thread, name="a2ui.panel", value=data.get("panel", data))]
         if name == "a2ui_page":

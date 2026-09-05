@@ -100,6 +100,12 @@ window); the cockpit embeds `avatar/body.js` directly (reached from
 events through `state.js` next to the badge that mirrors `state.avatar.mode`.
 `avatar/check.sh` is its gate, same shape as `avatar/rive/check.sh`.
 
+A `CUSTOM {name:"notification"}` event (translate.py, from a bus `notification`
+frame carrying freedesktop's `app_name`/`summary`/`body`/`urgency`) shows as an
+on-screen toast in `avatar/index.html` until it auto-dismisses, and drives the
+avatar to fire an acknowledging cue — display only, undecided: nothing here
+owns `org.freedesktop.Notifications` or suppresses the desktop's own popup.
+
 Both bodies run on that one module. `avatar/rive/index.html` (Blueprint slot 9)
 calls the same `attachAvatarBridge()`, so the cockpit socket, the native window
 and a scripted `?events=` sequence drive the Rive body and the blob face

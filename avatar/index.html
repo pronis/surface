@@ -1,8 +1,72 @@
 <!doctype html><meta charset="utf-8"><title>HAI OS avatar — code-built body</title>
-<style>html,body{margin:0;background:transparent}#avatar-canvas{display:block}</style>
+<style>
+html,body{margin:0;background:transparent}
+body{position:relative}
+#avatar-canvas{display:block}
+#toast{position:absolute;left:8px;right:8px;top:8px;z-index:2;padding:8px 12px;
+  background:rgba(15,20,26,0.94);border:1px solid rgba(255,255,255,0.14);
+  border-radius:10px;color:#e8ebee;font:12px/1.35 system-ui,sans-serif;
+  box-shadow:0 6px 20px rgba(0,0,0,0.55)}
+#toast[hidden]{display:none}
+#toast .app{font-weight:700;font-size:10px;letter-spacing:.05em;text-transform:uppercase;
+  color:#8fd8cc;margin:0 0 2px}
+#toast .summary{font-weight:600;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toast .body{opacity:.82;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+</style>
 <canvas id="avatar-canvas" width="320" height="320"></canvas>
+<div id="toast" hidden>
+  <div class="app" id="toast-app"></div>
+  <div class="summary" id="toast-summary"></div>
+  <div class="body" id="toast-body"></div>
+</div>
 <pre id="out" hidden></pre>
+<pre id="toast-out" hidden></pre>
 <script src="body.js"></script>
+<script>
+// Display only (V2-5a): a notification arrives as a CUSTOM event (state.js)
+// and shows here as a toast until it auto-dismisses — no D-Bus ownership, no
+// suppressing whatever else is already popping notifications on the desktop.
+(function () {
+  var TOAST_MS = 6000;
+  var el, appEl, summaryEl, bodyEl, outEl, timer = null;
+  var diag = window.__toast = {
+    visible: false, app: null, summary: null, body: null, urgency: null,
+    shownAt: 0, dismissals: 0,
+  };
+  function report() { if (outEl) outEl.textContent = JSON.stringify(diag); }
+  function hide() {
+    diag.visible = false;
+    diag.dismissals++;
+    if (el) el.hidden = true;
+    report();
+  }
+  window.showToast = function showToast(app, summary, body, urgency) {
+    if (!el) {
+      el = document.getElementById("toast");
+      appEl = document.getElementById("toast-app");
+      summaryEl = document.getElementById("toast-summary");
+      bodyEl = document.getElementById("toast-body");
+      outEl = document.getElementById("toast-out");
+    }
+    if (!el) return;
+    diag.app = app || "";
+    diag.summary = summary || "";
+    diag.body = body || "";
+    diag.urgency = urgency == null ? 1 : urgency;
+    diag.visible = true;
+    diag.shownAt = performance.now();
+    appEl.textContent = diag.app;
+    summaryEl.textContent = diag.summary;
+    bodyEl.textContent = diag.body;
+    el.hidden = false;
+    report();
+    clearTimeout(timer);
+    timer = setTimeout(hide, TOAST_MS);
+  };
+  window.dismissToast = hide;
+})();
+</script>
 <script type="module">
 // One module for both bodies — avatar/rive/index.html calls the same:
 // AG-UI events in, contract calls out.

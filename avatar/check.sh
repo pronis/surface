@@ -4,6 +4,10 @@
 # name; the viseme changes over time while speaking, driven by the scripted
 # babble since no external viseme stream is feeding it; a fired cue clears on
 # its own within 2s; each state paints a real, non-blank frame into shots/.
+# V2-5a: a scripted CUSTOM notification event (state.js's stand-in for the
+# D-Bus capture that comes later) shows a toast that reads back its fields,
+# fires an acknowledging cue, and auto-dismisses on its own — no D-Bus
+# ownership here, this is display only.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
@@ -23,6 +27,23 @@ dump() {
     | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
+dumpToast() {
+  # Same shape as dump(), reading the toast's own diagnostics pre instead.
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
+    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    | grep -o '<pre id="toast-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
+}
+
+enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+
+# The gateway's own shape for this CUSTOM event (translate.py): app/summary/
+# body/urgency, freedesktop's fields. No D-Bus capture in this task — the
+# scripted event stands in for what a real Notify() call will feed later.
+NOTIF='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"New message","body":"a collaborator: call at 4?","urgency":1}}]'
+NOTIF_Q="events=$(enc "$NOTIF")&step=50"
+
 mkdir -p shots
 shoot() {
   # $1 = state name -> shots/$1.png, $2 = query string
@@ -35,6 +56,7 @@ shoot() {
 
 for s in idle listening thinking working; do shoot "$s" "state=$s"; done
 shoot speaking "state=speaking"
+shoot notification "$NOTIF_Q"
 
 python3 - \
   "$(dump 'state=idle' 1200)" \
@@ -46,6 +68,9 @@ python3 - \
   "$(dump 'state=speaking' 900)" \
   "$(dump 'state=idle&cue=success' 300)" \
   "$(dump 'state=idle&cue=success' 2500)" \
+  "$(dump "$NOTIF_Q" 700)" \
+  "$(dumpToast "$NOTIF_Q" 700)" \
+  "$(dumpToast "$NOTIF_Q" 7000)" \
 <<'PY'
 import json, os, sys
 
@@ -69,6 +94,21 @@ assert c1["cue"] == "success", ("cue not set right after fireCue", c1)
 assert c2["cue"] is None, ("cue did not clear within 2s", c2)
 print("ok cue       fires then clears within 2s")
 
+n = json.loads(sys.argv[10])
+assert n["cue"] == "uncertainty", ("notification did not fire its acknowledging cue", n)
+print("ok notify    acknowledging cue fires: uncertainty")
+
+t1 = json.loads(sys.argv[11])
+assert t1["visible"] and t1["dismissals"] == 0, ("toast did not show", t1)
+assert t1["app"] == "Signal" and t1["summary"] == "New message", ("toast fields wrong", t1)
+assert t1["body"] == "a collaborator: call at 4?" and t1["urgency"] == 1, ("toast fields wrong", t1)
+print(f"ok toast     shown: {t1['app']!r} / {t1['summary']!r} / {t1['body']!r}")
+
+t2 = json.loads(sys.argv[12])
+assert not t2["visible"] and t2["dismissals"] == 1, ("toast did not auto-dismiss", t2)
+print("ok toast     auto-dismissed on its own")
+
+names = names + ["notification"]
 floor = 8000
 for name in names:
     path = f"shots/{name}.png"
@@ -76,5 +116,5 @@ for name in names:
     assert size > floor, (name, "screenshot too small, looks blank", size, path)
     print(f"ok shot      {path} {size}B")
 
-print("OK: code-built body offline, 5 states + viseme change + cue lifecycle + shots")
+print("OK: code-built body offline, 5 states + viseme change + cue lifecycle + notification toast + shots")
 PY

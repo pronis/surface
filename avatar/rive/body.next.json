@@ -1,0 +1,24 @@
+{
+  "_": "Target body.json for the authored file — copy this over body.json once body.riv is exported from the Rive editor (see README.md's 'Contract for the authored body'); nothing else in the page changes.",
+  "file": "body.riv",
+  "artboard": "Avatar",
+  "stateMachine": "Avatar",
+  "inputs": {
+    "listening": "bool",
+    "thinking": "bool",
+    "speaking": "bool",
+    "working": "bool",
+    "success": "trigger",
+    "uncertainty": "trigger",
+    "warning": "trigger",
+    "viseme": "number"
+  },
+  "states": {
+    "idle":      {"listening": false, "thinking": false, "speaking": false, "working": false},
+    "listening": {"listening": true,  "thinking": false, "speaking": false, "working": false},
+    "thinking":  {"listening": false, "thinking": true,  "speaking": false, "working": false},
+    "speaking":  {"listening": false, "thinking": false, "speaking": true,  "working": false},
+    "working":   {"listening": false, "thinking": false, "speaking": false, "working": true}
+  },
+  "cues": {"success": "success", "uncertainty": "uncertainty", "warning": "warning"}
+}

@@ -55,7 +55,7 @@ for name, d in zip(names, dumps):
     assert d["ready"] and not d["error"], (name, d)
     assert d["frames"] > 0, (name, "canvas did not advance", d)
     assert d["state"] == name, (name, d)
-    assert d["fallback"] is True, (name, "no art/base.png shipped, fallback must hold", d)
+    assert d["fallback"] is True, (name, "this body is always the procedural orb, no art asset to fall back from", d)
     print(f"ok {name:<9} frames={d['frames']} viseme={d['viseme']} cue={d['cue']}")
 
 v1 = json.loads(sys.argv[6])

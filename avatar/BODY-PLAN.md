@@ -1,8 +1,16 @@
-# Avatar body v1 — code-built, layered
+# Avatar body v1 — code-built orb
 
 The Rive renderer (`rive/`) waits on a body authored in the Rive editor, which no
 agent can do. This body is the one an agent can build and verify headless, and it
 speaks the same contract, so the surface never waits on a GUI session.
+
+The look is the nexus prototype's avatar (`nexus/core/frontend/src/components/
+HAIAvatar.tsx`, confirmed 2026-09-05): a dark orb inside a state-coloured glowing
+ring, per-state animation, a state label — reproduced here on one canvas raster
+rather than nexus's CSS-ring + label siblings, so the same body scales correctly
+in every host it's embedded in (the cockpit's 34px header badge and the
+standalone 320px window both just resize one canvas; a second DOM tree per host
+would need its own pixel geometry kept in sync with each).
 
 ## Contract (shared with `rive/index.html`)
 
@@ -19,32 +27,25 @@ speaks the same contract, so the surface never waits on a GUI session.
 
 ## Layers (one canvas, 320×320, transparent, drawn bottom to top)
 
-1. **base** — `art/base.png` when present: a generated bust, neutral face, eye and
-   mouth regions left blank for the layers above; anchors in `art/anchors.json`
-   (`{eyeL:[x,y], eyeR:[x,y], mouth:[x,y], scale}`). Absent → a procedural head
-   (rounded shape, two-tone gradient) so the body always renders.
-2. **eyes** — procedural: shape, pupil offset from gaze, lid amount (blink every
-   3–6 s with jitter; half-lid while thinking; wide on `warning`).
-3. **brows** — two strokes; angle per state (one raised while thinking, both down on
-   `warning`, both up on `uncertainty`).
-4. **mouth** — one path per viseme 0–14 (neutral, A/E/I, O, U, F/V, L, M/B/P, …),
-   interpolated between frames; idle = neutral with a slight smile; speaking =
-   the viseme stream, or a scripted babble when none arrives.
-5. **state fx** — listening: soft pulsing ring; thinking: three orbiting dots;
-   working: a thin progress arc; cue: tick / ? / ! glyph fading out.
-6. **life** — whole-group breathing (≈2 % scale, ~0.25 Hz), a slow micro-tilt,
-   both paused when the page is hidden.
+1. **ring** — a glowing stroked circle, colour + motion per state (nexus's
+   `ringColor`/`ringAnimation` tables): idle/listening teal, thinking violet,
+   speaking/working amber; idle/listening/speaking pulse (alpha breathing at
+   4s/0.8s/0.6s), thinking/working spin (a bright arc sweeping a faint full
+   ring, 2s/0.5s per revolution — working reuses nexus's "acting" entry, same
+   state under this contract's name). A fired cue (`success`/`uncertainty`/
+   `warning`) overrides the ring's colour and motion for 1.2 s, then reverts;
+   `warning` is nexus's own red, the other two extend its table the same way
+   since nexus has no cues.
+2. **orb** — a dark radial-gradient circle (nexus's canvas background,
+   `#07090F`, darkened further at the rim) with a specular highlight offset by
+   `setGaze` and brightened by the current viseme's openness while speaking —
+   the closest thing to a mouth this face has, since the orb carries no
+   drawn face.
+3. **label** — the current state name, small and dim, below the orb.
+4. **life** — whole-orb breathing (≈1.5 % scale, ~0.25 Hz), paused when the
+   page is hidden.
 
-No external assets: fonts are system, glyphs are paths, nothing fetched at runtime.
-
-## Artwork (only from an interactive session — conductor children have no image tool)
-
-One generated character sheet is enough: friendly, soft semi-flat style, bust
-framing, eyes and mouth left as flat skin-tone regions, plain single-colour
-background for keying, 1024². Generate three candidates, pick one, key the
-background out, save as `art/base.png`, and write `art/anchors.json` by opening
-`avatar/index.html?calibrate=1` (draws the anchors; adjust the JSON until they sit
-on the blank regions). Nothing below depends on the art existing.
+No external assets: fonts are system, nothing fetched at runtime.
 
 ## Verification (headless, offline, same shape as `rive/check.sh`)
 

@@ -47,6 +47,7 @@ One artboard, one state machine named `Avatar`, inputs:
 `listening: bool`, `thinking: bool`, `speaking: bool`, `working: bool`,
 `success: trigger`, `uncertainty: trigger`, `warning: trigger`, and for lip-sync
 `viseme: number` (0–14, the shape used by rive-flutter's `lip-sync.riv` `Mouth`
-artboard, input `numViseme`). Export the `.riv`, drop it in as `body.riv`, rewrite
-`body.json`'s `inputs`/`states`/`cues` to those names, drop `mouthOverlay` (the
-body now owns its mouth), and run `./check.sh`.
+artboard, input `numViseme`). `body.next.json` is this contract already written
+out — export the `.riv`, drop it in as `body.riv`, copy `body.next.json` over
+`body.json` (drop `mouthOverlay`, the body now owns its mouth), and run
+`./check.sh`. That's the whole remaining step; nothing else in the page changes.

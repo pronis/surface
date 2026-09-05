@@ -8,6 +8,7 @@ import logging
 import sys
 
 from hai_surface.config import Config, ConfigError
+from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
 from hai_surface.sources import bus_events, chat_frames, poll_approvals, resolve_approval
@@ -29,6 +30,12 @@ async def run(config: Config) -> None:
         async for payload in poll_approvals(config):
             await gateway.ingest_bus(payload)
 
+    async def pump_notifications() -> None:
+        # Route 2 (shadow): the core has no notification bus event of its own
+        # to relay, so the sidecar watches the desktop's own bus directly.
+        async for payload in dbus_notifications():
+            await gateway.ingest_bus(payload)
+
     async with gateway.serve():
         logging.getLogger("hai_surface").info(
             "surface gateway on ws://%s:%s (approvals: %s)",
@@ -36,10 +43,10 @@ async def run(config: Config) -> None:
             config.port,
             config.approvals_source,
         )
+        pumps = [pump_bus(), pump_notifications()]
         if config.approvals_source == "poll":
-            await asyncio.gather(pump_bus(), pump_approvals())
-        else:
-            await pump_bus()
+            pumps.append(pump_approvals())
+        await asyncio.gather(*pumps)
 
 
 def main() -> int:

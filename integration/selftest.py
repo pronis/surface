@@ -59,6 +59,23 @@ ACTIONS = [
 released = threading.Event()
 pending: list[dict] = []
 posted: list[str] = []
+chat_requests: list[dict] = []
+
+# The scripted upstream a child cannot reach a real model to stand in for:
+# sources.chat_frames posts here and reads this back as real SSE.
+CHAT_REPLY_ID = "chatcmpl-integration"
+
+
+def _chat_frame(**delta) -> dict:
+    return {"id": CHAT_REPLY_ID, "choices": [{"delta": delta, "finish_reason": None}]}
+
+
+CHAT_REPLY_FRAMES = [
+    _chat_frame(role="assistant"),
+    _chat_frame(content="hello from "),
+    _chat_frame(content="the fake model."),
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
+]
 
 STATIC = {
     "/": "cockpit/index.html", "/index.html": "cockpit/index.html",
@@ -105,12 +122,25 @@ class Engine(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parts = self.path.strip("/").split("/")
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/v1/chat/completions":
+            return self.chat_completion(body)
         if len(parts) == 4 and parts[:2] == ["v1", "approvals"] and parts[3] in ("approve", "deny"):
             posted.append(self.path)
             pending[:] = [a for a in pending if a["id"] != parts[2]]
             return self._json({"status": parts[3], "id": parts[2]})
         self._json({}, 404)
+
+    def chat_completion(self, body: bytes) -> None:
+        """`sources.chat_frames`'s own SSE shape, scripted rather than a real model."""
+        chat_requests.append(json.loads(body or b"{}"))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for frame in CHAT_REPLY_FRAMES:
+            self.wfile.write(f"data: {json.dumps(frame)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.close_connection = True
 
     def bus(self) -> None:
         """`/v1/agents/events` — the gateway's own websockets client connects here."""
@@ -247,6 +277,25 @@ def main() -> int:
         if face["ink"] < face["pixels"] * 0.05:
             return fail(f"the face canvas is near-empty: {face['ink']}/{face['pixels']}")
 
+        # The compose box, relayed for real through sources.chat_frames to the
+        # scripted upstream above — the child cannot reach a real model, so this
+        # is the seam a real one would sit behind.
+        cdp.evaluate(cockpit.send_expr("hello hai"))
+        chatted = cockpit.until(
+            lambda: cdp.evaluate(SUMMARY), lambda s: len(s["transcript"]) >= 2, 20
+        )
+        if not chatted or len(chatted["transcript"]) < 2:
+            return fail("compose send never rendered a reply through the real gateway", chatted)
+        if chatted["transcript"][0] != {"role": "user", "text": "hello hai"}:
+            return fail(f"user bubble wrong: {chatted['transcript'][0]}")
+        if chatted["transcript"][1] != {"role": "assistant", "text": "hello from the fake model."}:
+            return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
+        if not chat_requests or chat_requests[-1]["messages"][-1]["content"] != "hello hai":
+            return fail(f"the upstream never saw the compose message: {chat_requests}")
+        chat_face = cdp.evaluate(FACE)
+        if "speaking" not in chat_face["states"]:
+            return fail(f"the chat reply never drove the avatar to speaking: {chat_face['states']}")
+
         button = cockpit.until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
         if not button:
             return fail("no Approve button to click", seen)
@@ -271,6 +320,8 @@ def main() -> int:
               f"({' -> '.join(face['states'][:4])}…), {face['ink']} lit pixels")
         print(f"ok panel     a2ui.panel through the real translator, "
               f"{len(seen['panels'][0]['claims'])} claims, UNVERIFIED flagged")
+        print(f"ok compose   sent -> real gateway -> scripted upstream -> "
+              f"{chatted['transcript'][1]['text']!r}, avatar drove to speaking")
         print(f"ok approval  click -> gateway -> POST {posted[0]} -> poll -> card cleared")
         print(f"OK: batch integrated, {len(png) // 1024}KB painted ({shot})")
         return 0

@@ -93,6 +93,18 @@ FRAMES = [
 
 posted: list[str] = []
 
+# A scripted reply for the compose box: the same {id, choices:[{delta,
+# finish_reason}]} shape sources.chat_frames yields off the real SSE wire, fed
+# straight to the real Translator.chat_start/chat_chunk — no upstream needed
+# to grade what the page does with it.
+CHAT_REPLY_ID = "chatcmpl-selftest"
+CHAT_REPLY_FRAMES = [
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says "}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hi back."}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
+]
+
 
 # -- the stdlib WebSocket wire ----------------------------------------------
 
@@ -219,6 +231,16 @@ class Handler(BaseHTTPRequestHandler):
                 message = json.loads(frame[1])
             except ValueError:
                 continue
+            if message.get("type") == "chat":
+                # Mirrors Gateway.run_chat: chat_start on the first frame, then
+                # every frame (including that one) through chat_chunk.
+                for i, frame in enumerate(CHAT_REPLY_FRAMES):
+                    if i == 0:
+                        for ev in translator.chat_start(str(frame["id"])):
+                            send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                    for ev in translator.chat_chunk(frame):
+                        send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
             if message.get("type") == "sessions":
                 reply = {"type": "CUSTOM", "name": "session.list",
                          "value": {"sessions": list(session_log)}}
@@ -333,8 +355,19 @@ SUMMARY = """(() => {
       .map(o => o.value).filter(Boolean),
     replayMax: document.getElementById('replay-scrubber').max,
     replayText: document.getElementById('replay-event').textContent,
+    transcript: [...document.querySelectorAll('#transcript .msg')].map(m => ({
+      role: m.classList.contains('msg-user') ? 'user' : 'assistant',
+      text: m.textContent,
+    })),
   };
 })()"""
+
+def send_expr(text: str) -> str:
+    return f"""(() => {{
+      document.getElementById('compose-input').value = {json.dumps(text)};
+      document.getElementById('compose-form').requestSubmit();
+      return true;
+    }})()"""
 
 BUTTON = """(() => {
   const b = document.querySelector('.approval button.approve');
@@ -405,6 +438,16 @@ def main() -> int:
         if problems:
             return fail("; ".join(problems), before)
 
+        # Compose box: send a turn, the streamed reply renders as it arrives.
+        cdp.evaluate(send_expr("hello hai"))
+        chatted = until(lambda: cdp.evaluate(SUMMARY), lambda s: len(s["transcript"]) >= 2, 10)
+        if not chatted or len(chatted["transcript"]) < 2:
+            return fail("compose send never rendered a reply", chatted)
+        if chatted["transcript"][0] != {"role": "user", "text": "hello hai"}:
+            return fail(f"user bubble wrong: {chatted['transcript'][0]}")
+        if chatted["transcript"][1] != {"role": "assistant", "text": "hai says hi back."}:
+            return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
+
         button = until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
         if not button:
             return fail("no Approve button to click", before)
@@ -437,6 +480,7 @@ def main() -> int:
         print(f"ok activity  {len(before['rows'])} rows, tool preview truncated")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
+        print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
         print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "

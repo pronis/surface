@@ -126,6 +126,18 @@ button[disabled] { cursor: default; opacity: .5; }
 .run-running td:nth-child(3) { color: var(--warn); }
 .empty { color: var(--dim); margin: 0; font-size: 12px; }
 
+.chat { flex-basis: 0; }
+.transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.msg { padding: 6px 10px; border-radius: 6px; max-width: 85%; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.msg-user { align-self: flex-end; background: #1d242a; color: var(--ink); }
+.msg-assistant { align-self: flex-start; background: #12171b; border: 1px solid var(--line); color: var(--ink); }
+.compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.compose textarea {
+  flex: 1; resize: none; font: inherit; font-size: 13px; background: #1d242a; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px;
+}
+.compose button { align-self: flex-end; }
+
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
 .replay-controls select {

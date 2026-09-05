@@ -38,7 +38,8 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   panels: $("panels"), panelsCount: $("panels-count"),
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
-  replayEvent: $("replay-event") };
+  replayEvent: $("replay-event"),
+  transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -57,6 +58,7 @@ const model = {
   link: "connecting",
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
+  chatMessages: [],      // {role, content} sent back on the next turn, for context
 };
 
 // -- helpers ----------------------------------------------------------------
@@ -370,6 +372,49 @@ function answer(id, decision, button) {
   socket.send(JSON.stringify({ type: "approval", id, decision }));
 }
 
+// -- the compose box and the streamed reply (Spec 1's chat frame) -----------
+
+const msgNodes = new Map(); // messageId -> the <div class="msg"> it fills in place
+
+function transcriptReset(messages) {
+  msgNodes.clear();
+  el.transcript.replaceChildren();
+  if (!messages.length) {
+    el.transcript.append(node("p", "empty", "Say something."));
+    return;
+  }
+  for (const m of messages) addBubble(m.id, m.role, m.content);
+}
+
+function addBubble(id, role, text) {
+  const empty = el.transcript.querySelector(".empty");
+  if (empty) empty.remove();
+  const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"), text);
+  el.transcript.append(bubble);
+  if (id) msgNodes.set(id, bubble);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+  return bubble;
+}
+
+function appendBubble(id, delta) {
+  const bubble = msgNodes.get(id);
+  if (!bubble) return;
+  bubble.textContent += delta;
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+/** The reply is not held here as the source of truth — MESSAGES_SNAPSHOT is,
+    same as the run ledger reads off ACTIVITY_* rather than its own count. */
+el.composeForm.onsubmit = (e) => {
+  e.preventDefault();
+  const text = el.composeInput.value.trim();
+  if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+  addBubble(null, "user", text);
+  model.chatMessages.push({ role: "user", content: text });
+  socket.send(JSON.stringify({ type: "chat", messages: model.chatMessages }));
+  el.composeInput.value = "";
+};
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;
@@ -441,6 +486,12 @@ function handle(ev) {
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       break;
+    case "MESSAGES_SNAPSHOT":
+      // The truth on connect (and reconnect): resume the transcript from here,
+      // never from whatever the client happened to send itself meanwhile.
+      model.chatMessages = (ev.messages || []).map((m) => ({ role: m.role, content: m.content }));
+      transcriptReset(ev.messages || []);
+      break;
     case "ACTIVITY_SNAPSHOT":
       ingestActivity(ev.messageId, { activityType: ev.activityType, ...(ev.content || {}) });
       break;
@@ -491,10 +542,19 @@ function handle(ev) {
       break;
     case "TEXT_MESSAGE_START":
       pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId);
+      addBubble(ev.messageId, ev.role || "assistant", "");
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const li = rows.get(ev.messageId);
       if (li) li._preview.textContent = clip((li._preview.dataset.full = (li._preview.dataset.full || "") + ev.delta));
+      appendBubble(ev.messageId, ev.delta || "");
+      break;
+    }
+    case "TEXT_MESSAGE_END": {
+      // Folded into model.chatMessages so the next turn carries this reply as
+      // context — the gateway's own MESSAGES_SNAPSHOT is still the resync truth.
+      const bubble = msgNodes.get(ev.messageId);
+      if (bubble) model.chatMessages.push({ role: "assistant", content: bubble.textContent });
       break;
     }
     case "CUSTOM":

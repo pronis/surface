@@ -1,10 +1,14 @@
 {
-  "_comment": "The no-code seam: editing a rule here reshapes every a2ui.panel payload rendered, with no change to app.js. tag/class pick the DOM node; text names the prop copied in as textContent; attrs names props mirrored onto data-* for CSS to key on (see style.css .a2ui-claim[data-unverified]).",
+  "_comment": "The no-code seam: editing a rule here reshapes every a2ui.panel or a2ui.page payload rendered, with no change to app.js. tag/class pick the DOM node; text names the prop copied in as textContent (a {path:...} value there binds live, see PAGE_FORMAT.md); attrs names props mirrored onto data-* for CSS to key on (see style.css .a2ui-claim[data-unverified]); each names the prop (a data-model path string) that turns this node into a per-item loop over that array, rendering its children once per item.",
   "panel":     { "tag": "section", "class": "a2ui-panel" },
   "heading":   { "tag": "h3",      "class": "a2ui-heading",   "text": "text" },
   "text":      { "tag": "p",       "class": "a2ui-text",      "text": "text" },
-  "list":      { "tag": "ul",      "class": "a2ui-list" },
+  "list":      { "tag": "ul",      "class": "a2ui-list",      "each": "each" },
   "listItem":  { "tag": "li",      "class": "a2ui-list-item" },
   "claim":     { "tag": "div",     "class": "a2ui-claim",     "attrs": ["confidence", "unverified", "source"] },
-  "badge":     { "tag": "span",    "class": "a2ui-badge",     "text": "text" }
+  "badge":     { "tag": "span",    "class": "a2ui-badge",     "text": "text" },
+  "page":      { "tag": "div",     "class": "a2ui-page",      "text": "title" },
+  "section":   { "tag": "section", "class": "a2ui-section",   "text": "heading" },
+  "statRow":   { "tag": "div",     "class": "a2ui-statrow" },
+  "stat":      { "tag": "div",     "class": "a2ui-stat",      "text": "value", "attrs": ["label", "unit"] }
 }

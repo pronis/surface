@@ -138,6 +138,10 @@ class Translator:
             return self._approval(name, thread, data)
         if name == "a2ui_panel":
             return [event(AG.CUSTOM, thread, name="a2ui.panel", value=data.get("panel", data))]
+        if name == "a2ui_page":
+            # A whole custom dashboard page (PAGE_FORMAT.md), authored once and
+            # rewritten wholesale — never merged with the previous page client-side.
+            return [event(AG.CUSTOM, thread, name="a2ui.page", value=data.get("page", data))]
         if self.raw and name in _DROPPED:
             return [event(AG.RAW, thread, event={"type": name, "data": dict(data)})]
         return []

@@ -32,6 +32,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+from hai_surface.agui import EventType as AG  # noqa: E402
+from hai_surface.agui import event  # noqa: E402
 from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 
@@ -90,6 +92,49 @@ FRAMES = [
         ],
     }}),
 ]
+
+# PAGE_FORMAT.md: structure (authored once) + data model (ticked separately).
+# The valid page's {path} bindings resolve against this once STATE_DELTA seeds it.
+PAGE_DATA = {
+    "cpu": {"percent": 12}, "ram": {"percent": 63},
+    "services": [{"name": "gateway"}, {"name": "voice"}],
+}
+PAGE_FIXTURE = {
+    "component": "page", "props": {"title": "System status"},
+    "children": [
+        {"component": "section", "props": {"heading": "Host"}, "children": [
+            {"component": "statRow", "children": [
+                {"component": "stat", "props": {
+                    "label": "CPU", "value": {"path": "/page_data/cpu/percent"}, "unit": "%"}},
+                {"component": "stat", "props": {
+                    "label": "RAM", "value": {"path": "/page_data/ram/percent"}, "unit": "%"}},
+            ]},
+        ]},
+        {"component": "section", "props": {"heading": "Services"}, "children": [
+            {"component": "list", "props": {"each": "/page_data/services"}, "children": [
+                {"component": "text", "props": {"text": {"path": "name"}}},
+            ]},
+        ]},
+    ],
+}
+# A rewrite that fumbles it the way a small model sometimes will: an unknown
+# component, a {path} that resolves to nothing, and a bare string where a node
+# belongs — each must degrade to a placeholder, never blank the CPU stat beside it.
+BROKEN_PAGE_FIXTURE = {
+    "component": "page", "props": {"title": "System status"},
+    "children": [
+        {"component": "section", "props": {"heading": "Host"}, "children": [
+            {"component": "statRow", "children": [
+                {"component": "stat", "props": {
+                    "label": "CPU", "value": {"path": "/page_data/cpu/percent"}, "unit": "%"}},
+                {"component": "stat", "props": {
+                    "label": "Ghost", "value": {"path": "/page_data/does/not/exist"}, "unit": "%"}},
+                {"component": "widget-does-not-exist", "props": {"label": "nope"}},
+                "not-an-object",
+            ]},
+        ]},
+    ],
+}
 
 posted: list[str] = []
 
@@ -215,6 +260,13 @@ class Handler(BaseHTTPRequestHandler):
         out = state.snapshot(translator.session_id)
         for name, data in FRAMES:
             out.extend(translator.named(name, data))
+        # PAGE_FORMAT.md: the data model arrives as an ordinary STATE_DELTA (the
+        # same wire every other surface's live values already use), the page
+        # structure as its own CUSTOM event — two pieces, sent independently,
+        # never touching each other's turf.
+        out.append(event(AG.STATE_DELTA, translator.session_id,
+                          delta=[{"op": "replace", "path": "/page_data", "value": PAGE_DATA}]))
+        out.extend(translator.named("a2ui_page", {"page": PAGE_FIXTURE}))
         for ev in out:
             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
         # R8: a fake stand-in for the gateway's session log — one session, the
@@ -240,6 +292,11 @@ class Handler(BaseHTTPRequestHandler):
                             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                     for ev in translator.chat_chunk(frame):
                         send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                # PAGE_FORMAT.md's other half of the gate: a whole-page rewrite,
+                # sent once the valid page's round-trip has already been graded,
+                # fumbled the way a small model sometimes will.
+                for ev in translator.named("a2ui_page", {"page": BROKEN_PAGE_FIXTURE}):
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "sessions":
                 reply = {"type": "CUSTOM", "name": "session.list",
@@ -351,6 +408,17 @@ SUMMARY = """(() => {
       })),
       unknown: p.querySelectorAll('.a2ui-unknown').length,
     })),
+    page: {
+      stats: [...document.querySelectorAll('#page .a2ui-stat')].map(s => ({
+        label: s.dataset.label || null, unit: s.dataset.unit || null,
+        text: s.textContent, unresolved: s.dataset.unresolved || null,
+      })),
+      texts: [...document.querySelectorAll('#page .a2ui-text')].map(t => t.textContent),
+      unknown: document.querySelectorAll('#page .a2ui-unknown').length,
+      unknownComponents: document.querySelectorAll('#page [data-unknown-component]').length,
+      errors: document.querySelectorAll('#page .a2ui-error').length,
+      roundTrip: window.__cockpit ? JSON.stringify(window.__cockpit.page) : null,
+    },
     replaySessions: [...document.querySelectorAll('#replay-session option')]
       .map(o => o.value).filter(Boolean),
     replayMax: document.getElementById('replay-scrubber').max,
@@ -433,20 +501,28 @@ def main() -> int:
                  url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws&token=selftest")
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
-                       and len(s["senses"]) >= 1 and len(s["panels"]) >= 1)
-        problems = check_render(before) + cdp.errors
+                       and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
+                       and len(s["page"]["stats"]) >= 2)
+        problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
 
         # Compose box: send a turn, the streamed reply renders as it arrives.
+        # The fake gateway piggybacks the broken-page rewrite on this same
+        # reply (PAGE_FORMAT.md), sent well after the valid page's round-trip
+        # was already graded above.
         cdp.evaluate(send_expr("hello hai"))
-        chatted = until(lambda: cdp.evaluate(SUMMARY), lambda s: len(s["transcript"]) >= 2, 10)
+        chatted = until(lambda: cdp.evaluate(SUMMARY),
+                        lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1, 10)
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply", chatted)
         if chatted["transcript"][0] != {"role": "user", "text": "hello hai"}:
             return fail(f"user bubble wrong: {chatted['transcript'][0]}")
         if chatted["transcript"][1] != {"role": "assistant", "text": "hai says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
+        page_problems = check_page_broken(chatted)
+        if page_problems:
+            return fail("; ".join(page_problems), chatted["page"])
 
         button = until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
         if not button:
@@ -485,9 +561,11 @@ def main() -> int:
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
         print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "
               f"UNVERIFIED claim flagged")
+        print(f"ok page      valid page rendered + round-tripped unchanged, then rewritten "
+              f"to a broken one: unknown={chatted['page']['unknown']} still degraded gracefully")
         print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
               f"scrubbing changes the shown event")
-        print(f"OK: cockpit renders seven surfaces ({len(png) // 1024}KB painted, {shot})")
+        print(f"OK: cockpit renders eight surfaces ({len(png) // 1024}KB painted, {shot})")
         return 0
     finally:
         browser.terminate()
@@ -548,6 +626,42 @@ def check_render(s: dict) -> list[str]:
             bad.append(f"unverified claim not flagged: {panel['claims'][1]}")
         if panel["unknown"]:
             bad.append(f"panel rendered an unknown-component fallback: {panel}")
+    return bad
+
+
+def check_page_valid(s: dict) -> list[str]:
+    """PAGE_FORMAT.md's round-trip: the client's stored page reprints byte-for-
+    byte what the core sent — no id churn, no reordering, because bindings
+    never touch the authored structure. Compact JSON on both sides so the
+    comparison isn't just matching whitespace conventions."""
+    bad = []
+    stats = s["page"]["stats"]
+    cpu = next((st for st in stats if st["label"] == "CPU"), None)
+    if not cpu or cpu["text"] != "12" or cpu["unit"] != "%":
+        bad.append(f"page CPU stat wrong: {stats}")
+    if s["page"]["texts"] != ["gateway", "voice"]:
+        bad.append(f"page's each-loop over services wrong: {s['page']['texts']}")
+    expected = json.dumps(PAGE_FIXTURE, separators=(",", ":"))
+    if s["page"]["roundTrip"] != expected:
+        bad.append("page did not round-trip unchanged")
+    return bad
+
+
+def check_page_broken(s: dict) -> list[str]:
+    """The other half of the gate: a rewrite to a page with an unknown
+    component, an unresolved {path}, and a bare string in children — none of
+    it may blank the page, and the untouched CPU stat must still be there."""
+    bad = []
+    page = s["page"]
+    if page["unknownComponents"] < 1:
+        bad.append(f"unknown component did not render its marked placeholder: {page}")
+    if page["unknown"] < 2:
+        bad.append(f"expected 2 a2ui-unknown placeholders (bad component + bare string): {page}")
+    if not any(st["unresolved"] for st in page["stats"]):
+        bad.append(f"unresolved {{path}} binding did not render a placeholder: {page['stats']}")
+    cpu = next((st for st in page["stats"] if st["label"] == "CPU"), None)
+    if not cpu or cpu["text"] != "12":
+        bad.append(f"valid CPU stat vanished when the page went bad: {page['stats']}")
     return bad
 
 

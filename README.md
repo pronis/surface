@@ -67,6 +67,11 @@ socket:
   `{"type":"approval","id":…,"decision":…}` so the *gateway* POSTs
   `/v1/approvals/{id}/approve|deny`. The page never holds the upstream key.
 
+A fifth surface, the **a2ui page** (`CUSTOM {name:"a2ui.page"}`), is a whole
+custom dashboard a small local model authors, rewrites wholesale, and can read
+back unchanged — the panel format scaled from a card to a page. Format,
+catalog and the graceful-degradation contract are `cockpit/PAGE_FORMAT.md`.
+
 ```sh
 python3 -m http.server 8080 --directory cockpit
 # then http://127.0.0.1:8080/?token=<the shared token>

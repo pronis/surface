@@ -1,6 +1,6 @@
-/* The cockpit: one AG-UI socket in, seven surfaces out — activity, ledger,
-   impaired strip, approvals, senses feed, a2ui panels, session replay. No
-   build step and no dependency: the page is
+/* The cockpit: one AG-UI socket in, eight surfaces out — activity, ledger,
+   impaired strip, approvals, senses feed, a2ui panels, an a2ui page
+   (PAGE_FORMAT.md), session replay. No build step and no dependency: the page is
    served as-is from any static root, and every shape it reads is Spec 1's.
 
    Query parameters, all optional:
@@ -10,7 +10,8 @@
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it.
 
-   A2UI panels (CUSTOM {name:"a2ui.panel"}, Spec 1) render through a catalog-driven
+   A2UI panels (CUSTOM {name:"a2ui.panel"}, Spec 1) and a2ui pages (CUSTOM
+   {name:"a2ui.page"}, PAGE_FORMAT.md) both render through the same catalog-driven
    tree builder (a2uiNode, below), not through google/A2UI's own renderers (Lit,
    React, Angular, Flutter — v0.9) or Vercel's json-render: both assume a bundler
    and a UI framework, and this page has neither by design (see above). A catalog
@@ -39,7 +40,8 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
-  transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input") };
+  transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
+  page: $("page") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -53,6 +55,7 @@ const model = {
   approvals: new Map(),  // approvalId -> request payload
   senses: [],            // Spec 2's ingest contract, triaged, most recent first
   panels: [],            // a2ui.panel values, most recent first
+  page: null,            // a2ui.page value, the one authored dashboard page (PAGE_FORMAT.md)
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   link: "connecting",
@@ -60,6 +63,10 @@ const model = {
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context
 };
+
+// Diagnostics/test hook, same spirit as the avatar's window.__avatar: read-only
+// access to client state from outside, for the gate's browser to assert on.
+window.__cockpit = model;
 
 // -- helpers ----------------------------------------------------------------
 
@@ -296,23 +303,84 @@ function renderSenses() {
 
 // -- a2ui panels (Spec 1's generative-panel channel) -------------------------
 
-/** One CUSTOM {name:"a2ui.panel"} value -> a DOM tree, keyed off `model.catalog`
-    (cockpit/a2ui-catalog.json — the no-code seam: editing that file reshapes
-    every panel below with no change here). A type the catalog does not name, or
-    a payload that is not an object, renders as a visible a2ui-unknown marker
-    rather than throwing: the value crossed the wire from the core, untrusted. */
-function a2uiNode(value) {
-  if (!value || typeof value !== "object") return node("span", "a2ui-unknown", text(value));
-  const type = value.component;
-  const rule = model.catalog[type];
-  const n = node(rule ? rule.tag : "div", rule ? rule.class : "a2ui-unknown");
-  if (!rule) n.dataset.unknownComponent = String(type);
-  const props = value.props || {};
-  if (rule?.text && props[rule.text] !== undefined) n.textContent = text(props[rule.text]);
-  for (const key of rule?.attrs || []) {
-    if (props[key] !== undefined) n.dataset[key] = String(props[key]);
+/** "/a/b" resolves against the page's data model (model.state); a bare name
+    ("name") resolves against `scope` — the current item inside an enclosing
+    `each` loop. A panel passes no scope and no binding ever needs one. */
+function atPath(root, path) {
+  const parts = String(path).split("/").filter(Boolean)
+    .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+  let cursor = root;
+  for (const part of parts) {
+    if (cursor === null || typeof cursor !== "object") return undefined;
+    cursor = cursor[part];
   }
-  for (const child of value.children || []) n.append(a2uiNode(child));
+  return cursor;
+}
+
+function isBinding(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v) && "path" in v;
+}
+
+function bind(v, scope) {
+  if (!isBinding(v)) return v;
+  const path = String(v.path);
+  return atPath(path.startsWith("/") ? model.state : scope, path);
+}
+
+/** One a2ui node (an a2ui.panel value, or a page authored per PAGE_FORMAT.md)
+    -> a DOM tree, keyed off `model.catalog` (cockpit/a2ui-catalog.json — the
+    no-code seam: editing that file reshapes every panel or page below with no
+    change here). The catalog is a closed vocabulary by design: a node naming a
+    component the catalog does not define can never run code, only render a
+    placeholder. Three failure modes cross the wire from an untrusted author —
+    an unknown component, a {path} binding that resolves to nothing, a node
+    that is not even an object — and every one renders a visible placeholder
+    marker in place, never throws, so one bad node never blanks the rest of the
+    tree. a2uiNode itself is the last line of defense for anything those checks
+    miss (e.g. `each` pointed at something that is not an array). */
+function a2uiNode(value, scope) {
+  try {
+    return a2uiBuild(value, scope);
+  } catch (err) {
+    return node("span", "a2ui-error", "⚠ " + (err && err.message ? err.message : "render error"));
+  }
+}
+
+function a2uiBuild(value, scope) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return node("span", "a2ui-unknown", text(value));
+  }
+  const rule = typeof value.component === "string" ? model.catalog[value.component] : undefined;
+  if (!rule) {
+    const n = node("div", "a2ui-unknown");
+    n.dataset.unknownComponent = String(value.component);
+    return n;
+  }
+  const n = node(rule.tag, rule.class);
+  const props = value.props && typeof value.props === "object" ? value.props : {};
+  if (rule.text) {
+    const raw = props[rule.text];
+    const bound = bind(raw, scope);
+    if (bound !== undefined) n.textContent = text(bound);
+    else if (isBinding(raw)) { n.textContent = "—"; n.dataset.unresolved = rule.text; }
+  }
+  for (const key of rule.attrs || []) {
+    const bound = bind(props[key], scope);
+    if (bound !== undefined) n.dataset[key] = String(bound);
+  }
+  const children = Array.isArray(value.children) ? value.children : [];
+  if (rule.each && typeof props[rule.each] === "string") {
+    const items = atPath(model.state, props[rule.each]);
+    if (Array.isArray(items)) {
+      for (const item of items) for (const child of children) n.append(a2uiNode(child, item));
+    } else {
+      const ph = node("span", "a2ui-unresolved", "—");
+      ph.dataset.unresolved = props[rule.each];
+      n.append(ph);
+    }
+    return n;
+  }
+  for (const child of children) n.append(a2uiNode(child, scope));
   return n;
 }
 
@@ -324,6 +392,17 @@ function renderPanels() {
     return;
   }
   for (const value of model.panels) el.panels.append(a2uiNode(value));
+}
+
+// -- the a2ui page (PAGE_FORMAT.md: a whole custom dashboard, rewritten wholesale) --
+
+/** model.page is structure, authored once and rewritten as a whole; its {path}
+    bindings read live values out of model.state, so a STATE_DELTA tick re-runs
+    this without the page itself changing (see PAGE_FORMAT.md's round-trip). */
+function renderPage() {
+  el.page.replaceChildren();
+  if (!model.page) { el.page.append(node("p", "empty", "No page yet.")); return; }
+  el.page.append(a2uiNode(model.page, model.state));
 }
 
 // -- approvals (R1) ---------------------------------------------------------
@@ -479,12 +558,14 @@ function handle(ev) {
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderLedger();
       renderStrip();
+      renderPage();
       break;
     }
     case "STATE_DELTA":
       applyPatch(model.state, ev.delta);
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
+      renderPage();
       break;
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,
@@ -592,6 +673,11 @@ function custom(ev) {
     model.panels.length = Math.min(model.panels.length, MAX_PANELS);
     renderPanels();
     pushRow("panel", (value && value.component) || "panel", "", ev.timestamp);
+  } else if (ev.name === "a2ui.page") {
+    // A whole-page rewrite: the previous page is replaced outright, never merged.
+    model.page = value;
+    renderPage();
+    pushRow("page", (value && value.component) || "page", "", ev.timestamp);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();
@@ -605,6 +691,7 @@ renderApprovals();
 renderLedger();
 renderSenses();
 renderPanels();
+renderPage();
 renderReplaySessions();
 loadDoctor();
 loadCatalog();

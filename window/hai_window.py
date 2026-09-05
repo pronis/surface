@@ -22,6 +22,16 @@ TITLE = "HAI OS avatar"
 DEFAULT_URL = "http://127.0.0.1:8080/avatar/index.html"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
+AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
+
+
+def derive_cockpit_url(avatar_url):
+    """The cockpit URL that sits beside `avatar_url` on the same server, if any."""
+    for marker in AVATAR_MARKERS:
+        idx = avatar_url.find(marker)
+        if idx != -1:
+            return avatar_url[:idx] + "/cockpit/index.html"
+    return None
 
 
 def top_right(workarea, size, margin):
@@ -55,6 +65,17 @@ def parse_args(argv=None):
     p.add_argument("--screenshot", metavar="PNG", help="write the window's pixels here once loaded")
     p.add_argument(
         "--exit-after", type=float, default=0.0, help="quit after N seconds; 0 runs until closed"
+    )
+    p.add_argument(
+        "--cockpit-url",
+        default=env("HAI_WINDOW_COCKPIT_URL"),
+        help="opened on click; derived from --url (avatar -> cockpit) when unset",
+    )
+    p.add_argument(
+        "--dashboard-size",
+        type=parse_size,
+        default=env("HAI_WINDOW_DASHBOARD_SIZE", "1280x800"),
+        help="window size grown to on click, before loading the cockpit",
     )
     return p.parse_args(argv)  # argparse runs `type` over a string default too
 
@@ -114,15 +135,49 @@ def main(argv=None):
     anchor()
     win.connect("map-event", anchor)  # a WM that ignored the initial position
 
+    # Click transitions the small chromeless avatar into the full cockpit
+    # dashboard: grow the window first, then load the dashboard page into the
+    # same view, rather than navigating in place at the idle size — the
+    # cockpit is a multi-panel layout that a 320x320 avatar window cannot show.
+    cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
+    ui = {"dashboard": False}
+
+    def show_dashboard():
+        if ui["dashboard"] or not cockpit_url:
+            return
+        ui["dashboard"] = True
+        width, height = args.dashboard_size
+        win.set_size_request(width, height)
+        win.resize(width, height)
+        anchor()
+        view.load_uri(cockpit_url)
+
+    def on_click(_widget, event):
+        if event.button == 1:
+            show_dashboard()
+        return False
+
+    view.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    view.connect("button-press-event", on_click)
+
+    def screenshot_path():
+        if not args.screenshot:
+            return None
+        if not ui["dashboard"]:
+            return args.screenshot
+        stem, dot, ext = args.screenshot.rpartition(".")
+        return f"{stem}-dashboard.{ext}" if dot else args.screenshot + "-dashboard"
+
     def grab():
         gdk_window = win.get_window()
-        if gdk_window is None:
+        path = screenshot_path()
+        if gdk_window is None or path is None:
             return False
         pixbuf = Gdk.pixbuf_get_from_window(
             gdk_window, 0, 0, gdk_window.get_width(), gdk_window.get_height()
         )
         if pixbuf is not None:
-            pixbuf.savev(args.screenshot, "png", [], [])
+            pixbuf.savev(path, "png", [], [])
         return False
 
     def on_load(_view, event):

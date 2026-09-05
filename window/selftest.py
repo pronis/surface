@@ -29,9 +29,15 @@ import time
 TITLE = "HAI OS avatar"
 SIZE = (320, 320)
 MARGIN = 24
+DASHBOARD_SIZE = (1280, 800)
 # A 320x320 PNG of a flat colour lands well under this; the avatar's own shots
 # are 11-14 KB.
 SHOT_FLOOR = 3000
+# Software-rendered WebKit2+Xvfb, not chrome-headless: a real 1280x800 cockpit
+# frame here measured ~12KB (2026-09-05), not the hundreds-of-KB a GPU-composited
+# browser would produce, so the "big PNG = real render" heuristic doesn't apply.
+# Same floor as the avatar shot above, which sits well under both measured sizes.
+DASHBOARD_SHOT_FLOOR = SHOT_FLOOR
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -71,8 +77,10 @@ def main():
     shots = here / "shots"
     shots.mkdir(exist_ok=True)
     shot = shots / "window.png"
-    if shot.exists():
-        shot.unlink()
+    dashboard_shot = shots / "window-dashboard.png"
+    for f in (shot, dashboard_shot):
+        if f.exists():
+            f.unlink()
 
     socketserver.TCPServer.allow_reuse_address = True
     handler = functools.partial(QuietHandler, directory=str(here.parent))
@@ -87,6 +95,7 @@ def main():
             "--url", url,
             "--size", f"{SIZE[0]}x{SIZE[1]}",
             "--margin", str(MARGIN),
+            "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
             "--screenshot", str(shot),
             "--exit-after", "120",
         ],
@@ -139,6 +148,36 @@ def main():
         check(shot.exists(), "the page finished loading (screenshot written)")
         size = shot.stat().st_size
         check(size > SHOT_FLOOR, f"window painted a non-blank frame: {shot} {size}B")
+
+        # A click on the avatar grows the window and swaps in the cockpit —
+        # the handler lives on the WebKit view, not the avatar page, so this
+        # is the only way to exercise it.
+        g = geometry(wid)
+        cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
+        run("xdotool", "mousemove", "--sync", str(cx), str(cy), "click", "1")
+
+        deadline = time.time() + 60
+        while time.time() < deadline and proc.poll() is None:
+            g = geometry(wid)
+            if g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1]:
+                break
+            time.sleep(0.5)
+        check(
+            g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1],
+            f"click grew the window to the dashboard size: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+
+        deadline = time.time() + 60
+        while time.time() < deadline and proc.poll() is None and not dashboard_shot.exists():
+            time.sleep(0.5)
+        check(
+            dashboard_shot.exists(), "the cockpit finished loading (dashboard screenshot written)"
+        )
+        dsize = dashboard_shot.stat().st_size
+        check(
+            dsize > DASHBOARD_SHOT_FLOOR,
+            f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
+        )
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
@@ -151,7 +190,10 @@ def main():
         httpd.shutdown()
         log.close()
 
-    print("OK: always-on window — above, undecorated, skip-taskbar, top-right, painted")
+    print(
+        "OK: always-on window — above, undecorated, skip-taskbar, top-right, painted, "
+        "click opens the cockpit"
+    )
     return 0
 
 

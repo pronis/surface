@@ -43,6 +43,8 @@ enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]
 # scripted event stands in for what a real Notify() call will feed later.
 NOTIF='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"New message","body":"a collaborator: call at 4?","urgency":1}}]'
 NOTIF_Q="events=$(enc "$NOTIF")&step=50"
+NOTIF2='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"Urgent","body":"Call now","urgency":2}}]'
+NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 
 mkdir -p shots
 shoot() {
@@ -57,6 +59,7 @@ shoot() {
 for s in idle listening thinking working; do shoot "$s" "state=$s"; done
 shoot speaking "state=speaking"
 shoot notification "$NOTIF_Q"
+shoot notification2 "$NOTIF2_Q"
 
 python3 - \
   "$(dump 'state=idle' 1200)" \
@@ -69,6 +72,7 @@ python3 - \
   "$(dump 'state=idle&cue=success' 300)" \
   "$(dump 'state=idle&cue=success' 2500)" \
   "$(dump "$NOTIF_Q" 700)" \
+  "$(dump "$NOTIF2_Q" 700)" \
   "$(dumpToast "$NOTIF_Q" 700)" \
   "$(dumpToast "$NOTIF_Q" 7000)" \
 <<'PY'
@@ -98,17 +102,21 @@ n = json.loads(sys.argv[10])
 assert n["cue"] == "uncertainty", ("notification did not fire its acknowledging cue", n)
 print("ok notify    acknowledging cue fires: uncertainty")
 
-t1 = json.loads(sys.argv[11])
+n2 = json.loads(sys.argv[11])
+assert n2["cue"] == "warning", ("urgency-2 notification did not fire its warning cue", n2)
+print("ok notify    urgency-2 acknowledging cue fires: warning")
+
+t1 = json.loads(sys.argv[12])
 assert t1["visible"] and t1["dismissals"] == 0, ("toast did not show", t1)
 assert t1["app"] == "Signal" and t1["summary"] == "New message", ("toast fields wrong", t1)
 assert t1["body"] == "a collaborator: call at 4?" and t1["urgency"] == 1, ("toast fields wrong", t1)
 print(f"ok toast     shown: {t1['app']!r} / {t1['summary']!r} / {t1['body']!r}")
 
-t2 = json.loads(sys.argv[12])
+t2 = json.loads(sys.argv[13])
 assert not t2["visible"] and t2["dismissals"] == 1, ("toast did not auto-dismiss", t2)
 print("ok toast     auto-dismissed on its own")
 
-names = names + ["notification"]
+names = names + ["notification", "notification2"]
 floor = 8000
 for name in names:
     path = f"shots/{name}.png"

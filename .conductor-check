@@ -32,15 +32,26 @@ if [ -f pyproject.toml ]; then
   fi
   "$UV" sync --locked --all-extras -q
   "$UV" run --no-sync ruff check .
-  set +e
-  "$UV" run --no-sync pytest -q -p no:cacheprovider tests
-  rc=$?
-  set -e
-  if [ "$rc" = 5 ]; then
-    ran="$ran ruff(no-tests-collected)"
+  if [ -d tests ]; then
+    set +e
+    "$UV" run --no-sync pytest -q -p no:cacheprovider tests
+    rc=$?
+    set -e
+    if [ "$rc" = 5 ]; then
+      # rc 5 means pytest collected zero tests. With test files already
+      # committed under tests/, that is collection broken, not a suite
+      # that was never written — an empty tests/ (no test files at all)
+      # is the only case this gate still calls OK.
+      if find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then
+        echo "FAIL: pytest collected zero tests (rc=5) though test files exist under tests/ — collection is broken"; exit 1
+      fi
+      ran="$ran ruff(no-tests-collected)"
+    else
+      [ "$rc" = 0 ] || exit "$rc"
+      ran="$ran ruff pytest"
+    fi
   else
-    [ "$rc" = 0 ] || exit "$rc"
-    ran="$ran ruff pytest"
+    ran="$ran ruff(no-tests-dir)"
   fi
 fi
 

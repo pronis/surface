@@ -54,7 +54,7 @@ costs latency and nothing else. A client can ask for the same with
 ## The cockpit page
 
 `cockpit/` is one static page — no build step, no dependency — served from any
-static root and pointed at the gateway. Four surfaces, all fed by the same
+static root and pointed at the gateway. Eight surfaces, all fed by the same
 socket:
 
 * **activity** — runs, steps and tool calls, each tool row growing in place from
@@ -66,12 +66,21 @@ socket:
   strip. Nothing degrades silently: a dropped socket is a chip on it too;
 * **approvals** (R1) — a card per `approval.requested`, Approve/Deny sending
   `{"type":"approval","id":…,"decision":…}` so the *gateway* POSTs
-  `/v1/approvals/{id}/approve|deny`. The page never holds the upstream key.
+  `/v1/approvals/{id}/approve|deny`. The page never holds the upstream key;
+* **senses feed** (Spec 2) — one row per ingested sense event: source, kind,
+  urgency, the decision it drove and why;
+* **a2ui panels** (`CUSTOM {name:"a2ui.panel"}`) — a small local model's
+  research-note cards, a heading plus claims, each UNVERIFIED one flagged as
+  such;
+* **a2ui page** (`CUSTOM {name:"a2ui.page"}`) — a whole custom dashboard the
+  same kind of model authors, rewrites wholesale, and can read back unchanged —
+  the panel format scaled from a card to a page. Format, catalog and the
+  graceful-degradation contract are `cockpit/PAGE_FORMAT.md`;
+* **session replay** (R8) — the logged event sequence for an auto-picked
+  session, Load fetches it and the scrubber walks it.
 
-A fifth surface, the **a2ui page** (`CUSTOM {name:"a2ui.page"}`), is a whole
-custom dashboard a small local model authors, rewrites wholesale, and can read
-back unchanged — the panel format scaled from a card to a page. Format,
-catalog and the graceful-degradation contract are `cockpit/PAGE_FORMAT.md`.
+The Talk/compose box sends a chat turn and streams the reply into activity —
+`cockpit/check.sh` drives it too, though it is the input, not one of the eight.
 
 ```sh
 python3 -m http.server 8080 --directory cockpit
@@ -85,7 +94,7 @@ in a header, so it goes as the socket's first frame.
 
 `cockpit/check.sh` is the gate: it serves the page against a stdlib WebSocket
 carrying the real `Translator` output for fake bus frames, drives
-chrome-headless-shell over CDP, asserts the four surfaces, clicks Approve for
+chrome-headless-shell over CDP, asserts the eight surfaces, clicks Approve for
 real and checks the POST arrived.
 
 ## The avatar

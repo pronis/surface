@@ -1,4 +1,4 @@
-"""Grades the cockpit page: a real browser, a real click, seven surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, eight surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
@@ -8,8 +8,9 @@ Spec 2's ingest contract shape — never senses/'s own code; likewise the a2ui
 panel below stands in for R3's research operator, which has not landed),
 never the surface's own code.
 
-Drive-by-CDP rather than `--dump-dom`: the page's six surfaces only exist after
-a socket round-trip, and `--virtual-time-budget` fast-forwards timers past it.
+Drive-by-CDP rather than `--dump-dom`: the page's eight surfaces only exist
+after a socket round-trip, and `--virtual-time-budget` fast-forwards timers
+past it.
 """
 
 from __future__ import annotations
@@ -565,7 +566,12 @@ def main() -> int:
               f"to a broken one: unknown={chatted['page']['unknown']} still degraded gracefully")
         print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
               f"scrubbing changes the shown event")
-        print(f"OK: cockpit renders eight surfaces ({len(png) // 1024}KB painted, {shot})")
+        # strip, activity, ledger, approvals, senses, panels, page, replay — compose
+        # drives the turn but isn't itself one of the rendered surfaces.
+        surfaces = ("strip", "activity", "ledger", "approvals",
+                    "senses", "panels", "page", "replay")
+        print(f"OK: cockpit renders {len(surfaces)} surfaces "
+              f"({len(png) // 1024}KB painted, {shot})")
         return 0
     finally:
         browser.terminate()

@@ -223,4 +223,7 @@ async def test_a_failing_chat_relay_surfaces_as_a_run_error():
 
     gateway._chat = broken
     await gateway.run_chat({"messages": [{"role": "user", "content": "x"}]})
-    assert gateway.state.state["avatar"]["mode"] == "idle"
+    events = gateway.log.replay(gateway.translator.session_id)
+    errors = [e for e in events if e["type"] == AG.RUN_ERROR]
+    assert len(errors) == 1, f"expected one RUN_ERROR, got {[e['type'] for e in events]}"
+    assert errors[0]["message"] == "upstream refused"

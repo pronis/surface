@@ -210,7 +210,12 @@ class Gateway:
                      value={"sessionId": session_id, "events": events})
 
     async def resolve_approval(self, message: dict) -> None:
-        """One approval answer: POST to the existing REST, never an emitted event."""
+        """One approval answer: POST to the existing REST, no event on success.
+
+        A failed POST still can't kill the socket, but the operator's card must
+        not sit "answered" while nothing actually happened upstream — so failure
+        gets a CUSTOM event the cockpit can use to unstick it.
+        """
         if self._approvals is None:
             return
         action_id = message.get("id")
@@ -221,6 +226,14 @@ class Gateway:
             await self._approvals(str(action_id), decision, always=bool(message.get("always")))
         except Exception as exc:  # noqa: BLE001 - a failed POST must not kill the socket
             logger.warning("approval %s %s failed: %s", action_id, decision, exc)
+            await self.emit([
+                event(
+                    AG.CUSTOM,
+                    self.translator.session_id,
+                    name="approval.failed",
+                    value={"id": str(action_id), "decision": decision, "reason": str(exc)},
+                )
+            ])
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

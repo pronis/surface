@@ -13,7 +13,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
-from tests.fakes import approval_resolver, bus, chat_source, chunk
+from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
 
 TOKEN = "shared-local-token"
 AGENT = "agent-uuid-1"
@@ -144,6 +144,18 @@ async def test_an_approval_answer_is_posted_never_emitted(running):
     gateway._approvals = approval_resolver(calls)
     await gateway.resolve_approval({"id": "a1", "decision": "approve", "always": True})
     assert calls == [("a1", "approve", True)]
+
+
+async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(running):
+    gateway, url = running
+    gateway._approvals = failing_approval_resolver("upstream exploded")
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await gateway.resolve_approval({"id": "a1", "decision": "approve"})
+        failed = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert failed["type"] == AG.CUSTOM
+    assert failed["name"] == "approval.failed"
+    assert failed["value"] == {"id": "a1", "decision": "approve", "reason": "upstream exploded"}
 
 
 async def test_an_approval_answer_with_no_resolver_configured_is_a_noop():

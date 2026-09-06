@@ -678,6 +678,14 @@ function custom(ev) {
     model.page = value;
     renderPage();
     pushRow("page", (value && value.component) || "page", "", ev.timestamp);
+  } else if (ev.name === "approval.failed") {
+    const id = approvalId(value);
+    const card = el.approvals.querySelector(`[data-approval="${CSS.escape(id)}"]`);
+    if (card) {
+      card.classList.remove("answered");
+      for (const b of card.querySelectorAll(".buttons button")) b.disabled = false;
+    }
+    pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();

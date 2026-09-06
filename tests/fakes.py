@@ -76,3 +76,14 @@ def approval_resolver(calls: list[tuple[str, str, bool]]):
         return {"status": decision, "id": action_id}
 
     return resolve
+
+
+def failing_approval_resolver(reason: str):
+    """An `ApprovalResolver` that always raises, for the failure-event path."""
+
+    async def resolve(action_id: str, decision: str, *, always: bool = False) -> dict:
+        raise RuntimeError(reason)
+
+    return resolve
+
+    return resolve

@@ -1,8 +1,33 @@
 :root {
-  --bg: #0d1013; --panel: #14181d; --line: #232a31; --ink: #d7dde3; --dim: #7c8894;
-  --ok: #4ea87a; --warn: #d9a441; --bad: #d9604a; --accent: #5aa9d6;
+  /* One background, panels as translucent layers over it, hairlines for edges:
+     depth comes from stacking, never from drop shadows. */
+  --bg: #090c10; --panel: #11161c; --line: #1f272f; --ink: #d9e1e8; --dim: #7d8a96;
+  --layer-1: rgba(17, 22, 28, .82); --layer-2: rgba(255, 255, 255, .035);
+  --layer-3: rgba(255, 255, 255, .07); --hair: rgba(255, 255, 255, .07);
+  /* One hue per state, and only the avatar ring's own (avatar/body.js RING and
+     CUE_RING) so the face and the page agree on what a colour means: teal is
+     idle/listening, violet thinking, amber speaking/working, green success,
+     red warning, blue uncertainty. Channels, so a rule can pick its own alpha. */
+  --teal: 0, 229, 204; --violet: 139, 92, 246; --amber: 245, 158, 11;
+  --green: 74, 222, 128; --red: 239, 68, 68; --blue: 96, 165, 250;
+  --ok: rgb(var(--green)); --warn: rgb(var(--amber)); --bad: rgb(var(--red));
+  --accent: rgb(var(--teal)); --think: rgb(var(--violet)); --note: rgb(var(--blue));
+  --glow: rgba(var(--teal), .28); --edge: rgba(var(--teal), .14);
+  /* Glow is spent on live values only - spend, the lit dial, a running job -
+     so a lit thing on this page is always a thing that is happening now. */
+  --live: 0 0 10px rgba(var(--green), .45), 0 0 2px rgba(var(--green), .6);
+  --live-warn: 0 0 10px rgba(var(--amber), .45), 0 0 2px rgba(var(--amber), .6);
+  --live-bad: 0 0 12px rgba(var(--red), .5), 0 0 2px rgba(var(--red), .7);
+  /* Type: the system mono stack, every figure tabular so columns of numbers
+     stay columns while they tick; six sizes, three tracking widths. */
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
-  --glow: rgba(90, 169, 214, .28); --edge: rgba(90, 169, 214, .14);
+  --num: "tnum" 1, "zero" 0;
+  --fs-0: 10px; --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 15px; --fs-5: 22px;
+  --track: .1em; --track-wide: .16em; --track-tight: .04em;
+  /* Motion: one duration under the 200ms mark, one curve, gated at the bottom
+     of this file by prefers-reduced-motion. */
+  --t: 160ms; --ease: cubic-bezier(.2, .7, .2, 1);
+  --r: 6px; --r-s: 4px;
 }
 * { box-sizing: border-box; }
 body {

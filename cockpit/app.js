@@ -186,6 +186,9 @@ async function loadCatalog() {
     model.catalog = await res.json();
   } catch { return; }
   renderPanels();
+  // An a2ui.page CUSTOM frame can arrive over the socket before this fetch
+  // resolves and render against an empty catalog; re-render now it's in.
+  renderPage();
 }
 
 // -- the activity stream ----------------------------------------------------

@@ -31,6 +31,19 @@ without it the socket closes 1008.
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
 | `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon` | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
+| `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
+| `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
+
+**Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
+the sidecar GETs hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger` on
+`:18701`, with the same shared local token, and folds both into `/budget` in the
+gateway's state — so a client that reconnects sees the current number instead of
+having missed the frame that carried it. The owner's trust dial is not on either
+endpoint: it is read from `dream.toml`, and its daily-token allowance comes from
+a copy of hai-os's `TRUST_TABLE` (a sidecar may not import hai-os). Spend past
+0.8 of that allowance reports `mode: "terse"`, past all of it `"blocked"`. An
+unreadable `dream.toml`, or hai-context being down, leaves the dial and the mode
+`null` and retries — never a guessed zero.
 
 **Approvals have two sources behind that one flag.** `poll` GETs
 `/v1/approvals/pending` every couple of seconds and diffs it into the same

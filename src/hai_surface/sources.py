@@ -1,6 +1,6 @@
-"""The two OpenJarvis feeds, as async iterators the gateway does not have to know about.
+"""The OpenJarvis feeds and the budget poll, as async iterators the gateway ignores the shape of.
 
-Both are thin: everything shape-related lives in `translate`, so the tests drive
+All are thin: everything shape-related lives in `translate`, so the tests drive
 the translator with a fake source and no engine has to be running.
 """
 
@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import tomllib
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import websockets
@@ -20,6 +22,16 @@ logger = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 2.0
 POLL_INTERVAL = 2.0
+
+# hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
+CONTEXT_URL = "http://127.0.0.1:18701"
+
+# Copied, not imported: a sidecar may not depend on hai-os. The source is
+# `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
+# SOFT_BUDGET_RATIO. Change them there first, then here.
+DAILY_TOKENS = {"observer": 20_000, "assistant": 150_000, "partner": 750_000}
+SOFT_BUDGET_RATIO = 0.8
+CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
 
 
 async def bus_events(config: Config) -> AsyncIterator[dict]:
@@ -80,6 +92,85 @@ async def poll_approvals(
                 yield {"type": "approval_resolved", "data": {"id": action_id, "status": "resolved"}}
             seen = actions
             await asyncio.sleep(POLL_INTERVAL)
+
+
+def read_dial(path: str) -> str | None:
+    """The owner's trust dial out of hai-os's `dream.toml`, or None if it cannot be read.
+
+    The dial is the owner's, so the surface reports what it finds and never
+    substitutes a default: an unreadable file means "unknown", not "observer".
+    """
+    try:
+        with open(Path(path).expanduser(), "rb") as handle:
+            document = tomllib.load(handle)
+    except (OSError, ValueError):
+        return None
+    for keys in (("operator", "gates", "dial"), ("operator", "dial"), ("dial",)):
+        node: object = document
+        for key in keys:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, str):
+            return node.strip().lower()
+    return None
+
+
+def budget_mode(tokens_spent: object, daily_tokens: int | None) -> str | None:
+    """`trust.py`'s `daily_budget_mode`: a soft line at the ratio, a hard stop at the allowance."""
+    if daily_tokens is None or not isinstance(tokens_spent, int | float):
+        return None
+    if tokens_spent >= daily_tokens:
+        return "blocked"
+    if tokens_spent >= daily_tokens * SOFT_BUDGET_RATIO:
+        return "terse"
+    return "normal"
+
+
+def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
+    """The two hai-context bodies plus the dial, as one bus-shaped frame."""
+    daily_tokens = DAILY_TOKENS.get(dial or "")
+    tokens_spent = spent.get("tokens_spent")
+    return {
+        "type": "budget",
+        "data": {
+            "day": spent.get("day"),
+            "tokens_spent": tokens_spent,
+            "dial": dial,
+            "daily_tokens": daily_tokens,
+            "soft_ratio": SOFT_BUDGET_RATIO,
+            "mode": budget_mode(tokens_spent, daily_tokens),
+            "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+        },
+    }
+
+
+async def poll_budget(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
+
+    The bearer is the same shared local token this sidecar already presents
+    upstream. The dial and its allowance do not travel on either endpoint —
+    they come off `dream.toml` and the table copied above, because hai-os is
+    not importable from here. A failed poll yields nothing and retries, like
+    `poll_approvals`: a budget the surface cannot read is stale, never zero.
+    """
+    headers = {"Authorization": f"Bearer {config.token}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        while True:
+            try:
+                spent = await client.get(f"{CONTEXT_URL}/v1/tokens/spent", headers=headers)
+                spent.raise_for_status()
+                ledger = await client.get(f"{CONTEXT_URL}/v1/cloud/ledger", headers=headers)
+                ledger.raise_for_status()
+                frame = budget_frame(spent.json(), ledger.json(), read_dial(config.dream_toml))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - hai-context restarting is normal
+                logger.info("budget poll failed (%s); retrying", exc)
+                await asyncio.sleep(config.budget_poll_s)
+                continue
+            yield frame
+            await asyncio.sleep(config.budget_poll_s)
 
 
 async def resolve_approval(

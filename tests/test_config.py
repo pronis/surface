@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface.config import DEFAULT_PORT, Config, ConfigError
+from hai_surface.config import (
+    DEFAULT_BUDGET_POLL_S,
+    DEFAULT_DREAM_TOML,
+    DEFAULT_PORT,
+    Config,
+    ConfigError,
+)
 
 
 def test_the_token_is_read_from_the_shared_file(tmp_path):
@@ -75,3 +81,27 @@ def test_an_unknown_notifications_route_is_fatal(tmp_path):
     env = {"HAI_TOKEN_FILE": str(token_file), "HAI_SURFACE_NOTIFICATIONS_ROUTE": "webhook"}
     with pytest.raises(ConfigError):
         Config.from_env(env)
+
+
+def test_the_budget_poll_and_dream_toml_have_defaults(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("s3cret")
+    config = Config.from_env({"HAI_TOKEN_FILE": str(token_file)})
+    assert config.budget_poll_s == DEFAULT_BUDGET_POLL_S == 30.0
+    assert config.dream_toml == DEFAULT_DREAM_TOML
+    # The dial is hai-os's file; the sidecar only reads it.
+    assert DEFAULT_DREAM_TOML.endswith("/hai-os/background/dream.toml")
+
+
+def test_the_budget_poll_and_dream_toml_come_from_the_environment(tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("s3cret")
+    dream = tmp_path / "dream.toml"
+    env = {
+        "HAI_TOKEN_FILE": str(token_file),
+        "HAI_SURFACE_BUDGET_POLL_S": "5",
+        "HAI_SURFACE_DREAM_TOML": str(dream),
+    }
+    config = Config.from_env(env)
+    assert config.budget_poll_s == 5.0
+    assert config.dream_toml == str(dream)

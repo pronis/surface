@@ -12,7 +12,13 @@ from hai_surface.dbus_daemon import own_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
-from hai_surface.sources import bus_events, chat_frames, poll_approvals, resolve_approval
+from hai_surface.sources import (
+    bus_events,
+    chat_frames,
+    poll_approvals,
+    poll_budget,
+    resolve_approval,
+)
 
 
 async def run(config: Config) -> None:
@@ -29,6 +35,10 @@ async def run(config: Config) -> None:
 
     async def pump_approvals() -> None:
         async for payload in poll_approvals(config):
+            await gateway.ingest_bus(payload)
+
+    async def pump_budget() -> None:
+        async for payload in poll_budget(config):
             await gateway.ingest_bus(payload)
 
     async def pump_notifications() -> None:
@@ -51,7 +61,7 @@ async def run(config: Config) -> None:
             config.approvals_source,
             config.notifications_route,
         )
-        pumps = [pump_bus(), pump_notifications()]
+        pumps = [pump_bus(), pump_notifications(), pump_budget()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

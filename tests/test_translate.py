@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from hai_surface import sources
 from hai_surface.agui import EventType as AG
 from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator
-from tests.fakes import bus, chunk
+from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, bus, chunk
 
 AGENT = "agent-uuid-1"
 
@@ -258,3 +259,29 @@ def test_speaking_wins_over_working():
     assert only(t.speaking(True), AG.STATE_DELTA)["delta"][0]["value"] == "speaking"
     assert t.bus(bus("tool_call_start", agent=AGENT, tool="shell")) and t._avatar_mode == "speaking"
     assert only(t.speaking(False), AG.STATE_DELTA)["delta"][0]["value"] == "working"
+
+
+def _budget_frame(dial: str, *, fraction: float) -> dict:
+    """The two live bodies, with the day's spend moved to `fraction` of the allowance."""
+    daily = sources.DAILY_TOKENS[dial]
+    spent = {**TOKENS_SPENT_BODY, "tokens_spent": int(daily * fraction)}
+    return sources.budget_frame(spent, CLOUD_LEDGER_BODY, dial)
+
+
+def test_a_budget_frame_lands_on_the_budget_path_as_state():
+    t = Translator()
+    frame = sources.budget_frame(TOKENS_SPENT_BODY, CLOUD_LEDGER_BODY, "assistant")
+    delta = only(t.bus(frame), AG.STATE_DELTA)
+    assert delta["delta"] == [{"op": "add", "path": "/budget", "value": frame["data"]}]
+    assert delta["threadId"] == t.session_id
+
+
+def test_the_soft_line_turns_the_budget_terse_and_the_allowance_blocks_it():
+    t = Translator()
+    normal = only(t.bus(_budget_frame("assistant", fraction=0.0)), AG.STATE_DELTA)
+    assert normal["delta"][0]["value"]["mode"] == "normal"
+    at_soft_line = _budget_frame("assistant", fraction=sources.SOFT_BUDGET_RATIO)
+    soft = only(t.bus(at_soft_line), AG.STATE_DELTA)
+    assert soft["delta"][0]["value"]["mode"] == "terse"
+    hard = only(t.bus(_budget_frame("assistant", fraction=1.0)), AG.STATE_DELTA)
+    assert hard["delta"][0]["value"]["mode"] == "blocked"

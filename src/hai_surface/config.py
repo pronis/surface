@@ -20,6 +20,10 @@ DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
 # a no-op until dunst is stopped by hand (dbus/README.md).
 DEFAULT_NOTIFICATIONS_ROUTE = "daemon"
 NOTIFICATIONS_ROUTES = ("daemon", "monitor")
+DEFAULT_BUDGET_POLL_S = 30.0
+# hai-os owns the trust dial; this sidecar reads it off disk rather than
+# importing hai-os, which is not a dependency of any sidecar.
+DEFAULT_DREAM_TOML = "~/Documents/GitHub/hai-os/background/dream.toml"
 
 
 class ConfigError(RuntimeError):
@@ -39,6 +43,8 @@ class Config:
     session_log: str = DEFAULT_SESSION_LOG
     session_log_max_bytes: int = DEFAULT_SESSION_LOG_MAX_BYTES
     notifications_route: str = DEFAULT_NOTIFICATIONS_ROUTE
+    budget_poll_s: float = DEFAULT_BUDGET_POLL_S
+    dream_toml: str = DEFAULT_DREAM_TOML
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -72,6 +78,8 @@ class Config:
             raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
             approvals_source=approvals_source,
             notifications_route=notifications_route,
+            budget_poll_s=float(env.get("HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
+            dream_toml=env.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
             session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
                 env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)

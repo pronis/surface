@@ -87,3 +87,48 @@ def failing_approval_resolver(reason: str):
     return resolve
 
     return resolve
+
+
+#: hai-context's two budget bodies, measured live 2026-09-07 (`:18701`).
+TOKENS_SPENT_BODY = {
+    "day": "2026-09-07",
+    "since": "2026-09-06T22:00:00+00:00",
+    "until": "2026-09-07T22:00:00+00:00",
+    "tokens_spent": 2571,
+}
+CLOUD_LEDGER_BODY = {
+    "caps": {"per_day_usd": 5.0, "per_task_usd": 1.0, "per_month_usd": 50.0},
+    "spent_today_usd": 0.0,
+    "spent_this_month_usd": 0.0,
+    "configured": False,
+    "allow_auto": False,
+    "routes": [],
+}
+
+
+class FakeContext:
+    """In-process stand-in for hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger`."""
+
+    def __init__(self, spent: dict | None = None, ledger: dict | None = None) -> None:
+        self.spent = dict(TOKENS_SPENT_BODY if spent is None else spent)
+        self.ledger = dict(CLOUD_LEDGER_BODY if ledger is None else ledger)
+        self.bearers: list[str | None] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.bearers.append(request.headers.get("Authorization"))
+        if request.url.path == "/v1/tokens/spent":
+            return httpx.Response(200, json=self.spent)
+        if request.url.path == "/v1/cloud/ledger":
+            return httpx.Response(200, json=self.ledger)
+        return httpx.Response(404, json={})
+
+    @property
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handler)
+
+
+def dream_toml(path, dial: str):
+    """A `dream.toml` carrying only the one key this sidecar reads out of it."""
+    path.write_text(f'[operator.gates]\ndial = "{dial}"\n')
+    return str(path)
+

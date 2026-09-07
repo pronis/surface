@@ -1,15 +1,16 @@
-"""The SSE framing of the chat path, and the two approvals-source shapes."""
+"""The SSE framing of the chat path, the approvals-source shapes, and the budget poll."""
 
 from __future__ import annotations
 
 import asyncio
 
+import httpx
 import pytest
 
 from hai_surface import sources
 from hai_surface.config import Config
 from hai_surface.sources import parse_sse
-from tests.fakes import FakeApprovals
+from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, FakeApprovals, FakeContext, dream_toml
 
 TOKEN = "shared-local-token"
 
@@ -65,3 +66,60 @@ async def test_resolve_approval_posts_to_the_existing_rest():
 async def test_resolve_approval_rejects_an_unknown_decision():
     with pytest.raises(ValueError):
         await sources.resolve_approval(Config(token=TOKEN), "a1", "maybe")
+
+
+async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp_path):
+    fake = FakeContext()
+    dial = "assistant"
+    toml = dream_toml(tmp_path / "dream.toml", dial)
+    config = Config(token=TOKEN, budget_poll_s=0, dream_toml=toml)
+    gen = sources.poll_budget(config, transport=fake.transport)
+    try:
+        frame = await asyncio.wait_for(gen.__anext__(), 1)
+    finally:
+        await gen.aclose()
+    assert frame == {
+        "type": "budget",
+        "data": {
+            "day": TOKENS_SPENT_BODY["day"],
+            "tokens_spent": TOKENS_SPENT_BODY["tokens_spent"],
+            "dial": dial,
+            "daily_tokens": sources.DAILY_TOKENS[dial],
+            "soft_ratio": sources.SOFT_BUDGET_RATIO,
+            "mode": "normal",
+            "cloud": {
+                "spent_today_usd": CLOUD_LEDGER_BODY["spent_today_usd"],
+                "spent_this_month_usd": CLOUD_LEDGER_BODY["spent_this_month_usd"],
+                "configured": CLOUD_LEDGER_BODY["configured"],
+                "allow_auto": CLOUD_LEDGER_BODY["allow_auto"],
+            },
+        },
+    }
+    # The shared local token, the same one the sidecar presents upstream.
+    assert set(fake.bearers) == {f"Bearer {TOKEN}"}
+
+
+async def test_poll_budget_reports_an_unreadable_dial_as_unknown(tmp_path):
+    config = Config(token=TOKEN, budget_poll_s=0, dream_toml=str(tmp_path / "absent.toml"))
+    gen = sources.poll_budget(config, transport=FakeContext().transport)
+    try:
+        frame = await asyncio.wait_for(gen.__anext__(), 1)
+    finally:
+        await gen.aclose()
+    assert frame["data"]["dial"] is None
+    assert frame["data"]["daily_tokens"] is None
+    assert frame["data"]["mode"] is None
+
+
+async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
+    def unauthorized(request):
+        return httpx.Response(401, json={"detail": "no"})
+
+    toml = dream_toml(tmp_path / "d.toml", "partner")
+    config = Config(token=TOKEN, budget_poll_s=0.01, dream_toml=toml)
+    gen = sources.poll_budget(config, transport=httpx.MockTransport(unauthorized))
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(gen.__anext__(), 0.2)
+    finally:
+        await gen.aclose()

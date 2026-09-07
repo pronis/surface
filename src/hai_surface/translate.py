@@ -154,6 +154,16 @@ class Translator:
                     },
                 )
             ]
+        if name == "budget":
+            # State, not an event: a client that reconnects must see today's
+            # spend, and a missed frame would show it none.
+            return [
+                event(
+                    AG.STATE_DELTA,
+                    thread,
+                    delta=[{"op": "add", "path": "/budget", "value": dict(data)}],
+                )
+            ]
         if name == "a2ui_panel":
             return [event(AG.CUSTOM, thread, name="a2ui.panel", value=data.get("panel", data))]
         if name == "a2ui_page":

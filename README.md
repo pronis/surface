@@ -114,6 +114,23 @@ and `selftest.py` asserts against it. The choice persists in `localStorage`
 that one load and is then remembered like a click; an unknown name falls back
 to what's stored.
 
+**Design system.** `cockpit/style.css` opens with one `:root` token block and
+every rule below it draws from that block, so the page's look is set in one
+place. The palette is the avatar ring's own state hues (`avatar/body.js`):
+teal for idle and listening, violet for thinking, amber for working, green,
+red and blue for the success, warning and uncertainty cues, each as an RGB
+channel triple (`--teal`, `--amber`, …) so a rule can set its own alpha, with
+`--ok`/`--warn`/`--bad`/`--accent` resolved from them. Depth is layered
+translucent panels (`--layer-1..3`) over the HUD grid with a single hairline
+(`--hair`) for every edge, never a drop shadow. Glow (`--live`, `--live-warn`,
+`--live-bad`) is spent only on values that are live right now: the link dot,
+the lit dial stop, the spend bar, a hot count, a running run. Type is the
+system mono stack with tabular figures everywhere (`--num`), six sizes
+(`--fs-0..5`). Motion is one duration under 200 ms (`--t`) for value changes
+and mode switches, and `prefers-reduced-motion: reduce` turns all of it off.
+The design target is 1440x900; under 1100px the side column narrows so Morning
+still reads at 1024 on a laptop.
+
 ```sh
 python3 -m http.server 8080 --directory cockpit
 # then http://127.0.0.1:8080/?token=<the shared token>

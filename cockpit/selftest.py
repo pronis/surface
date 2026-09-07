@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -285,8 +286,21 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 continue
             if message.get("type") == "chat":
-                # Mirrors Gateway.run_chat: chat_start on the first frame, then
-                # every frame (including that one) through chat_chunk.
+                # Mirrors Gateway.run_chat: the user's own turn goes out first,
+                # as its own TEXT_MESSAGE_START/CONTENT/END, then chat_start on
+                # the first reply frame, then every frame through chat_chunk.
+                incoming = message.get("messages") or []
+                if incoming:
+                    text = str(incoming[-1].get("content", ""))
+                    message_id = f"user-{uuid.uuid4().hex[:12]}"
+                    for ev in [
+                        event(AG.TEXT_MESSAGE_START, translator.session_id,
+                              messageId=message_id, role="user"),
+                        event(AG.TEXT_MESSAGE_CONTENT, translator.session_id,
+                              messageId=message_id, delta=text),
+                        event(AG.TEXT_MESSAGE_END, translator.session_id, messageId=message_id),
+                    ]:
+                        send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 for i, frame in enumerate(CHAT_REPLY_FRAMES):
                     if i == 0:
                         for ev in translator.chat_start(str(frame["id"])):

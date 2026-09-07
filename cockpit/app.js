@@ -483,12 +483,14 @@ function appendBubble(id, delta) {
 }
 
 /** The reply is not held here as the source of truth — MESSAGES_SNAPSHOT is,
-    same as the run ledger reads off ACTIVITY_* rather than its own count. */
+    same as the run ledger reads off ACTIVITY_* rather than its own count. The
+    bubble itself isn't added here either: the gateway now echoes the turn
+    back as its own TEXT_MESSAGE_START/CONTENT/END, so drawing it here too
+    would double it up. */
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
   const text = el.composeInput.value.trim();
   if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
-  addBubble(null, "user", text);
   model.chatMessages.push({ role: "user", content: text });
   socket.send(JSON.stringify({ type: "chat", messages: model.chatMessages }));
   el.composeInput.value = "";
@@ -634,8 +636,12 @@ function handle(ev) {
     case "TEXT_MESSAGE_END": {
       // Folded into model.chatMessages so the next turn carries this reply as
       // context — the gateway's own MESSAGES_SNAPSHOT is still the resync truth.
+      // The user's own turn is already in there (pushed on submit), so only an
+      // assistant bubble needs folding in here.
       const bubble = msgNodes.get(ev.messageId);
-      if (bubble) model.chatMessages.push({ role: "assistant", content: bubble.textContent });
+      if (bubble && !bubble.classList.contains("msg-user")) {
+        model.chatMessages.push({ role: "assistant", content: bubble.textContent });
+      }
       break;
     }
     case "CUSTOM":

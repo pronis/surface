@@ -110,7 +110,9 @@ mode that shows it. A section outside the current mode is `hidden`, never
 removed, so the socket keeps filling it. Which modes show a section is its
 `data-modes` attribute in `index.html` — the one table, `modes.js` applies it
 and `selftest.py` asserts against it. The choice persists in `localStorage`
-(`hai.mode`).
+(`hai.mode`). A `?mode=<name>` query parameter overrides the stored choice for
+that one load and is then remembered like a click; an unknown name falls back
+to what's stored.
 
 ```sh
 python3 -m http.server 8080 --directory cockpit

@@ -102,5 +102,9 @@
 
   let stored = null;
   try { stored = localStorage.getItem(KEY); } catch { /* same */ }
-  apply(stored || DEFAULT);
+  // A launcher outside the page (avatar window, a morning shortcut) opens a
+  // mode via the URL; it wins over the stored choice for this one load, then
+  // is remembered like a click. An unknown name falls to the stored/default path.
+  const wanted = new URLSearchParams(location.search).get("mode");
+  apply(modes.includes(wanted) ? wanted : (stored || DEFAULT));
 })();

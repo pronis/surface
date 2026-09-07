@@ -664,6 +664,26 @@ def main() -> int:
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
         if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != sorted(modes["table"]):
             return fail(f"key 4 did not return to cockpit: {keyed}")
+
+        # ?mode=: a launcher outside the page opens a mode via the URL; it
+        # wins for that load and is then remembered like a click, but an
+        # unknown mode falls to what's stored, not to cockpit.
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=research")
+        queried = until(lambda: cdp.evaluate(MODE_STATE),
+                        lambda st: st.get("mode") == "research"
+                        and st.get("stored") == "research", 5)
+        if not queried or queried.get("mode") != "research" or queried.get("stored") != "research":
+            return fail(f"?mode=research did not switch and store: {queried}")
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=bogus")
+        bogus = until(lambda: cdp.evaluate(MODE_STATE),
+                      lambda st: st.get("mode") == "research"
+                      and st.get("stored") == "research", 5)
+        if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
+            return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
         if cdp.errors:
             return fail("; ".join(cdp.errors))
 

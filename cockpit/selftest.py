@@ -625,8 +625,9 @@ def main() -> int:
         missing = [i for i, m in modes["table"].items() if not m]
         if missing:
             return fail(f"surfaces without a data-modes section: {missing}")
-        if [b["mode"] for b in modes["buttons"]] != ["morning", "coding", "research", "cockpit"]:
-            return fail(f"mode strip wrong: {modes['buttons']}")
+        strip = [b["mode"] for b in modes["buttons"]]
+        if strip != ["morning", "coding", "research", "cockpit"]:
+            return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
             return fail(f"default mode is not cockpit: {first}")
@@ -635,8 +636,9 @@ def main() -> int:
             cdp.click(b["x"], b["y"])
             want = sorted(i for i, m in modes["table"].items() if b["mode"] in m)
             got = until(lambda: cdp.evaluate(MODE_STATE),
-                        lambda st: st["mode"] == b["mode"] and sorted(st["visible"]) == want, 5)
-            if got["mode"] != b["mode"] or got["stored"] != b["mode"] or got["active"] != [b["mode"]]:
+                        lambda st, mode=b["mode"], want=want:
+                        st["mode"] == mode and sorted(st["visible"]) == want, 5)
+            if (got["mode"], got["stored"], got["active"]) != (b["mode"], b["mode"], [b["mode"]]):
                 return fail(f"clicking {b['mode']} did not switch: {got}")
             if sorted(got["visible"]) != want:
                 return fail(f"{b['mode']} shows {sorted(got['visible'])}, data-modes says {want}")
@@ -655,7 +657,8 @@ def main() -> int:
         cdp.call("Input.insertText", text="morn")
         cdp.key("Enter", "Enter", text="\r")
         picked = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "morning", 5)
-        if picked["mode"] != "morning" or cdp.evaluate("document.getElementById('palette').open"):
+        still_open = cdp.evaluate("document.getElementById('palette').open")
+        if picked["mode"] != "morning" or still_open:
             return fail(f"palette Enter did not switch to morning: {picked}")
         cdp.key("4", "Digit4", text="4")
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
@@ -687,7 +690,8 @@ def main() -> int:
         print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 4 came back")
         print("ok modes     " + ", ".join(
             f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
-            for m, kb in mode_shots.items()) + f" ({shot.parent}/cockpit-selftest-<mode>.png)")
+            for m, kb in mode_shots.items())
+            + f" ({shot.parent}/cockpit-selftest-<mode>.png)")
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust —
         # compose drives the turn but isn't itself one of the rendered surfaces.
         surfaces = ("strip", "activity", "ledger", "approvals",

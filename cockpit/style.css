@@ -84,28 +84,27 @@ main > [hidden] { display: none; }
 body:not([data-mode]) main, body[data-mode="cockpit"] main {
   grid-template-columns: 1fr 1fr 1fr 380px;
   grid-template-rows:
-    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.15fr);
+    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr) minmax(0, 1.15fr);
   grid-template-areas:
-    "talk activity page approvals"
-    "talk activity page senses"
-    "talk activity page panels"
-    "talk activity page ledger"
-    "talk activity page trust"
-    "talk activity page replay";
+    "talk activity page  approvals"
+    "talk activity page  senses"
+    "talk activity page  panels"
+    "talk activity page  ledger"
+    "talk activity trust replay";
 }
 body[data-mode="morning"] main {
   grid-template-columns: 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .55fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
   grid-template-areas: "page approvals" "page senses" "page trust";
 }
 body[data-mode="coding"] main {
   grid-template-columns: 1fr 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, .4fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas: "talk activity ledger" "talk activity trust";
 }
 body[data-mode="research"] main {
   grid-template-columns: 380px 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr) minmax(0, .4fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas: "panels page talk" "panels page trust";
 }
 [data-surface="talk"] { grid-area: talk; }
@@ -226,8 +225,9 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose button { align-self: flex-end; }
 
-/* Five short lines: the panel keeps them whole rather than scrolling them
-   away when the side column is squeezed — the feeds above it scroll instead. */
+/* Five short lines, kept whole however squeezed the column is: every mode
+   gives Trust an auto-sized grid row, and flex:none holds the same in a flex
+   column. The feeds beside it are the ones that scroll. */
 .panel.trust-panel { flex: none; }
 .trust { display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
 .dial { display: flex; gap: 6px; }

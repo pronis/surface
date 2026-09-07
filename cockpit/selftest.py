@@ -515,6 +515,7 @@ MODE_STATE = """(() => ({
   visible: ['strip', 'transcript', 'stream', 'page', 'approvals', 'senses-body',
             'panels', 'ledger-body', 'trust-dial', 'replay-scrubber']
     .filter(id => document.getElementById(id).getClientRects().length > 0),
+  panels: [...document.querySelectorAll('#panels .a2ui-heading')].map(h => h.textContent),
 }))()"""
 
 SCRUB_TO_START = """(() => {
@@ -620,7 +621,7 @@ def main() -> int:
 
         # The mode shell: a real click on each mode button, the visible ids
         # checked against the page's own data-modes table, one painted shot per
-        # mode. Cockpit is clicked last so the closing shot is the whole page.
+        # mode.
         modes = cdp.evaluate(MODE_TABLE)
         missing = [i for i, m in modes["table"].items() if not m]
         if missing:
@@ -684,6 +685,22 @@ def main() -> int:
                       and st.get("stored") == "research", 5)
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
+
+        # The closing shot is the evidence for the line printed beside it, so it
+        # is taken back in cockpit and only once the page is whole again: those
+        # two navigations reloaded it in research, and the catalog the panels
+        # and the page render through arrives 1.5s after every load.
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=cockpit")
+        # .get: mid-navigation the document has no body dataset yet, so the
+        # probe comes back without those keys rather than with empty ones.
+        whole = until(lambda: cdp.evaluate(MODE_STATE),
+                      lambda st: st.get("mode") == "cockpit"
+                      and sorted(st.get("visible", [])) == sorted(modes["table"])
+                      and bool(st.get("panels")), 10)
+        if not whole or whole.get("mode") != "cockpit" or not whole.get("panels"):
+            return fail(f"the page did not come back whole in cockpit for the shot: {whole}")
         if cdp.errors:
             return fail("; ".join(cdp.errors))
 

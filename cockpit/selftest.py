@@ -487,13 +487,18 @@ BUTTON = """(() => {
 
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
 
+# Every section the socket fills, keyed by one id inside it. This is the roster
+# both probes below and the closing count read, so a tenth surface is added here
+# once, not in three places.
+MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
+            "panels", "ledger-body", "trust-dial", "replay-scrubber"]
+
 # The mode shell's one table: each section's data-modes, keyed by the id the
 # socket fills inside it — the expectation below is derived from this, never
 # written out a second time. Visible means it has a box: hidden sections
 # keep their content and their id but no layout.
 MODE_TABLE = """(() => {
-  const ids = ['strip', 'transcript', 'stream', 'page', 'approvals', 'senses-body',
-               'panels', 'ledger-body', 'trust-dial', 'replay-scrubber'];
+  const ids = """ + json.dumps(MODE_IDS) + """;
   const table = {};
   for (const id of ids) {
     const s = document.getElementById(id).closest('[data-modes]');
@@ -512,8 +517,7 @@ MODE_STATE = """(() => ({
   mode: document.body.dataset.mode,
   stored: localStorage.getItem('hai.mode'),
   active: [...document.querySelectorAll('#modes button.active')].map(b => b.dataset.mode),
-  visible: ['strip', 'transcript', 'stream', 'page', 'approvals', 'senses-body',
-            'panels', 'ledger-body', 'trust-dial', 'replay-scrubber']
+  visible: """ + json.dumps(MODE_IDS) + """
     .filter(id => document.getElementById(id).getClientRects().length > 0),
   panels: [...document.querySelectorAll('#panels .a2ui-heading')].map(h => h.textContent),
 }))()"""
@@ -729,10 +733,11 @@ def main() -> int:
             f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
             for m, kb in mode_shots.items())
             + f" ({shot.parent}/cockpit-selftest-<mode>.png)")
-        # strip, activity, ledger, approvals, senses, panels, page, replay, trust —
-        # compose drives the turn but isn't itself one of the rendered surfaces.
-        surfaces = ("strip", "activity", "ledger", "approvals",
-                    "senses", "panels", "page", "replay", "trust")
+        # strip, activity, ledger, approvals, senses, panels, page, replay, trust:
+        # every section of the roster but the compose box, which drives the turn
+        # without being one of the rendered surfaces. Counted off the roster so
+        # this line cannot keep claiming nine once the page carries ten.
+        surfaces = [i for i in modes["table"] if i != "transcript"]
         print(f"OK: cockpit renders {len(surfaces)} surfaces "
               f"({len(png) // 1024}KB painted, {shot})")
         return 0

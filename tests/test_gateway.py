@@ -13,6 +13,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
+from hai_surface.state import SurfaceState
 from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
 
 TOKEN = "shared-local-token"
@@ -122,6 +123,29 @@ async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
         await asyncio.wait_for(ws.recv(), 5)
         messages = json.loads(await asyncio.wait_for(ws.recv(), 5))["messages"]
     assert [(m["role"], m["content"]) for m in messages] == [
+        ("user", "hey"),
+        ("assistant", "hi there"),
+    ]
+
+
+async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
+    log = SessionLog()
+    gateway = Gateway(
+        Config(token=TOKEN, host="127.0.0.1", port=0),
+        chat=chat_source(
+            [
+                chunk("chatcmpl-abc"),
+                chunk("chatcmpl-abc", content="hi there"),
+                chunk("chatcmpl-abc", finish="stop"),
+            ]
+        ),
+        log=log,
+    )
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hey"}]})
+    replayed = SurfaceState()
+    for ev in log.replay(gateway.translator.session_id):
+        replayed.apply(ev)
+    assert [(m["role"], m["content"]) for m in replayed.messages] == [
         ("user", "hey"),
         ("assistant", "hi there"),
     ]

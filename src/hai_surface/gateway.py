@@ -240,9 +240,14 @@ class Gateway:
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]
-            self.state.add_user_message(
-                str(last.get("content", "")), f"user-{uuid.uuid4().hex[:12]}"
-            )
+            message_id = f"user-{uuid.uuid4().hex[:12]}"
+            content = str(last.get("content", ""))
+            thread = self.translator.session_id
+            await self.emit([
+                event(AG.TEXT_MESSAGE_START, thread, messageId=message_id, role="user"),
+                event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=content),
+                event(AG.TEXT_MESSAGE_END, thread, messageId=message_id),
+            ])
         started = False
         try:
             async for chunk in self._chat(request):

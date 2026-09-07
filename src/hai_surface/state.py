@@ -45,9 +45,6 @@ class SurfaceState:
             if message is not None:
                 self._append(message)
 
-    def add_user_message(self, content: str, message_id: str) -> None:
-        self._append({"id": message_id, "role": "user", "content": content})
-
     def _append(self, message: dict) -> None:
         self.messages.append(message)
         del self.messages[:-MAX_MESSAGES]

@@ -153,6 +153,24 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose button { align-self: flex-end; }
 
+.trust { display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
+.dial { display: flex; gap: 6px; }
+.dial span {
+  flex: 1; text-align: center; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--dim); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+}
+.dial span.lit { color: var(--ok); border-color: #23372e; background: #12201a; }
+.bar { position: relative; height: 8px; background: #1d242a; border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--ok); }
+.bar.warn i { background: var(--warn); }
+.bar.bad i { background: var(--bad); }
+.bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
+.trust-line { color: var(--dim); }
+.trust-line em { color: var(--ink); font-style: normal; }
+#trust-mode { text-transform: uppercase; font-size: 11px; letter-spacing: .08em; }
+.bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
+.bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
+
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
 .replay-controls select {

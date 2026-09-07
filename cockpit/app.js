@@ -1,6 +1,6 @@
-/* The cockpit: one AG-UI socket in, eight surfaces out — activity, ledger,
+/* The cockpit: one AG-UI socket in, nine surfaces out — activity, ledger,
    impaired strip, approvals, senses feed, a2ui panels, an a2ui page
-   (PAGE_FORMAT.md), session replay. No build step and no dependency: the page is
+   (PAGE_FORMAT.md), session replay, trust (the dial and the day's budget). No build step and no dependency: the page is
    served as-is from any static root, and every shape it reads is Spec 1's.
 
    Query parameters, all optional:
@@ -41,7 +41,10 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
-  page: $("page") };
+  page: $("page"),
+  trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
+  trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
+  trustCloud: $("trust-cloud"), trustDay: $("trust-day") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -241,6 +244,33 @@ function renderLedger() {
   }
   el.tokens.textContent = tokens.toLocaleString();
   el.cost.textContent = costed ? "$" + cost.toFixed(4) : "—";
+}
+
+// -- trust (state.budget: the dial, today's tokens against the allowance, the cloud ledger)
+
+const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
+
+function renderTrust() {
+  const b = model.state.budget;
+  for (const s of el.trustDial.children) s.classList.toggle("lit", !!b && s.dataset.dial === b.dial);
+  if (!b) return;
+  const spent = Number(b.tokens_spent) || 0;
+  const cap = Number(b.daily_tokens) || 0;
+  const pct = cap ? Math.min(100, (spent / cap) * 100) : 0;
+  el.trustFill.style.width = pct.toFixed(1) + "%";
+  el.trustFill.dataset.pct = pct.toFixed(1);
+  el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
+  el.trustBar.className = "bar" + (b.mode === "blocked" ? " bad" : b.mode === "terse" ? " warn" : "");
+  el.trustTokens.textContent = cap
+    ? `${spent.toLocaleString()} / ${cap.toLocaleString()} tokens`
+    : `${spent.toLocaleString()} tokens, no allowance for this dial`;
+  el.trustMode.textContent = b.mode || "";
+  const c = b.cloud || {};
+  el.trustCloud.textContent = c.configured === false
+    ? "no cloud route"
+    : `cloud ${usd(c.spent_today_usd)} today, ${usd(c.spent_this_month_usd)} this month · `
+      + (c.allow_auto ? "auto allowed" : "asks first");
+  el.trustDay.textContent = b.day ? `counting ${b.day}` : "";
 }
 
 // -- replay (R8: pick a past session, scrub through its logged sequence) ----
@@ -561,6 +591,7 @@ function handle(ev) {
       renderLedger();
       renderStrip();
       renderPage();
+      renderTrust();
       break;
     }
     case "STATE_DELTA":
@@ -568,6 +599,7 @@ function handle(ev) {
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       renderPage();
+      renderTrust();
       break;
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,

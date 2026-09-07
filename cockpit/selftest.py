@@ -1,4 +1,4 @@
-"""Grades the cockpit page: a real browser, a real click, eight surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, nine surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
@@ -8,7 +8,7 @@ Spec 2's ingest contract shape — never senses/'s own code; likewise the a2ui
 panel below stands in for R3's research operator, which has not landed),
 never the surface's own code.
 
-Drive-by-CDP rather than `--dump-dom`: the page's eight surfaces only exist
+Drive-by-CDP rather than `--dump-dom`: the page's nine surfaces only exist
 after a socket round-trip, and `--virtual-time-budget` fast-forwards timers
 past it.
 """
@@ -93,6 +93,12 @@ FRAMES = [
             ]},
         ],
     }}),
+    # The gateway's budget poll (sources.budget_frame), one frame: the day's
+    # spend against the dial's allowance, and hai-context's cloud ledger.
+    ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
+                "daily_tokens": 150000, "soft_ratio": 0.8, "mode": "normal",
+                "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
+                          "configured": True, "allow_auto": False}}),
 ]
 
 # PAGE_FORMAT.md: structure (authored once) + data model (ticked separately).
@@ -434,6 +440,15 @@ SUMMARY = """(() => {
       errors: document.querySelectorAll('#page .a2ui-error').length,
       roundTrip: window.__cockpit ? JSON.stringify(window.__cockpit.page) : null,
     },
+    trust: {
+      dial: [...document.querySelectorAll('#trust-dial .lit')].map(s => s.dataset.dial),
+      pct: document.getElementById('trust-fill').dataset.pct || null,
+      barClass: document.getElementById('trust-bar').className,
+      tokens: document.getElementById('trust-tokens').textContent,
+      mode: document.getElementById('trust-mode').textContent,
+      cloud: document.getElementById('trust-cloud').textContent,
+      day: document.getElementById('trust-day').textContent,
+    },
     replaySessions: [...document.querySelectorAll('#replay-session option')]
       .map(o => o.value).filter(Boolean),
     replayMax: document.getElementById('replay-scrubber').max,
@@ -580,10 +595,12 @@ def main() -> int:
               f"to a broken one: unknown={chatted['page']['unknown']} still degraded gracefully")
         print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
               f"scrubbing changes the shown event")
-        # strip, activity, ledger, approvals, senses, panels, page, replay — compose
-        # drives the turn but isn't itself one of the rendered surfaces.
+        print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
+              f"{before['trust']['mode']}, {before['trust']['cloud']}")
+        # strip, activity, ledger, approvals, senses, panels, page, replay, trust —
+        # compose drives the turn but isn't itself one of the rendered surfaces.
         surfaces = ("strip", "activity", "ledger", "approvals",
-                    "senses", "panels", "page", "replay")
+                    "senses", "panels", "page", "replay", "trust")
         print(f"OK: cockpit renders {len(surfaces)} surfaces "
               f"({len(png) // 1024}KB painted, {shot})")
         return 0
@@ -646,6 +663,17 @@ def check_render(s: dict) -> list[str]:
             bad.append(f"unverified claim not flagged: {panel['claims'][1]}")
         if panel["unknown"]:
             bad.append(f"panel rendered an unknown-component fallback: {panel}")
+    trust = s["trust"]
+    if trust["dial"] != ["assistant"]:
+        bad.append(f"trust dial not lit on assistant: {trust['dial']}")
+    if trust["pct"] != "12.3" or trust["barClass"] != "bar":
+        bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
+    if trust["tokens"] != "18,422 / 150,000 tokens" or trust["mode"] != "normal":
+        bad.append(f"trust token line wrong: {trust['tokens']!r} {trust['mode']!r}")
+    if trust["cloud"] != "cloud $0.31 today, $4.20 this month · asks first":
+        bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
+    if trust["day"] != "counting 2026-09-07":
+        bad.append(f"trust day wrong: {trust['day']!r}")
     return bad
 
 

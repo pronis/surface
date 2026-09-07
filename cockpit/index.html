@@ -64,6 +64,22 @@
         <tfoot><tr><td colspan="4">total</td><td id="total-tokens">0</td><td id="total-cost">—</td></tr></tfoot>
       </table>
     </section>
+    <!-- The dial, the day's token line and the cloud ledger, all read off state.budget:
+         the gateway polls hai-context, the page fetches nothing itself. -->
+    <section class="panel">
+      <h2>Trust</h2>
+      <div class="trust">
+        <div id="trust-dial" class="dial">
+          <span data-dial="observer">observer</span>
+          <span data-dial="assistant">assistant</span>
+          <span data-dial="partner">partner</span>
+        </div>
+        <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
+        <div class="trust-line"><em id="trust-tokens">—</em> <span id="trust-mode"></span></div>
+        <div id="trust-cloud" class="trust-line">no budget yet</div>
+        <div id="trust-day" class="trust-line"></div>
+      </div>
+    </section>
     <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
     <section class="panel">
       <h2>Replay</h2>

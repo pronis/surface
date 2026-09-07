@@ -67,7 +67,7 @@ costs latency and nothing else. A client can ask for the same with
 ## The cockpit page
 
 `cockpit/` is one static page — no build step, no dependency — served from any
-static root and pointed at the gateway. Eight surfaces, all fed by the same
+static root and pointed at the gateway. Nine surfaces, all fed by the same
 socket:
 
 * **activity** — runs, steps and tool calls, each tool row growing in place from
@@ -90,10 +90,15 @@ socket:
   the panel format scaled from a card to a page. Format, catalog and the
   graceful-degradation contract are `cockpit/PAGE_FORMAT.md`;
 * **session replay** (R8) — the logged event sequence for an auto-picked
-  session, Load fetches it and the scrubber walks it.
+  session, Load fetches it and the scrubber walks it;
+* **trust** — `state.budget`, as the gateway's poll of hai-context puts it
+  there: the dial with the current position lit, today's tokens as one bar
+  over the dial's allowance with the soft line marked (warn past it, bad at
+  `blocked`), the cloud spend today and this month or "no cloud route", and
+  the day it counts. The page fetches nothing itself.
 
 The Talk/compose box sends a chat turn and streams the reply into activity —
-`cockpit/check.sh` drives it too, though it is the input, not one of the eight.
+`cockpit/check.sh` drives it too, though it is the input, not one of the nine.
 
 ```sh
 python3 -m http.server 8080 --directory cockpit
@@ -107,7 +112,7 @@ in a header, so it goes as the socket's first frame.
 
 `cockpit/check.sh` is the gate: it serves the page against a stdlib WebSocket
 carrying the real `Translator` output for fake bus frames, drives
-chrome-headless-shell over CDP, asserts the eight surfaces, clicks Approve for
+chrome-headless-shell over CDP, asserts the nine surfaces, clicks Approve for
 real and checks the POST arrived.
 
 ## The avatar

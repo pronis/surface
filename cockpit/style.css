@@ -396,3 +396,25 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .palette li.active, .palette li:hover { background: var(--layer-3); }
 .palette li.active { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* Motion: one duration (--t, under 200ms) for every value that changes and
+   every surface that appears; a mode switch fades its sections in. Nothing
+   moves for its own sake, and nothing moves at all for reduced-motion. */
+.modes button, .link i, .count, .chip, .tag, .approval, button, .dial span, .a2ui-stat,
+.palette li, .row, .compose textarea, .msg, #trust-mode, .run-running td, .senses td.decision {
+  transition: color var(--t) var(--ease), background-color var(--t) var(--ease),
+    border-color var(--t) var(--ease), box-shadow var(--t) var(--ease),
+    opacity var(--t) var(--ease), text-shadow var(--t) var(--ease);
+}
+.bar i { transition: width var(--t) var(--ease), background-color var(--t) var(--ease), box-shadow var(--t) var(--ease); }
+main > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; }
+@keyframes surface-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+/* Connecting is the one state that is itself a wait, so its dot breathes. */
+.link.connecting i { animation: breathe 1.2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

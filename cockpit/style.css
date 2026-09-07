@@ -153,6 +153,9 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose button { align-self: flex-end; }
 
+/* Five short lines: the panel keeps them whole rather than scrolling them
+   away when the side column is squeezed — the feeds above it scroll instead. */
+.panel.trust-panel { flex: none; }
 .trust { display: flex; flex-direction: column; gap: 7px; font-size: 12px; }
 .dial { display: flex; gap: 6px; }
 .dial span {

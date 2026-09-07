@@ -80,7 +80,7 @@ CHAT_REPLY_FRAMES = [
 STATIC = {
     "/": "cockpit/index.html", "/index.html": "cockpit/index.html",
     "/app.js": "cockpit/app.js", "/style.css": "cockpit/style.css",
-    "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
+    "/modes.js": "cockpit/modes.js", "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
     "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
     "/avatar/body.js": "avatar/body.js", "/avatar/state.js": "avatar/state.js",
 }

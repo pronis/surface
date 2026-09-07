@@ -229,6 +229,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/ws":
             return self.websocket()
+        if path == "/a2ui-catalog.json":
+            # Deliberate reorder: the a2ui.page CUSTOM frame goes out over the
+            # socket right after connect, well under this delay, so the page
+            # always arrives before the catalog does — the race loadCatalog()
+            # must survive, made to fire every run instead of by luck.
+            time.sleep(1.5)
         name = self.static.get(path)
         if name is None:
             return self.send_error(404)

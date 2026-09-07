@@ -9,6 +9,14 @@
 <body>
 <header>
   <h1>hai <span>cockpit</span></h1>
+  <!-- One shell, four layouts of the same surfaces; data-modes on each section is the table. -->
+  <nav id="modes" class="modes" aria-label="mode">
+    <button type="button" data-mode="morning"><kbd>1</kbd>Morning</button>
+    <button type="button" data-mode="coding"><kbd>2</kbd>Coding</button>
+    <button type="button" data-mode="research"><kbd>3</kbd>Research</button>
+    <button type="button" data-mode="cockpit"><kbd>4</kbd>Cockpit</button>
+    <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
+  </nav>
   <div id="avatar" class="avatar">
     <canvas id="avatar-canvas" width="320" height="320"></canvas>
     <span id="avatar-mode">idle</span>
@@ -17,12 +25,12 @@
 </header>
 
 <!-- R12: one strip, every impaired part visible. Never a silently worse answer. -->
-<section id="strip" class="strip"></section>
+<section id="strip" class="strip" data-modes="morning coding research cockpit"></section>
 
 <main>
   <!-- The compose box: the only way this page sends anything back. It relays
        through the gateway's existing chat frame, never the upstream key. -->
-  <section class="panel grow chat">
+  <section class="panel chat" data-surface="talk" data-modes="coding research cockpit">
     <h2>Talk</h2>
     <div id="transcript" class="transcript"><p class="empty">Say something.</p></div>
     <form id="compose-form" class="compose">
@@ -30,72 +38,77 @@
       <button id="compose-send" type="submit">Send</button>
     </form>
   </section>
-  <section class="panel grow">
+  <section class="panel" data-surface="activity" data-modes="coding cockpit">
     <h2>Activity <span id="stream-count" class="count">0</span></h2>
     <ol id="stream" class="stream"></ol>
   </section>
   <!-- A whole custom dashboard page the AI authors, rewritten wholesale
        (PAGE_FORMAT.md) — distinct from the Panels feed's append-only cards. -->
-  <section class="panel grow">
+  <section class="panel" data-surface="page" data-modes="morning research cockpit">
     <h2>Page</h2>
     <div id="page" class="a2ui-page-body"><p class="empty">No page yet.</p></div>
   </section>
-  <div class="side">
-    <section class="panel">
-      <h2>Approvals <span id="approvals-count" class="count">0</span></h2>
-      <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
-    </section>
-    <section class="panel">
-      <h2>Senses <span id="senses-count" class="count">0</span></h2>
-      <table class="senses">
-        <thead><tr><th>src</th><th>kind</th><th>urgency</th><th>decision</th><th>reason</th></tr></thead>
-        <tbody id="senses-body"></tbody>
-      </table>
-    </section>
-    <section class="panel">
-      <h2>Panels <span id="panels-count" class="count">0</span></h2>
-      <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
-    </section>
-    <section class="panel">
-      <h2>Run ledger</h2>
-      <table class="ledger">
-        <thead><tr><th>run</th><th>agent</th><th>status</th><th>dur</th><th>tokens</th><th>cost</th></tr></thead>
-        <tbody id="ledger-body"></tbody>
-        <tfoot><tr><td colspan="4">total</td><td id="total-tokens">0</td><td id="total-cost">—</td></tr></tfoot>
-      </table>
-    </section>
-    <!-- The dial, the day's token line and the cloud ledger, all read off state.budget:
-         the gateway polls hai-context, the page fetches nothing itself. -->
-    <section class="panel trust-panel">
-      <h2>Trust</h2>
-      <div class="trust">
-        <div id="trust-dial" class="dial">
-          <span data-dial="observer">observer</span>
-          <span data-dial="assistant">assistant</span>
-          <span data-dial="partner">partner</span>
-        </div>
-        <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
-        <div class="trust-line"><em id="trust-tokens">—</em> <span id="trust-mode"></span></div>
-        <div id="trust-cloud" class="trust-line">no budget yet</div>
-        <div id="trust-day" class="trust-line"></div>
+  <section class="panel" data-surface="approvals" data-modes="morning cockpit">
+    <h2>Approvals <span id="approvals-count" class="count">0</span></h2>
+    <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
+  </section>
+  <section class="panel" data-surface="senses" data-modes="morning cockpit">
+    <h2>Senses <span id="senses-count" class="count">0</span></h2>
+    <table class="senses">
+      <thead><tr><th>src</th><th>kind</th><th>urgency</th><th>decision</th><th>reason</th></tr></thead>
+      <tbody id="senses-body"></tbody>
+    </table>
+  </section>
+  <section class="panel" data-surface="panels" data-modes="research cockpit">
+    <h2>Panels <span id="panels-count" class="count">0</span></h2>
+    <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
+  </section>
+  <section class="panel" data-surface="ledger" data-modes="coding cockpit">
+    <h2>Run ledger</h2>
+    <table class="ledger">
+      <thead><tr><th>run</th><th>agent</th><th>status</th><th>dur</th><th>tokens</th><th>cost</th></tr></thead>
+      <tbody id="ledger-body"></tbody>
+      <tfoot><tr><td colspan="4">total</td><td id="total-tokens">0</td><td id="total-cost">—</td></tr></tfoot>
+    </table>
+  </section>
+  <!-- The dial, the day's token line and the cloud ledger, all read off state.budget:
+       the gateway polls hai-context, the page fetches nothing itself. -->
+  <section class="panel trust-panel" data-surface="trust" data-modes="morning coding research cockpit">
+    <h2>Trust</h2>
+    <div class="trust">
+      <div id="trust-dial" class="dial">
+        <span data-dial="observer">observer</span>
+        <span data-dial="assistant">assistant</span>
+        <span data-dial="partner">partner</span>
       </div>
-    </section>
-    <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
-    <section class="panel">
-      <h2>Replay</h2>
-      <div class="replay">
-        <div class="replay-controls">
-          <select id="replay-session"><option value="">no sessions yet</option></select>
-          <button id="replay-load" type="button" disabled>Load</button>
-        </div>
-        <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
-        <div id="replay-position" class="replay-position">—</div>
-        <pre id="replay-event" class="replay-event">pick a session and load it</pre>
+      <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
+      <div class="trust-line"><em id="trust-tokens">—</em> <span id="trust-mode"></span></div>
+      <div id="trust-cloud" class="trust-line">no budget yet</div>
+      <div id="trust-day" class="trust-line"></div>
+    </div>
+  </section>
+  <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
+  <section class="panel" data-surface="replay" data-modes="cockpit">
+    <h2>Replay</h2>
+    <div class="replay">
+      <div class="replay-controls">
+        <select id="replay-session"><option value="">no sessions yet</option></select>
+        <button id="replay-load" type="button" disabled>Load</button>
       </div>
-    </section>
-  </div>
+      <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
+      <div id="replay-position" class="replay-position">—</div>
+      <pre id="replay-event" class="replay-event">pick a session and load it</pre>
+    </div>
+  </section>
 </main>
 
+<!-- ⌘K: the modes and the surfaces, filtered as you type; Enter jumps. -->
+<dialog id="palette" class="palette">
+  <input id="palette-input" type="search" placeholder="mode or surface…" autocomplete="off" spellcheck="false">
+  <ul id="palette-list"></ul>
+</dialog>
+
+<script src="modes.js"></script>
 <script src="avatar/body.js"></script>
 <script type="module" src="app.js"></script>
 </body>

@@ -210,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     static = {
         "/": "index.html", "/index.html": "index.html",
-        "/app.js": "app.js", "/style.css": "style.css",
+        "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
         "/doctor/last.json": "fixtures/doctor-last.json",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
@@ -402,6 +402,11 @@ class CDP:
                            returnByValue=True, awaitPromise=True)
         return result["result"].get("value")
 
+    def key(self, key: str, code: str, *, text: str = "", modifiers: int = 0) -> None:
+        for kind in ("keyDown", "keyUp"):
+            self.call("Input.dispatchKeyEvent", type=kind, key=key, code=code,
+                      text=text if kind == "keyDown" else "", modifiers=modifiers)
+
     def click(self, x: float, y: float) -> None:
         for kind in ("mousePressed", "mouseReleased"):
             self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y,
@@ -482,6 +487,36 @@ BUTTON = """(() => {
 
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
 
+# The mode shell's one table: each section's data-modes, keyed by the id the
+# socket fills inside it — the expectation below is derived from this, never
+# written out a second time. Visible means it has a box: hidden sections
+# keep their content and their id but no layout.
+MODE_TABLE = """(() => {
+  const ids = ['strip', 'transcript', 'stream', 'page', 'approvals', 'senses-body',
+               'panels', 'ledger-body', 'trust-dial', 'replay-scrubber'];
+  const table = {};
+  for (const id of ids) {
+    const s = document.getElementById(id).closest('[data-modes]');
+    table[id] = s ? s.dataset.modes.split(' ') : null;
+  }
+  return {
+    table,
+    buttons: [...document.querySelectorAll('#modes button[data-mode]')].map(b => {
+      const r = b.getBoundingClientRect();
+      return {mode: b.dataset.mode, x: r.x + r.width / 2, y: r.y + r.height / 2};
+    }),
+  };
+})()"""
+
+MODE_STATE = """(() => ({
+  mode: document.body.dataset.mode,
+  stored: localStorage.getItem('hai.mode'),
+  active: [...document.querySelectorAll('#modes button.active')].map(b => b.dataset.mode),
+  visible: ['strip', 'transcript', 'stream', 'page', 'approvals', 'senses-body',
+            'panels', 'ledger-body', 'trust-dial', 'replay-scrubber']
+    .filter(id => document.getElementById(id).getClientRects().length > 0),
+}))()"""
+
 SCRUB_TO_START = """(() => {
   const s = document.getElementById('replay-scrubber');
   s.value = 0;
@@ -521,7 +556,7 @@ def main() -> int:
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
-         "--window-size=1280,900", f"--user-data-dir={profile}",
+         "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={DEBUG_PORT}",
          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -583,6 +618,52 @@ def main() -> int:
         if start_text == end_text or start_text == loaded["replayText"]:
             return fail("scrubbing the replay slider did not change the shown event")
 
+        # The mode shell: a real click on each mode button, the visible ids
+        # checked against the page's own data-modes table, one painted shot per
+        # mode. Cockpit is clicked last so the closing shot is the whole page.
+        modes = cdp.evaluate(MODE_TABLE)
+        missing = [i for i, m in modes["table"].items() if not m]
+        if missing:
+            return fail(f"surfaces without a data-modes section: {missing}")
+        if [b["mode"] for b in modes["buttons"]] != ["morning", "coding", "research", "cockpit"]:
+            return fail(f"mode strip wrong: {modes['buttons']}")
+        first = cdp.evaluate(MODE_STATE)
+        if first["mode"] != "cockpit" or first["stored"] != "cockpit":
+            return fail(f"default mode is not cockpit: {first}")
+        mode_shots: dict[str, int] = {}
+        for b in modes["buttons"]:
+            cdp.click(b["x"], b["y"])
+            want = sorted(i for i, m in modes["table"].items() if b["mode"] in m)
+            got = until(lambda: cdp.evaluate(MODE_STATE),
+                        lambda st: st["mode"] == b["mode"] and sorted(st["visible"]) == want, 5)
+            if got["mode"] != b["mode"] or got["stored"] != b["mode"] or got["active"] != [b["mode"]]:
+                return fail(f"clicking {b['mode']} did not switch: {got}")
+            if sorted(got["visible"]) != want:
+                return fail(f"{b['mode']} shows {sorted(got['visible'])}, data-modes says {want}")
+            time.sleep(0.3)  # the mode strip's 150ms glow transition, settled before the shot
+            mode_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+            mode_shot = shot.with_name(f"cockpit-selftest-{b['mode']}.png")
+            mode_shot.write_bytes(mode_png)
+            if len(mode_png) < 20000:
+                return fail(f"{b['mode']} painted blank: {len(mode_png)}B ({mode_shot})")
+            mode_shots[b["mode"]] = len(mode_png)
+        # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 4
+        # is the strip's shortcut back. Both go through real key events.
+        cdp.key("k", "KeyK", modifiers=2)
+        if not cdp.evaluate("document.getElementById('palette').open"):
+            return fail("Ctrl-K did not open the palette")
+        cdp.call("Input.insertText", text="morn")
+        cdp.key("Enter", "Enter", text="\r")
+        picked = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "morning", 5)
+        if picked["mode"] != "morning" or cdp.evaluate("document.getElementById('palette').open"):
+            return fail(f"palette Enter did not switch to morning: {picked}")
+        cdp.key("4", "Digit4", text="4")
+        keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
+        if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != sorted(modes["table"]):
+            return fail(f"key 4 did not return to cockpit: {keyed}")
+        if cdp.errors:
+            return fail("; ".join(cdp.errors))
+
         png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
         shot.write_bytes(png)
         if len(png) < 20000:
@@ -603,6 +684,10 @@ def main() -> int:
               f"scrubbing changes the shown event")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
+        print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 4 came back")
+        print("ok modes     " + ", ".join(
+            f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
+            for m, kb in mode_shots.items()) + f" ({shot.parent}/cockpit-selftest-<mode>.png)")
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust —
         # compose drives the turn but isn't itself one of the rendered surfaces.
         surfaces = ("strip", "activity", "ledger", "approvals",

@@ -2,6 +2,7 @@
   --bg: #0d1013; --panel: #14181d; --line: #232a31; --ink: #d7dde3; --dim: #7c8894;
   --ok: #4ea87a; --warn: #d9a441; --bad: #d9604a; --accent: #5aa9d6;
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  --glow: rgba(90, 169, 214, .28); --edge: rgba(90, 169, 214, .14);
 }
 * { box-sizing: border-box; }
 body {
@@ -15,6 +16,25 @@ header {
 }
 h1 { margin: 0; font-size: 15px; letter-spacing: .16em; text-transform: uppercase; }
 h1 span { color: var(--dim); }
+
+/* The mode strip: 1-4 switch, ⌘K opens the palette. */
+.modes { display: flex; gap: 6px; margin-left: 8px; }
+.modes button {
+  padding: 3px 10px 3px 6px; border-radius: 4px; font-size: 11px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--dim); background: transparent;
+  transition: color .15s, border-color .15s, box-shadow .15s;
+}
+.modes button:hover { color: var(--ink); border-color: #34414c; }
+.modes button.active {
+  color: var(--accent); border-color: var(--accent);
+  box-shadow: 0 0 10px var(--glow), inset 0 0 8px rgba(90, 169, 214, .08);
+}
+.modes kbd {
+  font: inherit; font-size: 10px; margin-right: 7px; padding: 0 4px; border-radius: 3px;
+  border: 1px solid var(--line); color: var(--dim);
+}
+.modes button.active kbd { border-color: #2f5a72; color: var(--accent); }
+.modes .palette-open { margin-left: 6px; border-style: dashed; }
 .avatar {
   margin-left: auto; display: flex; align-items: center; gap: 8px;
 }
@@ -36,7 +56,10 @@ h1 span { color: var(--dim); }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 8px 16px; border-bottom: 1px solid var(--line); background: #10161a;
 }
-.strip.bad { background: #241412; border-bottom-color: #472019; }
+.strip.bad {
+  background: #241412; border-bottom-color: #6a2a20;
+  box-shadow: 0 0 18px rgba(217, 96, 74, .22), inset 0 -1px 0 rgba(217, 96, 74, .35);
+}
 .chip-label {
   font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--bad);
 }
@@ -48,13 +71,63 @@ h1 span { color: var(--dim); }
 .chip.bad { color: #f2c0b6; border-color: #57241c; background: #2d1713; }
 .chip i { color: var(--dim); font-style: normal; }
 
-main { display: flex; gap: 12px; padding: 12px; flex: 1; min-height: 0; }
-.side { display: flex; flex-direction: column; gap: 12px; width: 380px; min-height: 0; }
+/* One grid per mode, the same sections in every one; the HUD grid sits behind
+   them as a fixed pattern and shows through the gaps and the glass. */
+main {
+  display: grid; gap: 12px; padding: 12px; flex: 1; min-height: 0;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M0 .5H96M.5 0V96' stroke='%235aa9d6' stroke-opacity='.10' fill='none'/%3E%3Cpath d='M0 24.5H96M0 48.5H96M0 72.5H96M24.5 0V96M48.5 0V96M72.5 0V96' stroke='%235aa9d6' stroke-opacity='.035' fill='none'/%3E%3C/svg%3E");
+  background-attachment: fixed;
+}
+main > [hidden] { display: none; }
+body[data-mode="cockpit"] main {
+  grid-template-columns: 1fr 1fr 1fr 380px;
+  grid-template-rows:
+    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr) minmax(0, .8fr) minmax(0, 1.15fr);
+  grid-template-areas:
+    "talk activity page approvals"
+    "talk activity page senses"
+    "talk activity page panels"
+    "talk activity page ledger"
+    "talk activity page trust"
+    "talk activity page replay";
+}
+body[data-mode="morning"] main {
+  grid-template-columns: 1fr 380px;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .55fr);
+  grid-template-areas: "page approvals" "page senses" "page trust";
+}
+body[data-mode="coding"] main {
+  grid-template-columns: 1fr 1fr 380px;
+  grid-template-rows: minmax(0, 1fr) minmax(0, .4fr);
+  grid-template-areas: "talk activity ledger" "talk activity trust";
+}
+body[data-mode="research"] main {
+  grid-template-columns: 380px 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(0, .4fr);
+  grid-template-areas: "panels page talk" "panels page trust";
+}
+[data-surface="talk"] { grid-area: talk; }
+[data-surface="activity"] { grid-area: activity; }
+[data-surface="page"] { grid-area: page; }
+[data-surface="approvals"] { grid-area: approvals; }
+[data-surface="senses"] { grid-area: senses; }
+[data-surface="panels"] { grid-area: panels; }
+[data-surface="ledger"] { grid-area: ledger; }
+[data-surface="trust"] { grid-area: trust; }
+[data-surface="replay"] { grid-area: replay; }
 .panel {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border: 1px solid #263038; border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 1px rgba(0, 0, 0, .35);
   padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto;
 }
-.panel.grow { flex: 1; }
+/* A palette jump lands the eye here; the panel itself, never its rows. */
+.panel.jump { animation: jump .9s ease-out; }
+@keyframes jump {
+  0% { box-shadow: inset 0 0 0 1px var(--accent), 0 0 22px var(--glow); }
+  100% { box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 1px rgba(0, 0, 0, .35); }
+}
 h2 {
   margin: 0 0 8px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
   color: var(--dim); display: flex; gap: 8px; align-items: center;
@@ -141,7 +214,6 @@ button[disabled] { cursor: default; opacity: .5; }
 .run-running td:nth-child(3) { color: var(--warn); }
 .empty { color: var(--dim); margin: 0; font-size: 12px; }
 
-.chat { flex-basis: 0; }
 .transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .msg { padding: 6px 10px; border-radius: 6px; max-width: 85%; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .msg-user { align-self: flex-end; background: #1d242a; color: var(--ink); }
@@ -187,3 +259,26 @@ button[disabled] { cursor: default; opacity: .5; }
   background: #10161a; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px;
   white-space: pre-wrap; word-break: break-word;
 }
+
+/* ⌘K palette: the modes, then the surfaces; Enter picks, Esc closes. */
+.palette {
+  width: 440px; max-width: 90vw; margin: 12vh auto 0; padding: 0; border-radius: 8px;
+  border: 1px solid #34414c; background: var(--panel); color: var(--ink);
+  box-shadow: 0 0 0 1px var(--edge), 0 0 30px var(--glow), 0 24px 60px rgba(0, 0, 0, .6);
+}
+.palette::backdrop { background: rgba(6, 8, 10, .6); }
+.palette input {
+  width: 100%; font: inherit; font-size: 14px; padding: 12px 14px; border: 0; outline: 0;
+  border-bottom: 1px solid var(--line); background: transparent; color: var(--ink);
+}
+.palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+.palette li {
+  display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 4px;
+  cursor: pointer; font-size: 13px;
+}
+.palette li i {
+  font-style: normal; font-size: 10px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--dim); width: 64px;
+}
+.palette li.active, .palette li:hover { background: #1d242a; }
+.palette li.active { box-shadow: inset 2px 0 0 var(--accent); }

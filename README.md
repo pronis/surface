@@ -100,6 +100,18 @@ socket:
 The Talk/compose box sends a chat turn and streams the reply into activity —
 `cockpit/check.sh` drives it too, though it is the input, not one of the nine.
 
+**Modes.** The same sections, four CSS-grid layouts: *Morning* (page full
+width, approvals and senses beside it), *Coding* (talk, activity, run ledger),
+*Research* (panels, page, talk) and *Cockpit* (everything — the default, and
+what the gate grades). Trust is in all four: what the day has spent and how
+much rein hai has is never a mode you have to switch to. Keys `1`–`4` or the header strip switch; `⌘K`/`Ctrl-K`
+opens a palette of the modes and the surfaces, and picking a surface jumps to a
+mode that shows it. A section outside the current mode is `hidden`, never
+removed, so the socket keeps filling it. Which modes show a section is its
+`data-modes` attribute in `index.html` — the one table, `modes.js` applies it
+and `selftest.py` asserts against it. The choice persists in `localStorage`
+(`hai.mode`).
+
 ```sh
 python3 -m http.server 8080 --directory cockpit
 # then http://127.0.0.1:8080/?token=<the shared token>

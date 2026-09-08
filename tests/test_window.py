@@ -38,7 +38,7 @@ def test_parse_size():
 
 def test_defaults_survive_argparse():
     args = hai_window.parse_args([])
-    assert args.size == (320, 320)
+    assert args.size == (256, 256)
     assert args.margin == 24
     assert args.url.endswith("/avatar/index.html")
 

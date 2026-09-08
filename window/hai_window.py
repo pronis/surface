@@ -87,7 +87,10 @@ def parse_args(argv=None):
     env = os.environ.get
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--url", default=env("HAI_WINDOW_URL", DEFAULT_URL))
-    p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "320x320"))
+    # 256, not the avatar body's own 320: the orb and its label only fill the
+    # middle ~64% of the raster, so a 320 window puts 60px of nothing down each
+    # side. The canvas scales to whatever this is (avatar/index.html).
+    p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "256x256"))
     p.add_argument("--margin", type=int, default=int(env("HAI_WINDOW_MARGIN", "24")))
     p.add_argument(
         "--monitor",
@@ -154,10 +157,24 @@ def main(argv=None):
         win.set_visual(visual)
 
     view = WebKit2.WebView()
+    # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
+    # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
+    # and keeps serving the avatar page it read the first time — an edit to
+    # avatar/index.html then does nothing here until that expires, however
+    # many times the window is restarted.
+    view.get_context().set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
     win.add(view)
 
     on_hyprland = hypr.active()
+    if on_hyprland:
+        # Before the window is shown: the rule has to be in place by the time
+        # the compositor first composites it, or the avatar flashes as a grey
+        # slab. `set_prgname` above is what makes the class match.
+        try:
+            hypr.no_blur("hai-window")
+        except hypr.HyprError as exc:
+            print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
 
     def anchor_x11(*_):
         display = Gdk.Display.get_default()

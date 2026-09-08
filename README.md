@@ -64,6 +64,13 @@ costs latency and nothing else. A client can ask for the same with
 `{"type":"resync"}`, and starts a chat turn with
 `{"type":"chat","messages":[…]}`.
 
+A client needs to send no `model`: the engine's `/v1/chat/completions` lists it
+as required and 422s without one, but routes by its own backend configuration
+and never reads the value, so `sources.CHAT_MODEL` fills it in. A client that
+does name a model keeps it. The 422 is invisible from the page — the compose
+box clears and no reply ever arrives — so the symptom of missing it is a Talk
+box that looks like it is sending nothing at all.
+
 ## The cockpit page
 
 `cockpit/` is one static page — no build step, no dependency — served from any
@@ -99,6 +106,9 @@ socket:
 
 The Talk/compose box sends a chat turn and streams the reply into activity —
 `cockpit/check.sh` drives it too, though it is the input, not one of the nine.
+**Enter sends, Shift+Enter breaks the line.** It is a `<textarea>`, and a
+textarea in a form never submits on Enter by itself: the browser inserts a
+newline, which left the Send button as the only way to send anything.
 
 **Modes.** The same sections, four CSS-grid layouts: *Morning* (page full
 width, approvals and senses beside it), *Coding* (talk, activity, run ledger),
@@ -199,6 +209,17 @@ a monitor's work area, and transparent wherever the toolkit allows — an RGBA
 visual when a compositor is running, plus a transparent WebKit background, so
 the page's own `background: transparent` reaches the desktop.
 
+Transparent is not the same as invisible, and on a compositor that blurs what
+shows through a window it is very nearly the opposite. Hyprland fills every
+see-through pixel with a blurred, brightened copy of the desktop behind it, and
+at Omarchy's settings (`decoration.blur` size 8, passes 3, brightness 1.4) the
+result is a flat milky slab — the avatar reads as a grey square with an orb in
+the middle rather than as an orb. `hypr.no_blur()` opts the window class out
+before the window is shown. It has to be a *window rule*: `set_prop` accepts a
+`noblur`/`no_blur` name without complaining and does nothing with either, and a
+rule carrying any field Hyprland does not recognise is dropped whole, silently,
+so that rule sets `no_blur` and nothing else.
+
 ```sh
 python3 -m http.server 18704 --bind 127.0.0.1 --directory cockpit &
 python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
@@ -227,8 +248,20 @@ when it maps, and a stray keystroke after launch should not fill the screen.
 `--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
 `1280x800` by default, which is most of a 1536x864 desktop.
 
-`--url`, `--size`, `--margin` and `--monitor` (index, `-1` is the primary one)
-all have `HAI_WINDOW_*` environment equivalents.
+`--size` (`HAI_WINDOW_SIZE`) is the idle size, `256x256` by default. The avatar
+body draws into a fixed 320x320 raster and its orb and label only occupy the
+middle ~64% of it, so a window the size of the raster leaves 60px of nothing
+down each side; the canvas scales to the window instead (`avatar/index.html`),
+which is also how the cockpit gets a 34px badge out of the same body.
+
+`--url`, `--margin` and `--monitor` (index, `-1` is the primary one) all have
+`HAI_WINDOW_*` environment equivalents too.
+
+The view holds no HTTP cache. `hai-cockpit.service` is a plain
+`python3 -m http.server`, which sends `Last-Modified` and no `Cache-Control`, so
+WebKit would cache the avatar page heuristically and keep serving the copy it
+read first — an edit to `avatar/index.html` then changes nothing here no matter
+how many times the window is restarted.
 
 **The avatar page opens no socket of its own.** `attachAvatarBridge()` installs
 a `window.feedAvatarEvent` hook and waits for a host to drive it — which the

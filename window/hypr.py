@@ -12,9 +12,10 @@ it can be redone when the avatar grows into the cockpit.
 Hyprland 0.56 (Omarchy's) replaced the flat `hyprctl dispatch <name> <args>`
 form with a Lua API reached through `hyprctl`: `hl.dispatch(hl.dsp.window.pin
 {...})`. `hyprctl keyword windowrule` no longer works there at all — it answers
-"keyword can't work with non-legacy parsers" — which is why nothing here writes
-a rule. `hyprctl repl <code>` both runs the code and prints what it returns;
-`hyprctl eval` runs it and prints "ok", so it cannot be read back.
+"keyword can't work with non-legacy parsers" — so the one rule this module
+needs goes through `hl.window_rule{...}` instead. `hyprctl repl <code>` both
+runs the code and prints what it returns; `hyprctl eval` runs it and prints
+"ok", so it cannot be read back.
 
 stdlib only, and no `gi` import, so the module is importable (and testable)
 without a display.
@@ -146,6 +147,32 @@ def place(pid: int, x: int, y: int, size: tuple[int, int] | None = None, run=Non
     return True
 
 
+def _no_blur_lua(window_class: str) -> str:
+    return (
+        f"hl.window_rule({{match = {{class = '{window_class}'}}, no_blur = true}}) return 'ok'"
+    )
+
+
+def no_blur(window_class: str, run=None) -> None:
+    """Opt every window of `window_class` out of the compositor's backdrop blur.
+
+    A transparent window is not transparent under a blur: Hyprland fills the
+    see-through pixels with a blurred, brightened copy of whatever is behind,
+    and at Omarchy's settings (size 8, passes 3, brightness 1.4) that is a flat
+    milky slab — which is what made a 320x320 avatar read as a big grey square
+    with an orb in it rather than an orb floating on the desktop.
+
+    A rule, not `set_prop`: `set_prop` accepts any `prop` name without
+    complaint, including names that do nothing, and neither 'noblur' nor
+    'no_blur' has any effect through it. Only fields Hyprland recognises may
+    go in the rule — one it rejects takes the whole rule down silently, which
+    is why this sets `no_blur` alone.
+    """
+    if not window_class.replace("-", "").replace("_", "").replace(".", "").isalnum():
+        raise HyprError(f"refusing to build a rule from {window_class!r}")
+    lua(_no_blur_lua(window_class), run=run)
+
+
 def _self_check() -> None:
     assert parse_workarea("0 40 1536 824") == (0, 40, 1536, 824)
     for bad in ("none", "", "0 0 1536", "0 0 0 864", "a b c d"):
@@ -162,6 +189,7 @@ def _self_check() -> None:
     assert "x = 320, y = 320" in _place_lua(4242, 10, 20, (320, 320))
     assert "hl.get_active_monitor()" in _workarea_lua(-1)
     assert "hl.get_monitors()[2]" in _workarea_lua(1)
+    assert "no_blur = true" in _no_blur_lua("hai-window")
     print("ok hypr self-check")
 
 

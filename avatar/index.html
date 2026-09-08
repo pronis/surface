@@ -2,7 +2,10 @@
 <style>
 html,body{margin:0;background:transparent}
 body{position:relative}
-#avatar-canvas{display:block}
+/* The raster stays 320x320 (body.js draws in those coordinates); the element
+   scales to whatever window is holding it, so the standalone window can be
+   any size without the orb being cropped or stranded in empty space. */
+#avatar-canvas{display:block;width:100vw;height:100vh}
 #toast{position:absolute;left:8px;right:8px;top:8px;z-index:2;padding:8px 12px;
   background:rgba(15,20,26,0.94);border:1px solid rgba(255,255,255,0.14);
   border-radius:10px;color:#e8ebee;font:12px/1.35 system-ui,sans-serif;

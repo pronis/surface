@@ -119,3 +119,26 @@ def test_the_placement_asks_for_every_property_the_x11_hints_cover():
     code = hypr._place_lua(1, 0, 0, None)
     assert "hl.dsp.window.float({action = 'set'" in code
     assert "hl.dsp.window.pin({action = 'set'" in code
+
+
+def test_the_blur_opt_out_is_a_rule_and_names_the_class():
+    # `set_prop` takes 'noblur'/'no_blur' without complaining and does nothing
+    # with either; a window rule is the only form Hyprland acts on. Without it
+    # the compositor fills the transparent avatar with a blurred copy of the
+    # desktop and it reads as an opaque grey square.
+    run = FakeRun(stdout="ok")
+    hypr.no_blur("hai-window", run=run)
+    code = run.calls[0][-1]
+    assert code.startswith("hl.window_rule(")
+    assert "class = 'hai-window'" in code
+    assert "no_blur = true" in code
+    # One field only: Hyprland drops a whole rule that carries a name it does
+    # not know, silently, and the blur comes back.
+    assert code.count("=") == 3
+
+
+def test_a_class_that_could_carry_lua_is_refused():
+    run = FakeRun(stdout="ok")
+    with pytest.raises(hypr.HyprError):
+        hypr.no_blur("x'} ) os.execute('rm -rf /", run=run)
+    assert run.calls == []

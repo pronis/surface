@@ -20,6 +20,7 @@
    fraction of the dependency weight — the lighter renderer that still works. */
 
 import { createAvatarBridge } from "./avatar/state.js";
+import { openReader, readerMessage, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -40,6 +41,7 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
+  history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
@@ -63,6 +65,7 @@ const model = {
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   link: "connecting",
+  history: [],           // past coding-agent sessions, listed by transcripts.py
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context
@@ -308,6 +311,10 @@ function loadReplay(sessionId, events) {
   el.replayScrubber.value = events.length ? events.length - 1 : 0;
   el.replayScrubber.disabled = events.length === 0;
   renderReplayAt(events.length ? events.length - 1 : 0);
+  // Loading a session is an act of reading, and reading it a JSON event at a
+  // time through a 140px window was the reason nobody did. The scrubber stays
+  // for stepping; the whole sequence opens where there is room for it.
+  renderEvents(openReader(sessionId, `${events.length} logged events`), events);
 }
 
 el.replayLoad.onclick = () => {
@@ -316,6 +323,74 @@ el.replayLoad.onclick = () => {
   socket.send(JSON.stringify({ type: "replay", sessionId }));
 };
 el.replayScrubber.oninput = () => renderReplayAt(Number(el.replayScrubber.value));
+
+// -- past coding sessions (transcripts.py, over the socket) ------------------
+//
+// The board can say how many sessions each agent has left behind; it cannot
+// say what happened in one, because a transcript may not go in the snapshot
+// file (that file is served with no token at all). So the list and the reading
+// both come over this socket, on request, and neither is broadcast or logged.
+
+function renderHistory() {
+  el.history.replaceChildren();
+  el.historyCount.textContent = model.history.length;
+  if (!model.history.length) {
+    el.history.append(node("p", "empty",
+      "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
+    return;
+  }
+  for (const session of model.history) {
+    const row = node("button", "session");
+    row.type = "button";
+    row.append(node("span", "session-title", session.title || "(untitled session)"));
+    const meta = node("span", "session-meta");
+    meta.append(
+      node("span", "chip", session.agent),
+      node("span", null, shortProject(session.project)),
+      node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
+    );
+    row.append(meta);
+    row.onclick = () => openSession(session);
+    el.history.append(row);
+  }
+}
+
+const sinceEpoch = (seconds) => {
+  const mins = Math.round((Date.now() - seconds * 1000) / 60000);
+  if (!Number.isFinite(mins)) return "";
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1440) return `${Math.round(mins / 60)}h ago`;
+  return `${Math.round(mins / 1440)}d ago`;
+};
+
+const shortProject = (path) => {
+  const parts = String(path || "").split("/").filter(Boolean);
+  return parts.length > 2 ? parts.slice(-2).join("/") : (path || "—");
+};
+
+function openSession(session) {
+  openReader(session.title || session.id, `${session.agent} · ${shortProject(session.project)}`);
+  readerMessage("Reading the session…");
+  send({ type: "transcript", agent: session.agent, id: session.id });
+}
+
+// A note is read here rather than handed to Obsidian: snapshot.js draws the
+// vault tile with no socket of its own (it must render with the gateway down),
+// so it asks for a note by event and this is what answers.
+document.addEventListener("hai:note", (e) => {
+  openReader(e.detail.title || e.detail.path, "vault note");
+  readerMessage("Reading the note…");
+  send({ type: "note", path: e.detail.path });
+});
+
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+    return true;
+  }
+  readerMessage("The gateway is not connected, so this cannot be read here yet.");
+  return false;
+}
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
@@ -694,6 +769,7 @@ function connect() {
     setLink("live");
     backoff = 500;
     socket.send(JSON.stringify({ type: "sessions" }));
+    socket.send(JSON.stringify({ type: "transcripts" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -901,6 +977,19 @@ function custom(ev) {
     renderReplaySessions();
   } else if (ev.name === "session.replay") {
     loadReplay(value.sessionId, value.events || []);
+  } else if (ev.name === "transcript.list") {
+    model.history = value.sessions || [];
+    renderHistory();
+  } else if (ev.name === "transcript.read") {
+    if (value.error) readerMessage(value.error);
+    else {
+      const host = openReader(value.title || value.id,
+        `${value.agent} · ${shortProject(value.project)} · ${value.messages} messages`);
+      renderTurns(host, value);
+    }
+  } else if (ev.name === "note.read") {
+    if (value.error) readerMessage(value.error);
+    else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
   }
 }
 
@@ -911,6 +1000,7 @@ renderSenses();
 renderPanels();
 renderPage();
 renderReplaySessions();
+renderHistory();
 loadDoctor();
 loadCatalog();
 connect();

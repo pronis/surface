@@ -87,6 +87,13 @@
     <div id="terminal-launchers" class="launchers"></div>
     <div id="terminal-screen" class="screen"></div>
   </section>
+  <!-- Past coding sessions, read over the socket rather than out of the
+       snapshot: a transcript is the whole working day and the snapshot file is
+       served without a token. Clicking one opens the reader. -->
+  <section class="panel" data-surface="history" data-modes="coding cockpit">
+    <h2>Past sessions <span id="history-count" class="count">0</span></h2>
+    <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
+  </section>
   <section class="panel" data-surface="ledger" data-modes="coding cockpit">
     <h2>Run ledger</h2>
     <table class="ledger">
@@ -212,6 +219,23 @@
     <div id="board-security"></div>
   </section>
 </main>
+
+<!-- One overlay for everything that has to be read rather than watched: a past
+     session, a logged run, a note. Translucent over the page it was opened
+     from, so closing it puts you back where you were. -->
+<dialog id="reader" class="reader">
+  <header class="reader-head">
+    <div class="reader-heading">
+      <h2 id="reader-title">Reader</h2>
+      <p id="reader-sub" class="reader-sub"></p>
+    </div>
+    <div class="reader-actions">
+      <a id="reader-open" target="_blank" rel="noreferrer" hidden>Open in Obsidian</a>
+      <button id="reader-close" type="button">Close <kbd>Esc</kbd></button>
+    </div>
+  </header>
+  <div id="reader-body" class="reader-body"></div>
+</dialog>
 
 <!-- ⌘K: the modes and the surfaces, filtered as you type; Enter jumps. -->
 <dialog id="palette" class="palette">

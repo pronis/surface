@@ -45,7 +45,8 @@
           const a = node("a", null, value);
           a.href = href;
           td.append(a);
-        } else td.textContent = value;
+        } else if (value instanceof Node) td.append(value);
+        else td.textContent = value;
         tr.append(td);
       }
       table.append(tr);
@@ -166,15 +167,28 @@
       rows(host, a.top, (x) => [["k", x.app], ["v", `${x.minutes}m`], ["d", ""]]);
     });
 
-    // Notes open in Obsidian rather than here: a tile cannot hold a note, and
-    // the app that owns it is one click away (obsidian:// URI from observe.py).
+    // A note opens in the page, in the reader — clicking a line on a dashboard
+    // should not throw a second application over the dashboard. The
+    // `obsidian://` URI stays as the second click, for editing, and it is also
+    // the fallback: this file is rendered with no socket of its own, so it
+    // asks by event and app.js does the reading (see reader.js).
     fill("board-vault", snap.vault, (host, v) => {
-      host.append(node("p", "lede", `${v.notes} notes in ${v.vault} — click one to open it in Obsidian`));
+      host.append(node("p", "lede", `${v.notes} notes in ${v.vault} — click one to read it here`));
+      const open = (note, href) => (e) => {
+        e.preventDefault();
+        document.dispatchEvent(new CustomEvent("hai:note", { detail: { path: note, title: note } }));
+      };
+      const noteCell = (x) => {
+        const a = node("a", "note-link", x.note);
+        a.href = x.href;
+        a.onclick = open(x.note, x.href);
+        return a;
+      };
       if (v.pinned?.length) {
-        rows(host, v.pinned, (x) => [["k", "open"], ["d", x.note, x.href], ["v", ""]]);
+        rows(host, v.pinned, (x) => [["k", "read"], ["d", noteCell(x)], ["v", ""]]);
       }
       host.append(node("h3", null, "Recently changed"));
-      rows(host, v.recent, (x) => [["k", ago(x.at)], ["d", x.note, x.href], ["v", ""]]);
+      rows(host, v.recent, (x) => [["k", ago(x.at)], ["d", noteCell(x)], ["v", ""]]);
     });
 
     // -- the surface's own log: what the page did before anyone opened it ---

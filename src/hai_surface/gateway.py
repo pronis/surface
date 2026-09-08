@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import terminal, voice
+from hai_surface import notes, terminal, transcripts, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import Config
@@ -224,6 +224,40 @@ class Gateway:
             await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
         elif kind == "voice":
             await self.transcribe(connection, message)
+        elif kind == "transcripts":
+            await self.private(connection, "transcript.list",
+                               lambda: {"sessions": transcripts.sessions()})
+        elif kind == "transcript":
+            await self.private(connection, "transcript.read", lambda: transcripts.read(
+                str(message.get("agent") or ""), str(message.get("id") or "")))
+        elif kind == "note":
+            await self.private(connection, "note.read",
+                               lambda: notes.read(str(message.get("path") or "")))
+
+    async def private(
+        self, connection: ServerConnection, name: str, produce: Callable[[], dict]
+    ) -> None:
+        """Answer one client with something nobody else gets to see.
+
+        A past transcript and a vault note are read *for* the person who asked
+        for them. They are not events: nothing happened, and putting them
+        through `emit` would broadcast the owner's notes to every open client
+        and write them into the log the replay view can scrub — the one place
+        a private file must never end up.
+
+        The read runs in a thread because it touches the disk, and a session
+        log that reaches tens of megabytes would otherwise stall the socket
+        every other client is being served on.
+        """
+        thread = self.translator.session_id
+        try:
+            value = await asyncio.to_thread(produce)
+        except Exception as exc:  # noqa: BLE001 - a bad request must not kill the socket
+            logger.warning("%s failed: %s", name, exc)
+            value = {"error": str(exc)}
+        await connection.send(json.dumps(
+            self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
+        ))
 
     async def transcribe(self, connection: ServerConnection, message: dict) -> None:
         """Turn the dock's recording into text, and answer only the page that sent it.

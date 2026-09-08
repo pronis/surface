@@ -33,6 +33,9 @@ without it the socket closes 1008.
 | `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon`, `monitor` on Omarchy | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
+| `HAI_CLAUDE_PROJECTS` | `~/.claude/projects` | where Claude Code's session logs are read from |
+| `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
+| `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
 | `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
 
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
@@ -75,7 +78,7 @@ box that looks like it is sending nothing at all.
 ## The cockpit page
 
 `cockpit/` is one static page — no build step, no dependency — served from any
-static root and pointed at the gateway. Ten surfaces, all fed by the same
+static root and pointed at the gateway. Eleven surfaces, all fed by the same
 socket:
 
 * **activity** — runs, steps and tool calls, each tool row growing in place from
@@ -98,15 +101,34 @@ socket:
   the panel format scaled from a card to a page. Format, catalog and the
   graceful-degradation contract are `cockpit/PAGE_FORMAT.md`;
 * **terminal** — a real PTY on the gateway's `/terminal` path, in the coding
-  mode. Its buttons are the launcher table announced on connect; there is no
-  field to type a command that is not on the allowlist;
+  mode. Its buttons are `terminals.toml`, announced on connect; there is no
+  field to type a command that is not on the allowlist. The table is Claude
+  Code, omp as the owner runs it, omp through hai-context (metered), the
+  doctor, `haictl status` and the smoke test — so the agent this system is
+  built with starts from the page rather than from somewhere else;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
+* **past sessions** — every coding session this box has left behind, both
+  agents, newest first: title, project, size and when. Picking one reads it
+  over the socket and opens it in the reader, with what the session cost
+  according to its own log — replies, tokens, the price where the provider
+  quoted one, thinking time, tool calls, failures;
 * **trust** — `state.budget`, as the gateway's poll of hai-context puts it
   there: the dial with the current position lit, today's tokens as one bar
   over the dial's allowance with the soft line marked (warn past it, bad at
   `blocked`), the cloud spend today and this month or "no cloud route", and
   the day it counts. The page fetches nothing itself.
+
+**The reader** is one overlay, shared by the three things you read rather than
+watch: a past coding session, a logged gateway run, and a vault note clicked on
+the board. It is translucent and sits over the page it was opened from, so
+closing it puts you back exactly where you were — reading a note costs you
+neither the dashboard nor a second application over your screen. A note is
+rendered here rather than handed to `obsidian://`, which stays on the header as
+*Open in Obsidian* for when you actually mean to edit it. Note text and
+transcript turns cross the authenticated socket and are sent only to the client
+that asked: they are in neither `snapshot.json`, which is served without a
+token, nor the session log, which anyone who can open the page can replay.
 
 **The dock** is the header: the avatar, one line saying what the box is doing
 right now, one saying the last thing it said, and the only compose box on the

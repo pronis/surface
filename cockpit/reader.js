@@ -1,0 +1,248 @@
+/* The reader: one full-bleed overlay for everything the page has to *read*
+   rather than watch — a past coding session, a logged gateway run, a note.
+
+   It exists because those three had nowhere to go. A transcript is thousands
+   of turns, a note is a page of prose, and the cockpit's grid cells are tiles
+   sized for a number and a trend. Replay lived in one of them: a 140px box of
+   raw JSON in the bottom-right corner, which is a debugger, not a way to read
+   what happened.
+
+   Deliberately an overlay and not a panel or a new window. It sits over the
+   dashboard it was opened from, translucent, so the page underneath is still
+   visible and closing it puts you back exactly where you were — a note should
+   not cost you the dashboard, and it should certainly not throw a second
+   application on top of your screen.
+
+   Nothing here trusts its input. Every string arrives from a file on disk —
+   somebody's transcript, somebody's vault — and is put in the document as a
+   text node. There is no innerHTML in this file, on purpose. */
+
+const $ = (id) => document.getElementById(id);
+
+const node = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+};
+
+let dialog = null;
+
+function elements() {
+  if (!dialog) {
+    dialog = {
+      root: $("reader"), title: $("reader-title"), sub: $("reader-sub"),
+      body: $("reader-body"), open: $("reader-open"), close: $("reader-close"),
+    };
+    dialog.close.onclick = () => dialog.root.close();
+    // The backdrop is part of the dialog element, so a click lands on it only
+    // when it missed the panel: outside-to-close, without a second overlay.
+    dialog.root.onclick = (e) => { if (e.target === dialog.root) dialog.root.close(); };
+  }
+  return dialog;
+}
+
+/** Open the reader with a heading, and return the body to render into. */
+export function openReader(title, sub, href) {
+  const d = elements();
+  d.title.textContent = title;
+  d.sub.textContent = sub || "";
+  d.open.hidden = !href;
+  if (href) d.open.href = href;
+  d.body.replaceChildren();
+  if (!d.root.open) d.root.showModal();
+  d.body.scrollTop = 0;
+  return d.body;
+}
+
+export function readerMessage(text) {
+  const d = elements();
+  d.body.replaceChildren(node("p", "empty", text));
+}
+
+const when = (iso) => {
+  if (!iso) return "";
+  const t = typeof iso === "number" ? new Date(iso * 1000) : new Date(iso);
+  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString();
+};
+
+/* -- a coding session ------------------------------------------------------
+   Roles read as a conversation; the machinery of one is folded away. A tool
+   call and its result are what the turn *did*, and thinking is how it got
+   there — both worth having, neither worth scrolling past a hundred times to
+   find the sentence you came for, so they open on demand. */
+export function renderTurns(host, data) {
+  const turns = data.turns || [];
+  const bill = meterLine(data.meter);
+  if (bill) host.append(node("p", "reader-note", bill));
+  if (data.dropped) {
+    host.append(node("p", "reader-note",
+      `Showing the last ${turns.length} of ${data.messages} messages — ${data.dropped} earlier turns not loaded.`));
+  }
+  for (const turn of turns) {
+    const row = node("div", `turn turn-${turn.kind} ${turn.sidechain ? "sidechain" : ""}`);
+    const label = turn.kind === "tool" ? turn.tool
+      : turn.kind === "result" ? (turn.tool ? `${turn.tool} ⇢` : "result")
+      : turn.kind === "thinking" ? "thinking"
+      : turn.role;
+    row.append(node("span", `turn-role ${turn.error ? "turn-error" : ""}`, label));
+    if (turn.kind === "text") {
+      row.append(node("div", "turn-text", turn.text));
+    } else {
+      const fold = node("details", "turn-fold");
+      // The agent's own sentence about why it made the call beats the first
+      // line of its arguments, which is usually a path.
+      const summary = node("summary", null, turn.intent || first(turn.text));
+      fold.append(summary, node("pre", "turn-raw", turn.text));
+      row.append(fold);
+    }
+    host.append(row);
+  }
+  if (!turns.length) host.append(node("p", "empty", "This session has no messages in it."));
+}
+
+/* What the session cost, from the numbers the agent wrote down itself. A
+   missing number is left out rather than shown as zero: only oh-my-pi's
+   provider quotes a price, and a free-looking session is worse than a silent
+   one. */
+function meterLine(meter) {
+  if (!meter || !meter.replies) return "";
+  const parts = [`${meter.replies} replies`];
+  const tokens = meter.input + meter.output;
+  if (tokens) {
+    parts.push(`${(tokens / 1000).toFixed(1)}k tokens`
+      + (meter.cached ? ` (+${(meter.cached / 1000).toFixed(0)}k cached)` : ""));
+  }
+  if (meter.cost != null) parts.push(`$${meter.cost.toFixed(2)}`);
+  if (meter.seconds != null) parts.push(`${Math.round(meter.seconds)}s thinking`);
+  if (meter.tools) parts.push(`${meter.tools} tool calls`);
+  if (meter.errors) parts.push(`${meter.errors} failed`);
+  if (meter.models?.length) parts.push(meter.models.join(", "));
+  return parts.join(" · ");
+}
+
+const first = (text) => {
+  const line = String(text || "").split("\n").find((l) => l.trim()) || "";
+  return line.length > 120 ? line.slice(0, 120) + "…" : line;
+};
+
+/* -- a logged gateway run --------------------------------------------------
+   The session log is AG-UI events, and reading one as JSON means reading the
+   protocol instead of the conversation. Each event gets the one line it
+   actually means; the JSON stays one click away for when the protocol *is*
+   the question. */
+export function renderEvents(host, events) {
+  if (!events.length) {
+    host.append(node("p", "empty", "Nothing was logged in this session."));
+    return;
+  }
+  for (const ev of events) {
+    const row = node("div", "turn turn-event");
+    row.append(node("span", "turn-role", String(ev.type || "?").toLowerCase().replace(/_/g, " ")));
+    const line = summarise(ev);
+    const fold = node("details", "turn-fold");
+    fold.append(node("summary", null, line), node("pre", "turn-raw", JSON.stringify(ev, null, 1)));
+    row.append(fold);
+    host.append(row);
+  }
+}
+
+function summarise(ev) {
+  if (typeof ev.delta === "string") return ev.delta;
+  // A STATE_DELTA carries JSON-patch operations, and a list of objects
+  // stringifies to [object Object] — the paths are what a reader wants.
+  if (Array.isArray(ev.delta)) return ev.delta.map((o) => `${o.op} ${o.path}`).join(", ");
+  if (ev.toolCallName) return `${ev.toolCallName}${ev.toolCallId ? ` (${ev.toolCallId})` : ""}`;
+  if (ev.stepName) return ev.stepName;
+  if (ev.name) return `${ev.name} ${JSON.stringify(ev.value ?? {})}`.slice(0, 200);
+  if (ev.role) return ev.role;
+  return JSON.stringify(ev).slice(0, 200);
+}
+
+/* -- a vault note ----------------------------------------------------------
+   Enough Markdown to read a note by, and no library: the page ships no
+   dependency and loads nothing from a CDN, and a note is headings, lists,
+   checkboxes, code and links. What is not handled renders as its own source
+   line, which is still readable — that is the whole reason to prefer this
+   over a parser that throws. */
+export function renderMarkdown(host, text) {
+  const lines = String(text || "").split("\n");
+  let list = null;
+  let fence = null;
+  for (const raw of lines) {
+    if (raw.trimStart().startsWith("```")) {
+      if (fence) { host.append(fence); fence = null; } else { fence = node("pre", "md-code"); }
+      continue;
+    }
+    if (fence) { fence.append(document.createTextNode(raw + "\n")); continue; }
+
+    const line = raw.trimEnd();
+    const bullet = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line);
+    if (bullet) {
+      if (!list) { list = node("ul", "md-list"); host.append(list); }
+      const item = node("li");
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(bullet[2]);
+      if (task) {
+        const box = node("input");
+        box.type = "checkbox";
+        box.checked = task[1].toLowerCase() === "x";
+        // Read-only on purpose: this is a view of a file on disk, and a tick
+        // that does not write back is a lie the next reload exposes.
+        box.disabled = true;
+        item.append(box, inline(task[2]));
+      } else item.append(inline(bullet[2]));
+      list.append(item);
+      continue;
+    }
+    list = null;
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      host.append(node(`h${Math.min(heading[1].length + 1, 6)}`, "md-h", heading[2]));
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      host.append(node("blockquote", "md-quote", line.replace(/^\s*>\s?/, "")));
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { host.append(node("hr", "md-rule")); continue; }
+    if (!line.trim()) continue;
+    const p = node("p", "md-p");
+    p.append(inline(line));
+    host.append(p);
+  }
+  if (fence) host.append(fence);
+}
+
+/* Inline spans as a fragment of text nodes and elements — never a string of
+   HTML, because every character of this came out of a file. */
+function inline(text) {
+  const out = document.createDocumentFragment();
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)]+\))|(\[\[[^\]]+\]\])/g;
+  let at = 0;
+  let match;
+  while ((match = pattern.exec(text))) {
+    if (match.index > at) out.append(document.createTextNode(text.slice(at, match.index)));
+    const token = match[0];
+    if (token.startsWith("`")) out.append(node("code", "md-inline", token.slice(1, -1)));
+    else if (token.startsWith("**")) out.append(node("strong", null, token.slice(2, -2)));
+    else if (token.startsWith("[[")) out.append(node("span", "md-wiki", token.slice(2, -2)));
+    else {
+      const [, label, href] = /\[([^\]]+)\]\(([^)]+)\)/.exec(token);
+      // http(s) and obsidian only: a note can carry any scheme, and a
+      // javascript: link in a document the page did not write is a way in.
+      if (/^(https?|obsidian):/i.test(href)) {
+        const a = node("a", null, label);
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noreferrer";
+        out.append(a);
+      } else out.append(document.createTextNode(label));
+    }
+    at = match.index + token.length;
+  }
+  if (at < text.length) out.append(document.createTextNode(text.slice(at)));
+  return out;
+}
+
+export { when as readerWhen };

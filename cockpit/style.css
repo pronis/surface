@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   /* One background, panels as translucent layers over it, hairlines for edges:
      depth comes from stacking, never from drop shadows. */
   --bg: #090c10; --panel: #11161c; --line: #1f272f; --ink: #d9e1e8; --dim: #7d8a96;
@@ -168,12 +169,14 @@ main > [hidden] { display: none; }
 body:not([data-mode]) main, body[data-mode="cockpit"] main {
   grid-template-columns: 1fr 1fr 1fr 380px;
   grid-template-rows:
-    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr) minmax(0, 1.15fr);
+    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr)
+    minmax(0, 1fr) minmax(0, .5fr);
   grid-template-areas:
     "talk activity page  approvals"
     "talk activity page  senses"
     "talk activity page  panels"
     "talk activity page  ledger"
+    "talk activity trust history"
     "talk activity trust replay";
 }
 body[data-mode="morning"] main {
@@ -186,10 +189,11 @@ body[data-mode="morning"] main {
    feed and the ledger are what the terminal's work shows up in. */
 body[data-mode="coding"] main {
   grid-template-columns: 1.3fr 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr) auto;
   grid-template-areas:
     "terminal talk     ledger"
     "terminal activity ledger"
+    "terminal activity history"
     "terminal activity trust";
 }
 body[data-mode="research"] main {
@@ -237,6 +241,7 @@ body[data-mode="board"] .hero { max-height: none; }
 [data-surface="ledger"] { grid-area: ledger; }
 [data-surface="trust"] { grid-area: trust; }
 [data-surface="replay"] { grid-area: replay; }
+[data-surface="history"] { grid-area: history; }
 [data-surface="terminal"] { grid-area: terminal; }
 /* A panel is glass: the grid shows through, a lighter layer catches the light
    along its top edge, and one hairline is the whole of its border. */
@@ -447,6 +452,102 @@ button[disabled] { cursor: default; opacity: .5; }
   background: var(--bg); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 6px 8px;
   white-space: pre-wrap; word-break: break-word;
 }
+
+/* The reader: the overlay for anything long enough to actually read — a past
+   session, a logged run, a note. Translucent over the page it was opened from,
+   because it is a layer on the dashboard and not a replacement for it. */
+.reader {
+  width: min(1080px, 92vw); height: min(860px, 86vh); max-width: 92vw; padding: 0;
+  border: 1px solid rgba(var(--teal), .3); border-radius: 10px;
+  background: rgba(9, 12, 16, .82); backdrop-filter: blur(16px); color: var(--ink);
+  box-shadow: 0 0 0 1px var(--edge), 0 0 40px var(--glow), 0 30px 80px rgba(0, 0, 0, .6);
+  overflow: hidden;
+}
+.reader::backdrop { background: rgba(6, 8, 10, .45); backdrop-filter: blur(2px); }
+.reader-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 12px 16px; border-bottom: 1px solid var(--hair); background: var(--layer-2);
+}
+.reader-head h2 {
+  margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-tight); text-transform: none;
+}
+.reader-sub { margin: 2px 0 0; color: var(--dim); font-size: var(--fs-1); }
+.reader-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.reader-actions a, .reader-actions button {
+  font: inherit; font-size: var(--fs-1); color: var(--ink); text-decoration: none;
+  background: var(--layer-3); border: 1px solid var(--hair); border-radius: var(--r-s);
+  padding: 4px 8px; cursor: pointer;
+}
+.reader-actions a:hover, .reader-actions button:hover { border-color: rgba(var(--teal), .45); }
+.reader-actions kbd {
+  font: inherit; font-size: var(--fs-0); color: var(--dim); margin-left: 4px;
+}
+.reader-body { height: calc(100% - 54px); overflow: auto; padding: 14px 18px 28px; }
+
+/* One turn of a conversation. The role is the gutter, so the eye runs down the
+   left edge and finds who was speaking without reading anything. */
+.turn { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 6px 0; align-items: start; }
+.turn + .turn { border-top: 1px solid rgba(255, 255, 255, .04); }
+.turn-role {
+  font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase;
+  color: var(--dim); padding-top: 3px; overflow: hidden; text-overflow: ellipsis;
+}
+.turn-text { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-3); }
+.turn-user .turn-role { color: var(--accent); }
+.turn-thinking .turn-role { color: var(--think); }
+.turn-tool .turn-role { color: var(--warn); }
+.turn-result .turn-role, .turn-event .turn-role { color: var(--dim); }
+/* A failed call is the one turn worth finding in a wall of results. */
+.turn-role.turn-error { color: var(--bad); }
+.turn.sidechain { border-left: 2px solid rgba(var(--violet), .4); padding-left: 8px; }
+.turn-fold { min-width: 0; }
+.turn-fold summary {
+  cursor: pointer; color: var(--dim); font-size: var(--fs-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.turn-fold[open] summary { color: var(--ink); }
+.turn-raw {
+  margin: 6px 0 0; padding: 8px 10px; background: var(--layer-2); border: 1px solid var(--hair);
+  border-radius: var(--r-s); font-size: var(--fs-1); white-space: pre-wrap; word-break: break-word;
+  max-height: 320px; overflow: auto;
+}
+.reader-note { color: var(--dim); font-size: var(--fs-1); margin: 0 0 10px; }
+
+/* A note, as prose. One measure, so a page of Markdown reads like a page. */
+.md-h { margin: 18px 0 6px; font-size: var(--fs-4); color: var(--ink); letter-spacing: var(--track-tight); text-transform: none; }
+.md-p, .md-list, .md-quote { max-width: 74ch; font-size: var(--fs-3); }
+.md-p { margin: 8px 0; white-space: pre-wrap; }
+.md-list { margin: 6px 0; padding-left: 20px; }
+.md-list li { margin: 3px 0; }
+.md-list input { accent-color: var(--accent); margin-right: 6px; }
+.md-quote { margin: 8px 0; padding-left: 10px; border-left: 2px solid rgba(var(--teal), .35); color: var(--dim); }
+.md-code {
+  margin: 8px 0; padding: 8px 10px; background: var(--layer-2); border: 1px solid var(--hair);
+  border-radius: var(--r-s); font-size: var(--fs-2); overflow: auto; max-width: 100%;
+}
+.md-inline { background: var(--layer-3); border-radius: 3px; padding: 0 4px; }
+.md-wiki { color: var(--note); }
+.md-rule { border: 0; border-top: 1px solid var(--hair); margin: 14px 0; }
+
+/* Past sessions: a list of things to open, so each row is a target and reads
+   title-first — the agent and the project are how you tell two apart, not what
+   you are looking for. */
+.history { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+.session {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%;
+  font: inherit; color: var(--ink); cursor: pointer; padding: 6px 8px;
+  background: var(--layer-2); border: 1px solid transparent; border-radius: var(--r-s);
+}
+.session:hover { border-color: rgba(var(--teal), .35); background: var(--layer-3); }
+.session-title { font-size: var(--fs-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-meta { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: var(--fs-1); }
+.session-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-when { margin-left: auto; }
+.chip {
+  border: 1px solid var(--hair); border-radius: 999px; padding: 0 6px; font-size: var(--fs-0);
+  letter-spacing: var(--track-tight);
+}
+.note-link { cursor: pointer; }
 
 /* ⌘K palette: the modes, then the surfaces; Enter picks, Esc closes. */
 .palette {

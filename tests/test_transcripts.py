@@ -1,0 +1,377 @@
+"""What the reader must keep true: it reads the right file, and only that file.
+
+Two different sources, one rule each. A transcript is somebody's whole working
+day and a note is their private vault, so the tests that matter are the ones
+about what a request cannot reach — outside the root, and the session log.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from hai_surface import notes, transcripts  # noqa: E402
+
+
+def write_jsonl(path, records) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+
+
+def claude_session(root, project, name, *, title="Autostart configuration"):
+    """A Claude Code log: mixed record types, the title rewritten as it goes."""
+    write_jsonl(root / project / f"{name}.jsonl", [
+        {"type": "mode", "mode": "normal"},
+        {"type": "user", "timestamp": "2026-09-08T10:00:00Z",
+         "message": {"role": "user", "content": "SECRET-PROMPT-BODY"}},
+        {"type": "ai-title", "aiTitle": "a first guess at the title"},
+        {"type": "assistant", "timestamp": "2026-09-08T10:00:04Z", "message": {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "weighing it up", "signature": "AAAA"},
+                {"type": "text", "text": "here is the answer"},
+                {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}},
+            ],
+        }},
+        {"type": "user", "timestamp": "2026-09-08T10:00:06Z", "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "content": [{"type": "text", "text": "a b c"}]}],
+        }},
+        {"type": "ai-title", "aiTitle": title},
+    ])
+    return root / project / f"{name}.jsonl"
+
+
+def omp_session(root, project, name, *, title="Activate file-list rendering"):
+    """An oh-my-pi log: its own record types, its title at the top."""
+    write_jsonl(root / project / f"{name}.jsonl", [
+        {"type": "title", "title": title},
+        {"type": "session", "id": name, "cwd": "/home/someone/code", "title": title},
+        {"type": "message", "timestamp": "2026-09-08T09:00:00Z", "message": {
+            "role": "user", "content": [{"type": "text", "text": "can you activate this"}]}},
+        {"type": "custom", "note": "not a turn"},
+    ])
+    return root / project / f"{name}.jsonl"
+
+
+@pytest.fixture
+def stores(tmp_path, monkeypatch):
+    claude, omp = tmp_path / "claude", tmp_path / "omp"
+    monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(claude))
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(omp))
+    return claude, omp
+
+
+def test_sessions_lists_both_agents_newest_first_with_their_own_titles(stores):
+    claude, omp = stores
+    old = omp_session(omp, "-Documents", "01a00ef7")
+    new = claude_session(claude, "-home-someone-code", "f8503e97")
+    os.utime(old, (1_000_000, 1_000_000))
+    os.utime(new, (2_000_000, 2_000_000))
+
+    listed = transcripts.sessions()
+    assert [s["id"] for s in listed] == ["f8503e97", "01a00ef7"]
+    assert listed[0]["agent"] == "claude-code"
+    # The last ai-title, not the first: Claude Code renames a session as it
+    # learns what it is about, and the picker must show what it ended up being.
+    assert listed[0]["title"] == "Autostart configuration"
+    assert listed[1]["title"] == "Activate file-list rendering"
+
+
+def test_the_list_carries_no_message_text(stores):
+    claude, _ = stores
+    claude_session(claude, "-home-someone-code", "f8503e97")
+    assert "SECRET-PROMPT-BODY" not in json.dumps(transcripts.sessions())
+
+
+def test_a_read_renders_every_kind_of_block(stores):
+    claude, _ = stores
+    claude_session(claude, "-home-someone-code", "f8503e97")
+    out = transcripts.read("claude-code", "f8503e97")
+
+    assert out["title"] == "Autostart configuration"
+    assert out["messages"] == 3
+    kinds = [(t["role"], t["kind"]) for t in out["turns"]]
+    assert kinds == [
+        ("user", "text"),
+        ("assistant", "thinking"),
+        ("assistant", "text"),
+        ("assistant", "tool"),
+        ("user", "result"),
+    ]
+    tool = next(t for t in out["turns"] if t["kind"] == "tool")
+    assert tool["tool"] == "Bash" and "ls" in tool["text"]
+    assert out["turns"][-1]["text"] == "a b c"
+
+
+def test_oh_my_pi_turns_are_read_from_its_own_record_type(stores):
+    _, omp = stores
+    omp_session(omp, "-Documents", "01a00ef7")
+    out = transcripts.read("oh-my-pi", "01a00ef7")
+    assert out["messages"] == 1
+    assert out["turns"][0]["text"] == "can you activate this"
+
+
+def test_an_oh_my_pi_tool_call_and_its_result_are_read_as_a_call_and_a_result(stores):
+    """The shapes that were silently dropped: `toolCall` blocks and `toolResult`."""
+    _, omp = stores
+    write_jsonl(omp / "-Documents" / "tools.jsonl", [
+        {"type": "session", "id": "tools", "cwd": "/home/someone/code"},
+        {"type": "message", "message": {"role": "assistant", "content": [
+            {"type": "toolCall", "id": "t1", "name": "glob",
+             "arguments": {"path": "**/file-list.ts"}, "intent": "Locating file-list.ts"},
+        ]}},
+        {"type": "message", "message": {
+            "role": "toolResult", "toolName": "glob", "isError": True,
+            "content": [{"type": "text", "text": "No files found matching pattern"}]}},
+    ])
+    out = transcripts.read("oh-my-pi", "tools")
+    call, result = out["turns"]
+    assert call["kind"] == "tool" and call["tool"] == "glob"
+    assert call["intent"] == "Locating file-list.ts" and "file-list.ts" in call["text"]
+    assert result["kind"] == "result" and result["tool"] == "glob"
+    assert result["error"] is True and "No files found" in result["text"]
+    assert out["meter"]["tools"] == 1 and out["meter"]["errors"] == 1
+
+
+def test_the_meter_reports_what_each_agent_wrote_down_and_invents_nothing(stores):
+    """Both spellings of usage add up; a price only appears where one was quoted."""
+    claude, omp = stores
+    write_jsonl(omp / "-Documents" / "spend.jsonl", [
+        {"type": "session", "id": "spend", "cwd": "/home/someone/code"},
+        {"type": "message", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "hi"}],
+            "model": "hai//home/someone/models/Nemotron-3-Nano.gguf", "duration": 6500.0,
+            "usage": {"input": 2, "output": 269, "cacheRead": 40,
+                      "cost": {"total": 0.2964}}}},
+    ])
+    write_jsonl(claude / "p" / "free.jsonl", [
+        {"type": "assistant", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "hi"}],
+            "model": "claude-opus-5",
+            "usage": {"input_tokens": 4, "output_tokens": 10,
+                      "cache_read_input_tokens": 10005}}},
+    ])
+    paid = transcripts.read("oh-my-pi", "spend")["meter"]
+    assert paid == {"replies": 1, "input": 2, "output": 269, "cached": 40,
+                    "cost": 0.2964, "seconds": 6.5, "models": ["Nemotron-3-Nano.gguf"],
+                    "tools": 0, "errors": 0}
+    unpriced = transcripts.read("claude-code", "free")["meter"]
+    assert unpriced["input"] == 4 and unpriced["cached"] == 10005
+    # No price and no duration were written, so none is reported — a zero here
+    # would read as "this session was free".
+    assert unpriced["cost"] is None and unpriced["seconds"] is None
+    assert unpriced["models"] == ["claude-opus-5"]
+
+
+def test_a_long_session_shows_its_end_and_says_what_it_dropped(stores):
+    claude, _ = stores
+    write_jsonl(claude / "p" / "long.jsonl", [
+        {"type": "user", "message": {"role": "user", "content": f"turn {i}"}} for i in range(50)
+    ])
+    out = transcripts.read("claude-code", "long", limit=10)
+    assert out["messages"] == 50
+    assert len(out["turns"]) == 10
+    assert out["dropped"] == 40
+    assert out["turns"][-1]["text"] == "turn 49", "the reader showed the start, not the end"
+
+
+@pytest.mark.parametrize("session_id", ["../../../etc/passwd", "a/b", "", "..", "x" * 200])
+def test_a_session_id_that_is_not_a_filename_is_refused(stores, session_id):
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.read("claude-code", session_id)
+
+
+def test_an_unknown_agent_reads_nothing(stores):
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.read("some-other-agent", "f8503e97")
+
+
+def test_a_symlink_out_of_the_store_is_not_followed(stores, tmp_path):
+    claude, _ = stores
+    outside = tmp_path / "elsewhere.jsonl"
+    write_jsonl(outside, [{"type": "user", "message": {"role": "user", "content": "not yours"}}])
+    (claude / "p").mkdir(parents=True)
+    (claude / "p" / "sneaky.jsonl").symlink_to(outside)
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.read("claude-code", "sneaky")
+
+
+# -- the vault side ---------------------------------------------------------
+
+
+@pytest.fixture
+def vault(tmp_path, monkeypatch):
+    root = tmp_path / "private"
+    (root / "Work").mkdir(parents=True)
+    (root / "Focus point.md").write_text("# Focus point\n\n- [ ] one thing\n")
+    monkeypatch.setenv("HAI_VAULT", str(root))
+    return root
+
+
+def test_a_note_comes_back_with_its_text_and_a_way_to_open_it_properly(vault):
+    out = notes.read("Focus point.md")
+    assert out["title"] == "Focus point"
+    assert "- [ ] one thing" in out["text"]
+    assert out["href"].startswith("obsidian://open?vault=private&file=Focus%20point")
+
+
+@pytest.mark.parametrize("path", [
+    "../../../etc/passwd",
+    "/etc/passwd",
+    "Work/../../outside.md",
+    "Focus point.txt",
+    "",
+])
+def test_a_path_that_leaves_the_vault_or_is_not_a_note_is_refused(vault, path):
+    with pytest.raises(notes.NoteError):
+        notes.read(path)
+
+
+def test_a_symlink_out_of_the_vault_is_not_followed(vault, tmp_path):
+    secret = tmp_path / "secret.md"
+    secret.write_text("someone else's")
+    (vault / "link.md").symlink_to(secret)
+    with pytest.raises(notes.NoteError):
+        notes.read("link.md")
+
+
+def test_a_file_in_the_vault_that_is_not_a_note_is_refused(vault):
+    """The suffix check, against a file that really is there.
+
+    A traversal is caught by containment; this is the other half — the vault
+    holds more than notes, and the reader is not a way to page through it.
+    """
+    (vault / "secrets.env").write_text("TOKEN=not-for-the-page")
+    with pytest.raises(notes.NoteError):
+        notes.read("secrets.env")
+
+
+def test_the_project_is_read_from_the_log_rather_than_guessed_from_the_directory(stores):
+    """A subagent log sits under `subagents/`, which says nothing about where it ran."""
+    claude, _ = stores
+    write_jsonl(claude / "-home-someone-code" / "subagents" / "agent-abc.jsonl", [
+        {"type": "user", "cwd": "/home/someone/code",
+         "message": {"role": "user", "content": "go"}},
+    ])
+    listed = transcripts.sessions()
+    assert listed[0]["project"] == "/home/someone/code"
+
+
+def test_a_note_too_large_to_show_says_so_rather_than_sending_it(vault, monkeypatch):
+    monkeypatch.setattr(notes, "MAX_BYTES", 16)
+    with pytest.raises(notes.NoteError, match="too large"):
+        notes.read("Focus point.md")
+
+
+# -- over the socket --------------------------------------------------------
+
+
+async def test_a_note_answers_only_the_asker_and_never_the_session_log(vault, tmp_path):
+    """The two rules that make reading a private note in the page acceptable.
+
+    A note is not an event: it goes to the one client that asked, and it does
+    not enter the log the replay view can scrub, where anyone who can open the
+    cockpit would find the owner's vault waiting for them.
+    """
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    log = SessionLog(str(tmp_path / "sessions.db"))
+    gateway = Gateway(Config(token="t", host="127.0.0.1", port=0), log=log)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
+                pass
+            await ws.send(json.dumps({"type": "note", "path": "Focus point.md"}))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev.get("name") == "note.read":
+                        break
+            assert "one thing" in ev["value"]["text"]
+
+    rows = log._conn.execute("SELECT payload FROM events")
+    logged = json.dumps([json.loads(row[0]) for row in rows])
+    assert "one thing" not in logged, "the note's text reached the session log"
+
+
+async def test_a_refused_path_answers_with_an_error_rather_than_silence(vault, tmp_path):
+    """A dead click is indistinguishable from a broken page; a refusal is not."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    gateway = Gateway(
+        Config(token="t", host="127.0.0.1", port=0), log=SessionLog(str(tmp_path / "s.db"))
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
+                pass
+            await ws.send(json.dumps({"type": "note", "path": "../../../etc/passwd"}))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev.get("name") == "note.read":
+                        break
+            assert ev["value"]["error"]
+
+
+async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_path):
+    """The read is off the event loop: a 40 MB log must not stall other clients."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    claude, _ = stores
+    claude_session(claude, "-home-someone-code", "f8503e97")
+    slow = {"count": 0}
+
+    def counting_read(*args, **kwargs):
+        slow["count"] += 1
+        time.sleep(0.05)
+        return {"agent": "claude-code", "id": "f8503e97", "turns": []}
+
+    gateway = Gateway(
+        Config(token="t", host="127.0.0.1", port=0), log=SessionLog(str(tmp_path / "s.db"))
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
+                pass
+            import hai_surface.transcripts as module
+
+            original, module.read = module.read, counting_read
+            try:
+                await ws.send(json.dumps(
+                    {"type": "transcript", "agent": "claude-code", "id": "f8503e97"}
+                ))
+                # While that runs in a thread, the loop still answers this one.
+                await ws.send(json.dumps({"type": "sessions"}))
+                seen = set()
+                async with asyncio.timeout(20):
+                    while {"transcript.read", "session.list"} - seen:
+                        ev = json.loads(await ws.recv())
+                        if ev.get("name"):
+                            seen.add(ev["name"])
+            finally:
+                module.read = original
+    assert slow["count"] == 1

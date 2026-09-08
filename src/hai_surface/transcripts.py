@@ -1,0 +1,325 @@
+"""Past coding-agent sessions, read on demand over the authenticated socket.
+
+The board can already say *how many* sessions each agent has left on this box.
+It cannot say what happened in one, which is the thing you actually want at the
+moment you go looking — the same job Claude Code's own session picker does.
+
+Two decisions this module exists to hold:
+
+  - **Transcripts never enter the snapshot.** `hai-os/background/observe.py`
+    writes `snapshot.json`, and that file is served by a plain static server
+    with no token at all. Counts and titles can live there; the turns cannot.
+    They are read here instead, per request, over the gateway socket that is
+    already authenticated — the same reasoning that put voice there.
+  - **Read-only and bounded.** These files are the agents' own append-only
+    logs. Nothing here writes to them, and every read is capped: a session log
+    reaches tens of megabytes, and a dashboard that must page in 40 MB to draw
+    a list is a dashboard that stops being opened.
+
+Both agents log the same way — one JSONL per session under a per-project
+directory — so one reader covers Claude Code and oh-my-pi, differing only in
+which record types carry a turn.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+HOME = Path.home()
+
+#: A session id is a filename, so it is checked like one: anything with a
+#: separator, a dot-dot or an odd character is refused before it reaches a path.
+SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+#: The tail scanned for a title record, and the head scanned as a fallback.
+#: Claude Code rewrites `ai-title` as the session goes, so the last one is the
+#: current title; oh-my-pi writes its title near the top.
+TAIL_BYTES = 96 * 1024
+HEAD_BYTES = 16 * 1024
+#: One turn's text, and how many turns a read returns. A session with 1,500
+#: turns is real; the reader shows the end of it and says so.
+TEXT_CAP = 4000
+TURN_CAP = 400
+#: Past this a file is not read at all. The cap is deliberately generous — it
+#: is here to stop a runaway log, not to trim a long day.
+FILE_CAP = 48 * 1024 * 1024
+
+
+class TranscriptError(LookupError):
+    """No such session, or a session id that will not be turned into a path."""
+
+
+def roots() -> dict[str, Path]:
+    """Where each agent keeps its logs.
+
+    Read every call rather than at import, so a test can point them at
+    fixtures. There is no discovery: a guessed root is how a dashboard ends up
+    reading somebody else's transcripts.
+    """
+    return {
+        "claude-code": Path(os.environ.get("HAI_CLAUDE_PROJECTS") or HOME / ".claude/projects"),
+        "oh-my-pi": Path(os.environ.get("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"),
+    }
+
+
+def _summary(path: Path) -> tuple[str | None, str | None]:
+    """The session's own name for itself and the directory it ran in.
+
+    A title an agent chose is a title; the opening words of a prompt are not,
+    and a list of them reads like a list of half-sentences — so a session with
+    no title record reports none. The working directory is read the same way,
+    from the records that carry it, because it is the only unambiguous answer
+    to "which project was this": the directory a log sits in encodes the path
+    lossily, and for a subagent it does not encode it at all.
+    """
+    size = path.stat().st_size
+    title = cwd = None
+    with path.open("rb") as handle:
+        # The head holds oh-my-pi's title record and the first `cwd`, the tail
+        # Claude Code's latest `ai-title`; between them is the transcript,
+        # which is not read here.
+        head = handle.read(min(HEAD_BYTES, size))[:-1].split(b"\n")
+        tail: list[bytes] = []
+        if size > HEAD_BYTES:
+            handle.seek(max(size - TAIL_BYTES, HEAD_BYTES))
+            tail = handle.read().split(b"\n")[1:]
+    # Head first, then tail, so a title rewritten late in the session wins.
+    for chunk in (head, tail):
+        for line in chunk:
+            try:
+                record = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            name = record.get("aiTitle") or (
+                record.get("title") if record.get("type") in ("title", "session") else None
+            )
+            if isinstance(name, str) and name.strip():
+                title = name.strip()
+            if cwd is None and isinstance(record.get("cwd"), str):
+                cwd = record["cwd"]
+    return title, cwd
+
+
+def _project(agent: str, path: Path, root: Path, cwd: str | None) -> str:
+    """The directory the session ran in, as a person would recognise it.
+
+    The log's own `cwd` is the answer whenever it wrote one. Failing that,
+    Claude Code's per-project directory name is a path with every separator
+    turned into a dash, which is lossy — a dash inside a directory name is the
+    same character — so it is only trusted where it lands on a directory that
+    exists, and shown raw otherwise, which is at least honest about what is
+    known.
+    """
+    if cwd:
+        return cwd
+    parent = path.parent.name if path.parent != root else ""
+    if agent == "claude-code" and parent.startswith("-"):
+        candidate = Path(parent.replace("-", "/"))
+        if candidate.is_dir():
+            return str(candidate)
+    return parent
+
+
+def sessions(limit: int = 40) -> list[dict]:
+    """The newest sessions across both agents, newest first.
+
+    Deliberately no turn count: that needs a pass over every line of every
+    file, and this list exists to be drawn quickly. The reader counts what it
+    actually read.
+    """
+    found: list[tuple[float, str, Path]] = []
+    for agent, root in roots().items():
+        if not root.is_dir():
+            continue
+        found += [(p.stat().st_mtime, agent, p) for p in root.rglob("*.jsonl")]
+    found.sort(key=lambda row: row[0], reverse=True)
+    out = []
+    # Only the ones that will be drawn are opened at all: the ordering comes
+    # from the directory entry, so a box with hundreds of logs reads a handful.
+    for at, agent, path in found[:limit]:
+        title, cwd = _summary(path)
+        out.append(
+            {
+                "agent": agent,
+                "id": path.stem,
+                "project": _project(agent, path, roots()[agent], cwd),
+                "title": title,
+                "at": at,
+                "megabytes": round(path.stat().st_size / 1e6, 2),
+            }
+        )
+    return out
+
+
+def _blocks(content, at: str | None, role: str, tool: str | None = None) -> list[dict]:
+    """One message's content as display turns: text, thinking, tool, result.
+
+    Two agents, two vocabularies for the same four things. Claude Code puts a
+    call and its result in the content as `tool_use` and `tool_result` blocks;
+    oh-my-pi writes the call as a `toolCall` block and gives the result a
+    message of its own, `role: "toolResult"`, whose content is plain text and
+    whose tool name is on the message rather than the block. Both are handled
+    here, because a reader that knows only one silently drops half of the other
+    agent's session — which is what it did until this was written.
+    """
+    if role == "toolResult":
+        text = content if isinstance(content, str) else "".join(
+            b.get("text", "") for b in content or []
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+        return [{"role": role, "kind": "result", "tool": tool or "?",
+                 "text": text[:TEXT_CAP], "at": at}]
+    if isinstance(content, str):
+        return [{"role": role, "kind": "text", "text": content[:TEXT_CAP], "at": at}]
+    out = []
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind == "toolCall":
+            arguments = json.dumps(block.get("arguments") or {}, ensure_ascii=False)
+            out.append({
+                "role": role, "kind": "tool", "tool": str(block.get("name") or "?"),
+                # The intent is the agent's own sentence about why it made this
+                # call, and it is the one line worth reading in a wall of them.
+                "intent": str(block.get("intent") or "") or None,
+                "text": arguments[:TEXT_CAP], "at": at,
+            })
+        elif kind == "text" and block.get("text"):
+            out.append({"role": role, "kind": "text", "text": block["text"][:TEXT_CAP], "at": at})
+        elif kind == "thinking" and block.get("thinking"):
+            # The signature is a blob of base64 and never anything to read.
+            out.append(
+                {"role": role, "kind": "thinking", "text": block["thinking"][:TEXT_CAP], "at": at}
+            )
+        elif kind == "tool_use":
+            arguments = json.dumps(block.get("input") or {}, ensure_ascii=False)
+            out.append(
+                {
+                    "role": role,
+                    "kind": "tool",
+                    "tool": str(block.get("name") or "?"),
+                    "text": arguments[:TEXT_CAP],
+                    "at": at,
+                }
+            )
+        elif kind == "tool_result":
+            body = block.get("content")
+            if isinstance(body, list):
+                body = "".join(
+                    b.get("text", "")
+                    for b in body
+                    if isinstance(b, dict) and b.get("type") == "text"
+                )
+            out.append(
+                {"role": role, "kind": "result", "text": str(body or "")[:TEXT_CAP], "at": at}
+            )
+    return out
+
+
+def _meter(message: dict, meter: dict) -> None:
+    """Fold one assistant reply's own accounting into the session's total.
+
+    Both agents already write what a turn cost — this reads it rather than
+    estimating it. They disagree only on spelling: Claude Code writes
+    `input_tokens` and never a price, oh-my-pi writes `input` and a `cost` in
+    dollars its provider quoted. Where a number is not written it stays absent
+    rather than becoming a zero, because a zero here reads as "free".
+    """
+    usage = message.get("usage")
+    if not isinstance(usage, dict):
+        return
+    meter["replies"] += 1
+    for key, names in (
+        ("input", ("input", "input_tokens")),
+        ("output", ("output", "output_tokens")),
+        ("cached", ("cacheRead", "cache_read_input_tokens")),
+    ):
+        for name in names:
+            if isinstance(usage.get(name), int):
+                meter[key] += usage[name]
+                break
+    cost = usage.get("cost")
+    if isinstance(cost, dict) and isinstance(cost.get("total"), int | float):
+        meter["cost"] = round((meter["cost"] or 0) + cost["total"], 4)
+    if isinstance(message.get("duration"), int | float):
+        meter["seconds"] = round((meter["seconds"] or 0) + message["duration"] / 1000, 1)
+    model = message.get("model")
+    if isinstance(model, str) and model and model not in meter["models"]:
+        # A basename, because a local model's name is its whole path on disk.
+        meter["models"].append(model.rsplit("/", 1)[-1])
+
+
+def _turns(path: Path) -> tuple[list[dict], int, dict]:
+    """Every displayable turn in one log, how many the file held, what it cost.
+
+    Streamed a line at a time: these files are append-only and large, and the
+    whole point of the cap is not to hold one in memory to draw a page.
+    """
+    turns: list[dict] = []
+    total = 0
+    meter = {"replies": 0, "input": 0, "output": 0, "cached": 0,
+             "cost": None, "seconds": None, "models": [], "tools": 0, "errors": 0}
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            kind = record.get("type")
+            message = record.get("message")
+            if kind not in ("user", "assistant", "message") or not isinstance(message, dict):
+                continue
+            role = str(message.get("role") or kind)
+            total += 1
+            _meter(message, meter)
+            blocks = _blocks(message.get("content"), record.get("timestamp"), role,
+                             tool=message.get("toolName"))
+            if message.get("isError"):
+                meter["errors"] += 1
+                for block in blocks:
+                    block["error"] = True
+            if record.get("isSidechain"):
+                for block in blocks:
+                    block["sidechain"] = True
+            meter["tools"] += sum(1 for block in blocks if block["kind"] == "tool")
+            turns.extend(blocks)
+    return turns, total, meter
+
+
+def read(agent: str, session_id: str, limit: int = TURN_CAP) -> dict:
+    """One session, as turns a page can render. Raises `TranscriptError` if unknown."""
+    root = roots().get(agent)
+    if root is None or not SAFE_ID.match(session_id or ""):
+        raise TranscriptError(f"no session {agent}/{session_id}")
+    matches = list(root.rglob(f"{session_id}.jsonl"))
+    if not matches:
+        raise TranscriptError(f"no session {agent}/{session_id}")
+    path = matches[0]
+    # Containment, not trust: rglob cannot escape the root, but a symlink under
+    # it can, and this reads the owner's own logs — the check costs one syscall.
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise TranscriptError(f"no session {agent}/{session_id}")
+    if path.stat().st_size > FILE_CAP:
+        raise TranscriptError(f"{session_id} is {path.stat().st_size // 1_000_000} MB — too large")
+
+    turns, total, meter = _turns(path)
+    shown = turns[-limit:]
+    title, cwd = _summary(path)
+    return {
+        "agent": agent,
+        "id": session_id,
+        "title": title,
+        "project": _project(agent, path, root, cwd),
+        "at": path.stat().st_mtime,
+        "messages": total,
+        "turns": shown,
+        "dropped": len(turns) - len(shown),
+        "meter": meter,
+    }

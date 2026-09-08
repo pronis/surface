@@ -50,11 +50,20 @@ AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
 def derive_cockpit_url(avatar_url):
-    """The cockpit URL that sits beside `avatar_url` on the same server, if any."""
+    """The cockpit URL on the same server as `avatar_url`, if any.
+
+    The cockpit is the server's *root*, not a `/cockpit/` path under it:
+    `hai-cockpit.service` serves `hai-surface/cockpit/` as the document root,
+    and `cockpit/avatar` is a symlink pointing back out at `../avatar`. So the
+    avatar hanging at `/avatar/index.html` puts the cockpit at `/index.html`,
+    one level up — deriving `/cockpit/index.html` asked for a path that only
+    exists if someone serves the whole repo, and 404ed against the unit that
+    actually ships. `--cockpit-url` covers any other layout.
+    """
     for marker in AVATAR_MARKERS:
         idx = avatar_url.find(marker)
         if idx != -1:
-            return avatar_url[:idx] + "/cockpit/index.html"
+            return avatar_url[:idx] + "/index.html"
     return None
 
 
@@ -208,29 +217,48 @@ def main(argv=None):
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
     ui = {"dashboard": False}
 
+    def resize_to(size, url):
+        width, height = size
+        win.set_size_request(width, height)
+        win.resize(width, height)
+        # `size`, not `win.get_size()`: GTK still reports the old one until the
+        # resize has been through the compositor, and on Hyprland the placement
+        # dispatch carries the size itself.
+        if on_hyprland:
+            anchor_hyprland(size)
+        else:
+            anchor_x11()
+        view.load_uri(url)
+
     def show_dashboard():
         if ui["dashboard"] or not cockpit_url:
             return
         ui["dashboard"] = True
-        width, height = args.dashboard_size
-        win.set_size_request(width, height)
-        win.resize(width, height)
-        # The new size, not `win.get_size()`: GTK still reports the old one
-        # until the resize has been through the compositor, and on Hyprland the
-        # dispatch carries the size itself.
-        if on_hyprland:
-            anchor_hyprland(args.dashboard_size)
-        else:
-            anchor_x11()
-        view.load_uri(cockpit_url)
+        resize_to(args.dashboard_size, cockpit_url)
 
+    def show_avatar():
+        if not ui["dashboard"]:
+            return
+        ui["dashboard"] = False
+        resize_to(args.size, args.url)
+
+    # Left click grows the chromeless avatar into the cockpit; right click is
+    # what shrinks it back. It cannot be the same button: once the cockpit is
+    # loaded, every left click in it belongs to the page — its buttons, its
+    # Talk box, its palette — and a left-click toggle would collapse the
+    # dashboard out from under whatever the owner was actually clicking.
     def on_click(_widget, event):
         if event.button == 1:
             show_dashboard()
+        elif event.button == 3:
+            show_avatar()
         return False
 
     view.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
     view.connect("button-press-event", on_click)
+    # No WebKit context menu: a right click is the shrink gesture here, and a
+    # chromeless HUD has no use for "Reload"/"Inspect Element" anyway.
+    view.connect("context-menu", lambda *_: True)
 
     def screenshot_path():
         if not args.screenshot:

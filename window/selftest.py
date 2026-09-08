@@ -83,7 +83,12 @@ def main():
             f.unlink()
 
     socketserver.TCPServer.allow_reuse_address = True
-    handler = functools.partial(QuietHandler, directory=str(here.parent))
+    # `cockpit/` as the document root, which is what `hai-cockpit.service`
+    # serves — not the repo root. Both resolve `/avatar/index.html` (through
+    # the `cockpit/avatar` symlink), but only the repo root also resolves
+    # `/cockpit/index.html`, and grading against that layout is what let the
+    # window ship deriving a cockpit URL that 404s in the real one.
+    handler = functools.partial(QuietHandler, directory=str(here.parent / "cockpit"))
     httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html?state=speaking"

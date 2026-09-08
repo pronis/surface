@@ -41,3 +41,27 @@ def test_defaults_survive_argparse():
     assert args.size == (320, 320)
     assert args.margin == 24
     assert args.url.endswith("/avatar/index.html")
+
+
+def test_the_cockpit_is_the_server_root_beside_the_avatar():
+    # `hai-cockpit.service` serves `cockpit/` as the document root and reaches
+    # the avatar through the `cockpit/avatar` symlink, so the page one level up
+    # from the avatar is the cockpit. Deriving `/cockpit/index.html` instead
+    # 404s against every server this project actually starts.
+    assert (
+        hai_window.derive_cockpit_url("http://127.0.0.1:18704/avatar/index.html")
+        == "http://127.0.0.1:18704/index.html"
+    )
+    assert (
+        hai_window.derive_cockpit_url("http://127.0.0.1:18704/avatar/rive/index.html")
+        == "http://127.0.0.1:18704/index.html"
+    )
+    # A query string on the avatar page is not carried over to the cockpit.
+    assert (
+        hai_window.derive_cockpit_url("http://h/avatar/index.html?state=speaking")
+        == "http://h/index.html"
+    )
+
+
+def test_a_url_that_is_not_an_avatar_page_derives_nothing():
+    assert hai_window.derive_cockpit_url("http://127.0.0.1:18704/") is None

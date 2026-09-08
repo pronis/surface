@@ -205,11 +205,27 @@ python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
 ```
 
 `cockpit/avatar` is a symlink to `../avatar`, so the cockpit's own root serves
-the avatar too — one server, and the same one `hai-cockpit.service` runs.
+the avatar too — one server, and the same one `hai-cockpit.service` runs. That
+is also where the cockpit URL comes from when `--cockpit-url` is not given:
+the cockpit is the server **root**, one level up from `/avatar/index.html`, not
+a `/cockpit/` path under it. Deriving the latter asks for a page that exists
+only if someone serves the whole repo, and 404s against the unit that ships.
+
+**Left click grows the avatar into the cockpit; right click shrinks it back.**
+Not the same button: once the cockpit is loaded every left click in it belongs
+to the page — its buttons, its Talk box, its palette — so a left-click toggle
+would collapse the dashboard out from under whatever was being clicked. The
+WebKit context menu is suppressed to keep the right click free.
 
 `--url`, `--size`, `--margin` and `--monitor` (index, `-1` is the primary one)
-all have `HAI_WINDOW_*` environment equivalents. Nothing else is needed: the
-page talks to the gateway itself.
+all have `HAI_WINDOW_*` environment equivalents.
+
+**The avatar page opens no socket of its own.** `attachAvatarBridge()` installs
+a `window.feedAvatarEvent` hook and waits for a host to drive it — which the
+cockpit page does and this window does not. So the face in the small window is
+still until something feeds it, and the cockpit behind the click needs the
+shared token in its URL once (`?token=…`, saved to `localStorage`) before its
+socket is accepted. Both are open items, not properties of the window.
 
 **Two placement backends, picked from the session, not from a flag.**
 

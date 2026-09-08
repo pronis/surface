@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -123,3 +124,40 @@ async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
             await asyncio.wait_for(gen.__anext__(), 0.2)
     finally:
         await gen.aclose()
+
+
+async def test_a_chat_turn_carries_a_model_because_the_engine_demands_one():
+    # `/v1/chat/completions` lists model as required and 422s without it, and a
+    # 422 here is invisible in the cockpit: the compose box clears, no reply
+    # ever arrives, and the box looks like it is sending nothing at all.
+    sent = {}
+
+    def engine(request):
+        sent.update(json.loads(request.content))
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    gen = sources.chat_frames(
+        Config(token=TOKEN),
+        {"type": "chat", "messages": [{"role": "user", "content": "hi"}]},
+        transport=httpx.MockTransport(engine),
+    )
+    assert [frame async for frame in gen] == []
+    assert sent["model"] == sources.CHAT_MODEL
+    assert sent["stream"] is True
+    assert "type" not in sent  # the socket's envelope, not the engine's field
+
+
+async def test_a_caller_that_names_a_model_keeps_it():
+    sent = {}
+
+    def engine(request):
+        sent.update(json.loads(request.content))
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    gen = sources.chat_frames(
+        Config(token=TOKEN),
+        {"type": "chat", "model": "some-gguf", "messages": []},
+        transport=httpx.MockTransport(engine),
+    )
+    assert [frame async for frame in gen] == []
+    assert sent["model"] == "some-gguf"

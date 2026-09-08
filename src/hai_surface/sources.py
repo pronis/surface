@@ -26,6 +26,12 @@ POLL_INTERVAL = 2.0
 # hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
 CONTEXT_URL = "http://127.0.0.1:18701"
 
+# What goes in the chat request's required `model` field when the caller sends
+# none. Not a configuration knob: the engine routes by its own backend setting
+# and never reads this, so a value here that named a real GGUF would be the
+# more misleading of the two.
+CHAT_MODEL = "local"
+
 # Copied, not imported: a sidecar may not depend on hai-os. The source is
 # `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
 # SOFT_BUDGET_RATIO. Change them there first, then here.
@@ -216,15 +222,23 @@ def parse_sse(buffer: str) -> tuple[str | None, str] | None:
     return name, "\n".join(data)
 
 
-async def chat_frames(config: Config, request: dict) -> AsyncIterator[dict]:
+async def chat_frames(
+    config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
     """POST one chat turn and yield its frames as `{...chunk}` or `{event, data}`."""
     headers = {"Accept": "text/event-stream"}
     if config.openjarvis_key:
         headers["Authorization"] = f"Bearer {config.openjarvis_key}"
     body = {k: v for k, v in request.items() if k != "type"}
     body["stream"] = True
+    # `model` is required by the engine's schema and ignored by its routing —
+    # it picks the backend from its own configuration, and answers a name that
+    # matches nothing in `/v1/models` (which is empty) exactly the same way.
+    # Without it every turn came back 422 and the cockpit's compose box looked
+    # like it was sending nothing at all.
+    body.setdefault("model", CHAT_MODEL)
     url = f"{config.openjarvis}/v1/chat/completions"
-    async with httpx.AsyncClient(timeout=None) as client:
+    async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         async with client.stream("POST", url, json=body, headers=headers) as response:
             response.raise_for_status()
             buffer = ""

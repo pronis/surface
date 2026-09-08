@@ -175,7 +175,10 @@ body[data-mode="board"] main {
      rather than clipping its last band. */
   overflow-y: auto;
 }
-body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; }
+/* A tile taller than its cap scrolls inside itself rather than being cut: the
+   memory and vault lists are long by nature, and a row sliced through the
+   middle reads as a rendering fault rather than as "there is more". */
+body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; overflow-y: auto; }
 body[data-mode="board"] .hero { max-height: none; }
 
 /* Morning on a laptop: the side column gives first, then the gutters. */
@@ -480,24 +483,35 @@ body[data-mode="board"] .panel { grid-area: auto; }
 /* Spans only where there is room for them: below this the grid is one or two
    columns, and a two-column tile would force an implicit third. */
 @media (min-width: 1100px) {
-  body[data-mode="board"] [data-surface="system"] { grid-column: span 3; }
+  /* The hero no longer carries a column of raw probe output, so it sizes like
+     a tile again; the map and the log are what need the width now. */
   body[data-mode="board"] [data-surface="composition"] { grid-column: span 2; }
   /* The trail's rows are commit subjects — a single column ellipses every one
      of them into uselessness. */
   body[data-mode="board"] [data-surface="trail"] { grid-column: span 2; }
 }
 
-/* Bands: the board's only structural device. Three of them, and each says what
-   the tiles under it are for, so the grid is grouped by meaning rather than
-   being nine equal cards. Sentence case and a rule, deliberately unlike the
-   panel headings above them — a band is structure, not another panel title. */
+/* Bands: the board's only structural device. Five of them, in the order a
+   request moves through the box, so reading the page downward is the
+   architecture rather than a grid of equal cards. Each carries a sentence
+   naming its stage; that sentence is what makes the page teach. Sentence case
+   and a rule, deliberately unlike the panel headings above them — a band is
+   structure, not another panel title. */
 h2.band {
   grid-column: 1 / -1; margin: 14px 0 0; text-transform: none;
   font-size: var(--fs-3); letter-spacing: 0; color: var(--fg); font-weight: 500;
 }
 h2.band::before { display: none; }
+/* The stage sentence rides the same line as the band name, in the dim ink the
+   tiles use, so the band still reads as one heading and not as two. */
+h2.band span {
+  color: var(--dim); font-size: var(--fs-2); font-weight: 400; letter-spacing: 0;
+  margin-left: 10px; max-width: 56ch;
+}
 h2.band::after {
-  content: ""; flex: 1; height: 1px; background: var(--hair);
+  /* Never allowed to collapse: a band whose sentence fills the line would
+     otherwise lose the rule and stop looking like a band. */
+  content: ""; flex: 1 0 40px; height: 1px; background: var(--hair);
 }
 body[data-mode="board"] main > h2.band:first-of-type { margin-top: 0; }
 /* The status list is the hero — an instrument board's answer to "is it alive"

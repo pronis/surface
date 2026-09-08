@@ -105,7 +105,12 @@
        box already holds to data/snapshot.json, and snapshot.js renders it. Read
        from a file, so these tiles are the one part of the page that still works
        with every daemon down. -->
-  <h2 class="band" data-modes="board">Right now</h2>
+  <!-- Five bands, in the order a request moves through the box: what is
+       running, what reaches it, what answering costs, what it kept, what it
+       did. Reading the page top to bottom is meant to teach the architecture,
+       so a tile belongs to the stage it reports on, not to the store it
+       happens to be read from. -->
+  <h2 class="band" data-modes="board">Running<span>every part of the composition, and whether it is up</span></h2>
   <section class="panel board-panel hero" data-surface="system" data-modes="board">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>
     <div id="board-system"></div>
@@ -114,7 +119,36 @@
     <h2>Today</h2>
     <div id="board-activity"></div>
   </section>
-  <h2 class="band" data-modes="board">What it knows</h2>
+  <section class="panel board-panel" data-surface="composition" data-modes="board">
+    <h2>Composition</h2>
+    <div id="board-components"></div>
+  </section>
+
+  <h2 class="band" data-modes="board">Coming in<span>what the box noticed, before deciding anything</span></h2>
+  <section class="panel board-panel" data-surface="ingest" data-modes="board">
+    <h2>Senses queue</h2>
+    <div id="board-senses"></div>
+  </section>
+  <section class="panel board-panel" data-surface="gateway" data-modes="board">
+    <h2>Gateway runs</h2>
+    <div id="board-surface"></div>
+  </section>
+
+  <h2 class="band" data-modes="board">Thinking<span>what answering cost, and against which ceiling</span></h2>
+  <section class="panel board-panel" data-surface="calls" data-modes="board">
+    <h2>Model calls</h2>
+    <div id="board-traces"></div>
+  </section>
+  <section class="panel board-panel" data-surface="budget" data-modes="board">
+    <h2>Budget</h2>
+    <div id="board-context"></div>
+  </section>
+  <section class="panel board-panel" data-surface="thread" data-modes="board">
+    <h2>Engine thread</h2>
+    <div id="board-conversation"></div>
+  </section>
+
+  <h2 class="band" data-modes="board">Remembering<span>what it kept, and where each piece came from</span></h2>
   <section class="panel board-panel" data-surface="memory" data-modes="board research">
     <h2>Memory</h2>
     <div id="board-memory"></div>
@@ -123,30 +157,27 @@
     <h2>Vault</h2>
     <div id="board-vault"></div>
   </section>
-  <section class="panel board-panel" data-surface="composition" data-modes="board">
-    <h2>Composition</h2>
-    <div id="board-components"></div>
+
+  <h2 class="band" data-modes="board">Acting<span>what it did alone, and what it asked permission for</span></h2>
+  <section class="panel board-panel" data-surface="operator" data-modes="board">
+    <h2>Background jobs</h2>
+    <div id="board-operator"></div>
   </section>
-  <h2 class="band" data-modes="board">What it has done</h2>
-  <section class="panel board-panel" data-surface="gateway" data-modes="board">
-    <h2>Gateway runs</h2>
-    <div id="board-surface"></div>
-  </section>
-  <section class="panel board-panel" data-surface="trail" data-modes="board">
-    <h2>Work log</h2>
-    <div id="board-work"></div>
+  <section class="panel board-panel" data-surface="managed" data-modes="board">
+    <h2>Managed agents</h2>
+    <div id="board-agents"></div>
   </section>
   <section class="panel board-panel" data-surface="sessions" data-modes="board">
     <h2>Agent sessions</h2>
     <div id="board-sessions"></div>
   </section>
+  <section class="panel board-panel" data-surface="trail" data-modes="board">
+    <h2>Work log</h2>
+    <div id="board-work"></div>
+  </section>
   <section class="panel board-panel" data-surface="audit" data-modes="board">
     <h2>Audit</h2>
     <div id="board-security"></div>
-  </section>
-  <section class="panel board-panel" data-surface="managed" data-modes="board">
-    <h2>Managed agents</h2>
-    <div id="board-agents"></div>
   </section>
 </main>
 

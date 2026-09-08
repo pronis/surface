@@ -55,7 +55,7 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | `src/hai_surface/dbus_daemon.py` | session-bus notification daemon (route 1, owns the name) |
 | `src/hai_surface/dbus_notify.py` | session-bus monitor (route 2, shadow) |
 | `cockpit/` | the page: `app.js`, `modes.js`, `snapshot.js`, `style.css`, `a2ui-catalog.json`, `PAGE_FORMAT.md`; `selftest.py` + `check.sh` are its gate |
-| `cockpit/snapshot.js` | the `board` mode: ten tiles read from `data/snapshot.json`, a file `hai-os/background/observe.py` writes and `hai-cockpit.service` links in. The only surface that shows something with the composition down, so it is the page's default mode. |
+| `cockpit/snapshot.js` | the `board` mode: fifteen tiles read from `data/snapshot.json`, a file `hai-os/background/observe.py` writes and `hai-cockpit.service` links in. Grouped into five bands along the path a request takes — running, coming in, thinking, remembering, acting — so the page reads top to bottom as the architecture. The only surface that shows something with the composition down, so it is the page's default mode. |
 | `avatar/` | the Rive avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
 | `window/` | the always-on native window: `hai_window.py`, `selftest.py`, `check.sh` |
 | `integration/` | cross-surface check: `selftest.py`, `check.sh` |

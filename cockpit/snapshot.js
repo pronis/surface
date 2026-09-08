@@ -38,8 +38,9 @@
     const table = node("table", "board");
     for (const item of items) {
       const tr = node("tr");
-      for (const [cls, value, href] of cells(item)) {
+      for (const [cls, value, href, hover] of cells(item)) {
         const td = node("td", cls);
+        if (hover) td.title = hover;
         if (href) {
           const a = node("a", null, value);
           a.href = href;
@@ -65,12 +66,15 @@
     $("board-stamp").textContent = `${snap.host} · ${ago(snap.generated)} ago`;
 
     // -- system: the doctor's board, then the map's ports -------------------
+    // Each part's verbatim probe output is a hover, not a column: fifteen
+    // lines of raw HTTP made this the widest thing on the page and buried the
+    // one number that matters, which is how many of them are up.
     fill("board-system", snap.doctor, (host, d) => {
       host.append(node("p", "lede", `${d.up} of ${d.total} up, checked ${ago(d.generated)} ago`));
       rows(host, d.parts, (p) => [
-        ["k", p.name],
-        [`v st-${p.status}`, p.wired ? p.status : `${p.status} (unwired)`],
-        ["d", p.output || ""],
+        ["k", p.name, null, p.output || ""],
+        [`v st-${p.status}`, p.wired ? p.status : `${p.status} (unwired)`, null, p.output || ""],
+        ["d", ""],
       ]);
     });
 
@@ -80,7 +84,8 @@
 
     // -- memory: what it has read, and who is doing the reading ------------
     fill("board-memory", snap.knowledge, (host, k) => {
-      host.append(node("p", "lede", `${k.chunks} chunks read`));
+      host.append(node("p", "lede",
+        `${k.chunks} chunks read, ${k.facts} facts distilled from them`));
       rows(host, k.by_source, (s) => [["k", s.source], ["v", s.chunks], ["d", ""]]);
       host.append(node("h3", null, "Newest"));
       rows(host, k.recent, (r) => [["k", r.source], ["d", r.title], ["v", r.at || ""]]);
@@ -89,6 +94,9 @@
     fill("board-agents", snap.agents, (host, a) => {
       rows(host, a.agents, (x) => [["k", x.name], ["v", ""], ["d", x.id]]);
       rows(host, Object.entries(a.counts), ([t, n]) => [["k", t], ["v", n ?? "—"], ["d", ""]]);
+      host.append(node("p", "lede", a.approvals_pending === null
+        ? "No approvals queue on this box."
+        : `${a.approvals_pending} actions waiting for you to approve them`));
     });
 
     fill("board-sessions", snap.sessions, (host, s) => {
@@ -137,6 +145,79 @@
       rows(host, w.entries, (e) => [["k", e.date], ["v", e.lane], ["d", e.title]]);
     });
 
+    // -- coming in: the ingest queue, counted and never opened --------------
+    // Source, kind and taint only. A payload is a path into the private vault,
+    // so the payload is the content; observe.py never reads that column.
+    fill("board-senses", snap.senses, (host, s) => {
+      host.append(node("p", "lede", s.pending === 0
+        ? `${s.events} events in, all handled · newest ${ago(s.newest)} ago`
+        : `${s.pending} of ${s.events} still waiting · newest ${ago(s.newest)} ago`));
+      rows(host, s.by_source, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
+      host.append(node("h3", null, "By kind"));
+      rows(host, s.by_kind, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
+      host.append(node("h3", null, "Trust"));
+      rows(host, s.by_taint, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
+    });
+
+    // -- thinking: every model call the engine traced, and what it cost ------
+    fill("board-traces", snap.traces, (host, t) => {
+      host.append(node("p", "lede", t.traces === 0
+        ? "No model call has been traced yet."
+        : `${t.traces} calls · ${t.tokens} tokens · ${t.median_seconds}s median`));
+      rows(host, t.recent, (r) => [
+        ["k", ago(r.at)],
+        ["v", r.seconds === null ? "—" : `${r.seconds}s`],
+        ["d", r.query, null, `${r.agent} · ${r.model} · ${r.engine} · ${r.tokens} tokens`],
+      ]);
+    });
+
+    // Both ways a token leaves: the local engine and whatever went to a cloud
+    // upstream. The ceiling is the dial's, and the dial is whichever one the
+    // running gateway last published — not a second copy of either.
+    fill("board-context", snap.context, (host, c) => {
+      const share = c.daily_tokens ? Math.round((c.tokens_spent / c.daily_tokens) * 100) : 0;
+      host.append(node("p", "lede",
+        `${c.tokens_spent} of ${c.daily_tokens} tokens today (${share}%) — ${c.mode}`));
+      rows(host, [
+        ["dial", c.dial, c.dial_from_gateway
+          ? "as the gateway last set it"
+          : "the default; the gateway has not set one"],
+        ["local", `${c.local_tokens}`, `${c.local_calls} calls on this machine`],
+        ["cloud", `${c.cloud_tokens}`, `${c.cloud_calls} calls out · $${c.cloud_cost_usd}`],
+      ], ([k, v, d]) => [["k", k], ["v", v], ["d", d]]);
+    });
+
+    // Only channels a person types on are quoted. An ingest channel's
+    // "message" is the vault payload itself, so it is counted and left closed.
+    fill("board-conversation", snap.conversation, (host, c) => {
+      host.append(node("p", "lede",
+        `${c.messages} turns across ${c.sessions} sessions`));
+      rows(host, c.by_channel, (x) => [
+        ["k", x.channel],
+        ["v", x.messages],
+        ["d", x.quotable ? "" : "machine traffic, not shown"],
+      ]);
+      host.append(node("h3", null, "Last said"));
+      if (c.recent.length) {
+        rows(host, c.recent, (m) => [["k", m.role], ["d", m.text], ["v", ago(m.at)]]);
+      } else {
+        host.append(node("p", "empty",
+          "Nothing yet on a channel a person types on — every turn so far came from ingest."));
+      }
+    });
+
+    // -- acting: the operator, which on this box has never run --------------
+    fill("board-operator", snap.operator, (host, o) => {
+      host.append(node("p", "lede", o.ever_run
+        ? `${o.jobs.length} jobs on the scheduler`
+        : `${o.jobs.length} jobs defined, none has ever run`));
+      rows(host, o.jobs, (j) => [
+        ["k", j.job],
+        ["v", j.last ? `${ago(j.last)} ago` : "never"],
+        ["d", `${j.trigger} · gates: ${j.gates}`],
+      ]);
+    });
+
     fill("board-security", snap.security, (host, s) => {
       host.append(node("p", "lede", `${s.events} events on the engine\u2019s audit trail`));
       rows(host, s.by_type, (x) => [["k", x.event], ["v", x.count], ["d", ""]]);
@@ -156,7 +237,8 @@
       if (stamp) stamp.textContent = `no snapshot (${err.message})`;
       // Every tile says why, rather than sitting empty and looking like "nothing here".
       for (const id of ["system", "components", "memory", "agents", "sessions",
-                        "activity", "vault", "work", "security"]) {
+                        "activity", "vault", "work", "security", "senses",
+                        "traces", "context", "conversation", "operator"]) {
         fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in hai-os." }, () => {});
       }
     }

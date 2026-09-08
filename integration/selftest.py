@@ -80,7 +80,8 @@ CHAT_REPLY_FRAMES = [
 STATIC = {
     "/": "cockpit/index.html", "/index.html": "cockpit/index.html",
     "/app.js": "cockpit/app.js", "/style.css": "cockpit/style.css",
-    "/modes.js": "cockpit/modes.js", "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
+    "/modes.js": "cockpit/modes.js", "/snapshot.js": "cockpit/snapshot.js",
+    "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
     "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
     "/avatar/body.js": "avatar/body.js", "/avatar/state.js": "avatar/state.js",
 }
@@ -253,7 +254,11 @@ def main() -> int:
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
         cdp.call("Page.navigate",
-                 url=f"http://127.0.0.1:{FAKE_PORT}/?gw=ws://127.0.0.1:{GW_PORT}&token={TOKEN}")
+                 # mode=cockpit explicitly: the page now opens on `board`, whose
+                 # tiles come from the snapshot file, and where the socket-fed
+                 # panels this test drives are hidden.
+                 url=f"http://127.0.0.1:{FAKE_PORT}/?gw=ws://127.0.0.1:{GW_PORT}"
+                     f"&token={TOKEN}&mode=cockpit")
         live = cockpit.until(lambda: cdp.evaluate(SUMMARY), lambda s: "live" in s["link"], 20)
         if not live or "live" not in live["link"]:
             return fail(f"the cockpit never reached the gateway: {live and live['link']!r}")

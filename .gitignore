@@ -5,3 +5,7 @@ __pycache__/
 avatar/shots/
 # The native window's grabbed frame, same rule as avatar/shots/.
 window/shots/
+
+# The observability snapshot the cockpit reads: a runtime artifact
+# hai-cockpit.service links in from ~/.local/state/hai (hai-os background/observe.py).
+cockpit/data/

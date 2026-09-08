@@ -573,8 +573,14 @@ def main() -> int:
         cdp = CDP(target)
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
+        # `mode=cockpit` explicitly: this run grades the nine socket-fed
+        # surfaces, and the page now opens on `board` (the tiles hai-os's
+        # observability snapshot fills, which need no gateway). A surface
+        # outside the current mode is hidden, so the mode the test needs is
+        # the test's to ask for rather than the page's default to supply.
         cdp.call("Page.navigate",
-                 url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws&token=selftest")
+                 url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=cockpit")
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
                        and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
@@ -631,7 +637,7 @@ def main() -> int:
         if missing:
             return fail(f"surfaces without a data-modes section: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["morning", "coding", "research", "cockpit"]:
+        if strip != ["board", "morning", "coding", "research", "cockpit"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
@@ -654,8 +660,10 @@ def main() -> int:
             if len(mode_png) < 20000:
                 return fail(f"{b['mode']} painted blank: {len(mode_png)}B ({mode_shot})")
             mode_shots[b["mode"]] = len(mode_png)
-        # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 4
-        # is the strip's shortcut back. Both go through real key events.
+        # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
+        # is the strip's shortcut back to cockpit — board took 1 when it was
+        # added, so every mode's digit moved up one. Both go through real key
+        # events.
         cdp.key("k", "KeyK", modifiers=2)
         if not cdp.evaluate("document.getElementById('palette').open"):
             return fail("Ctrl-K did not open the palette")
@@ -665,10 +673,10 @@ def main() -> int:
         still_open = cdp.evaluate("document.getElementById('palette').open")
         if picked["mode"] != "morning" or still_open:
             return fail(f"palette Enter did not switch to morning: {picked}")
-        cdp.key("4", "Digit4", text="4")
+        cdp.key("5", "Digit5", text="5")
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
         if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != sorted(modes["table"]):
-            return fail(f"key 4 did not return to cockpit: {keyed}")
+            return fail(f"key 5 did not return to cockpit: {keyed}")
 
         # ?mode=: a launcher outside the page opens a mode via the URL; it
         # wins for that load and is then remembered like a click, but an
@@ -728,7 +736,7 @@ def main() -> int:
               f"scrubbing changes the shown event")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
-        print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 4 came back")
+        print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 5 came back")
         print("ok modes     " + ", ".join(
             f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
             for m, kb in mode_shots.items())

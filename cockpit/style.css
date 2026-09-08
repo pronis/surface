@@ -157,9 +157,23 @@ body[data-mode="coding"] main {
 }
 body[data-mode="research"] main {
   grid-template-columns: 380px 1fr 1fr;
-  grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "panels page talk" "panels page trust";
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: "panels page memory" "panels page vault" "panels page trust";
 }
+/* Board: the one layout with no named areas. Its tiles are all the same kind
+   of thing — a table of rows read off the snapshot — so they flow and wrap
+   rather than each owning a reserved rectangle that stays empty without it. */
+body[data-mode="board"] main {
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  /* Content-sized rows: a band heading is one line, and `grid-auto-rows` would
+     otherwise give it the same 180px a tile gets. The floor belongs on the
+     tile, not on the row. */
+  grid-auto-rows: auto;
+  align-content: start;
+}
+body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; }
+body[data-mode="board"] .hero { max-height: none; }
+
 /* Morning on a laptop: the side column gives first, then the gutters. */
 @media (max-width: 1100px) {
   main { gap: 8px; padding: 8px; }
@@ -168,6 +182,8 @@ body[data-mode="research"] main {
   body[data-mode="coding"] main { grid-template-columns: 1fr 1fr 300px; }
   body[data-mode="research"] main { grid-template-columns: 300px 1fr 1fr; }
 }
+[data-surface="memory"] { grid-area: memory; }
+[data-surface="vault"] { grid-area: vault; }
 [data-surface="talk"] { grid-area: talk; }
 [data-surface="activity"] { grid-area: activity; }
 [data-surface="page"] { grid-area: page; }
@@ -418,3 +434,61 @@ main > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
+
+
+/* -- the observability board ------------------------------------------------
+   Dense by design: these tiles exist because the page used to be empty, so a
+   row is three cells and no padding to spare. */
+.board-panel { font-size: var(--fs-2); }
+.board-panel h3 {
+  margin: 10px 0 4px; font-size: var(--fs-1); letter-spacing: var(--track-wide);
+  text-transform: uppercase; color: var(--dim); font-weight: 600;
+}
+.board-panel .lede { margin: 0 0 6px; color: var(--dim); }
+.board-panel .err { color: var(--warn, #f59e0b); }
+table.board { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.board td { padding: 2px 6px 2px 0; vertical-align: top; border-bottom: 1px solid var(--hair); }
+table.board td.k { width: 26%; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.board td.v {
+  width: 24%; color: var(--dim); white-space: nowrap; padding-right: 10px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+table.board td.d {
+  color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+table.board a { color: var(--accent); text-decoration: none; }
+table.board a:hover { text-decoration: underline; }
+/* The doctor's own three words, coloured the way its printed board reads. */
+.st-up { color: #4ade80; }
+.st-impaired { color: #f59e0b; }
+.st-absent { color: #ef4444; }
+.stamp.count { font-variant-numeric: tabular-nums; }
+
+/* After the grid-area block above, which would otherwise win: in board mode a
+   panel is auto-placed, and the two widest tiles claim a second column. */
+body[data-mode="board"] .panel { grid-area: auto; }
+/* Spans only where there is room for them: below this the grid is one or two
+   columns, and a two-column tile would force an implicit third. */
+@media (min-width: 1100px) {
+  body[data-mode="board"] [data-surface="system"] { grid-column: span 3; }
+  body[data-mode="board"] [data-surface="composition"] { grid-column: span 2; }
+}
+
+/* Bands: the board's only structural device. Three of them, and each says what
+   the tiles under it are for, so the grid is grouped by meaning rather than
+   being nine equal cards. Sentence case and a rule, deliberately unlike the
+   panel headings above them — a band is structure, not another panel title. */
+h2.band {
+  grid-column: 1 / -1; margin: 14px 0 0; text-transform: none;
+  font-size: var(--fs-3); letter-spacing: 0; color: var(--fg); font-weight: 500;
+}
+h2.band::before { display: none; }
+h2.band::after {
+  content: ""; flex: 1; height: 1px; background: var(--hair);
+}
+body[data-mode="board"] main > h2.band:first-of-type { margin-top: 0; }
+/* The status list is the hero — an instrument board's answer to "is it alive"
+   is the list itself, not a headline number. It gets the light; the tiles
+   around it give up their lit top edge so it reads first. */
+body[data-mode="board"] .board-panel:not(.hero) { background: var(--layer-1); }
+body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0 1px 0 rgba(255,255,255,.05); }

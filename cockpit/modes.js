@@ -5,7 +5,7 @@
 // derives its expectation from the same attribute).
 (() => {
   const KEY = "hai.mode";
-  const DEFAULT = "cockpit";
+  const DEFAULT = "board";
   const $ = (id) => document.getElementById(id);
   const buttons = [...document.querySelectorAll("#modes button[data-mode]")];
   const modes = buttons.map((b) => b.dataset.mode);
@@ -96,7 +96,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey || palette.open) return;
     const t = e.target;
     if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    const i = "1234".indexOf(e.key);
+    const i = "12345".indexOf(e.key);
     if (i >= 0 && modes[i]) { apply(modes[i]); e.preventDefault(); }
   });
 

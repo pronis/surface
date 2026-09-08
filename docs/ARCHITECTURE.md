@@ -45,7 +45,10 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 
 | path | what it is |
 | --- | --- |
-| `src/hai_surface/gateway.py` | the WebSocket on `:18700` — AG-UI out, authenticated, snapshot-first |
+| `src/hai_surface/gateway.py` | the WebSocket on `:18700` — AG-UI out, authenticated, snapshot-first; `/terminal` on the same port and token routes to `terminal.py` |
+| `src/hai_surface/terminal.py` | a PTY per connection, restricted to the launcher keys in `terminals.toml`. The client sends a key, never a command line; an unknown key is refused and logged, and the child dies with the socket. |
+| `terminals.toml` | the allowlist: `omp` as the owner configures it, `omp-hai` through hai-context, plus the doctor, `haictl status` and the smoke test. `token_env` names the variable the shared token is handed to at spawn — the file never holds it. |
+| `omp-hai-models.yml` | the copy of record of `~/.omp/profiles/hai/agent/models.yml`, the isolated omp profile whose only provider is hai-context. |
 | `src/hai_surface/translate.py` | Spec 1's mapping table as code: bus + chat frames → AG-UI |
 | `src/hai_surface/agui.py` | the AG-UI event vocabulary and per-thread numbering |
 | `src/hai_surface/state.py` | the truth the stream is only an optimization of |
@@ -54,7 +57,8 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | `src/hai_surface/config.py` | environment plus the one shared secret file |
 | `src/hai_surface/dbus_daemon.py` | session-bus notification daemon (route 1, owns the name) |
 | `src/hai_surface/dbus_notify.py` | session-bus monitor (route 2, shadow) |
-| `cockpit/` | the page: `app.js`, `modes.js`, `snapshot.js`, `style.css`, `a2ui-catalog.json`, `PAGE_FORMAT.md`; `selftest.py` + `check.sh` are its gate |
+| `cockpit/` | the page: `app.js`, `modes.js`, `snapshot.js`, `terminal.js`, `style.css`, `a2ui-catalog.json`, `PAGE_FORMAT.md`, `vendor/` (xterm.js, vendored so the page still works offline); `selftest.py` + `check.sh` are its gate |
+| `cockpit/terminal.js` | the coding mode's terminal. Its buttons are the launcher table, announced by the gateway on connect, so there is nowhere to type a command that is not on the allowlist. |
 | `cockpit/snapshot.js` | the `board` mode: fifteen tiles read from `data/snapshot.json`, a file `hai-os/background/observe.py` writes and `hai-cockpit.service` links in. Grouped into five bands along the path a request takes — running, coming in, thinking, remembering, acting — so the page reads top to bottom as the architecture. The only surface that shows something with the composition down, so it is the page's default mode. |
 | `avatar/` | the Rive avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
 | `window/` | the always-on native window: `hai_window.py`, `selftest.py`, `check.sh` |

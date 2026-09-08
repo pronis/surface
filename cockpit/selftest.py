@@ -1,4 +1,4 @@
-"""Grades the cockpit page: a real browser, a real click, nine surfaces asserted.
+"""Grades the cockpit page: a real browser, a real click, eleven surfaces asserted.
 
 The gate runs this before `uv sync`, so nothing here may import a dependency —
 the transport is a stdlib WebSocket server, and the events it serves are the
@@ -8,7 +8,7 @@ Spec 2's ingest contract shape — never senses/'s own code; likewise the a2ui
 panel below stands in for R3's research operator, which has not landed),
 never the surface's own code.
 
-Drive-by-CDP rather than `--dump-dom`: the page's nine surfaces only exist
+Drive-by-CDP rather than `--dump-dom`: the page’s eleven surfaces only exist
 after a socket round-trip, and `--virtual-time-budget` fast-forwards timers
 past it.
 """
@@ -211,6 +211,11 @@ class Handler(BaseHTTPRequestHandler):
     static = {
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
+        "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js",
+        # xterm is vendored rather than fetched: the page has no build step and
+        # no network, and a terminal that only renders online is not a terminal.
+        "/vendor/xterm.js": "vendor/xterm.js", "/vendor/xterm.css": "vendor/xterm.css",
+        "/vendor/xterm-addon-fit.js": "vendor/xterm-addon-fit.js",
         "/doctor/last.json": "fixtures/doctor-last.json",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
@@ -488,10 +493,11 @@ BUTTON = """(() => {
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
 
 # Every section the socket fills, keyed by one id inside it. This is the roster
-# both probes below and the closing count read, so a tenth surface is added here
+# both probes below and the closing count read, so a new surface is added here
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
-            "panels", "ledger-body", "trust-dial", "replay-scrubber"]
+            "panels", "ledger-body", "trust-dial", "replay-scrubber",
+            "terminal-screen"]
 
 # The mode shell's one table: each section's data-modes, keyed by the id the
 # socket fills inside it — the expectation below is derived from this, never
@@ -684,7 +690,11 @@ def main() -> int:
             return fail(f"palette Enter did not switch to morning: {picked}")
         cdp.key("5", "Digit5", text="5")
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
-        if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != sorted(modes["table"]):
+        # Derived from data-modes like every other expectation here: cockpit is
+        # the widest layout, not automatically every surface — the terminal is
+        # coding's alone, because a PTY in a five-row grid is a decoration.
+        in_cockpit = sorted(i for i, m in modes["table"].items() if "cockpit" in m)
+        if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != in_cockpit:
             return fail(f"key 5 did not return to cockpit: {keyed}")
 
         # ?mode=: a launcher outside the page opens a mode via the URL; it
@@ -718,7 +728,7 @@ def main() -> int:
         # probe comes back without those keys rather than with empty ones.
         whole = until(lambda: cdp.evaluate(MODE_STATE),
                       lambda st: st.get("mode") == "cockpit"
-                      and sorted(st.get("visible", [])) == sorted(modes["table"])
+                      and sorted(st.get("visible", [])) == in_cockpit
                       and bool(st.get("panels")), 10)
         if not whole or whole.get("mode") != "cockpit" or not whole.get("panels"):
             return fail(f"the page did not come back whole in cockpit for the shot: {whole}")

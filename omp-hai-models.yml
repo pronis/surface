@@ -1,0 +1,17 @@
+# omp's "hai" profile: the only model it can reach is the one hai-context serves.
+#
+# An isolated profile, so nothing here touches the default `agent` profile's
+# auth, sessions or model roles. `apiKey` names an environment variable rather
+# than holding a key: hai-surface's terminal reads the shared local token at
+# spawn and hands it to the child as HAI_TOKEN, so no copy of it lands on disk.
+providers:
+  hai:
+    baseUrl: http://127.0.0.1:18701/v1
+    api: openai-completions
+    apiKey: HAI_TOKEN
+    authHeader: true
+    models:
+      - id: ~/Documents/models/Qwen3-0.6B-Q8_0.gguf
+        name: local through hai-context
+        contextWindow: 32768
+        maxTokens: 4096

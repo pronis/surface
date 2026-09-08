@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hai cockpit</title>
+<link rel="stylesheet" href="vendor/xterm.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -63,6 +64,14 @@
   <section class="panel" data-surface="panels" data-modes="research cockpit">
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
+  </section>
+  <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
+       allowlist, announced by terminals.toml on connect; there is no field to
+       type a command into, on purpose. -->
+  <section class="panel terminal-panel" data-surface="terminal" data-modes="coding">
+    <h2>Terminal <span id="terminal-status" class="count">idle</span></h2>
+    <div id="terminal-launchers" class="launchers"></div>
+    <div id="terminal-screen" class="screen"></div>
   </section>
   <section class="panel" data-surface="ledger" data-modes="coding cockpit">
     <h2>Run ledger</h2>
@@ -187,8 +196,11 @@
   <ul id="palette-list"></ul>
 </dialog>
 
+<script src="vendor/xterm.js"></script>
+<script src="vendor/xterm-addon-fit.js"></script>
 <script src="modes.js"></script>
 <script src="snapshot.js"></script>
+<script src="terminal.js"></script>
 <script src="avatar/body.js"></script>
 <script type="module" src="app.js"></script>
 </body>

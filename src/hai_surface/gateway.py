@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from hai_surface import terminal
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import Config
@@ -119,6 +120,28 @@ class Gateway:
     async def handler(self, connection: ServerConnection) -> None:
         if not await self._authenticate(connection):
             await connection.close(1008, "unauthorized")
+            return
+        # One port, one token, two paths. `/terminal` is a PTY restricted to the
+        # launcher table (terminal.py); everything else is the AG-UI stream this
+        # gateway has always served, and an unknown path lands there rather than
+        # being refused, because the page has only ever connected to "/".
+        if (connection.request.path or "/").rstrip("/") == "/terminal":
+            await terminal.serve(
+                connection,
+                self.config.token,
+                # Logged, not emitted: a launch is accountability, and the
+                # AG-UI state has no place to fold it into. The session log is
+                # where hai-os's snapshot reads the surface's own activity from.
+                on_launch=lambda key: self.log.append(
+                    self.translator.session_id,
+                    self.stamp(event(
+                        AG.CUSTOM,
+                        self.translator.session_id,
+                        name="terminal.launched",
+                        value={"launcher": key},
+                    )),
+                ),
+            )
             return
         client = _Client()
         async with self._lock:

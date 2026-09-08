@@ -150,10 +150,16 @@ body[data-mode="morning"] main {
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
   grid-template-areas: "page approvals" "page senses" "page trust";
 }
+/* Coding leads with the terminal, because coding is the one mode where the
+   owner is doing something rather than watching it. The chat, the activity
+   feed and the ledger are what the terminal's work shows up in. */
 body[data-mode="coding"] main {
-  grid-template-columns: 1fr 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "talk activity ledger" "talk activity trust";
+  grid-template-columns: 1.3fr 1fr 380px;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas:
+    "terminal talk     ledger"
+    "terminal activity ledger"
+    "terminal activity trust";
 }
 body[data-mode="research"] main {
   grid-template-columns: 380px 1fr 1fr;
@@ -186,7 +192,7 @@ body[data-mode="board"] .hero { max-height: none; }
   main { gap: 8px; padding: 8px; }
   body:not([data-mode]) main, body[data-mode="cockpit"] main { grid-template-columns: 1fr 1fr 1fr 300px; }
   body[data-mode="morning"] main { grid-template-columns: 1fr 300px; }
-  body[data-mode="coding"] main { grid-template-columns: 1fr 1fr 300px; }
+  body[data-mode="coding"] main { grid-template-columns: 1.3fr 1fr 300px; }
   body[data-mode="research"] main { grid-template-columns: 300px 1fr 1fr; }
 }
 [data-surface="memory"] { grid-area: memory; }
@@ -200,6 +206,7 @@ body[data-mode="board"] .hero { max-height: none; }
 [data-surface="ledger"] { grid-area: ledger; }
 [data-surface="trust"] { grid-area: trust; }
 [data-surface="replay"] { grid-area: replay; }
+[data-surface="terminal"] { grid-area: terminal; }
 /* A panel is glass: the grid shows through, a lighter layer catches the light
    along its top edge, and one hairline is the whole of its border. */
 .panel {
@@ -519,3 +526,20 @@ body[data-mode="board"] main > h2.band:first-of-type { margin-top: 0; }
    around it give up their lit top edge so it reads first. */
 body[data-mode="board"] .board-panel:not(.hero) { background: var(--layer-1); }
 body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0 1px 0 rgba(255,255,255,.05); }
+
+/* The terminal. The launcher row is the allowlist made visible — every button
+   is one entry in terminals.toml, and there is nowhere to type a command that
+   is not on it. */
+.terminal-panel { display: flex; flex-direction: column; min-height: 0; }
+.launchers { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.launchers button {
+  font: inherit; font-size: var(--fs-1); letter-spacing: var(--track-wide);
+  text-transform: uppercase; color: var(--dim); background: var(--layer-1);
+  border: 1px solid var(--hair); border-radius: 3px; padding: 3px 9px; cursor: pointer;
+}
+.launchers button:hover, .launchers button:focus-visible {
+  color: var(--fg); border-color: var(--accent);
+}
+.terminal-panel .screen { flex: 1; min-height: 0; }
+/* xterm paints its own background; the panel's is the one that should show. */
+.terminal-panel .xterm .xterm-viewport { background: transparent; }

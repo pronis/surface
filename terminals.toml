@@ -1,0 +1,57 @@
+# What the cockpit's terminal is allowed to start.
+#
+# The socket sends a key from this file and nothing else — never a command line
+# — so this table is the whole boundary between "the page has a terminal" and
+# "the shared token is arbitrary code execution". Adding an entry widens that
+# boundary; adding `argv = ["bash"]` removes it entirely.
+#
+# `~` in `argv` and `cwd` is expanded at load. `token_env` names the variable
+# the shared local token is handed to at spawn; the token itself is never
+# written here.
+
+# The coding agent as the owner already runs it: his own omp profile, his own
+# models, his own keys. Nothing about that traffic is visible to this system.
+[terminals.omp]
+title = "omp — coding agent, as configured"
+argv = ["~/.bun/bin/omp"]
+cwd = "~/Documents/GitHub/hai-os"
+
+# The same agent with its model traffic inside the composition: an isolated omp
+# profile (~/.omp/profiles/hai/agent/models.yml) whose only provider is
+# hai-context, so every coding turn is metered, redacted and logged like any
+# other model call. That profile names HAI_TOKEN as its key rather than holding
+# one, which is why the token is handed over as an environment variable here.
+#
+# Measured 2026-09-08: requests do arrive at hai-context and are recorded, and
+# the turn then fails at the backend — omp's smallest prompt is ~10,500 tokens
+# and llama-server is serving the 2 GB plumbing GGUF with an 8,192-token
+# context. It is the model that is too small, not the path that is wrong.
+[terminals.omp-hai]
+title = "omp — through hai-context (needs a bigger local model)"
+argv = [
+  "~/.bun/bin/omp",
+  "--profile", "hai",
+  "--model", "hai/~/Documents/models/Qwen3-0.6B-Q8_0.gguf",
+]
+cwd = "~/Documents/GitHub/hai-os"
+env = { OMP_SKIP_SETUP = "1" }
+token_env = "HAI_TOKEN"
+
+[terminals.doctor]
+title = "hai-doctor — what every part says about itself"
+argv = ["~/Documents/GitHub/hai-os/machine/doctor/hai-doctor"]
+cwd = "~/Documents/GitHub/hai-os"
+
+[terminals.status]
+title = "haictl status — what is actually up"
+argv = [
+  "~/Documents/GitHub/hai-os/EvolveJarvis/.venv/bin/python",
+  "~/Documents/GitHub/hai-os/machine/boot/haictl.py",
+  "status",
+]
+cwd = "~/Documents/GitHub/hai-os"
+
+[terminals.smoke]
+title = "hai-smoke — end to end, once"
+argv = ["~/Documents/GitHub/hai-os/machine/doctor/hai-smoke"]
+cwd = "~/Documents/GitHub/hai-os"

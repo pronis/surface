@@ -29,6 +29,7 @@ import time
 TITLE = "HAI OS avatar"
 SIZE = (320, 320)
 MARGIN = 24
+DOCK_SIZE = (340, 360)
 DASHBOARD_SIZE = (1280, 800)
 # A 320x320 PNG of a flat colour lands well under this; the avatar's own shots
 # are 11-14 KB.
@@ -77,8 +78,9 @@ def main():
     shots = here / "shots"
     shots.mkdir(exist_ok=True)
     shot = shots / "window.png"
+    dock_shot = shots / "window-dock.png"
     dashboard_shot = shots / "window-dashboard.png"
-    for f in (shot, dashboard_shot):
+    for f in (shot, dock_shot, dashboard_shot):
         if f.exists():
             f.unlink()
 
@@ -100,6 +102,7 @@ def main():
             "--url", url,
             "--size", f"{SIZE[0]}x{SIZE[1]}",
             "--margin", str(MARGIN),
+            "--dock-size", f"{DOCK_SIZE[0]}x{DOCK_SIZE[1]}",
             "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
             "--screenshot", str(shot),
             "--exit-after", "120",
@@ -154,12 +157,50 @@ def main():
         size = shot.stat().st_size
         check(size > SHOT_FLOOR, f"window painted a non-blank frame: {shot} {size}B")
 
-        # A click on the avatar grows the window and swaps in the cockpit —
-        # the handler lives on the WebKit view, not the avatar page, so this
-        # is the only way to exercise it.
-        g = geometry(wid)
-        cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
-        run("xdotool", "mousemove", "--sync", str(cx), str(cy), "click", "1")
+        # Three states, and the clicks that walk between them. The handler
+        # lives on the WebKit view rather than in the page, so a synthetic X
+        # click is the only way to exercise it.
+        #
+        # First click: the orb grows into the dock — same page, same socket,
+        # no load. A window that reloaded here would drop the conversation.
+        def click_orb():
+            g = geometry(wid)
+            # The top of the window is the orb at every size; the dock's own
+            # input sits below it and must keep its own clicks.
+            run("xdotool", "mousemove", "--sync",
+                str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30), "click", "1")
+
+        def wait_for(size):
+            deadline = time.time() + 60
+            while time.time() < deadline and proc.poll() is None:
+                g = geometry(wid)
+                if (g["WIDTH"], g["HEIGHT"]) == size:
+                    return g
+                time.sleep(0.5)
+            return geometry(wid)
+
+        click_orb()
+        g = wait_for(DOCK_SIZE)
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == DOCK_SIZE,
+            f"a click on the orb opened the dock: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+        check(
+            not dashboard_shot.exists(),
+            "the dock is the same page grown, not the cockpit loaded early",
+        )
+        deadline = time.time() + 30
+        while time.time() < deadline and proc.poll() is None and not dock_shot.exists():
+            time.sleep(0.5)
+        check(dock_shot.exists(), f"the dock painted ({dock_shot})")
+        check(
+            dock_shot.stat().st_size > SHOT_FLOOR,
+            f"the dock is a real frame, not a blank one: {dock_shot.stat().st_size}B",
+        )
+
+        # Second click, same place: the dock's own button is what the owner
+        # would use, and it reaches the window over the same seam this does.
+        click_orb()
 
         deadline = time.time() + 60
         while time.time() < deadline and proc.poll() is None:
@@ -169,7 +210,7 @@ def main():
             time.sleep(0.5)
         check(
             g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1],
-            f"click grew the window to the dashboard size: {g['WIDTH']}x{g['HEIGHT']}",
+            f"a second click grew it to the dashboard size: {g['WIDTH']}x{g['HEIGHT']}",
         )
 
         deadline = time.time() + 60
@@ -197,7 +238,7 @@ def main():
 
     print(
         "OK: always-on window — above, undecorated, skip-taskbar, top-right, painted, "
-        "click opens the cockpit"
+        "orb -> dock -> cockpit"
     )
     return 0
 

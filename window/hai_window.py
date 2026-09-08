@@ -28,6 +28,7 @@ box, which is why it came first.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import sys
@@ -112,8 +113,33 @@ def top_right(workarea, size, margin):
 
 
 def parse_size(text):
-    w, _, h = text.lower().partition("x")
+    """`WxH`, or `auto` — resolved from the monitor once there is one."""
+    if text is None or str(text).strip().lower() == "auto":
+        return None
+    w, _, h = str(text).lower().partition("x")
     return int(w), int(h)
+
+
+#: The idle orb reads as the same size object on any panel: 150px on a 1920
+#: screen, 300px on a 4K one, which is the ratio the owner asked for and the
+#: divisor below is exactly. Clamped at both ends — smaller than 150 is a dot,
+#: bigger than 300 is furniture.
+IDLE_DIVISOR = 12.8
+IDLE_MIN = 150
+IDLE_MAX = 300
+
+
+def idle_size(pixels):
+    """Square idle size for a panel `pixels` wide, in real pixels.
+
+    Real, not logical: a 4K panel at 2x reports 1920 logical pixels, and sizing
+    off that would give it the same orb as a 1080p screen while drawing it at
+    twice the density — the window would come out half the physical size the
+    owner asked for.
+    """
+    side = int(round(max(pixels, 0) / IDLE_DIVISOR))
+    side = max(IDLE_MIN, min(IDLE_MAX, side))
+    return side, side
 
 
 def parse_args(argv=None):
@@ -123,7 +149,17 @@ def parse_args(argv=None):
     # 256, not the avatar body's own 320: the orb and its label only fill the
     # middle ~64% of the raster, so a 320 window puts 60px of nothing down each
     # side. The canvas scales to whatever this is (avatar/index.html).
-    p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "256x256"))
+    p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "auto"))
+    # The middle state: the same avatar page, grown until its dock is visible.
+    # Not the cockpit — that page is 284 KB of xterm.js and twenty-eight panels
+    # of DOM, and this one already has the socket, the line saying what is
+    # running and the compose box (avatar/link.js).
+    p.add_argument(
+        "--dock-size",
+        type=parse_size,
+        default=env("HAI_WINDOW_DOCK_SIZE", "340x360"),
+        help="window size grown to on the first click: orb, activity and chat",
+    )
     p.add_argument("--margin", type=int, default=int(env("HAI_WINDOW_MARGIN", "24")))
     p.add_argument(
         "--monitor",
@@ -173,6 +209,12 @@ def main(argv=None):
         return 2
 
     GLib.set_prgname("hai-window")  # the WM_CLASS a KDE window rule would match
+    if args.size is None:
+        display = Gdk.Display.get_default()
+        monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
+        monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
+        geometry = monitor.get_geometry()
+        args.size = idle_size(geometry.width * monitor.get_scale_factor())
     width, height = args.size
 
     win = Gtk.Window(title=TITLE)
@@ -272,9 +314,19 @@ def main(argv=None):
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
     if cockpit_url:
         cockpit_url = with_token(cockpit_url, read_token(args.token_file))
-    ui = {"dashboard": False}
+    # Three states in one window, and only the last of them loads another page:
+    # the orb, the same page grown until its dock shows (avatar/link.js), and
+    # the cockpit. Growing to chat costs a resize, not a second page.
+    ui = {"level": 0, "orb": None}
+    LEVELS = 3
 
     def resize_to(size, url):
+        """Grow or shrink, and load `url` only when it is a different page.
+
+        `None` keeps what is loaded, which is the whole point of the dock: the
+        orb and the chat are one document at two sizes, so stepping between
+        them never drops the socket or the reply on screen.
+        """
         width, height = size
         win.set_size_request(width, height)
         win.resize(width, height)
@@ -285,31 +337,73 @@ def main(argv=None):
             anchor_hyprland(size)
         else:
             anchor_x11()
-        view.load_uri(url)
+        if url is not None:
+            view.load_uri(url)
+
+    # The avatar page is loaded once and stays loaded across the first two
+    # levels: same document, same socket, same conversation — growing must not
+    # drop the reply you were reading.
+    avatar_url = with_token(args.url, read_token(args.token_file))
+
+    def show(level):
+        level = max(0, min(LEVELS - 1, level))
+        if level == 2 and not cockpit_url:
+            return
+        if level == ui["level"]:
+            return
+        was, ui["level"] = ui["level"], level
+        if level == 2:
+            resize_to(args.dashboard_size, cockpit_url)
+        elif was == 2:
+            resize_to(args.dock_size if level == 1 else args.size, avatar_url)
+        else:
+            resize_to(args.dock_size if level == 1 else args.size, None)
+            # No page load here, so nothing else will ever ask for this shot:
+            # the dock is a resize of the document already on screen.
+            if args.screenshot and level == 1:
+                GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
     def show_dashboard():
-        if ui["dashboard"] or not cockpit_url:
-            return
-        ui["dashboard"] = True
-        resize_to(args.dashboard_size, cockpit_url)
+        show(2)
 
     def show_avatar():
-        if not ui["dashboard"]:
-            return
-        ui["dashboard"] = False
-        resize_to(args.size, args.url)
+        show(ui["level"] - 1)
 
-    # Left click grows the chromeless avatar into the cockpit; right click is
-    # what shrinks it back. It cannot be the same button: once the cockpit is
-    # loaded, every left click in it belongs to the page — its buttons, its
-    # Talk box, its palette — and a left-click toggle would collapse the
-    # dashboard out from under whatever the owner was actually clicking.
+    # Left click on the bare orb opens the dock; right click shrinks a level.
+    # It cannot be the same button in both directions: past the orb every left
+    # click belongs to the page — the compose box, the cockpit's own controls —
+    # and a left-click toggle would collapse the window out from under whatever
+    # the owner was actually clicking. That is also why the step from the dock
+    # to the cockpit is the page's own button rather than a click anywhere: at
+    # that size the window is a form, and a form you cannot click in is not one.
     def on_click(_widget, event):
-        if event.button == 1:
-            show_dashboard()
+        # Grow on a click that landed on the orb — the page says where the orb
+        # ends, so the dock's own input and buttons keep their clicks.
+        on_orb = ui["level"] == 0 or (ui["orb"] is not None and event.y <= ui["orb"])
+        if event.button == 1 and ui["level"] < 2 and on_orb:
+            show(ui["level"] + 1)
         elif event.button == 3:
             show_avatar()
         return False
+
+    # The page asks for the cockpit; the window is what can grow to hold it.
+    # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button — a
+    # page-to-window seam narrow enough to name in one line, and the only one.
+    def on_page_message(_manager, message):
+        try:
+            asked = json.loads(message.get_js_value().to_json(0))
+        except (ValueError, AttributeError):
+            return
+        if not isinstance(asked, dict):
+            return
+        if asked.get("open") == "cockpit":
+            show_dashboard()
+        elif isinstance(asked.get("orb"), (int, float)):
+            ui["orb"] = float(asked["orb"])
+
+    content = view.get_user_content_manager()
+    content.register_script_message_handler("hai")
+    content.connect("script-message-received::hai", on_page_message)
 
     view.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
     view.connect("button-press-event", on_click)
@@ -333,13 +427,18 @@ def main(argv=None):
 
     win.connect("key-press-event", on_key)
 
+    #: One file per state, because the states look different and a check that
+    #: overwrote one with the next could only ever grade the last of them.
+    SHOT_SUFFIX = {1: "-dock", 2: "-dashboard"}
+
     def screenshot_path():
         if not args.screenshot:
             return None
-        if not ui["dashboard"]:
+        suffix = SHOT_SUFFIX.get(ui["level"])
+        if suffix is None:
             return args.screenshot
         stem, dot, ext = args.screenshot.rpartition(".")
-        return f"{stem}-dashboard.{ext}" if dot else args.screenshot + "-dashboard"
+        return f"{stem}{suffix}.{ext}" if dot else args.screenshot + suffix
 
     def grab():
         gdk_window = win.get_window()
@@ -364,7 +463,9 @@ def main(argv=None):
     if args.exit_after > 0:
         GLib.timeout_add(int(args.exit_after * 1000), lambda: (Gtk.main_quit(), False)[1])
 
-    view.load_uri(args.url)
+    # The token is on the first load: the page's socket needs it, and the
+    # window is the only thing here that may read the file it lives in.
+    view.load_uri(avatar_url)
     win.show_all()
     Gtk.main()
     return 0

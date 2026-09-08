@@ -34,11 +34,27 @@ def test_oversized_window_still_lands_on_the_monitor():
 def test_parse_size():
     assert hai_window.parse_size("320x240") == (320, 240)
     assert hai_window.parse_size("300X300") == (300, 300)
+    # "auto" is not a size yet: it is resolved once there is a monitor to
+    # measure, which argparse has no way of knowing about.
+    assert hai_window.parse_size("auto") is None
+
+
+def test_the_idle_orb_is_the_same_object_on_every_panel():
+    """150px at 1920, 300px at 4K — the sizes the owner asked for, 2026-09-08."""
+    assert hai_window.idle_size(1920) == (150, 150)
+    assert hai_window.idle_size(3840) == (300, 300)
+    assert hai_window.idle_size(2560) == (200, 200)
+    # Clamped at both ends: smaller than 150 is a dot, larger than 300 is
+    # furniture, and a panel of 0 width is a display that has not answered.
+    assert hai_window.idle_size(800) == (150, 150)
+    assert hai_window.idle_size(7680) == (300, 300)
+    assert hai_window.idle_size(0) == (150, 150)
 
 
 def test_defaults_survive_argparse():
     args = hai_window.parse_args([])
-    assert args.size == (256, 256)
+    assert args.size is None, "the default idle size is the panel's, not a constant"
+    assert args.dock_size == (340, 360)
     assert args.margin == 24
     assert args.url.endswith("/avatar/index.html")
 

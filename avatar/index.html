@@ -6,6 +6,37 @@ body{position:relative}
    scales to whatever window is holding it, so the standalone window can be
    any size without the orb being cropped or stranded in empty space. */
 #avatar-canvas{display:block;width:100vw;height:100vh}
+/* Idle is an orb and nothing else. The dock below it appears when the window
+   is grown, so the chat costs a resize rather than a page load — same
+   document, same socket, no cockpit. 200px is above every idle size the
+   window picks (150 here, 300 on a 4K panel) and below the dock size. */
+#dock{display:none}
+@media (min-height:340px){
+  /* Square, and centred: the body draws in a 320x320 raster, so letting the
+     canvas take the full width of a taller window stretches the orb into an
+     ellipse. */
+  #avatar-canvas{height:min(42vh,200px);width:auto;aspect-ratio:1;margin:0 auto}
+  #dock{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
+    font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
+}
+#doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#doing{color:#7d8a96;display:flex;align-items:center;gap:6px}
+#doing.busy{color:#d9e1e8}
+#doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
+  background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
+#say{color:#d9e1e8;white-space:normal;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical}
+#say.notice{color:#f59e0b}
+#compose{display:flex;gap:6px}
+#compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font:inherit}
+#compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
+#compose button{padding:5px 10px;border-radius:6px;font:inherit;color:#d9e1e8;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
+#link{width:6px;height:6px;border-radius:50%;background:#7d8a96;align-self:center}
+#link.live{background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.55)}
+#link.offline,#link.unauthorized{background:#ef4444}
+#link.connecting{background:#f59e0b}
 #toast{position:absolute;left:8px;right:8px;top:8px;z-index:2;padding:8px 12px;
   background:rgba(15,20,26,0.94);border:1px solid rgba(255,255,255,0.14);
   border-radius:10px;color:#e8ebee;font:12px/1.35 system-ui,sans-serif;
@@ -22,6 +53,16 @@ body{position:relative}
   <div class="app" id="toast-app"></div>
   <div class="summary" id="toast-summary"></div>
   <div class="body" id="toast-body"></div>
+</div>
+<div id="dock">
+  <p id="doing">nothing running</p>
+  <p id="say"></p>
+  <form id="compose">
+    <input id="compose-input" type="text" autocomplete="off" placeholder="Say something">
+    <button type="submit">Send</button>
+    <button type="button" id="open-cockpit" title="Open the cockpit">⤢</button>
+    <i id="link"></i>
+  </form>
 </div>
 <pre id="out" hidden></pre>
 <pre id="toast-out" hidden></pre>
@@ -74,7 +115,13 @@ body{position:relative}
 // One module for both bodies — avatar/rive/index.html calls the same:
 // AG-UI events in, contract calls out.
 import { attachAvatarBridge } from "./state.js";
+import { attachLink } from "./link.js";
 attachAvatarBridge();
+// The window loads this page on its own, so the socket has to live here
+// rather than in whatever embedded it. It connects only when the URL carries
+// a token or a gateway; a fixture-driven check (?events=) gets the dock
+// without a socket.
+attachLink();
 </script>
 <script>
 // Query params for standalone testing, same shape as rive/index.html:

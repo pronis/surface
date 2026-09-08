@@ -65,8 +65,9 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | `cockpit/terminal.js` | the coding mode's terminal. Its buttons are the launcher table, announced by the gateway on connect, so there is nowhere to type a command that is not on the allowlist. |
 | `cockpit/reader.js` | the reader: one full-bleed translucent overlay for the three things the page has to *read* rather than watch — a past coding session, a logged gateway run, a vault note. It sits over the dashboard it was opened from, so closing it puts you back where you were. Every string in it arrives from a file on disk and is written as a text node; there is no `innerHTML` in the file, and a link is followed only if its scheme is `http(s)` or `obsidian`. |
 | `cockpit/snapshot.js` | the `board` mode: seventeen tiles read from `data/snapshot.json`, a file `hai-os/background/observe.py` writes and `hai-cockpit.service` links in. Grouped into five bands along the path a request takes — running, coming in, thinking, remembering, acting — so the page reads top to bottom as the architecture. Every tile that can be empty renders the command that fills it rather than sitting blank — a fresh box's board is a set of instructions. The only surface that shows something with the composition down, so it is the page's default mode. |
-| `avatar/` | the Rive avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
-| `window/` | the always-on native window: `hai_window.py`, `selftest.py`, `check.sh` |
+| `avatar/` | the avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
+| `avatar/link.js` | the standalone page's own gateway connection — its socket, the activity line, the last thing the box said, and the dock's compose box. What `cockpit/app.js` does for the cockpit, in a hundred and sixty lines, so the always-on window never has to load the dashboard to be alive. |
+| `window/` | the always-on native window: `hai_window.py`, `selftest.py`, `check.sh`. Three sizes — orb, dock (the same page, taller), cockpit — and only the third loads another page. |
 | `integration/` | cross-surface check: `selftest.py`, `check.sh` |
 | `dbus/` | install/uninstall of the `org.freedesktop.Notifications` service file |
 

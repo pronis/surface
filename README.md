@@ -283,15 +283,28 @@ the cockpit is the server **root**, one level up from `/avatar/index.html`, not
 a `/cockpit/` path under it. Deriving the latter asks for a page that exists
 only if someone serves the whole repo, and 404s against the unit that ships.
 
-**Left click grows the avatar into the cockpit; Escape shrinks it back**, and
-so does a right click. Not the same button as the one that opens it: once the
-cockpit is loaded every left click in it belongs to the page — its buttons, its
-Talk box, its palette — so a left-click toggle would collapse the dashboard out
-from under whatever was being clicked. The WebKit context menu is suppressed to
-keep the right click free. Escape is the one that matters: the window has no
-chrome, so nothing on screen can advertise a mouse gesture, and Escape is what
-a person presses when a panel has taken over the screen. It is not consumed, so
-an open palette closes on the same press.
+**Three sizes, not two: orb, dock, cockpit.** A click on the orb grows the
+window to the dock — the *same page*, taller, revealing the chat box and the
+activity line its CSS keeps hidden under 340px. A second click loads the
+cockpit at `--dashboard-size`. Escape shrinks it back a step at a time, and so
+does a right click.
+
+The middle state exists because the jump from an orb to a full dashboard is the
+wrong answer to "what is it doing, and can I say something back". The cockpit
+costs 284 KB of xterm.js, a 20 KB snapshot poll and twenty-eight panels of DOM
+to show one line of text and an input; the dock is the page that is already
+loaded, at a size where its own dock markup fits. Only the third state loads
+anything.
+
+Only a click *on the orb* grows the window — `avatar/link.js` reports where the
+orb ends and `hai_window.py` treats clicks below that as the page's own, so the
+compose box in the dock is typeable rather than a growth trigger. Once the
+cockpit is loaded every left click belongs to the page, which is why shrinking
+is Escape and the right button. The WebKit context menu is suppressed to keep
+that button free. Escape is the one that matters: the window has no chrome, so
+nothing on screen can advertise a mouse gesture, and Escape is what a person
+presses when a panel has taken over the screen. It is not consumed, so an open
+palette closes on the same press.
 
 There is deliberately no key that *grows* it. The window takes keyboard focus
 when it maps, and a stray keystroke after launch should not fill the screen.
@@ -299,14 +312,27 @@ when it maps, and a stray keystroke after launch should not fill the screen.
 `--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
 `1280x800` by default, which is most of a 1536x864 desktop.
 
-`--size` (`HAI_WINDOW_SIZE`) is the idle size, `256x256` by default. The avatar
-body draws into a fixed 320x320 raster and its orb and label only occupy the
-middle ~64% of it, so a window the size of the raster leaves 60px of nothing
-down each side; the canvas scales to the window instead (`avatar/index.html`),
-which is also how the cockpit gets a 34px badge out of the same body.
+`--size` (`HAI_WINDOW_SIZE`) is the idle size, and its default is `auto`: the
+orb is sized from the monitor it lands on — a twelfth of the panel's width in
+real pixels, clamped to 150–300, which is 150x150 on a 1920-wide screen and
+300x300 on a 4K one. A desktop ornament that keeps its pixel size across
+monitors is a different object on each of them; this one is the same object.
+The scale factor is included, so a HiDPI panel reporting 1920 logical pixels at
+2x is treated as the 3840-pixel screen it is. Only the orb scales — `--dock-size`
+and `--dashboard-size` are fixed, because both hold text and layout, not a shape.
 
-The window hands the cockpit the shared local token, as `?token=` on the URL it
-grows into — `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token` by default,
+The avatar body draws into a fixed 320x320 raster and its orb and label only
+occupy the middle ~64% of it, so a window the size of the raster leaves 60px of
+nothing down each side; the canvas scales to the window instead
+(`avatar/index.html`), which is also how the cockpit gets a 34px badge out of
+the same body.
+
+`--dock-size` (`HAI_WINDOW_DOCK_SIZE`) is the middle state, `340x360` by
+default — the smallest size at which the page's own dock markup is revealed by
+its `@media (min-height: 340px)` rule.
+
+The window puts the shared local token on every page it loads, the avatar
+included — `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token` by default,
 the same file every sidecar reads. `app.js` takes it off the query string once,
 keeps it in `localStorage` and strips it back out of the address; nothing else
 ever puts it there, so before this the cockpit inside the window was
@@ -323,12 +349,21 @@ WebKit would cache the avatar page heuristically and keep serving the copy it
 read first — an edit to `avatar/index.html` then changes nothing here no matter
 how many times the window is restarted.
 
-**The avatar page opens no socket of its own.** `attachAvatarBridge()` installs
-a `window.feedAvatarEvent` hook and waits for a host to drive it — which the
-cockpit page does and this window does not. So the face in the small window is
-still until something feeds it, and the cockpit behind the click needs the
-shared token in its URL once (`?token=…`, saved to `localStorage`) before its
-socket is accepted. Both are open items, not properties of the window.
+**The avatar page opens its own socket** (`avatar/link.js`), and until
+2026-09-08 it did not: `attachAvatarBridge()` installs a
+`window.feedAvatarEvent` hook and waits for a host to drive it, the cockpit
+page was the only host that ever did, and the face on the desktop all day was
+reacting to nothing. `link.js` is that host in about a hundred and sixty lines
+— the same gateway, the same token as the first frame, the same event
+vocabulary — feeding the body, deriving the activity line from `RUN_*`,
+`STEP_*` and `TOOL_CALL_*`, showing the last thing the box said from
+`TEXT_MESSAGE_*`, and sending the dock's compose box as a `chat` message. It
+connects only when the page was given something to connect with (`?token=` or
+`?gw=`), so a check driving the page from `?events=` does not sit retrying a
+socket nothing is answering.
+
+The window loads the page with the token on it, which is also what the cockpit
+gets when it grows: `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token`.
 
 **Two placement backends, picked from the session, not from a flag.**
 

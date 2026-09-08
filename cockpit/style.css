@@ -168,8 +168,12 @@ body[data-mode="board"] main {
   /* Content-sized rows: a band heading is one line, and `grid-auto-rows` would
      otherwise give it the same 180px a tile gets. The floor belongs on the
      tile, not on the row. */
-  grid-auto-rows: auto;
+  grid-auto-rows: max-content;
   align-content: start;
+  /* The one mode that is longer than the window: every other layout fixes its
+     rows to fit, this one flows and wraps, so the board scrolls as a page
+     rather than clipping its last band. */
+  overflow-y: auto;
 }
 body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; }
 body[data-mode="board"] .hero { max-height: none; }
@@ -446,16 +450,22 @@ main > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; 
 }
 .board-panel .lede { margin: 0 0 6px; color: var(--dim); }
 .board-panel .err { color: var(--warn, #f59e0b); }
-table.board { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* Auto layout, not fixed columns: the same three-cell row carries a date and a
+   commit subject in one tile and a `system:hai-surface` provenance key in the
+   next, and any fixed percentage truncates one of them. The label and its value
+   size to their content; `max-width: 0` under auto layout hands the detail cell
+   whatever is left, which is where an ellipsis is affordable. */
+table.board { width: 100%; border-collapse: collapse; }
 table.board td { padding: 2px 6px 2px 0; vertical-align: top; border-bottom: 1px solid var(--hair); }
-table.board td.k { width: 26%; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-table.board td.v {
-  width: 24%; color: var(--dim); white-space: nowrap; padding-right: 10px;
-  overflow: hidden; text-overflow: ellipsis;
-}
+table.board td.k { color: var(--fg); white-space: nowrap; }
+table.board td.v { color: var(--dim); white-space: nowrap; padding-right: 10px; }
 table.board td.d {
-  color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--dim); max-width: 0; width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* A row with no detail cell: the value is then the elastic one. */
+table.board tr:not(:has(td.d)) td.v { max-width: 0; width: 100%; overflow: hidden;
+  text-overflow: ellipsis; }
 table.board a { color: var(--accent); text-decoration: none; }
 table.board a:hover { text-decoration: underline; }
 /* The doctor's own three words, coloured the way its printed board reads. */
@@ -472,6 +482,9 @@ body[data-mode="board"] .panel { grid-area: auto; }
 @media (min-width: 1100px) {
   body[data-mode="board"] [data-surface="system"] { grid-column: span 3; }
   body[data-mode="board"] [data-surface="composition"] { grid-column: span 2; }
+  /* The trail's rows are commit subjects — a single column ellipses every one
+     of them into uselessness. */
+  body[data-mode="board"] [data-surface="trail"] { grid-column: span 2; }
 }
 
 /* Bands: the board's only structural device. Three of them, and each says what

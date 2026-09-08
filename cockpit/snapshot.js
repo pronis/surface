@@ -116,6 +116,22 @@
       rows(host, v.recent, (x) => [["k", ago(x.at)], ["d", x.note, x.href], ["v", ""]]);
     });
 
+    // -- the surface's own log: what the page did before anyone opened it ---
+    // "beyond poll" is the number that matters: the gateway writes a budget
+    // delta every 30s whether or not anything happened, so a run with hundreds
+    // of events and none beyond the poll was up and unused.
+    fill("board-surface", snap.surface, (host, s) => {
+      rows(host, s.runs, (r) => [
+        ["k", ago(r.at)],
+        ["v", `${r.beyond_poll} of ${r.events}`],
+        ["d", r.minutes === null ? "" : `beyond the poll, over ${r.minutes}m`],
+      ]);
+      if (s.messages?.length) {
+        host.append(node("h3", null, "Last said"));
+        rows(host, s.messages, (m) => [["k", m.role], ["d", m.text], ["v", ""]]);
+      }
+    });
+
     // -- trail: what was built, and what the engine caught ------------------
     fill("board-work", snap.work, (host, w) => {
       rows(host, w.entries, (e) => [["k", e.date], ["v", e.lane], ["d", e.title]]);

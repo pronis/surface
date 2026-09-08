@@ -16,14 +16,20 @@ uv sync --all-extras
 uv run hai-surface
 ```
 
-Configuration is the environment plus one secret file — `~/.config/hai/token`,
-the token every HAI OS sidecar port shares (Spec 2 rule 5). A connection presents
-it as an `x-hai-token`/`Authorization: Bearer` header or as its first message;
-without it the socket closes 1008.
+Configuration is the environment plus a secret store — `~/.config/hai/tokens/`,
+one file per principal, named after the caller it belongs to (Spec 2 rule 5). A
+connection presents its own token as an `x-hai-token`/`Authorization: Bearer`
+header or as its first message; without a recognised one the socket closes 1008.
+Authorization reads the *name* the token resolves to, which is what lets a rule
+depend on who is calling — hai-context admits only `gateway` to its cloud
+escalation lane. A box that has not re-run `install.sh` has no store, only the
+pre-migration `~/.config/hai/token`; that secret loads as `gateway` and every
+caller presents it, exactly as before the split.
 
 | variable | default | |
 |---|---|---|
-| `HAI_TOKEN_FILE` | `~/.config/hai/token` | the shared local token |
+| `HAI_TOKEN_DIR` | `~/.config/hai/tokens` | one token file per principal |
+| `HAI_TOKEN_FILE` | `~/.config/hai/token` | the pre-migration shared token, read only when the store above is absent |
 | `HAI_SURFACE_UPSTREAM` | `http://127.0.0.1:8000` | the OpenJarvis server |
 | `HAI_SURFACE_UPSTREAM_KEY` | — | its API key, if it has one |
 | `HAI_SURFACE_HOST` / `HAI_SURFACE_PORT` | `127.0.0.1` / `18700` | where the gateway listens |
@@ -331,9 +337,13 @@ the same body.
 default — the smallest size at which the page's own dock markup is revealed by
 its `@media (min-height: 340px)` rule.
 
-The window puts the shared local token on every page it loads, the avatar
-included — `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token` by default,
-the same file every sidecar reads. `app.js` takes it off the query string once,
+The window puts a token on every page it loads, the avatar included, and it is
+the **cockpit's** own — `--token-file`, `HAI_TOKEN_FILE`, or
+`~/.config/hai/tokens/cockpit` by default, falling back to the shared
+`~/.config/hai/token` on a box with no store. A browser page keeps its token in
+a URL and then in `localStorage`, the most exposed place any of these secrets
+lives, so it is deliberately not the gateway's — the principal that may spend
+the owner's cloud budget. `app.js` takes it off the query string once,
 keeps it in `localStorage` and strips it back out of the address; nothing else
 ever puts it there, so before this the cockpit inside the window was
 permanently unauthenticated — the socket closed on connect and the compose box
@@ -363,7 +373,8 @@ connects only when the page was given something to connect with (`?token=` or
 socket nothing is answering.
 
 The window loads the page with the token on it, which is also what the cockpit
-gets when it grows: `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token`.
+gets when it grows: `--token-file`, `HAI_TOKEN_FILE`,
+`~/.config/hai/tokens/cockpit`.
 
 **Two placement backends, picked from the session, not from a flag.**
 

@@ -42,7 +42,14 @@ import hypr  # noqa: E402  (the path above has to be set first)
 
 TITLE = "HAI OS avatar"
 DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
-# The one file every sidecar reads the shared local token from.
+# One file per principal since 2026-09-08. This window hands its token to a
+# browser page, which puts it in a URL and then in localStorage — the most
+# exposed place any of these secrets lives — so it presents the cockpit's own
+# secret and never the gateway's, which alone may drive the cloud lane.
+DEFAULT_TOKEN_DIR = "~/.config/hai/tokens"
+COCKPIT = "cockpit"
+# The pre-migration shared file, still read when no per-principal store exists:
+# on that box every caller holds this one secret already, so nothing is widened.
 DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
@@ -91,8 +98,20 @@ def with_token(url, token):
     return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
 
+def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
+    """The cockpit's own token file, or the pre-migration shared one.
+
+    Falling back rather than failing is deliberate: a box that has not re-run
+    `install.sh` has only the shared file, and on it every caller presents that
+    secret anyway. Once the store exists the window stops handing a browser
+    page the gateway's secret, without anyone having to migrate it by hand.
+    """
+    own = pathlib.Path(token_dir).expanduser() / COCKPIT
+    return str(own) if own.is_file() else legacy
+
+
 def read_token(path):
-    """The shared local token, or "" — a missing one must not stop the window."""
+    """This window's token, or "" — a missing one must not stop the window."""
     try:
         return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
     except OSError as exc:
@@ -178,8 +197,8 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--token-file",
-        default=env("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE),
-        help="shared local token handed to the cockpit page once, as ?token=",
+        default=env("HAI_TOKEN_FILE") or default_token_file(),
+        help="the cockpit's own token, handed to the page once as ?token=",
     )
     p.add_argument(
         "--dashboard-size",

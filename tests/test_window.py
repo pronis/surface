@@ -112,3 +112,32 @@ def test_the_token_is_read_off_the_file_it_is_written_to(tmp_path):
     path = tmp_path / "token"
     path.write_text("shared-local-token\n", encoding="utf-8")
     assert hai_window.read_token(str(path)) == "shared-local-token"
+
+
+def test_the_window_presents_the_cockpit_token_not_the_gateway_s(tmp_path):
+    """The page this window opens holds its token in a URL and then in
+    localStorage. Handing it the gateway's secret there would put the one
+    principal allowed to drive the cloud escalation lane into the most exposed
+    place any of these secrets lives."""
+    (tmp_path / "tokens").mkdir()
+    (tmp_path / "tokens" / "cockpit").write_text("cockpit-secret\n", encoding="utf-8")
+    (tmp_path / "tokens" / "gateway").write_text("gateway-secret\n", encoding="utf-8")
+    legacy = tmp_path / "token"
+    legacy.write_text("gateway-secret\n", encoding="utf-8")
+
+    chosen = hai_window.default_token_file(str(tmp_path / "tokens"), str(legacy))
+
+    assert hai_window.read_token(chosen) == "cockpit-secret"
+
+
+def test_a_box_with_no_token_store_still_gets_the_shared_file(tmp_path):
+    """Before `install.sh` mints the set there is only the one shared secret,
+    which every caller already presents. Falling back keeps that box opening a
+    working cockpit instead of failing on a directory that does not exist yet."""
+    legacy = tmp_path / "token"
+    legacy.write_text("shared-local-token\n", encoding="utf-8")
+
+    chosen = hai_window.default_token_file(str(tmp_path / "tokens"), str(legacy))
+
+    assert chosen == str(legacy)
+    assert hai_window.read_token(chosen) == "shared-local-token"

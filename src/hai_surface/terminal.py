@@ -16,8 +16,8 @@ coding agent; the boundary is *which program starts*, not what it may then do.
 Two omp entries, because the choice is real and the owner should see it: `omp`
 runs the agent as he already has it configured, and `omp-hai` runs it through an
 isolated profile whose only provider is hai-context, so the turn is metered,
-redacted and logged like every other model call. The shared token is read from
-the token file at spawn and handed to that child's environment under the name
+redacted and logged like every other model call. This sidecar's own token
+(principal `surface`) is handed to that child's environment under the name
 its profile expects; it is never written to a file or put on a command line.
 
 Note that `OPENAI_BASE_URL` alone does not do this. Measured 2026-09-08: omp

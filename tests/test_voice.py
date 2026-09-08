@@ -124,7 +124,9 @@ async def test_the_gateway_transcribes_without_recording_any_of_it(tmp_path, mon
     stub.write_text("print('hello from the microphone')\n")
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     log = SessionLog(str(tmp_path / "sessions.db"))
-    gateway = Gateway(Config(token="shared-local-token", host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(
+        Config(tokens={"gateway": "shared-local-token"}, host="127.0.0.1", port=0), log=log
+    )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with connect(url, additional_headers={"x-hai-token": "shared-local-token"}) as ws:
@@ -158,7 +160,8 @@ async def test_a_broken_recording_answers_with_an_error_rather_than_silence(tmp_
     from hai_surface.sessionlog import SessionLog
 
     gateway = Gateway(
-        Config(token="t", host="127.0.0.1", port=0), log=SessionLog(str(tmp_path / "s.db"))
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"

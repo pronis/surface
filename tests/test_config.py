@@ -18,7 +18,7 @@ def test_the_token_is_read_from_the_shared_file(tmp_path):
     token_file = tmp_path / "token"
     token_file.write_text("s3cret\n")
     config = Config.from_env({"HAI_TOKEN_FILE": str(token_file)})
-    assert config.token == "s3cret"
+    assert config.tokens == {"gateway": "s3cret"}
     assert config.port == DEFAULT_PORT
 
 

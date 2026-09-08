@@ -288,7 +288,7 @@ async def test_a_note_answers_only_the_asker_and_never_the_session_log(vault, tm
     from hai_surface.sessionlog import SessionLog
 
     log = SessionLog(str(tmp_path / "sessions.db"))
-    gateway = Gateway(Config(token="t", host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
@@ -316,7 +316,8 @@ async def test_a_refused_path_answers_with_an_error_rather_than_silence(vault, t
     from hai_surface.sessionlog import SessionLog
 
     gateway = Gateway(
-        Config(token="t", host="127.0.0.1", port=0), log=SessionLog(str(tmp_path / "s.db"))
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
@@ -350,7 +351,8 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
         return {"agent": "claude-code", "id": "f8503e97", "turns": []}
 
     gateway = Gateway(
-        Config(token="t", host="127.0.0.1", port=0), log=SessionLog(str(tmp_path / "s.db"))
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"

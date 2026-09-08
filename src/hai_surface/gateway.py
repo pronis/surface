@@ -18,14 +18,14 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import notes, terminal, transcripts, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
-from hai_surface.config import Config
+from hai_surface.config import SURFACE, Config, token_for
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
 
 logger = logging.getLogger(__name__)
 
-# An OpenAI-shaped client sends the shared token as a bearer; a body sends the header.
+# An OpenAI-shaped client sends its token as a bearer; a body sends the header.
 CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 # A client this far behind is resynced from the snapshot rather than replayed.
@@ -120,17 +120,17 @@ class Gateway:
     # -- serving ------------------------------------------------------------
 
     async def handler(self, connection: ServerConnection) -> None:
-        if not await self._authenticate(connection):
+        if await self.principal(connection) is None:
             await connection.close(1008, "unauthorized")
             return
-        # One port, one token, two paths. `/terminal` is a PTY restricted to the
+        # One port, two paths. `/terminal` is a PTY restricted to the
         # launcher table (terminal.py); everything else is the AG-UI stream this
         # gateway has always served, and an unknown path lands there rather than
         # being refused, because the page has only ever connected to "/".
         if (connection.request.path or "/").rstrip("/") == "/terminal":
             await terminal.serve(
                 connection,
-                self.config.token,
+                token_for(self.config.tokens, SURFACE),
                 # Logged, not emitted: a launch is accountability, and the
                 # AG-UI state has no place to fold it into. The session log is
                 # where hai-os's snapshot reads the surface's own activity from.
@@ -168,20 +168,24 @@ class Gateway:
         finally:
             self._clients.discard(client)
 
-    async def _authenticate(self, connection: ServerConnection) -> bool:
+    async def principal(self, connection: ServerConnection) -> str | None:
+        """The name of the caller whose token was presented, or None for no/unknown token."""
         presented = presented_token(connection.request.headers)
         if presented is None:
             try:
                 raw = await asyncio.wait_for(connection.recv(), AUTH_TIMEOUT)
             except (TimeoutError, ConnectionClosed):
-                return False
+                return None
             try:
                 presented = (json.loads(raw) or {}).get("token")
             except (ValueError, AttributeError):
-                return False
+                return None
         if not isinstance(presented, str) or not presented:
-            return False
-        return hmac.compare_digest(presented, self.config.token)
+            return None
+        for name, secret in self.config.tokens.items():
+            if hmac.compare_digest(presented, secret):
+                return name
+        return None
 
     async def _pump(self, connection: ServerConnection, client: _Client) -> None:
         while True:

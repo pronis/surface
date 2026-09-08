@@ -33,7 +33,7 @@ async def read_until(ws, type_, limit=40):
 @pytest.fixture
 async def running():
     gateway = Gateway(
-        Config(token=TOKEN, host="127.0.0.1", port=0),
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source(
             [
                 chunk("chatcmpl-abc"),
@@ -131,7 +131,7 @@ async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
 async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
     log = SessionLog()
     gateway = Gateway(
-        Config(token=TOKEN, host="127.0.0.1", port=0),
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source(
             [
                 chunk("chatcmpl-abc"),
@@ -183,12 +183,12 @@ async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(runn
 
 
 async def test_an_approval_answer_with_no_resolver_configured_is_a_noop():
-    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
     await gateway.resolve_approval({"id": "a1", "decision": "approve"})  # does not raise
 
 
 async def test_an_unknown_decision_never_reaches_the_resolver():
-    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
     calls = []
     gateway._approvals = approval_resolver(calls)
     await gateway.resolve_approval({"id": "a1", "decision": "maybe"})
@@ -211,7 +211,7 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
 
 async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
     log = SessionLog()
-    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
@@ -226,7 +226,7 @@ async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
 
 async def test_a_client_can_list_and_replay_a_past_session():
     log = SessionLog()
-    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
@@ -251,7 +251,7 @@ async def test_a_client_can_list_and_replay_a_past_session():
 
 
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():
-    gateway = Gateway(Config(token=TOKEN, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
 
     async def broken(request):
         raise RuntimeError("upstream refused")

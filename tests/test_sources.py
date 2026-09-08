@@ -40,7 +40,7 @@ async def test_poll_approvals_synthesizes_requested_then_resolved(monkeypatch):
     fake.queue(
         "a1", action_type="shell", description="rm x", permission_key="shell.rm", tier="high"
     )
-    config = Config(token=TOKEN)
+    config = Config(tokens={"gateway": TOKEN})
     gen = sources.poll_approvals(config, transport=fake.transport)
     try:
         requested = await asyncio.wait_for(gen.__anext__(), 1)
@@ -55,7 +55,7 @@ async def test_poll_approvals_synthesizes_requested_then_resolved(monkeypatch):
 async def test_resolve_approval_posts_to_the_existing_rest():
     fake = FakeApprovals()
     fake.queue("a1", action_type="shell")
-    config = Config(token=TOKEN)
+    config = Config(tokens={"gateway": TOKEN})
     result = await sources.resolve_approval(
         config, "a1", "approve", always=True, transport=fake.transport
     )
@@ -66,14 +66,14 @@ async def test_resolve_approval_posts_to_the_existing_rest():
 
 async def test_resolve_approval_rejects_an_unknown_decision():
     with pytest.raises(ValueError):
-        await sources.resolve_approval(Config(token=TOKEN), "a1", "maybe")
+        await sources.resolve_approval(Config(tokens={"gateway": TOKEN}), "a1", "maybe")
 
 
 async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp_path):
     fake = FakeContext()
     dial = "assistant"
     toml = dream_toml(tmp_path / "dream.toml", dial)
-    config = Config(token=TOKEN, budget_poll_s=0, dream_toml=toml)
+    config = Config(tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=toml)
     gen = sources.poll_budget(config, transport=fake.transport)
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)
@@ -101,7 +101,9 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
 
 
 async def test_poll_budget_reports_an_unreadable_dial_as_unknown(tmp_path):
-    config = Config(token=TOKEN, budget_poll_s=0, dream_toml=str(tmp_path / "absent.toml"))
+    config = Config(
+        tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=str(tmp_path / "absent.toml")
+    )
     gen = sources.poll_budget(config, transport=FakeContext().transport)
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)
@@ -117,7 +119,7 @@ async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
         return httpx.Response(401, json={"detail": "no"})
 
     toml = dream_toml(tmp_path / "d.toml", "partner")
-    config = Config(token=TOKEN, budget_poll_s=0.01, dream_toml=toml)
+    config = Config(tokens={"gateway": TOKEN}, budget_poll_s=0.01, dream_toml=toml)
     gen = sources.poll_budget(config, transport=httpx.MockTransport(unauthorized))
     try:
         with pytest.raises(asyncio.TimeoutError):
@@ -137,7 +139,7 @@ async def test_a_chat_turn_carries_a_model_because_the_engine_demands_one():
         return httpx.Response(200, text="data: [DONE]\n\n")
 
     gen = sources.chat_frames(
-        Config(token=TOKEN),
+        Config(tokens={"gateway": TOKEN}),
         {"type": "chat", "messages": [{"role": "user", "content": "hi"}]},
         transport=httpx.MockTransport(engine),
     )
@@ -155,7 +157,7 @@ async def test_a_caller_that_names_a_model_keeps_it():
         return httpx.Response(200, text="data: [DONE]\n\n")
 
     gen = sources.chat_frames(
-        Config(token=TOKEN),
+        Config(tokens={"gateway": TOKEN}),
         {"type": "chat", "model": "some-gguf", "messages": []},
         transport=httpx.MockTransport(engine),
     )

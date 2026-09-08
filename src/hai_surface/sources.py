@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import websockets
 
-from hai_surface.config import Config
+from hai_surface.config import SURFACE, Config, token_for
 
 logger = logging.getLogger(__name__)
 
@@ -154,13 +154,16 @@ async def poll_budget(
 ) -> AsyncIterator[dict]:
     """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
 
-    The bearer is the same shared local token this sidecar already presents
-    upstream. The dial and its allowance do not travel on either endpoint —
+    The bearer is this sidecar's own token — principal `surface`, which
+    hai-context admits on the proxy and metering routes and refuses on the
+    cloud escalation lane (that one is the gateway's). The dial and its
+    allowance do not travel on either endpoint —
     they come off `dream.toml` and the table copied above, because hai-os is
     not importable from here. A failed poll yields nothing and retries, like
     `poll_approvals`: a budget the surface cannot read is stale, never zero.
     """
-    headers = {"Authorization": f"Bearer {config.token}"}
+    bearer = token_for(config.tokens, SURFACE)
+    headers = {"Authorization": f"Bearer {bearer}"}
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
             try:

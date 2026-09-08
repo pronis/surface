@@ -65,3 +65,34 @@ def test_the_cockpit_is_the_server_root_beside_the_avatar():
 
 def test_a_url_that_is_not_an_avatar_page_derives_nothing():
     assert hai_window.derive_cockpit_url("http://127.0.0.1:18704/") is None
+
+
+def test_the_cockpit_url_carries_the_token_the_socket_needs():
+    # The gateway takes the shared local token as the socket's first frame and
+    # `app.js` only ever reads it off `?token=`. Nothing else puts it there, so
+    # without this the cockpit in the window never authenticates and the
+    # compose box clears without sending.
+    assert hai_window.with_token("http://h/index.html", "abc") == "http://h/index.html?token=abc"
+
+
+def test_a_token_replaces_an_older_one_and_leaves_the_rest_alone():
+    out = hai_window.with_token("http://h/index.html?mode=board&token=stale", "fresh")
+    assert out == "http://h/index.html?mode=board&token=fresh"
+
+
+def test_no_token_leaves_the_url_untouched():
+    # A missing token file must not stop the window opening, and must not put a
+    # blank `?token=` on the URL either — `app.js` would store the empty string
+    # over a good one it already had.
+    assert hai_window.with_token("http://h/index.html", "") == "http://h/index.html"
+
+
+def test_an_unreadable_token_file_reads_as_no_token(tmp_path, capsys):
+    assert hai_window.read_token(str(tmp_path / "nope")) == ""
+    assert "will not connect" in capsys.readouterr().err
+
+
+def test_the_token_is_read_off_the_file_it_is_written_to(tmp_path):
+    path = tmp_path / "token"
+    path.write_text("shared-local-token\n", encoding="utf-8")
+    assert hai_window.read_token(str(path)) == "shared-local-token"

@@ -29,7 +29,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import pathlib
 import sys
+import urllib.parse
 
 # Run as a script, `window/` is already sys.path[0]; loaded any other way
 # (tests import this file by path) it is not, and the sibling import fails.
@@ -39,6 +41,8 @@ import hypr  # noqa: E402  (the path above has to be set first)
 
 TITLE = "HAI OS avatar"
 DEFAULT_URL = "http://127.0.0.1:8080/avatar/index.html"
+# The one file every sidecar reads the shared local token from.
+DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
 # Hyprland only: how long to keep asking the compositor to place a window it
@@ -65,6 +69,35 @@ def derive_cockpit_url(avatar_url):
         if idx != -1:
             return avatar_url[:idx] + "/index.html"
     return None
+
+
+def with_token(url, token):
+    """`url` carrying `?token=…`, which is how the cockpit page is handed one.
+
+    The gateway takes the shared local token as the socket's first frame, and
+    a browser cannot set a header on a WebSocket — so `app.js` reads it off the
+    query string once, keeps it in `localStorage` and strips it back out of the
+    address. Nothing else ever puts it there, which left the cockpit inside
+    this window permanently unauthenticated: the socket closed on connect, and
+    the compose box cleared without sending anything. Reading the file the
+    sidecars already share is the window doing its own half of that handshake.
+    """
+    if not token:
+        return url
+    parts = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    query = [(k, v) for k, v in query if k != "token"] + [("token", token)]
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+
+
+def read_token(path):
+    """The shared local token, or "" — a missing one must not stop the window."""
+    try:
+        return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        print(f"hai-window: no shared token at {path} ({exc}); the cockpit will not connect",
+              file=sys.stderr)
+        return ""
 
 
 def top_right(workarea, size, margin):
@@ -106,6 +139,11 @@ def parse_args(argv=None):
         "--cockpit-url",
         default=env("HAI_WINDOW_COCKPIT_URL"),
         help="opened on click; derived from --url (avatar -> cockpit) when unset",
+    )
+    p.add_argument(
+        "--token-file",
+        default=env("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE),
+        help="shared local token handed to the cockpit page once, as ?token=",
     )
     p.add_argument(
         "--dashboard-size",
@@ -232,6 +270,8 @@ def main(argv=None):
     # same view, rather than navigating in place at the idle size — the
     # cockpit is a multi-panel layout that a 320x320 avatar window cannot show.
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
+    if cockpit_url:
+        cockpit_url = with_token(cockpit_url, read_token(args.token_file))
     ui = {"dashboard": False}
 
     def resize_to(size, url):

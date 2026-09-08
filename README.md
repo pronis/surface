@@ -254,6 +254,15 @@ middle ~64% of it, so a window the size of the raster leaves 60px of nothing
 down each side; the canvas scales to the window instead (`avatar/index.html`),
 which is also how the cockpit gets a 34px badge out of the same body.
 
+The window hands the cockpit the shared local token, as `?token=` on the URL it
+grows into — `--token-file`, `HAI_TOKEN_FILE`, `~/.config/hai/token` by default,
+the same file every sidecar reads. `app.js` takes it off the query string once,
+keeps it in `localStorage` and strips it back out of the address; nothing else
+ever puts it there, so before this the cockpit inside the window was
+permanently unauthenticated — the socket closed on connect and the compose box
+cleared without sending. A missing token file is a warning on stderr, not a
+refusal to open.
+
 `--url`, `--margin` and `--monitor` (index, `-1` is the primary one) all have
 `HAI_WINDOW_*` environment equivalents too.
 

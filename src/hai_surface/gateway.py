@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import hmac
 import json
@@ -13,7 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import terminal
+from hai_surface import terminal, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import Config
@@ -220,6 +222,28 @@ class Gateway:
             await connection.send(json.dumps(self._session_list()))
         elif kind == "replay":
             await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
+        elif kind == "voice":
+            await self.transcribe(connection, message)
+
+    async def transcribe(self, connection: ServerConnection, message: dict) -> None:
+        """Turn the dock's recording into text, and answer only the page that sent it.
+
+        Deliberately not `emit`: a transcript is not something that happened to
+        the system, it is a draft in one person's input box. Broadcasting it
+        would put the owner's half-formed sentence on every connected client
+        and into the session log, before he has decided to say it.
+        """
+        thread = self.translator.session_id
+        try:
+            pcm = base64.b64decode(message.get("audio") or "", validate=True)
+            text = await voice.transcribe(pcm, int(message.get("rate") or voice.RATE))
+            value = {"text": text}
+        except (voice.VoiceError, ValueError, binascii.Error) as exc:
+            logger.warning("voice transcription failed: %s", exc)
+            value = {"error": str(exc)}
+        await connection.send(json.dumps(
+            self.stamp(event(AG.CUSTOM, thread, name="voice.transcript", value=value))
+        ))
 
     def _session_list(self) -> dict:
         """R8: which past sessions the cockpit's replay view can pick from."""

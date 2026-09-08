@@ -41,6 +41,7 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
+  composeMic: $("compose-mic"), dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
@@ -492,7 +493,7 @@ function transcriptReset(messages) {
   msgNodes.clear();
   el.transcript.replaceChildren();
   if (!messages.length) {
-    el.transcript.append(node("p", "empty", "Say something."));
+    el.transcript.append(node("p", "empty", "Nothing said yet. The box you type into is in the header, with the face."));
     return;
   }
   for (const m of messages) addBubble(m.id, m.role, m.content);
@@ -538,6 +539,138 @@ el.composeInput.addEventListener("keydown", (e) => {
   e.preventDefault();
   el.composeForm.requestSubmit();
 });
+
+// -- the dock's two lines ---------------------------------------------------
+
+/* What the box is doing right now. The activity feed already carries it — a
+   run's steps and tool calls arrive as named events — but that feed only
+   exists in two of the five modes, and it scrolls. The dock keeps the newest
+   unfinished piece of work on screen everywhere, named: `stepName` and
+   `toolCallName` are what the engine calls the thing it is running, which is
+   the project or function the owner would recognise. A stack, not a single
+   value, so a tool call finishing reveals the step still running underneath
+   rather than falsely reporting an idle box. */
+const doing = [];
+
+function showDoing() {
+  const top = doing[doing.length - 1];
+  el.dockDoing.textContent = top ? top.label : "nothing running";
+  el.dockDoing.classList.toggle("busy", Boolean(top));
+}
+
+function startDoing(key, label) {
+  if (!key) return;
+  doing.push({ key, label });
+  showDoing();
+}
+
+function endDoing(key) {
+  const i = doing.findIndex((d) => d.key === key);
+  if (i >= 0) doing.splice(i, 1);
+  showDoing();
+}
+
+/* The other line: the last thing the system said to you. A reply streams in
+   here as it arrives, and a notification — the engine's own push channel,
+   which until now reached this page and was dropped on the floor — lands in
+   the same place, marked, because both are the system addressing the owner. */
+function showSaid(text, notice = false) {
+  el.dockSay.textContent = text || "";
+  el.dockSay.classList.toggle("notice", notice);
+}
+
+// -- the microphone ---------------------------------------------------------
+
+/* Talk instead of type. The capture is done here because a browser can already
+   do it and nothing else can — the page holds the microphone permission — and
+   the samples go out over the same authenticated socket as everything else
+   (hai_surface/voice.py). What comes back lands in the compose box rather than
+   being sent: a transcript is a draft, and pressing send stays the owner's
+   gesture, because a misheard sentence should not become a turn on its own. */
+const RECORD_RATE = 16000;
+const RECORD_CAP_S = 60;
+let mic = null;
+
+/** Whatever rate the browser gave us, at the one rate the transcriber takes.
+    Nearest-neighbour: this is speech going to a decoder, not audio anyone
+    listens to, and a resampler is a library this page will not carry. */
+function toPcm16(chunks, rate) {
+  const source = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) { source.set(c, at); at += c.length; }
+  const ratio = rate / RECORD_RATE;
+  const out = new Int16Array(Math.floor(source.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const s = Math.max(-1, Math.min(1, source[Math.round(i * ratio)] || 0));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+}
+
+function base64Of(int16) {
+  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
+  let binary = "";
+  // In 32k slices: String.fromCharCode over a whole minute of audio at once
+  // overflows the argument list and throws.
+  for (let i = 0; i < bytes.length; i += 32768) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  }
+  return btoa(binary);
+}
+
+async function startRecording() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    showSaid("Not connected — nothing to send a recording to.", true);
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    showSaid(`No microphone: ${err.message}`, true);
+    return;
+  }
+  const ctx = new AudioContext({ sampleRate: RECORD_RATE });
+  const source = ctx.createMediaStreamSource(stream);
+  // ScriptProcessor rather than an AudioWorklet: a worklet needs a second file
+  // fetched at runtime, and this page is served from a directory that must
+  // keep working offline. Deprecated, implemented everywhere, does the job.
+  const tap = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  tap.onaudioprocess = (e) => {
+    chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    if (chunks.length * 4096 > ctx.sampleRate * RECORD_CAP_S) stopRecording();
+  };
+  source.connect(tap);
+  tap.connect(ctx.destination);
+  mic = { stream, ctx, tap, source, chunks };
+  el.composeMic.classList.add("recording");
+  el.composeMic.textContent = "Stop";
+  showSaid("Listening…");
+}
+
+function stopRecording() {
+  if (!mic) return;
+  const { stream, ctx, tap, source, chunks } = mic;
+  mic = null;
+  tap.onaudioprocess = null;
+  source.disconnect();
+  tap.disconnect();
+  // Every track stopped, always: the browser's recording indicator staying lit
+  // after the button says it is off is the one failure that matters here.
+  for (const track of stream.getTracks()) track.stop();
+  const rate = ctx.sampleRate;
+  ctx.close();
+  el.composeMic.classList.remove("recording");
+  el.composeMic.textContent = "Talk";
+  if (!chunks.length) { showSaid(""); return; }
+  showSaid("Transcribing…");
+  socket.send(JSON.stringify({
+    type: "voice", rate: RECORD_RATE, audio: base64Of(toPcm16(chunks, rate)),
+  }));
+}
+
+el.composeMic.onclick = () => (mic ? stopRecording() : startRecording());
 
 // -- the socket -------------------------------------------------------------
 
@@ -632,6 +765,7 @@ function handle(ev) {
     case "RUN_STARTED":
       ledgerRow(ev.runId).status = "running";
       renderLedger();
+      startDoing("run:" + ev.runId, "run " + ev.runId);
       pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
       break;
     case "RUN_FINISHED": {
@@ -644,28 +778,33 @@ function handle(ev) {
         cost: result.cost ?? row.cost,
       });
       renderLedger();
+      endDoing("run:" + ev.runId);
       pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
         row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
         .filter(Boolean).join(" · "), ev.timestamp);
       break;
     }
     case "RUN_ERROR":
-      if (ev.runId) { ledgerRow(ev.runId).status = "error"; renderLedger(); }
+      if (ev.runId) { ledgerRow(ev.runId).status = "error"; renderLedger(); endDoing("run:" + ev.runId); }
       pushRow("error", ev.runId || "run", ev.message, ev.timestamp);
       break;
     case "STEP_STARTED":
+      startDoing("step:" + ev.stepName, ev.stepName);
       pushRow("step", ev.stepName, "started", ev.timestamp);
       break;
     case "STEP_FINISHED":
+      endDoing("step:" + ev.stepName);
       pushRow("step", ev.stepName, "finished", ev.timestamp);
       break;
     case "TOOL_CALL_START":
+      startDoing("tool:" + ev.toolCallId, ev.toolCallName + "()");
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);
       break;
     case "TOOL_CALL_RESULT":
+      endDoing("tool:" + ev.toolCallId);
       amend(ev.toolCallId, ev.content, "done");
       break;
     case "TEXT_MESSAGE_START":
@@ -676,6 +815,7 @@ function handle(ev) {
       const li = rows.get(ev.messageId);
       if (li) li._preview.textContent = clip((li._preview.dataset.full = (li._preview.dataset.full || "") + ev.delta));
       appendBubble(ev.messageId, ev.delta || "");
+      showSaid(msgNodes.get(ev.messageId)?.textContent);
       break;
     }
     case "TEXT_MESSAGE_END": {
@@ -737,6 +877,25 @@ function custom(ev) {
       for (const b of card.querySelectorAll(".buttons button")) b.disabled = false;
     }
     pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
+  } else if (ev.name === "voice.transcript") {
+    if (value.error) {
+      showSaid(`Could not transcribe that: ${value.error}`, true);
+    } else if (value.text) {
+      // Into the box, not into the conversation — see the microphone section.
+      el.composeInput.value = el.composeInput.value
+        ? `${el.composeInput.value} ${value.text}` : value.text;
+      el.composeInput.focus();
+      showSaid(`Heard: ${value.text}`);
+    } else {
+      showSaid("Heard nothing.");
+    }
+  } else if (ev.name === "notification") {
+    /* The engine's push channel: a message the system chose to send, rather
+       than a reply to a turn. It reached this page already and matched no
+       branch here, so it went nowhere — the dock is where it belongs. */
+    const said = [value.summary, value.body].filter(Boolean).join(" — ");
+    showSaid(`${value.app || "hai"}: ${said}`, true);
+    pushRow("notice", value.app || "hai", said, ev.timestamp);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();

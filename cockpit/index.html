@@ -19,9 +19,26 @@
     <button type="button" data-mode="cockpit"><kbd>5</kbd>Cockpit</button>
     <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
   </nav>
-  <div id="avatar" class="avatar">
-    <canvas id="avatar-canvas" width="320" height="320"></canvas>
-    <span id="avatar-mode">idle</span>
+  <!-- The dock: the face, what it is doing, what it last said, and the one way
+       to talk to it. It lives in the header rather than in a panel because it
+       carries no data-modes — every layout keeps it, so a conversation is
+       never interrupted by switching pages. -->
+  <div id="dock" class="dock">
+    <div class="dock-face">
+      <canvas id="avatar-canvas" width="320" height="320"></canvas>
+      <span id="avatar-mode">idle</span>
+    </div>
+    <div class="dock-body">
+      <!-- Two lines, and they answer different questions: what the box is
+           working on right now, and the last thing it said to you. -->
+      <p id="dock-doing" class="dock-doing">nothing running</p>
+      <p id="dock-say" class="dock-say"></p>
+      <form id="compose-form" class="compose">
+        <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
+        <button id="compose-mic" type="button" class="mic" title="Hold to talk">Talk</button>
+        <button id="compose-send" type="submit">Send</button>
+      </form>
+    </div>
   </div>
   <div id="link" class="link"><i></i><span id="link-text">connecting…</span></div>
 </header>
@@ -30,15 +47,12 @@
 <section id="strip" class="strip" data-modes="board morning coding research cockpit"></section>
 
 <main>
-  <!-- The compose box: the only way this page sends anything back. It relays
-       through the gateway's existing chat frame, never the upstream key. -->
+  <!-- The whole thread. The box you type into is in the header dock, so this
+       panel is the history rather than the entry point — the two share one
+       compose box, never a second copy of the same conversation. -->
   <section class="panel chat" data-surface="talk" data-modes="coding cockpit">
     <h2>Talk</h2>
-    <div id="transcript" class="transcript"><p class="empty">Say something.</p></div>
-    <form id="compose-form" class="compose">
-      <textarea id="compose-input" rows="2" placeholder="Message hai…" autocomplete="off"></textarea>
-      <button id="compose-send" type="submit">Send</button>
-    </form>
+    <div id="transcript" class="transcript"><p class="empty">Nothing said yet. The box you type into is in the header, with the face.</p></div>
   </section>
   <section class="panel" data-surface="activity" data-modes="coding cockpit">
     <h2>Activity <span id="stream-count" class="count">0</span></h2>
@@ -166,6 +180,10 @@
   <section class="panel board-panel" data-surface="memory" data-modes="board research">
     <h2>Memory</h2>
     <div id="board-memory"></div>
+  </section>
+  <section class="panel board-panel" data-surface="knowledge" data-modes="board research">
+    <h2>Knowledge</h2>
+    <div id="board-knowledge"></div>
   </section>
   <section class="panel board-panel" data-surface="vault" data-modes="board research">
     <h2>Vault</h2>

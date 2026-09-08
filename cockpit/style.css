@@ -83,17 +83,48 @@ h1 span { color: var(--dim); }
 }
 .modes button.active kbd { border-color: rgba(var(--teal), .5); color: var(--accent); }
 .modes .palette-open { margin-left: 4px; border-left: 1px dashed var(--line); border-radius: 0 var(--r-s) var(--r-s) 0; }
-.avatar {
-  margin-left: auto; display: flex; align-items: center; gap: 8px;
+/* The dock: face, state, and the compose box, in the header of every mode.
+   It is deliberately outside the mode grid — switching pages must never
+   interrupt a conversation, and this is the one element that is always here. */
+.dock {
+  margin-left: auto; display: flex; align-items: flex-start; gap: 10px;
+  min-width: 0; flex: 0 1 460px;
 }
-.avatar canvas {
+.dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.dock-face canvas {
   width: 34px; height: 34px; border-radius: 50%; background: var(--panel);
   box-shadow: 0 0 0 1px var(--hair);
 }
-.avatar span {
-  padding: 2px 10px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
-  color: var(--dim); text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track);
+.dock-face span {
+  padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
+  color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
 }
+.dock-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* One line each, and they never grow the header: what it is doing now, and
+   the last thing it said. Both truncate rather than wrap, because a header
+   that changes height on every event makes the page under it jump. */
+.dock-doing, .dock-say {
+  margin: 0; font-size: var(--fs-1); line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dock-doing { color: var(--dim); }
+.dock-doing.busy { color: var(--ink); }
+.dock-doing.busy::before {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 6px;
+  border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--glow);
+  vertical-align: middle;
+}
+.dock-say { color: var(--ink); }
+.dock-say:empty { display: none; }
+.dock-say.notice { color: var(--warn); }
+/* In the dock the compose box is a single row with no rule above it — the
+   panel version keeps its border because it sits under a transcript. */
+.dock .compose { padding-top: 0; border-top: 0; gap: 6px; }
+.dock .compose textarea { font-size: var(--fs-2); padding: 4px 7px; min-height: 0; }
+.dock .compose button { align-self: stretch; padding: 3px 9px; font-size: var(--fs-1); }
+/* Recording is a state you must be able to see at a glance, because the
+   microphone is live while it lasts. */
+.mic.recording { border-color: rgba(var(--teal), .6); color: var(--ink); background: var(--layer-2); }
 .link {
   display: flex; align-items: center; gap: 7px; font-size: var(--fs-2); color: var(--dim);
   padding: 2px 10px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);

@@ -96,8 +96,33 @@
       rows(host, c.components, (x) => [["k", x.repo], ["v", x.port || "—"], ["d", x.contract]]);
     });
 
-    // -- memory: what it has read, and who is doing the reading ------------
-    fill("board-memory", snap.knowledge, (host, k) => {
+    // -- memory: the kinds of it, then what has been read into them --------
+    // Every tier is listed whether or not it holds anything. Two of them are
+    // designed and not yet connected, and that is the fact worth showing: an
+    // unwired tier is a decision waiting, not an empty database.
+    fill("board-memory", snap.memory, (host, m) => {
+      const live = m.tiers.filter((t) => t.wired).length;
+      host.append(node("p", "lede", `${live} of ${m.tiers.length} kinds of memory wired`));
+      rows(host, m.tiers, (t) => [
+        ["k", t.tier, null, t.holds],
+        ["v", t.wired ? (t.count === null ? "—" : `${t.count} ${t.unit}`) : "not wired"],
+        ["d", t.holds],
+      ]);
+      for (const t of m.tiers.filter((x) => !x.wired && x.enable)) {
+        hint(host, `${t.tier} — ${t.without}`, t.enable);
+      }
+      if (m.staged) {
+        host.append(node("p", "lede",
+          `${m.staged} write${m.staged === 1 ? "" : "s"} staged for you to approve`));
+      }
+      // The gate itself, from memory/memory_policy.py: what a write must be
+      // able to say about its own origin before it can become an instruction.
+      host.append(node("p", "empty",
+        `Only ${m.policy.provenance[0]} writes may become ${m.policy.instruction_grade.join(", ")}; `
+        + `everything else is staged.`));
+    });
+
+    fill("board-knowledge", snap.knowledge, (host, k) => {
       if (k.chunks === 0) {
         hint(host, "Nothing has been read into the knowledge store yet. Indexing the system's own docs is the first thing it learns.",
              "machine/system/system_map.py index");
@@ -312,7 +337,7 @@
       const stamp = $("board-stamp");
       if (stamp) stamp.textContent = `no snapshot (${err.message})`;
       // Every tile says why, rather than sitting empty and looking like "nothing here".
-      for (const id of ["system", "components", "memory", "agents", "sessions",
+      for (const id of ["system", "components", "memory", "knowledge", "agents", "sessions",
                         "activity", "vault", "work", "security", "senses",
                         "traces", "context", "conversation", "operator", "model"]) {
         fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in hai-os." }, () => {});

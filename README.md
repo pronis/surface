@@ -32,6 +32,7 @@ without it the socket closes 1008.
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
 | `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon`, `monitor` on Omarchy | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
+| `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
 | `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
 
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
@@ -74,7 +75,7 @@ box that looks like it is sending nothing at all.
 ## The cockpit page
 
 `cockpit/` is one static page — no build step, no dependency — served from any
-static root and pointed at the gateway. Nine surfaces, all fed by the same
+static root and pointed at the gateway. Ten surfaces, all fed by the same
 socket:
 
 * **activity** — runs, steps and tool calls, each tool row growing in place from
@@ -96,6 +97,9 @@ socket:
   same kind of model authors, rewrites wholesale, and can read back unchanged —
   the panel format scaled from a card to a page. Format, catalog and the
   graceful-degradation contract are `cockpit/PAGE_FORMAT.md`;
+* **terminal** — a real PTY on the gateway's `/terminal` path, in the coding
+  mode. Its buttons are the launcher table announced on connect; there is no
+  field to type a command that is not on the allowlist;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
 * **trust** — `state.budget`, as the gateway's poll of hai-context puts it
@@ -104,17 +108,42 @@ socket:
   `blocked`), the cloud spend today and this month or "no cloud route", and
   the day it counts. The page fetches nothing itself.
 
-The Talk/compose box sends a chat turn and streams the reply into activity —
-`cockpit/check.sh` drives it too, though it is the input, not one of the nine.
-**Enter sends, Shift+Enter breaks the line.** It is a `<textarea>`, and a
+**The dock** is the header: the avatar, one line saying what the box is doing
+right now, one saying the last thing it said, and the only compose box on the
+page. It carries no `data-modes`, so every layout keeps it — you can type a
+sentence, switch to the board, and finish it there. The Talk panel is the
+history of that conversation rather than a second copy of the entry point.
+
+Sending a turn streams the reply into activity — `cockpit/check.sh` drives it
+too. **Enter sends, Shift+Enter breaks the line.** It is a `<textarea>`, and a
 textarea in a form never submits on Enter by itself: the browser inserts a
 newline, which left the Send button as the only way to send anything.
 
-**Modes.** The same sections, four CSS-grid layouts: *Morning* (page full
-width, approvals and senses beside it), *Coding* (talk, activity, run ledger),
-*Research* (panels, page, talk) and *Cockpit* (everything — the default, and
-what the gate grades). Trust is in all four: what the day has spent and how
-much rein hai has is never a mode you have to switch to. Keys `1`–`4` or the header strip switch; `⌘K`/`Ctrl-K`
+*What it is doing* is derived, not reported: `RUN_STARTED`, `STEP_STARTED` and
+`TOOL_CALL_START` push onto a stack and their finishes pop it, so the line shows
+the innermost thing running — a step name, a tool name — with no component
+having to announce itself. *What it said* is `TEXT_MESSAGE_*`, plus the
+`CUSTOM {name:"notification"}` events the engine already emitted and the page
+used to drop on the floor.
+
+**Talk** is the microphone beside Send. The page captures the microphone,
+downsamples to 16 kHz mono, and sends the samples over the socket it already
+holds as `{"type":"voice", …}` — same token, same trust boundary, no second
+port. The gateway spawns `hai-voice`'s CLI (`HAI_VOICE_TRANSCRIBE`) and answers
+**only the connection that recorded it**: a transcript is a draft in one
+person's input box, so it is not broadcast, not applied to the shared state, and
+not written to the session log where anyone opening the cockpit could replay it.
+It lands in the compose box and waits — pressing send is still a decision. The
+recording itself is written to a 0700 temp directory because a decoder needs a
+seekable file, and deleted in a `finally` whether the transcription worked or
+not.
+
+**Modes.** The same sections, five CSS-grid layouts: *Board* (the snapshot
+tiles, and the default — it is the one mode that shows something with every
+daemon down), *Morning* (page full width, approvals and senses beside it),
+*Coding* (talk, activity, terminal, run ledger), *Research* (panels, page, talk)
+and *Cockpit* (everything — what the gate grades). Trust is in all but Board: what the day has spent and how
+much rein hai has is never a mode you have to switch to. Keys `1`–`5` or the header strip switch; `⌘K`/`Ctrl-K`
 opens a palette of the modes and the surfaces, and picking a surface jumps to a
 mode that shows it. A section outside the current mode is `hidden`, never
 removed, so the socket keeps filling it. Which modes show a section is its
@@ -157,7 +186,7 @@ in a header, so it goes as the socket's first frame.
 
 `cockpit/check.sh` is the gate: it serves the page against a stdlib WebSocket
 carrying the real `Translator` output for fake bus frames, drives
-chrome-headless-shell over CDP, asserts the nine surfaces, clicks Approve for
+chrome-headless-shell over CDP, asserts the ten surfaces, clicks Approve for
 real and checks the POST arrived.
 
 ## The avatar

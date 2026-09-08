@@ -542,6 +542,15 @@ def until(fn, want, seconds=20.0):
 
 
 def chrome_binary() -> str:
+    """Playwright's headless shell, and the reason every launch says --no-sandbox.
+
+    Measured 2026-09-08 on this box: kernel.apparmor_restrict_unprivileged_userns
+    is 1, so only a binary with an AppArmor profile (/etc/apparmor.d/chrome, i.e.
+    /usr/bin/google-chrome) may open an unprivileged user namespace. Nothing under
+    ~/.cache has a profile, so this binary's own sandbox aborts before it paints —
+    exit 133 here, 134 for the full chromium, with or without the GPU flags.
+    Dropping the flag does not harden the check, it disables it.
+    """
     cache = Path.home() / ".cache/ms-playwright"
     found = sorted(cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux64/"
                               "chrome-headless-shell"))

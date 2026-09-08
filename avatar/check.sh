@@ -8,6 +8,15 @@
 # D-Bus capture that comes later) shows a toast that reads back its fields,
 # fires an acknowledging cue, and auto-dismisses on its own — no D-Bus
 # ownership here, this is display only.
+# --no-sandbox is load-bearing here, measured 2026-09-08. This box runs with
+# kernel.apparmor_restrict_unprivileged_userns=1, and only binaries carrying an
+# AppArmor profile (/etc/apparmor.d/chrome covers /usr/bin/google-chrome) may
+# open an unprivileged user namespace. Playwright's browsers live under
+# ~/.cache and have no profile, so their own sandbox aborts before painting:
+# chrome-headless-shell exits 133 and the full chromium 134, with or without
+# the swiftshader flags. The system chrome renders sandboxed and is not what
+# these checks run. Removing the flag here does not harden anything; it turns
+# the check off.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"

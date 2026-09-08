@@ -22,7 +22,7 @@ portable answer for those and is a package to install (`extra/gtk-layer-shell`
 on Arch); the hyprctl route needs nothing that is not already on an Omarchy
 box, which is why it came first.
 
-    python3 window/hai_window.py --url http://127.0.0.1:8080/avatar/index.html
+    python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hypr  # noqa: E402  (the path above has to be set first)
 
 TITLE = "HAI OS avatar"
-DEFAULT_URL = "http://127.0.0.1:8080/avatar/index.html"
+DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
 # The one file every sidecar reads the shared local token from.
 DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # Long enough for the page to paint its first frames before the pixbuf grab.

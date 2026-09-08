@@ -529,6 +529,16 @@ el.composeForm.onsubmit = (e) => {
   el.composeInput.value = "";
 };
 
+/* A <textarea> inside a form never submits on Enter — the browser inserts a
+   newline instead, so the Send button was the only way to send anything at
+   all. Enter sends and Shift+Enter breaks the line, which is what every chat
+   box does; `isComposing` keeps an IME's own Enter out of it. */
+el.composeInput.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  el.composeForm.requestSubmit();
+});
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;

@@ -1,0 +1,121 @@
+"""The Hyprland placement backend, against a fake hyprctl.
+
+`window/hypr.py` is a script-directory module like `hai_window.py`, loaded by
+path for the same reason (see test_window.py). Nothing here starts a
+compositor: what is graded is the Lua the module builds, how it reads an
+answer back, and that a window Hyprland has not mapped yet reports as pending
+rather than as a failure.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import subprocess
+
+import pytest
+
+SPEC = importlib.util.spec_from_file_location(
+    "hypr", pathlib.Path(__file__).resolve().parents[1] / "window" / "hypr.py"
+)
+hypr = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(hypr)
+
+
+class FakeRun:
+    """Stands in for subprocess.run, recording the Lua it was handed."""
+
+    def __init__(self, stdout="", returncode=0, stderr=""):
+        self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+        self.calls = []
+
+    def __call__(self, cmd, **_kwargs):
+        self.calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, self.returncode, self.stdout, self.stderr)
+
+
+def test_active_needs_a_running_compositor_not_just_a_desktop_name(monkeypatch):
+    monkeypatch.setattr(hypr.shutil, "which", lambda _name: "/usr/bin/hyprctl")
+    assert hypr.active({"HYPRLAND_INSTANCE_SIGNATURE": "abc"})
+    # XDG_CURRENT_DESKTOP is inherited by anything started from the session and
+    # survives into places the compositor cannot be reached from.
+    assert not hypr.active({"XDG_CURRENT_DESKTOP": "Hyprland"})
+
+
+def test_active_is_false_without_hyprctl(monkeypatch):
+    monkeypatch.setattr(hypr.shutil, "which", lambda _name: None)
+    assert not hypr.active({"HYPRLAND_INSTANCE_SIGNATURE": "abc"})
+
+
+def test_workarea_subtracts_the_reserved_zone_and_scales_down():
+    # 1920x1080 at scale 1.25 is 1536x864 logical; the Lua does that division,
+    # so what is graded here is that its four integers survive the round trip.
+    run = FakeRun(stdout="0 40 1536 824\n")
+    assert hypr.workarea(run=run) == (0, 40, 1536, 824)
+    assert "hl.get_active_monitor()" in run.calls[0][-1]
+
+
+def test_a_monitor_index_picks_that_monitor_one_based_in_lua():
+    run = FakeRun(stdout="1536 0 1536 864")
+    hypr.workarea(1, run=run)
+    assert "hl.get_monitors()[2]" in run.calls[0][-1]
+
+
+def test_a_monitor_that_is_not_there_is_an_error_not_a_zero_area():
+    with pytest.raises(hypr.HyprError):
+        hypr.workarea(run=FakeRun(stdout="none"))
+    # A monitor whose reserved zones swallow it whole would otherwise anchor
+    # the window at a negative coordinate, i.e. off screen.
+    with pytest.raises(hypr.HyprError):
+        hypr.workarea(run=FakeRun(stdout="0 0 0 864"))
+
+
+def test_place_reports_pending_until_the_compositor_maps_the_window():
+    assert hypr.place(42, 10, 20, run=FakeRun(stdout="pending")) is False
+
+
+def test_place_confirms_the_window_is_both_floating_and_pinned():
+    assert hypr.place(42, 10, 20, (320, 320), run=FakeRun(stdout="floating pinned")) is True
+
+
+def test_a_window_that_stayed_tiled_is_a_failure_not_a_success():
+    # Pinned-but-tiled is what a Hyprland that refused the float dispatch
+    # leaves behind, and it would sit in the layout instead of over it.
+    with pytest.raises(hypr.HyprError):
+        hypr.place(42, 10, 20, run=FakeRun(stdout="tiled pinned"))
+
+
+def test_a_hyprctl_error_is_raised_not_parsed():
+    with pytest.raises(hypr.HyprError):
+        hypr.lua("return 1", run=FakeRun(stdout="error: no such window"))
+    with pytest.raises(hypr.HyprError):
+        hypr.lua("return 1", run=FakeRun(returncode=1, stderr="Couldn't connect to socket"))
+
+
+def test_hyprctl_missing_entirely_is_a_hypr_error():
+    def explode(*_args, **_kwargs):
+        raise FileNotFoundError("hyprctl")
+
+    with pytest.raises(hypr.HyprError):
+        hypr.lua("return 1", run=explode)
+
+
+def test_the_placement_names_the_window_by_pid_and_carries_the_size():
+    run = FakeRun(stdout="floating pinned")
+    hypr.place(4242, 1192, 24, (320, 320), run=run)
+    code = run.calls[0][-1]
+    # The *targeted* window, not just some mention of the pid later on: a title
+    # selector would match a second avatar window, and there is no other way to
+    # tell two of them apart.
+    assert code.startswith("local w = hl.get_window('pid:4242')")
+    assert "x = 1192, y = 24" in code
+    assert "hl.dsp.window.resize({x = 320, y = 320" in code
+    assert "'noborder'" in code
+
+
+def test_the_placement_asks_for_every_property_the_x11_hints_cover():
+    # float+pin is the _NET_WM_STATE_ABOVE equivalent, and dropping either one
+    # leaves the avatar in the tiling layout or stuck on one workspace.
+    code = hypr._place_lua(1, 0, 0, None)
+    assert "hl.dsp.window.float({action = 'set'" in code
+    assert "hl.dsp.window.pin({action = 'set'" in code

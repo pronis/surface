@@ -30,7 +30,7 @@ without it the socket closes 1008.
 | `HAI_SURFACE_AGENT_ID` | — | follow one agent instead of all |
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
-| `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon` | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
+| `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon`, `monitor` on Omarchy | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
 
@@ -167,11 +167,19 @@ A `CUSTOM {name:"notification"}` event (translate.py, from a bus `notification`
 frame carrying freedesktop's `app_name`/`summary`/`body`/`urgency`) shows as an
 on-screen toast in `avatar/index.html` until it auto-dismisses, and drives the
 avatar to fire an acknowledging cue. The frame comes from one of two routes,
-picked by `HAI_SURFACE_NOTIFICATIONS_ROUTE` (default `daemon`):
-`hai_surface.dbus_daemon` owns `org.freedesktop.Notifications` outright, so
-nothing else pops once dunst is stopped (`dbus/README.md` — a manual step, not
-part of any task); `hai_surface.dbus_notify` (`monitor`) only watches the bus,
-so the desktop's own daemon keeps popping alongside the avatar.
+picked by `HAI_SURFACE_NOTIFICATIONS_ROUTE`:
+`hai_surface.dbus_daemon` (`daemon`) owns `org.freedesktop.Notifications`
+outright, so nothing else pops once dunst is stopped (`dbus/README.md` — a
+manual step, not part of any task); `hai_surface.dbus_notify` (`monitor`) only
+watches the bus, so the desktop's own daemon keeps popping alongside the
+avatar.
+
+The default is `daemon`, **except on Omarchy, where it is `monitor`** (the
+`/usr/share/omarchy` check in `config.py`; an explicit value always wins).
+There the name is held by the Omarchy shell — one quickshell process that is
+also the bar, the launcher and the lock screen — so route 1 cannot take it
+without taking the desktop down with it, and `dbus/install.sh` refuses to try.
+Route 2 delivers the same notifications to the avatar and asks for nothing.
 
 Both bodies run on that one module. `avatar/rive/index.html` (Blueprint slot 9)
 calls the same `attachAvatarBridge()`, so the cockpit socket, the native window
@@ -203,12 +211,47 @@ the avatar too — one server, and the same one `hai-cockpit.service` runs.
 all have `HAI_WINDOW_*` environment equivalents. Nothing else is needed: the
 page talks to the gateway itself.
 
-**X11 only.** Always-on-top is `_NET_WM_STATE_ABOVE`, which KDE/X11 honours;
-the hints are set before the window is mapped, so they are on the window itself
-rather than sent to a window manager that may not be there. Under Wayland none
-of that exists and the equivalent is `gtk-layer-shell` — the same window as an
-`overlay`-layer surface anchored top+right, with `set_exclusive_zone(-1)` so it
-overlaps rather than reserves space. That is the port, not this week's build.
+**Two placement backends, picked from the session, not from a flag.**
+
+On **X11**, always-on-top is `_NET_WM_STATE_ABOVE` and the corner is
+`gtk_window_move`. The hints are set before the window is mapped, so they are
+on the window itself rather than sent to a window manager that may not be
+there — which is why `window/check.sh` can grade them under Xvfb, where no
+window manager runs at all.
+
+On **Hyprland** — Omarchy's compositor — none of that exists. A Wayland client
+cannot position itself or ask to stay above its neighbours, so `window/hypr.py`
+asks the compositor instead: `float` + `pin` (a pinned floating window sits
+over the tiled ones and follows every workspace, which is what the X11 hints
+bought) and a move dispatch for the corner. It is a dispatch rather than a
+window rule precisely so it can be redone when the avatar grows into the
+cockpit — a rule only fires when a window is mapped. The X11 calls above stay
+in the file and are simply inert there.
+
+Two details Hyprland forces, both handled in `hypr.py`:
+
+- Hyprland 0.56 replaced `hyprctl dispatch <name> <args>` with a Lua API
+  (`hl.dispatch(hl.dsp.window.pin{…})`), and `hyprctl keyword windowrule` no
+  longer works at all there — it answers *"keyword can't work with non-legacy
+  parsers"*. Commands go through `hyprctl repl`, which runs the code **and**
+  prints what it returns; `hyprctl eval` runs it and prints `ok`, so nothing
+  can be read back through it.
+- A monitor's reported size is in physical pixels while windows are positioned
+  in logical ones, so a scaled output (Omarchy's laptop default is 1.25) has to
+  be divided down before the two can be compared. `hypr.py` does that, and
+  subtracts `reserved` — the exclusive zone a bar takes, zero for an overlay
+  bar like the Omarchy shell's.
+
+Any other Wayland compositor gets the GTK defaults: the window opens and works,
+it just lands wherever that compositor puts it. `gtk-layer-shell` is the
+portable answer for those — the same window as an `overlay`-layer surface
+anchored top+right with `set_exclusive_zone(-1)`. It is a package to install
+(`extra/gtk-layer-shell` on Arch, GTK3 because WebKit2GTK 4.1 is), and it is
+not installed on this box; the hyprctl route needs nothing an Omarchy install
+does not already have, which is why it came first.
+
+`python3 window/hypr.py` runs the module's own self-check and, in a Hyprland
+session, prints the work area it computes.
 
 `window/check.sh` is its gate: `xvfb-run` gives it a 1280x900 virtual screen,
 `window/selftest.py` launches the window on it and then reads it back from the

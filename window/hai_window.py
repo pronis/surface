@@ -1,13 +1,26 @@
 #!/usr/bin/env python3
-"""HAI OS always-on avatar window: GTK3 + WebKit2, X11.
+"""HAI OS always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
 One undecorated, always-on-top, skip-taskbar window holding a WebKit2 view on
 the avatar page, anchored to the top-right of a monitor's work area and
 transparent wherever the toolkit allows it (an RGBA visual under a running
 compositor, plus a transparent WebKit background).
 
-X11 only. `_NET_WM_STATE_ABOVE` is what KDE/X11 honours; the Wayland path is
-gtk-layer-shell and is documented, not built — see the README.
+Two placement backends, picked from the session rather than from a flag:
+
+* **X11** — `_NET_WM_STATE_ABOVE` and `gtk_window_move`, which KDE/X11 honours.
+  The hints go on the window before it is mapped, so they hold even with no
+  window manager running (that is what `window/check.sh` grades under Xvfb).
+* **Hyprland** (so, Omarchy) — none of that exists on Wayland: a client cannot
+  position itself or ask to stay on top. `hypr.py` asks the compositor for the
+  equivalent instead, `float` + `pin` + a move dispatch. Every X11 call below
+  is left in place and is simply inert there.
+
+Another Wayland compositor gets the GTK defaults: the window opens and works,
+it just lands wherever that compositor puts it. `gtk-layer-shell` is the
+portable answer for those and is a package to install (`extra/gtk-layer-shell`
+on Arch); the hyprctl route needs nothing that is not already on an Omarchy
+box, which is why it came first.
 
     python3 window/hai_window.py --url http://127.0.0.1:8080/avatar/index.html
 """
@@ -18,10 +31,21 @@ import argparse
 import os
 import sys
 
+# Run as a script, `window/` is already sys.path[0]; loaded any other way
+# (tests import this file by path) it is not, and the sibling import fails.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import hypr  # noqa: E402  (the path above has to be set first)
+
 TITLE = "HAI OS avatar"
 DEFAULT_URL = "http://127.0.0.1:8080/avatar/index.html"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
+# Hyprland only: how long to keep asking the compositor to place a window it
+# has not mapped yet. 25 x 120ms is three seconds — far past the ~200ms a map
+# actually takes, and short enough that a window it will never map says so.
+PLACEMENT_RETRY_MS = 120
+PLACEMENT_TRIES = 25
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
@@ -92,7 +116,10 @@ def main(argv=None):
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2  # noqa: F401
 
     if Gdk.Display.get_default() is None:
-        print("hai-window: no display — set DISPLAY (X11) and retry", file=sys.stderr)
+        print(
+            "hai-window: no display — set DISPLAY (X11) or WAYLAND_DISPLAY and retry",
+            file=sys.stderr,
+        )
         return 2
 
     GLib.set_prgname("hai-window")  # the WM_CLASS a KDE window rule would match
@@ -121,7 +148,9 @@ def main(argv=None):
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
     win.add(view)
 
-    def anchor(*_):
+    on_hyprland = hypr.active()
+
+    def anchor_x11(*_):
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
         monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
@@ -132,7 +161,44 @@ def main(argv=None):
         win.move(x, y)
         return False
 
-    anchor()
+    def anchor_hyprland(size):
+        """Ask the compositor to float, pin and corner the window at `size`.
+
+        Hyprland maps a window a beat after the client shows it, and refuses to
+        place one it has not mapped, so this retries on its own timer instead of
+        hanging off `map-event` — GTK considers the window mapped first.
+        """
+        tries = [PLACEMENT_TRIES]
+
+        def attempt():
+            tries[0] -= 1
+            try:
+                x, y = top_right(hypr.workarea(args.monitor), size, args.margin)
+                if hypr.place(os.getpid(), x, y, size):
+                    return False
+            except hypr.HyprError as exc:
+                print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
+                return False
+            if tries[0] <= 0:
+                print("hai-window: hyprland never mapped the window", file=sys.stderr)
+                return False
+            return True
+
+        GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
+
+    def anchor(*_):
+        # `args.size`, not `win.get_size()`: this only ever runs on the map,
+        # which is before any switch to the dashboard, and the dispatch has to
+        # carry a size the compositor can act on rather than one GTK has not
+        # settled yet. The dashboard does its own call, with its own size.
+        if on_hyprland:
+            anchor_hyprland(args.size)
+        else:
+            anchor_x11()
+        return False
+
+    if not on_hyprland:
+        anchor()  # a position asked for before the map, so there is no jump
     win.connect("map-event", anchor)  # a WM that ignored the initial position
 
     # Click transitions the small chromeless avatar into the full cockpit
@@ -149,7 +215,13 @@ def main(argv=None):
         width, height = args.dashboard_size
         win.set_size_request(width, height)
         win.resize(width, height)
-        anchor()
+        # The new size, not `win.get_size()`: GTK still reports the old one
+        # until the resize has been through the compositor, and on Hyprland the
+        # dispatch carries the size itself.
+        if on_hyprland:
+            anchor_hyprland(args.dashboard_size)
+        else:
+            anchor_x11()
         view.load_uri(cockpit_url)
 
     def on_click(_widget, event):

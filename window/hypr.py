@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Hyprland placement for the always-on avatar window — the Omarchy path.
+
+Wayland has no `_NET_WM_STATE_ABOVE` and no client-side positioning: a window
+cannot put itself in the top-right corner or ask to stay above its neighbours.
+Everything `hai_window.py` does with X11 hints is asked of the compositor here
+instead, over `hyprctl`. `float` + `pin` is the pair that matches the X11
+behaviour — a pinned floating window sits above the tiled ones and follows
+every workspace — and the position is a dispatch rather than a window rule, so
+it can be redone when the avatar grows into the cockpit.
+
+Hyprland 0.56 (Omarchy's) replaced the flat `hyprctl dispatch <name> <args>`
+form with a Lua API reached through `hyprctl`: `hl.dispatch(hl.dsp.window.pin
+{...})`. `hyprctl keyword windowrule` no longer works there at all — it answers
+"keyword can't work with non-legacy parsers" — which is why nothing here writes
+a rule. `hyprctl repl <code>` both runs the code and prints what it returns;
+`hyprctl eval` runs it and prints "ok", so it cannot be read back.
+
+stdlib only, and no `gi` import, so the module is importable (and testable)
+without a display.
+
+    python3 window/hypr.py        # self-check, plus a live probe when running
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+
+HYPRCTL = "hyprctl"
+# Patched by the tests; the same seam haictl.py uses for systemctl.
+DEFAULT_RUN = subprocess.run
+# The compositor maps a window a beat after the client shows it, and answers
+# for a Lua call in well under a second when it is alive at all.
+TIMEOUT_S = 3.0
+
+
+class HyprError(RuntimeError):
+    """hyprctl could not be reached, or answered with an error."""
+
+
+def active(env: dict[str, str] | None = None) -> bool:
+    """True when this process is talking to a running Hyprland (so, Omarchy).
+
+    The signature variable is set by the compositor for every client in the
+    session and is the only reliable tell: `XDG_CURRENT_DESKTOP` can be
+    inherited by a process started from somewhere else entirely.
+    """
+    env = os.environ if env is None else env
+    return bool(env.get("HYPRLAND_INSTANCE_SIGNATURE")) and shutil.which(HYPRCTL) is not None
+
+
+def lua(code: str, run=None) -> str:
+    """Run `code` in the compositor and return what it returned, as text."""
+    run = run or DEFAULT_RUN
+    try:
+        done = run([HYPRCTL, "repl", code], capture_output=True, text=True, timeout=TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:  # not installed, or wedged
+        raise HyprError(str(exc)) from exc
+    out = (done.stdout or "").strip()
+    if done.returncode != 0 or out.startswith("error:"):
+        raise HyprError(out or (done.stderr or "").strip() or f"hyprctl exited {done.returncode}")
+    return out
+
+
+def _monitor_expr(index: int) -> str:
+    """Lua naming the monitor to anchor to. -1 is the active one.
+
+    X11's "primary monitor" has no Wayland equivalent; the monitor holding the
+    focus is the one the owner is looking at, which is what -1 means here.
+    """
+    return "hl.get_active_monitor()" if index < 0 else f"hl.get_monitors()[{index + 1}]"
+
+
+def _workarea_lua(index: int) -> str:
+    # Hyprland reports a monitor's *pixel* size but positions windows in
+    # logical coordinates, so a scaled output (1.25 on Omarchy's default laptop
+    # profile) has to be divided down before the two can be compared.
+    # `reserved` is already logical: it is what a bar with an exclusive zone
+    # subtracts, and is zero for an overlay bar like the Omarchy shell's.
+    return (
+        f"local m = {_monitor_expr(index)} "
+        "if not m then return 'none' end "
+        "local r = m.reserved "
+        "local l, t = math.floor(r.left), math.floor(r.top) "
+        "return string.format('%d %d %d %d', math.floor(m.x) + l, math.floor(m.y) + t, "
+        "math.floor(m.width / m.scale) - l - math.floor(r.right), "
+        "math.floor(m.height / m.scale) - t - math.floor(r.bottom))"
+    )
+
+
+def parse_workarea(text: str) -> tuple[int, int, int, int]:
+    """The four integers `_workarea_lua` prints, or a HyprError explaining."""
+    parts = text.split()
+    if len(parts) != 4 or not all(p.lstrip("-").isdigit() for p in parts):
+        raise HyprError(f"unreadable monitor geometry: {text!r}")
+    x, y, w, h = (int(p) for p in parts)
+    if w <= 0 or h <= 0:
+        raise HyprError(f"empty monitor work area: {text!r}")
+    return x, y, w, h
+
+
+def workarea(index: int = -1, run=None) -> tuple[int, int, int, int]:
+    """(x, y, w, h) of a monitor's usable area, in Hyprland's logical pixels."""
+    return parse_workarea(lua(_workarea_lua(index), run=run))
+
+
+def _place_lua(pid: int, x: int, y: int, size: tuple[int, int] | None) -> str:
+    # One call carries the whole placement, so there is no half-placed window
+    # to recover from — either the compositor has not mapped it yet ("pending")
+    # or it comes back floating and pinned. `float` and `pin` are set rather
+    # than toggled: re-running this on an already-placed window is a no-op.
+    resize = (
+        f"hl.dispatch(hl.dsp.window.resize({{x = {size[0]}, y = {size[1]}, window = w}})) "
+        if size
+        else ""
+    )
+    return (
+        f"local w = hl.get_window('pid:{pid}') "
+        "if not w then return 'pending' end "
+        "hl.dispatch(hl.dsp.window.float({action = 'set', window = w})) "
+        "hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) "
+        "hl.dispatch(hl.dsp.window.set_prop({prop = 'noborder', value = true, window = w})) "
+        "hl.dispatch(hl.dsp.window.set_prop({prop = 'norounding', value = true, window = w})) "
+        f"{resize}"
+        f"hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = w}})) "
+        f"local a = hl.get_window('pid:{pid}') "
+        "return (a.floating and 'floating' or 'tiled') .. ' ' .. "
+        "(a.pinned and 'pinned' or 'unpinned')"
+    )
+
+
+def place(pid: int, x: int, y: int, size: tuple[int, int] | None = None, run=None) -> bool:
+    """Float, pin and move `pid`'s window to (x, y); grow it to `size` first.
+
+    False means the compositor has not mapped the window yet — the normal
+    answer for the first frames after the client shows it, and the caller's cue
+    to try again rather than to give up.
+    """
+    answer = lua(_place_lua(pid, x, y, size), run=run)
+    if answer == "pending":
+        return False
+    if answer != "floating pinned":
+        raise HyprError(f"window placed but not as asked: {answer}")
+    return True
+
+
+def _self_check() -> None:
+    assert parse_workarea("0 40 1536 824") == (0, 40, 1536, 824)
+    for bad in ("none", "", "0 0 1536", "0 0 0 864", "a b c d"):
+        try:
+            parse_workarea(bad)
+        except HyprError:
+            pass
+        else:  # pragma: no cover - only reached when the guard regresses
+            raise AssertionError(f"parse_workarea accepted {bad!r}")
+    # The generated Lua must name the window by pid, never by title: two
+    # avatar windows would otherwise fight over one placement.
+    assert "pid:4242" in _place_lua(4242, 10, 20, None)
+    assert "resize" not in _place_lua(4242, 10, 20, None)
+    assert "x = 320, y = 320" in _place_lua(4242, 10, 20, (320, 320))
+    assert "hl.get_active_monitor()" in _workarea_lua(-1)
+    assert "hl.get_monitors()[2]" in _workarea_lua(1)
+    print("ok hypr self-check")
+
+
+if __name__ == "__main__":
+    _self_check()
+    if active():
+        print(f"live: work area {workarea()}")
+    else:
+        print("no Hyprland in this session — live probe skipped")

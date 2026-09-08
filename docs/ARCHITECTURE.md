@@ -1,0 +1,88 @@
+# hai-surface — ARCHITECTURE
+
+## What it owns
+
+Spec 1: everything the owner sees. One python process translates OpenJarvis's
+event bus and chat turns into AG-UI on its own WebSocket, and three static
+front-ends consume it — the cockpit page, the avatar, and the always-on window.
+It also owns the session log every model-visible event is replayed from, and the
+session-bus notification daemon.
+
+Callers do their own work: this repo is a client of the engine, never a plugin
+inside it. It never decides anything the engine decides — an approval is
+relayed, not granted.
+
+## Contract
+
+- Spec: Spec 1 (AG-UI over WebSocket). `src/hai_surface/translate.py` is the
+  spec's mapping table as code.
+- Port: gateway `127.0.0.1:18700`, WebSocket only — no health path (a plain GET
+  gets a 4xx, which still proves the process is alive). Cockpit static root
+  `127.0.0.1:18704`, served by stdlib `http.server` from `cockpit/`.
+- Auth: the shared local token (Spec 2 rule 5), as an `x-hai-token` /
+  `Authorization: Bearer` header or the socket's first message. Without it the
+  socket closes 1008. A browser cannot set a header, so the page takes `?token=`,
+  stores it in `localStorage`, drops it from the URL, and sends it as frame one.
+
+## How it enters OpenJarvis
+
+It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
+`/v1/agents/events` and relays `/v1/chat/completions` against
+`HAI_SURFACE_UPSTREAM` (default `http://127.0.0.1:8000`).
+
+## Seams
+
+| seam | direction | contract |
+| --- | --- | --- |
+| `/v1/agents/events` | in | OpenJarvis's bus, as an async iterator (`sources.py`). A fake must emit the frame shapes `translate.py` maps. |
+| `/v1/chat/completions` | in/out | relayed upstream per turn. |
+| gateway WebSocket | out | AG-UI, authenticated, **snapshot-first** — `state.py` is the truth, the stream only an optimization of it, so a client that reconnects is correct without replay. |
+| session log | out | `sessionlog.py` — every model-visible event persisted for replay (PRD R8). |
+| approvals | out | the page POSTs `/v1/approvals/{id}/{decision}` upstream; the surface never grants one. |
+| session D-Bus | out | `dbus_daemon.py` owns `org.freedesktop.Notifications` (route 1); `dbus_notify.py` is the shadow monitor (route 2), never route 1. |
+
+## Modules
+
+| path | what it is |
+| --- | --- |
+| `src/hai_surface/gateway.py` | the WebSocket on `:18700` — AG-UI out, authenticated, snapshot-first |
+| `src/hai_surface/translate.py` | Spec 1's mapping table as code: bus + chat frames → AG-UI |
+| `src/hai_surface/agui.py` | the AG-UI event vocabulary and per-thread numbering |
+| `src/hai_surface/state.py` | the truth the stream is only an optimization of |
+| `src/hai_surface/sources.py` | the OpenJarvis feeds and the budget poll, as async iterators |
+| `src/hai_surface/sessionlog.py` | PRD R8's accountability log |
+| `src/hai_surface/config.py` | environment plus the one shared secret file |
+| `src/hai_surface/dbus_daemon.py` | session-bus notification daemon (route 1, owns the name) |
+| `src/hai_surface/dbus_notify.py` | session-bus monitor (route 2, shadow) |
+| `cockpit/` | the page: `app.js`, `modes.js`, `style.css`, `a2ui-catalog.json`, `PAGE_FORMAT.md`; `selftest.py` + `check.sh` are its gate |
+| `avatar/` | the Rive avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
+| `window/` | the always-on native window: `hai_window.py`, `selftest.py`, `check.sh` |
+| `integration/` | cross-surface check: `selftest.py`, `check.sh` |
+| `dbus/` | install/uninstall of the `org.freedesktop.Notifications` service file |
+
+## Gate
+
+`./.conductor-check` — `uv sync --locked`, `ruff check .`, `pytest tests`, then
+the browser and window checks that are present. Closes with `OK:` naming what ran.
+Browser checks drive chrome-headless-shell over CDP on an ephemeral port
+(`cockpit/selftest.py` uses `38700`/`39222`), never the real display.
+
+## What breaks it
+
+- A Spec 1 change: `translate.py` is the table, so a renamed event name breaks
+  the contract `hai-os/machine/contracts/test_evolve_seams.py` asserts.
+- An OpenJarvis rename behind `/v1/agents/events` or the `ws_bridge` payload set.
+- The cockpit being served from a port OpenJarvis's engine registry probes —
+  `:18704` exists for that reason (RULES.md). `README.md` still shows the older
+  `python3 -m http.server 8080 --directory cockpit` line; the boot unit is the
+  current answer.
+- The token file absent: `hai-cockpit.service` and `hai-surface.service` both
+  skip on `ConditionPathExists`, so the page serves nothing rather than serving
+  a page that can only fail to connect.
+
+## Decisions
+
+`BATCH.md` — the batch reports. `hai-os/machine/SPEC1-OPEN-ITEMS.md` — the
+replacement text for Spec 1's "Open before building" paragraph, and what is still
+open in it. `cockpit/PAGE_FORMAT.md`, `avatar/BODY-PLAN.md` — the surface's own
+design calls.

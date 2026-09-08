@@ -9,6 +9,20 @@
 # the shared local token is handed to at spawn; the token itself is never
 # written here.
 
+# Claude Code, as the owner runs it everywhere else: his own install, his own
+# account, his own settings. It is the first entry because it is the agent this
+# system is actually built with, and the terminal exists so starting it does not
+# mean leaving the page.
+#
+# There is deliberately no metered variant of this one. hai-context speaks the
+# OpenAI shape on /v1, and Claude Code speaks the Anthropic Messages API, so
+# pointing it at the proxy would not route, it would fail — omp is the launcher
+# that carries the metered path (`omp-hai` below).
+[terminals.claude]
+title = "Claude Code — the agent this is built with"
+argv = ["~/.local/bin/claude"]
+cwd = "~/Documents/GitHub/hai-os"
+
 # The coding agent as the owner already runs it: his own omp profile, his own
 # models, his own keys. Nothing about that traffic is visible to this system.
 [terminals.omp]

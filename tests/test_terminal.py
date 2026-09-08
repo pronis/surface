@@ -170,7 +170,7 @@ def test_a_malformed_table_is_refused_whole(tmp_path):
 def test_the_shipped_table_starts_nothing_that_takes_a_command():
     """The repo's own table, read as the gateway reads it."""
     table = terminal.load_table()
-    assert set(table) == {"omp", "omp-hai", "doctor", "status", "smoke"}
+    assert set(table) == {"claude", "omp", "omp-hai", "doctor", "status", "smoke"}
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
         assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
@@ -184,6 +184,10 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command():
         "omp-hai must run in its own profile, or it uses the owner's own providers"
     )
     assert not table["omp"]["token_env"], "the plain omp launcher must not get the token"
+    assert not table["claude"]["token_env"], (
+        "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "
+        "the token would route nothing and leak it into a child's environment"
+    )
 
 
 async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeypatch):

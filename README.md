@@ -131,9 +131,13 @@ and mode switches, and `prefers-reduced-motion: reduce` turns all of it off.
 The design target is 1440x900; under 1100px the side column narrows so Morning
 still reads at 1024 on a laptop.
 
+`hai-cockpit.service` serves this on `:18704` under `hai.target`. By hand, same
+directory and same port — never `8080`, which is the port OpenJarvis's engine
+registry probes for `mlx`:
+
 ```sh
-python3 -m http.server 8080 --directory cockpit
-# then http://127.0.0.1:8080/?token=<the shared token>
+python3 -m http.server 18704 --bind 127.0.0.1 --directory cockpit
+# then http://127.0.0.1:18704/?token=<the shared token>
 ```
 
 `?gw=` overrides the gateway (`ws://127.0.0.1:18700`), `?doctor=` the doctor
@@ -188,9 +192,12 @@ visual when a compositor is running, plus a transparent WebKit background, so
 the page's own `background: transparent` reaches the desktop.
 
 ```sh
-python3 -m http.server 8080 &          # anything serving the repo root
-python3 window/hai_window.py --url http://127.0.0.1:8080/avatar/index.html
+python3 -m http.server 18704 --bind 127.0.0.1 --directory cockpit &
+python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
 ```
+
+`cockpit/avatar` is a symlink to `../avatar`, so the cockpit's own root serves
+the avatar too — one server, and the same one `hai-cockpit.service` runs.
 
 `--url`, `--size`, `--margin` and `--monitor` (index, `-1` is the primary one)
 all have `HAI_WINDOW_*` environment equivalents. Nothing else is needed: the

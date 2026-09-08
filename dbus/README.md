@@ -8,8 +8,16 @@ running as-is: `RequestName` only succeeds against an owner that itself asked
 just keeps losing the request and retrying — no notifications reach the
 avatar, but nothing else changes either.
 
-To actually take over (the avatar becomes the sole notification surface,
-dunst stops popping):
+**Not on Omarchy.** There the name is owned by the Omarchy shell — one
+quickshell process that is also the bar, the launcher and the lock screen — so
+taking it means stopping the desktop, not just its popups. `install.sh` detects
+`/usr/share/omarchy` and refuses; `hai-surface` already defaults to route 2
+(`monitor`) there, which puts every notification on the avatar while Omarchy
+keeps showing its own. The refusal is overridable with
+`HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1`, once the shell is stopped by hand.
+
+To actually take over on a dunst desktop (the avatar becomes the sole
+notification surface, dunst stops popping):
 
 ```sh
 dbus/install.sh

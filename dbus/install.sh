@@ -8,6 +8,33 @@
 set -eu
 cd "$(dirname "$0")/.."
 REPO="$(pwd)"
+
+# On Omarchy the name is held by the Omarchy shell — one quickshell process
+# that is also the bar, the launcher, the lock screen and the idle handling.
+# Taking the name means stopping all of that, which is not a trade this script
+# gets to make on the owner's behalf. Route 2 gets the notifications to the
+# avatar without it, and is already the default there (config.py).
+if [ -d /usr/share/omarchy ]; then
+  cat >&2 <<'OMARCHY'
+install.sh: Omarchy detected — refusing.
+
+org.freedesktop.Notifications is owned by the Omarchy shell (quickshell),
+which also draws the bar, the launcher and the lock screen. Taking the name
+from it means stopping the desktop, not just its popups.
+
+Use route 2 instead — the avatar sees every notification, Omarchy keeps
+showing them:
+
+    HAI_SURFACE_NOTIFICATIONS_ROUTE=monitor hai-surface
+
+which is what hai-surface already defaults to on Omarchy. If you really do
+want the takeover, stop the shell yourself first and re-run with
+HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1.
+OMARCHY
+  [ "${HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}" = "1" ] || exit 1
+  echo "install.sh: forced past the Omarchy guard." >&2
+fi
+
 EXEC="$REPO/.venv/bin/hai-surface"
 if [ ! -x "$EXEC" ]; then
   echo "install.sh: $EXEC not found — run 'uv sync --all-extras' first" >&2

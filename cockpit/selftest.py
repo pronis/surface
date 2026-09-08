@@ -223,6 +223,7 @@ class Handler(BaseHTTPRequestHandler):
         # path since this handler is a fixed whitelist, not a directory walk.
         "/avatar/body.js": "../avatar/body.js",
         "/avatar/state.js": "../avatar/state.js",
+        "/reader.js": "reader.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}
@@ -491,6 +492,15 @@ BUTTON = """(() => {
 })()"""
 
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
+# Loading a replay opens the reader over the page. An open <dialog> makes
+# everything behind it inert, so the check reads it and then closes it — the
+# clicks that follow would otherwise land on nothing and report the page broken.
+READER = """(() => {
+  const d = document.getElementById('reader');
+  return {open: d.open, title: document.getElementById('reader-title').textContent,
+          turns: d.querySelectorAll('.turn').length};
+})()"""
+CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return true; })()"
 
 # Every section the socket fills, keyed by one id inside it. This is the roster
 # both probes below and the closing count read, so a new surface is added here
@@ -644,6 +654,22 @@ def main() -> int:
         if start_text == end_text or start_text == loaded["replayText"]:
             return fail("scrubbing the replay slider did not change the shown event")
 
+        shown = cdp.evaluate(READER)
+        if not shown["open"] or shown["turns"] < 1:
+            return fail(f"the reader did not render the loaded session: {shown}")
+        # The reader is an overlay over a page it must not hide: whether it is
+        # readable, and whether the dashboard still shows through, is a question
+        # only an image answers.
+        time.sleep(0.3)  # the dialog's own fade, settled before the shot
+        reader_shot = shot.with_name("cockpit-reader.png")
+        reader_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+        reader_shot.write_bytes(reader_png)
+        if len(reader_png) < 20000:
+            return fail(f"the reader painted blank: {len(reader_png)}B ({reader_shot})")
+        cdp.evaluate(CLOSE_READER)
+        if cdp.evaluate(READER)["open"]:
+            return fail("the reader would not close, and it holds the page inert")
+
         # The mode shell: a real click on each mode button, the visible ids
         # checked against the page's own data-modes table, one painted shot per
         # mode.
@@ -751,6 +777,8 @@ def main() -> int:
               f"UNVERIFIED claim flagged")
         print(f"ok page      valid page rendered + round-tripped unchanged, then rewritten "
               f"to a broken one: unknown={chatted['page']['unknown']} still degraded gracefully")
+        print(f"ok reader    replay opened it with {shown['turns']} events, Esc closes it "
+              f"({reader_shot})")
         print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
               f"scrubbing changes the shown event")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "

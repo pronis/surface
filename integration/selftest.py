@@ -58,6 +58,8 @@ ACTIONS = [
 
 released = threading.Event()
 pending: list[dict] = []
+#: Paths the page asked for and the allowlist above did not have.
+missing: list[str] = []
 posted: list[str] = []
 chat_requests: list[dict] = []
 
@@ -81,6 +83,7 @@ STATIC = {
     "/": "cockpit/index.html", "/index.html": "cockpit/index.html",
     "/app.js": "cockpit/app.js", "/style.css": "cockpit/style.css",
     "/modes.js": "cockpit/modes.js", "/snapshot.js": "cockpit/snapshot.js",
+    "/reader.js": "cockpit/reader.js",
     "/terminal.js": "cockpit/terminal.js",
     "/vendor/xterm.js": "cockpit/vendor/xterm.js",
     "/vendor/xterm.css": "cockpit/vendor/xterm.css",
@@ -117,6 +120,14 @@ class Engine(BaseHTTPRequestHandler):
             return self._json({"actions": list(pending) if released.is_set() else []})
         name = STATIC.get(path)
         if name is None:
+            # This table is an allowlist, so a page file added without a row
+            # here 404s, the ES-module graph never finishes, and every later
+            # assertion fails somewhere else entirely. Code is recorded and
+            # checked at the end so the next one names itself; a missing
+            # /data file is not — the page is meant to degrade around those,
+            # and this check exercises exactly that.
+            if path.endswith((".js", ".css")):
+                missing.append(path)
             return self.send_error(404)
         body = (ROOT / name).read_bytes()
         self.send_response(200)
@@ -264,6 +275,8 @@ def main() -> int:
                  url=f"http://127.0.0.1:{FAKE_PORT}/?gw=ws://127.0.0.1:{GW_PORT}"
                      f"&token={TOKEN}&mode=cockpit")
         live = cockpit.until(lambda: cdp.evaluate(SUMMARY), lambda s: "live" in s["link"], 20)
+        if missing:
+            return fail(f"the page asked for files this check does not serve: {missing}")
         if not live or "live" not in live["link"]:
             return fail(f"the cockpit never reached the gateway: {live and live['link']!r}")
         if not cdp.evaluate(SPY):

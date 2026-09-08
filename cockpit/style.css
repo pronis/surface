@@ -350,7 +350,21 @@ button[disabled] { cursor: default; opacity: .5; }
 .ledger tfoot td:nth-child(n+2) { color: var(--ink); }
 .run-error td:nth-child(3) { color: var(--bad); }
 .run-running td:nth-child(3) { color: var(--warn); text-shadow: var(--live-warn); }
-.empty { color: var(--dim); margin: 0; font-size: var(--fs-2); }
+.empty { color: var(--dim); margin: 0; font-size: var(--fs-2); max-width: 52ch; }
+/* The command in an empty state is the point of it: monospace so it reads as
+   something to type, selectable, and wrapping rather than widening the tile. */
+.empty code {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: var(--layer-2);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-2);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 
 .transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .msg { padding: 6px 10px; border-radius: var(--r); max-width: 85%; font-size: var(--fs-3); white-space: pre-wrap; word-break: break-word; }

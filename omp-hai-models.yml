@@ -11,7 +11,7 @@ providers:
     apiKey: HAI_TOKEN
     authHeader: true
     models:
-      - id: ~/Documents/models/Qwen3-0.6B-Q8_0.gguf
+      - id: ~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf
         name: local through hai-context
         contextWindow: 32768
         maxTokens: 4096

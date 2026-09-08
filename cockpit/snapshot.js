@@ -53,6 +53,20 @@
     host.append(table);
   };
 
+  // A tile with nothing in it is the common case on a box that has just been
+  // installed, and "nothing here" leaves the reader stuck. Every empty state
+  // says what would fill it and names the one command that does, run from
+  // ~/Documents/GitHub/hai-os.
+  const hint = (host, why, cmd) => {
+    const p = node("p", "empty");
+    p.append(document.createTextNode(why));
+    if (cmd) {
+      p.append(document.createElement("br"));
+      p.append(node("code", null, cmd));
+    }
+    host.append(p);
+  };
+
   const ago = (iso) => {
     if (!iso) return "—";
     const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
@@ -84,6 +98,11 @@
 
     // -- memory: what it has read, and who is doing the reading ------------
     fill("board-memory", snap.knowledge, (host, k) => {
+      if (k.chunks === 0) {
+        hint(host, "Nothing has been read into the knowledge store yet. Indexing the system's own docs is the first thing it learns.",
+             "machine/system/system_map.py index");
+        return;
+      }
       host.append(node("p", "lede",
         `${k.chunks} chunks read, ${k.facts} facts distilled from them`));
       rows(host, k.by_source, (s) => [["k", s.source], ["v", s.chunks], ["d", ""]]);
@@ -92,6 +111,10 @@
     });
 
     fill("board-agents", snap.agents, (host, a) => {
+      if (!a.agents.length) {
+        hint(host, "No managed agent is registered. These are the agents the engine runs on your behalf, and the box works without one.",
+             "EvolveJarvis/.venv/bin/jarvis agents list");
+      }
       rows(host, a.agents, (x) => [["k", x.name], ["v", ""], ["d", x.id]]);
       rows(host, Object.entries(a.counts), ([t, n]) => [["k", t], ["v", n ?? "—"], ["d", ""]]);
       host.append(node("p", "lede", a.approvals_pending === null
@@ -109,6 +132,11 @@
 
     // -- the day: where the hours went, and what moved in the vault --------
     fill("board-activity", snap.activity, (host, a) => {
+      if (!a.top?.length) {
+        hint(host, "No window activity recorded. ActivityWatch is what the box reads the day from; nothing here means it is not running or has no events yet.",
+             "systemctl --user start hai-senses-activitywatch.service");
+        return;
+      }
       host.append(node("p", "lede", `${a.tracked_hours} of the last ${a.window_hours} hours tracked`));
       rows(host, a.top, (x) => [["k", x.app], ["v", `${x.minutes}m`], ["d", ""]]);
     });
@@ -129,6 +157,11 @@
     // delta every 30s whether or not anything happened, so a run with hundreds
     // of events and none beyond the poll was up and unused.
     fill("board-surface", snap.surface, (host, s) => {
+      if (!s.runs.length) {
+        hint(host, "The gateway has never run. It is the socket this page talks to; the board still reads without it.",
+             "systemctl --user start hai-gateway.service");
+        return;
+      }
       rows(host, s.runs, (r) => [
         ["k", ago(r.at)],
         ["v", `${r.beyond_poll} of ${r.events}`],
@@ -149,6 +182,11 @@
     // Source, kind and taint only. A payload is a path into the private vault,
     // so the payload is the content; observe.py never reads that column.
     fill("board-senses", snap.senses, (host, s) => {
+      if (s.events === 0) {
+        hint(host, "Nothing has been noticed yet. The senses lane watches the desktop and the vault and files what it sees here.",
+             "systemctl --user start hai-senses.service");
+        return;
+      }
       host.append(node("p", "lede", s.pending === 0
         ? `${s.events} events in, all handled · newest ${ago(s.newest)} ago`
         : `${s.pending} of ${s.events} still waiting · newest ${ago(s.newest)} ago`));
@@ -159,11 +197,41 @@
       rows(host, s.by_taint, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
     });
 
+    // -- thinking: what would answer, before anything asks it ---------------
+    // First tile of the band on purpose: every number below it is a cost of
+    // running this file, and on a fresh box this is the one thing missing.
+    fill("board-model", snap.model, (host, m) => {
+      if (!m.present) {
+        hint(host, `No model on disk. The unit is set to serve ${m.model}, which is not there yet.`,
+             "machine/install/model-backend.sh --dry-run");
+        if (m.beside.length) {
+          host.append(node("h3", null, "Already in that directory"));
+          rows(host, m.beside, (f) => [["k", ""], ["d", f], ["v", ""]]);
+        }
+        return;
+      }
+      host.append(node("p", "lede",
+        `${m.model} — ${m.gigabytes} GB, ${m.context_tokens} token window`));
+      rows(host, [
+        ["backend", m.server_present ? "installed" : "missing", m.server],
+        ["window", `${m.context_tokens}`, "raise it in hai-llama-server.service"],
+        ["also here", m.beside.join(", ") || "nothing else", "swap by editing the unit"],
+      ], ([k, v, d]) => [["k", k], ["v", v], ["d", d]]);
+      if (!m.server_present) {
+        hint(host, "The model is there but llama-server is not.",
+             "machine/install/model-backend.sh");
+      }
+    });
+
     // -- thinking: every model call the engine traced, and what it cost ------
     fill("board-traces", snap.traces, (host, t) => {
-      host.append(node("p", "lede", t.traces === 0
-        ? "No model call has been traced yet."
-        : `${t.traces} calls · ${t.tokens} tokens · ${t.median_seconds}s median`));
+      if (t.traces === 0) {
+        hint(host, "Nothing has asked the model anything yet. The smoke test runs one call end to end, through the proxy, and shows up here.",
+             "machine/doctor/hai-smoke");
+        return;
+      }
+      host.append(node("p", "lede",
+        `${t.traces} calls · ${t.tokens} tokens · ${t.median_seconds}s median`));
       rows(host, t.recent, (r) => [
         ["k", ago(r.at)],
         ["v", r.seconds === null ? "—" : `${r.seconds}s`],
@@ -201,8 +269,8 @@
       if (c.recent.length) {
         rows(host, c.recent, (m) => [["k", m.role], ["d", m.text], ["v", ago(m.at)]]);
       } else {
-        host.append(node("p", "empty",
-          "Nothing yet on a channel a person types on — every turn so far came from ingest."));
+        hint(host, "Nothing yet on a channel a person types on — every turn so far came from ingest.",
+             'env LLAMACPP_API_KEY="$(cat ~/.config/hai/token)" EvolveJarvis/.venv/bin/jarvis ask "hello"');
       }
     });
 
@@ -211,6 +279,10 @@
       host.append(node("p", "lede", o.ever_run
         ? `${o.jobs.length} jobs on the scheduler`
         : `${o.jobs.length} jobs defined, none has ever run`));
+      if (!o.ever_run) {
+        hint(host, "The background lane is what makes the box act on its own — including the tick that writes this page.",
+             "systemctl --user start hai-scheduler.timer");
+      }
       rows(host, o.jobs, (j) => [
         ["k", j.job],
         ["v", j.last ? `${ago(j.last)} ago` : "never"],
@@ -219,6 +291,10 @@
     });
 
     fill("board-security", snap.security, (host, s) => {
+      if (s.events === 0) {
+        hint(host, "Nothing has tripped the audit trail. That is the intended state, not a missing feed — the engine writes here only when a rule fires.");
+        return;
+      }
       host.append(node("p", "lede", `${s.events} events on the engine\u2019s audit trail`));
       rows(host, s.by_type, (x) => [["k", x.event], ["v", x.count], ["d", ""]]);
       if (s.recent?.[0]) {
@@ -238,7 +314,7 @@
       // Every tile says why, rather than sitting empty and looking like "nothing here".
       for (const id of ["system", "components", "memory", "agents", "sessions",
                         "activity", "vault", "work", "security", "senses",
-                        "traces", "context", "conversation", "operator"]) {
+                        "traces", "context", "conversation", "operator", "model"]) {
         fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in hai-os." }, () => {});
       }
     }

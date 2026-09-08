@@ -22,16 +22,16 @@ cwd = "~/Documents/GitHub/hai-os"
 # other model call. That profile names HAI_TOKEN as its key rather than holding
 # one, which is why the token is handed over as an environment variable here.
 #
-# Measured 2026-09-08: requests do arrive at hai-context and are recorded, and
-# the turn then fails at the backend — omp's smallest prompt is ~10,500 tokens
-# and llama-server is serving the 2 GB plumbing GGUF with an 8,192-token
-# context. It is the model that is too small, not the path that is wrong.
+# The model behind it is RULES.md's decided default, installed 2026-09-08:
+# Nemotron 3 Nano 4B at n_ctx 32768. The 0.6B plumbing GGUF it replaced could
+# not run this launcher at all — omp's smallest prompt is ~10,500 tokens
+# against an 8,192-token window (DECISIONS.md B.18).
 [terminals.omp-hai]
-title = "omp — through hai-context (needs a bigger local model)"
+title = "omp — through hai-context, metered and logged"
 argv = [
   "~/.bun/bin/omp",
   "--profile", "hai",
-  "--model", "hai/~/Documents/models/Qwen3-0.6B-Q8_0.gguf",
+  "--model", "hai/~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
 ]
 cwd = "~/Documents/GitHub/hai-os"
 env = { OMP_SKIP_SETUP = "1" }

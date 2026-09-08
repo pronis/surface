@@ -260,6 +260,22 @@ def main(argv=None):
     # chromeless HUD has no use for "Reload"/"Inspect Element" anyway.
     view.connect("context-menu", lambda *_: True)
 
+    # Escape shrinks too, and is the gesture that matters: the window has no
+    # chrome, so there is nothing on screen to tell anyone which mouse button
+    # closes it, and Escape is what a person presses when a panel has taken
+    # over the screen. It is not consumed — the cockpit still sees the key, so
+    # an open palette closes on the same press.
+    # Escape only, deliberately: there is no keyboard way *in*. The window
+    # takes focus when it maps, so a key that grows it would turn a stray
+    # keystroke after launch into a screen-filling dashboard. Growing stays a
+    # click, which nobody does by accident.
+    def on_key(_widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            show_avatar()
+        return False
+
+    win.connect("key-press-event", on_key)
+
     def screenshot_path():
         if not args.screenshot:
             return None

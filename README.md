@@ -211,11 +211,21 @@ the cockpit is the server **root**, one level up from `/avatar/index.html`, not
 a `/cockpit/` path under it. Deriving the latter asks for a page that exists
 only if someone serves the whole repo, and 404s against the unit that ships.
 
-**Left click grows the avatar into the cockpit; right click shrinks it back.**
-Not the same button: once the cockpit is loaded every left click in it belongs
-to the page — its buttons, its Talk box, its palette — so a left-click toggle
-would collapse the dashboard out from under whatever was being clicked. The
-WebKit context menu is suppressed to keep the right click free.
+**Left click grows the avatar into the cockpit; Escape shrinks it back**, and
+so does a right click. Not the same button as the one that opens it: once the
+cockpit is loaded every left click in it belongs to the page — its buttons, its
+Talk box, its palette — so a left-click toggle would collapse the dashboard out
+from under whatever was being clicked. The WebKit context menu is suppressed to
+keep the right click free. Escape is the one that matters: the window has no
+chrome, so nothing on screen can advertise a mouse gesture, and Escape is what
+a person presses when a panel has taken over the screen. It is not consumed, so
+an open palette closes on the same press.
+
+There is deliberately no key that *grows* it. The window takes keyboard focus
+when it maps, and a stray keystroke after launch should not fill the screen.
+
+`--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
+`1280x800` by default, which is most of a 1536x864 desktop.
 
 `--url`, `--size`, `--margin` and `--monitor` (index, `-1` is the primary one)
 all have `HAI_WINDOW_*` environment equivalents.

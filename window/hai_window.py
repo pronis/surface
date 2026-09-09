@@ -164,6 +164,11 @@ def parse_size(text):
 IDLE_DIVISOR = 12.8
 IDLE_MIN = 150
 IDLE_MAX = 300
+#: Height added below the orb for the dock: the line saying what is running,
+#: the last thing said, and the compose row with its microphone. A fixed number
+#: rather than a ratio, because type does not get bigger with the panel — this
+#: is a line of status, a couple of lines of reply and the input row.
+DOCK_STRIP = 100
 #: xrandr answers immediately or it is not going to.
 XRANDR_TIMEOUT_S = 2.0
 #: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".
@@ -171,16 +176,20 @@ MODE = re.compile(r"^(\d+)x(\d+)i?$")
 
 
 def idle_size(pixels):
-    """Square idle size for a panel `pixels` wide, in real pixels.
+    """Closed size for a panel `pixels` wide, in real pixels: a square orb + dock.
 
     Real, not logical: a 4K panel at 2x reports 1920 logical pixels, and sizing
     off that would give it the same orb as a 1080p screen while drawing it at
     twice the density — the window would come out half the physical size the
     owner asked for.
+
+    The width is the orb; the height is the orb plus the dock under it, because
+    the closed window is not a bare orb — it is the thing that shows a
+    notification and takes a sentence typed or spoken.
     """
     side = int(round(max(pixels, 0) / IDLE_DIVISOR))
     side = max(IDLE_MIN, min(IDLE_MAX, side))
-    return side, side
+    return side, side + DOCK_STRIP
 
 
 def preferred_width(xrandr_query, output):
@@ -238,16 +247,6 @@ def parse_args(argv=None):
     # middle ~64% of the raster, so a 320 window puts 60px of nothing down each
     # side. The canvas scales to whatever this is (avatar/index.html).
     p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "auto"))
-    # The middle state: the same avatar page, grown until its dock is visible.
-    # Not the cockpit — that page is 284 KB of xterm.js and twenty-eight panels
-    # of DOM, and this one already has the socket, the line saying what is
-    # running and the compose box (avatar/link.js).
-    p.add_argument(
-        "--dock-size",
-        type=parse_size,
-        default=env("HAI_WINDOW_DOCK_SIZE", "340x360"),
-        help="window size grown to on the first click: orb, activity and chat",
-    )
     p.add_argument("--margin", type=int, default=int(env("HAI_WINDOW_MARGIN", "24")))
     p.add_argument(
         "--monitor",
@@ -331,6 +330,14 @@ def main(argv=None):
     if visual is not None and screen.is_composited():
         win.set_visual(visual)
 
+    def on_permission(_view, request):
+        """Grant capture to our own page, refuse everything else explicitly."""
+        if isinstance(request, WebKit2.UserMediaPermissionRequest):
+            request.allow()
+        else:
+            request.deny()
+        return True
+
     view = WebKit2.WebView()
     # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
@@ -338,6 +345,13 @@ def main(argv=None):
     # avatar/index.html then does nothing here until that expires, however
     # many times the window is restarted.
     view.get_context().set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+    # The page records the microphone itself and sends the samples over the
+    # socket it already holds (hai_surface/voice.py) — the same path the cockpit
+    # uses in a browser. WebKitGTK keeps capture off unless asked, and there is
+    # no chrome here to answer a permission prompt with, so this window answers
+    # for the one page it ever loads: its own.
+    view.get_settings().set_property("enable-media-stream", True)
+    view.connect("permission-request", on_permission)
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
     win.add(view)
 
@@ -359,7 +373,11 @@ def main(argv=None):
     # the dock 166px off the right edge and the cockpit's Escape at mid-screen.
     ui = {
         "level": 0,
-        "orb": None,
+        # Where the orb ends, in CSS pixels: everything above it is the handle
+        # that drags and opens, everything below is the dock's own form. The
+        # page reports the real number once it has laid out; until then this is
+        # the size the window was built at, so the first click is never dead.
+        "orb": args.size[1] - DOCK_STRIP,
         "size": args.size,
         "inset": (args.margin, args.margin),
         "dragged": False,
@@ -438,10 +456,11 @@ def main(argv=None):
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
     if cockpit_url:
         cockpit_url = with_token(cockpit_url, read_token(args.token_file))
-    # Three states in one window, and only the last of them loads another page:
-    # the orb, the same page grown until its dock shows (avatar/link.js), and
-    # the cockpit. Growing to chat costs a resize, not a second page.
-    LEVELS = 3
+    # Two states, and only the second loads another page: the closed window —
+    # an orb over its dock, which is where a notification lands and where a
+    # sentence is typed or spoken — and the cockpit. There is no step in
+    # between: growing to chat would be growing to what is already on screen.
+    LEVELS = 2
 
     def resize_to(size, url):
         """Grow or shrink, and load `url` only when it is a different page.
@@ -469,58 +488,58 @@ def main(argv=None):
 
     def show(level):
         level = max(0, min(LEVELS - 1, level))
-        if level == 2 and not cockpit_url:
+        if level == 1 and not cockpit_url:
             return
         if level == ui["level"]:
             return
-        was, ui["level"] = ui["level"], level
-        if level == 2:
+        ui["level"] = level
+        if level == 1:
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
             resize_to(args.dashboard_size, cockpit_url)
-        elif was == 2:
-            resize_to(args.dock_size if level == 1 else args.size, avatar_url)
         else:
-            resize_to(args.dock_size if level == 1 else args.size, None)
-            # No page load here, so nothing else will ever ask for this shot:
-            # the dock is a resize of the document already on screen.
-            if args.screenshot and level == 1:
-                GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
+            ui["orb"] = args.size[1] - DOCK_STRIP
+            resize_to(args.size, avatar_url)
 
     def show_dashboard():
-        show(2)
+        show(1)
 
     def show_avatar():
-        show(ui["level"] - 1)
+        show(0)
 
-    # Left click on the bare orb opens the dock; right click shrinks a level.
+    # Left click on the orb opens the dashboard; right click closes it again.
     # It cannot be the same button in both directions: past the orb every left
-    # click belongs to the page — the compose box, the cockpit's own controls —
-    # and a left-click toggle would collapse the window out from under whatever
-    # the owner was actually clicking. That is also why the step from the dock
-    # to the cockpit is the page's own button rather than a click anywhere: at
-    # that size the window is a form, and a form you cannot click in is not one.
+    # click belongs to the page — the compose box, the microphone, the cockpit's
+    # own controls — and a left-click toggle would collapse the window out from
+    # under whatever the owner was actually clicking.
     #
     # The orb is also the drag handle, which is why growing moved to the button
     # coming *up*: a press that turns into a drag must not also grow the window.
-    # Only the orb drags — a drag anywhere else is the page's own (selecting
-    # text, the cockpit's controls).
-    DRAG_SLOP = 6  # px of travel before a press on the orb is a move, not a click
-    press = {"x": 0.0, "y": 0.0, "armed": False}
+    #
+    # What else drags is the page's own answer, not a guess from here. This
+    # window is undecorated at every size, so each page has to say which of its
+    # pixels are its title bar — the cockpit's header, the dock's status line —
+    # and which belong to a control that a drag would ruin (a text box being
+    # selected in, a button being pressed). `{"drag": true}` on mousedown is
+    # that answer, and it only arms the gesture: the slop below still decides
+    # whether the press was a move or a click.
+    DRAG_SLOP = 6  # px of travel before a press is a move, not a click
+    press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False}
 
     def on_orb(event):
-        return ui["level"] == 0 or (ui["orb"] is not None and event.y <= ui["orb"])
+        return ui["orb"] is not None and event.y <= ui["orb"]
 
     def on_press(_widget, event):
-        if event.button == 1 and on_orb(event):
-            press.update(x=event.x_root, y=event.y_root, armed=True)
+        if event.button == 1:
+            # The orb is a handle without being told; anything else has to ask.
+            press.update(x=event.x_root, y=event.y_root, armed=True, drag=on_orb(event))
         elif event.button == 3:
             show_avatar()
         return False
 
     def on_motion(_widget, event):
-        if not press["armed"]:
+        if not (press["armed"] and press["drag"]):
             return False
         if abs(event.x_root - press["x"]) + abs(event.y_root - press["y"]) < DRAG_SLOP:
             return False
@@ -535,8 +554,8 @@ def main(argv=None):
     def on_release(_widget, event):
         if event.button == 1 and press["armed"]:
             press["armed"] = False
-            if ui["level"] < 2 and on_orb(event):
-                show(ui["level"] + 1)
+            if ui["level"] == 0 and on_orb(event):
+                show_dashboard()
         return False
 
     # The page asks for the cockpit; the window is what can grow to hold it.
@@ -551,6 +570,8 @@ def main(argv=None):
             return
         if asked.get("open") == "cockpit":
             show_dashboard()
+        elif asked.get("drag") is True:
+            press["drag"] = True
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = float(asked["orb"])
 
@@ -595,7 +616,7 @@ def main(argv=None):
 
     #: One file per state, because the states look different and a check that
     #: overwrote one with the next could only ever grade the last of them.
-    SHOT_SUFFIX = {1: "-dock", 2: "-dashboard"}
+    SHOT_SUFFIX = {1: "-dashboard"}
 
     def screenshot_path():
         if not args.screenshot:
@@ -621,7 +642,9 @@ def main(argv=None):
     def on_load(_view, event):
         # Only a finished load earns a screenshot, so a missing file is a failed
         # page and not a slow one.
-        if args.screenshot and event == WebKit2.LoadEvent.FINISHED:
+        if event != WebKit2.LoadEvent.FINISHED:
+            return
+        if args.screenshot:
             GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
     view.connect("load-changed", on_load)

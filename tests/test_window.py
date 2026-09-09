@@ -39,7 +39,7 @@ def test_a_dragged_window_keeps_the_corner_it_was_dropped_at():
     """
     dropped = (200, 300)  # 200px in from the right, 300px down from the top
     assert hai_window.anchored((0, 0, 1920, 1200), (150, 150), dropped) == (1570, 300)
-    # Grown into the dock at the same anchor: the right edge has not moved.
+    # Grown into the cockpit at the same anchor: the right edge has not moved.
     assert hai_window.anchored((0, 0, 1920, 1200), (340, 360), dropped) == (1380, 300)
     assert 1380 + 340 == 1570 + 150
 
@@ -66,15 +66,20 @@ def test_parse_size():
 
 
 def test_the_idle_orb_is_the_same_object_on_every_panel():
-    """150px at 1920, 300px at 4K — the sizes the owner asked for, 2026-09-08."""
-    assert hai_window.idle_size(1920) == (150, 150)
-    assert hai_window.idle_size(3840) == (300, 300)
-    assert hai_window.idle_size(2560) == (200, 200)
+    """150px at 1920, 300px at 4K — the widths the owner asked for, 2026-09-08.
+
+    The height is that width plus the dock, which is a fixed strip: type does
+    not get bigger with the panel.
+    """
+    strip = hai_window.DOCK_STRIP
+    assert hai_window.idle_size(1920) == (150, 150 + strip)
+    assert hai_window.idle_size(3840) == (300, 300 + strip)
+    assert hai_window.idle_size(2560) == (200, 200 + strip)
     # Clamped at both ends: smaller than 150 is a dot, larger than 300 is
     # furniture, and a panel of 0 width is a display that has not answered.
-    assert hai_window.idle_size(800) == (150, 150)
-    assert hai_window.idle_size(7680) == (300, 300)
-    assert hai_window.idle_size(0) == (150, 150)
+    assert hai_window.idle_size(800) == (150, 150 + strip)
+    assert hai_window.idle_size(7680) == (300, 300 + strip)
+    assert hai_window.idle_size(0) == (150, 150 + strip)
 
 
 #: `xrandr --query` on the Galaxy Book, trimmed: a 2880x1800 panel that KDE/X11
@@ -110,8 +115,8 @@ def test_an_output_marking_no_preferred_mode_falls_back_to_its_widest():
 
 def test_the_dense_panel_gets_a_bigger_orb_than_its_framebuffer_would():
     """2880x1800 behind a 1920 framebuffer: 225, not the 150 Gdk alone gives."""
-    assert hai_window.idle_size(2880) == (225, 225)
-    assert hai_window.idle_size(1920) == (150, 150)
+    assert hai_window.idle_size(2880)[0] == 225
+    assert hai_window.idle_size(1920)[0] == 150
 
 
 def test_panel_width_says_nothing_rather_than_guessing():
@@ -127,7 +132,6 @@ def test_panel_width_says_nothing_rather_than_guessing():
 def test_defaults_survive_argparse():
     args = hai_window.parse_args([])
     assert args.size is None, "the default idle size is the panel's, not a constant"
-    assert args.dock_size == (340, 360)
     assert args.margin == 24
     assert args.url.endswith("/avatar/index.html")
 

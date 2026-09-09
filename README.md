@@ -289,53 +289,70 @@ the cockpit is the server **root**, one level up from `/avatar/index.html`, not
 a `/cockpit/` path under it. Deriving the latter asks for a page that exists
 only if someone serves the whole repo, and 404s against the unit that ships.
 
-**Three sizes, not two: orb, dock, cockpit.** A click on the orb grows the
-window to the dock — the *same page*, taller, revealing the chat box and the
-activity line its CSS keeps hidden under 340px. A second click loads the
-cockpit at `--dashboard-size`. Escape shrinks it back a step at a time, and so
-does a right click.
+**Two sizes: the closed window, and the cockpit.** Closed, the window is an orb
+over its dock — the line saying what is running, the last thing the box said,
+and the row you type or speak into. A click on the orb loads the cockpit at
+`--dashboard-size`; Escape and a right click close it again.
 
-The middle state exists because the jump from an orb to a full dashboard is the
-wrong answer to "what is it doing, and can I say something back". The cockpit
-costs 284 KB of xterm.js, a 20 KB snapshot poll and twenty-eight panels of DOM
-to show one line of text and an input; the dock is the page that is already
-loaded, at a size where its own dock markup fits. Only the third state loads
-anything.
+There is no size in between. There used to be — a bare orb that grew into the
+dock on the first click — and it was wrong in the way a middle state usually
+is: a face that could not be answered without a click first, and a second click
+needed before anything could be read. The dock costs nothing to keep on screen
+(it is the page that is already loaded) and it is the whole point of an
+always-on window, so it is always on.
 
-Only a click *on the orb* grows the window — `avatar/link.js` reports where the
+Only a click *on the orb* opens the cockpit — `avatar/link.js` reports where the
 orb ends and `hai_window.py` treats clicks below that as the page's own, so the
-compose box in the dock is typeable rather than a growth trigger. Once the
-cockpit is loaded every left click belongs to the page, which is why shrinking
-is Escape and the right button. The WebKit context menu is suppressed to keep
-that button free. Escape is the one that matters: the window has no chrome, so
-nothing on screen can advertise a mouse gesture, and Escape is what a person
-presses when a panel has taken over the screen. It is not consumed, so an open
-palette closes on the same press.
+compose box is typeable rather than a growth trigger. Once the cockpit is loaded
+every left click belongs to the page, which is why closing is Escape and the
+right button. The WebKit context menu is suppressed to keep that button free.
+Escape is the one that matters: the window has no chrome, so nothing on screen
+can advertise a mouse gesture, and Escape is what a person presses when a panel
+has taken over the screen. It is not consumed, so an open palette closes on the
+same press.
 
 There is deliberately no key that *grows* it. The window takes keyboard focus
 when it maps, and a stray keystroke after launch should not fill the screen.
 
+**Dragging.** Press and move more than six pixels and the move is handed to the
+window manager, which owns the pointer grab, the snapping and the screen edges —
+on Wayland it is the only thing that may move a window at all. Where it is
+dropped becomes the new anchor, so the next resize keeps that corner instead of
+snapping back; reading a dropped position back is X11-only, so on Hyprland a
+dragged window returns to the anchor at the next resize.
+
+The orb is a handle the window knows about on its own. Everything else has to
+ask: the window is undecorated at every size, so each page declares which of its
+pixels are its title bar by posting `{"drag": true}` on mousedown — the dock's
+status line in `avatar/link.js`, the header in `cockpit/app.js`, and in neither
+case a text box or a button, whose own gesture a drag would ruin. That only arms
+the move; the six-pixel slop still decides whether the press was a drag or a
+click, which is why growing happens on the button coming *up*.
+
+**The microphone.** The dock's mic button records through `avatar/mic.js`, the
+same recorder the cockpit uses, and the samples go out over the socket that is
+already open — `hai_surface/voice.py` spawns hai-voice's `--transcribe` and the
+transcript comes back as a `voice.transcript` event, into the compose box as a
+draft rather than straight into the conversation. The window enables WebKitGTK's
+media stream and answers the permission request itself, because a chromeless HUD
+has no chrome to answer one with. No microphone on the box means no button.
+
 `--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
 `1280x800` by default, which is most of a 1536x864 desktop.
 
-`--size` (`HAI_WINDOW_SIZE`) is the idle size, and its default is `auto`: the
+`--size` (`HAI_WINDOW_SIZE`) is the closed size, and its default is `auto`: the
 orb is sized from the monitor it lands on — a twelfth of the panel's width in
-real pixels, clamped to 150–300, which is 150x150 on a 1920-wide screen and
-300x300 on a 4K one. A desktop ornament that keeps its pixel size across
-monitors is a different object on each of them; this one is the same object.
-The scale factor is included, so a HiDPI panel reporting 1920 logical pixels at
-2x is treated as the 3840-pixel screen it is. Only the orb scales — `--dock-size`
-and `--dashboard-size` are fixed, because both hold text and layout, not a shape.
+real pixels, clamped to 150–300, which is 150 on a 1920-wide screen and 300 on a
+4K one. A desktop ornament that keeps its pixel size across monitors is a
+different object on each of them; this one is the same object. The scale factor
+is included, so a HiDPI panel reporting 1920 logical pixels at 2x is treated as
+the 3840-pixel screen it is. The height is that width plus a fixed 100px of dock,
+because type does not get bigger with the panel. Only the orb scales —
+`--dashboard-size` is fixed, because it holds a layout, not a shape.
 
-The avatar body draws into a fixed 320x320 raster and its orb and label only
-occupy the middle ~64% of it, so a window the size of the raster leaves 60px of
-nothing down each side; the canvas scales to the window instead
-(`avatar/index.html`), which is also how the cockpit gets a 34px badge out of
-the same body.
-
-`--dock-size` (`HAI_WINDOW_DOCK_SIZE`) is the middle state, `340x360` by
-default — the smallest size at which the page's own dock markup is revealed by
-its `@media (min-height: 340px)` rule.
+The avatar body draws into a fixed 320x320 raster and the canvas scales to the
+window (`avatar/index.html`), which is also how the cockpit gets a 34px badge out
+of the same body.
 
 The window puts a token on every page it loads, the avatar included, and it is
 the **cockpit's** own — `--token-file`, `HAI_TOKEN_FILE`, or

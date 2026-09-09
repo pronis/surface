@@ -12,10 +12,12 @@
    lines, and the heavy page stays where it is useful — one click away, at a
    size that can actually show it.
 
-   The dock's markup is in the page and hidden by CSS until the window is tall
-   enough to hold it, so growing the window reveals the chat rather than
-   loading anything: idle is an orb, dock is an orb that talks back, and both
-   are the same document. */
+   The dock is always on screen: the closed window is an orb over the line
+   saying what is running, the last thing said, and a row that takes a sentence
+   typed or spoken. The cockpit is one click on the orb away, and is the only
+   thing here that loads another page. */
+
+import { createMicrophone } from "./mic.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -96,10 +98,38 @@ function handle(ev) {
       // A notification is the system addressing its owner, so it belongs on
       // the same line as a reply, marked — the toast says it once and goes.
       if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
+      // A transcript lands in the box as a draft, never as a turn: the send is
+      // the owner's gesture, because a misheard sentence must not become one.
+      else if (ev.name === "voice.transcript") heard(ev.value || {});
       break;
     default:
       break;
   }
+}
+
+/* The window holding this page is undecorated at every size, so the page has to
+   say which of its pixels are the title bar. Never a control: a press on a text
+   box or a button is that control's own gesture, and a drag started from it
+   would take the window along instead of selecting or clicking. */
+function dragRegion(region) {
+  if (!region) return;
+  region.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && !e.target.closest("input, textarea, button, a, select")) {
+      window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
+    }
+  });
+}
+
+function heard(value) {
+  const input = $("compose-input");
+  const mic = $("mic");
+  if (mic) mic.disabled = false;
+  if (value.error) return showSaid(`could not transcribe that: ${value.error}`, true);
+  if (!value.text) return showSaid("heard nothing", true);
+  if (!input) return;
+  input.value = input.value ? `${input.value} ${value.text}` : value.text;
+  input.focus();
+  showSaid(`heard: ${value.text}`);
 }
 
 function drop(key) {
@@ -135,28 +165,46 @@ function connect() {
   socket.onerror = () => socket.close();
 }
 
+/* Typed or spoken, a turn leaves by the same door. No local echo: the gateway
+   sends the owner's own turn back as TEXT_MESSAGE_*, and drawing it here too
+   would show it twice. */
+function say(text) {
+  if (!text || !socket || socket.readyState !== WebSocket.OPEN) return false;
+  chat.push({ role: "user", content: text });
+  socket.send(JSON.stringify({ type: "chat", messages: chat }));
+  return true;
+}
+
 export function attachLink() {
   const form = $("compose");
   const input = $("compose-input");
   if (form && input) {
     form.onsubmit = (e) => {
       e.preventDefault();
-      const text = input.value.trim();
-      if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
-      chat.push({ role: "user", content: text });
-      socket.send(JSON.stringify({ type: "chat", messages: chat }));
-      input.value = "";
-      // No local echo: the gateway sends the owner's own turn back as
-      // TEXT_MESSAGE_*, and drawing it here too would show it twice.
+      if (say(input.value.trim())) input.value = "";
     };
   }
-  /* The window owns the size, so the page asks rather than navigates: loading
-     the cockpit into a 340x420 view would render a five-column dashboard as a
-     single column. `hai_window.py` grows the window and loads it there. */
-  const open = $("open-cockpit");
-  if (open) {
-    open.onclick = () => window.webkit?.messageHandlers?.hai?.postMessage({ open: "cockpit" });
-    open.hidden = !window.webkit?.messageHandlers?.hai;
+  /* Speak instead of typing, over the same socket and through the same shared
+     recorder as the cockpit (mic.js). Shown only where there is a microphone
+     to open: a browser with no capture permission, and the checks, get none. */
+  const mic = $("mic");
+  if (mic && navigator.mediaDevices?.getUserMedia) {
+    const microphone = createMicrophone({
+      send: (message) => {
+        if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+        socket.send(JSON.stringify(message));
+        return true;
+      },
+      report: (state, detail) => {
+        mic.classList.toggle("recording", state === "recording");
+        mic.disabled = state === "sending";
+        if (state === "recording") showSaid("listening…");
+        else if (state === "sending") showSaid("transcribing…");
+        else if (state === "error") showSaid(detail, true);
+      },
+    });
+    mic.hidden = false;
+    mic.onclick = () => microphone.toggle();
   }
   /* Where the orb ends, in CSS pixels, so the window knows which clicks are
      "grow me" and which belong to the form underneath. Reported rather than
@@ -169,6 +217,10 @@ export function attachLink() {
     reportOrb();
     window.addEventListener("resize", reportOrb);
   }
+  // The orb is a handle the window already knows about; the dock's own text is
+  // one it does not, which is what makes the closed window draggable by all of
+  // itself rather than by its top half.
+  dragRegion($("dock"));
   showDoing();
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without

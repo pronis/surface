@@ -1,38 +1,37 @@
 <!doctype html><meta charset="utf-8"><title>HAI OS avatar — code-built body</title>
 <style>
-html,body{margin:0;background:transparent}
-body{position:relative}
+html,body{margin:0;height:100%;background:transparent}
+/* A column: the orb takes its square off the top and the dock fills the rest,
+   so the compose row is on screen at any window height and a long reply clips
+   instead of pushing it out of the window. */
+body{position:relative;display:flex;flex-direction:column}
 /* The raster stays 320x320 (body.js draws in those coordinates); the element
    scales to whatever window is holding it, so the standalone window can be
    any size without the orb being cropped or stranded in empty space. */
-#avatar-canvas{display:block;width:100vw;height:100vh}
-/* Idle is an orb and nothing else. The dock below it appears when the window
-   is grown, so the chat costs a resize rather than a page load — same
-   document, same socket, no cockpit. 200px is above every idle size the
-   window picks (150 here, 300 on a 4K panel) and below the dock size. */
-#dock{display:none}
-@media (min-height:340px){
-  /* Square, and centred: the body draws in a 320x320 raster, so letting the
-     canvas take the full width of a taller window stretches the orb into an
-     ellipse. */
-  #avatar-canvas{height:min(42vh,200px);width:auto;aspect-ratio:1;margin:0 auto}
-  #dock{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
-    font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
-}
+#avatar-canvas{display:block;flex:none;width:100%;height:auto;aspect-ratio:1}
+/* The closed window is the orb *and* its dock: what is running, the last thing
+   said, and the row that takes a sentence typed or spoken. There is no orb-only
+   state — a face that cannot be answered was the whole complaint. */
+#dock{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
+  font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
 #doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #doing{color:#7d8a96;display:flex;align-items:center;gap:6px}
 #doing.busy{color:#d9e1e8}
 #doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
   background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
-#say{color:#d9e1e8;white-space:normal;display:-webkit-box;-webkit-line-clamp:3;
-  -webkit-box-orient:vertical}
+#say{flex:1;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
-#compose{display:flex;gap:6px}
+#compose{flex:none;display:flex;gap:6px}
 #compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font:inherit}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
 #compose button{padding:5px 10px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
+#mic{display:flex;align-items:center;padding:5px 8px}
+#mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);
+  background:rgba(248,113,113,.14)}
+#mic.thinking{opacity:.5}
 #link{width:6px;height:6px;border-radius:50%;background:#7d8a96;align-self:center}
 #link.live{background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.55)}
 #link.offline,#link.unauthorized{background:#ef4444}
@@ -58,9 +57,18 @@ body{position:relative}
   <p id="doing">nothing running</p>
   <p id="say"></p>
   <form id="compose">
+    <!-- No Send button: at the closed width it took half the row, and Enter is
+         what anyone types into a one-line chat box anyway. -->
     <input id="compose-input" type="text" autocomplete="off" placeholder="Say something">
-    <button type="submit">Send</button>
-    <button type="button" id="open-cockpit" title="Open the cockpit">⤢</button>
+    <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
+      <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
+           a tofu box (fc-match answers Arimo for one). -->
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
+        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
+      </svg>
+    </button>
     <i id="link"></i>
   </form>
 </div>

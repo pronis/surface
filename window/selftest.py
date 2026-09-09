@@ -34,9 +34,12 @@ hai_window = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(hai_window)  # imports gi lazily, so this needs no display
 
 TITLE = "HAI OS avatar"
-SIZE = (320, 320)
+#: The closed window: an orb over its dock, which is the only size it has when
+#: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
+#: line clicks above and below have to land on opposite sides of.
+SIZE = (320, 320 + hai_window.DOCK_STRIP)
+ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
 MARGIN = 24
-DOCK_SIZE = (340, 360)
 DASHBOARD_SIZE = (1280, 800)
 # A 320x320 PNG of a flat colour lands well under this; the avatar's own shots
 # are 11-14 KB.
@@ -94,9 +97,8 @@ def main():
     shots = here / "shots"
     shots.mkdir(exist_ok=True)
     shot = shots / "window.png"
-    dock_shot = shots / "window-dock.png"
     dashboard_shot = shots / "window-dashboard.png"
-    for f in (shot, dock_shot, dashboard_shot):
+    for f in (shot, dashboard_shot):
         if f.exists():
             f.unlink()
 
@@ -118,7 +120,6 @@ def main():
             "--url", url,
             "--size", f"{SIZE[0]}x{SIZE[1]}",
             "--margin", str(MARGIN),
-            "--dock-size", f"{DOCK_SIZE[0]}x{DOCK_SIZE[1]}",
             "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
             "--screenshot", str(shot),
             "--exit-after", "120",
@@ -177,7 +178,7 @@ def main():
                 f"(want +{want[0]}+{want[1]})",
             )
 
-        check_anchor(SIZE, f"the idle orb on a {screen_w}x{screen_h} screen")
+        check_anchor(SIZE, f"the closed window on a {screen_w}x{screen_h} screen")
 
         deadline = time.time() + 60
         while time.time() < deadline and proc.poll() is None and not painted(shot):
@@ -186,18 +187,13 @@ def main():
         size = shot.stat().st_size
         check(size > SHOT_FLOOR, f"window painted a non-blank frame: {shot} {size}B")
 
-        # Three states, and the clicks that walk between them. The handler
-        # lives on the WebKit view rather than in the page, so a synthetic X
-        # click is the only way to exercise it.
-        #
-        # First click: the orb grows into the dock — same page, same socket,
-        # no load. A window that reloaded here would drop the conversation.
-        def click_orb():
+        # Two states, and the clicks between them. The handler lives on the
+        # WebKit view rather than in the page, so a synthetic X click is the
+        # only way to exercise it.
+        def click(offset):
             g = geometry(wid)
-            # The top of the window is the orb at every size; the dock's own
-            # input sits below it and must keep its own clicks.
             run("xdotool", "mousemove", "--sync",
-                str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30), "click", "1")
+                str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + offset), "click", "1")
 
         def wait_for(size):
             deadline = time.time() + 60
@@ -208,39 +204,27 @@ def main():
                 time.sleep(0.5)
             return geometry(wid)
 
-        click_orb()
-        g = wait_for(DOCK_SIZE)
+        # Below the orb is the dock's own form, and a click there belongs to it.
+        # The window used to treat every click at this size as "grow me", which
+        # is why the compose box could not be clicked into at all.
+        click(ORB_BOTTOM + 30)
+        time.sleep(2)
+        g = geometry(wid)
         check(
-            (g["WIDTH"], g["HEIGHT"]) == DOCK_SIZE,
-            f"a click on the orb opened the dock: {g['WIDTH']}x{g['HEIGHT']}",
+            (g["WIDTH"], g["HEIGHT"]) == SIZE,
+            f"a click in the dock stayed in the dock: {g['WIDTH']}x{g['HEIGHT']}",
         )
-        check_anchor(DOCK_SIZE, "the dock")
         check(
             not dashboard_shot.exists(),
-            "the dock is the same page grown, not the cockpit loaded early",
-        )
-        deadline = time.time() + 30
-        while time.time() < deadline and proc.poll() is None and not painted(dock_shot):
-            time.sleep(0.5)
-        check(dock_shot.exists(), f"the dock painted ({dock_shot})")
-        check(
-            dock_shot.stat().st_size > SHOT_FLOOR,
-            f"the dock is a real frame, not a blank one: {dock_shot.stat().st_size}B",
+            "a click in the dock did not load the cockpit",
         )
 
-        # Second click, same place: the dock's own button is what the owner
-        # would use, and it reaches the window over the same seam this does.
-        click_orb()
-
-        deadline = time.time() + 60
-        while time.time() < deadline and proc.poll() is None:
-            g = geometry(wid)
-            if g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1]:
-                break
-            time.sleep(0.5)
+        # On the orb: straight to the cockpit, with no size in between.
+        click(30)
+        g = wait_for(DASHBOARD_SIZE)
         check(
-            g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1],
-            f"a second click grew it to the dashboard size: {g['WIDTH']}x{g['HEIGHT']}",
+            (g["WIDTH"], g["HEIGHT"]) == DASHBOARD_SIZE,
+            f"a click on the orb opened the cockpit: {g['WIDTH']}x{g['HEIGHT']}",
         )
         check_anchor(DASHBOARD_SIZE, "the cockpit")
 
@@ -255,25 +239,20 @@ def main():
             dsize > DASHBOARD_SHOT_FLOOR,
             f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
         )
-        # Escape shrinks back to the dock, and is where the old placement was
-        # worst: it re-derived the position from the 1280-wide cockpit and left
-        # a 340-wide window at mid-screen.
-        run("xdotool", "windowfocus", wid)
-        run("xdotool", "key", "--clearmodifiers", "Escape")
-        g = wait_for(DOCK_SIZE)
-        check(
-            (g["WIDTH"], g["HEIGHT"]) == DOCK_SIZE,
-            f"Escape shrank the cockpit back to the dock: {g['WIDTH']}x{g['HEIGHT']}",
-        )
-        check_anchor(DOCK_SIZE, "the dock after Escape")
 
+        # Escape closes it, and is where the old placement was worst: it
+        # re-derived the position from the 1280-wide cockpit and left the small
+        # window at mid-screen. One press, one step — WebKitGTK hands the key
+        # back to the toplevel, so the window used to see this twice.
+        run("xdotool", "windowfocus", wid)
         run("xdotool", "key", "--clearmodifiers", "Escape")
         g = wait_for(SIZE)
         check(
             (g["WIDTH"], g["HEIGHT"]) == SIZE,
-            f"a second Escape closed it back to the orb: {g['WIDTH']}x{g['HEIGHT']}",
+            f"Escape closed the cockpit back to the orb and its dock: "
+            f"{g['WIDTH']}x{g['HEIGHT']}",
         )
-        check_anchor(SIZE, "the orb it closed back to")
+        check_anchor(SIZE, "the window it closed back to")
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
@@ -288,7 +267,8 @@ def main():
 
     print(
         "OK: always-on window — above, undecorated, skip-taskbar, painted, "
-        "orb -> dock -> cockpit -> dock -> orb, anchored top-right at every size"
+        "dock clicks stay in the dock, orb -> cockpit -> orb, "
+        "anchored top-right at every size"
     )
     return 0
 

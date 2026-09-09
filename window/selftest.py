@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import importlib.util
 import os
 import pathlib
 import socketserver
@@ -25,6 +26,12 @@ import sys
 import tempfile
 import threading
 import time
+
+_SPEC = importlib.util.spec_from_file_location(
+    "hai_window", pathlib.Path(__file__).resolve().parent / "hai_window.py"
+)
+hai_window = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(hai_window)  # imports gi lazily, so this needs no display
 
 TITLE = "HAI OS avatar"
 SIZE = (320, 320)
@@ -65,6 +72,15 @@ def geometry(wid):
     out = run("xdotool", "getwindowgeometry", "--shell", wid).stdout
     pairs = (line.split("=", 1) for line in out.splitlines() if "=" in line)
     return {k: int(v) for k, v in pairs if v.lstrip("-").isdigit()}
+
+
+def painted(shot):
+    """True once `shot` holds a frame — existing is not the same as written.
+
+    `savev` creates the file and then fills it, so a poll that only asked
+    whether it existed graded a 0-byte PNG as a blank render, at random.
+    """
+    return shot.exists() and shot.stat().st_size > 0
 
 
 def check(ok, message):
@@ -143,15 +159,28 @@ def main():
         check(fields[0] & 0x2 and fields[2] == 0, f"undecorated: {motif.split('=', 1)[1].strip()}")
 
         screen_w, screen_h = (int(n) for n in run("xdotool", "getdisplaygeometry").stdout.split())
-        g = geometry(wid)
-        check(
-            g["X"] + g["WIDTH"] == screen_w - MARGIN and g["Y"] == MARGIN,
-            f"anchored top-right of {screen_w}x{screen_h}: "
-            f"{g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']}",
-        )
+
+        def check_anchor(size, where):
+            """The window is where `anchored` says it should be, at `size`.
+
+            Asserted after every transition, not only at startup: the anchor
+            held on the first frame and then walked across the screen on each
+            resize, because the placement re-derived it from the size GTK
+            reported — which is the size the window just *left*. There is no
+            window manager here, so the work area is the whole screen.
+            """
+            g = geometry(wid)
+            want = hai_window.anchored((0, 0, screen_w, screen_h), size, (MARGIN, MARGIN))
+            check(
+                (g["X"], g["Y"]) == want,
+                f"{where} stayed anchored: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
+                f"(want +{want[0]}+{want[1]})",
+            )
+
+        check_anchor(SIZE, f"the idle orb on a {screen_w}x{screen_h} screen")
 
         deadline = time.time() + 60
-        while time.time() < deadline and proc.poll() is None and not shot.exists():
+        while time.time() < deadline and proc.poll() is None and not painted(shot):
             time.sleep(0.5)
         check(shot.exists(), "the page finished loading (screenshot written)")
         size = shot.stat().st_size
@@ -185,12 +214,13 @@ def main():
             (g["WIDTH"], g["HEIGHT"]) == DOCK_SIZE,
             f"a click on the orb opened the dock: {g['WIDTH']}x{g['HEIGHT']}",
         )
+        check_anchor(DOCK_SIZE, "the dock")
         check(
             not dashboard_shot.exists(),
             "the dock is the same page grown, not the cockpit loaded early",
         )
         deadline = time.time() + 30
-        while time.time() < deadline and proc.poll() is None and not dock_shot.exists():
+        while time.time() < deadline and proc.poll() is None and not painted(dock_shot):
             time.sleep(0.5)
         check(dock_shot.exists(), f"the dock painted ({dock_shot})")
         check(
@@ -212,9 +242,10 @@ def main():
             g["WIDTH"] == DASHBOARD_SIZE[0] and g["HEIGHT"] == DASHBOARD_SIZE[1],
             f"a second click grew it to the dashboard size: {g['WIDTH']}x{g['HEIGHT']}",
         )
+        check_anchor(DASHBOARD_SIZE, "the cockpit")
 
         deadline = time.time() + 60
-        while time.time() < deadline and proc.poll() is None and not dashboard_shot.exists():
+        while time.time() < deadline and proc.poll() is None and not painted(dashboard_shot):
             time.sleep(0.5)
         check(
             dashboard_shot.exists(), "the cockpit finished loading (dashboard screenshot written)"
@@ -224,6 +255,25 @@ def main():
             dsize > DASHBOARD_SHOT_FLOOR,
             f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
         )
+        # Escape shrinks back to the dock, and is where the old placement was
+        # worst: it re-derived the position from the 1280-wide cockpit and left
+        # a 340-wide window at mid-screen.
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "Escape")
+        g = wait_for(DOCK_SIZE)
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == DOCK_SIZE,
+            f"Escape shrank the cockpit back to the dock: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+        check_anchor(DOCK_SIZE, "the dock after Escape")
+
+        run("xdotool", "key", "--clearmodifiers", "Escape")
+        g = wait_for(SIZE)
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == SIZE,
+            f"a second Escape closed it back to the orb: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+        check_anchor(SIZE, "the orb it closed back to")
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
@@ -237,8 +287,8 @@ def main():
         log.close()
 
     print(
-        "OK: always-on window — above, undecorated, skip-taskbar, top-right, painted, "
-        "orb -> dock -> cockpit"
+        "OK: always-on window — above, undecorated, skip-taskbar, painted, "
+        "orb -> dock -> cockpit -> dock -> orb, anchored top-right at every size"
     )
     return 0
 

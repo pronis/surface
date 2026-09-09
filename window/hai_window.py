@@ -120,15 +120,30 @@ def read_token(path):
         return ""
 
 
-def top_right(workarea, size, margin):
-    """Position of a `size` window in the top-right of `workarea`, `margin` in.
+def anchored(workarea, size, inset):
+    """Position of a `size` window `inset` = (right, top) in from the top-right.
 
-    `workarea` is (x, y, w, h), `size` is (w, h); the result is clamped to the
-    area's own origin so an oversized window still lands on the monitor.
+    `workarea` is (x, y, w, h), `size` is (w, h). The inset is the whole state
+    of the placement: growing from the orb to the cockpit keeps the same corner
+    rather than re-deriving a position from whatever size the toolkit happens
+    to report, which is what walked the window across the screen on every
+    resize. A drag changes the inset; nothing else does.
+
+    Clamped at both ends so the window lands on the monitor whatever the inset
+    says — dragged past an edge, or larger than the area it is anchored in.
     """
     ax, ay, aw, ah = workarea
     w, h = size
-    return ax + max(aw - w - margin, 0), ay + max(min(margin, ah - h), 0)
+    right, top = inset
+    return (
+        ax + min(max(aw - w - right, 0), max(aw - w, 0)),
+        ay + max(min(top, ah - h), 0),
+    )
+
+
+def top_right(workarea, size, margin):
+    """`anchored` at an equal margin in from the top and the right."""
+    return anchored(workarea, size, (margin, margin))
 
 
 def parse_size(text):
@@ -275,15 +290,46 @@ def main(argv=None):
         except hypr.HyprError as exc:
             print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
 
-    def anchor_x11(*_):
+    # Everything about where this window sits, in one place. `inset` is the
+    # distance from the work area's top-right corner and is the only thing a
+    # placement reads: `size` is passed in by whoever is resizing, because GTK
+    # keeps reporting the *previous* size until a resize has been through the
+    # compositor — deriving a position from `win.get_size()` here is what put
+    # the dock 166px off the right edge and the cockpit's Escape at mid-screen.
+    ui = {
+        "level": 0,
+        "orb": None,
+        "size": args.size,
+        "inset": (args.margin, args.margin),
+        "dragged": False,
+    }
+
+    def workarea_x11():
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
         monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
-        x, y = top_right(
-            (area.x, area.y, area.width, area.height), win.get_size(), args.margin
-        )
-        win.move(x, y)
+        return area.x, area.y, area.width, area.height
+
+    def adopt_drag():
+        """Make wherever the owner dropped the window the new anchor.
+
+        Read before anything resizes, so both numbers are settled: after a drag
+        the window has been standing still since the button came up. X11 only —
+        a Wayland client is not told where it is, so on Hyprland a dragged
+        window returns to the anchor at the next resize.
+        """
+        if not ui["dragged"] or on_hyprland:
+            ui["dragged"] = False
+            return
+        ui["dragged"] = False
+        ax, ay, aw, _ah = workarea_x11()
+        x, y = win.get_position()
+        w, _h = win.get_size()
+        ui["inset"] = (ax + aw - (x + w), y - ay)
+
+    def anchor_x11(size):
+        win.move(*anchored(workarea_x11(), size, ui["inset"]))
         return False
 
     def anchor_hyprland(size):
@@ -298,7 +344,7 @@ def main(argv=None):
         def attempt():
             tries[0] -= 1
             try:
-                x, y = top_right(hypr.workarea(args.monitor), size, args.margin)
+                x, y = anchored(hypr.workarea(args.monitor), size, ui["inset"])
                 if hypr.place(os.getpid(), x, y, size):
                     return False
             except hypr.HyprError as exc:
@@ -312,14 +358,12 @@ def main(argv=None):
         GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
 
     def anchor(*_):
-        # `args.size`, not `win.get_size()`: this only ever runs on the map,
-        # which is before any switch to the dashboard, and the dispatch has to
-        # carry a size the compositor can act on rather than one GTK has not
-        # settled yet. The dashboard does its own call, with its own size.
+        # `ui["size"]`, never `win.get_size()`: the size this window means to
+        # be is state it keeps, and the toolkit's answer lags a resize.
         if on_hyprland:
-            anchor_hyprland(args.size)
+            anchor_hyprland(ui["size"])
         else:
-            anchor_x11()
+            anchor_x11(ui["size"])
         return False
 
     if not on_hyprland:
@@ -336,7 +380,6 @@ def main(argv=None):
     # Three states in one window, and only the last of them loads another page:
     # the orb, the same page grown until its dock shows (avatar/link.js), and
     # the cockpit. Growing to chat costs a resize, not a second page.
-    ui = {"level": 0, "orb": None}
     LEVELS = 3
 
     def resize_to(size, url):
@@ -346,16 +389,15 @@ def main(argv=None):
         orb and the chat are one document at two sizes, so stepping between
         them never drops the socket or the reply on screen.
         """
+        adopt_drag()  # before the resize: the position is only settled until then
         width, height = size
+        ui["size"] = size
         win.set_size_request(width, height)
         win.resize(width, height)
-        # `size`, not `win.get_size()`: GTK still reports the old one until the
-        # resize has been through the compositor, and on Hyprland the placement
-        # dispatch carries the size itself.
         if on_hyprland:
             anchor_hyprland(size)
         else:
-            anchor_x11()
+            anchor_x11(size)
         if url is not None:
             view.load_uri(url)
 
@@ -372,6 +414,9 @@ def main(argv=None):
             return
         was, ui["level"] = ui["level"], level
         if level == 2:
+            # The cockpit never reports an orb, and a stale one from the avatar
+            # page would turn the dashboard's top strip into a drag handle.
+            ui["orb"] = None
             resize_to(args.dashboard_size, cockpit_url)
         elif was == 2:
             resize_to(args.dock_size if level == 1 else args.size, avatar_url)
@@ -395,14 +440,42 @@ def main(argv=None):
     # the owner was actually clicking. That is also why the step from the dock
     # to the cockpit is the page's own button rather than a click anywhere: at
     # that size the window is a form, and a form you cannot click in is not one.
-    def on_click(_widget, event):
-        # Grow on a click that landed on the orb — the page says where the orb
-        # ends, so the dock's own input and buttons keep their clicks.
-        on_orb = ui["level"] == 0 or (ui["orb"] is not None and event.y <= ui["orb"])
-        if event.button == 1 and ui["level"] < 2 and on_orb:
-            show(ui["level"] + 1)
+    #
+    # The orb is also the drag handle, which is why growing moved to the button
+    # coming *up*: a press that turns into a drag must not also grow the window.
+    # Only the orb drags — a drag anywhere else is the page's own (selecting
+    # text, the cockpit's controls).
+    DRAG_SLOP = 6  # px of travel before a press on the orb is a move, not a click
+    press = {"x": 0.0, "y": 0.0, "armed": False}
+
+    def on_orb(event):
+        return ui["level"] == 0 or (ui["orb"] is not None and event.y <= ui["orb"])
+
+    def on_press(_widget, event):
+        if event.button == 1 and on_orb(event):
+            press.update(x=event.x_root, y=event.y_root, armed=True)
         elif event.button == 3:
             show_avatar()
+        return False
+
+    def on_motion(_widget, event):
+        if not press["armed"]:
+            return False
+        if abs(event.x_root - press["x"]) + abs(event.y_root - press["y"]) < DRAG_SLOP:
+            return False
+        # Hand the move to the window manager: it owns the pointer grab, the
+        # snapping and the multi-monitor edges, and on Wayland it is the only
+        # thing that may move a window at all.
+        press["armed"] = False
+        ui["dragged"] = True
+        win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
+        return True
+
+    def on_release(_widget, event):
+        if event.button == 1 and press["armed"]:
+            press["armed"] = False
+            if ui["level"] < 2 and on_orb(event):
+                show(ui["level"] + 1)
         return False
 
     # The page asks for the cockpit; the window is what can grow to hold it.
@@ -424,8 +497,14 @@ def main(argv=None):
     content.register_script_message_handler("hai")
     content.connect("script-message-received::hai", on_page_message)
 
-    view.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-    view.connect("button-press-event", on_click)
+    view.add_events(
+        Gdk.EventMask.BUTTON_PRESS_MASK
+        | Gdk.EventMask.BUTTON_RELEASE_MASK
+        | Gdk.EventMask.BUTTON1_MOTION_MASK
+    )
+    view.connect("button-press-event", on_press)
+    view.connect("motion-notify-event", on_motion)
+    view.connect("button-release-event", on_release)
     # No WebKit context menu: a right click is the shrink gesture here, and a
     # chromeless HUD has no use for "Reload"/"Inspect Element" anyway.
     view.connect("context-menu", lambda *_: True)
@@ -439,8 +518,15 @@ def main(argv=None):
     # takes focus when it maps, so a key that grows it would turn a stray
     # keystroke after launch into a screen-filling dashboard. Growing stays a
     # click, which nobody does by accident.
+    # WebKitGTK hands a key the page did not use *back* to the toplevel, so one
+    # Escape arrives here twice carrying the same timestamp — which shrank two
+    # levels at once and took the cockpit straight past the dock to the orb.
+    # The timestamp is the whole guard: no two real presses share one.
+    handled = {"escape": 0}
+
     def on_key(_widget, event):
-        if event.keyval == Gdk.KEY_Escape:
+        if event.keyval == Gdk.KEY_Escape and event.time != handled["escape"]:
+            handled["escape"] = event.time
             show_avatar()
         return False
 

@@ -31,6 +31,32 @@ def test_oversized_window_still_lands_on_the_monitor():
     assert hai_window.top_right((0, 0, 300, 200), (320, 320), 24) == (0, 0)
 
 
+def test_a_dragged_window_keeps_the_corner_it_was_dropped_at():
+    """The inset is the whole placement: growing keeps that corner.
+
+    Re-deriving a position from the toolkit's idea of the current size is what
+    walked the window across the screen on every resize (2026-09-09).
+    """
+    dropped = (200, 300)  # 200px in from the right, 300px down from the top
+    assert hai_window.anchored((0, 0, 1920, 1200), (150, 150), dropped) == (1570, 300)
+    # Grown into the dock at the same anchor: the right edge has not moved.
+    assert hai_window.anchored((0, 0, 1920, 1200), (340, 360), dropped) == (1380, 300)
+    assert 1380 + 340 == 1570 + 150
+
+
+def test_a_window_dragged_off_an_edge_still_lands_on_the_monitor():
+    # Dropped past the right edge, so the inset is negative; and past the
+    # bottom, so the top offset is larger than the area can hold.
+    assert hai_window.anchored((0, 0, 1280, 900), (320, 320), (-90, 40)) == (960, 40)
+    assert hai_window.anchored((0, 0, 1280, 900), (320, 320), (24, 4000)) == (936, 580)
+
+
+def test_the_dashboard_is_wider_than_the_area_it_is_anchored_in():
+    # 1280 window, 1280 work area: the margin cannot be honoured, and the
+    # window goes to the origin rather than off the left edge.
+    assert hai_window.anchored((0, 0, 1280, 900), (1280, 800), (24, 24)) == (0, 24)
+
+
 def test_parse_size():
     assert hai_window.parse_size("320x240") == (320, 240)
     assert hai_window.parse_size("300X300") == (300, 300)

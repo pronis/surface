@@ -77,6 +77,53 @@ def test_the_idle_orb_is_the_same_object_on_every_panel():
     assert hai_window.idle_size(0) == (150, 150)
 
 
+#: `xrandr --query` on the Galaxy Book, trimmed: a 2880x1800 panel that KDE/X11
+#: drives at a 1920x1200 framebuffer, so every toolkit answer says 1920.
+XRANDR = """\
+Screen 0: minimum 320 x 200, current 1920 x 1200, maximum 16384 x 16384
+eDP-1 connected primary 1920x1200+0+0 (normal left inverted right) 344mm x 215mm
+   2880x1800    120.00 +
+   2560x1600    120.00
+   1920x1200    120.00*
+   1280x800      60.00
+HDMI-1 disconnected (normal left inverted right)
+DP-1 connected 1920x1080+1920+0 (normal left inverted right) 530mm x 300mm
+   1920x1080     60.00*+
+   1280x720      60.00
+"""
+
+
+def test_the_panel_is_read_from_its_preferred_mode_not_the_framebuffer():
+    assert hai_window.preferred_width(XRANDR, "eDP-1") == 2880
+    # The mode marked `+` wins even when `*` is on the same line, and the scan
+    # stops at the next output — DP-1's 1920 must not leak into eDP-1's answer.
+    assert hai_window.preferred_width(XRANDR, "DP-1") == 1920
+    # A disconnected output lists no modes at all.
+    assert hai_window.preferred_width(XRANDR, "HDMI-1") is None
+    assert hai_window.preferred_width(XRANDR, "eDP-2") is None
+
+
+def test_an_output_marking_no_preferred_mode_falls_back_to_its_widest():
+    unmarked = "eDP-1 connected 1920x1200+0+0\n   2880x1800  120.00\n   1920x1200  120.00*\n"
+    assert hai_window.preferred_width(unmarked, "eDP-1") == 2880
+
+
+def test_the_dense_panel_gets_a_bigger_orb_than_its_framebuffer_would():
+    """2880x1800 behind a 1920 framebuffer: 225, not the 150 Gdk alone gives."""
+    assert hai_window.idle_size(2880) == (225, 225)
+    assert hai_window.idle_size(1920) == (150, 150)
+
+
+def test_panel_width_says_nothing_rather_than_guessing():
+    # A Wayland session, or an xrandr that answered with an error: the caller
+    # falls back to the framebuffer, which is right wherever nothing scales.
+    def failed(*_args, **_kwargs):
+        raise OSError("no such file")
+
+    assert hai_window.panel_width("eDP-1", run=failed) is None
+    assert hai_window.panel_width("", run=failed) is None
+
+
 def test_defaults_survive_argparse():
     args = hai_window.parse_args([])
     assert args.size is None, "the default idle size is the panel's, not a constant"

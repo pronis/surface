@@ -31,6 +31,9 @@ import argparse
 import json
 import os
 import pathlib
+import re
+import shutil
+import subprocess
 import sys
 import urllib.parse
 
@@ -161,6 +164,10 @@ def parse_size(text):
 IDLE_DIVISOR = 12.8
 IDLE_MIN = 150
 IDLE_MAX = 300
+#: xrandr answers immediately or it is not going to.
+XRANDR_TIMEOUT_S = 2.0
+#: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".
+MODE = re.compile(r"^(\d+)x(\d+)i?$")
 
 
 def idle_size(pixels):
@@ -174,6 +181,53 @@ def idle_size(pixels):
     side = int(round(max(pixels, 0) / IDLE_DIVISOR))
     side = max(IDLE_MIN, min(IDLE_MAX, side))
     return side, side
+
+
+def preferred_width(xrandr_query, output):
+    """Native pixel width of `output` in `xrandr --query` text, or None.
+
+    The mode marked `+` is the connector's preferred one, which on a laptop
+    panel is its native resolution. An output that marks none falls back to the
+    widest mode it lists — a display never offers a mode above its own panel.
+    """
+    widths, preferred, inside = [], None, False
+    for line in xrandr_query.splitlines():
+        if line[:1].strip():  # column 0 is an output header; modes are indented
+            if inside:
+                break
+            inside = line.split()[:1] == [output]
+            continue
+        parts = line.split() if inside else []
+        mode = MODE.match(parts[0]) if parts else None
+        if mode is None:
+            continue
+        widths.append(int(mode.group(1)))
+        if preferred is None and "+" in "".join(parts[1:]):
+            preferred = int(mode.group(1))
+    return preferred or (max(widths) if widths else None)
+
+
+def panel_width(output, run=None):
+    """`output`'s own pixel width, asked of xrandr, or None where it cannot say.
+
+    The framebuffer is not the panel. KDE on X11 drives this 2880x1800 laptop
+    screen at a 1920x1200 framebuffer, and every toolkit answer — Gdk's monitor
+    geometry, its scale factor, even the millimetres it reports — describes the
+    framebuffer, so the orb came out sized for an HD screen on a dense one.
+    Only the connector's mode list says how many pixels the panel really has.
+
+    None is the ordinary answer on a Wayland session, which has no xrandr, and
+    on an X server that never scales — there the framebuffer *is* the panel.
+    """
+    if not output or not shutil.which("xrandr"):
+        return None
+    try:
+        done = (run or subprocess.run)(
+            ["xrandr", "--query"], capture_output=True, text=True, timeout=XRANDR_TIMEOUT_S
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return preferred_width(done.stdout, output) if done.returncode == 0 else None
 
 
 def parse_args(argv=None):
@@ -248,7 +302,14 @@ def main(argv=None):
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
         monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
         geometry = monitor.get_geometry()
-        args.size = idle_size(geometry.width * monitor.get_scale_factor())
+        # Never below the framebuffer: whatever is being displayed is at least
+        # that many pixels wide, whether or not xrandr had anything to add.
+        args.size = idle_size(
+            max(
+                panel_width(monitor.get_model()) or 0,
+                geometry.width * monitor.get_scale_factor(),
+            )
+        )
     width, height = args.size
 
     win = Gtk.Window(title=TITLE)

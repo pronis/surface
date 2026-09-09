@@ -20,6 +20,7 @@
    fraction of the dependency weight — the lighter renderer that still works. */
 
 import { createAvatarBridge } from "./avatar/state.js";
+import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerMessage, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
 
 const qs = new URLSearchParams(location.search);
@@ -654,98 +655,46 @@ function showSaid(text, notice = false) {
   el.dockSay.classList.toggle("notice", notice);
 }
 
+/* The window holding this page is undecorated at every size, so the page has to
+   say which of its pixels are the title bar. Never a control: a press on a text
+   box or a button is that control's own gesture, and a drag started from it
+   would take the window along instead of selecting or clicking. */
+function dragRegion(region) {
+  if (!region) return;
+  region.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && !e.target.closest("input, textarea, button, a, select")) {
+      window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
+    }
+  });
+}
+
+// The header is this page's title bar when it is the always-on window's page.
+dragRegion($("dock"));
+
 // -- the microphone ---------------------------------------------------------
 
-/* Talk instead of type. The capture is done here because a browser can already
-   do it and nothing else can — the page holds the microphone permission — and
-   the samples go out over the same authenticated socket as everything else
-   (hai_surface/voice.py). What comes back lands in the compose box rather than
-   being sent: a transcript is a draft, and pressing send stays the owner's
-   gesture, because a misheard sentence should not become a turn on its own. */
-const RECORD_RATE = 16000;
-const RECORD_CAP_S = 60;
-let mic = null;
+/* Talk instead of type. The capture, the downsample and the framing are shared
+   with the always-on window (avatar/mic.js); what stays here is how this page
+   draws it. What comes back lands in the compose box rather than being sent: a
+   transcript is a draft, and pressing send stays the owner's gesture, because a
+   misheard sentence should not become a turn on its own. */
+const microphone = createMicrophone({
+  send: (message) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
+    return true;
+  },
+  report: (state, detail) => {
+    el.composeMic.classList.toggle("recording", state === "recording");
+    el.composeMic.textContent = state === "recording" ? "Stop" : "Talk";
+    if (state === "recording") showSaid("Listening…");
+    else if (state === "sending") showSaid("Transcribing…");
+    else if (state === "error") showSaid(detail, true);
+    else showSaid("");
+  },
+});
 
-/** Whatever rate the browser gave us, at the one rate the transcriber takes.
-    Nearest-neighbour: this is speech going to a decoder, not audio anyone
-    listens to, and a resampler is a library this page will not carry. */
-function toPcm16(chunks, rate) {
-  const source = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const c of chunks) { source.set(c, at); at += c.length; }
-  const ratio = rate / RECORD_RATE;
-  const out = new Int16Array(Math.floor(source.length / ratio));
-  for (let i = 0; i < out.length; i++) {
-    const s = Math.max(-1, Math.min(1, source[Math.round(i * ratio)] || 0));
-    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-  }
-  return out;
-}
-
-function base64Of(int16) {
-  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
-  let binary = "";
-  // In 32k slices: String.fromCharCode over a whole minute of audio at once
-  // overflows the argument list and throws.
-  for (let i = 0; i < bytes.length; i += 32768) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
-  }
-  return btoa(binary);
-}
-
-async function startRecording() {
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
-    showSaid("Not connected — nothing to send a recording to.", true);
-    return;
-  }
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch (err) {
-    showSaid(`No microphone: ${err.message}`, true);
-    return;
-  }
-  const ctx = new AudioContext({ sampleRate: RECORD_RATE });
-  const source = ctx.createMediaStreamSource(stream);
-  // ScriptProcessor rather than an AudioWorklet: a worklet needs a second file
-  // fetched at runtime, and this page is served from a directory that must
-  // keep working offline. Deprecated, implemented everywhere, does the job.
-  const tap = ctx.createScriptProcessor(4096, 1, 1);
-  const chunks = [];
-  tap.onaudioprocess = (e) => {
-    chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    if (chunks.length * 4096 > ctx.sampleRate * RECORD_CAP_S) stopRecording();
-  };
-  source.connect(tap);
-  tap.connect(ctx.destination);
-  mic = { stream, ctx, tap, source, chunks };
-  el.composeMic.classList.add("recording");
-  el.composeMic.textContent = "Stop";
-  showSaid("Listening…");
-}
-
-function stopRecording() {
-  if (!mic) return;
-  const { stream, ctx, tap, source, chunks } = mic;
-  mic = null;
-  tap.onaudioprocess = null;
-  source.disconnect();
-  tap.disconnect();
-  // Every track stopped, always: the browser's recording indicator staying lit
-  // after the button says it is off is the one failure that matters here.
-  for (const track of stream.getTracks()) track.stop();
-  const rate = ctx.sampleRate;
-  ctx.close();
-  el.composeMic.classList.remove("recording");
-  el.composeMic.textContent = "Talk";
-  if (!chunks.length) { showSaid(""); return; }
-  showSaid("Transcribing…");
-  socket.send(JSON.stringify({
-    type: "voice", rate: RECORD_RATE, audio: base64Of(toPcm16(chunks, rate)),
-  }));
-}
-
-el.composeMic.onclick = () => (mic ? stopRecording() : startRecording());
+el.composeMic.onclick = () => microphone.toggle();
 
 // -- the socket -------------------------------------------------------------
 

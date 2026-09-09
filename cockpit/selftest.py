@@ -223,6 +223,7 @@ class Handler(BaseHTTPRequestHandler):
         # path since this handler is a fixed whitelist, not a directory walk.
         "/avatar/body.js": "../avatar/body.js",
         "/avatar/state.js": "../avatar/state.js",
+        "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",

@@ -39,7 +39,10 @@ function showDoing() {
   const line = $("doing");
   if (!line) return;
   const top = doing[doing.length - 1];
-  line.textContent = top ? top.label : "nothing running";
+  // Nothing running is not news: the orb is already drawing idle, and a line
+  // saying so under it is the same fact twice in a window this small.
+  line.hidden = !top;
+  line.textContent = top ? top.label : "";
   line.classList.toggle("busy", Boolean(top));
 }
 
@@ -128,8 +131,11 @@ function heard(value) {
   if (!value.text) return showSaid("heard nothing", true);
   if (!input) return;
   input.value = input.value ? `${input.value} ${value.text}` : value.text;
+  input.dispatchEvent(new Event("input"));
   input.focus();
-  showSaid(`heard: ${value.text}`);
+  // No "heard: …" line: the words are in the box, which is the same words twice
+  // in a window this small.
+  showSaid("");
 }
 
 function drop(key) {
@@ -179,10 +185,24 @@ export function attachLink() {
   const form = $("compose");
   const input = $("compose-input");
   if (form && input) {
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      if (say(input.value.trim())) input.value = "";
+    // The box grows with what is in it, up to the CSS cap, then scrolls.
+    const grow = () => {
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight}px`;
     };
+    const send = () => {
+      if (!say(input.value.trim())) return;
+      input.value = "";
+      grow();
+    };
+    form.onsubmit = (e) => { e.preventDefault(); send(); };
+    // Enter sends, shift-Enter is a new line: a textarea is here to grow, not
+    // to make the owner reach for a button that is no longer on the row.
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    input.addEventListener("input", grow);
+    grow();
   }
   /* Speak instead of typing, over the same socket and through the same shared
      recorder as the cockpit (mic.js). Shown only where there is a microphone

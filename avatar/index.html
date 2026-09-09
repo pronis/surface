@@ -15,16 +15,24 @@ body{position:relative;display:flex;flex-direction:column}
 #dock{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
   font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
 #doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* No line when nothing is running: the orb already says idle, and a permanent
+   "nothing running" under it is the same fact drawn twice. */
+#doing[hidden]{display:none}
 #doing{color:#7d8a96;display:flex;align-items:center;gap:6px}
 #doing.busy{color:#d9e1e8}
 #doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
   background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
+/* Under the compose row, not above it: the row you type in stays put directly
+   below the orb instead of being pushed around by whatever came back. */
 #say{flex:1;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
-#compose{flex:none;display:flex;gap:6px}
+#compose{flex:none;display:flex;gap:6px;align-items:flex-end}
+/* A textarea, so it grows a line at a time as you type; `link.js` sets the
+   height from the content and this caps it before it eats the window. */
 #compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
-  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font:inherit}
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font:inherit;
+  resize:none;overflow-y:auto;max-height:96px;line-height:1.4}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
 #compose button{padding:5px 10px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
@@ -54,12 +62,12 @@ body{position:relative;display:flex;flex-direction:column}
   <div class="body" id="toast-body"></div>
 </div>
 <div id="dock">
-  <p id="doing">nothing running</p>
-  <p id="say"></p>
+  <p id="doing" hidden></p>
   <form id="compose">
     <!-- No Send button: at the closed width it took half the row, and Enter is
          what anyone types into a one-line chat box anyway. -->
-    <input id="compose-input" type="text" autocomplete="off" placeholder="Say something">
+    <textarea id="compose-input" rows="1" autocomplete="off"
+              placeholder="Say something"></textarea>
     <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
       <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
            a tofu box (fc-match answers Arimo for one). -->
@@ -71,6 +79,7 @@ body{position:relative;display:flex;flex-direction:column}
     </button>
     <i id="link"></i>
   </form>
+  <p id="say"></p>
 </div>
 <pre id="out" hidden></pre>
 <pre id="toast-out" hidden></pre>

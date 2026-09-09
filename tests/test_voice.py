@@ -188,3 +188,174 @@ def test_the_wav_written_is_the_one_the_samples_describe(tmp_path):
         assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, voice.RATE)
         assert w.readframes(w.getnframes()) == pcm
     assert Path(path).stat().st_size == len(pcm) + 44
+
+
+# -- live streaming (partial transcripts) ------------------------------------
+#
+# Reads raw PCM16 off stdin like the real `--stream` contract and reports how
+# much it has heard, so the pipe is what is under test and not a model. Its
+# own `{"final": ...}` is never read — the gateway re-transcribes accurately.
+STREAMS_PARTIALS = (
+    "import sys, json\n"
+    "print(json.dumps({'ready': True}), flush=True)\n"
+    "total = 0\n"
+    "while True:\n"
+    "    chunk = sys.stdin.buffer.read(4096)\n"
+    "    if not chunk:\n"
+    "        break\n"
+    "    total += len(chunk)\n"
+    "    print(json.dumps({'partial': f'heard {total} bytes'}), flush=True)\n"
+    "print(json.dumps({'final': 'never read'}), flush=True)\n"
+)
+# Not a real path: `LiveTranscriber.start()` must fail the same way a missing
+# `HAI_VOICE_TRANSCRIBE` does, without a model installed anywhere on this box.
+NO_STREAMING_ENGINE = "/nonexistent/python -m hai_voice --stream"
+
+
+def test_the_default_stream_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
+    """Same venv-symlink rule as `command()`, for the streaming sibling."""
+    monkeypatch.delenv("HAI_VOICE_STREAM", raising=False)
+    venv = tmp_path / "hai-voice/.venv-live/bin"
+    venv.mkdir(parents=True)
+    (venv / "python").symlink_to(sys.executable)
+
+    argv = voice.stream_command(repo_root=tmp_path / "hai-surface")
+    assert argv[0] == str(venv / "python"), "the venv's own interpreter was not the one called"
+    assert argv[1:] == ["-m", "hai_voice", "--stream"]
+
+
+def test_a_stream_override_is_taken_whole(monkeypatch):
+    monkeypatch.setenv("HAI_VOICE_STREAM", "/opt/stt/bin/listen --json-stream")
+    assert voice.stream_command() == ["/opt/stt/bin/listen", "--json-stream"]
+
+
+async def test_partials_reach_only_the_connection_recording_and_the_final_still_arrives(
+    tmp_path, monkeypatch
+):
+    """He watches his own words grow; a second tab sees none of it, then the accurate text."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stream = tmp_path / "stream.py"
+    stream.write_text(STREAMS_PARTIALS)
+    final = tmp_path / "final.py"
+    final.write_text("print('the accurate transcript')\n")
+    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {final}")
+
+    gateway = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as speaker:
+            async with connect(url, additional_headers={"x-hai-token": "t"}) as bystander:
+                for ws in (speaker, bystander):
+                    seen = set()
+                    while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                        seen.add(json.loads(await ws.recv())["type"])
+
+                await speaker.send(json.dumps({
+                    "type": "voice", "rate": voice.RATE,
+                    "chunk": base64.b64encode(tone(0.5)).decode(),
+                }))
+                async with asyncio.timeout(20):
+                    while True:
+                        ev = json.loads(await speaker.recv())
+                        if ev.get("name") == "voice.partial":
+                            break
+                assert "heard" in ev["value"]["text"]
+
+                await speaker.send(json.dumps({"type": "voice", "end": True}))
+                async with asyncio.timeout(20):
+                    while True:
+                        ev = json.loads(await speaker.recv())
+                        if ev.get("name") == "voice.transcript":
+                            break
+                assert ev["value"]["text"] == "the accurate transcript"
+
+                # The bystander's socket carries nothing about the other tab's recording.
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(1):
+                        while True:
+                            ev = json.loads(await bystander.recv())
+                            assert ev.get("name") not in ("voice.partial", "voice.transcript"), (
+                                f"a connection that never asked got {ev}"
+                            )
+
+
+async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch):
+    """The cap applies to accumulated PCM the same way it does a one-shot upload."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    gateway = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+
+            # One chunk this big would itself exceed the websocket frame limit;
+            # several ordinary ones crossing the cap between them is the real shape.
+            block = base64.b64encode(b"\0" * 700_000).decode()
+            sent = 0
+            while sent <= voice.MAX_BYTES:
+                await ws.send(json.dumps({"type": "voice", "rate": voice.RATE, "chunk": block}))
+                sent += 700_000
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev.get("name") == "voice.transcript":
+                        break
+            assert "more than this accepts" in ev["value"]["error"]
+
+
+async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_path, monkeypatch):
+    """No `--stream` engine installed: partials never arrive, but the accurate final still does."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stub = tmp_path / "stt.py"
+    stub.write_text("print('hello from the microphone')\n")
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+
+    gateway = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+
+            await ws.send(json.dumps({
+                "type": "voice", "rate": voice.RATE,
+                "chunk": base64.b64encode(tone(0.2)).decode(),
+            }))
+            await ws.send(json.dumps({"type": "voice", "end": True}))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    assert ev.get("name") != "voice.partial", "a missing engine still produced one"
+                    if ev.get("name") == "voice.transcript":
+                        break
+            assert ev["value"]["text"] == "hello from the microphone"

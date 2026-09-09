@@ -39,6 +39,7 @@ caller presents it, exactly as before the split.
 | `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon`, `monitor` on Omarchy | `daemon` (own the name) or `monitor` (shadow) — see the avatar section |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
+| `HAI_VOICE_STREAM` | `../hai-voice/.venv-live/bin/python -m hai_voice --stream` | the long-lived sibling fed PCM live for partial transcripts, resolved the same way |
 | `HAI_CLAUDE_PROJECTS` | `~/.claude/projects` | where Claude Code's session logs are read from |
 | `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
 | `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
@@ -155,16 +156,24 @@ having to announce itself. *What it said* is `TEXT_MESSAGE_*`, plus the
 used to drop on the floor.
 
 **Talk** is the microphone beside Send. The page captures the microphone,
-downsamples to 16 kHz mono, and sends the samples over the socket it already
-holds as `{"type":"voice", …}` — same token, same trust boundary, no second
-port. The gateway spawns `hai-voice`'s CLI (`HAI_VOICE_TRANSCRIBE`) and answers
-**only the connection that recorded it**: a transcript is a draft in one
-person's input box, so it is not broadcast, not applied to the shared state, and
-not written to the session log where anyone opening the cockpit could replay it.
-It lands in the compose box and waits — pressing send is still a decision. The
-recording itself is written to a 0700 temp directory because a decoder needs a
-seekable file, and deleted in a `finally` whether the transcription worked or
-not.
+downsamples to 16 kHz mono, and streams each captured block over the socket it
+already holds as `{"type":"voice", rate, chunk}` — same token, same trust
+boundary, no second port — then closes the utterance with
+`{"type":"voice", end:true}`. While a chunk is arriving the gateway also feeds
+it to a second, long-lived `hai-voice` process (`HAI_VOICE_STREAM`), whose
+growing hypothesis comes back as `voice.partial` so the words appear while the
+owner is still speaking; if that process cannot start, partials just never
+arrive and the recording continues normally. `end` spawns `hai-voice`'s
+one-shot CLI (`HAI_VOICE_TRANSCRIBE`) over everything recorded, and *that*
+answer is the accurate `voice.transcript`, replacing whatever partial was
+showing. Both answer **only the connection that recorded them**: a transcript
+is a draft in one person's input box, so neither is broadcast, applied to the
+shared state, or written to the session log where anyone opening the cockpit
+could replay it. It lands in the compose box and waits — pressing send is
+still a decision. The recording itself never touches disk in the streaming
+process, and the accurate pass writes it to a 0700 temp directory only because
+a decoder needs a seekable file, deleted in a `finally` whether the
+transcription worked or not.
 
 **Modes.** The same sections, five CSS-grid layouts: *Board* (the snapshot
 tiles, and the default — it is the one mode that shows something with every
@@ -330,12 +339,15 @@ the move; the six-pixel slop still decides whether the press was a drag or a
 click, which is why growing happens on the button coming *up*.
 
 **The microphone.** The dock's mic button records through `avatar/mic.js`, the
-same recorder the cockpit uses, and the samples go out over the socket that is
-already open — `hai_surface/voice.py` spawns hai-voice's `--transcribe` and the
-transcript comes back as a `voice.transcript` event, into the compose box as a
-draft rather than straight into the conversation. The window enables WebKitGTK's
-media stream and answers the permission request itself, because a chromeless HUD
-has no chrome to answer one with. No microphone on the box means no button.
+same recorder the cockpit uses, and each block goes out live over the socket
+that is already open. `hai_surface/voice.py` feeds it to a long-lived
+`--stream` process for a growing `voice.partial` as he talks, then on stop
+spawns hai-voice's one-shot `--transcribe` over the whole recording for the
+accurate `voice.transcript` — both into the compose box as a draft rather than
+straight into the conversation, the partial first and the final replacing it.
+The window enables WebKitGTK's media stream and answers the permission request
+itself, because a chromeless HUD has no chrome to answer one with. No
+microphone on the box means no button.
 
 `--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
 `1280x800` by default, which is most of a 1536x864 desktop.

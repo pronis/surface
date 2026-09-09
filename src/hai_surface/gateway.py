@@ -52,11 +52,13 @@ def presented_token(headers) -> str | None:
 
 
 class _Client:
-    __slots__ = ("queue", "desynced")
+    __slots__ = ("queue", "desynced", "voice")
 
     def __init__(self) -> None:
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=CLIENT_QUEUE)
         self.desynced = False
+        # The one live utterance this connection is mid-recording, if any.
+        self.voice: _VoiceUtterance | None = None
 
     def offer(self, event: dict) -> None:
         try:
@@ -64,6 +66,24 @@ class _Client:
         except asyncio.QueueFull:
             # Spec 1: on overflow the surface does not replay, it resnapshots.
             self.desynced = True
+
+
+class _VoiceUtterance:
+    """One in-progress recording: the live process (if one could start) and the raw PCM for it.
+
+    The PCM is kept only for the length of the utterance, in memory, to hand
+    to the accurate one-shot `voice.transcribe()` at `end` — never written to
+    disk here, never logged, same rule as the one-shot path.
+    """
+
+    __slots__ = ("live", "pcm", "rate", "pump", "over_budget")
+
+    def __init__(self, rate: int) -> None:
+        self.live: voice.LiveTranscriber | None = None
+        self.pcm = bytearray()
+        self.rate = rate
+        self.pump: asyncio.Task | None = None
+        self.over_budget = False
 
 
 class Gateway:
@@ -167,6 +187,7 @@ class Gateway:
             pass
         finally:
             self._clients.discard(client)
+            await self._stop_voice(client)
 
     async def principal(self, connection: ServerConnection) -> str | None:
         """The name of the caller whose token was presented, or None for no/unknown token."""
@@ -226,6 +247,10 @@ class Gateway:
             await connection.send(json.dumps(self._session_list()))
         elif kind == "replay":
             await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
+        elif kind == "voice" and message.get("end"):
+            await self.voice_end(connection, client)
+        elif kind == "voice" and "chunk" in message:
+            await self.voice_chunk(connection, client, message)
         elif kind == "voice":
             await self.transcribe(connection, message)
         elif kind == "transcripts":
@@ -271,17 +296,96 @@ class Gateway:
         would put the owner's half-formed sentence on every connected client
         and into the session log, before he has decided to say it.
         """
-        thread = self.translator.session_id
         try:
             pcm = base64.b64decode(message.get("audio") or "", validate=True)
-            text = await voice.transcribe(pcm, int(message.get("rate") or voice.RATE))
-            value = {"text": text}
-        except (voice.VoiceError, ValueError, binascii.Error) as exc:
+        except (ValueError, binascii.Error) as exc:
+            await self._send_voice(connection, {"error": str(exc)})
+            return
+        value = await self._transcribe(pcm, int(message.get("rate") or voice.RATE))
+        await self._send_voice(connection, value)
+
+    async def voice_chunk(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        """One block of live PCM; starts the streaming process on an utterance's first chunk."""
+        try:
+            pcm = base64.b64decode(message.get("chunk") or "", validate=True)
+        except (ValueError, binascii.Error) as exc:
+            logger.warning("voice chunk was not base64: %s", exc)
+            return
+        utt = client.voice
+        if utt is None:
+            utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
+            try:
+                utt.live = await voice.LiveTranscriber.start()
+            except voice.VoiceError as exc:
+                # No partials this utterance; the accurate final still arrives at `end`.
+                logger.warning("live transcriber unavailable, continuing without partials: %s", exc)
+            else:
+                utt.pump = asyncio.create_task(self._pump_partials(connection, utt.live))
+        if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
+            utt.over_budget = True
+            await self._stop_voice(client)
+            await self._send_voice(connection, {
+                "error": f"{len(utt.pcm) + len(pcm)} bytes of audio is more than this accepts",
+            })
+            return
+        utt.pcm.extend(pcm)
+        if utt.live is not None:
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                await utt.live.feed(pcm)
+
+    async def voice_end(self, connection: ServerConnection, client: _Client) -> None:
+        """Stop the live process and answer with the accurate transcript of the whole utterance."""
+        utt = await self._stop_voice(client)
+        if utt is None or utt.over_budget:
+            return  # nothing recorded, or the cap already answered with an error
+        value = await self._transcribe(bytes(utt.pcm), utt.rate)
+        await self._send_voice(connection, value)
+
+    async def _stop_voice(self, client: _Client) -> _VoiceUtterance | None:
+        """Tear down whatever live utterance a connection has in progress, closed or not."""
+        utt = client.voice
+        client.voice = None
+        if utt is None:
+            return None
+        if utt.live is not None:
+            await utt.live.close()
+        if utt.pump is not None:
+            utt.pump.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await utt.pump
+        return utt
+
+    async def _pump_partials(
+        self, connection: ServerConnection, live: voice.LiveTranscriber
+    ) -> None:
+        """Fan the live process's growing hypothesis to the one connection that started it.
+
+        Same private, never-broadcast, never-logged path as `transcribe()` — a
+        partial is even more of a half-formed sentence than a final one.
+        """
+        thread = self.translator.session_id
+        try:
+            async for partial in live.partials():
+                await connection.send(json.dumps(self.stamp(
+                    event(AG.CUSTOM, thread, name="voice.partial", value={"text": partial})
+                )))
+        except ConnectionClosed:
+            pass
+
+    async def _transcribe(self, pcm: bytes, rate: int) -> dict:
+        try:
+            return {"text": await voice.transcribe(pcm, rate)}
+        except voice.VoiceError as exc:
             logger.warning("voice transcription failed: %s", exc)
-            value = {"error": str(exc)}
-        await connection.send(json.dumps(
-            self.stamp(event(AG.CUSTOM, thread, name="voice.transcript", value=value))
-        ))
+            return {"error": str(exc)}
+
+    async def _send_voice(self, connection: ServerConnection, value: dict) -> None:
+        thread = self.translator.session_id
+        await connection.send(json.dumps(self.stamp(
+            event(AG.CUSTOM, thread, name="voice.transcript", value=value)
+        )))
 
     def _session_list(self) -> dict:
         """R8: which past sessions the cockpit's replay view can pick from."""

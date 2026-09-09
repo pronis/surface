@@ -46,9 +46,12 @@ export function base64Of(int16) {
 
 /** A push-to-talk microphone.
 
-    `send(message)` is handed the finished `{type:"voice"}` frame and must put it
-    on the socket, or return false when there is nothing to put it on.
-    `report(state, detail)` is how the page draws it: `"recording"`,
+    `send(message)` is handed each `{type:"voice"}` frame and must put it
+    on the socket, or return false when there is nothing to put it on. Each
+    captured block goes out as its own `chunk` frame as it is captured — for
+    the partial transcript to grow while the owner is still speaking rather
+    than only once he stops — and stop() closes the utterance with an `end`
+    frame. `report(state, detail)` is how the page draws it: `"recording"`,
     `"sending"`, `"idle"`, or `"error"` with a reason.
  */
 export function createMicrophone({ send, report }) {
@@ -68,20 +71,26 @@ export function createMicrophone({ send, report }) {
     // file fetched at runtime, and these pages are served from a directory that
     // must keep working offline. Deprecated, implemented everywhere, does the job.
     const tap = ctx.createScriptProcessor(4096, 1, 1);
-    const chunks = [];
+    let sent = 0;
+    let heardAnything = false;
     tap.onaudioprocess = (e) => {
-      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      if (chunks.length * 4096 > ctx.sampleRate * RECORD_CAP_S) stop();
+      heardAnything = true;
+      sent += 4096;
+      send({
+        type: "voice", rate: RECORD_RATE,
+        chunk: base64Of(toPcm16([e.inputBuffer.getChannelData(0)], ctx.sampleRate)),
+      });
+      if (sent > ctx.sampleRate * RECORD_CAP_S) stop();
     };
     source.connect(tap);
     tap.connect(ctx.destination);
-    open = { stream, ctx, tap, source, chunks };
+    open = { stream, ctx, tap, source, heard: () => heardAnything };
     report("recording");
   }
 
   function stop() {
     if (!open) return;
-    const { stream, ctx, tap, source, chunks } = open;
+    const { stream, ctx, tap, source, heard } = open;
     open = null;
     tap.onaudioprocess = null;
     source.disconnect();
@@ -89,14 +98,11 @@ export function createMicrophone({ send, report }) {
     // Every track stopped, always: the browser's recording indicator staying
     // lit after the button says it is off is the one failure that matters here.
     for (const track of stream.getTracks()) track.stop();
-    const rate = ctx.sampleRate;
     ctx.close();
-    if (!chunks.length) { report("idle"); return; }
-    const sent = send({
-      type: "voice", rate: RECORD_RATE, audio: base64Of(toPcm16(chunks, rate)),
-    });
-    report(sent === false ? "error" : "sending",
-           sent === false ? "Not connected — nothing to send a recording to." : "");
+    if (!heard()) { report("idle"); return; }
+    const ok = send({ type: "voice", end: true });
+    report(ok === false ? "error" : "sending",
+           ok === false ? "Not connected — nothing to send a recording to." : "");
   }
 
   return {

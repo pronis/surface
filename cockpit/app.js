@@ -678,6 +678,11 @@ dragRegion($("dock"));
    draws it. What comes back lands in the compose box rather than being sent: a
    transcript is a draft, and pressing send stays the owner's gesture, because a
    misheard sentence should not become a turn on its own. */
+// Whatever was already in the box when the mic opened, frozen there so a
+// growing partial — and then the final transcript — appends after it rather
+// than after its own last partial, which would double it up.
+let voicePrefix = null;
+
 const microphone = createMicrophone({
   send: (message) => {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
@@ -687,8 +692,10 @@ const microphone = createMicrophone({
   report: (state, detail) => {
     el.composeMic.classList.toggle("recording", state === "recording");
     el.composeMic.textContent = state === "recording" ? "Stop" : "Talk";
-    if (state === "recording") showSaid("Listening…");
-    else if (state === "sending") showSaid("Transcribing…");
+    if (state === "recording") {
+      voicePrefix = el.composeInput.value;
+      showSaid("Listening…");
+    } else if (state === "sending") showSaid("Transcribing…");
     else if (state === "error") showSaid(detail, true);
     else showSaid("");
   },
@@ -902,13 +909,21 @@ function custom(ev) {
       for (const b of card.querySelectorAll(".buttons button")) b.disabled = false;
     }
     pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
+  } else if (ev.name === "voice.partial") {
+    // The growing hypothesis, into the same box the final text lands in —
+    // never onto the status line, which stays for the accurate one.
+    if (typeof value.text === "string") {
+      const prefix = voicePrefix || "";
+      el.composeInput.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
+    }
   } else if (ev.name === "voice.transcript") {
+    const prefix = voicePrefix || "";
+    voicePrefix = null;
     if (value.error) {
       showSaid(`Could not transcribe that: ${value.error}`, true);
     } else if (value.text) {
       // Into the box, not into the conversation — see the microphone section.
-      el.composeInput.value = el.composeInput.value
-        ? `${el.composeInput.value} ${value.text}` : value.text;
+      el.composeInput.value = prefix ? `${prefix} ${value.text}` : value.text;
       el.composeInput.focus();
       showSaid(`Heard: ${value.text}`);
     } else {

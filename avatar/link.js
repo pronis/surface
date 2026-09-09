@@ -101,6 +101,9 @@ function handle(ev) {
       // A notification is the system addressing its owner, so it belongs on
       // the same line as a reply, marked — the toast says it once and goes.
       if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
+      // The growing hypothesis while he is still speaking, in the same box
+      // the final transcript lands in — never on the status line beside it.
+      else if (ev.name === "voice.partial") heardPartial(ev.value || {});
       // A transcript lands in the box as a draft, never as a turn: the send is
       // the owner's gesture, because a misheard sentence must not become one.
       else if (ev.name === "voice.transcript") heard(ev.value || {});
@@ -123,14 +126,29 @@ function dragRegion(region) {
   });
 }
 
+// Whatever was already in the compose box when the mic opened, frozen there
+// so a growing partial — and then the final transcript — is appended after
+// it rather than after its own last partial, which would double it up.
+let voicePrefix = null;
+
+function heardPartial(value) {
+  const input = $("compose-input");
+  if (!input || typeof value.text !== "string") return;
+  const prefix = voicePrefix || "";
+  input.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
+  input.dispatchEvent(new Event("input"));
+}
+
 function heard(value) {
   const input = $("compose-input");
   const mic = $("mic");
+  const prefix = voicePrefix || "";
+  voicePrefix = null;
   if (mic) mic.disabled = false;
   if (value.error) return showSaid(`could not transcribe that: ${value.error}`, true);
   if (!value.text) return showSaid("heard nothing", true);
   if (!input) return;
-  input.value = input.value ? `${input.value} ${value.text}` : value.text;
+  input.value = prefix ? `${prefix} ${value.text}` : value.text;
   input.dispatchEvent(new Event("input"));
   input.focus();
   // No "heard: …" line: the words are in the box, which is the same words twice
@@ -218,8 +236,10 @@ export function attachLink() {
       report: (state, detail) => {
         mic.classList.toggle("recording", state === "recording");
         mic.disabled = state === "sending";
-        if (state === "recording") showSaid("listening…");
-        else if (state === "sending") showSaid("transcribing…");
+        if (state === "recording") {
+          voicePrefix = input ? input.value : "";
+          showSaid("listening…");
+        } else if (state === "sending") showSaid("transcribing…");
         else if (state === "error") showSaid(detail, true);
       },
     });

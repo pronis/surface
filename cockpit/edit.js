@@ -162,6 +162,27 @@
   picker.hidden = true;
   gridEl.appendChild(picker);
 
+  // -- resize the window ---------------------------------------------------
+
+  // A grip that resizes the *window*, not a panel: bottom-left, because the
+  // window is anchored to the work area's top-right corner and that corner
+  // must not move under a resize. It posts through the same seam app.js's
+  // own header drag already uses (`hai.postMessage`) — the window is what
+  // turns the flag into a native resize (hai_window.py's on_page_message +
+  // begin_resize_drag), the same way it turns {drag:true} into a move.
+  // `.edit-only` is what keeps it invisible, and so inert, outside edit mode
+  // — the same gate `#edit-rows`/`#edit-restore` already use, so there is no
+  // second listener to add or remove on every toggle.
+  const resizeGrip = document.createElement("div");
+  resizeGrip.id = "edit-resize";
+  resizeGrip.className = "edit-only";
+  resizeGrip.title = "Drag to resize the window";
+  resizeGrip.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    window.webkit?.messageHandlers?.hai?.postMessage({ resize: "corner" });
+  });
+  document.body.appendChild(resizeGrip);
+
   let hoverCell = null;
 
   gridEl.addEventListener("mousemove", (e) => {

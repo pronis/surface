@@ -54,6 +54,11 @@ COCKPIT = "cockpit"
 # The pre-migration shared file, still read when no per-principal store exists:
 # on that box every caller holds this one secret already, so nothing is widened.
 DEFAULT_TOKEN_FILE = "~/.config/hai/token"
+# Where the cockpit's own size — the one the owner last dragged the resize
+# grip to — is remembered across restarts. State, not config: the owner never
+# edits this file by hand, which is what puts it under `state` rather than
+# beside the token and the layout document under `config`.
+WINDOW_STATE_FILE = "~/.local/state/hai/window.json"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
 # Hyprland only: how long to keep asking the compositor to place a window it
@@ -61,6 +66,13 @@ SCREENSHOT_SETTLE_MS = 1200
 # actually takes, and short enough that a window it will never map says so.
 PLACEMENT_RETRY_MS = 120
 PLACEMENT_TRIES = 25
+# `configure-event` fires on every pixel of an interactive resize; collecting
+# a whole drag into one write is the same idea as `cockpit/edit.js`'s own
+# `persistSoon()` debounce, for the same reason — the disk write is not free
+# and the pointer is still moving.
+STATE_SAVE_DEBOUNCE_MS = 400
+# The floor a resize drag may not take the cockpit below — see `resize_to`.
+MIN_DASHBOARD = (480, 320)
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
@@ -155,6 +167,59 @@ def parse_size(text):
         return None
     w, _, h = str(text).lower().partition("x")
     return int(w), int(h)
+
+
+def read_window_size(path=WINDOW_STATE_FILE):
+    """The window size last saved by a resize, as (width, height), or None.
+
+    Read at startup as the default for `--dashboard-size`. A missing file is
+    the ordinary case — nobody has dragged the grip yet — and a corrupt one
+    must not stop the window opening either: both come back as None rather
+    than raising, the same way `read_token` treats a missing token.
+    """
+    try:
+        data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
+        width, height = int(data["width"]), int(data["height"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
+              file=sys.stderr)
+        return None
+    if width <= 0 or height <= 0:
+        print(f"hai-window: {path} holds a non-positive size {width}x{height}; using the default",
+              file=sys.stderr)
+        return None
+    return width, height
+
+
+def write_window_size(size, path=WINDOW_STATE_FILE):
+    """Persist `size` = (width, height) to `path`, replacing it whole.
+
+    Written to a temp file and renamed, the way `layout.py`'s own `write`
+    does: `configure-event` fires repeatedly while the pointer is still
+    moving, and a reader must never catch this file half-written.
+    """
+    width, height = size
+    target = pathlib.Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"width": int(width), "height": int(height)}), encoding="utf-8")
+    tmp.replace(target)
+
+
+def default_dashboard_size(env, path=WINDOW_STATE_FILE):
+    """`--dashboard-size`'s own default: the env override, then the size the
+    owner last dragged the grip to, then the shipped constant.
+
+    A CLI `--dashboard-size` still wins over all three — argparse only reaches
+    this default when the flag was not passed on the command line.
+    """
+    explicit = env("HAI_WINDOW_DASHBOARD_SIZE")
+    if explicit:
+        return explicit
+    saved = read_window_size(path)
+    return f"{saved[0]}x{saved[1]}" if saved else "1280x800"
 
 
 #: The idle orb reads as the same size object on any panel: 150px on a 1920
@@ -277,7 +342,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--dashboard-size",
         type=parse_size,
-        default=env("HAI_WINDOW_DASHBOARD_SIZE", "1280x800"),
+        default=default_dashboard_size(env),
         help="window size grown to on click, before loading the cockpit",
     )
     return p.parse_args(argv)  # argparse runs `type` over a string default too
@@ -319,7 +384,14 @@ def main(argv=None):
 
     win = Gtk.Window(title=TITLE)
     win.set_decorated(False)
-    win.set_resizable(False)
+    # Resizable, even though every ordinary size change is this file's own
+    # `win.resize()` call: `set_resizable(False)` makes GTK pin the WM size
+    # hints' min and max to the current size, and a WM honours those hints
+    # over a `begin_resize_drag` request — the edit-mode grip would ask and
+    # be silently clamped straight back. Nothing else here gives the WM a way
+    # to resize the window (it is undecorated, so there are no border handles
+    # to grab), so this widens nothing outside the grip's own gesture.
+    win.set_resizable(True)
     win.set_skip_taskbar_hint(True)
     win.set_skip_pager_hint(True)
     # Both hints must be set before the window is mapped: with a WM, GTK sends
@@ -461,6 +533,39 @@ def main(argv=None):
         anchor()  # a position asked for before the map, so there is no jump
     win.connect("map-event", anchor)  # a WM that ignored the initial position
 
+    # Phase 5: the owner drags the cockpit's own resize grip and the new size
+    # outlives this run. `configure-event` carries it directly — never
+    # `win.get_size()`, which answers with the size the window just *left*
+    # until the resize has been through the compositor, the same gotcha
+    # `anchor()` above is built around.
+    state_save = {"timer": None}
+
+    def persist_size_soon(size):
+        if state_save["timer"] is not None:
+            GLib.source_remove(state_save["timer"])
+
+        def flush():
+            state_save["timer"] = None
+            try:
+                write_window_size(size)
+            except OSError as exc:
+                print(f"hai-window: could not save the window size: {exc}", file=sys.stderr)
+            return False
+
+        state_save["timer"] = GLib.timeout_add(STATE_SAVE_DEBOUNCE_MS, flush)
+
+    def on_configure(_widget, event):
+        # Only the dashboard size is ever worth remembering: the idle orb's
+        # size is `--size`'s own business (it is never dragged), and saving
+        # it here would overwrite a good saved dashboard size with the orb's
+        # on every ordinary open/close toggle.
+        if ui["level"] == 1:
+            ui["size"] = (event.width, event.height)
+            persist_size_soon(ui["size"])
+        return False
+
+    win.connect("configure-event", on_configure)
+
     # Click transitions the small chromeless avatar into the full cockpit
     # dashboard: grow the window first, then load the dashboard page into the
     # same view, rather than navigating in place at the idle size — the
@@ -486,6 +591,14 @@ def main(argv=None):
         ui["size"] = size
         win.set_size_request(width, height)
         win.resize(width, height)
+        # The size request is also the WM's minimum-size hint, so leaving it at
+        # the size just asked for would let the edit-mode grip grow the window
+        # and never shrink it. Relaxed to a floor once the resize has been
+        # asked for: small enough that any deliberate drag inward is honoured,
+        # large enough that the cockpit never becomes a sliver nothing can be
+        # read in or grabbed back from.
+        if ui["level"] == 1:
+            win.set_size_request(*MIN_DASHBOARD)
         if on_hyprland:
             anchor_hyprland(size)
         else:
@@ -537,7 +650,7 @@ def main(argv=None):
     # that answer, and it only arms the gesture: the slop below still decides
     # whether the press was a move or a click.
     DRAG_SLOP = 6  # px of travel before a press is a move, not a click
-    press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False}
+    press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False}
 
     def on_orb(event):
         return ui["orb"] is not None and event.y <= ui["orb"]
@@ -545,22 +658,34 @@ def main(argv=None):
     def on_press(_widget, event):
         if event.button == 1:
             # The orb is a handle without being told; anything else has to ask.
-            press.update(x=event.x_root, y=event.y_root, armed=True, drag=on_orb(event))
+            # `resize` always starts False here too: it is armed only by the
+            # grip's own message (below), never by where the press landed.
+            press.update(x=event.x_root, y=event.y_root, armed=True, drag=on_orb(event),
+                         resize=False)
         elif event.button == 3:
             show_avatar()
         return False
 
     def on_motion(_widget, event):
-        if not (press["armed"] and press["drag"]):
+        if not (press["armed"] and (press["drag"] or press["resize"])):
             return False
         if abs(event.x_root - press["x"]) + abs(event.y_root - press["y"]) < DRAG_SLOP:
             return False
-        # Hand the move to the window manager: it owns the pointer grab, the
-        # snapping and the multi-monitor edges, and on Wayland it is the only
-        # thing that may move a window at all.
+        # Hand the gesture to the window manager: it owns the pointer grab,
+        # the snapping and the multi-monitor edges, and on Wayland it is the
+        # only thing that may move or resize a window at all.
         press["armed"] = False
-        ui["dragged"] = True
-        win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
+        if press["resize"]:
+            press["resize"] = False
+            # SOUTH_WEST: the grip sits at the bottom-left, and the corner
+            # this window is anchored from — the top-right — must not move
+            # under a resize the way it would if the WM picked any other edge.
+            win.begin_resize_drag(
+                Gdk.WindowEdge.SOUTH_WEST, 1, int(event.x_root), int(event.y_root), event.time
+            )
+        else:
+            ui["dragged"] = True
+            win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
         return True
 
     def on_release(_widget, event):
@@ -571,8 +696,9 @@ def main(argv=None):
         return False
 
     # The page asks for the cockpit; the window is what can grow to hold it.
-    # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button — a
-    # page-to-window seam narrow enough to name in one line, and the only one.
+    # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button, and
+    # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
+    # grip — a page-to-window seam narrow enough to name in one line each.
     def on_page_message(_manager, message):
         try:
             asked = json.loads(message.get_js_value().to_json(0))
@@ -584,6 +710,8 @@ def main(argv=None):
             show_dashboard()
         elif asked.get("drag") is True:
             press["drag"] = True
+        elif asked.get("resize") == "corner":
+            press["resize"] = True
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = float(asked["orb"])
 

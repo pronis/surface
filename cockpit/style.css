@@ -727,3 +727,19 @@ body[data-edit] .edit-only { display: flex; }
   padding: 5px 8px; border-radius: 3px; font-size: var(--fs-2); color: var(--ink); cursor: pointer;
 }
 #edit-picker li:hover { background: var(--layer-3); }
+/* Phase 5: the window's own resize grip. Fixed to the viewport, not the grid
+   — it moves the OS window, so it has to sit at that window's own corner
+   whatever the page underneath is scrolled or laid out to. Bottom-left,
+   diagonal glyph pointing the way a drag from there grows the window: the
+   same corner `hai_window.py` resizes from and the opposite of the one it
+   stays anchored to. `.edit-only` (edit.js) is what hides and so disarms it
+   outside edit mode. */
+#edit-resize {
+  position: fixed; z-index: 5; left: 0; bottom: 0; width: 18px; height: 18px;
+  cursor: sw-resize;
+  background: linear-gradient(135deg, transparent 0 50%, rgba(var(--teal), .45) 50% 100%);
+  border-radius: 0 var(--r-s) 0 0;
+}
+#edit-resize:hover {
+  background: linear-gradient(135deg, transparent 0 50%, var(--accent) 50% 100%);
+}

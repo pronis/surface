@@ -225,3 +225,73 @@ def test_a_box_with_no_token_store_still_gets_the_shared_file(tmp_path):
 
     assert chosen == str(legacy)
     assert hai_window.read_token(chosen) == "shared-local-token"
+
+
+# -- Phase 5: the resize grip's saved size -----------------------------------
+
+
+def test_a_saved_size_reads_back_what_was_written(tmp_path):
+    path = tmp_path / "state" / "window.json"  # a directory that does not exist yet
+
+    hai_window.write_window_size((1400, 900), path=str(path))
+
+    assert hai_window.read_window_size(path=str(path)) == (1400, 900)
+
+
+def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
+    # The ordinary case on a box where the grip has never been dragged: this
+    # must not stop the window opening, so it comes back as None rather than
+    # raising. Silent, unlike a corrupt file below — a box's very first run
+    # is not a warning.
+    assert hai_window.read_window_size(path=str(tmp_path / "nope.json")) is None
+    assert capsys.readouterr().err == ""
+
+
+def test_a_corrupt_state_file_reads_as_no_saved_size(tmp_path, capsys):
+    path = tmp_path / "window.json"
+    path.write_text("{not json", encoding="utf-8")
+
+    assert hai_window.read_window_size(path=str(path)) is None
+    assert "not a saved window size" in capsys.readouterr().err
+
+
+def test_a_state_file_missing_a_dimension_reads_as_no_saved_size(tmp_path, capsys):
+    path = tmp_path / "window.json"
+    path.write_text('{"width": 1400}', encoding="utf-8")
+
+    assert hai_window.read_window_size(path=str(path)) is None
+    assert "not a saved window size" in capsys.readouterr().err
+
+
+def test_a_non_positive_saved_size_is_rejected(tmp_path, capsys):
+    # A size of 0 or less is not a window anyone could see; trusting it would
+    # hand `--dashboard-size` a value `parse_size`'s own callers never produce.
+    path = tmp_path / "window.json"
+    path.write_text('{"width": 0, "height": 800}', encoding="utf-8")
+
+    assert hai_window.read_window_size(path=str(path)) is None
+    assert "non-positive size" in capsys.readouterr().err
+
+
+def test_default_dashboard_size_prefers_the_env_over_the_saved_size(tmp_path):
+    path = tmp_path / "window.json"
+    hai_window.write_window_size((1400, 900), path=str(path))
+
+    assert hai_window.default_dashboard_size(
+        lambda k: "1600x1000" if k == "HAI_WINDOW_DASHBOARD_SIZE" else None, path=str(path)
+    ) == "1600x1000"
+
+
+def test_default_dashboard_size_falls_back_to_the_saved_size(tmp_path):
+    path = tmp_path / "window.json"
+    hai_window.write_window_size((1400, 900), path=str(path))
+
+    assert hai_window.default_dashboard_size(lambda _k: None, path=str(path)) == "1400x900"
+
+
+def test_default_dashboard_size_falls_back_to_the_shipped_constant(tmp_path):
+    # Neither an env override nor a save yet — the box's very first run.
+    assert (
+        hai_window.default_dashboard_size(lambda _k: None, path=str(tmp_path / "nope.json"))
+        == "1280x800"
+    )

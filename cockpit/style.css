@@ -96,6 +96,26 @@ h1 span { color: var(--dim); }
    is 70px of header height the panels below never get back, and the title, the
    modes and the strip fit beside it with room to spare. */
 .dock { position: absolute; top: 9px; right: 16px; display: flex; }
+/* Edit and voice, pinned the same way as the face they sit beside — absolute,
+   not a flex sibling, so they never fight the title/modes/strip row for width.
+   right's math: the dock's own right offset (16px) plus its face canvas
+   (51px) plus a 10px gap, so this strip's right edge lands exactly at the
+   face's left edge whatever the viewport. height matches the canvas (51px)
+   so align-items:center puts both buttons on its centreline, not the dock's
+   status pill below it. */
+.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px); height: 51px;
+  display: flex; align-items: center; gap: 6px; }
+.head-btn {
+  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+  border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); color: var(--dim);
+}
+.head-btn:hover { color: var(--ink); }
+.head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
+.head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
+/* Lives here rather than beside .modes button.active: it lights the same way
+   (teal, the running state's colour) but keys off body[data-edit], the flag
+   Phase 4's edit mode sets, rather than off a click on the button itself. */
+body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 /* What it is doing and what it last said: one row of its own under the strip,
    and no row at all while both are empty — a header that grows by a line for a
    notification takes that line from every panel below it. */

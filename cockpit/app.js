@@ -44,7 +44,8 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   replayEvent: $("replay-event"),
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
-  composeMic: $("compose-mic"), dockDoing: $("dock-doing"), dockSay: $("dock-say"),
+  composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
@@ -695,6 +696,10 @@ const microphone = createMicrophone({
   report: (state, detail) => {
     el.composeMic.classList.toggle("recording", state === "recording");
     el.composeMic.textContent = state === "recording" ? "Stop" : "Talk";
+    // One microphone, two buttons: the header one is an icon with no label to
+    // swap, so it only ever needs the state a glance can read from across the
+    // page — recording or not.
+    el.headMic.classList.toggle("recording", state === "recording");
     if (state === "recording") {
       voicePrefix = el.composeInput.value;
       showSaid("Listening…");
@@ -705,6 +710,15 @@ const microphone = createMicrophone({
 });
 
 el.composeMic.onclick = () => microphone.toggle();
+el.headMic.onclick = () => microphone.toggle();
+
+// Edit mode itself is Phase 4's; this is only the seam it lands on — a data
+// attribute so any panel or style can key off "is the layout editable" without
+// this file knowing what edit mode does.
+el.headEdit.onclick = () => {
+  if (document.body.dataset.edit) delete document.body.dataset.edit;
+  else document.body.dataset.edit = "on";
+};
 
 // -- the socket -------------------------------------------------------------
 

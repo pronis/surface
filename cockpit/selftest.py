@@ -145,6 +145,10 @@ BROKEN_PAGE_FIXTURE = {
 }
 
 posted: list[str] = []
+# Every {type:"voice"} frame the fake gateway receives, in order — the same
+# spot `posted` fills for the approvals REST, so the header mic's click leg can
+# assert it produced the same wire shape avatar/mic.js's compose-box caller does.
+voice_frames: list[dict] = []
 
 # A scripted reply for the compose box: the same {id, choices:[{delta,
 # finish_reason}]} shape sources.chat_frames yields off the real SSE wire, fed
@@ -346,6 +350,12 @@ class Handler(BaseHTTPRequestHandler):
                                    "events": session_log.get(session_id, [])}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "voice":
+                # No reply needed: avatar/mic.js does not wait on one, and the
+                # header-button leg reads this list directly rather than off
+                # anything drawn on the page.
+                voice_frames.append(message)
+                continue
             if message.get("type") != "approval":
                 continue
             # The answer leaves as REST, exactly as the gateway does it, and the
@@ -494,6 +504,30 @@ BUTTON = """(() => {
   return {x: r.x + r.width / 2, y: r.y + r.height / 2, label: b.textContent};
 })()"""
 
+# Text alone cannot prove a control is reachable rather than merely present and
+# stacked under something else — these are what the layout leg reads instead.
+HEAD_RECTS = """(() => {
+  const rectOf = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {x: r.x, y: r.y, right: r.right, width: r.width, height: r.height,
+            inHeader: !!el.closest('header')};
+  };
+  return {edit: rectOf('head-edit'), mic: rectOf('head-mic'), dock: rectOf('dock')};
+})()"""
+HEAD_MIC_CENTER = """(() => {
+  const r = document.getElementById('head-mic').getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+HEAD_EDIT_CENTER = """(() => {
+  const r = document.getElementById('head-edit').getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
+                   ".classList.contains('recording')}))()")
+EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
+
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
 # Loading a replay opens the reader over the page. An open <dialog> makes
 # everything behind it inert, so the check reads it and then closes it — the
@@ -589,6 +623,11 @@ def main() -> int:
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
+         # A headless profile has no getUserMedia permission prompt to answer
+         # and no real microphone either; these two make the mic leg exercise
+         # avatar/mic.js's real capture path against a synthesized device
+         # rather than skip it or hang waiting on a dialog that never appears.
+         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
          "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={DEBUG_PORT}",
          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],
@@ -616,6 +655,58 @@ def main() -> int:
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
+
+        # The header controls: reachable (inside <header>, left of the face
+        # and never under it), and each wired to the thing it names rather than
+        # painted and inert. The mic leg drives avatar/mic.js's real capture
+        # path — the fake-device flags on the browser stand in for a microphone
+        # headless Chrome does not have — so what lands in voice_frames is the
+        # same {type:"voice"} shape a real utterance produces, not a stub.
+        rects = cdp.evaluate(HEAD_RECTS)
+        head_problems = []
+        dock_rect = rects.get("dock")
+        for name in ("edit", "mic"):
+            r = rects.get(name)
+            if not r:
+                head_problems.append(f"#head-{name} not found")
+                continue
+            if not r["inHeader"]:
+                head_problems.append(f"#head-{name} is not inside <header>")
+            if not dock_rect or r["right"] > dock_rect["x"] + 0.5:
+                head_problems.append(
+                    f"#head-{name} overlaps or sits right of #dock: {r} vs {dock_rect}")
+        if head_problems:
+            return fail("; ".join(head_problems), rects)
+
+        mic_pos = cdp.evaluate(HEAD_MIC_CENTER)
+        cdp.click(mic_pos["x"], mic_pos["y"])
+        recording = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
+        if not recording or not recording["recording"]:
+            return fail(f"clicking #head-mic did not paint it recording: {recording}")
+        got = until(lambda: len(voice_frames), lambda n: n > 0, 5)
+        if not got:
+            return fail("clicking #head-mic sent no voice frame to the fake gateway")
+        chunk = voice_frames[0]
+        if chunk.get("type") != "voice" or chunk.get("rate") != 16000 or "chunk" not in chunk:
+            return fail(f"header mic's frame shape wrong: {chunk}")
+        cdp.click(mic_pos["x"], mic_pos["y"])
+        stopped = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
+        if not stopped or stopped["recording"]:
+            return fail(f"clicking #head-mic again did not stop it: {stopped}")
+        ended = until(lambda: any(f.get("end") for f in voice_frames), lambda v: v, 5)
+        if not ended:
+            return fail(f"stopping the header mic never sent the end frame: {voice_frames[-3:]}")
+        mic_frames = len(voice_frames)
+
+        edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
+        cdp.click(edit_pos["x"], edit_pos["y"])
+        edit_on = cdp.evaluate(EDIT_STATE)
+        if edit_on != "on":
+            return fail(f"clicking #head-edit did not set body[data-edit]: {edit_on!r}")
+        cdp.click(edit_pos["x"], edit_pos["y"])
+        edit_off = cdp.evaluate(EDIT_STATE)
+        if edit_off is not None:
+            return fail(f"clicking #head-edit again did not clear body[data-edit]: {edit_off!r}")
 
         # Compose box: send a turn, the streamed reply renders as it arrives.
         # The fake gateway piggybacks the broken-page rewrite on this same
@@ -773,6 +864,8 @@ def main() -> int:
         print(f"ok activity  {len(before['rows'])} rows, tool preview truncated")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
+        print(f"ok headbtn   edit+mic left of #dock, mic click -> {mic_frames} voice frame(s) "
+              f"incl. end, edit click toggles body[data-edit]")
         print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")

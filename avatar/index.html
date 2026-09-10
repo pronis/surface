@@ -8,14 +8,19 @@ body{position:relative;display:flex;flex-direction:column}
 /* The raster stays 320x320 (body.js draws in those coordinates); the element
    scales to whatever window is holding it, so the standalone window can be
    any size without the orb being cropped or stranded in empty space. */
-#avatar-canvas{display:block;flex:none;width:100%;height:auto;aspect-ratio:1}
+#face{position:relative;flex:none}
+#avatar-canvas{display:block;width:100%;height:auto;aspect-ratio:1}
 /* The closed window is the orb *and* its dock: what is running, the last thing
    said, and the row that takes a sentence typed or spoken. There is no orb-only
    state — a face that cannot be answered was the whole complaint. */
 #dock{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
   font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
-/* The right margin is the microphone's corner: it floats over this strip. */
-#doing,#say{margin:0 34px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The state and the microphone share one line directly under the orb: the
+   label is what the face is doing, the button is how you answer it. */
+#status{position:relative;flex:none;display:flex;align-items:center;justify-content:center;
+  min-height:26px}
+#state-label{font:700 15px/1 system-ui,sans-serif;letter-spacing:.06em;color:#7c8894}
+#doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* No line when nothing is running: the orb already says idle, and a permanent
    "nothing running" under it is the same fact drawn twice. */
 #doing[hidden]{display:none}
@@ -36,17 +41,25 @@ body{position:relative;display:flex;flex-direction:column}
   border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
   resize:none;overflow-y:auto;max-height:96px;line-height:1.4}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
-/* Out of the compose row and up under the orb: in the row it took width the
-   sentence needed. Inside the dock and not over the canvas, because the window
-   treats every click above the orb's bottom edge as "open the cockpit"
-   (hai_window.py's `on_orb`) — a mic up there would never get its own click. */
-#mic{position:absolute;right:10px;top:0;z-index:1;display:flex;align-items:center;
+/* Out of the compose row and onto the label's line: in the row it took width
+   the sentence needed. Still inside the dock and not over the canvas, because
+   the window treats every click above the orb's bottom edge as "open the
+   cockpit" (hai_window.py's `on_orb`) — a mic up there never gets its own. */
+#mic{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:1;
+  display:flex;align-items:center;
   padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
 #mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);
   background:rgba(248,113,113,.14)}
 #mic.thinking{opacity:.5}
-#link{width:6px;height:6px;border-radius:50%;background:#7d8a96;align-self:center}
+/* On the orb's own top-right, sat on the ring at 45 degrees: the link is a
+   property of the face, not of the compose row it used to sit in. Percentages
+   of #face, which is square, so they hold at any window size: the orb's
+   radius is 118 of the raster's 320, and 118 x cos(45) is 83.4 either way
+   from the centre — (160+83.4, 160-83.4) over 320. On the orb's dark edge
+   rather than on the ring, which glows and changes colour under it. */
+#link{position:absolute;left:76.1%;top:23.9%;transform:translate(-50%,-50%);
+  width:7px;height:7px;border-radius:50%;background:#7d8a96}
 #link.live{background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.55)}
 #link.offline,#link.unauthorized{background:#ef4444}
 #link.connecting{background:#f59e0b}
@@ -61,24 +74,30 @@ body{position:relative;display:flex;flex-direction:column}
 #toast .body{opacity:.82;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical}
 </style>
-<canvas id="avatar-canvas" width="320" height="320"></canvas>
+<div id="face">
+  <canvas id="avatar-canvas" width="320" height="320"></canvas>
+  <i id="link"></i>
+</div>
 <div id="toast" hidden>
   <div class="app" id="toast-app"></div>
   <div class="summary" id="toast-summary"></div>
   <div class="body" id="toast-body"></div>
 </div>
 <div id="dock">
-  <!-- Beside the orb rather than in the compose row: the row is the sentence,
-       and the strip under the label was empty. -->
-  <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
-    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
-         a tofu box (fc-match answers Arimo for one). -->
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
-         stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-      <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
-      <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
-    </svg>
-  </button>
+  <div id="status">
+    <span id="state-label">IDLE</span>
+    <!-- On the label's line rather than in the compose row: the row is the
+         sentence, and the strip beside the label was empty. -->
+    <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
+      <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
+           a tofu box (fc-match answers Arimo for one). -->
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
+        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
+      </svg>
+    </button>
+  </div>
   <p id="doing" hidden></p>
   <p id="say"></p>
   <form id="compose">
@@ -86,7 +105,6 @@ body{position:relative;display:flex;flex-direction:column}
          what anyone types into a one-line chat box anyway. -->
     <textarea id="compose-input" rows="1" autocomplete="off"
               placeholder="Say something"></textarea>
-    <i id="link"></i>
   </form>
 </div>
 <pre id="out" hidden></pre>

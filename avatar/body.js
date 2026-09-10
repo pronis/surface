@@ -11,8 +11,12 @@
 (function () {
   "use strict";
   const W = 320, H = 320;
-  const CX = 160, CY = 138, ORB_R = 86, RING_R = ORB_R + 16, RING_W = 7;
-  const LABEL_Y = CY + ORB_R + 34;
+  // The orb is centred and sized to fill the raster: the state label is a DOM
+  // element beside the microphone now (avatar/index.html's #status), not a line
+  // painted at the bottom of this canvas, so the strip it used to occupy was
+  // empty pixels between the face and whatever the dock says next. ORB_R is the
+  // largest that keeps the ring's 22px glow inside the raster.
+  const CX = W / 2, CY = H / 2, ORB_R = 118, RING_R = ORB_R + 16, RING_W = 7;
   const STATES = ["idle", "listening", "thinking", "speaking", "working"];
   const CUES = ["success", "uncertainty", "warning"];
   const CUE_MS = 1200;
@@ -71,6 +75,11 @@
   window.setAvatarState = function setAvatarState(name) {
     if (STATES.indexOf(name) === -1) { diag.error = "unknown state " + name; return; }
     state = name;
+    // The label is the host page's own element where it has one (the standalone
+    // dock does; the cockpit keeps its own badge and names it differently), so
+    // it sits on a line with the dock's controls instead of inside the raster.
+    const label = document.getElementById("state-label");
+    if (label) label.textContent = name.toUpperCase();
   };
 
   window.fireCue = function fireCue(name) {
@@ -107,7 +116,7 @@
     return BABBLE[babbleIdx];
   }
 
-  // -- layers: orb, ring, label ------------------------------------------
+  // -- layers: orb, ring -------------------------------------------------
 
   function drawOrb(vT) {
     const breathe = 1 + 0.015 * Math.sin(vT * 2 * Math.PI * 0.25);
@@ -116,7 +125,7 @@
     ctx.scale(breathe, breathe);
     ctx.translate(-CX, -CY);
 
-    const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
+    const body = ctx.createRadialGradient(CX - 28, CY - 41, 8, CX, CY, ORB_R);
     body.addColorStop(0, "#141c24");
     body.addColorStop(1, "#05070a");
     ctx.beginPath();
@@ -131,7 +140,7 @@
     const v = state === "speaking" ? currentViseme() : 0;
     viseme = v;
     const speakBoost = state === "speaking" ? 0.15 + 0.5 * (VISEME_OPEN[v] || 0.1) : 0;
-    const hx = CX - 26 + gaze.x * 16, hy = CY - 34 + gaze.y * 12;
+    const hx = CX - 36 + gaze.x * 22, hy = CY - 47 + gaze.y * 16;
     const hr = ORB_R * 0.55 + speakBoost * 30;
     ctx.beginPath();
     ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
@@ -185,23 +194,10 @@
     ctx.restore();
   }
 
-  function drawLabel() {
-    ctx.save();
-    // 24px in the 320-wide raster, so the label still reads once the element
-    // has been scaled down to a ~225px window.
-    ctx.font = "700 24px system-ui, sans-serif";
-    ctx.fillStyle = "#7c8894";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(state.toUpperCase(), CX, LABEL_Y);
-    ctx.restore();
-  }
-
   function draw(ts, vT) {
     ctx.clearRect(0, 0, W, H);
     drawRing(ts / 1000);
     drawOrb(vT);
-    drawLabel();
   }
 
   // A timer, not requestAnimationFrame: chrome-headless-shell's --dump-dom

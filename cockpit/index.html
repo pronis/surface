@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hai cockpit</title>
 <link rel="stylesheet" href="vendor/xterm.css">
+<!-- GridStack places every panel: the layout is a JSON document (LAYOUT.md),
+     not a grid-template in style.css. Vendored beside xterm for the same
+     reason — the page has no build step and no network. -->
+<link rel="stylesheet" href="vendor/gridstack.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -245,6 +249,7 @@
   <ul id="palette-list"></ul>
 </dialog>
 
+<script src="vendor/gridstack-all.js"></script>
 <script src="vendor/xterm.js"></script>
 <script src="vendor/xterm-addon-fit.js"></script>
 <script src="modes.js"></script>

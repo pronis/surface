@@ -216,6 +216,8 @@ class Handler(BaseHTTPRequestHandler):
         # no network, and a terminal that only renders online is not a terminal.
         "/vendor/xterm.js": "vendor/xterm.js", "/vendor/xterm.css": "vendor/xterm.css",
         "/vendor/xterm-addon-fit.js": "vendor/xterm-addon-fit.js",
+        "/vendor/gridstack-all.js": "vendor/gridstack-all.js",
+        "/vendor/gridstack.min.css": "vendor/gridstack.min.css",
         "/doctor/last.json": "fixtures/doctor-last.json",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),

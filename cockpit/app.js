@@ -668,8 +668,11 @@ function dragRegion(region) {
   });
 }
 
-// The header is this page's title bar when it is the always-on window's page.
-dragRegion($("dock"));
+// The header is this page's title bar when it is the always-on window's page —
+// the whole strip, not only the dock inside it: the title, the mode row's gaps
+// and the link indicator are all pixels with no control under them, and a
+// window with no chrome has nothing else to be grabbed by.
+dragRegion(document.querySelector("header"));
 
 // -- the microphone ---------------------------------------------------------
 

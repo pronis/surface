@@ -28,23 +28,34 @@
        carries no data-modes — every layout keeps it, so a conversation is
        never interrupted by switching pages. -->
   <div id="dock" class="dock">
+    <!-- Two lines, and they answer different questions: what the box is
+         working on right now, and the last thing it said to you. They sit
+         left of the face and both go away when there is nothing to say, so an
+         idle box spends no width on the words "nothing running". -->
+    <div class="dock-lines">
+      <p id="dock-doing" class="dock-doing"></p>
+      <p id="dock-say" class="dock-say"></p>
+    </div>
     <div class="dock-face">
       <canvas id="avatar-canvas" width="320" height="320"></canvas>
       <span id="avatar-mode">idle</span>
     </div>
-    <div class="dock-body">
-      <!-- Two lines, and they answer different questions: what the box is
-           working on right now, and the last thing it said to you. -->
-      <p id="dock-doing" class="dock-doing">nothing running</p>
-      <p id="dock-say" class="dock-say"></p>
-      <form id="compose-form" class="compose">
-        <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
-        <button id="compose-mic" type="button" class="mic" title="Hold to talk">Talk</button>
-        <button id="compose-send" type="submit">Send</button>
-      </form>
+    <!-- The box you type into gets every pixel the two lines and the buttons
+         gave up; Talk and Send moved under the link pill, and reach this form
+         by its id rather than by living inside it. -->
+    <form id="compose-form" class="compose">
+      <textarea id="compose-input" rows="2" placeholder="Message hai…" autocomplete="off"></textarea>
+    </form>
+    <!-- The link pill and the two controls, one column: Talk and Send sit
+         under the live light rather than inside the form, and reach it by id. -->
+    <div class="dock-side">
+      <div id="link" class="link"><i></i><span id="link-text">connecting…</span></div>
+      <div class="dock-actions">
+        <button id="compose-mic" type="button" class="mic" form="compose-form" title="Hold to talk">Talk</button>
+        <button id="compose-send" type="submit" form="compose-form">Send</button>
+      </div>
     </div>
   </div>
-  <div id="link" class="link"><i></i><span id="link-text">connecting…</span></div>
 </header>
 
 <main>

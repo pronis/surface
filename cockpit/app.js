@@ -630,7 +630,7 @@ const doing = [];
 
 function showDoing() {
   const top = doing[doing.length - 1];
-  el.dockDoing.textContent = top ? top.label : "nothing running";
+  el.dockDoing.textContent = top ? top.label : "";
   el.dockDoing.classList.toggle("busy", Boolean(top));
 }
 

@@ -12,9 +12,10 @@ body{position:relative;display:flex;flex-direction:column}
 /* The closed window is the orb *and* its dock: what is running, the last thing
    said, and the row that takes a sentence typed or spoken. There is no orb-only
    state — a face that cannot be answered was the whole complaint. */
-#dock{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
+#dock{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
   font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
-#doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The right margin is the microphone's corner: it floats over this strip. */
+#doing,#say{margin:0 34px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* No line when nothing is running: the orb already says idle, and a permanent
    "nothing running" under it is the same fact drawn twice. */
 #doing[hidden]{display:none}
@@ -22,21 +23,26 @@ body{position:relative;display:flex;flex-direction:column}
 #doing.busy{color:#d9e1e8}
 #doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
   background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
-/* Under the compose row, not above it: the row you type in stays put directly
-   below the orb instead of being pushed around by whatever came back. */
-#say{flex:1;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
+/* In the gap the label already leaves under the orb, and `#compose` is pinned
+   to the bottom of the dock, so a reply or a notice appears there without
+   moving the row you type in. */
+#say{flex:0 1 auto;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
-#compose{flex:none;display:flex;gap:6px;align-items:flex-end}
+#compose{flex:none;margin-top:auto;display:flex;gap:6px;align-items:flex-end}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
 #compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
-  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font:inherit;
+  border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
   resize:none;overflow-y:auto;max-height:96px;line-height:1.4}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
-#compose button{padding:5px 10px;border-radius:6px;font:inherit;color:#d9e1e8;
+/* Out of the compose row and up under the orb: in the row it took width the
+   sentence needed. Inside the dock and not over the canvas, because the window
+   treats every click above the orb's bottom edge as "open the cockpit"
+   (hai_window.py's `on_orb`) — a mic up there would never get its own click. */
+#mic{position:absolute;right:10px;top:0;z-index:1;display:flex;align-items:center;
+  padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
-#mic{display:flex;align-items:center;padding:5px 8px}
 #mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);
   background:rgba(248,113,113,.14)}
 #mic.thinking{opacity:.5}
@@ -62,24 +68,26 @@ body{position:relative;display:flex;flex-direction:column}
   <div class="body" id="toast-body"></div>
 </div>
 <div id="dock">
+  <!-- Beside the orb rather than in the compose row: the row is the sentence,
+       and the strip under the label was empty. -->
+  <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
+    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
+         a tofu box (fc-match answers Arimo for one). -->
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
+         stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+      <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
+      <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
+    </svg>
+  </button>
   <p id="doing" hidden></p>
+  <p id="say"></p>
   <form id="compose">
     <!-- No Send button: at the closed width it took half the row, and Enter is
          what anyone types into a one-line chat box anyway. -->
     <textarea id="compose-input" rows="1" autocomplete="off"
               placeholder="Say something"></textarea>
-    <button type="button" id="mic" title="Speak instead of typing" aria-label="Speak" hidden>
-      <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is
-           a tofu box (fc-match answers Arimo for one). -->
-      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
-        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
-      </svg>
-    </button>
     <i id="link"></i>
   </form>
-  <p id="say"></p>
 </div>
 <pre id="out" hidden></pre>
 <pre id="toast-out" hidden></pre>

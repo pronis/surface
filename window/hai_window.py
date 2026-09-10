@@ -327,7 +327,13 @@ def main(argv=None):
 
     screen = win.get_screen()
     visual = screen.get_rgba_visual()
-    if visual is not None and screen.is_composited():
+    # No `is_composited()` gate: this window starts with the session, and KWin
+    # answers False until its compositor is up, which left the window on a
+    # depth-24 visual for the rest of its life — an opaque black slab behind a
+    # page that is transparent everywhere but the orb. An RGBA visual with no
+    # compositor running costs nothing: the alpha is composited against black,
+    # which is what a depth-24 window shows there anyway.
+    if visual is not None:
         win.set_visual(visual)
 
     def on_permission(_view, request):

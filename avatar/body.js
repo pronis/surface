@@ -187,7 +187,9 @@
 
   function drawLabel() {
     ctx.save();
-    ctx.font = "700 15px system-ui, sans-serif";
+    // 24px in the 320-wide raster, so the label still reads once the element
+    // has been scaled down to a ~225px window.
+    ctx.font = "700 24px system-ui, sans-serif";
     ctx.fillStyle = "#7c8894";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";

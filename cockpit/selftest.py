@@ -470,7 +470,13 @@ class CDP:
             {"id": self.next_id, "method": method, "params": params}
         ).encode(), mask=True)
         while True:
-            frame = recv_frame(self.stream)
+            try:
+                frame = recv_frame(self.stream)
+            except TimeoutError as exc:
+                # A bare socket traceback names no step; the method does, and
+                # that is the difference between "the harness is slow" and "the
+                # page hung on this one call".
+                raise RuntimeError(f"devtools never answered {method} in 20s") from exc
             if frame is None:
                 raise RuntimeError(f"devtools closed during {method}")
             opcode, data = frame

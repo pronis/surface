@@ -36,7 +36,7 @@ const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 const $ = (id) => document.getElementById(id);
 const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
-  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), linkText: $("link-text"),
+  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
   avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
   panels: $("panels"), panelsCount: $("panels-count"),
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
@@ -669,9 +669,9 @@ function dragRegion(region) {
 }
 
 // The header is this page's title bar when it is the always-on window's page —
-// the whole strip, not only the dock inside it: the title, the mode row's gaps
-// and the link indicator are all pixels with no control under them, and a
-// window with no chrome has nothing else to be grabbed by.
+// the whole strip, not only the face inside it: the title, the mode row's gaps
+// and the status lines are all pixels with no control under them, and a window
+// with no chrome has nothing else to be grabbed by.
 dragRegion(document.querySelector("header"));
 
 // -- the microphone ---------------------------------------------------------
@@ -711,10 +711,13 @@ el.composeMic.onclick = () => microphone.toggle();
 let socket = null;
 let backoff = 500;
 
+/* The socket's state, on the title's own dot — the page's one link indicator.
+   The detail is the title's tooltip: the strip already spells an impaired
+   gateway out in words, so the header spends no width saying it twice. */
 function setLink(status, why) {
   model.link = status;
-  el.link.className = "link " + status;
-  el.linkText.textContent = why ? `${status} · ${why}` : status;
+  el.link.dataset.link = status;
+  el.link.title = why ? `${status} · ${why}` : status;
   renderStrip();
 }
 

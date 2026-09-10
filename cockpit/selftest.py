@@ -427,7 +427,7 @@ SUMMARY = """(() => {
     preview: r.querySelector('.preview').textContent,
   }));
   return {
-    link: document.getElementById('link-text').textContent,
+    link: document.getElementById('link').dataset.link,
     stripClass: document.getElementById('strip').className,
     chips: [...document.querySelectorAll('#strip .chip')].map(c => c.dataset.part || c.textContent),
     rows,

@@ -57,10 +57,16 @@ h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
   display: flex; align-items: center; gap: 10px;
 }
+/* The title's dot is the socket: green live, amber connecting, red down. It is
+   the only link indicator on the page — a pill beside the face said the same
+   thing twice and spent a corner of the header on it. */
 h1::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
+h1[data-link="live"]::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
+h1[data-link="offline"]::before, h1[data-link="unauthorized"]::before { background: var(--bad); box-shadow: var(--live-bad); }
 h1 span { color: var(--dim); }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
@@ -84,17 +90,20 @@ h1 span { color: var(--dim); }
 }
 .modes button.active kbd { border-color: rgba(var(--teal), .5); color: var(--accent); }
 .modes .palette-open { margin-left: 4px; border-left: 1px dashed var(--line); border-radius: 0 var(--r-s) var(--r-s) 0; }
-/* The dock: face, state, and the compose box, in the header of every mode.
-   It is deliberately outside the mode grid — switching pages must never
-   interrupt a conversation, and this is the one element that is always here. */
-.dock {
-  margin-left: auto; display: flex; align-items: center; gap: 10px;
-  min-width: 380px; flex: 0 1 600px;
+/* The dock: the face, top right of the header in every mode. It is deliberately
+   outside the mode grid — switching pages must never take the face away. */
+/* Pinned to the header's top right rather than laid out in it: in flow the face
+   is 70px of header height the panels below never get back, and the title, the
+   modes and the strip fit beside it with room to spare. */
+.dock { position: absolute; top: 9px; right: 16px; display: flex; }
+/* What it is doing and what it last said: one row of its own under the strip,
+   and no row at all while both are empty — a header that grows by a line for a
+   notification takes that line from every panel below it. */
+.dock-lines {
+  flex: 1 0 100%; display: flex; align-items: baseline; gap: 12px; min-width: 0;
+  margin-top: -2px;
 }
-/* What it is doing and what it last said, left of the face: two lines that
-   collapse to nothing when empty, so the width belongs to the compose box on
-   an idle box rather than to a label saying nothing is happening. */
-.dock-lines { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.dock-lines:not(:has(p:not(:empty))) { display: none; }
 .dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .dock-face canvas {
   width: 51px; height: 51px; border-radius: 50%; background: var(--panel);
@@ -104,13 +113,8 @@ h1 span { color: var(--dim); }
   padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
 }
-/* The link pill and the two controls, one column on the dock's right edge. */
-.dock-side { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
-.dock-actions { display: flex; gap: 6px; }
-.dock-actions button { flex: 1; padding: 3px 9px; font-size: var(--fs-1); }
-/* One line each, and they never grow the header: what it is doing now, and
-   the last thing it said. Both truncate rather than wrap, because a header
-   that changes height on every event makes the page under it jump. */
+/* One line each, truncated rather than wrapped: a header that changes height on
+   every event makes the page under it jump. */
 .dock-doing, .dock-say {
   margin: 0; font-size: var(--fs-1); line-height: 1.35;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -126,21 +130,9 @@ h1 span { color: var(--dim); }
 .dock-say { color: var(--ink); }
 .dock-say:empty { display: none; }
 .dock-say.notice { color: var(--warn); }
-/* In the dock the compose box is a single row with no rule above it — the
-   panel version keeps its border because it sits under a transcript. */
-.dock .compose { padding-top: 0; border-top: 0; gap: 6px; flex: 1; min-width: 0; }
-.dock .compose textarea { font-size: var(--fs-2); padding: 5px 8px; min-height: 51px; resize: none; }
 /* Recording is a state you must be able to see at a glance, because the
    microphone is live while it lasts. */
 .mic.recording { border-color: rgba(var(--teal), .6); color: var(--ink); background: var(--layer-2); }
-.link {
-  display: flex; align-items: center; gap: 7px; font-size: var(--fs-2); color: var(--dim);
-  padding: 2px 10px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
-}
-.link i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
-.link.live i { background: var(--ok); box-shadow: var(--live); }
-.link.offline i, .link.unauthorized i { background: var(--bad); box-shadow: var(--live-bad); }
-.link.connecting i { background: var(--warn); box-shadow: var(--live-warn); }
 
 /* R12: one strip, in the header beside the modes rather than in a band of its
    own — on a healthy box it is a single green pill, and a full-width row for it
@@ -604,7 +596,7 @@ button[disabled] { cursor: default; opacity: .5; }
 /* Motion: one duration (--t, under 200ms) for every value that changes and
    every surface that appears; a mode switch fades its sections in. Nothing
    moves for its own sake, and nothing moves at all for reduced-motion. */
-.modes button, .link i, .count, .chip, .tag, .approval, button, .dial span, .a2ui-stat,
+.modes button, .count, .chip, .tag, .approval, button, .dial span, .a2ui-stat,
 .palette li, .row, .compose textarea, .msg, #trust-mode, .run-running td, .senses td.decision {
   transition: color var(--t) var(--ease), background-color var(--t) var(--ease),
     border-color var(--t) var(--ease), box-shadow var(--t) var(--ease),
@@ -617,7 +609,6 @@ main > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; 
   to { opacity: 1; transform: none; }
 }
 /* Connecting is the one state that is itself a wait, so its dot breathes. */
-.link.connecting i { animation: breathe 1.2s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; box-shadow: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }

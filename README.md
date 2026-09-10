@@ -86,7 +86,9 @@ box that looks like it is sending nothing at all.
 
 `cockpit/` is one static page — no build step, no dependency — served from any
 static root and pointed at the gateway. Eleven surfaces, all fed by the same
-socket:
+socket. Which surfaces are on screen, and where, is a JSON document too, not
+CSS — the shape, the storage path, every placement rule and how the owner
+rearranges it from edit mode are `cockpit/LAYOUT.md`.
 
 * **activity** — runs, steps and tool calls, each tool row growing in place from
   its arguments to its truncated result;

@@ -41,6 +41,9 @@ from hai_surface.translate import Translator  # noqa: E402
 
 PORT = 38700
 DEBUG_PORT = 39222
+# Nothing listens here, ever: the offline leg below points the page at it to
+# stand in for a box whose gateway is down.
+DEAD_PORT = 38799
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LONG_RESULT = "the crawler returned " + "x" * 900
 
@@ -149,6 +152,31 @@ posted: list[str] = []
 # spot `posted` fills for the approvals REST, so the header mic's click leg can
 # assert it produced the same wire shape avatar/mic.js's compose-box caller does.
 voice_frames: list[dict] = []
+# Every {type:"layout.save"} message the fake gateway receives, in order —
+# what layout.js's save() leg reads back to prove the document it sent
+# arrived intact, the same way `posted` proves an approval REST call did.
+layout_frames: list[dict] = []
+
+# Phase 3's layout leg: a document the shipped layout-default.json's own
+# pages/ids/rows, so every other assertion below (the five mode buttons, which
+# surface lives on which page, a page's row-fit) still holds against it, but
+# with two of the cockpit page's panels swapped — different from the default,
+# and cheap to assert with a text read of their gs-x/gs-y attributes, which is
+# the proof that this document rendered rather than the shipped file.
+TEST_LAYOUT = json.loads((HERE / "layout-default.json").read_text())
+_cockpit_items = next(p for p in TEST_LAYOUT["pages"] if p["id"] == "cockpit")["items"]
+_talk = next(i for i in _cockpit_items if i["surface"] == "talk")
+_activity = next(i for i in _cockpit_items if i["surface"] == "activity")
+_talk["x"], _activity["x"] = _activity["x"], _talk["x"]
+
+# What the save leg sends, and the exact document `layout_frames` must show
+# arrived: its own single page proves nothing along the way silently dropped
+# or reshaped it.
+SAVE_TEST_DOC = {
+    "version": 1, "columns": 12,
+    "pages": [{"id": "saved", "title": "Saved", "rows": 4, "cellHeight": 38,
+               "items": [{"surface": "system", "x": 0, "y": 0, "w": 4, "h": 4}]}],
+}
 
 # A scripted reply for the compose box: the same {id, choices:[{delta,
 # finish_reason}]} shape sources.chat_frames yields off the real SSE wire, fed
@@ -363,6 +391,19 @@ class Handler(BaseHTTPRequestHandler):
                 # anything drawn on the page.
                 voice_frames.append(message)
                 continue
+            if message.get("type") == "layout":
+                reply = {"type": "CUSTOM", "name": "layout.read",
+                         "value": {"layout": TEST_LAYOUT}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "layout.save":
+                # Mirrors layout.py's write(): answers with the document it
+                # was handed, standing in for the real store's validate().
+                layout_frames.append(message)
+                reply = {"type": "CUSTOM", "name": "layout.saved",
+                         "value": {"layout": message.get("layout")}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") != "approval":
                 continue
             # The answer leaves as REST, exactly as the gateway does it, and the
@@ -526,6 +567,23 @@ def send_expr(text: str) -> str:
       document.getElementById('compose-form').requestSubmit();
       return true;
     }})()"""
+
+# Text is the right tool for this one: gs-x/gs-y are plain attributes
+# GridStack writes on the surface element itself, and reading them is the
+# proof the stored document (talk/activity swapped) rendered, not the
+# shipped default (where talk is x:0 and activity is x:3).
+LAYOUT_RECTS = """(() => {
+  const rect = (surface) => {
+    const el = document.querySelector(`[data-surface="${surface}"]`);
+    return el && { x: el.getAttribute('gs-x'), y: el.getAttribute('gs-y') };
+  };
+  return { talk: rect('talk'), activity: rect('activity') };
+})()"""
+
+
+def save_expr(doc: dict) -> str:
+    return f"(() => window.HaiLayout.save({json.dumps(doc)}))()"
+
 
 BUTTON = """(() => {
   const b = document.querySelector('.approval button.approve');
@@ -694,6 +752,28 @@ def main() -> int:
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
+
+        # Phase 3: the page asked the gateway for the owner's layout and
+        # rendered that document, not the shipped default — proven by the
+        # two panels TEST_LAYOUT swapped landing at their swapped rectangles.
+        rects = until(lambda: cdp.evaluate(LAYOUT_RECTS),
+                      lambda r: r["talk"] and r["talk"]["x"] != "0", 5)
+        want = {"talk": {"x": "3", "y": "0"}, "activity": {"x": "0", "y": "0"}}
+        if rects != want:
+            return fail(f"page rendered the default layout, not the stored one: "
+                        f"got {rects}, wanted {want}")
+
+        # window.HaiLayout.save() sends {type:"layout.save"} and the document
+        # must arrive at the gateway intact — nothing here calls save() yet
+        # except this leg, standing in for Phase 4's editor.
+        saved_ok = cdp.evaluate(save_expr(SAVE_TEST_DOC))
+        if not saved_ok:
+            return fail(f"window.HaiLayout.save() reported failure: {saved_ok}")
+        # The send is synchronous on the page's side, the arrival is not: this
+        # waits for the frame the way every other wire assertion here does.
+        until(lambda: layout_frames, lambda f: bool(f), 5)
+        if not layout_frames or layout_frames[-1].get("layout") != SAVE_TEST_DOC:
+            return fail(f"layout.save did not arrive at the fake gateway intact: {layout_frames}")
 
         # The header controls: reachable (inside <header>, left of the face
         # and never under it), and each wired to the thing it names rather than
@@ -928,6 +1008,34 @@ def main() -> int:
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
 
+        # With no gateway at all the page still has to paint: the layout now
+        # comes from the socket, and waiting on an answer that will never
+        # arrive would hold the whole dashboard blank for the ceiling. A dead
+        # port is the honest version of a box whose gateway is down — the
+        # shipped default must be on screen well inside that ceiling, and
+        # talk back at x:0 is the proof it is the default and not the stored
+        # document, which cannot have arrived.
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{DEAD_PORT}/ws"
+                     "&token=selftest&mode=cockpit")
+        # Two waits, not one: this box sometimes takes seconds just to serve
+        # and run the page's scripts, and folding that into the measurement
+        # below would time the static server rather than the fallback. The
+        # first wait is for the new document to be running at all; only then
+        # does the second one hold layout.js to its ceiling.
+        booted = until(
+            lambda: cdp.evaluate(
+                f"(() => ({{dead: location.search.includes('{DEAD_PORT}'),"
+                " up: typeof window.HaiLayout !== 'undefined'}))()"),
+            lambda r: r and r["dead"] and r["up"], 20)
+        if not booted or not booted.get("up"):
+            return fail(f"the offline page never ran its scripts: {booted}")
+        offline = until(lambda: cdp.evaluate(LAYOUT_RECTS), lambda r: bool(r["talk"]), 4)
+        if not offline or offline["talk"] != {"x": "0", "y": "0"}:
+            return fail(f"with no gateway the page did not fall back to the shipped "
+                        f"default: {offline} link="
+                        + str(cdp.evaluate("document.getElementById('link').dataset.link")))
+
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those
         # two navigations reloaded it in research, and the catalog the panels
@@ -953,6 +1061,8 @@ def main() -> int:
 
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
         print(f"ok activity  {len(before['rows'])} rows, tool preview truncated")
+        print(f"ok layout    rendered the stored document (talk/activity swapped), "
+              f"save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway intact")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, mic click -> {mic_frames} voice frame(s) "

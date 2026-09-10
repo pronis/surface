@@ -2,7 +2,12 @@
 // This file owns every placement decision GridStack makes; style.css keeps
 // only what makes a panel look like a panel (LAYOUT.md's split). modes.js
 // reads the page list off window.HaiLayout rather than carrying its own copy.
-window.HaiLayout = { doc: null, pages: [], showPage: () => {} };
+//
+// Phase 3: the document itself is no longer only the shipped default — on
+// load the page asks the gateway for the owner's own rearrangement
+// (src/hai_surface/layout.py) and renders that instead when there is one;
+// save() is the write side, for Phase 4's editor to call.
+window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
 (() => {
   const main = document.querySelector("main");
@@ -63,35 +68,105 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {} };
 
   window.HaiLayout.showPage = showPage;
 
-  fetch("layout-default.json")
-    .then((r) => r.json())
-    .then((json) => {
-      doc = json;
-      window.HaiLayout.doc = doc;
-      window.HaiLayout.pages = doc.pages;
-      grid = GridStack.init({
-        float: true, column: doc.columns || 12,
-        // GridStack's own margin option only styles a `.grid-stack-item-content`
-        // wrapper div, and makeWidget below is deliberately called on the
-        // surface element itself rather than wrapping it in one (nothing else
-        // here expects that extra layer) — so every gutter, edge and
-        // between-item alike, is style.css's `.grid-stack-item` margin/width
-        // rule instead, not this option.
-        disableDrag: true, disableResize: true,
-        // Phase 2 renders the layout; Phase 4 makes it editable. Until then
-        // every placement comes from the JSON, never from a drag.
-      }, gridEl);
-      // A fitting page's cellHeight depends on the container's live height,
-      // so a window resize (not just a page switch) has to recompute it; a
-      // content page's cellHeight is fixed and the container scrolls instead,
-      // so a resize never touches it.
-      new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
-      // modes.js (and any later listener) waits on this rather than assuming
-      // script order guarantees the fetch above has resolved by the time it
-      // runs — it never does, so a synchronous read of window.HaiLayout.pages
-      // right after this script tag would still see the empty array.
-      document.dispatchEvent(new CustomEvent("hai:layout", {
-        detail: { doc, pages: doc.pages, current: null },
-      }));
+  // {} (no file on disk yet) and anything that fails to parse as a layout
+  // both mean "there is no stored document to prefer" — the one place that
+  // distinction is made, so every caller falls back the same way.
+  function isDoc(v) {
+    return !!v && typeof v === "object" && Array.isArray(v.pages) && v.pages.length > 0;
+  }
+
+  // app.js owns the page's one socket and asks for the stored layout the
+  // moment it connects; the answer arrives here as an event. The gateway is
+  // on this machine and the answer is one small file read, so it comes back
+  // in milliseconds when there is a gateway at all — this ceiling is how long
+  // a box whose gateway is down holds a blank dashboard before painting the
+  // shipped default, and that is the number worth keeping small. A gateway
+  // that is alive but slower than this loses its stored layout for that one
+  // load; a refused socket is not what reports it, since the browser can take
+  // several seconds to admit a connection failed.
+  const ANSWER_TIMEOUT = 1500;
+
+  function storedLayout() {
+    return new Promise((resolve) => {
+      const done = (value) => {
+        clearTimeout(timer);
+        document.removeEventListener("hai:layout-answer", onAnswer);
+        document.removeEventListener("hai:link", onLink);
+        resolve(value);
+      };
+      const timer = setTimeout(() => done(null), ANSWER_TIMEOUT);
+      function onAnswer(e) {
+        if (e.detail.name === "layout.read") done(e.detail.value && e.detail.value.layout);
+      }
+      // A socket that failed or was refused answers nothing, ever: stop
+      // waiting on it the moment app.js says so, so a box with the gateway
+      // down paints the shipped default at once instead of after the ceiling.
+      function onLink(e) {
+        if (e.detail.status !== "connecting" && e.detail.status !== "live") done(null);
+      }
+      document.addEventListener("hai:layout-answer", onAnswer);
+      document.addEventListener("hai:link", onLink);
     });
+  }
+
+  function renderDoc(document_) {
+    doc = document_;
+    window.HaiLayout.doc = doc;
+    window.HaiLayout.pages = doc.pages;
+    grid = GridStack.init({
+      float: true, column: doc.columns || 12,
+      // GridStack's own margin option only styles a `.grid-stack-item-content`
+      // wrapper div, and makeWidget below is deliberately called on the
+      // surface element itself rather than wrapping it in one (nothing else
+      // here expects that extra layer) — so every gutter, edge and
+      // between-item alike, is style.css's `.grid-stack-item` margin/width
+      // rule instead, not this option.
+      disableDrag: true, disableResize: true,
+      // Phase 2 renders the layout; Phase 4 makes it editable. Until then
+      // every placement comes from the JSON, never from a drag.
+    }, gridEl);
+    // A fitting page's cellHeight depends on the container's live height,
+    // so a window resize (not just a page switch) has to recompute it; a
+    // content page's cellHeight is fixed and the container scrolls instead,
+    // so a resize never touches it.
+    new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
+    // modes.js (and any later listener) waits on this rather than assuming
+    // script order guarantees a document has resolved by the time it runs —
+    // it never does, so a synchronous read of window.HaiLayout.pages right
+    // after this script tag would still see the empty array.
+    document.dispatchEvent(new CustomEvent("hai:layout", {
+      detail: { doc, pages: doc.pages, current: null },
+    }));
+  }
+
+  // The owner's own rearrangement wins over the shipped default when there is
+  // one; waiting for the gateway's answer and fetching the shipped file run
+  // together, so a slow or absent gateway costs nothing beyond the ceiling
+  // above. Exactly one render follows, from
+  // this one place, so modes.js's `{ once: true }` listener never sees a
+  // second "hai:layout" and builds its mode strip twice.
+  Promise.all([
+    fetch("layout-default.json").then((r) => r.json()),
+    storedLayout(),
+  ]).then(([defaultDoc, stored]) => renderDoc(isDoc(stored) ? stored : defaultDoc));
+
+  // Phase 4's write side. The document stays exactly as the editor left it
+  // whatever the gateway does with it: a normalised echo is no reason to
+  // redraw a grid the editor already knows the state of, and a refusal must
+  // never blank a page the owner is looking at. A refusal is worth a line in
+  // the console, since it means the file on disk no longer matches the
+  // screen.
+  window.HaiLayout.save = function save(newDoc = doc) {
+    const detail = { layout: newDoc, sent: false };
+    document.dispatchEvent(new CustomEvent("hai:layout-save", { detail }));
+    return detail.sent;
+  };
+
+  document.addEventListener("hai:layout-answer", (e) => {
+    if (e.detail.name === "layout.saved" && e.detail.value && e.detail.value.error) {
+      console.error("the gateway refused the layout; the page keeps the one on screen:",
+        e.detail.value.error);
+    }
+  });
+
 })();

@@ -385,6 +385,19 @@ document.addEventListener("hai:note", (e) => {
   send({ type: "note", path: e.detail.path });
 });
 
+// Phase 4's editor saves through layout.js, which has no socket of its own.
+// Silent when the gateway is down, deliberately: a save is a background write
+// the owner did not ask to watch, and layout.js keeps the document in memory
+// either way rather than reporting a failure into the reader overlay.
+document.addEventListener("hai:layout-save", (e) => {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ type: "layout.save", layout: e.detail.layout }));
+  // A DOM event dispatches synchronously, so the caller reads this back the
+  // moment dispatchEvent returns — that is how layout.js learns whether the
+  // socket was even open, without holding one of its own.
+  e.detail.sent = true;
+});
+
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
@@ -733,6 +746,10 @@ function setLink(status, why) {
   el.link.dataset.link = status;
   el.link.title = why ? `${status} · ${why}` : status;
   renderStrip();
+  // layout.js is waiting on an answer that will never come when there is no
+  // gateway; this is how it learns to stop waiting and paint the shipped
+  // default straight away, rather than holding the page blank for its ceiling.
+  document.dispatchEvent(new CustomEvent("hai:link", { detail: { status } }));
 }
 
 function connect() {
@@ -746,6 +763,12 @@ function connect() {
     backoff = 500;
     socket.send(JSON.stringify({ type: "sessions" }));
     socket.send(JSON.stringify({ type: "transcripts" }));
+    // The owner's own arrangement of the panels, if he has ever rearranged
+    // them: a private answer on this connection alone, never broadcast and
+    // never logged (layout.py). layout.js renders whichever of it and the
+    // shipped default arrives, so this is asked for here rather than there —
+    // one socket for the page, opened in one place.
+    socket.send(JSON.stringify({ type: "layout" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -911,6 +934,12 @@ function custom(ev) {
     });
     model.senses.length = Math.min(model.senses.length, MAX_SENSES);
     renderSenses();
+  } else if (ev.name.startsWith("layout.")) {
+    // layout.js holds the document and every placement decision; this file
+    // holds the socket. The frame crosses between them as an event rather
+    // than as a second connection of its own, the way hai:note already does
+    // in the other direction.
+    document.dispatchEvent(new CustomEvent("hai:layout-answer", { detail: { name: ev.name, value } }));
   } else if (ev.name === "a2ui.panel") {
     model.panels.unshift(value);
     model.panels.length = Math.min(model.panels.length, MAX_PANELS);

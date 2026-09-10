@@ -84,6 +84,13 @@ STATIC = {
     "/app.js": "cockpit/app.js", "/style.css": "cockpit/style.css",
     "/modes.js": "cockpit/modes.js", "/snapshot.js": "cockpit/snapshot.js",
     "/reader.js": "cockpit/reader.js",
+    # The layout is a document the page fetches and a mode it can edit
+    # (cockpit/LAYOUT.md), so both scripts and the shipped default are part of
+    # the page here exactly as they are under cockpit/selftest.py.
+    "/layout.js": "cockpit/layout.js", "/edit.js": "cockpit/edit.js",
+    "/layout-default.json": "cockpit/layout-default.json",
+    "/vendor/gridstack-all.js": "cockpit/vendor/gridstack-all.js",
+    "/vendor/gridstack.min.css": "cockpit/vendor/gridstack.min.css",
     "/terminal.js": "cockpit/terminal.js",
     "/vendor/xterm.js": "cockpit/vendor/xterm.js",
     "/vendor/xterm.css": "cockpit/vendor/xterm.css",
@@ -91,6 +98,8 @@ STATIC = {
     "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
     "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
     "/avatar/body.js": "avatar/body.js", "/avatar/state.js": "avatar/state.js",
+    # The header's own microphone button shares the compose box's capture path.
+    "/avatar/mic.js": "avatar/mic.js",
 }
 TYPES = {".html": "text/html", ".js": "text/javascript",
          ".css": "text/css", ".json": "application/json"}
@@ -240,7 +249,14 @@ def main() -> int:
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
+    # This box has a real ~/.config/hai/tokens/ from install.sh, and read_tokens
+    # prefers that directory over the legacy file — without pointing the config at
+    # an empty one, the gateway would authenticate the owner's own principals and
+    # refuse this harness's throwaway token.
+    empty_tokens = tmp / "tokens"
+    empty_tokens.mkdir()
     config = Config.from_env({
+        "HAI_TOKEN_DIR": str(empty_tokens),
         "HAI_TOKEN_FILE": str(token_file),
         "HAI_SURFACE_UPSTREAM": f"http://127.0.0.1:{FAKE_PORT}",
         "HAI_SURFACE_PORT": str(GW_PORT),

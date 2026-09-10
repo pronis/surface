@@ -185,75 +185,40 @@ body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal
 .chip.bad { color: #f4c7c0; border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
 .chip i { color: var(--dim); font-style: normal; }
 
-/* One grid per mode, the same sections in every one; the HUD grid sits behind
-   them as a fixed pattern and shows through the gaps and the glass. */
+/* One page per mode, the same panels laid out five different ways; the HUD
+   grid sits behind them as a fixed pattern and shows through the gaps and the
+   glass. layout.js (LAYOUT.md) owns every panel's rectangle now — GridStack
+   positions each one absolutely from layout-default.json, so main carries no
+   grid-template of its own and overflow-y is unconditional: a rows:0 page is
+   taller than the viewport by design and scrolls, a rows:N page is sized to
+   fit it exactly and the scrollbar never appears. */
 main {
-  display: grid; gap: 12px; padding: 12px; flex: 1; min-height: 0;
+  position: relative; flex: 1; min-height: 0; overflow-y: auto;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M0 .5H96M.5 0V96' stroke='%2300e5cc' stroke-opacity='.09' fill='none'/%3E%3Cpath d='M0 24.5H96M0 48.5H96M0 72.5H96M24.5 0V96M48.5 0V96M72.5 0V96' stroke='%2300e5cc' stroke-opacity='.03' fill='none'/%3E%3C/svg%3E");
   background-attachment: fixed;
 }
-main > [hidden] { display: none; }
-/* Cockpit is also the layout with no mode at all, should modes.js not load. */
-body:not([data-mode]) main, body[data-mode="cockpit"] main {
-  grid-template-columns: 1fr 1fr 1fr 380px;
-  grid-template-rows:
-    minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, .95fr) minmax(0, 1.1fr)
-    minmax(0, 1fr) minmax(0, .5fr);
-  grid-template-areas:
-    "talk activity page  approvals"
-    "talk activity page  senses"
-    "talk activity page  panels"
-    "talk activity page  ledger"
-    "talk activity trust history"
-    "talk activity trust replay";
-}
-body[data-mode="morning"] main {
-  grid-template-columns: 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
-  grid-template-areas: "page approvals" "page senses" "page trust";
-}
-/* Coding leads with the terminal, because coding is the one mode where the
-   owner is doing something rather than watching it. The chat, the activity
-   feed and the ledger are what the terminal's work shows up in. */
-body[data-mode="coding"] main {
-  grid-template-columns: 1.3fr 1fr 380px;
-  grid-template-rows: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1fr) auto;
-  grid-template-areas:
-    "terminal talk     ledger"
-    "terminal activity ledger"
-    "terminal activity history"
-    "terminal activity trust";
-}
-body[data-mode="research"] main {
-  grid-template-columns: 380px 1fr 1fr;
-  /* Floors, not bare fractions: the trust tile's row is content-sized, and
-     without a floor the three tiles above it are squeezed to their headings
-     the moment the window is short. */
-  grid-template-rows: minmax(140px, 1fr) minmax(140px, 1fr) minmax(140px, 1fr) auto;
-  grid-template-areas:
-    "panels page memory"
-    "panels page knowledge"
-    "panels page vault"
-    "panels page trust";
-  /* Four tiles deep in one column: on a short window the column is taller than
-     the window, and scrolling it beats slicing the last tile. */
-  overflow-y: auto;
-}
-/* Board: the one layout with no named areas. Its tiles are all the same kind
-   of thing — a table of rows read off the snapshot — so they flow and wrap
-   rather than each owning a reserved rectangle that stays empty without it. */
-body[data-mode="board"] main {
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  /* Content-sized rows: a band heading is one line, and `grid-auto-rows` would
-     otherwise give it the same 180px a tile gets. The floor belongs on the
-     tile, not on the row. */
-  grid-auto-rows: max-content;
-  align-content: start;
-  /* The one mode that is longer than the window: every other layout fixes its
-     rows to fit, this one flows and wraps, so the board scrolls as a page
-     rather than clipping its last band. */
-  overflow-y: auto;
+/* #grid, not main, is what layout.js hands GridStack (index.html explains
+   why: an absolutely positioned item's containing block starts at main's
+   padding box origin, which sits flush against main's border and skips over
+   main's own padding entirely, so main's padding alone would never inset a
+   GridStack item). #grid's margin supplies half of every gutter — the item
+   rule below supplies the other half — so an edge gutter and an item-to-item
+   gap come out the same size, matching the grid-template-areas layout this
+   replaced. */
+#grid { position: relative; margin: 6px; }
+#grid > [hidden] { display: none; }
+/* GridStack writes an item's left/top/width/height inline from
+   layout-default.json's x/y/w/h, sized to the full column/row span with no
+   gutter of its own; this asks the browser to render 6px smaller than that on
+   every side instead, reusing the --gs-w/--gs-h/--gs-column-width/
+   --gs-cell-height custom properties GridStack already keeps live on the
+   item and on #grid, so the inset tracks whatever column count or cell
+   height is current rather than being computed here a second time. */
+.grid-stack-item {
+  box-sizing: border-box; margin: 6px !important;
+  width: calc(var(--gs-w) * var(--gs-column-width) - 12px) !important;
+  height: calc(var(--gs-h) * var(--gs-cell-height) - 12px) !important;
 }
 /* A tile taller than its cap scrolls inside itself rather than being cut: the
    memory and vault lists are long by nature, and a row sliced through the
@@ -261,28 +226,16 @@ body[data-mode="board"] main {
 body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; overflow-y: auto; }
 body[data-mode="board"] .hero { max-height: none; }
 
-/* Morning on a laptop: the side column gives first, then the gutters. */
+/* Morning on a laptop: the side column gives first, then the gutters,
+   mirroring the 6px-per-side split above at 4px instead of 6px (8px total). */
 @media (max-width: 1100px) {
-  main { gap: 8px; padding: 8px; }
-  body:not([data-mode]) main, body[data-mode="cockpit"] main { grid-template-columns: 1fr 1fr 1fr 300px; }
-  body[data-mode="morning"] main { grid-template-columns: 1fr 300px; }
-  body[data-mode="coding"] main { grid-template-columns: 1.3fr 1fr 300px; }
-  body[data-mode="research"] main { grid-template-columns: 300px 1fr 1fr; }
+  #grid { margin: 4px; }
+  .grid-stack-item {
+    margin: 4px !important;
+    width: calc(var(--gs-w) * var(--gs-column-width) - 8px) !important;
+    height: calc(var(--gs-h) * var(--gs-cell-height) - 8px) !important;
+  }
 }
-[data-surface="memory"] { grid-area: memory; }
-[data-surface="knowledge"] { grid-area: knowledge; }
-[data-surface="vault"] { grid-area: vault; }
-[data-surface="talk"] { grid-area: talk; }
-[data-surface="activity"] { grid-area: activity; }
-[data-surface="page"] { grid-area: page; }
-[data-surface="approvals"] { grid-area: approvals; }
-[data-surface="senses"] { grid-area: senses; }
-[data-surface="panels"] { grid-area: panels; }
-[data-surface="ledger"] { grid-area: ledger; }
-[data-surface="trust"] { grid-area: trust; }
-[data-surface="replay"] { grid-area: replay; }
-[data-surface="history"] { grid-area: history; }
-[data-surface="terminal"] { grid-area: terminal; }
 /* A panel is glass: the grid shows through, a lighter layer catches the light
    along its top edge, and one hairline is the whole of its border. */
 .panel {
@@ -623,7 +576,7 @@ button[disabled] { cursor: default; opacity: .5; }
     opacity var(--t) var(--ease), text-shadow var(--t) var(--ease);
 }
 .bar i { transition: width var(--t) var(--ease), background-color var(--t) var(--ease), box-shadow var(--t) var(--ease); }
-main > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; }
+#grid > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; }
 @keyframes surface-in {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: none; }
@@ -669,20 +622,6 @@ table.board a:hover { text-decoration: underline; }
 .st-absent { color: #ef4444; }
 .stamp.count { font-variant-numeric: tabular-nums; }
 
-/* After the grid-area block above, which would otherwise win: in board mode a
-   panel is auto-placed, and the two widest tiles claim a second column. */
-body[data-mode="board"] .panel { grid-area: auto; }
-/* Spans only where there is room for them: below this the grid is one or two
-   columns, and a two-column tile would force an implicit third. */
-@media (min-width: 1100px) {
-  /* The hero no longer carries a column of raw probe output, so it sizes like
-     a tile again; the map and the log are what need the width now. */
-  body[data-mode="board"] [data-surface="composition"] { grid-column: span 2; }
-  /* The trail's rows are commit subjects — a single column ellipses every one
-     of them into uselessness. */
-  body[data-mode="board"] [data-surface="trail"] { grid-column: span 2; }
-}
-
 /* Bands: the board's only structural device. Five of them, in the order a
    request moves through the box, so reading the page downward is the
    architecture rather than a grid of equal cards. Each carries a sentence
@@ -690,7 +629,7 @@ body[data-mode="board"] .panel { grid-area: auto; }
    and a rule, deliberately unlike the panel headings above them — a band is
    structure, not another panel title. */
 h2.band {
-  grid-column: 1 / -1; margin: 14px 0 0; text-transform: none;
+  margin: 14px 0 0; text-transform: none;
   font-size: var(--fs-3); letter-spacing: 0; color: var(--fg); font-weight: 500;
 }
 h2.band::before { display: none; }
@@ -705,7 +644,7 @@ h2.band::after {
      otherwise lose the rule and stop looking like a band. */
   content: ""; flex: 1 0 40px; height: 1px; background: var(--hair);
 }
-body[data-mode="board"] main > h2.band:first-of-type { margin-top: 0; }
+body[data-mode="board"] #grid > h2.band:first-of-type { margin-top: 0; }
 /* The status list is the hero — an instrument board's answer to "is it alive"
    is the list itself, not a headline number. It gets the light; the tiles
    around it give up their lit top edge so it reads first. */

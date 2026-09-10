@@ -215,6 +215,7 @@ class Handler(BaseHTTPRequestHandler):
     static = {
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
+        "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
         "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js",
         # xterm is vendored rather than fetched: the page has no build step and
         # no network, and a terminal that only renders online is not a terminal.
@@ -242,6 +243,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/ws":
             return self.websocket()
+        # terminal.js builds its own GATEWAY from the same ?gw= the page was
+        # opened with (here "ws://127.0.0.1:{PORT}/ws") plus "/terminal" —
+        # a different path from the main socket above, not a second query
+        # param, so it has to be routed here rather than reusing websocket().
+        if path == "/ws/terminal":
+            return self.terminal_websocket()
         if path == "/a2ui-catalog.json":
             # Deliberate reorder: the a2ui.page CUSTOM frame goes out over the
             # socket right after connect, well under this delay, so the page
@@ -369,6 +376,29 @@ class Handler(BaseHTTPRequestHandler):
                 "decision": message["decision"], "tool": "shell.run",
             }):
                 send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+
+    def terminal_websocket(self) -> None:
+        # Same upgrade, a much smaller wire: one launcher is enough for the
+        # modes leg to click it and let terminal.js build a real xterm
+        # instance — screen() runs synchronously inside that click, before
+        # this fake server says anything else — which is the only way to
+        # prove its ResizeObserver actually fires after the panel is
+        # reparented onto the coding page, rather than trusting the CSS by eye.
+        self.wfile.write(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: " + accept_key(self.headers["Sec-WebSocket-Key"]).encode()
+            + b"\r\n\r\n"
+        )
+        self.wfile.flush()
+        send_frame(self.connection, json.dumps(
+            {"launchers": [{"key": "omp", "title": "omp"}]}
+        ).encode(), mask=False)
+        while True:
+            frame = recv_frame(self.rfile)
+            if frame is None or frame[0] == 0x8:
+                return
+            if frame[0] == 0x9:
+                send_frame(self.connection, frame[1], mask=False, opcode=0xA)
 
 
 # -- the browser, over CDP ---------------------------------------------------
@@ -546,16 +576,25 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
             "terminal-screen"]
 
-# The mode shell's one table: each section's data-modes, keyed by the id the
-# socket fills inside it — the expectation below is derived from this, never
-# written out a second time. Visible means it has a box: hidden sections
+# The mode shell's one table, keyed by the id the socket fills inside each
+# panel — the expectation below is derived from this, never written out a
+# second time. Phase 2 moved that table off data-modes and into layout.js's
+# fetched document: 'strip' lives in <header>, never a GridStack item, so it
+# is on every page by construction; every other id's nearest [data-surface]
+# names the layout item, and the pages that carry that surface are what
+# 'visible' is checked against. Visible means it has a box: hidden panels
 # keep their content and their id but no layout.
 MODE_TABLE = """(() => {
   const ids = """ + json.dumps(MODE_IDS) + """;
+  const pages = window.HaiLayout.pages;
+  const allPageIds = pages.map(p => p.id);
   const table = {};
   for (const id of ids) {
-    const s = document.getElementById(id).closest('[data-modes]');
-    table[id] = s ? s.dataset.modes.split(' ') : null;
+    if (id === 'strip') { table[id] = allPageIds; continue; }
+    const surface = document.getElementById(id).closest('[data-surface]')?.dataset.surface;
+    table[id] = surface
+      ? pages.filter(p => p.items.some(it => it.surface === surface)).map(p => p.id)
+      : null;
   }
   return {
     table,
@@ -765,12 +804,13 @@ def main() -> int:
             return fail("the reader would not close, and it holds the page inert")
 
         # The mode shell: a real click on each mode button, the visible ids
-        # checked against the page's own data-modes table, one painted shot per
-        # mode.
+        # checked against the layout document's own table, one painted shot
+        # per mode.
+        layout_doc = cdp.evaluate("window.HaiLayout.doc")
         modes = cdp.evaluate(MODE_TABLE)
         missing = [i for i, m in modes["table"].items() if not m]
         if missing:
-            return fail(f"surfaces without a data-modes section: {missing}")
+            return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
         if strip != ["board", "morning", "coding", "research", "cockpit"]:
             return fail(f"mode strip wrong: {strip}")
@@ -787,7 +827,8 @@ def main() -> int:
             if (got["mode"], got["stored"], got["active"]) != (b["mode"], b["mode"], [b["mode"]]):
                 return fail(f"clicking {b['mode']} did not switch: {got}")
             if sorted(got["visible"]) != want:
-                return fail(f"{b['mode']} shows {sorted(got['visible'])}, data-modes says {want}")
+                return fail(f"{b['mode']} shows {sorted(got['visible'])}, "
+                            f"the layout document says {want}")
             time.sleep(0.3)  # the mode strip's 150ms glow transition, settled before the shot
             mode_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
             mode_shot = shot.with_name(f"cockpit-selftest-{b['mode']}.png")
@@ -795,6 +836,55 @@ def main() -> int:
             if len(mode_png) < 20000:
                 return fail(f"{b['mode']} painted blank: {len(mode_png)}B ({mode_shot})")
             mode_shots[b["mode"]] = len(mode_png)
+            # The two page kinds (LAYOUT.md), measured rather than eyeballed:
+            # a screenshot cannot tell a page that fits from one clamped to fit,
+            # and a grid collapsed to a few pixels still paints a plausible
+            # header. rows:N sizes the grid to the window, so its height lands
+            # within one cell of main's; rows:0 is as long as its content and
+            # has to run past the fold instead — the owner's "the interface can
+            # be long" requirement, which nothing else here would notice losing.
+            box = cdp.evaluate(
+                "(() => { const m = document.querySelector('main'),"
+                " g = document.getElementById('grid');"
+                " return {sh: m.scrollHeight, ch: m.clientHeight,"
+                " gh: g.getBoundingClientRect().height}; })()")
+            rows = next(p["rows"] for p in layout_doc["pages"] if p["id"] == b["mode"])
+            if rows:
+                if not (box["ch"] - box["ch"] / rows <= box["gh"] <= box["ch"]):
+                    return fail(f"{b['mode']} fits {rows} rows but its grid is "
+                                f"{box['gh']}px inside a {box['ch']}px window", box)
+            elif box["sh"] <= box["ch"]:
+                return fail(f"{b['mode']} is a content page and must scroll: "
+                            f"scrollHeight {box['sh']} <= clientHeight {box['ch']}", box)
+            if b["mode"] == "coding":
+                # The terminal is the one panel GridStack reparents between a
+                # hidden and a positioned state on every visit to this page;
+                # clicking a launcher runs terminal.js's real screen() (xterm
+                # + a ResizeObserver on #terminal-screen). This vendored build
+                # has no canvas/webgl addon, so xterm falls back to its DOM
+                # renderer (.xterm-dom-renderer-owner) — .xterm-screen is the
+                # element it sizes on every fit(), and a real width/height on
+                # it is the proof the observer fired rather than the panel
+                # painting at whatever size it had before the reparent.
+                launchers = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-launchers button')].map(b => {"
+                        " const r = b.getBoundingClientRect();"
+                        " return {x: r.x + r.width / 2, y: r.y + r.height / 2};"
+                        " })"
+                    ), lambda v: len(v) > 0, 5)
+                if not launchers:
+                    return fail("coding mode never got a terminal launcher from the fake gateway")
+                cdp.click(launchers[0]["x"], launchers[0]["y"])
+                term_size = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const s ="
+                        " document.querySelector('#terminal-screen .xterm-screen');"
+                        " if (!s) return null; const r = s.getBoundingClientRect();"
+                        " return {w: r.width, h: r.height}; })()"
+                    ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
+                if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
+                    return fail(f"terminal did not size after reparenting to coding: {term_size}")
         # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
         # is the strip's shortcut back to cockpit — board took 1 when it was
         # added, so every mode's digit moved up one. Both go through real key
@@ -810,9 +900,10 @@ def main() -> int:
             return fail(f"palette Enter did not switch to morning: {picked}")
         cdp.key("5", "Digit5", text="5")
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
-        # Derived from data-modes like every other expectation here: cockpit is
-        # the widest layout, not automatically every surface — the terminal is
-        # coding's alone, because a PTY in a five-row grid is a decoration.
+        # Derived from the layout document like every other expectation here:
+        # cockpit is the widest page, not automatically every surface — the
+        # terminal is coding's alone, because a PTY in a five-row grid is a
+        # decoration.
         in_cockpit = sorted(i for i, m in modes["table"].items() if "cockpit" in m)
         if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != in_cockpit:
             return fail(f"key 5 did not return to cockpit: {keyed}")

@@ -1,110 +1,132 @@
-// The mode shell: four CSS-grid layouts of the same sections. A section outside
-// the current mode is hidden, never removed, so the socket keeps filling it and
-// switching back costs nothing. Which sections a mode shows is read off each
-// section's data-modes — the page's only copy of that table (selftest.py
-// derives its expectation from the same attribute).
+// The mode shell: one page per mode, GridStack-laid-out by layout.js. A panel
+// outside the current page is hidden, never removed, so the socket keeps
+// filling it and switching back costs nothing. Which page carries which
+// panel is read off layout.js's fetched document — the page's only copy of
+// that table now (selftest.py derives its expectation from the same object)
+// — so everything here waits on the "hai:layout" event that says it arrived.
 (() => {
   const KEY = "hai.mode";
   const DEFAULT = "board";
   const $ = (id) => document.getElementById(id);
-  const buttons = [...document.querySelectorAll("#modes button[data-mode]")];
-  const modes = buttons.map((b) => b.dataset.mode);
-  const sections = [...document.querySelectorAll("[data-modes]")];
+  const nav = $("modes");
+  const paletteOpenBtn = $("palette-open");
 
-  function apply(mode) {
-    if (!modes.includes(mode)) mode = DEFAULT;
-    document.body.dataset.mode = mode;
-    for (const s of sections) s.hidden = !s.dataset.modes.split(" ").includes(mode);
-    for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
-    try { localStorage.setItem(KEY, mode); } catch { /* private mode: a session-only choice */ }
-  }
+  document.addEventListener("hai:layout", boot, { once: true });
 
-  // Jump to a surface: stay if the current mode shows it, else the first mode
-  // that does, then flash it so the eye lands.
-  function jump(surface) {
-    const s = document.querySelector(`[data-surface="${surface}"]`);
-    if (!s) return;
-    const shown = s.dataset.modes.split(" ");
-    if (!shown.includes(document.body.dataset.mode)) apply(shown[0]);
-    s.scrollIntoView({ block: "nearest" });
-    s.classList.remove("jump");
-    void s.offsetWidth; // restart the animation when jumped twice in a row
-    s.classList.add("jump");
-  }
+  function boot() {
+    const pages = window.HaiLayout.pages;
+    // The strip's buttons, in the layout document's own order — this file
+    // carries no list of mode names any more, only how to turn one into UI.
+    const buttons = pages.map((p, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.mode = p.id;
+      const kbd = document.createElement("kbd");
+      kbd.textContent = String(i + 1);
+      b.append(kbd, p.title);
+      nav.insertBefore(b, paletteOpenBtn);
+      return b;
+    });
 
-  // -- the ⌘K palette ------------------------------------------------------
-  const palette = $("palette");
-  const input = $("palette-input");
-  const list = $("palette-list");
-  const items = [
-    ...buttons.map((b) => ({ kind: "mode", key: b.dataset.mode, label: b.textContent.replace(/^\d/, "").trim() })),
-    ...sections.filter((s) => s.dataset.surface).map((s) => ({
-      kind: "surface", key: s.dataset.surface, label: s.querySelector("h2").firstChild.textContent.trim(),
-    })),
-  ];
-  let cursor = 0;
-
-  function render() {
-    const q = input.value.trim().toLowerCase();
-    const hits = items.filter((it) => !q || it.label.toLowerCase().includes(q) || it.key.includes(q));
-    cursor = Math.min(cursor, Math.max(0, hits.length - 1));
-    list.replaceChildren(...hits.map((it, i) => {
-      const li = document.createElement("li");
-      li.dataset.kind = it.kind;
-      li.dataset.key = it.key;
-      li.className = i === cursor ? "active" : "";
-      const tag = document.createElement("i");
-      tag.textContent = it.kind;
-      li.append(tag, it.label);
-      li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(it); });
-      return li;
-    }));
-    return hits;
-  }
-
-  function pick(it) {
-    palette.close();
-    if (it.kind === "mode") apply(it.key); else jump(it.key);
-  }
-
-  function open() {
-    if (palette.open) return;
-    input.value = "";
-    cursor = 0;
-    render();
-    palette.showModal();
-    input.focus();
-  }
-
-  input.addEventListener("input", () => { cursor = 0; render(); });
-  input.addEventListener("keydown", (e) => {
-    const hits = [...list.children];
-    if (e.key === "ArrowDown") { cursor = Math.min(cursor + 1, hits.length - 1); render(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { cursor = Math.max(cursor - 1, 0); render(); e.preventDefault(); }
-    else if (e.key === "Enter") {
-      const li = hits[cursor];
-      if (li) pick(items.find((it) => it.kind === li.dataset.kind && it.key === li.dataset.key));
-      e.preventDefault();
+    function apply(mode) {
+      if (!pages.some((p) => p.id === mode)) mode = DEFAULT;
+      document.body.dataset.mode = mode;
+      window.HaiLayout.showPage(mode);
+      for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
+      try { localStorage.setItem(KEY, mode); } catch { /* private mode: a session-only choice */ }
     }
-  });
-  palette.addEventListener("click", (e) => { if (e.target === palette) palette.close(); });
-  $("palette-open").addEventListener("click", open);
-  for (const b of buttons) b.addEventListener("click", () => apply(b.dataset.mode));
 
-  document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); return; }
-    if (e.metaKey || e.ctrlKey || e.altKey || palette.open) return;
-    const t = e.target;
-    if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    const i = "12345".indexOf(e.key);
-    if (i >= 0 && modes[i]) { apply(modes[i]); e.preventDefault(); }
-  });
+    // Jump to a surface: stay if the current page carries it, else the first
+    // page that does, then flash it so the eye lands.
+    function jump(surface) {
+      const el = document.querySelector(`[data-surface="${surface}"]`);
+      if (!el) return;
+      const shownIn = pages.filter((p) => p.items.some((it) => it.surface === surface)).map((p) => p.id);
+      if (!shownIn.includes(document.body.dataset.mode)) apply(shownIn[0]);
+      el.scrollIntoView({ block: "nearest" });
+      el.classList.remove("jump");
+      void el.offsetWidth; // restart the animation when jumped twice in a row
+      el.classList.add("jump");
+    }
 
-  let stored = null;
-  try { stored = localStorage.getItem(KEY); } catch { /* same */ }
-  // A launcher outside the page (avatar window, a morning shortcut) opens a
-  // mode via the URL; it wins over the stored choice for this one load, then
-  // is remembered like a click. An unknown name falls to the stored/default path.
-  const wanted = new URLSearchParams(location.search).get("mode");
-  apply(modes.includes(wanted) ? wanted : (stored || DEFAULT));
+    // -- the ⌘K palette ----------------------------------------------------
+    const palette = $("palette");
+    const input = $("palette-input");
+    const list = $("palette-list");
+    const items = [
+      ...buttons.map((b) => ({ kind: "mode", key: b.dataset.mode, label: b.textContent.replace(/^\d/, "").trim() })),
+      // Every surface the layout places, band headings included — a band is
+      // as much a jump target as a panel is, and this list has no reason to
+      // know the difference.
+      ...[...document.querySelectorAll("[data-surface]")].map((el) => {
+        const h2 = el.matches("h2") ? el : el.querySelector("h2");
+        return { kind: "surface", key: el.dataset.surface, label: h2.firstChild.textContent.trim() };
+      }),
+    ];
+    let cursor = 0;
+
+    function render() {
+      const q = input.value.trim().toLowerCase();
+      const hits = items.filter((it) => !q || it.label.toLowerCase().includes(q) || it.key.includes(q));
+      cursor = Math.min(cursor, Math.max(0, hits.length - 1));
+      list.replaceChildren(...hits.map((it, i) => {
+        const li = document.createElement("li");
+        li.dataset.kind = it.kind;
+        li.dataset.key = it.key;
+        li.className = i === cursor ? "active" : "";
+        const tag = document.createElement("i");
+        tag.textContent = it.kind;
+        li.append(tag, it.label);
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(it); });
+        return li;
+      }));
+      return hits;
+    }
+
+    function pick(it) {
+      palette.close();
+      if (it.kind === "mode") apply(it.key); else jump(it.key);
+    }
+
+    function open() {
+      if (palette.open) return;
+      input.value = "";
+      cursor = 0;
+      render();
+      palette.showModal();
+      input.focus();
+    }
+
+    input.addEventListener("input", () => { cursor = 0; render(); });
+    input.addEventListener("keydown", (e) => {
+      const hits = [...list.children];
+      if (e.key === "ArrowDown") { cursor = Math.min(cursor + 1, hits.length - 1); render(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { cursor = Math.max(cursor - 1, 0); render(); e.preventDefault(); }
+      else if (e.key === "Enter") {
+        const li = hits[cursor];
+        if (li) pick(items.find((it) => it.kind === li.dataset.kind && it.key === li.dataset.key));
+        e.preventDefault();
+      }
+    });
+    palette.addEventListener("click", (e) => { if (e.target === palette) palette.close(); });
+    paletteOpenBtn.addEventListener("click", open);
+    for (const b of buttons) b.addEventListener("click", () => apply(b.dataset.mode));
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || palette.open) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const i = "123456789".indexOf(e.key);
+      if (i >= 0 && pages[i]) { apply(pages[i].id); e.preventDefault(); }
+    });
+
+    let stored = null;
+    try { stored = localStorage.getItem(KEY); } catch { /* same */ }
+    // A launcher outside the page (avatar window, a morning shortcut) opens a
+    // mode via the URL; it wins over the stored choice for this one load, then
+    // is remembered like a click. An unknown name falls to the stored/default path.
+    const wanted = new URLSearchParams(location.search).get("mode");
+    apply(pages.some((p) => p.id === wanted) ? wanted : (stored || DEFAULT));
+  }
 })();

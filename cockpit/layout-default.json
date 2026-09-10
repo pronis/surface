@@ -1,0 +1,378 @@
+{
+  "version": 1,
+  "columns": 12,
+  "pages": [
+    {
+      "id": "board",
+      "title": "Board",
+      "rows": 0,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "band-running",
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 1
+        },
+        {
+          "surface": "system",
+          "x": 0,
+          "y": 1,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "day",
+          "x": 4,
+          "y": 1,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "composition",
+          "x": 0,
+          "y": 6,
+          "w": 8,
+          "h": 5
+        },
+        {
+          "surface": "band-incoming",
+          "x": 0,
+          "y": 11,
+          "w": 12,
+          "h": 1
+        },
+        {
+          "surface": "ingest",
+          "x": 0,
+          "y": 12,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "gateway",
+          "x": 4,
+          "y": 12,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-thinking",
+          "x": 0,
+          "y": 17,
+          "w": 12,
+          "h": 1
+        },
+        {
+          "surface": "model",
+          "x": 0,
+          "y": 18,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "calls",
+          "x": 4,
+          "y": 18,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "budget",
+          "x": 8,
+          "y": 18,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "thread",
+          "x": 0,
+          "y": 23,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-remembering",
+          "x": 0,
+          "y": 28,
+          "w": 12,
+          "h": 1
+        },
+        {
+          "surface": "memory",
+          "x": 0,
+          "y": 29,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "knowledge",
+          "x": 4,
+          "y": 29,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "vault",
+          "x": 8,
+          "y": 29,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-acting",
+          "x": 0,
+          "y": 34,
+          "w": 12,
+          "h": 1
+        },
+        {
+          "surface": "operator",
+          "x": 0,
+          "y": 35,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "managed",
+          "x": 4,
+          "y": 35,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "sessions",
+          "x": 8,
+          "y": 35,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "trail",
+          "x": 0,
+          "y": 40,
+          "w": 8,
+          "h": 5
+        },
+        {
+          "surface": "audit",
+          "x": 8,
+          "y": 40,
+          "w": 4,
+          "h": 5
+        }
+      ]
+    },
+    {
+      "id": "morning",
+      "title": "Morning",
+      "rows": 12,
+      "items": [
+        {
+          "surface": "page",
+          "x": 0,
+          "y": 0,
+          "w": 9,
+          "h": 12
+        },
+        {
+          "surface": "approvals",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 5
+        },
+        {
+          "surface": "senses",
+          "x": 9,
+          "y": 5,
+          "w": 3,
+          "h": 4
+        },
+        {
+          "surface": "trust",
+          "x": 9,
+          "y": 9,
+          "w": 3,
+          "h": 3
+        }
+      ]
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "rows": 12,
+      "items": [
+        {
+          "surface": "terminal",
+          "x": 0,
+          "y": 0,
+          "w": 5,
+          "h": 12
+        },
+        {
+          "surface": "talk",
+          "x": 5,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "activity",
+          "x": 5,
+          "y": 3,
+          "w": 4,
+          "h": 9
+        },
+        {
+          "surface": "ledger",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 5
+        },
+        {
+          "surface": "history",
+          "x": 9,
+          "y": 5,
+          "w": 3,
+          "h": 4
+        },
+        {
+          "surface": "trust",
+          "x": 9,
+          "y": 9,
+          "w": 3,
+          "h": 3
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "title": "Research",
+      "rows": 12,
+      "items": [
+        {
+          "surface": "panels",
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "page",
+          "x": 3,
+          "y": 0,
+          "w": 5,
+          "h": 12
+        },
+        {
+          "surface": "memory",
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "knowledge",
+          "x": 8,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "vault",
+          "x": 8,
+          "y": 6,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "trust",
+          "x": 8,
+          "y": 9,
+          "w": 4,
+          "h": 3
+        }
+      ]
+    },
+    {
+      "id": "cockpit",
+      "title": "Cockpit",
+      "rows": 12,
+      "items": [
+        {
+          "surface": "talk",
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "activity",
+          "x": 3,
+          "y": 0,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "page",
+          "x": 6,
+          "y": 0,
+          "w": 3,
+          "h": 8
+        },
+        {
+          "surface": "trust",
+          "x": 6,
+          "y": 8,
+          "w": 3,
+          "h": 4
+        },
+        {
+          "surface": "approvals",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "senses",
+          "x": 9,
+          "y": 3,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "panels",
+          "x": 9,
+          "y": 5,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "ledger",
+          "x": 9,
+          "y": 7,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "history",
+          "x": 9,
+          "y": 9,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "replay",
+          "x": 9,
+          "y": 11,
+          "w": 3,
+          "h": 1
+        }
+      ]
+    }
+  ]
+}

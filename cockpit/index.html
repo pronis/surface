@@ -16,19 +16,18 @@
   <!-- The title's light is the link indicator: the socket's state has one dot
        on the page rather than a pill of its own beside the face. -->
   <h1 id="link" data-link="connecting" title="connecting…">hai <span>cockpit</span></h1>
-  <!-- One shell, four layouts of the same surfaces; data-modes on each section is the table. -->
+  <!-- One shell, five layouts of the same surfaces; layout.js's fetched
+       document is the table now, so modes.js builds these buttons rather
+       than this markup listing them (LAYOUT.md). -->
   <nav id="modes" class="modes" aria-label="mode">
-    <button type="button" data-mode="board"><kbd>1</kbd>Board</button>
-    <button type="button" data-mode="morning"><kbd>2</kbd>Morning</button>
-    <button type="button" data-mode="coding"><kbd>3</kbd>Coding</button>
-    <button type="button" data-mode="research"><kbd>4</kbd>Research</button>
-    <button type="button" data-mode="cockpit"><kbd>5</kbd>Cockpit</button>
     <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
   </nav>
   <!-- R12: one strip, every impaired part visible. Never a silently worse answer.
        It rides in the header rather than in a band of its own: a row that is
-       one green pill on a healthy box costs the panels below it 30px forever. -->
-  <section id="strip" class="strip" data-modes="board morning coding research cockpit"></section>
+       one green pill on a healthy box costs the panels below it 30px forever.
+       Outside <main>, so it is never a GridStack item and needs no page entry
+       to stay visible in every one of them. -->
+  <section id="strip" class="strip"></section>
   <!-- Two controls the closed always-on window already carries (its own mic,
        BODY-PLAN.md) or is about to (Phase 4's edit mode), pulled forward onto
        the open window too rather than left reachable from only one of them.
@@ -52,8 +51,9 @@
       </svg>
     </button>
   </div>
-  <!-- The face, top right of every layout: it carries no data-modes, so
-       switching pages never takes it away. The compose box you type into still
+  <!-- The face, top right of every layout: it lives in <header>, outside the
+       GridStack container, so switching pages never takes it away. The
+       compose box you type into still
        lives in the Talk panel, with the thread it belongs to — head-controls,
        just left of the face, is only the two gestures that don't need a thread. -->
   <div id="dock" class="dock">
@@ -73,9 +73,17 @@
 </header>
 
 <main>
+<!-- #grid, not main, is what GridStack sizes and positions against: main keeps
+     its padding for the scrollbar's breathing room, but an absolutely
+     positioned child measures its containing block from the padding box's
+     origin, which sits flush inside main's border and skips over that
+     padding entirely — a plain in-flow div is what actually honors it. Every
+     gap in layout-default.json's grid (item edge and item-to-item both) rides
+     on this div's own margin plus each item's own margin, per style.css. -->
+<div id="grid">
   <!-- The whole thread, and the one box you type into: the header carries the
        face and the link light only, so a conversation lives in one place. -->
-  <section class="panel chat" data-surface="talk" data-modes="coding cockpit">
+  <section class="panel chat" data-surface="talk">
     <h2>Talk</h2>
     <div id="transcript" class="transcript"><p class="empty">Nothing said yet.</p></div>
     <form id="compose-form" class="compose">
@@ -84,35 +92,35 @@
       <button id="compose-send" type="submit">Send</button>
     </form>
   </section>
-  <section class="panel" data-surface="activity" data-modes="coding cockpit">
+  <section class="panel" data-surface="activity">
     <h2>Activity <span id="stream-count" class="count">0</span></h2>
     <ol id="stream" class="stream"></ol>
   </section>
   <!-- A whole custom dashboard page the AI authors, rewritten wholesale
        (PAGE_FORMAT.md) — distinct from the Panels feed's append-only cards. -->
-  <section class="panel" data-surface="page" data-modes="morning research cockpit">
+  <section class="panel" data-surface="page">
     <h2>Page</h2>
     <div id="page" class="a2ui-page-body"><p class="empty">No page yet.</p></div>
   </section>
-  <section class="panel" data-surface="approvals" data-modes="morning cockpit">
+  <section class="panel" data-surface="approvals">
     <h2>Approvals <span id="approvals-count" class="count">0</span></h2>
     <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
   </section>
-  <section class="panel" data-surface="senses" data-modes="morning cockpit">
+  <section class="panel" data-surface="senses">
     <h2>Senses <span id="senses-count" class="count">0</span></h2>
     <table class="senses">
       <thead><tr><th>src</th><th>kind</th><th>urgency</th><th>decision</th><th>reason</th></tr></thead>
       <tbody id="senses-body"></tbody>
     </table>
   </section>
-  <section class="panel" data-surface="panels" data-modes="research cockpit">
+  <section class="panel" data-surface="panels">
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
   </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
        allowlist, announced by terminals.toml on connect; there is no field to
        type a command into, on purpose. -->
-  <section class="panel terminal-panel" data-surface="terminal" data-modes="coding">
+  <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <div id="terminal-screen" class="screen"></div>
@@ -120,11 +128,11 @@
   <!-- Past coding sessions, read over the socket rather than out of the
        snapshot: a transcript is the whole working day and the snapshot file is
        served without a token. Clicking one opens the reader. -->
-  <section class="panel" data-surface="history" data-modes="coding cockpit">
+  <section class="panel" data-surface="history">
     <h2>Past sessions <span id="history-count" class="count">0</span></h2>
     <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
   </section>
-  <section class="panel" data-surface="ledger" data-modes="coding cockpit">
+  <section class="panel" data-surface="ledger">
     <h2>Run ledger</h2>
     <table class="ledger">
       <thead><tr><th>run</th><th>agent</th><th>status</th><th>dur</th><th>tokens</th><th>cost</th></tr></thead>
@@ -134,7 +142,7 @@
   </section>
   <!-- The dial, the day's token line and the cloud ledger, all read off state.budget:
        the gateway polls hai-context, the page fetches nothing itself. -->
-  <section class="panel trust-panel" data-surface="trust" data-modes="morning coding research cockpit">
+  <section class="panel trust-panel" data-surface="trust">
     <h2>Trust</h2>
     <div class="trust">
       <div id="trust-dial" class="dial">
@@ -149,7 +157,7 @@
     </div>
   </section>
   <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
-  <section class="panel" data-surface="replay" data-modes="cockpit">
+  <section class="panel" data-surface="replay">
     <h2>Replay</h2>
     <div class="replay">
       <div class="replay-controls">
@@ -170,84 +178,85 @@
        did. Reading the page top to bottom is meant to teach the architecture,
        so a tile belongs to the stage it reports on, not to the store it
        happens to be read from. -->
-  <h2 class="band" data-modes="board">Running<span>every part of the composition, and whether it is up</span></h2>
-  <section class="panel board-panel hero" data-surface="system" data-modes="board">
+  <h2 class="band" data-surface="band-running">Running<span>every part of the composition, and whether it is up</span></h2>
+  <section class="panel board-panel hero" data-surface="system">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>
     <div id="board-system"></div>
   </section>
-  <section class="panel board-panel" data-surface="day" data-modes="board">
+  <section class="panel board-panel" data-surface="day">
     <h2>Today</h2>
     <div id="board-activity"></div>
   </section>
-  <section class="panel board-panel" data-surface="composition" data-modes="board">
+  <section class="panel board-panel" data-surface="composition">
     <h2>Composition</h2>
     <div id="board-components"></div>
   </section>
 
-  <h2 class="band" data-modes="board">Coming in<span>what the box noticed, before deciding anything</span></h2>
-  <section class="panel board-panel" data-surface="ingest" data-modes="board">
+  <h2 class="band" data-surface="band-incoming">Coming in<span>what the box noticed, before deciding anything</span></h2>
+  <section class="panel board-panel" data-surface="ingest">
     <h2>Senses queue</h2>
     <div id="board-senses"></div>
   </section>
-  <section class="panel board-panel" data-surface="gateway" data-modes="board">
+  <section class="panel board-panel" data-surface="gateway">
     <h2>Gateway runs</h2>
     <div id="board-surface"></div>
   </section>
 
-  <h2 class="band" data-modes="board">Thinking<span>what answering cost, and against which ceiling</span></h2>
-  <section class="panel board-panel" data-surface="model" data-modes="board">
+  <h2 class="band" data-surface="band-thinking">Thinking<span>what answering cost, and against which ceiling</span></h2>
+  <section class="panel board-panel" data-surface="model">
     <h2>Local model</h2>
     <div id="board-model"></div>
   </section>
 
-  <section class="panel board-panel" data-surface="calls" data-modes="board">
+  <section class="panel board-panel" data-surface="calls">
     <h2>Model calls</h2>
     <div id="board-traces"></div>
   </section>
-  <section class="panel board-panel" data-surface="budget" data-modes="board">
+  <section class="panel board-panel" data-surface="budget">
     <h2>Budget</h2>
     <div id="board-context"></div>
   </section>
-  <section class="panel board-panel" data-surface="thread" data-modes="board">
+  <section class="panel board-panel" data-surface="thread">
     <h2>Engine thread</h2>
     <div id="board-conversation"></div>
   </section>
 
-  <h2 class="band" data-modes="board">Remembering<span>what it kept, and where each piece came from</span></h2>
-  <section class="panel board-panel" data-surface="memory" data-modes="board research">
+  <h2 class="band" data-surface="band-remembering">Remembering<span>what it kept, and where each piece came from</span></h2>
+  <section class="panel board-panel" data-surface="memory">
     <h2>Memory</h2>
     <div id="board-memory"></div>
   </section>
-  <section class="panel board-panel" data-surface="knowledge" data-modes="board research">
+  <section class="panel board-panel" data-surface="knowledge">
     <h2>Knowledge</h2>
     <div id="board-knowledge"></div>
   </section>
-  <section class="panel board-panel" data-surface="vault" data-modes="board research">
+  <section class="panel board-panel" data-surface="vault">
     <h2>Vault</h2>
     <div id="board-vault"></div>
   </section>
 
-  <h2 class="band" data-modes="board">Acting<span>what it did alone, and what it asked permission for</span></h2>
-  <section class="panel board-panel" data-surface="operator" data-modes="board">
+  <h2 class="band" data-surface="band-acting">Acting<span>what it did alone, and what it asked permission for</span></h2>
+  <section class="panel board-panel" data-surface="operator">
     <h2>Background jobs</h2>
     <div id="board-operator"></div>
   </section>
-  <section class="panel board-panel" data-surface="managed" data-modes="board">
+  <section class="panel board-panel" data-surface="managed">
     <h2>Managed agents</h2>
     <div id="board-agents"></div>
   </section>
-  <section class="panel board-panel" data-surface="sessions" data-modes="board">
+  <section class="panel board-panel" data-surface="sessions">
     <h2>Agent sessions</h2>
     <div id="board-sessions"></div>
   </section>
-  <section class="panel board-panel" data-surface="trail" data-modes="board">
+  <section class="panel board-panel" data-surface="trail">
     <h2>Work log</h2>
     <div id="board-work"></div>
   </section>
-  <section class="panel board-panel" data-surface="audit" data-modes="board">
+  <section class="panel board-panel" data-surface="audit">
     <h2>Audit</h2>
     <div id="board-security"></div>
   </section>
+</div>
 </main>
 
 <!-- One overlay for everything that has to be read rather than watched: a past
@@ -276,6 +285,7 @@
 <script src="vendor/gridstack-all.js"></script>
 <script src="vendor/xterm.js"></script>
 <script src="vendor/xterm-addon-fit.js"></script>
+<script src="layout.js"></script>
 <script src="modes.js"></script>
 <script src="snapshot.js"></script>
 <script src="terminal.js"></script>

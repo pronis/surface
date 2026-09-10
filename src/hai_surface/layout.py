@@ -129,6 +129,18 @@ def _page(page: object, seen: set[str]) -> dict:
         raise LayoutError(f"page {page_id}: items is a list")
     placed: set[str] = set()
     checked = [_item(item, page_id, rows, placed) for item in items]
+    # Two panels on the same cell would paint one on top of the other with no
+    # way to reach the one underneath, which is a layout nobody can edit their
+    # way out of from inside the page that is covering the controls.
+    taken: set[tuple[int, int]] = set()
+    for item in checked:
+        for x in range(item["x"], item["x"] + item["w"]):
+            for y in range(item["y"], item["y"] + item["h"]):
+                if (x, y) in taken:
+                    raise LayoutError(
+                        f"page {page_id}/{item['surface']}: sits on top of another panel"
+                    )
+                taken.add((x, y))
     return {"id": page_id, "title": title, "rows": rows, "cellHeight": cell, "items": checked}
 
 

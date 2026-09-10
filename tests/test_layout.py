@@ -104,6 +104,9 @@ def broken(mutate) -> dict:
     (lambda d: d["pages"][0]["items"][0].update(x=1.5), "a fractional coordinate"),
     (lambda d: d["pages"][0]["items"][0].update(x="0"), "a coordinate as a string"),
     (lambda d: d["pages"][0]["items"].append("talk"), "an item that is not an object"),
+    (lambda d: d["pages"][0]["items"][1].update(x=5), "two panels sharing a column"),
+    (lambda d: d["pages"][0]["items"].append(
+        {"surface": "trust", "x": 0, "y": 0, "w": 1, "h": 1}), "a panel dropped on another"),
 ])
 def test_refused(store, mutate, why):
     with pytest.raises(layout.LayoutError):

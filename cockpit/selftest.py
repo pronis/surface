@@ -36,6 +36,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from hai_surface.agui import EventType as AG  # noqa: E402
 from hai_surface.agui import event  # noqa: E402
+from hai_surface.layout import validate as layout_validate  # noqa: E402
 from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 
@@ -244,6 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
         "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
+        "/edit.js": "edit.js",
         "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js",
         # xterm is vendored rather than fetched: the page has no build step and
         # no network, and a terminal that only renders online is not a terminal.
@@ -616,6 +618,66 @@ HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
                    ".classList.contains('recording')}))()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
 
+# Text is the right tool here too: gs-x/gs-y are plain attributes GridStack
+# writes on the item itself, and this is the owner's own hard requirement —
+# deleting one item must leave every other item's rectangle untouched
+# (float:true, LAYOUT.md) — read straight off them, hidden items excluded
+# since a page's own set changes are what this whole leg is grading.
+ITEM_RECTS = """(() => {
+  const out = {};
+  for (const el of document.querySelectorAll('.grid-stack-item')) {
+    if (el.hidden) continue;
+    out[el.dataset.surface] = {x: el.getAttribute('gs-x'), y: el.getAttribute('gs-y')};
+  }
+  return out;
+})()"""
+# The history panel's own delete "x": cockpit's layout (TEST_LAYOUT) sits it
+# at x9/y9, boxed in above by the ledger panel, below by replay and left by
+# trust, so the hole it leaves has exactly one shape to grow back into —
+# which is what makes "click the plus, add it back" a check with one right
+# answer instead of an approximate one.
+HISTORY_DEL = """(() => {
+  const el = document.querySelector('[data-surface="history"]');
+  const b = el && el.querySelector('.edit-del');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+# The exact pixel centre of the cell history just vacated, off GridStack's
+# own cellWidth()/getCellHeight() — the same math edit.js itself uses to
+# place its "+", so a real mouse move can land on the same cell it would.
+HOLE_CENTER = """(() => {
+  const g = document.getElementById('grid').gridstack;
+  const r = document.getElementById('grid').getBoundingClientRect();
+  const cw = g.cellWidth(), ch = g.getCellHeight();
+  return {x: r.left + 9 * cw + cw / 2, y: r.top + 9 * ch + ch / 2};
+})()"""
+ADD_BTN_CENTER = """(() => {
+  const b = document.getElementById('edit-add');
+  if (b.hidden) return null;
+  const r = b.getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+PICKER_ITEMS = """(() => {
+  const p = document.getElementById('edit-picker');
+  if (p.hidden) return null;
+  return [...p.children].map((li) => li.textContent);
+})()"""
+# The picker overflows past its own max-height once enough surfaces are
+# unplaced (every board tile, on a fresh cockpit page, is): a raw rect on an
+# entry scrolled out of that clip would click whatever real content sits at
+# that page position instead, so this scrolls it into view first — what a
+# real pointer would need too, not a fake-test-only step.
+PICK_ENTRY = """((label) => {
+  const p = document.getElementById('edit-picker');
+  if (p.hidden) return null;
+  const li = [...p.children].find((li) => li.textContent === label);
+  if (!li) return null;
+  li.scrollIntoView({block: 'nearest'});
+  const r = li.getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})"""
+
 LOAD_REPLAY = "(() => { document.getElementById('replay-load').click(); return true; })()"
 # Loading a replay opens the reader over the page. An open <dialog> makes
 # everything behind it inert, so the check reads it and then closes it — the
@@ -822,7 +884,134 @@ def main() -> int:
         edit_on = cdp.evaluate(EDIT_STATE)
         if edit_on != "on":
             return fail(f"clicking #head-edit did not set body[data-edit]: {edit_on!r}")
-        cdp.click(edit_pos["x"], edit_pos["y"])
+
+        # Phase 4: deleting a panel must leave every other one exactly where
+        # it was (float:true) — the owner's hard requirement, checked against
+        # every other item's own gs-x/gs-y rather than trusted by eye.
+        before_del = cdp.evaluate(ITEM_RECTS)
+        if "history" not in before_del:
+            return fail(f"history is not on the cockpit page to delete: {before_del}")
+        del_btn = cdp.evaluate(HISTORY_DEL)
+        if not del_btn:
+            return fail("history's own delete × is not on screen in edit mode")
+        cdp.click(del_btn["x"], del_btn["y"])
+        after_del = until(lambda: cdp.evaluate(ITEM_RECTS), lambda r: "history" not in r, 5)
+        if after_del is None or "history" in after_del:
+            return fail(f"clicking history's × did not remove it: {after_del}")
+        kept = {k: v for k, v in before_del.items() if k != "history"}
+        if after_del != kept:
+            return fail(f"deleting history moved another panel: before {kept}, after {after_del}")
+
+        # The "+" only appears over a cell GridStack itself calls empty —
+        # hovering the exact hole history left is what proves that, then a
+        # real click opens the picker and a real click on it places history
+        # back, the same two clicks the owner would make.
+        hole = cdp.evaluate(HOLE_CENTER)
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=hole["x"], y=hole["y"])
+        add_btn = until(lambda: cdp.evaluate(ADD_BTN_CENTER), lambda r: r, 5)
+        if not add_btn:
+            return fail("no '+' appeared over the hole history left")
+        cdp.click(add_btn["x"], add_btn["y"])
+        labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
+        if not labels or "Past sessions" not in labels:
+            return fail(f"history is not offered back in the picker: {labels}")
+        entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Past sessions')"), lambda r: r, 5)
+        if not entry:
+            return fail(f"'Past sessions' is listed but its own entry never resolved: {labels}")
+        cdp.click(entry["x"], entry["y"])
+        readded = until(lambda: cdp.evaluate(ITEM_RECTS), lambda r: "history" in r, 5)
+        if not readded or readded.get("history") != before_del["history"]:
+            return fail(f"history did not land back on its old cell: {readded}, "
+                        f"wanted {before_del['history']}")
+
+        # What actually reached the fake gateway: layout.py's own validate()
+        # is the real contract (this file's fake server only echoes), and the
+        # surface reads exactly where the click put it, not just present. The
+        # delete above sent its own frame first, so this waits for the later
+        # one the re-add sent, not just any frame that differs from the save
+        # leg's document.
+        def _saved_history(frames):
+            doc = frames[-1]["layout"] if frames else None
+            page = next((p for p in (doc or {}).get("pages", [])
+                        if p.get("id") == "cockpit"), None)
+            return any(i.get("surface") == "history" for i in (page or {}).get("items", []))
+
+        until(lambda: layout_frames, _saved_history, 5)
+        saved = layout_frames[-1]["layout"] if layout_frames else None
+        try:
+            layout_validate(saved)
+        except Exception as exc:
+            return fail(f"edit.js produced a document layout.py's validate() refuses: {exc}")
+        saved_cockpit = next((p for p in saved["pages"] if p["id"] == "cockpit"), None)
+        saved_history = next(
+            (i for i in (saved_cockpit or {}).get("items", []) if i["surface"] == "history"), None)
+        if not saved_history or (saved_history["x"], saved_history["y"]) != (9, 9):
+            return fail(f"history did not round-trip to the gateway at x9/y9: {saved_history}")
+
+        # The edit-mode screenshot is the only way to know the × and the
+        # frame it sits on are actually reachable rather than drawn under
+        # something else — a text assertion cannot see z-order or overlap.
+        edit_shot = shot.with_name("cockpit-edit.png")
+        edit_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+        edit_shot.write_bytes(edit_png)
+        if len(edit_png) < 20000:
+            return fail(f"edit mode painted blank: {len(edit_png)}B ({edit_shot})")
+
+        # The page-kind switch, on the Board because the Board is the long page:
+        # turning a page that runs dozens of rows down into one that fits the
+        # window has to carry its panels with it. A flat row count would leave
+        # everything below the new floor hanging past it, and layout.py refuses
+        # a document like that outright — so the whole save would be lost, not
+        # just this page. Switching back has to make it long again.
+        cdp.key("1", "Digit1", text="1")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
+        board_deep = cdp.evaluate(
+            "(() => { const p = window.HaiLayout.pages.find(p => p.id === 'board');"
+            " return Math.max(...p.items.map(i => i.y + i.h)); })()")
+        rows_btn = cdp.evaluate(
+            "(() => { const r = document.getElementById('edit-rows').getBoundingClientRect();"
+            " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+        cdp.click(rows_btn["x"], rows_btn["y"])
+        fitted = until(
+            lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
+            lambda v: bool(v), 5)
+        if fitted != board_deep:
+            return fail(f"the Board fitted to {fitted} rows, not the {board_deep} its "
+                        f"deepest panel needs — panels below that are past the floor")
+
+        def _saved_board_rows(frames):
+            doc = frames[-1]["layout"] if frames else None
+            page = next((p for p in (doc or {}).get("pages", []) if p.get("id") == "board"), None)
+            return bool(page) and page.get("rows") == fitted
+
+        until(lambda: layout_frames, _saved_board_rows, 5)
+        fitted_doc = layout_frames[-1]["layout"] if layout_frames else None
+        try:
+            layout_validate(fitted_doc)
+        except Exception as exc:
+            return fail(f"fitting the Board produced a document validate() refuses: {exc}")
+        cdp.click(rows_btn["x"], rows_btn["y"])
+        long_again = until(
+            lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
+            lambda v: v == 0, 5)
+        if long_again != 0:
+            return fail(f"the Board would not go back to being a long page: {long_again}")
+        scrolls = until(
+            lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
+                                 " return {sh: m.scrollHeight, ch: m.clientHeight}; })()"),
+            lambda r: r["sh"] > r["ch"], 5)
+        if not scrolls or scrolls["sh"] <= scrolls["ch"]:
+            return fail(f"a Board switched back to long does not scroll: {scrolls}")
+        cdp.key("5", "Digit5", text="5")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
+
+        # edit.js's own two new buttons ride in this same #head-controls flex
+        # row (.edit-only, visible only in edit mode) — #head-edit's own
+        # on-screen position shifts once they appear, so the pre-edit
+        # edit_pos is stale here; re-read it fresh, same as every other rect
+        # in this file that can move between a state change and its click.
+        edit_pos_now = cdp.evaluate(HEAD_EDIT_CENTER)
+        cdp.click(edit_pos_now["x"], edit_pos_now["y"])
         edit_off = cdp.evaluate(EDIT_STATE)
         if edit_off is not None:
             return fail(f"clicking #head-edit again did not clear body[data-edit]: {edit_off!r}")
@@ -1067,6 +1256,8 @@ def main() -> int:
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, mic click -> {mic_frames} voice frame(s) "
               f"incl. end, edit click toggles body[data-edit]")
+        print(f"ok edit      deleted history, {len(kept)} other item(s) unmoved, + re-added it "
+              f"at x9/y9, gateway document passes layout.py's validate() ({edit_shot})")
         print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")

@@ -19,6 +19,10 @@
     <button type="button" data-mode="cockpit"><kbd>5</kbd>Cockpit</button>
     <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
   </nav>
+  <!-- R12: one strip, every impaired part visible. Never a silently worse answer.
+       It rides in the header rather than in a band of its own: a row that is
+       one green pill on a healthy box costs the panels below it 30px forever. -->
+  <section id="strip" class="strip" data-modes="board morning coding research cockpit"></section>
   <!-- The dock: the face, what it is doing, what it last said, and the one way
        to talk to it. It lives in the header rather than in a panel because it
        carries no data-modes — every layout keeps it, so a conversation is
@@ -42,9 +46,6 @@
   </div>
   <div id="link" class="link"><i></i><span id="link-text">connecting…</span></div>
 </header>
-
-<!-- R12: one strip, every impaired part visible. Never a silently worse answer. -->
-<section id="strip" class="strip" data-modes="board morning coding research cockpit"></section>
 
 <main>
   <!-- The whole thread. The box you type into is in the header dock, so this

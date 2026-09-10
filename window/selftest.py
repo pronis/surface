@@ -113,6 +113,10 @@ def main():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html?state=speaking"
 
+    # The window saves the cockpit's size on every configure-event; point it at
+    # this run's own file so the check proves the write without touching
+    # ~/.local/state/hai/window.json.
+    state_file = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-")) / "window.json"
     log = tempfile.TemporaryFile("w+")
     proc = subprocess.Popen(
         [
@@ -131,6 +135,7 @@ def main():
             GDK_BACKEND="x11",
             WEBKIT_DISABLE_COMPOSITING_MODE="1",
             WEBKIT_DISABLE_DMABUF_RENDERER="1",
+            HAI_WINDOW_STATE=str(state_file),
         ),
     )
 
@@ -238,6 +243,15 @@ def main():
         check(
             dsize > DASHBOARD_SHOT_FLOOR,
             f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
+        )
+
+        # The size the cockpit opened at is the one the grip persists, so this
+        # is the resize gesture's storage path end to end minus the pointer
+        # grab, which no headless display can drive.
+        saved = hai_window.read_window_size(state_file)
+        check(
+            saved == DASHBOARD_SIZE,
+            f"the cockpit's size was saved for next time: {saved}",
         )
 
         # Escape closes it, and is where the old placement was worst: it

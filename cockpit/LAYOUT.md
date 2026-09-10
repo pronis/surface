@@ -191,8 +191,9 @@ opposite the one the window stays anchored to, so the top-right corner never
 moves under the drag. It only does anything inside the native window; a
 browser tab has nowhere to send that message and the grip is simply inert
 there. The size that results is remembered
-(`~/.local/state/hai/window.json`) and becomes the window's own default the
-next time it opens.
+(`~/.local/state/hai/window.json`, or wherever `HAI_WINDOW_STATE` points, which
+is how the checks keep their own size out of the owner's state) and becomes the
+window's own default the next time it opens.
 
 ## What this is not
 

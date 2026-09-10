@@ -58,7 +58,9 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # grip to — is remembered across restarts. State, not config: the owner never
 # edits this file by hand, which is what puts it under `state` rather than
 # beside the token and the layout document under `config`.
-WINDOW_STATE_FILE = "~/.local/state/hai/window.json"
+# The env override exists for the checks: they open a real cockpit under Xvfb,
+# which saves a size, and a check must never write into the owner's own state.
+WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
 # Hyprland only: how long to keep asking the compositor to place a window it

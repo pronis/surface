@@ -263,3 +263,59 @@ async def test_a_failing_chat_relay_surfaces_as_a_run_error():
     errors = [e for e in events if e["type"] == AG.RUN_ERROR]
     assert len(errors) == 1, f"expected one RUN_ERROR, got {[e['type'] for e in events]}"
     assert errors[0]["message"] == "upstream refused"
+
+
+async def test_a_layout_saved_by_one_client_is_read_back_and_never_broadcast(
+    running, tmp_path, monkeypatch
+):
+    """The owner's arrangement of the page: answered to whoever asked, to nobody else.
+
+    A layout is not an event. Broadcasting one would rearrange a second open
+    window nobody touched, and putting it in the session log would make the
+    replay view redraw it later.
+    """
+    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(tmp_path / "cockpit-layout.json"))
+    gateway, url = running
+    document = {
+        "version": 1, "columns": 12,
+        "pages": [{"id": "cockpit", "title": "Cockpit", "rows": 12, "cellHeight": 38,
+                   "items": [{"surface": "talk", "x": 0, "y": 0, "w": 12, "h": 12}]}],
+    }
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as other:
+            await read_until(other, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "layout.save", "layout": document}))
+            saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert saved["name"] == "layout.saved"
+            assert saved["value"]["layout"]["pages"][0]["items"][0]["surface"] == "talk"
+
+            await ws.send(json.dumps({"type": "layout"}))
+            read = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert read["name"] == "layout.read"
+            assert read["value"]["layout"] == saved["value"]["layout"]
+
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(other.recv(), 0.4)
+        # One real event through the bus, so the log is known to be recording
+        # something — otherwise "no layout in the log" would pass on an empty one.
+        await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+        await read_until(ws, AG.STATE_DELTA)
+    logged = gateway.log.replay(gateway.translator.session_id)
+    assert logged, "the session log recorded nothing, so this proves nothing"
+    assert not [e for e in logged if str(e.get("name", "")).startswith("layout")]
+
+
+async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_path, monkeypatch):
+    target = tmp_path / "cockpit-layout.json"
+    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(target))
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "layout.save", "layout": {"pages": [
+            {"id": "cockpit", "title": "Cockpit", "rows": 12,
+             "items": [{"surface": "talk", "x": 9, "y": 0, "w": 6, "h": 12}]}]}}))
+        answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "layout.saved"
+    assert "right of the grid" in answer["value"]["error"]
+    assert not target.exists()

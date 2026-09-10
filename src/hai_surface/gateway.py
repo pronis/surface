@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import notes, terminal, transcripts, voice
+from hai_surface import layout, notes, terminal, transcripts, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import SURFACE, Config, token_for
@@ -262,6 +262,16 @@ class Gateway:
         elif kind == "note":
             await self.private(connection, "note.read",
                                lambda: notes.read(str(message.get("path") or "")))
+        elif kind == "layout":
+            # The owner's own arrangement of the page, answered only to the
+            # client that asked for it — `private`, not `emit`, for the same
+            # reason a note is: nothing happened, and a layout broadcast to
+            # every open client would rearrange a window nobody touched.
+            await self.private(connection, "layout.read",
+                               lambda: {"layout": layout.read()})
+        elif kind == "layout.save":
+            await self.private(connection, "layout.saved",
+                               lambda: {"layout": layout.write(message.get("layout"))})
 
     async def private(
         self, connection: ServerConnection, name: str, produce: Callable[[], dict]

@@ -14,21 +14,32 @@ from hai_surface.config import (
 )
 
 
+def only(tmp_path: object, **env: str) -> dict[str, str]:
+    """An environment with no per-principal token directory behind it.
+
+    `Config.from_env` falls back to `~/.config/hai/tokens/` when the variable is
+    unset, so on an installed box these tests read the owner's real principals
+    and never see the file they just wrote. Pointing the directory at an empty
+    path is what makes the case under test the only source there is.
+    """
+    return {"HAI_TOKEN_DIR": str(tmp_path / "no-tokens"), **env}
+
+
 def test_the_token_is_read_from_the_shared_file(tmp_path):
     token_file = tmp_path / "token"
     token_file.write_text("s3cret\n")
-    config = Config.from_env({"HAI_TOKEN_FILE": str(token_file)})
+    config = Config.from_env(only(tmp_path, HAI_TOKEN_FILE=str(token_file)))
     assert config.tokens == {"gateway": "s3cret"}
     assert config.port == DEFAULT_PORT
 
 
 def test_a_missing_or_empty_token_file_is_fatal(tmp_path):
     with pytest.raises(ConfigError):
-        Config.from_env({"HAI_TOKEN_FILE": str(tmp_path / "absent")})
+        Config.from_env(only(tmp_path, HAI_TOKEN_FILE=str(tmp_path / "absent")))
     empty = tmp_path / "token"
     empty.write_text("   \n")
     with pytest.raises(ConfigError):
-        Config.from_env({"HAI_TOKEN_FILE": str(empty)})
+        Config.from_env(only(tmp_path, HAI_TOKEN_FILE=str(empty)))
 
 
 def test_the_events_url_is_derived_from_the_upstream(tmp_path):

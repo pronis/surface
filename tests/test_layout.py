@@ -1,0 +1,137 @@
+"""The layout document's contract: what is stored, and what is refused.
+
+The page writes this file, so every case here is something a browser could
+send. A rejection has to be a rejection and not a silently clamped value: a
+layout that half-arrives is worse than one that never did, because the owner
+would be looking at a page that is not the one they arranged.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from hai_surface import layout
+
+
+def fits() -> dict:
+    """A page that fits the window: twelve rows, nothing past them."""
+    return {
+        "version": 1,
+        "columns": 12,
+        "pages": [{
+            "id": "cockpit", "title": "Cockpit", "rows": 12, "cellHeight": 38,
+            "items": [
+                {"surface": "talk", "x": 0, "y": 0, "w": 6, "h": 12},
+                {"surface": "activity", "x": 6, "y": 0, "w": 6, "h": 12},
+            ],
+        }],
+    }
+
+
+def long_page() -> dict:
+    """A page as long as its content — the Board's shape, and a wanted one."""
+    return {
+        "version": 1,
+        "columns": 12,
+        "pages": [{
+            "id": "board", "title": "Board", "rows": 0, "cellHeight": 38,
+            "items": [
+                {"surface": "band-running", "x": 0, "y": 0, "w": 12, "h": 1},
+                {"surface": "system", "x": 0, "y": 1, "w": 3, "h": 6},
+                {"surface": "trail", "x": 0, "y": 90, "w": 6, "h": 5},
+            ],
+        }],
+    }
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    target = tmp_path / "cockpit-layout.json"
+    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(target))
+    return target
+
+
+def test_round_trip(store):
+    written = layout.write(fits())
+    assert store.is_file()
+    assert layout.read() == written
+    assert written["pages"][0]["items"][0]["surface"] == "talk"
+
+
+def test_absent_file_is_not_an_error(store):
+    assert layout.read() == {}
+
+
+def test_a_long_page_keeps_its_far_panel(store):
+    """rows: 0 means no floor to fall through — the panel at row 90 stays put."""
+    written = layout.write(long_page())
+    assert written["pages"][0]["rows"] == 0
+    assert written["pages"][0]["items"][-1]["y"] == 90
+
+
+def test_write_is_atomic(store):
+    layout.write(fits())
+    assert not list(store.parent.glob("*.tmp"))
+    assert json.loads(store.read_text())["pages"][0]["id"] == "cockpit"
+
+
+def broken(mutate) -> dict:
+    document = fits()
+    mutate(document)
+    return document
+
+
+@pytest.mark.parametrize("mutate, why", [
+    (lambda d: d.update(pages=[]), "no pages"),
+    (lambda d: d.update(pages="cockpit"), "pages is not a list"),
+    (lambda d: d.update(columns=24), "a different grid width"),
+    (lambda d: d["pages"][0].update(id="../../etc/passwd"), "an id that is a path"),
+    (lambda d: d["pages"][0].update(id=""), "an empty id"),
+    (lambda d: d["pages"].append(dict(d["pages"][0])), "two pages with one id"),
+    (lambda d: d["pages"][0].update(title=""), "no title"),
+    (lambda d: d["pages"][0].update(rows=-1), "a negative row count"),
+    (lambda d: d["pages"][0].update(rows=10_000), "more rows than a page can have"),
+    (lambda d: d["pages"][0].update(rows=True), "a boolean where a count belongs"),
+    (lambda d: d["pages"][0].update(cellHeight=0), "a zero cell height"),
+    (lambda d: d["pages"][0].update(items={}), "items that are not a list"),
+    (lambda d: d["pages"][0]["items"][0].update(surface="../secret"), "a surface that is a path"),
+    (lambda d: d["pages"][0]["items"][1].update(surface="talk"), "one surface placed twice"),
+    (lambda d: d["pages"][0]["items"][0].update(x=11, w=6), "a panel off the right edge"),
+    (lambda d: d["pages"][0]["items"][0].update(y=11, h=6), "a panel past a fitting page's rows"),
+    (lambda d: d["pages"][0]["items"][0].update(w=0), "a panel with no width"),
+    (lambda d: d["pages"][0]["items"][0].update(x=1.5), "a fractional coordinate"),
+    (lambda d: d["pages"][0]["items"][0].update(x="0"), "a coordinate as a string"),
+    (lambda d: d["pages"][0]["items"].append("talk"), "an item that is not an object"),
+])
+def test_refused(store, mutate, why):
+    with pytest.raises(layout.LayoutError):
+        layout.write(broken(mutate))
+    assert not store.exists(), f"refusing {why} still wrote the file"
+
+
+def test_too_large_is_refused(store):
+    document = fits()
+    document["pages"][0]["title"] = "x"  # the bulk goes in items, not one long field
+    document["pages"] = [
+        {"id": f"page-{i}", "title": f"Page {i}", "rows": 12, "cellHeight": 38,
+         "items": [{"surface": f"surface-{j}", "x": 0, "y": 0, "w": 1, "h": 1} for j in range(1)]}
+        for i in range(4000)
+    ]
+    with pytest.raises(layout.LayoutError):
+        layout.write(document)
+
+
+def test_a_stored_file_too_large_is_refused(store):
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text("{" + " " * (layout.MAX_BYTES + 1) + "}")
+    with pytest.raises(layout.LayoutError):
+        layout.read()
+
+
+def test_a_stored_file_that_is_not_json_is_refused(store):
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text("not json")
+    with pytest.raises(layout.LayoutError):
+        layout.read()

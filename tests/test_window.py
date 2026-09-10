@@ -73,7 +73,9 @@ def test_the_idle_orb_is_the_same_object_on_every_panel():
     bigger with the panel.
     """
     strip = hai_window.DOCK_STRIP
-    face = lambda side: round(side * hai_window.FACE_RATIO)
+    def face(side):
+        return round(side * hai_window.FACE_RATIO)
+
     assert hai_window.idle_size(1920) == (150, face(150) + strip)
     assert hai_window.idle_size(3840) == (300, face(300) + strip)
     assert hai_window.idle_size(2560) == (200, face(200) + strip)

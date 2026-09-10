@@ -13,7 +13,9 @@
           "x": 0,
           "y": 0,
           "w": 12,
-          "h": 1
+          "h": 1,
+          "title": "Running",
+          "subtitle": "every part of the composition, and whether it is up"
         },
         {
           "surface": "system",
@@ -41,7 +43,9 @@
           "x": 0,
           "y": 11,
           "w": 12,
-          "h": 1
+          "h": 1,
+          "title": "Coming in",
+          "subtitle": "what the box noticed, before deciding anything"
         },
         {
           "surface": "ingest",
@@ -62,7 +66,9 @@
           "x": 0,
           "y": 17,
           "w": 12,
-          "h": 1
+          "h": 1,
+          "title": "Thinking",
+          "subtitle": "what answering cost, and against which ceiling"
         },
         {
           "surface": "model",
@@ -97,7 +103,9 @@
           "x": 0,
           "y": 28,
           "w": 12,
-          "h": 1
+          "h": 1,
+          "title": "Remembering",
+          "subtitle": "what it kept, and where each piece came from"
         },
         {
           "surface": "memory",
@@ -125,7 +133,9 @@
           "x": 0,
           "y": 34,
           "w": 12,
-          "h": 1
+          "h": 1,
+          "title": "Acting",
+          "subtitle": "what it did alone, and what it asked permission for"
         },
         {
           "surface": "operator",

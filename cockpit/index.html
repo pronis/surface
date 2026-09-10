@@ -173,12 +173,18 @@
        box already holds to data/snapshot.json, and snapshot.js renders it. Read
        from a file, so these tiles are the one part of the page that still works
        with every daemon down. -->
-  <!-- Five bands, in the order a request moves through the box: what is
+  <!-- Text boxes: an empty heading whose words come from the layout document,
+       not from here (LAYOUT.md, "A text box"). Five of them carry the board's
+       shipped bands, in the order a request moves through the box: what is
        running, what reaches it, what answering costs, what it kept, what it
        did. Reading the page top to bottom is meant to teach the architecture,
        so a tile belongs to the stage it reports on, not to the store it
-       happens to be read from. -->
-  <h2 class="band" data-surface="band-running">Running<span>every part of the composition, and whether it is up</span></h2>
+       happens to be read from — but every one of these is retitled from the
+       page itself, and the three spares below start blank. -->
+  <h2 class="band" data-surface="text-1"></h2>
+  <h2 class="band" data-surface="text-2"></h2>
+  <h2 class="band" data-surface="text-3"></h2>
+  <h2 class="band" data-surface="band-running"></h2>
   <section class="panel board-panel hero" data-surface="system">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>
     <div id="board-system"></div>
@@ -192,7 +198,7 @@
     <div id="board-components"></div>
   </section>
 
-  <h2 class="band" data-surface="band-incoming">Coming in<span>what the box noticed, before deciding anything</span></h2>
+  <h2 class="band" data-surface="band-incoming"></h2>
   <section class="panel board-panel" data-surface="ingest">
     <h2>Senses queue</h2>
     <div id="board-senses"></div>
@@ -202,7 +208,7 @@
     <div id="board-surface"></div>
   </section>
 
-  <h2 class="band" data-surface="band-thinking">Thinking<span>what answering cost, and against which ceiling</span></h2>
+  <h2 class="band" data-surface="band-thinking"></h2>
   <section class="panel board-panel" data-surface="model">
     <h2>Local model</h2>
     <div id="board-model"></div>
@@ -221,7 +227,7 @@
     <div id="board-conversation"></div>
   </section>
 
-  <h2 class="band" data-surface="band-remembering">Remembering<span>what it kept, and where each piece came from</span></h2>
+  <h2 class="band" data-surface="band-remembering"></h2>
   <section class="panel board-panel" data-surface="memory">
     <h2>Memory</h2>
     <div id="board-memory"></div>
@@ -235,7 +241,7 @@
     <div id="board-vault"></div>
   </section>
 
-  <h2 class="band" data-surface="band-acting">Acting<span>what it did alone, and what it asked permission for</span></h2>
+  <h2 class="band" data-surface="band-acting"></h2>
   <section class="panel board-panel" data-surface="operator">
     <h2>Background jobs</h2>
     <div id="board-operator"></div>

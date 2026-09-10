@@ -58,16 +58,26 @@
       // Every surface the layout places, band headings included — a band is
       // as much a jump target as a panel is, and this list has no reason to
       // know the difference.
-      ...[...document.querySelectorAll("[data-surface]")].map((el) => {
-        const h2 = el.matches("h2") ? el : el.querySelector("h2");
-        return { kind: "surface", key: el.dataset.surface, label: h2.firstChild.textContent.trim() };
-      }),
+      ...[...document.querySelectorAll("[data-surface]")].map((el) => ({
+        kind: "surface", key: el.dataset.surface, el,
+      })),
     ];
     let cursor = 0;
 
+    // A text box's heading is written by the layout document and rewritten
+    // from edit mode, so a surface's label is read at the moment the list is
+    // drawn rather than frozen when this array was built — which is before
+    // the first page has been rendered at all.
+    function label(it) {
+      if (!it.el) return it.label;
+      const h2 = it.el.matches("h2") ? it.el : it.el.querySelector("h2");
+      const text = h2 && h2.firstChild ? h2.firstChild.textContent.trim() : "";
+      return text || it.key;
+    }
+
     function render() {
       const q = input.value.trim().toLowerCase();
-      const hits = items.filter((it) => !q || it.label.toLowerCase().includes(q) || it.key.includes(q));
+      const hits = items.filter((it) => !q || label(it).toLowerCase().includes(q) || it.key.includes(q));
       cursor = Math.min(cursor, Math.max(0, hits.length - 1));
       list.replaceChildren(...hits.map((it, i) => {
         const li = document.createElement("li");
@@ -76,7 +86,7 @@
         li.className = i === cursor ? "active" : "";
         const tag = document.createElement("i");
         tag.textContent = it.kind;
-        li.append(tag, it.label);
+        li.append(tag, label(it));
         li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(it); });
         return li;
       }));

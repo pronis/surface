@@ -1005,6 +1005,16 @@ def main() -> int:
         labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
         if not labels or "Past sessions" not in labels:
             return fail(f"history is not offered back in the picker: {labels}")
+        # The "+" is a toggle: a second click on the cell that opened the list
+        # is how the owner puts it away without picking anything.
+        cdp.click(add_btn["x"], add_btn["y"])
+        still_open = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: False, 2)
+        if still_open is not None:
+            return fail(f"clicking the same '+' again left the picker open: {still_open}")
+        cdp.click(add_btn["x"], add_btn["y"])
+        labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
+        if not labels or "Past sessions" not in labels:
+            return fail(f"the picker did not reopen on the same '+': {labels}")
         entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Past sessions')"), lambda r: r, 5)
         if not entry:
             return fail(f"'Past sessions' is listed but its own entry never resolved: {labels}")
@@ -1077,6 +1087,19 @@ def main() -> int:
         # The owner's standing requirement, on the page that carries it and
         # before this leg starts changing that page's shape: a long page runs
         # past the fold and scrolls.
+        # A text box carries no words of its own: what it reads is whatever the
+        # layout item says, so the shipped Board's first band is the document's
+        # title and sentence rather than anything in index.html.
+        band = cdp.evaluate(
+            "(() => { const el = document.querySelector('[data-surface=\"band-running\"]');"
+            " const item = window.HaiLayout.pages.find(p => p.id === 'board')"
+            "   .items.find(i => i.surface === 'band-running');"
+            " return {text: el.firstChild.textContent.trim(),"
+            "  sentence: el.querySelector('span') && el.querySelector('span').textContent.trim(),"
+            "  item}; })()")
+        if band["text"] != band["item"].get("title") or band["sentence"] != band["item"].get("subtitle"):
+            return fail(f"the text box does not read what the layout says: {band}")
+
         fresh = cdp.evaluate("(() => { const m = document.querySelector('main');"
                              " return {sh: m.scrollHeight, ch: m.clientHeight}; })()")
         if fresh["sh"] <= fresh["ch"]:

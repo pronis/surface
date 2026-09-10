@@ -37,7 +37,9 @@ The shape:
       "rows": 0,
       "cellHeight": 38,
       "items": [
-        { "surface": "system", "x": 0, "y": 1, "w": 4, "h": 5 }
+        { "surface": "system", "x": 0, "y": 1, "w": 4, "h": 5 },
+        { "surface": "band-running", "x": 0, "y": 0, "w": 12, "h": 1,
+          "title": "Running", "subtitle": "every part of the composition" }
       ]
     }
   ]
@@ -90,6 +92,27 @@ nothing on it changes size at the moment of the switch; falling back to the
 document's own 38px instead would shrink every panel on a page whose rows were
 twice that tall, and leave it too short to scroll at all.
 
+## A text box
+
+Most surfaces bring their own content. A text box brings none: it is an
+`<h2 class="band">` in `index.html` with nothing inside it, and the words it
+shows — a title and one sentence under it — come from the item that places it,
+as `title` and `subtitle`. Both are optional; a box placed with neither reads
+"Text" until it is given something.
+
+The board's five bands are text boxes, not a special kind of heading: the
+stage names a request moves through are the shipped document's words, and any
+of them can be retitled from the page. Three more (`text-1`, `text-2`,
+`text-3`) ship unplaced, so a page can carry headings of its own without a
+code edit. More than three is one `<h2 class="band" data-surface="…">` line in
+`index.html` and nothing else.
+
+Because the words live on the item rather than on the element, the same box
+reads differently on two pages, and `layout.js`'s `bandText()` rewrites it on
+every page switch. **Double-click a text box in edit mode** to change its title
+and its sentence, two native prompts in a row; an empty answer clears the field
+and Cancel leaves both as they were.
+
 ## What `validate()` refuses
 
 `src/hai_surface/layout.py`'s `validate()` is the whole contract, checked
@@ -114,6 +137,8 @@ and a refusal loses the whole document, not just the page that broke a rule:
 - An item's `x`, `y`, `w` or `h` is not a whole number, or is out of range —
   `x`/`w` against the 12 columns, `y`/`h` against the 400-row ceiling.
 - An item's `w` or `h` is less than 1 — a panel is at least one cell.
+- An item's `title` or `subtitle` is present and is not text of 64 (title) or
+  160 (subtitle) characters or fewer.
 - An item's `x + w` runs past column 12, off the right edge of the grid.
 - On a fitting page only, an item's `y + h` runs past that page's `rows` — a
   long page has no floor to fall through, so this check is skipped when
@@ -170,7 +195,9 @@ switches to its neighbour.
 **Add a panel** by hovering an empty cell — a "+" appears wherever the cell is
 free, at least one surface is not already on the page, and (on a fitting
 page) the cell is inside the row ceiling — and clicking it opens a picker of
-every surface not yet on this page, by its heading label. Picking one places
+every surface not yet on this page, by its heading label — a blank text box,
+having no heading yet, is listed by its own name. Clicking that same "+" again
+closes the picker without picking anything. Picking one places
 it at that cell, grown greedily wider then taller from a single cell up to a
 4×4 cap, stopping at whatever is actually free or at the page's own row
 ceiling; this is a good-enough greedy guess, not a true largest-empty-

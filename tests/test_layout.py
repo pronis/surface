@@ -46,6 +46,18 @@ def long_page() -> dict:
     }
 
 
+def test_a_text_box_keeps_its_words(store):
+    """A text box's heading and sentence are the item's, not the markup's."""
+    document = long_page()
+    document["pages"][0]["items"][0].update(title="Running", subtitle="and whether it is up")
+    written = layout.write(document)
+    band = written["pages"][0]["items"][0]
+    assert (band["title"], band["subtitle"]) == ("Running", "and whether it is up")
+    # Every other item stays as it was: the words are optional, not defaulted in.
+    assert "title" not in written["pages"][0]["items"][1]
+    assert layout.read() == written
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"
@@ -107,6 +119,9 @@ def broken(mutate) -> dict:
     (lambda d: d["pages"][0]["items"][1].update(x=5), "two panels sharing a column"),
     (lambda d: d["pages"][0]["items"].append(
         {"surface": "trust", "x": 0, "y": 0, "w": 1, "h": 1}), "a panel dropped on another"),
+    (lambda d: d["pages"][0]["items"][0].update(title=["Running"]), "a title that is not text"),
+    (lambda d: d["pages"][0]["items"][0].update(title="x" * 65), "a title past its ceiling"),
+    (lambda d: d["pages"][0]["items"][0].update(subtitle="x" * 161), "a sentence past its ceiling"),
 ])
 def test_refused(store, mutate, why):
     with pytest.raises(layout.LayoutError):

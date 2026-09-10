@@ -18,6 +18,8 @@
 
   const COLUMNS = 12; // layout.py's own grid width; every x/x+w check below mirrors its ceiling.
   const MAX_SPAN = 4; // "grown to the largest free rectangle up to 4x4" — the owner's own cap on a guessed size.
+  const TEXT_TITLE = 64;      // layout.py's own ceilings for a text box's words.
+  const TEXT_SUBTITLE = 160;
   const MODE_KEY = "hai.mode"; // modes.js's own localStorage key, kept in step rather than imported.
 
   // The page showPage() most recently rendered — the same object reference
@@ -70,7 +72,13 @@
       if (el.hidden || !el.classList.contains("grid-stack-item")) continue;
       const node = el.gridstackNode;
       if (!node) continue;
-      items.push({ surface: el.dataset.surface, x: node.x, y: node.y, w: node.w, h: node.h });
+      const item = { surface: el.dataset.surface, x: node.x, y: node.y, w: node.w, h: node.h };
+      // A text box's words live in the item, not the markup (LAYOUT.md), and
+      // this list is re-derived from the screen — so they are read back off
+      // the element layout.js wrote them onto, or every drag would erase them.
+      if (el.dataset.title) item.title = el.dataset.title;
+      if (el.dataset.subtitle) item.subtitle = el.dataset.subtitle;
+      items.push(item);
     }
     page.items = items;
   }
@@ -134,7 +142,28 @@
         deleteItem(el);
       });
       el.appendChild(btn);
+      // A text box is the one surface whose content is the owner's to write;
+      // the gesture is the mode strip's own (renamePage), for the same reason.
+      if (el.classList.contains("band")) {
+        el.addEventListener("dblclick", (e) => { e.stopPropagation(); retitle(el); });
+      }
     }
+  }
+
+  // Native prompts, synchronous, on the owner's own double-click — the same
+  // trade renamePage() makes: two fields do not earn an inline editor.
+  function retitle(el) {
+    if (!currentPage) return;
+    const item = currentPage.items.find((it) => it.surface === el.dataset.surface);
+    if (!item) return;
+    const title = prompt("Title", item.title || "");
+    if (title === null) return;
+    const subtitle = prompt("Sentence under it", item.subtitle || "");
+    if (subtitle === null) return;
+    item.title = title.trim().slice(0, TEXT_TITLE);
+    item.subtitle = subtitle.trim().slice(0, TEXT_SUBTITLE);
+    window.HaiLayout.bandText(el, item);
+    persistNow();
   }
 
   function deleteItem(el) {
@@ -223,13 +252,20 @@
       .filter((el) => !placed.has(el.dataset.surface))
       .map((el) => {
         const h2 = el.matches("h2") ? el : el.querySelector("h2");
-        return { surface: el.dataset.surface, label: h2.firstChild.textContent.trim() };
+        const label = h2.firstChild ? h2.firstChild.textContent.trim() : "";
+        // A text box placed nowhere has never been given words, so its own
+        // name is the only thing left to call it by in the list.
+        return { surface: el.dataset.surface, label: label || el.dataset.surface };
       });
   }
 
   addBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     if (!hoverCell || !currentPage) return;
+    // The "+" is a toggle: clicking the cell that opened the list is how the
+    // owner puts it away again, since the click that opens it is also the one
+    // an outside-click would have to be to close it.
+    if (!picker.hidden) { closePicker(); return; }
     openPicker(hoverCell);
   });
 

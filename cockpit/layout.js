@@ -57,6 +57,33 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return document.querySelector(`[data-surface="${name}"]`);
   }
 
+  // A text box carries no words of its own: `h2.band` is empty in the markup
+  // and its title and sentence come from the layout item, so the same element
+  // reads differently on two pages and edit mode can rewrite it by writing
+  // the document. The dataset copy is what edit.js's syncItems() reads back
+  // out when it re-derives the page from the screen.
+  const BAND_PLACEHOLDER = "Text";
+
+  function bandText(el, item) {
+    const title = (item.title || "").trim();
+    const subtitle = (item.subtitle || "").trim();
+    el.dataset.title = title;
+    el.dataset.subtitle = subtitle;
+    const nodes = [document.createTextNode(title || BAND_PLACEHOLDER)];
+    if (subtitle) {
+      const span = document.createElement("span");
+      span.textContent = subtitle;
+      nodes.push(span);
+    }
+    // edit.js decorates every surface with its own "x" once per session; a
+    // rewrite here must not eat it, or the box can never be removed again.
+    const del = el.querySelector(":scope > .edit-del");
+    if (del) nodes.push(del);
+    el.replaceChildren(...nodes);
+  }
+
+  window.HaiLayout.bandText = bandText;
+
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
     // Drop every placed item before laying out the new page: removeWidget's
@@ -72,6 +99,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       const el = surfaceEl(item.surface);
       if (!el) continue; // a stale surface name in the JSON must not blank the rest of the page
       el.hidden = false;
+      if (el.classList.contains("band")) bandText(el, item);
       grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
     }
     current = page;

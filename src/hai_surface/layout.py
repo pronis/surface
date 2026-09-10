@@ -38,6 +38,10 @@ COLUMNS = 12
 #: layout opinion — a long page (`rows: 0`) is a wanted shape.
 MAX_ROWS = 400
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+#: A text box's heading and its sentence — the same ceilings a page title has,
+#: and one line of prose under it.
+TEXT_TITLE = 64
+TEXT_SUBTITLE = 160
 
 
 class LayoutError(ValueError):
@@ -167,4 +171,16 @@ def _item(item: object, page_id: str, rows: int, placed: set[str]) -> dict:
     # is as tall as whatever was put on it.
     if rows and box["y"] + box["h"] > rows:
         raise LayoutError(f"page {page_id}/{surface}: runs past the page's {rows} rows")
-    return {"surface": surface, **box}
+    # A text box's own words (cockpit/LAYOUT.md): optional on every item, since
+    # only the `h2.band` surfaces render them, and short — a heading and one
+    # sentence, not a place to store a document.
+    words = {}
+    for key, limit in (("title", TEXT_TITLE), ("subtitle", TEXT_SUBTITLE)):
+        value = item.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value) > limit:
+            raise LayoutError(
+                f"page {page_id}/{surface}: {key} is text of {limit} characters or fewer")
+        words[key] = value
+    return {"surface": surface, **box, **words}

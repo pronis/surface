@@ -107,11 +107,18 @@ of them can be retitled from the page. Three more (`text-1`, `text-2`,
 code edit. More than three is one `<h2 class="band" data-surface="…">` line in
 `index.html` and nothing else.
 
+A box placed by an item that carries *no* `title` key at all falls back to
+whatever `layout-default.json` says for that surface — which is what keeps a
+layout arranged before text boxes existed reading "Running" rather than "Text".
+A title the owner deliberately cleared is `""`, not a missing key, and stays
+cleared.
+
 Because the words live on the item rather than on the element, the same box
 reads differently on two pages, and `layout.js`'s `bandText()` rewrites it on
-every page switch. **Double-click a text box in edit mode** to change its title
-and its sentence, two native prompts in a row; an empty answer clears the field
-and Cancel leaves both as they were.
+every page switch. **The pencil beside the words**, visible in edit mode, is
+what changes the title and the sentence: two native prompts in a row, where an
+empty answer clears the field and Cancel leaves both as they were.
+Double-clicking the box does the same thing.
 
 ## What `validate()` refuses
 

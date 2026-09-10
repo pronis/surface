@@ -142,9 +142,19 @@
         deleteItem(el);
       });
       el.appendChild(btn);
-      // A text box is the one surface whose content is the owner's to write;
-      // the gesture is the mode strip's own (renamePage), for the same reason.
+      // A text box is the one surface whose content is the owner's to write.
+      // It says so with a pencil of its own, beside the words it edits: a
+      // double-click alone is a gesture nothing on screen advertises, and the
+      // box would read as decoration rather than as something to fill in.
       if (el.classList.contains("band")) {
+        const pen = document.createElement("button");
+        pen.type = "button";
+        pen.className = "edit-text";
+        pen.title = "Write this box";
+        pen.textContent = "✎";
+        pen.addEventListener("mousedown", (e) => e.stopPropagation());
+        pen.addEventListener("click", (e) => { e.stopPropagation(); retitle(el); });
+        el.appendChild(pen);
         el.addEventListener("dblclick", (e) => { e.stopPropagation(); retitle(el); });
       }
     }
@@ -156,9 +166,9 @@
     if (!currentPage) return;
     const item = currentPage.items.find((it) => it.surface === el.dataset.surface);
     if (!item) return;
-    const title = prompt("Title", item.title || "");
+    const title = prompt("Title", el.dataset.title || "");
     if (title === null) return;
-    const subtitle = prompt("Sentence under it", item.subtitle || "");
+    const subtitle = prompt("Sentence under it", el.dataset.subtitle || "");
     if (subtitle === null) return;
     item.title = title.trim().slice(0, TEXT_TITLE);
     item.subtitle = subtitle.trim().slice(0, TEXT_SUBTITLE);

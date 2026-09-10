@@ -731,6 +731,16 @@ body[data-edit] .edit-del { display: flex; }
 }
 body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 .modes button .edit-del-page:hover { color: var(--bad); }
+/* A text box's own pencil, inline after the words it edits and before the
+   rule that closes the band, so it reads as part of the heading rather than
+   as a badge floating over it. */
+.edit-text {
+  display: none; margin-left: 8px; padding: 0 5px;
+  border: 1px solid var(--hair); border-radius: 4px; background: var(--layer-1);
+  color: var(--dim); font-size: var(--fs-1); line-height: 1.5; cursor: pointer;
+}
+body[data-edit] .edit-text { display: inline-flex; }
+.edit-text:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
 .edit-page-add { display: none; }
 body[data-edit] .edit-page-add { display: inline-flex; align-items: center; justify-content: center; padding: 3px 9px; }
 /* The two page-level controls (fit/scroll, restore defaults) ride beside the

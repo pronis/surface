@@ -169,6 +169,18 @@ _cockpit_items = next(p for p in TEST_LAYOUT["pages"] if p["id"] == "cockpit")["
 _talk = next(i for i in _cockpit_items if i["surface"] == "talk")
 _activity = next(i for i in _cockpit_items if i["surface"] == "activity")
 _talk["x"], _activity["x"] = _activity["x"], _talk["x"]
+# A layout arranged before text boxes existed: its bands carry no words at all.
+# Stripping them here is the owner's own stored file, and what the board must
+# still read is the shipped document's words rather than five boxes saying
+# "Text".
+SHIPPED_BAND = next(
+    i for i in next(p for p in json.loads((HERE / "layout-default.json").read_text())["pages"]
+                    if p["id"] == "board")["items"]
+    if i["surface"] == "band-running")
+_band = next(i for i in next(p for p in TEST_LAYOUT["pages"] if p["id"] == "board")["items"]
+             if i["surface"] == "band-running")
+_band.pop("title", None)
+_band.pop("subtitle", None)
 
 # What the save leg sends, and the exact document `layout_frames` must show
 # arrived: its own single page proves nothing along the way silently dropped
@@ -733,6 +745,16 @@ ADD_BELOW_CELL = """(() => {
   const cell = gs.getCellFromPixel({left: r.x + r.width / 2, top: r.y + r.height / 2}, true);
   return {x: cell.x, y: cell.y, deep: gs.engine.getRow()};
 })()"""
+#: A text box's pencil: on screen in edit mode, and standing right of the words
+#: it edits rather than floating over them like the panel "x".
+BAND_PEN = """(() => {
+  const el = document.querySelector('[data-surface="band-running"]');
+  const pen = el && el.querySelector('.edit-text');
+  if (!pen) return null;
+  const r = pen.getBoundingClientRect();
+  const words = el.querySelector('span') || el;
+  return {l: r.left, w: r.width, h: r.height, wordsRight: words.getBoundingClientRect().right};
+})()"""
 PICKER_ITEMS = """(() => {
   const p = document.getElementById('edit-picker');
   if (p.hidden) return null;
@@ -1087,9 +1109,9 @@ def main() -> int:
         # The owner's standing requirement, on the page that carries it and
         # before this leg starts changing that page's shape: a long page runs
         # past the fold and scrolls.
-        # A text box carries no words of its own: what it reads is whatever the
-        # layout item says, so the shipped Board's first band is the document's
-        # title and sentence rather than anything in index.html.
+        # A text box carries no words of its own: what it reads comes from the
+        # layout item, or — this stored document's case, and every layout
+        # arranged before text boxes existed — from the shipped document.
         band = cdp.evaluate(
             "(() => { const el = document.querySelector('[data-surface=\"band-running\"]');"
             " const item = window.HaiLayout.pages.find(p => p.id === 'board')"
@@ -1097,8 +1119,10 @@ def main() -> int:
             " return {text: el.firstChild.textContent.trim(),"
             "  sentence: el.querySelector('span') && el.querySelector('span').textContent.trim(),"
             "  item}; })()")
-        if band["text"] != band["item"].get("title") or band["sentence"] != band["item"].get("subtitle"):
-            return fail(f"the text box does not read what the layout says: {band}")
+        if band["item"].get("title") is not None:
+            return fail(f"the stored layout was meant to carry no words for this band: {band}")
+        if (band["text"], band["sentence"]) != (SHIPPED_BAND["title"], SHIPPED_BAND["subtitle"]):
+            return fail(f"a text box with no words of its own lost the shipped ones: {band}")
 
         fresh = cdp.evaluate("(() => { const m = document.querySelector('main');"
                              " return {sh: m.scrollHeight, ch: m.clientHeight}; })()")
@@ -1153,6 +1177,18 @@ def main() -> int:
         if overlaps:
             return fail(f"{corners['surface']} is one row tall and its × sits on its "
                         f"resize handle: × {del_r}, handle {grip}")
+
+        # A text box is written from a control the page shows, not from a
+        # double-click nothing advertises: the pencil has to be on screen in
+        # edit mode and stand right of the words it edits.
+        pen = cdp.evaluate(BAND_PEN)
+        if not pen or pen["w"] <= 0 or pen["h"] <= 0:
+            return fail(f"a text box shows no pencil in edit mode: {pen}")
+        if pen["l"] < pen["wordsRight"]:
+            return fail(f"the text box's pencil is not right of its words: {pen}")
+        band_edit_shot = shot.with_name("cockpit-board-edit.png")
+        band_edit_shot.write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 
         # And the tail is usable, not just present: the "+" has to come up over
         # a cell below everything, which is the whole point of the room being
@@ -1221,6 +1257,18 @@ def main() -> int:
             return fail(f"a long page in edit mode has no room below its panels: {tail}")
         if tail["h"] < tail["rows"] * loose_cell:
             return fail(f"the grid does not stand as tall as the rows it counts: {tail}")
+        # A text box is written from a control the page shows, not from a
+        # double-click nothing advertises: the pencil has to be on screen in
+        # edit mode and stand right of the words it edits.
+        pen = cdp.evaluate(BAND_PEN)
+        if not pen or pen["w"] <= 0 or pen["h"] <= 0:
+            return fail(f"a text box shows no pencil in edit mode: {pen}")
+        if pen["l"] < pen["wordsRight"]:
+            return fail(f"the text box's pencil is not right of its words: {pen}")
+        band_edit_shot = shot.with_name("cockpit-board-edit.png")
+        band_edit_shot.write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+
         # And the tail is usable, not just present: the "+" has to come up over
         # a cell below everything, which is the whole point of the room being
         # there — adding downwards, the way adding sideways already worked.

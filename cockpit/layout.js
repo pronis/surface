@@ -64,9 +64,22 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // out when it re-derives the page from the screen.
   const BAND_PLACEHOLDER = "Text";
 
+  // What the shipped document (layout-default.json) says a text box holds, by
+  // surface. A stored layout arranged before text boxes existed places the
+  // board's bands with no words at all: falling back to the shipped ones is
+  // what keeps that page reading "Running" rather than five boxes saying
+  // "Text". An owner who clears a title writes "" and gets "" — only a
+  // missing key falls back.
+  const shipped = new Map();
+
+  function shippedWords(surface) {
+    return shipped.get(surface) || {};
+  }
+
   function bandText(el, item) {
-    const title = (item.title || "").trim();
-    const subtitle = (item.subtitle || "").trim();
+    const fallback = shippedWords(item.surface);
+    const title = (item.title === undefined ? fallback.title || "" : item.title).trim();
+    const subtitle = (item.subtitle === undefined ? fallback.subtitle || "" : item.subtitle).trim();
     el.dataset.title = title;
     el.dataset.subtitle = subtitle;
     const nodes = [document.createTextNode(title || BAND_PLACEHOLDER)];
@@ -75,11 +88,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       span.textContent = subtitle;
       nodes.push(span);
     }
-    // edit.js decorates every surface with its own "x" once per session; a
-    // rewrite here must not eat it, or the box can never be removed again.
-    const del = el.querySelector(":scope > .edit-del");
-    if (del) nodes.push(del);
-    el.replaceChildren(...nodes);
+    // edit.js decorates every surface with its own controls once per session
+    // (the "x", and a text box's own pencil); a rewrite here must not eat
+    // them, or the box can never be removed or retitled again.
+    el.replaceChildren(...nodes, ...el.querySelectorAll(":scope > button"));
   }
 
   window.HaiLayout.bandText = bandText;
@@ -194,7 +206,14 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   Promise.all([
     fetch("layout-default.json").then((r) => r.json()),
     storedLayout(),
-  ]).then(([defaultDoc, stored]) => renderDoc(isDoc(stored) ? stored : defaultDoc));
+  ]).then(([defaultDoc, stored]) => {
+    for (const page of defaultDoc.pages || []) {
+      for (const item of page.items || []) {
+        if (item.title !== undefined || item.subtitle !== undefined) shipped.set(item.surface, item);
+      }
+    }
+    renderDoc(isDoc(stored) ? stored : defaultDoc);
+  });
 
   // Phase 4's write side. The document stays exactly as the editor left it
   // whatever the gateway does with it: a normalised echo is no reason to

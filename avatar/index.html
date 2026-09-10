@@ -15,14 +15,20 @@ body{position:relative;display:flex;flex-direction:column}
 /* The closed window is the orb *and* its dock: what is running, the last thing
    said, and the row that takes a sentence typed or spoken. There is no orb-only
    state — a face that cannot be answered was the whole complaint. */
-#dock{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;
-  font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
+#dock{position:relative;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;
+  padding:0 10px 10px;font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
 /* The state and the microphone share one line directly under the orb: the
    label is what the face is doing, the button is how you answer it. */
+/* As tall as the microphone and no taller: the button is absolutely placed on
+   this line, so without a floor of its own height it would hang over the canvas
+   above and the compose row below. */
 #status{position:relative;flex:none;display:flex;align-items:center;justify-content:center;
-  min-height:26px}
+  min-height:24px}
 #state-label{font:700 15px/1 system-ui,sans-serif;letter-spacing:.06em;color:#7c8894}
-#doing,#say{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Both sit under the compose row, and the only margin in this dock is the one
+   that separates them from it: the label's line and the row you answer on are
+   flush, which is what the window looks like most of the time. */
+#doing,#say{margin:6px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* No line when nothing is running: the orb already says idle, and a permanent
    "nothing running" under it is the same fact drawn twice. */
 #doing[hidden]{display:none}
@@ -30,13 +36,13 @@ body{position:relative;display:flex;flex-direction:column}
 #doing.busy{color:#d9e1e8}
 #doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
   background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
-/* In the gap the label already leaves under the orb, and `#compose` is pinned
-   to the bottom of the dock, so a reply or a notice appears there without
-   moving the row you type in. */
+/* Below the compose row, in the space the dock has left over: a reply or a
+   notice appears there without moving the row you type in, and with nothing to
+   say the dock ends at that row. */
 #say{flex:0 1 auto;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
-#compose{flex:none;margin-top:auto;display:flex;gap:6px;align-items:flex-end}
+#compose{flex:none;display:flex;gap:6px;align-items:flex-end}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
 #compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
@@ -100,14 +106,14 @@ body{position:relative;display:flex;flex-direction:column}
       </svg>
     </button>
   </div>
-  <p id="doing" hidden></p>
-  <p id="say"></p>
   <form id="compose">
     <!-- No Send button: at the closed width it took half the row, and Enter is
          what anyone types into a one-line chat box anyway. -->
     <textarea id="compose-input" rows="1" autocomplete="off"
               placeholder="Say something"></textarea>
   </form>
+  <p id="doing" hidden></p>
+  <p id="say"></p>
 </div>
 <pre id="out" hidden></pre>
 <pre id="toast-out" hidden></pre>

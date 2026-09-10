@@ -68,18 +68,23 @@ def test_parse_size():
 def test_the_idle_orb_is_the_same_object_on_every_panel():
     """150px at 1920, 300px at 4K — the widths the owner asked for, 2026-09-08.
 
-    The height is that width plus the dock, which is a fixed strip: type does
-    not get bigger with the panel.
+    The height is the face at its own ratio (the canvas is 320x256, the ring
+    and its glow) plus the dock, which is a fixed strip: type does not get
+    bigger with the panel.
     """
     strip = hai_window.DOCK_STRIP
-    assert hai_window.idle_size(1920) == (150, 150 + strip)
-    assert hai_window.idle_size(3840) == (300, 300 + strip)
-    assert hai_window.idle_size(2560) == (200, 200 + strip)
+    face = lambda side: round(side * hai_window.FACE_RATIO)
+    assert hai_window.idle_size(1920) == (150, face(150) + strip)
+    assert hai_window.idle_size(3840) == (300, face(300) + strip)
+    assert hai_window.idle_size(2560) == (200, face(200) + strip)
+    # The face is shorter than the window is wide, or the leftover height shows
+    # up as empty space between the orb and the dock's first line.
+    assert face(200) < 200
     # Clamped at both ends: smaller than 150 is a dot, larger than 300 is
     # furniture, and a panel of 0 width is a display that has not answered.
-    assert hai_window.idle_size(800) == (150, 150 + strip)
-    assert hai_window.idle_size(7680) == (300, 300 + strip)
-    assert hai_window.idle_size(0) == (150, 150 + strip)
+    assert hai_window.idle_size(800) == (150, face(150) + strip)
+    assert hai_window.idle_size(7680) == (300, face(300) + strip)
+    assert hai_window.idle_size(0) == (150, face(150) + strip)
 
 
 #: `xrandr --query` on the Galaxy Book, trimmed: a 2880x1800 panel that KDE/X11

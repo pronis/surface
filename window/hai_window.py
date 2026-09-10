@@ -169,6 +169,11 @@ IDLE_MAX = 300
 #: rather than a ratio, because type does not get bigger with the panel — this
 #: is a line of status, a couple of lines of reply and the input row.
 DOCK_STRIP = 100
+#: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
+#: which is the ring plus its glow and no more. The window has to know that
+#: ratio, or the extra height goes to the dock as empty space between the orb
+#: and the first line under it.
+FACE_RATIO = 256 / 320
 #: xrandr answers immediately or it is not going to.
 XRANDR_TIMEOUT_S = 2.0
 #: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".
@@ -176,20 +181,20 @@ MODE = re.compile(r"^(\d+)x(\d+)i?$")
 
 
 def idle_size(pixels):
-    """Closed size for a panel `pixels` wide, in real pixels: a square orb + dock.
+    """Closed size for a panel `pixels` wide, in real pixels: the orb + its dock.
 
     Real, not logical: a 4K panel at 2x reports 1920 logical pixels, and sizing
     off that would give it the same orb as a 1080p screen while drawing it at
     twice the density — the window would come out half the physical size the
     owner asked for.
 
-    The width is the orb; the height is the orb plus the dock under it, because
-    the closed window is not a bare orb — it is the thing that shows a
-    notification and takes a sentence typed or spoken.
+    The width is the orb; the height is the face at its own ratio plus the dock
+    under it, because the closed window is not a bare orb — it is the thing that
+    shows a notification and takes a sentence typed or spoken.
     """
     side = int(round(max(pixels, 0) / IDLE_DIVISOR))
     side = max(IDLE_MIN, min(IDLE_MAX, side))
-    return side, side + DOCK_STRIP
+    return side, int(round(side * FACE_RATIO)) + DOCK_STRIP
 
 
 def preferred_width(xrandr_query, output):

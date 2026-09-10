@@ -10,13 +10,14 @@
 // setGaze, and window.__avatar diagnostics.
 (function () {
   "use strict";
-  const W = 320, H = 320;
-  // The orb is centred and sized to fill the raster: the state label is a DOM
-  // element beside the microphone now (avatar/index.html's #status), not a line
-  // painted at the bottom of this canvas, so the strip it used to occupy was
-  // empty pixels between the face and whatever the dock says next. ORB_R is the
-  // largest that keeps the ring's 22px glow inside the raster.
-  const CX = W / 2, CY = H / 2, ORB_R = 118, RING_R = ORB_R + 16, RING_W = 7;
+  // The raster is the host page's own: the standalone dock crops it to the
+  // ring plus its glow (320x256), the cockpit keeps a square badge. Read, not
+  // fixed, because the orb is centred in whatever it is given — the state label
+  // is a DOM element beside the microphone now (avatar/index.html's #status),
+  // not a line painted under the orb, and the strip that line used to sit in
+  // was empty pixels between the face and whatever the dock says next.
+  let W = 320, H = 320, CX = W / 2, CY = H / 2;
+  const ORB_R = 86, RING_R = ORB_R + 16, RING_W = 7;
   const STATES = ["idle", "listening", "thinking", "speaking", "working"];
   const CUES = ["success", "uncertainty", "warning"];
   const CUE_MS = 1200;
@@ -125,7 +126,7 @@
     ctx.scale(breathe, breathe);
     ctx.translate(-CX, -CY);
 
-    const body = ctx.createRadialGradient(CX - 28, CY - 41, 8, CX, CY, ORB_R);
+    const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
     body.addColorStop(0, "#141c24");
     body.addColorStop(1, "#05070a");
     ctx.beginPath();
@@ -140,7 +141,7 @@
     const v = state === "speaking" ? currentViseme() : 0;
     viseme = v;
     const speakBoost = state === "speaking" ? 0.15 + 0.5 * (VISEME_OPEN[v] || 0.1) : 0;
-    const hx = CX - 36 + gaze.x * 22, hy = CY - 47 + gaze.y * 16;
+    const hx = CX - 26 + gaze.x * 16, hy = CY - 34 + gaze.y * 12;
     const hr = ORB_R * 0.55 + speakBoost * 30;
     ctx.beginPath();
     ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
@@ -226,6 +227,7 @@
     if (!canvas) { diag.error = "no #" + CANVAS_ID + " element"; return; }
     outEl = OUT_ID ? document.getElementById(OUT_ID) : null;
     ctx = canvas.getContext("2d");
+    W = canvas.width; H = canvas.height; CX = W / 2; CY = H / 2;
 
     diag.ready = true;
     setInterval(loop, TICK_MS);

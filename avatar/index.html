@@ -10,7 +10,12 @@ body{position:relative;display:flex;flex-direction:column}
    the face actually occupies, so the dock's first line starts right under it.
    The element scales to whatever window is holding it, so the standalone window
    can be any size without the orb being cropped or stranded in empty space. */
-#face{position:relative;flex:none}
+/* The bottom 22.5 raster rows are the ring's 22px glow and nothing else, so
+   the label's line is pulled up into them: it sits against the ring's own edge
+   instead of below a band of empty falloff. A percentage margin, because it
+   resolves against the width — the same width the canvas scales off — so the
+   overlap stays exactly that glow at any window size. 22.5/320 = 7.031%. */
+#face{position:relative;flex:none;margin-bottom:-7.031%}
 #avatar-canvas{display:block;width:100%;height:auto;aspect-ratio:320/256}
 /* The closed window is the orb *and* its dock: what is running, the last thing
    said, and the row that takes a sentence typed or spoken. There is no orb-only

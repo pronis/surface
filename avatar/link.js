@@ -249,10 +249,13 @@ export function attachLink() {
   /* Where the orb ends, in CSS pixels, so the window knows which clicks are
      "grow me" and which belong to the form underneath. Reported rather than
      duplicated: the height is a CSS rule in this file's own page, and a copy
-     of it in the window would go stale the first time the layout moves. */
-  const orb = document.getElementById("avatar-canvas");
+     of it in the window would go stale the first time the layout moves.
+     The dock's own top, not the canvas's bottom: the label's line is pulled up
+     over the ring's glow, so the canvas ends below it, and reporting that would
+     hand the window every click on the microphone sitting there. */
+  const orb = document.getElementById("status");
   const reportOrb = () => window.webkit?.messageHandlers?.hai?.postMessage(
-    { orb: Math.round(orb.getBoundingClientRect().bottom) });
+    { orb: Math.round(orb.getBoundingClientRect().top) });
   if (orb && window.webkit?.messageHandlers?.hai) {
     reportOrb();
     window.addEventListener("resize", reportOrb);

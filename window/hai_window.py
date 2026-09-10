@@ -170,10 +170,11 @@ IDLE_MAX = 300
 #: is a line of status, a couple of lines of reply and the input row.
 DOCK_STRIP = 100
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
-#: which is the ring plus its glow and no more. The window has to know that
-#: ratio, or the extra height goes to the dock as empty space between the orb
-#: and the first line under it.
-FACE_RATIO = 256 / 320
+#: which is the ring plus its glow and no more, and then pulls the dock up over
+#: the 22.5 rows of glow below the ring. The window has to know the ratio that
+#: leaves, or the height goes to the dock as empty space between the orb and the
+#: first line under it.
+FACE_RATIO = (256 - 22.5) / 320
 #: xrandr answers immediately or it is not going to.
 XRANDR_TIMEOUT_S = 2.0
 #: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".

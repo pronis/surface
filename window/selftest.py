@@ -20,6 +20,7 @@ import http.server
 import importlib.util
 import os
 import pathlib
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -92,6 +93,33 @@ def check(ok, message):
     print(f"ok {message}")
 
 
+def start_window_manager():
+    """Run KWin on this virtual display, or None where it cannot.
+
+    Without a window manager the X server grants every move and resize
+    verbatim, and the placement bugs that matter here are all a window
+    manager's clamping: a move is clamped against the size and the minimum-size
+    hint the manager currently knows, which is what left the orb at screen
+    width minus the cockpit's width after a close. KWin is what this box runs,
+    so it is what grades the anchor.
+    """
+    if not (shutil.which("kwin_x11") and shutil.which("dbus-run-session")):
+        return None
+    wm = subprocess.Popen(
+        ["dbus-run-session", "--", "kwin_x11"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 20
+    while time.time() < deadline and wm.poll() is None:
+        # _NET_SUPPORTING_WM_CHECK on the root window is the manager saying it
+        # has taken the screen; sleeping a fixed few seconds instead raced it.
+        if "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK").stdout:
+            return wm
+        time.sleep(0.5)
+    wm.terminate()
+    return None
+
+
 def main():
     here = pathlib.Path(__file__).resolve().parent
     shots = here / "shots"
@@ -101,6 +129,9 @@ def main():
     for f in (shot, dashboard_shot):
         if f.exists():
             f.unlink()
+
+    wm = start_window_manager()
+    print(f"ok window manager: {'kwin_x11' if wm else 'none (moves are granted verbatim)'}")
 
     socketserver.TCPServer.allow_reuse_address = True
     # `cockpit/` as the document root, which is what `hai-cockpit.service`
@@ -166,7 +197,7 @@ def main():
 
         screen_w, screen_h = (int(n) for n in run("xdotool", "getdisplaygeometry").stdout.split())
 
-        def check_anchor(size, where):
+        def check_anchor(size, where, inset=(MARGIN, MARGIN)):
             """The window is where `anchored` says it should be, at `size`.
 
             Asserted after every transition, not only at startup: the anchor
@@ -176,7 +207,7 @@ def main():
             window manager here, so the work area is the whole screen.
             """
             g = geometry(wid)
-            want = hai_window.anchored((0, 0, screen_w, screen_h), size, (MARGIN, MARGIN))
+            want = hai_window.anchored((0, 0, screen_w, screen_h), size, inset)
             check(
                 (g["X"], g["Y"]) == want,
                 f"{where} stayed anchored: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
@@ -267,6 +298,44 @@ def main():
             f"{g['WIDTH']}x{g['HEIGHT']}",
         )
         check_anchor(SIZE, "the window it closed back to")
+
+        # Dropped somewhere else, it comes back to *there*, not to the corner:
+        # the orb is a drag handle, and the anchor is wherever it was let go.
+        # A window manager clamps a move against the size it currently knows,
+        # so this leg is only meaningful with one running — without it the X
+        # server grants every move verbatim and the bug it grades cannot
+        # happen at all.
+        start = geometry(wid)
+        run("xdotool", "mousemove", "--sync",
+            str(start["X"] + start["WIDTH"] // 2), str(start["Y"] + 30), "mousedown", "1")
+        for step in (40, 160, 320, 460):
+            run("xdotool", "mousemove", "--sync",
+                str(start["X"] + start["WIDTH"] // 2 - step), str(start["Y"] + 30 + step // 2))
+            time.sleep(0.1)
+        run("xdotool", "mouseup", "1")
+        time.sleep(2)
+        dropped = geometry(wid)
+        check(
+            (dropped["X"], dropped["Y"]) != (start["X"], start["Y"]),
+            f"the orb is a drag handle: {dropped['X']}+{dropped['Y']} (was "
+            f"{start['X']}+{start['Y']})",
+        )
+        run("xdotool", "mousemove", "--sync",
+            str(dropped["X"] + dropped["WIDTH"] // 2), str(dropped["Y"] + 30), "click", "1")
+        wait_for(DASHBOARD_SIZE)
+        # The drop is the new anchor, and the anchor is still clamped to the
+        # screen: a 1280-wide cockpit on a 1280-wide screen has one x it can
+        # have, whatever corner it is measured from.
+        drop_inset = (screen_w - (dropped["X"] + dropped["WIDTH"]), dropped["Y"])
+        check_anchor(DASHBOARD_SIZE, "the cockpit opened from the drop", drop_inset)
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "Escape")
+        g = wait_for(SIZE)
+        check(
+            (g["X"], g["Y"], g["WIDTH"]) == (dropped["X"], dropped["Y"], dropped["WIDTH"]),
+            f"it closed back to where it was dropped: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
+            f"(want +{dropped['X']}+{dropped['Y']})",
+        )
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
@@ -278,11 +347,17 @@ def main():
             proc.kill()
         httpd.shutdown()
         log.close()
+        if wm is not None:
+            wm.terminate()
+            try:
+                wm.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                wm.kill()
 
     print(
         "OK: always-on window — above, undecorated, skip-taskbar, painted, "
         "dock clicks stay in the dock, orb -> cockpit -> orb, "
-        "anchored top-right at every size"
+        "anchored top-right at every size, and back to wherever it was dropped"
     )
     return 0
 

@@ -503,7 +503,28 @@ def main(argv=None):
         ui["inset"] = (ax + aw - (x + w), y - ay)
 
     def anchor_x11(size):
-        win.move(*anchored(workarea_x11(), size, ui["inset"]))
+        area = workarea_x11()
+        where = anchored(area, size, ui["inset"])
+        # One request carrying both the position and the size, not `win.move()`
+        # after `win.resize()`. A window manager clamps a move so the window
+        # stays on screen, and it clamps against the size it currently knows:
+        # asking a 1280-wide cockpit to move to the orb's own x put its left
+        # edge at screen width minus 1280 — and the shrink that followed left
+        # the orb sitting at that clamped position instead of the top right
+        # corner. Measured under KWin, which is what this box runs.
+        gdk_win = win.get_window()
+        if gdk_win is None:
+            win.move(*where)
+            return False
+        # The minimum-size hint is clamped against too, and GTK only writes a
+        # new one on its own idle: asking for the orb's position while the
+        # cockpit's 480px floor was still the published minimum put the window
+        # at screen width minus 480. This publishes the floor for the size
+        # being asked for first, in the same call stack.
+        hints = Gdk.Geometry()
+        hints.min_width, hints.min_height = MIN_DASHBOARD if ui["level"] == 1 else size
+        gdk_win.set_geometry_hints(hints, Gdk.WindowHints.MIN_SIZE)
+        gdk_win.move_resize(where[0], where[1], size[0], size[1])
         return False
 
     def anchor_hyprland(size):

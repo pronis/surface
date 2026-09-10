@@ -40,7 +40,7 @@
     // whole edit; both guards are needed since showPage() itself calls
     // removeWidget/makeWidget on every ordinary mode switch, edit mode or not.
     g.on("change", () => {
-      if (!body.dataset.edit || !currentPage) return;
+      if (!body.dataset.edit || !currentPage || preview) return;
       syncItems(currentPage);
       persistSoon();
     });
@@ -238,8 +238,46 @@
   }
 
   function closePicker() {
+    dropPreview();
     picker.hidden = true;
     document.removeEventListener("click", onOutsideClick);
+  }
+
+  // -- preview ------------------------------------------------------------
+
+  // The element currently on the grid only to be looked at. Every write to
+  // the document is gated on this being null, so a preview never reaches the
+  // items list, the gateway, or the file — it is on screen and nowhere else.
+  let preview = null;
+
+  function showPreview(surface, cell) {
+    dropPreview();
+    const el = document.querySelector(`[data-surface="${surface}"]`);
+    if (!el || !currentPage) return;
+    const { w, h } = fitBox(cell);
+    el.hidden = false;
+    el.classList.add("edit-preview");
+    G().makeWidget(el, { x: cell.x, y: cell.y, w, h });
+    preview = el;
+  }
+
+  function dropPreview() {
+    if (!preview) return;
+    G().removeWidget(preview, false);
+    preview.hidden = true;
+    preview.classList.remove("edit-preview");
+    preview = null;
+  }
+
+  // Picking the panel that is already being previewed keeps the very
+  // rectangle on screen rather than removing it and placing it again.
+  function keepPreview() {
+    if (!preview) return false;
+    preview.classList.remove("edit-preview");
+    preview = null;
+    syncItems(currentPage);
+    persistNow();
+    return true;
   }
 
   function openPicker(cell) {
@@ -247,8 +285,16 @@
     picker.replaceChildren(...availableSurfaces().map((s) => {
       const li = document.createElement("li");
       li.textContent = s.label;
+      // Hovering a name shows the panel itself, on the grid, at the size and
+      // place it would take — the panel's own live content, not a labelled
+      // rectangle, because what a name means is exactly what is hard to
+      // remember from the name. It is the real element, placed for real and
+      // taken back on the way out, so nothing here can drift from what
+      // picking it would actually do.
+      li.addEventListener("mouseenter", () => showPreview(s.surface, cell));
+      li.addEventListener("mouseleave", dropPreview);
       li.addEventListener("click", () => {
-        placeSurface(s.surface, cell);
+        keepPreview() || placeSurface(s.surface, cell);
         closePicker();
         hideAdd();
       });
@@ -257,6 +303,12 @@
     picker.style.left = addBtn.style.left;
     picker.style.top = `calc(${addBtn.style.top} + ${addBtn.style.height} + 4px)`;
     picker.hidden = false;
+    // A previewed panel grows right and down from this same cell, so a list
+    // directly below it covers the very thing it is there to show. Standing
+    // to the left of the cell keeps both readable; against the grid's left
+    // edge there is nowhere to stand, and the list stays where it was.
+    const room = parseFloat(addBtn.style.left) - picker.offsetWidth - 6;
+    if (room >= 0) picker.style.left = `${room}px`;
     document.addEventListener("click", onOutsideClick);
   }
 
@@ -264,9 +316,7 @@
   // ponytail: not a true largest-empty-rectangle scan — good enough for a
   // panel that never grows past 4x4 anyway; upgrade to a real scan only if a
   // picked spot starts leaving an obviously bigger hole unused.
-  function placeSurface(surface, cell) {
-    const el = document.querySelector(`[data-surface="${surface}"]`);
-    if (!el || !currentPage) return;
+  function fitBox(cell) {
     const g = G();
     const maxW = Math.min(MAX_SPAN, COLUMNS - cell.x);
     let w = 1;
@@ -274,7 +324,14 @@
     const maxH = currentPage.rows ? Math.min(MAX_SPAN, currentPage.rows - cell.y) : MAX_SPAN;
     let h = 1;
     while (h < maxH && g.isAreaEmpty(cell.x, cell.y, w, h + 1)) h++;
-    g.makeWidget(el, { x: cell.x, y: cell.y, w, h });
+    return { w, h };
+  }
+
+  function placeSurface(surface, cell) {
+    const el = document.querySelector(`[data-surface="${surface}"]`);
+    if (!el || !currentPage) return;
+    const { w, h } = fitBox(cell);
+    G().makeWidget(el, { x: cell.x, y: cell.y, w, h });
     el.hidden = false;
     syncItems(currentPage);
     persistNow();
@@ -380,22 +437,33 @@
     persistNow();
   }
 
-  // A page's own rows:N/rows:0 switch (LAYOUT.md's two kinds): flipping it
-  // asks showPage() to refit the page it just changed, the same call every
-  // mode switch already makes, rather than duplicating fitPage()'s math here.
-  function toggleRows() {
+  // A page's own two kinds (LAYOUT.md), one button each rather than one that
+  // flips between them: which of the two a page is on is not visible from the
+  // page itself, so a single control never says what it is about to do.
+  // Both hand the refit back to showPage(), the same call every mode switch
+  // already makes, rather than duplicating fitPage()'s math here.
+
+  function makeFit() {
     if (!currentPage) return;
-    if (currentPage.rows) {
-      currentPage.rows = 0;
-    } else {
-      // A long page's panels sit wherever its length allowed, which on the
-      // Board is dozens of rows down. Fitting it to the window means fitting
-      // to what is on it — a flat 12 would leave every panel below row 12
-      // hanging past the floor, and layout.py refuses a document like that
-      // outright, so the whole save would be lost rather than this one page.
-      const deep = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
-      currentPage.rows = deep;
-    }
+    // A long page's panels sit wherever its length allowed, which on the
+    // Board is dozens of rows down. Fitting it to the window means fitting to
+    // what is on it — a flat 12 would leave every panel below row 12 hanging
+    // past the floor, and layout.py refuses a document like that outright, so
+    // the whole save would be lost rather than this one page.
+    currentPage.rows = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
+    window.HaiLayout.showPage(currentPage.id);
+    persistNow();
+  }
+
+  function makeScroll() {
+    if (!currentPage || !currentPage.rows) return;
+    // The page keeps the cell height it is being looked at right now. Falling
+    // back to the document's own 38px instead is what used to shrink every
+    // panel on the spot and leave the page too short to scroll at all: a
+    // 12-row page in an 816px window is on 67px cells, and 38 is barely half
+    // of that.
+    currentPage.cellHeight = Math.round(G().getCellHeight());
+    currentPage.rows = 0;
     window.HaiLayout.showPage(currentPage.id);
     persistNow();
   }
@@ -421,14 +489,23 @@
     location.reload();
   }
 
-  const rowsBtn = document.createElement("button");
-  rowsBtn.type = "button";
-  rowsBtn.id = "edit-rows";
-  rowsBtn.className = "head-btn edit-only";
-  rowsBtn.title = "This page: fit the window, or scroll";
-  rowsBtn.textContent = "↕";
-  rowsBtn.addEventListener("click", toggleRows);
-  headControls.appendChild(rowsBtn);
+  const fitBtn = document.createElement("button");
+  fitBtn.type = "button";
+  fitBtn.id = "edit-fit";
+  fitBtn.className = "head-btn edit-only";
+  fitBtn.title = "Fit this page to the window";
+  fitBtn.textContent = "⤡";
+  fitBtn.addEventListener("click", makeFit);
+  headControls.appendChild(fitBtn);
+
+  const scrollBtn = document.createElement("button");
+  scrollBtn.type = "button";
+  scrollBtn.id = "edit-scroll";
+  scrollBtn.className = "head-btn edit-only";
+  scrollBtn.title = "Let this page be longer than the window";
+  scrollBtn.textContent = "↕";
+  scrollBtn.addEventListener("click", makeScroll);
+  headControls.appendChild(scrollBtn);
 
   const restoreBtn = document.createElement("button");
   restoreBtn.type = "button";

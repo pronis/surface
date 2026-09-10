@@ -33,11 +33,25 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     if (page.rows) {
       const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
       const px = Math.max(1, Math.floor((main.clientHeight - gap * 2) / page.rows));
-      grid.updateOptions({ maxRow: page.rows, cellHeight: px });
+      grid.updateOptions({ maxRow: page.rows, cellHeight: px, minRow: 0 });
     } else {
-      grid.updateOptions({ maxRow: 0, cellHeight: page.cellHeight || doc.cellHeight || 38 });
+      // A long page is exactly as tall as its content, which leaves nowhere to
+      // drop a panel below the deepest one and nothing to scroll to. In edit
+      // mode it keeps a tail of empty rows past the bottom for that: room to
+      // add downwards, the way there is always room to add to the right.
+      const deep = page.items.reduce((n, it) => Math.max(n, it.y + it.h), 0);
+      grid.updateOptions({
+        maxRow: 0,
+        cellHeight: page.cellHeight || doc.cellHeight || 38,
+        minRow: document.body.dataset.edit ? deep + EDIT_SPARE_ROWS : 0,
+      });
     }
   }
+
+  // The tail is what a page in edit mode scrolls into: deep enough to drop
+  // something below what is already there, shallow enough not to read as a
+  // second empty screen.
+  const EDIT_SPARE_ROWS = 6;
 
   function surfaceEl(name) {
     return document.querySelector(`[data-surface="${name}"]`);
@@ -130,6 +144,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // content page's cellHeight is fixed and the container scrolls instead,
     // so a resize never touches it.
     new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
+    // Entering or leaving edit mode is what grows or drops a long page's tail
+    // of empty rows, so it refits for the same reason a window resize does.
+    new MutationObserver(() => { if (current && !current.rows) fitPage(current); })
+      .observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
     // modes.js (and any later listener) waits on this rather than assuming
     // script order guarantees a document has resolved by the time it runs —
     // it never does, so a synchronous read of window.HaiLayout.pages right

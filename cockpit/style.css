@@ -223,7 +223,11 @@ main {
 /* A tile taller than its cap scrolls inside itself rather than being cut: the
    memory and vault lists are long by nature, and a row sliced through the
    middle reads as a rendering fault rather than as "there is more". */
-body[data-mode="board"] .board-panel { min-height: 190px; max-height: 340px; overflow-y: auto; }
+/* The grid owns a panel's size now (LAYOUT.md): a min-height here used to
+   hold a Board tile taller than the rows it was given, so fitting the Board to
+   the window left tiles overlapping the rows below them and covering the empty
+   cells there. Only the inner scroll is this rule's business. */
+body[data-mode="board"] .board-panel { overflow-y: auto; }
 body[data-mode="board"] .hero { max-height: none; }
 
 /* Morning on a laptop: the side column gives first, then the gutters,
@@ -690,6 +694,15 @@ body[data-edit] .grid-stack-item:active { cursor: grabbing; }
   color: var(--dim); font-size: var(--fs-2); line-height: 1; cursor: pointer;
 }
 body[data-edit] .edit-del { display: flex; }
+/* A one-row panel is barely taller than the "x" itself, so the top-right
+   corner the "x" wants is the same corner GridStack's own resize handle
+   occupies. The "x" steps aside there; the handle keeps the corner, which is
+   the only place a resize is looked for. */
+/* GridStack leaves gs-h off an item one row tall, that being its default, so
+   the absence is the selector. ponytail: rows, not pixels — a two-row panel on
+   a very short cell could still crowd; tighten only if that shows up. */
+.grid-stack-item:not([gs-h]) > .edit-del,
+.grid-stack-item[gs-h="1"] > .edit-del { right: 38px; }
 .edit-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
 /* The page's own "x", inline in its mode button rather than absolutely
    positioned like the panel one above — the button is too small a frame for
@@ -727,6 +740,13 @@ body[data-edit] .edit-only { display: flex; }
   padding: 5px 8px; border-radius: 3px; font-size: var(--fs-2); color: var(--ink); cursor: pointer;
 }
 #edit-picker li:hover { background: var(--layer-3); }
+/* Hovering a name in the picker puts the panel itself on the grid to be
+   looked at (edit.js). It reads as provisional — dimmed, dashed, and inert to
+   the pointer, so the picker underneath it keeps every click. */
+.edit-preview {
+  opacity: .72; pointer-events: none;
+  outline: 1.5px dashed var(--accent) !important; outline-offset: 3px;
+}
 /* Phase 5: the window's own resize grip. Fixed to the viewport, not the grid
    — it moves the OS window, so it has to sit at that window's own corner
    whatever the page underneath is scrolled or laid out to. Bottom-left,

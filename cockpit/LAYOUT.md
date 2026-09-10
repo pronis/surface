@@ -74,12 +74,21 @@ document's, or 38 by default) rather than computed from anything. This is the
 Board's shape — dozens of rows of tiles read top to bottom — but any page can
 be switched into it from edit mode's ↕ control.
 
-Flipping a fitting page to scrolling only ever sets `rows` to `0`. Flipping a
-scrolling page to fit the window sets `rows` to the deepest point any of its
-current items reach (`max(y + h)` across the page), never a flat guess — a
+While a page like that is being edited it also keeps a tail of six empty rows
+past its deepest panel (`EDIT_SPARE_ROWS`), which is what there is to scroll
+into and what leaves cells free to add a panel *below* everything rather than
+only beside it. Outside edit mode the tail is gone and the page ends where its
+content does.
+
+Making a scrolling page fit the window sets `rows` to the deepest point any of
+its current items reach (`max(y + h)` across the page), never a flat guess — a
 flat 12 on a page whose panels already sit twenty rows down would ask
 `validate()` to refuse the whole document, since a fitting page's items may
-never run past its own `rows`.
+never run past its own `rows`. Going the other way sets `rows` to `0` and
+writes the height the page is being *looked at* into its `cellHeight`, so
+nothing on it changes size at the moment of the switch; falling back to the
+document's own 38px instead would shrink every panel on a page whose rows were
+twice that tall, and leave it too short to scroll at all.
 
 ## What `validate()` refuses
 
@@ -167,6 +176,16 @@ it at that cell, grown greedily wider then taller from a single cell up to a
 ceiling; this is a good-enough greedy guess, not a true largest-empty-
 rectangle search, since a panel here never grows past 4×4 anyway.
 
+Hovering a name in that picker **previews** it: the panel itself, with its own
+live content, placed on the grid at the size and position picking it would
+give it. It is the real element, placed for real and taken back when the
+pointer leaves, so a preview cannot drift from what the click would do — but
+every write to the document is gated on no preview being up, so it never
+reaches the page's item list, the gateway or the file. The picker stands to
+the left of the hovered cell when there is room, since a panel grows right and
+down from that cell and a list directly below it would cover what it is there
+to show.
+
 **Drag and resize** are GridStack's own gestures once move and resize are
 turned on; nothing else compacts around them, so a panel stays exactly where
 it is dropped or sized to. Every drag or resize re-derives the page's whole
@@ -174,8 +193,11 @@ item list from what GridStack is showing on screen — never a patched update
 to one item — and saves it 400 milliseconds after the gesture settles, so a
 long drag costs one write instead of one per pixel moved.
 
-**The page controls** — ↕ and ↺ — sit beside the pencil and are visible only
-in edit mode. ↕ is the fit/scroll switch described above. ↺ restores the
+**The page controls** — ⤡, ↕ and ↺ — sit beside the pencil and are visible
+only in edit mode. ⤡ fits this page to the window and ↕ lets it be longer than
+the window, one button each rather than one that flips between them: which of
+the two kinds a page is on cannot be seen from the page itself, so a single
+control could never say what it was about to do. ↺ restores the
 shipped layout: it re-fetches `layout-default.json`, saves it as the stored
 document (waiting up to two seconds for the gateway to confirm), and reloads
 the page — the plain boot sequence rebuilding the grid and the mode strip,

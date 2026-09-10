@@ -563,6 +563,61 @@ SUMMARY = """(() => {
   };
 })()"""
 
+#: The preview is the real element on the real grid, so this reads it the way
+#: the eye does — is it placed, where, and is it wearing the provisional look —
+#: and then asks the document whether it leaked into what gets saved.
+PREVIEW_STATE = """(() => {
+  const el = document.querySelector('[data-surface="history"]');
+  const node = el && el.gridstackNode;
+  const page = window.HaiLayout.pages.find(p => p.id === document.body.dataset.mode);
+  return {
+    on: !!node && !el.hidden && el.classList.contains('edit-preview'),
+    cell: node ? {x: String(node.x), y: String(node.y)} : null,
+    inDoc: page.items.some(i => i.surface === 'history'),
+  };
+})()"""
+
+
+#: The middle of the first free cell below every panel on a long page, in
+#: viewport pixels — null when it is scrolled out of sight, since a hover
+#: cannot reach a cell that is not on screen.
+TAIL_CELL_CENTER = """(() => {
+  const g = document.getElementById('grid'), gs = g.gridstack;
+  const box = g.getBoundingClientRect();
+  const cell = gs.getCellHeight(), col = gs.cellWidth();
+  const y = box.top + (gs.engine.getRow() + 0.5) * cell;
+  if (y < 0 || y > window.innerHeight) return null;
+  return {x: box.left + col / 2, y};
+})()"""
+
+#: The middle of the first one-row panel on screen, to hover it.
+SHORT_ITEM_CENTER = """(() => {
+  const el = [...document.querySelectorAll('.grid-stack-item')]
+    .find((e) => !e.hidden && e.gridstackNode && e.gridstackNode.h === 1);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return {x: r.left + r.width / 2, y: r.top + r.height / 2};
+})()"""
+
+#: The first one-row panel on screen, with the two controls that share its
+#: right-hand edge, as plain rectangles: left/right/top/bottom in page pixels.
+SHORT_ITEM_CORNERS = """(() => {
+  const box = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {l: r.left, r: r.right, t: r.top, b: r.bottom};
+  };
+  const el = [...document.querySelectorAll('.grid-stack-item')]
+    .find((e) => !e.hidden && e.gridstackNode && e.gridstackNode.h === 1);
+  if (!el) return null;
+  return {
+    surface: el.dataset.surface,
+    del: box(el.querySelector(':scope > .edit-del')),
+    handle: box(el.querySelector(':scope > .ui-resizable-se')),
+  };
+})()"""
+
+
 def send_expr(text: str) -> str:
     return f"""(() => {{
       document.getElementById('compose-input').value = {json.dumps(text)};
@@ -657,6 +712,17 @@ ADD_BTN_CENTER = """(() => {
   if (b.hidden) return null;
   const r = b.getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+#: Which cell the "+" is currently drawn over, and how far down the deepest
+#: panel reaches — a "+" anywhere above that row says nothing about whether a
+#: panel can be added below everything.
+ADD_BELOW_CELL = """(() => {
+  const b = document.getElementById('edit-add');
+  if (b.hidden) return null;
+  const gs = document.getElementById('grid').gridstack;
+  const r = b.getBoundingClientRect();
+  const cell = gs.getCellFromPixel({left: r.x + r.width / 2, top: r.y + r.height / 2}, true);
+  return {x: cell.x, y: cell.y, deep: gs.engine.getRow()};
 })()"""
 PICKER_ITEMS = """(() => {
   const p = document.getElementById('edit-picker');
@@ -918,6 +984,25 @@ def main() -> int:
         entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Past sessions')"), lambda r: r, 5)
         if not entry:
             return fail(f"'Past sessions' is listed but its own entry never resolved: {labels}")
+        # Hovering a name in the picker previews the panel itself, in place,
+        # at the size picking it would give it — and it must stay a preview:
+        # on the grid to look at, out of the document until the click.
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=entry["x"], y=entry["y"])
+        shown = until(lambda: cdp.evaluate(PREVIEW_STATE), lambda v: v and v["on"], 5)
+        if not shown or not shown["on"]:
+            return fail(f"hovering 'Past sessions' previewed nothing: {shown}")
+        if shown["cell"] != before_del["history"]:
+            return fail(f"the preview is not where the panel would land: {shown['cell']}, "
+                        f"wanted {before_del['history']}")
+        if shown["inDoc"]:
+            return fail("a preview reached the page's own items — it must not be saved")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved",
+                 x=entry["x"], y=entry["y"] - 40)
+        gone = until(lambda: cdp.evaluate(PREVIEW_STATE), lambda v: v and not v["on"], 5)
+        if not gone or gone["on"]:
+            return fail(f"the preview outlived the pointer leaving its name: {gone}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=entry["x"], y=entry["y"])
+        until(lambda: cdp.evaluate(PREVIEW_STATE), lambda v: v and v["on"], 5)
         cdp.click(entry["x"], entry["y"])
         readded = until(lambda: cdp.evaluate(ITEM_RECTS), lambda r: "history" in r, 5)
         if not readded or readded.get("history") != before_del["history"]:
@@ -965,13 +1050,89 @@ def main() -> int:
         # just this page. Switching back has to make it long again.
         cdp.key("1", "Digit1", text="1")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
+        # The owner's standing requirement, on the page that carries it and
+        # before this leg starts changing that page's shape: a long page runs
+        # past the fold and scrolls.
+        fresh = cdp.evaluate("(() => { const m = document.querySelector('main');"
+                             " return {sh: m.scrollHeight, ch: m.clientHeight}; })()")
+        if fresh["sh"] <= fresh["ch"]:
+            return fail(f"the shipped Board does not run past the fold: {fresh}")
+
+        tail_probe = ("(() => { const g = document.getElementById('grid'), gs = g.gridstack;"
+                      " const deep = gs.engine.getRow();"
+                      " return {deep, rows: gs.getRow(), cell: gs.getCellHeight(),"
+                      "  free: gs.isAreaEmpty(0, deep + 1, 1, 1),"
+                      "  h: g.getBoundingClientRect().height}; })()")
+
+        def tail_room(seconds=5):
+            # The rect settles a frame or two after the row count does (the
+            # grid animates its own height), so this waits for the painted
+            # height rather than reading it on the tick the rows changed.
+            return until(lambda: cdp.evaluate(tail_probe),
+                         lambda t: t["h"] >= t["rows"] * t["cell"], seconds)
+
+        # Leaving and re-entering edit mode on a page whose cell height does
+        # not change is the case GridStack will not repaint on its own:
+        # cellHeight() only recomputes the container when the height itself
+        # moved, so the tail rows would exist to the arithmetic and nowhere on
+        # the page.
+        for _ in range(2):
+            pencil = cdp.evaluate(HEAD_EDIT_CENTER)
+            cdp.click(pencil["x"], pencil["y"])
+        cycled = tail_room()
+        if (not cycled or cycled["rows"] <= cycled["deep"]
+                or cycled["h"] < cycled["rows"] * cycled["cell"]):
+            return fail(f"re-entering edit mode left the long page without its tail: {cycled}")
+
+        # A one-row panel is barely taller than the "x" itself, so its two
+        # controls — remove, top-right, and GridStack's own resize handle,
+        # bottom-right — land on the same few pixels unless the "x" steps
+        # aside. Overlap is geometry, not something a text assertion or a
+        # screenshot's byte count can see, so the two rectangles are compared.
+        # GridStack hides a resize handle until the pointer is on the item
+        # (ui-resizable-autohide), so an unhovered handle measures as nothing
+        # and any overlap check against it would pass on air.
+        band = cdp.evaluate(SHORT_ITEM_CENTER)
+        if not band:
+            return fail("no one-row panel on the Board to check its controls against")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=band["x"], y=band["y"])
+        corners = until(lambda: cdp.evaluate(SHORT_ITEM_CORNERS),
+                        lambda c: c and c["handle"] and c["handle"]["r"] > c["handle"]["l"], 5)
+        if not corners or not corners["handle"] or corners["handle"]["r"] <= corners["handle"]["l"]:
+            return fail(f"a hovered one-row panel shows no resize handle in edit mode: {corners}")
+        del_r, grip = corners["del"], corners["handle"]
+        overlaps = (del_r["l"] < grip["r"] and grip["l"] < del_r["r"]
+                    and del_r["t"] < grip["b"] and grip["t"] < del_r["b"])
+        if overlaps:
+            return fail(f"{corners['surface']} is one row tall and its × sits on its "
+                        f"resize handle: × {del_r}, handle {grip}")
+
+        # And the tail is usable, not just present: the "+" has to come up over
+        # a cell below everything, which is the whole point of the room being
+        # there — adding downwards, the way adding sideways already worked.
+        cdp.evaluate("(() => { document.querySelector('main').scrollTop = 1e6; })()")
+        below = until(lambda: cdp.evaluate(TAIL_CELL_CENTER), lambda r: r, 5)
+        if not below:
+            return fail("the row below the Board's deepest panel is off screen")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=below["x"], y=below["y"])
+        add_below = until(lambda: cdp.evaluate(ADD_BELOW_CELL), lambda r: r, 5)
+        if not add_below or add_below["y"] < add_below["deep"]:
+            return fail(f"no '+' over the empty row below the Board's panels: "
+                        f"hovered {below}, got {add_below}")
+        cdp.evaluate("(() => { document.querySelector('main').scrollTop = 0; })()")
+
         board_deep = cdp.evaluate(
             "(() => { const p = window.HaiLayout.pages.find(p => p.id === 'board');"
             " return Math.max(...p.items.map(i => i.y + i.h)); })()")
-        rows_btn = cdp.evaluate(
-            "(() => { const r = document.getElementById('edit-rows').getBoundingClientRect();"
-            " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
-        cdp.click(rows_btn["x"], rows_btn["y"])
+        def head_btn(btn_id):
+            return cdp.evaluate(
+                f"(() => {{ const r = document.getElementById('{btn_id}')"
+                ".getBoundingClientRect();"
+                " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+
+        cell_height = "(() => document.getElementById('grid').gridstack.getCellHeight())()"
+        fit_btn = head_btn("edit-fit")
+        cdp.click(fit_btn["x"], fit_btn["y"])
         fitted = until(
             lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
             lambda v: bool(v), 5)
@@ -990,12 +1151,32 @@ def main() -> int:
             layout_validate(fitted_doc)
         except Exception as exc:
             return fail(f"fitting the Board produced a document validate() refuses: {exc}")
-        cdp.click(rows_btn["x"], rows_btn["y"])
+        # A page told to be long keeps the height it is being looked at: the
+        # fallback to the document's own 38px cells used to shrink every panel
+        # on the spot and leave the page too short to scroll at all.
+        fitted_cell = cdp.evaluate(cell_height)
+        scroll_btn = head_btn("edit-scroll")
+        cdp.click(scroll_btn["x"], scroll_btn["y"])
         long_again = until(
             lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
             lambda v: v == 0, 5)
         if long_again != 0:
             return fail(f"the Board would not go back to being a long page: {long_again}")
+        loose_cell = cdp.evaluate(cell_height)
+        if loose_cell != fitted_cell:
+            return fail(f"making the Board long resized every panel on it: cells went "
+                        f"from {fitted_cell}px to {loose_cell}px")
+        # Tail room: a long page in edit mode reaches past its deepest panel,
+        # which is what there is to scroll into and what leaves cells free to
+        # add a panel below everything rather than only to the right of it.
+        tail = tail_room()
+        if tail["rows"] <= tail["deep"] or not tail["free"]:
+            return fail(f"a long page in edit mode has no room below its panels: {tail}")
+        if tail["h"] < tail["rows"] * loose_cell:
+            return fail(f"the grid does not stand as tall as the rows it counts: {tail}")
+        # And the tail is usable, not just present: the "+" has to come up over
+        # a cell below everything, which is the whole point of the room being
+        # there — adding downwards, the way adding sideways already worked.
         scrolls = until(
             lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
                                  " return {sh: m.scrollHeight, ch: m.clientHeight}; })()"),
@@ -1115,14 +1296,19 @@ def main() -> int:
             box = cdp.evaluate(
                 "(() => { const m = document.querySelector('main'),"
                 " g = document.getElementById('grid');"
+                " const gs = g.gridstack;"
                 " return {sh: m.scrollHeight, ch: m.clientHeight,"
-                " gh: g.getBoundingClientRect().height}; })()")
+                " gh: g.getBoundingClientRect().height,"
+                " long: gs.getRow() * gs.getCellHeight()}; })()")
             rows = next(p["rows"] for p in layout_doc["pages"] if p["id"] == b["mode"])
             if rows:
                 if not (box["ch"] - box["ch"] / rows <= box["gh"] <= box["ch"]):
                     return fail(f"{b['mode']} fits {rows} rows but its grid is "
                                 f"{box['gh']}px inside a {box['ch']}px window", box)
-            elif box["sh"] <= box["ch"]:
+            elif box["gh"] < box["long"]:
+                return fail(f"{b['mode']} is a content page and must be as long as its "
+                            f"content, not clamped to the window", box)
+            elif box["long"] > box["ch"] and box["sh"] <= box["ch"]:
                 return fail(f"{b['mode']} is a content page and must scroll: "
                             f"scrollHeight {box['sh']} <= clientHeight {box['ch']}", box)
             if b["mode"] == "coding":

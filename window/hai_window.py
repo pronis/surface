@@ -73,6 +73,9 @@ PLACEMENT_TRIES = 25
 # `persistSoon()` debounce, for the same reason — the disk write is not free
 # and the pointer is still moving.
 STATE_SAVE_DEBOUNCE_MS = 400
+# How long the view may stay hidden across a page swap before it is shown
+# again whatever happened to the load — see `blank_for_swap`.
+SWAP_BLANK_MS = 1500
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
 MIN_DASHBOARD = (480, 320)
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
@@ -242,6 +245,12 @@ DOCK_STRIP = 100
 #: leaves, or the height goes to the dock as empty space between the orb and the
 #: first line under it.
 FACE_RATIO = (256 - 22.5) / 320
+#: How much of the closed window's width the orb itself takes: avatar/index.html
+#: gives `#face` exactly this share and centres it, so the ring is smaller than
+#: the window without the compose row under it getting any narrower. The height
+#: has to know it too — the face is that much shorter as well, and the rest
+#: would open as empty raster between the ring and the first line of the dock.
+ORB_SCALE = 0.75
 #: xrandr answers immediately or it is not going to.
 XRANDR_TIMEOUT_S = 2.0
 #: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".
@@ -262,7 +271,7 @@ def idle_size(pixels):
     """
     side = int(round(max(pixels, 0) / IDLE_DIVISOR))
     side = max(IDLE_MIN, min(IDLE_MAX, side))
-    return side, int(round(side * FACE_RATIO)) + DOCK_STRIP
+    return side, int(round(side * FACE_RATIO * ORB_SCALE)) + DOCK_STRIP
 
 
 def preferred_width(xrandr_query, output):
@@ -581,6 +590,30 @@ def main(argv=None):
     # between: growing to chat would be growing to what is already on screen.
     LEVELS = 2
 
+    # A page swap and a resize land together, and WebKit keeps painting the
+    # document it already has while the window changes size under it: growing
+    # left the orb stranded against the left edge of a cockpit-wide window for
+    # a beat, and shrinking drew the cockpit into the orb's window. Neither is
+    # a better thing to show than nothing — the window is transparent, so a
+    # hidden view is simply not there — so the view goes away for the swap and
+    # comes back when the new page has loaded.
+    swap = {"timer": None}
+
+    def unblank():
+        if swap["timer"] is not None:
+            GLib.source_remove(swap["timer"])
+            swap["timer"] = None
+        view.show()
+        return False
+
+    def blank_for_swap():
+        view.hide()
+        if swap["timer"] is not None:
+            GLib.source_remove(swap["timer"])
+        # A load that never finishes — a dead cockpit server, a 404 — must not
+        # leave an invisible window with no way back.
+        swap["timer"] = GLib.timeout_add(SWAP_BLANK_MS, unblank)
+
     def resize_to(size, url):
         """Grow or shrink, and load `url` only when it is a different page.
 
@@ -588,6 +621,8 @@ def main(argv=None):
         orb and the chat are one document at two sizes, so stepping between
         them never drops the socket or the reply on screen.
         """
+        if url is not None:
+            blank_for_swap()
         adopt_drag()  # before the resize: the position is only settled until then
         width, height = size
         ui["size"] = size
@@ -786,6 +821,7 @@ def main(argv=None):
         # page and not a slow one.
         if event != WebKit2.LoadEvent.FINISHED:
             return
+        unblank()  # the new page is on screen; the swap's blank is over
         if args.screenshot:
             GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 

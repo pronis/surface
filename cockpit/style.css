@@ -31,11 +31,24 @@
   --r: 6px; --r-s: 4px;
 }
 * { box-sizing: border-box; }
+/* A background on <body> and none on <html> is propagated to the canvas and
+   painted over the whole viewport, square corners and all — body's own
+   border-radius below would never be seen. A background on the root stops
+   that propagation, and a gradient between two transparent stops is one
+   without painting anything: the window stays see-through where the page's
+   rounded corner ends. */
+html { background: linear-gradient(transparent, transparent); }
 body {
   margin: 0; color: var(--ink);
   font: var(--fs-3)/1.45 var(--mono); font-feature-settings: var(--num);
   font-variant-numeric: tabular-nums;
   display: flex; flex-direction: column; height: 100vh;
+  /* The cockpit is an undecorated window on a transparent visual
+     (window/hai_window.py), so the page's own corners are the window's
+     corners: square ones read as a slab dropped on the desktop beside panels
+     that are all rounded. overflow: hidden is what makes the clip real —
+     header and main paint to the edge otherwise. */
+  border-radius: 10px; overflow: hidden;
   /* The bench: one cold light from the top-left over the HUD grid, so the glass
      panels have something to be in front of. */
   background:
@@ -100,10 +113,12 @@ h1 span { color: var(--dim); }
    not a flex sibling, so they never fight the title/modes/strip row for width.
    right's math: the dock's own right offset (16px) plus its face canvas
    (51px) plus a 10px gap, so this strip's right edge lands exactly at the
-   face's left edge whatever the viewport. height matches the canvas (51px)
-   so align-items:center puts both buttons on its centreline, not the dock's
-   status pill below it. */
-.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px); height: 51px;
+   face's left edge whatever the viewport. No height of its own: a 28px button
+   at the header's own 9px top padding is exactly the mode strip's band, so
+   these read as one row with Board/Morning/Coding rather than sitting low
+   against the middle of the face beside them — the face is taller than the
+   header's row and overhangs it, which is its business, not theirs. */
+.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px);
   display: flex; align-items: center; gap: 6px; }
 .head-btn {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
@@ -260,9 +275,12 @@ h2 {
   margin: 0 0 8px; font-size: var(--fs-1); letter-spacing: var(--track-wide); text-transform: uppercase;
   color: var(--dim); display: flex; gap: 8px; align-items: center;
 }
+/* margin-left: the panel's own corner is round (--r), so a tick at the text's
+   left edge reads as sitting in the curve rather than beside it; this pushes it
+   clear of the arc without moving the label. */
 h2::before {
   content: ""; width: 5px; height: 5px; border: 1px solid var(--accent); transform: rotate(45deg);
-  opacity: .8;
+  opacity: .8; margin-left: 4px;
 }
 h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--hair), transparent); }
 .count {

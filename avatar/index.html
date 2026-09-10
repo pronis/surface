@@ -15,7 +15,14 @@ body{position:relative;display:flex;flex-direction:column}
    instead of below a band of empty falloff. A percentage margin, because it
    resolves against the width — the same width the canvas scales off — so the
    overlap stays exactly that glow at any window size. 22.5/320 = 7.031%. */
-#face{position:relative;flex:none;margin-bottom:-7.031%}
+/* Narrower than the window it sits in: the orb reads as furniture at the full
+   width, and the row a sentence is typed into is the one thing that must keep
+   it — so the face is scaled and the dock under it is not. 0.75 of the window,
+   centred; hai_window.py's ORB_SCALE is the same number and is what keeps the
+   window's height from leaving a band of empty raster under the ring. The glow
+   overlap below scales with it: percentage margins resolve against the
+   *containing block*'s width, not the element's, so 7.031% x 0.75 = 5.273%. */
+#face{position:relative;flex:none;width:75%;margin:0 auto -5.273%}
 #avatar-canvas{display:block;width:100%;height:auto;aspect-ratio:320/256}
 /* The closed window is the orb *and* its dock: what is running, the last thing
    said, and the row that takes a sentence typed or spoken. There is no orb-only

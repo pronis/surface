@@ -665,7 +665,10 @@ HEAD_RECTS = """(() => {
     return {x: r.x, y: r.y, right: r.right, width: r.width, height: r.height,
             inHeader: !!el.closest('header')};
   };
-  return {edit: rectOf('head-edit'), mic: rectOf('head-mic'), dock: rectOf('dock')};
+  const mode = document.querySelector('#modes button[data-mode]');
+  const m = mode && mode.getBoundingClientRect();
+  return {edit: rectOf('head-edit'), mic: rectOf('head-mic'), dock: rectOf('dock'),
+          mode: m && {y: m.y, height: m.height}};
 })()"""
 HEAD_MIC_CENTER = """(() => {
   const r = document.getElementById('head-mic').getBoundingClientRect();
@@ -928,6 +931,21 @@ def main() -> int:
             if not dock_rect or r["right"] > dock_rect["x"] + 0.5:
                 head_problems.append(
                     f"#head-{name} overlaps or sits right of #dock: {r} vs {dock_rect}")
+        # One row, not two: the buttons carry the same gestures as the mode
+        # strip beside them and read as one band with it. They used to be
+        # centred on the face instead, which is taller than the header's row
+        # and overhangs it, so they sat visibly low.
+        mode_rect = rects.get("mode")
+        if not mode_rect:
+            head_problems.append("no #modes button to align the head controls against")
+        else:
+            mid = mode_rect["y"] + mode_rect["height"] / 2
+            for name in ("edit", "mic"):
+                r = rects.get(name)
+                if r and abs(r["y"] + r["height"] / 2 - mid) > 1.5:
+                    head_problems.append(
+                        f"#head-{name} is off the mode strip's centreline: "
+                        f"{r['y'] + r['height'] / 2} vs {mid}")
         if head_problems:
             return fail("; ".join(head_problems), rects)
 

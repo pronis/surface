@@ -37,7 +37,7 @@ TITLE = "HAI OS avatar"
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
 #: line clicks above and below have to land on opposite sides of.
-SIZE = (320, round(320 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
+SIZE = (320, round(320 * hai_window.FACE_RATIO * hai_window.ORB_SCALE) + hai_window.DOCK_STRIP)
 ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
 MARGIN = 24
 DASHBOARD_SIZE = (1280, 800)

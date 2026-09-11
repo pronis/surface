@@ -3,7 +3,10 @@
 Every AG-UI event the gateway emits is folded in here first. On a client
 connect — first or after a reconnect — the client is handed `STATE_SNAPSHOT` and
 `MESSAGES_SNAPSHOT` built from this, and the live stream resumes from there.
-Nothing is replayed, so a dropped event costs a client nothing but latency.
+Nothing is replayed out of the log, so a dropped event costs a client nothing
+but latency. The one thing the two snapshots cannot express is the activity
+feed — rows the cockpit draws from the events themselves — so a bounded ring of
+those is kept here too and handed over with the snapshots.
 """
 
 from __future__ import annotations
@@ -12,16 +15,39 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import apply_patch, event
 
 MAX_MESSAGES = 200
+# The feed a reconnecting client is handed back. The two snapshots carry the
+# state and the transcript, but the activity stream is drawn from the events
+# themselves, so a body that swapped its document — the always-on window going
+# from avatar to cockpit — used to come back to an empty panel. Bounded to a
+# little more than the panel's own 300-row cap (cockpit/app.js).
+MAX_FEED = 400
+# Only what a client that missed it can still use. Voice, layout and terminal
+# frames are a live exchange with the one client that asked for them: replaying
+# a partial transcript would refill a compose box, and a layout answer would
+# answer a question nobody asked.
+REPLAYED = frozenset({
+    AG.RUN_STARTED, AG.RUN_FINISHED, AG.RUN_ERROR,
+    AG.STEP_STARTED, AG.STEP_FINISHED,
+    AG.TOOL_CALL_START, AG.TOOL_CALL_ARGS, AG.TOOL_CALL_RESULT,
+})
+REPLAYED_CUSTOM = frozenset({
+    "approval.requested", "approval.resolved", "security.event",
+    "sense.message", "a2ui.panel", "a2ui.page", "notification",
+})
 
 
 class SurfaceState:
     def __init__(self) -> None:
         self.state: dict = {"avatar": {"mode": "idle"}, "impaired": {}, "activity": {}}
         self.messages: list[dict] = []
+        self.feed: list[dict] = []
         self._open: dict[str, dict] = {}
 
     def apply(self, ev: dict) -> None:
         type_ = ev.get("type")
+        if type_ in REPLAYED or (type_ == AG.CUSTOM and ev.get("name") in REPLAYED_CUSTOM):
+            self.feed.append(ev)
+            del self.feed[:-MAX_FEED]
         if type_ == AG.STATE_DELTA:
             apply_patch(self.state, ev.get("delta") or [])
         elif type_ == AG.ACTIVITY_SNAPSHOT:

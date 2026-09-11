@@ -10,6 +10,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from hai_surface.agui import EventType as AG
+from hai_surface.agui import event
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
@@ -155,11 +156,28 @@ async def test_a_client_asking_to_resync_is_snapshotted_not_replayed(running):
     gateway, url = running
     await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
-        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        # Through the connect's own feed replay, so what follows is only the resync.
+        await read_until(ws, AG.RUN_STARTED)
         await ws.send(json.dumps({"type": "resync"}))
         again = await read_until(ws, AG.MESSAGES_SNAPSHOT)
     assert again[0]["type"] == AG.STATE_SNAPSHOT
     assert again[0]["snapshot"]["avatar"]["mode"] == "thinking"
+
+
+async def test_a_connecting_client_gets_the_activity_feed_back(running):
+    """The two snapshots cannot express the cockpit's activity rows: they are
+    drawn from the events themselves, and the always-on window swaps its whole
+    document every time it grows from the avatar into the cockpit."""
+    gateway, url = running
+    await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
+    thread = gateway.translator.session_id
+    await gateway.emit([event(AG.CUSTOM, thread, name="voice.partial", value={"text": "hel"})])
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        seen = await read_until(ws, AG.RUN_STARTED)
+    assert [e["type"] for e in seen[:2]] == [AG.STATE_SNAPSHOT, AG.MESSAGES_SNAPSHOT]
+    # A partial transcript belongs to the one client that was dictating; handing
+    # it to the next one would refill its compose box with someone else's words.
+    assert [e for e in seen if e.get("name") == "voice.partial"] == []
 
 
 async def test_an_approval_answer_is_posted_never_emitted(running):

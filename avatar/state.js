@@ -43,8 +43,9 @@ export function createAvatarBridge() {
     } else if (name === "voice.gaze") {
       call("setGaze", value.x ?? 0, value.y ?? 0);
     } else if (name === "approval.requested") {
-      call("fireCue", "uncertainty");
+      if (!ev.replay) call("fireCue", "uncertainty");
     } else if (name === "notification") {
+      if (ev.replay) return;
       call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency);
       call("fireCue", value.urgency === 2 ? "warning" : "uncertainty");
     }
@@ -76,12 +77,18 @@ export function createAvatarBridge() {
         speaking = false;
         resolve();
         break;
+      /* A cue and a toast are things the face does once, as they happen. The
+         gateway hands a connecting body the activity feed it missed so the
+         cockpit can draw its rows again; those events carry `replay`, and
+         re-firing on them would toast every past notification at whoever just
+         grew the avatar into the cockpit. The counters below still fold them
+         in, so an open tool call is still an open tool call after the swap. */
       case "RUN_FINISHED":
-        call("fireCue", ev.result && ev.result.status === "error" ? "warning" : "success");
+        if (!ev.replay) call("fireCue", ev.result && ev.result.status === "error" ? "warning" : "success");
         resolve();
         break;
       case "RUN_ERROR":
-        call("fireCue", "warning");
+        if (!ev.replay) call("fireCue", "warning");
         resolve();
         break;
       case "CUSTOM":

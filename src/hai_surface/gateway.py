@@ -133,6 +133,22 @@ class Gateway:
                     client.offer(ev)
         return events
 
+    def _resume(self) -> list[dict]:
+        """What a connecting or desynced client is handed: the two snapshots,
+        then the activity feed neither of them can carry. Caller holds the lock.
+
+        Only the snapshots are stamped and logged — the feed events already were
+        when they were first emitted, and numbering them twice would read as a
+        gap to anyone counting.
+        """
+        events = self.state.snapshot(self.translator.session_id)
+        for ev in events:
+            self.stamp(ev)
+            self.log.append(self.translator.session_id, ev)
+        # Marked, because a body reacts to these as well as drawing them: a
+        # replayed run must not fire the cue or the toast its live twin did.
+        return events + [{**ev, "replay": True} for ev in self.state.feed]
+
     def stamp(self, ev: dict) -> dict:
         """Per-thread numbering: a consumer can tell a gap from a pause."""
         return self._seq.stamp(ev)
@@ -167,10 +183,7 @@ class Gateway:
             return
         client = _Client()
         async with self._lock:
-            snapshot = self.state.snapshot(self.translator.session_id)
-            for ev in snapshot:
-                self.stamp(ev)
-                self.log.append(self.translator.session_id, ev)
+            snapshot = self._resume()
             self._clients.add(client)
         try:
             for ev in snapshot:
@@ -217,10 +230,7 @@ class Gateway:
                     client.queue.get_nowait()
                 client.desynced = False
                 async with self._lock:
-                    resync = self.state.snapshot(self.translator.session_id)
-                    for item in resync:
-                        self.stamp(item)
-                        self.log.append(self.translator.session_id, item)
+                    resync = self._resume()
                 for item in resync:
                     await connection.send(json.dumps(item))
                 continue

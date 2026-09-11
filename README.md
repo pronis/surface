@@ -75,6 +75,15 @@ costs latency and nothing else. A client can ask for the same with
 `{"type":"resync"}`, and starts a chat turn with
 `{"type":"chat","messages":[…]}`.
 
+The two snapshots carry the state and the transcript, but not the activity
+stream: those rows are drawn from the events themselves, so a page that reloads
+— which the always-on window does every time it grows from the avatar into the
+cockpit — came back to an empty panel. The last 400 feed events are kept
+alongside the snapshots and sent after them, marked `"replay": true` so a body
+draws them without re-firing the cue or the toast it already fired. Voice,
+layout and terminal frames are left out: they are a live exchange with the one
+client that asked.
+
 A client needs to send no `model`: the engine's `/v1/chat/completions` lists it
 as required and 422s without one, but routes by its own backend configuration
 and never reads the value, so `sources.CHAT_MODEL` fills it in. A client that

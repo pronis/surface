@@ -149,6 +149,13 @@ BROKEN_PAGE_FIXTURE = {
 }
 
 posted: list[str] = []
+#: What the fake gateway answers a recording with. Two different strings on
+#: purpose: the page must show the partial and then *replace* it with the
+#: final, which one string could not tell apart from the partial never being
+#: overwritten.
+VOICE_PARTIAL = "THE QUICK BROWN"
+VOICE_FINAL = "the quick brown fox"
+
 # Every {type:"voice"} frame the fake gateway receives, in order — the same
 # spot `posted` fills for the approvals REST, so the header mic's click leg can
 # assert it produced the same wire shape avatar/mic.js's compose-box caller does.
@@ -400,10 +407,25 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "voice":
-                # No reply needed: avatar/mic.js does not wait on one, and the
-                # header-button leg reads this list directly rather than off
-                # anything drawn on the page.
+                # The header-button leg reads this list directly rather than off
+                # anything drawn on the page — but the page's *own* display of a
+                # recording is graded too, so this answers the way the real
+                # gateway does (hai_surface/voice.py): the growing hypothesis
+                # while the chunks are still arriving, the accurate transcript
+                # at the end frame.
+                first_chunk = "chunk" in message and not any(
+                    f.get("chunk") for f in voice_frames)
                 voice_frames.append(message)
+                if first_chunk:
+                    name, text = "voice.partial", VOICE_PARTIAL
+                elif message.get("end"):
+                    name, text = "voice.transcript", VOICE_FINAL
+                else:
+                    continue
+                send_frame(self.connection,
+                           json.dumps({"type": "CUSTOM", "name": name,
+                                       "value": {"text": text}}).encode(),
+                           mask=False)
                 continue
             if message.get("type") == "layout":
                 reply = {"type": "CUSTOM", "name": "layout.read",
@@ -708,6 +730,14 @@ HEAD_EDIT_CENTER = """(() => {
 })()"""
 HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
                    ".classList.contains('recording')}))()")
+#: The line under the face, which is where a recording is read from across the
+#: room — the compose box holds the same words, but small and at the far edge.
+DOCK_SAY = "(() => document.getElementById('dock-say').textContent)()"
+#: Cleared by hand once the voice leg has graded it: the transcript lands in the
+#: compose box and focuses it, and a focused textarea swallows the single-key
+#: mode switches the palette leg presses further down.
+CLEAR_COMPOSE = ("(() => { const b = document.getElementById('compose-input');"
+                 " b.value = ''; b.blur(); return document.activeElement.tagName; })()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
 
 # Text is the right tool here too: gs-x/gs-y are plain attributes GridStack
@@ -998,6 +1028,12 @@ def main() -> int:
         chunk = voice_frames[0]
         if chunk.get("type") != "voice" or chunk.get("rate") != 16000 or "chunk" not in chunk:
             return fail(f"header mic's frame shape wrong: {chunk}")
+        # While it is still recording: the growing hypothesis, on the line under
+        # the face rather than only in the compose box at the far edge.
+        partial = until(lambda: cdp.evaluate(DOCK_SAY),
+                        lambda t: t == f"Heard: {VOICE_PARTIAL}", 5)
+        if partial != f"Heard: {VOICE_PARTIAL}":
+            return fail(f"the partial never reached the said line: {partial!r}")
         cdp.click(mic_pos["x"], mic_pos["y"])
         stopped = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
         if not stopped or stopped["recording"]:
@@ -1006,6 +1042,32 @@ def main() -> int:
         if not ended:
             return fail(f"stopping the header mic never sent the end frame: {voice_frames[-3:]}")
         mic_frames = len(voice_frames)
+
+        # The said line is the one the owner reads while speaking, so it carries
+        # the growing hypothesis and then the accurate transcript, in that order
+        # and in the same words — one line refreshing, never two disagreeing.
+        said = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == f"Heard: {VOICE_FINAL}", 5)
+        if said != f"Heard: {VOICE_FINAL}":
+            return fail(f"the final transcript never reached the said line: {said!r}")
+        focus = cdp.evaluate(CLEAR_COMPOSE)
+        if focus == "TEXTAREA":
+            return fail("the compose box kept focus after the voice leg cleared it")
+
+        # F10 is the same toggle without the pointer, and the only keyboard way
+        # to start a recording: pressed from the page, twice, it must both start
+        # and stop the same microphone the button drives.
+        frames_before_f10 = len(voice_frames)
+        cdp.key("F10", "F10")
+        f10_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
+        if not f10_on or not f10_on["recording"]:
+            return fail(f"F10 did not start a recording: {f10_on}")
+        cdp.key("F10", "F10")
+        f10_off = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
+        if not f10_off or f10_off["recording"]:
+            return fail(f"F10 again did not stop the recording: {f10_off}")
+        if not until(lambda: len(voice_frames), lambda n: n > frames_before_f10, 5):
+            return fail("F10's recording sent no voice frame to the fake gateway")
+        cdp.evaluate(CLEAR_COMPOSE)
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])
@@ -1575,7 +1637,8 @@ def main() -> int:
               f"save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway intact")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
-        print(f"ok headbtn   edit+mic left of #dock, mic click -> {mic_frames} voice frame(s) "
+        print(f"ok headbtn   edit+mic left of #dock, F10 toggles the same mic, "
+              f"partial then final on the said line, mic click -> {mic_frames} voice frame(s) "
               f"incl. end, edit click toggles body[data-edit]")
         print(f"ok edit      deleted history, {len(kept)} other item(s) unmoved, + re-added it "
               f"at x9/y9, gateway document passes layout.py's validate() ({edit_shot})")

@@ -108,7 +108,12 @@ h1 span { color: var(--dim); }
 /* Pinned to the header's top right rather than laid out in it: in flow the face
    is 70px of header height the panels below never get back, and the title, the
    modes and the strip fit beside it with room to spare. */
-.dock { position: absolute; top: 9px; right: 16px; display: flex; }
+/* 2px, not the header's own 9px padding: the face is 51px of canvas, a 3px
+   gap and its state pill, which is taller than the row it is pinned into —
+   sitting it at the padding put the pill's bottom edge against the hairline
+   under the header. Pulled up to the bezel's own top instead, so the whole
+   face reads as being in the header rather than hanging out of it. */
+.dock { position: absolute; top: 2px; right: 16px; display: flex; }
 /* Edit and voice, pinned the same way as the face they sit beside — absolute,
    not a flex sibling, so they never fight the title/modes/strip row for width.
    right's math: the dock's own right offset (16px) plus its face canvas

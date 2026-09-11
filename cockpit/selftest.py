@@ -160,6 +160,10 @@ VOICE_FINAL = "the quick brown fox"
 # spot `posted` fills for the approvals REST, so the header mic's click leg can
 # assert it produced the same wire shape avatar/mic.js's compose-box caller does.
 voice_frames: list[dict] = []
+#: The cockpit's own gateway socket while it is connected, so a request handled
+#: on another thread can push an event at it — which is what a global hotkey is,
+#: seen from the page. One page per run, hence one slot.
+PAGE_SOCKET: list = [None]
 # Every {type:"layout.save"} message the fake gateway receives, in order —
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
@@ -298,6 +302,23 @@ class Handler(BaseHTTPRequestHandler):
         # param, so it has to be routed here rather than reusing websocket().
         if path == "/ws/terminal":
             return self.terminal_websocket()
+        if path == "/selftest/voice-toggle":
+            # The global hotkey, faithfully: something outside the page asks the
+            # gateway to toggle the microphone, and the page learns of it as an
+            # event rather than as a key it could have seen. Written straight to
+            # the page's own socket from this request's thread, which is safe
+            # only because that socket's own loop is parked on a read whenever
+            # this is called.
+            # ponytail: no write lock on the fake's socket; add one if this ever
+            # has to fire while the page is mid-exchange.
+            if PAGE_SOCKET[0] is None:
+                return self.send_error(409)
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "voice.toggle", "value": {}}
+            ).encode(), mask=False)
+            self.send_response(204)
+            self.end_headers()
+            return None
         if path == "/a2ui-catalog.json":
             # Deliberate reorder: the a2ui.page CUSTOM frame goes out over the
             # socket right after connect, well under this delay, so the page
@@ -338,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
             + b"\r\n\r\n"
         )
         self.wfile.flush()
+        PAGE_SOCKET[0] = self.connection
         translator = Translator("thread-selftest")
         state = SurfaceState()
         out = state.snapshot(translator.session_id)
@@ -492,6 +514,18 @@ class Handler(BaseHTTPRequestHandler):
 
 #: What the fake gateway answers the terminal's first directory question with.
 TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"]}
+
+
+def hotkey_press() -> None:
+    """Press the global hotkey: the gateway is asked from outside the page.
+
+    The compositor's binding runs `hai-surface --voice-toggle`, which is a
+    process the page never hears about — so this is a request from outside it
+    too, not a key synthesised into it.
+    """
+    urllib.request.urlopen(  # noqa: S310 - loopback, this process
+        f"http://127.0.0.1:{PORT}/selftest/voice-toggle", timeout=5
+    ).read()
 
 
 # -- the browser, over CDP ---------------------------------------------------
@@ -1069,6 +1103,19 @@ def main() -> int:
             return fail("F10's recording sent no voice frame to the fake gateway")
         cdp.evaluate(CLEAR_COMPOSE)
 
+        # The global hotkey reaches the page as an event, not as a key: the
+        # compositor runs `hai-surface --voice-toggle`, the gateway relays it,
+        # and the page must drive the same microphone the key and the button do.
+        hotkey_press()
+        hot_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
+        if not hot_on or not hot_on["recording"]:
+            return fail(f"a relayed voice.toggle did not start a recording: {hot_on}")
+        hotkey_press()
+        hot_off = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
+        if not hot_off or hot_off["recording"]:
+            return fail(f"a second relayed voice.toggle did not stop it: {hot_off}")
+        cdp.evaluate(CLEAR_COMPOSE)
+
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])
         edit_on = cdp.evaluate(EDIT_STATE)
@@ -1637,9 +1684,9 @@ def main() -> int:
               f"save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway intact")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
-        print(f"ok headbtn   edit+mic left of #dock, F10 toggles the same mic, "
-              f"partial then final on the said line, mic click -> {mic_frames} voice frame(s) "
-              f"incl. end, edit click toggles body[data-edit]")
+        print(f"ok headbtn   edit+mic left of #dock, F10 and a relayed voice.toggle both drive "
+              f"the same mic, partial then final on the said line, mic click -> {mic_frames} "
+              f"voice frame(s) incl. end, edit click toggles body[data-edit]")
         print(f"ok edit      deleted history, {len(kept)} other item(s) unmoved, + re-added it "
               f"at x9/y9, gateway document passes layout.py's validate() ({edit_shot})")
         print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")

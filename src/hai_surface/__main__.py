@@ -1,13 +1,21 @@
-"""`hai-surface` — the AG-UI gateway on :18700."""
+"""`hai-surface` — the AG-UI gateway on :18700.
+
+`hai-surface --voice-toggle` is the other thing this entry point does, and it is
+not a server: it connects to a gateway that is already running, asks it to start
+or stop recording, and exits. That is what a global hotkey runs. The key itself
+belongs to the compositor — a page can only see a key pressed while it has
+focus, and the whole point of this one is the times it does not.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import logging
 import sys
 
-from hai_surface.config import Config, ConfigError
+from hai_surface.config import GATEWAY, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
@@ -67,6 +75,16 @@ async def run(config: Config) -> None:
         await asyncio.gather(*pumps)
 
 
+async def voice_toggle(config: Config) -> None:
+    """Tell the running gateway to toggle the microphone, then get out of the way."""
+    from websockets.asyncio.client import connect
+
+    token = token_for(config.tokens, GATEWAY)
+    url = f"ws://{config.host}:{config.port}"
+    async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+        await ws.send(json.dumps({"type": "voice.toggle"}))
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
     try:
@@ -74,6 +92,16 @@ def main() -> int:
     except ConfigError as exc:
         print(f"hai-surface: {exc}", file=sys.stderr)
         return 1
+    if "--voice-toggle" in sys.argv[1:]:
+        try:
+            asyncio.run(voice_toggle(config))
+        except OSError as exc:
+            # A hotkey pressed with no gateway running says so in one line; it is
+            # run from a compositor binding, where a traceback goes nowhere.
+            print(f"hai-surface: no gateway on {config.host}:{config.port} ({exc})",
+                  file=sys.stderr)
+            return 1
+        return 0
     try:
         asyncio.run(run(config))
     except KeyboardInterrupt:

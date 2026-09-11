@@ -107,6 +107,11 @@ function handle(ev) {
       // A transcript lands in the box as a draft, never as a turn: the send is
       // the owner's gesture, because a misheard sentence must not become one.
       else if (ev.name === "voice.transcript") heard(ev.value || {});
+      // The global hotkey, relayed by the gateway because the key was pressed
+      // with some other window in front. Only a visible page answers it.
+      else if (ev.name === "voice.toggle" && document.visibilityState === "visible") {
+        if (toggleMicrophone) toggleMicrophone();
+      }
       break;
     default:
       break;
@@ -130,6 +135,11 @@ function dragRegion(region) {
 // so a growing partial — and then the final transcript — is appended after
 // it rather than after its own last partial, which would double it up.
 let voicePrefix = null;
+/* The page's microphone, reachable from the socket handler: the global hotkey
+   arrives as an event rather than as a key, and `handle` is not inside the
+   block that builds the recorder. Null wherever there is no microphone to
+   open, which is every browser without capture permission. */
+let toggleMicrophone = null;
 
 function heardPartial(value) {
   const input = $("compose-input");
@@ -245,6 +255,7 @@ export function attachLink() {
     });
     mic.hidden = false;
     mic.onclick = () => microphone.toggle();
+    toggleMicrophone = () => microphone.toggle();
     /* F10 starts and stops it without the pointer, the compose box included —
        the same key the cockpit takes, so the gesture is one gesture whichever
        of the two windows has focus. Consumed, always: WebKitGTK hands a key

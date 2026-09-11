@@ -971,6 +971,12 @@ function custom(ev) {
       for (const b of card.querySelectorAll(".buttons button")) b.disabled = false;
     }
     pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
+  } else if (ev.name === "voice.toggle") {
+    /* The global hotkey, arriving from the compositor by way of the gateway
+       rather than as a key this page could see. Only a visible page answers:
+       every attached body is asked, and a cockpit left open in a background
+       tab must not start recording the room alongside the window in front. */
+    if (document.visibilityState === "visible") microphone.toggle();
   } else if (ev.name === "voice.partial") {
     // The growing hypothesis, into the box the final text lands in — and onto
     // the said line under the face, in the same "Heard: …" words the accurate

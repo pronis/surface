@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HAI voice toggle
+Comment=Start or stop the cockpit's microphone from anywhere
+Exec=sh -c 'cd ~/Documents/GitHub/hai-os/hai-surface && .venv/bin/python -m hai_surface --voice-toggle'
+Icon=audio-input-microphone
+Terminal=false
+NoDisplay=true
+X-KDE-Shortcuts=F10

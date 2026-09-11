@@ -40,6 +40,8 @@ caller presents it, exactly as before the split.
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
 | `HAI_VOICE_STREAM` | `../hai-voice/.venv-live/bin/python -m hai_voice --stream` | the long-lived sibling fed PCM live for partial transcripts, resolved the same way |
+| `HAI_VOICE_DOUBLE_SHOT` | off | re-decode the finished recording with the batch engine and let its answer replace the streaming one |
+| `HAI_VOICE_PREWARM` | off | keep one streaming process loaded between utterances, so its model load is not inside the next press |
 | `HAI_CLAUDE_PROJECTS` | `~/.claude/projects` | where Claude Code's session logs are read from |
 | `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
 | `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
@@ -177,10 +179,19 @@ boundary, no second port — then closes the utterance with
 it to a second, long-lived `hai-voice` process (`HAI_VOICE_STREAM`), whose
 growing hypothesis comes back as `voice.partial` so the words appear while the
 owner is still speaking; if that process cannot start, partials just never
-arrive and the recording continues normally. `end` spawns `hai-voice`'s
-one-shot CLI (`HAI_VOICE_TRANSCRIBE`) over everything recorded, and *that*
-answer is the accurate `voice.transcript`, replacing whatever partial was
-showing. Both answer **only the connection that recorded them**: a transcript
+arrive and the recording continues normally. `end` closes that process's
+stdin, which is how the streaming protocol says an utterance ended: it pads the
+tail, decodes it and prints its own closing line, and that line is the
+`voice.transcript` — the streaming model matches the batch engines on English,
+so a second decode of the same audio bought nothing but a wait. Set
+`HAI_VOICE_DOUBLE_SHOT` to buy it back: the one-shot CLI
+(`HAI_VOICE_TRANSCRIBE`) is then run over everything recorded and its answer
+replaces the streamed one. That is the setting to turn on for a language the
+streaming model does not have, which is every language but English. It is also
+the automatic fallback whenever the streaming process never started or never
+reached its closing line, so a transcript still arrives when the stream dies.
+
+Both answer **only the connection that recorded them**: a transcript
 is a draft in one person's input box, so neither is broadcast, applied to the
 shared state, or written to the session log where anyone opening the cockpit
 could replay it. It lands in the compose box and waits — pressing send is
@@ -188,6 +199,34 @@ still a decision. The recording itself never touches disk in the streaming
 process, and the accurate pass writes it to a 0700 temp directory only because
 a decoder needs a seekable file, deleted in a `finally` whether the
 transcription worked or not.
+
+**F10 toggles the recording**, on the cockpit and on the always-on window
+both, so talking to the box never needs the pointer. A key only reaches the
+page that has focus, though, and the useful version of this key is the one that
+works with something else in front — that is a compositor binding, not
+JavaScript. `python -m hai_surface --voice-toggle` is what such a binding runs:
+it connects to the gateway already listening, asks it to toggle, and exits. The
+gateway relays the press to every attached page, and a page answers it only
+while it is visible, so a cockpit forgotten in a background tab does not start
+recording the room alongside the window in front.
+
+On Hyprland that binding is one line of `hyprland.conf`:
+
+```
+bind = , F10, exec, cd ~/Documents/GitHub/hai-os/hai-surface && .venv/bin/python -m hai_surface --voice-toggle
+```
+
+On KDE it is `window/hai-voice-toggle.desktop`, which carries the key in its
+own `X-KDE-Shortcuts` field:
+
+```sh
+cp window/hai-voice-toggle.desktop ~/.local/share/applications/
+kbuildsycoca5   # kbuildsycoca6 on Plasma 6
+```
+
+Note what a *global* F10 costs: the compositor takes that key from every other
+application, and in a GTK app F10 opens the menubar. Change the field to
+`Meta+F10` in either binding if that trade is the wrong way round.
 
 **Modes.** The same sections, five CSS-grid layouts: *Board* (the snapshot
 tiles, and the default — it is the one mode that shows something with every

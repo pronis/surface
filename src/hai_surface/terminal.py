@@ -63,6 +63,8 @@ READ_BYTES = 65536
 # A child that ignores SIGHUP still dies: the socket closing is the owner
 # leaving, and nothing may outlive that.
 KILL_GRACE_S = 2.0
+# Where the owner's own tools live, prepended to the child's PATH.
+USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
 
 
 class TerminalError(RuntimeError):
@@ -105,6 +107,11 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": "xterm-256color"}
+    # systemd's user manager hands a service a PATH of system directories only,
+    # and the launchers here are tools installed under the owner's home: `omp`
+    # is a bun script whose `#!/usr/bin/env bun` fails outright without them.
+    path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
+    env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
         env[spec["token_env"]] = token
     return env

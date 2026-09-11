@@ -69,3 +69,15 @@ cwd = "~/Documents/GitHub/hai-os"
 title = "hai-smoke — end to end, once"
 argv = ["~/Documents/GitHub/hai-os/machine/doctor/hai-smoke"]
 cwd = "~/Documents/GitHub/hai-os"
+
+# A login shell — inert unless HAI_TERMINAL_SHELL=1 is set in the gateway's own
+# environment; terminal.py's load_table drops this entry whenever it is not.
+# Every other launcher above is a program that asks the owner before each
+# command (claude, omp): a stolen token can start one but still needs him in
+# the loop. A raw shell has no such asking — it executes whatever text arrives
+# on the socket the instant it arrives — so it is opt-in per run, not a
+# standing entry in the allowlist.
+[terminals.shell]
+title = "shell — a login shell, nothing asks before it runs a command"
+argv = ["/usr/bin/zsh", "-l"]
+cwd = "~"

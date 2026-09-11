@@ -25,14 +25,32 @@ reads that variable when it lists models and then resolves the model it actually
 calls through its own catalogue, so an entry in the profile's `models.yml` is
 what routes a turn — the environment variable only steers `/v1/models`.
 
-Wire protocol, one live terminal per connection:
+A terminal used to be a PTY bound to its WebSocket: the socket closing killed
+the child outright. That rule is reversed here. A terminal is now a `tmux`
+session of our own (socket `hai`, config `terminal.tmux.conf`), and a socket
+closing only detaches from it — the session keeps running until an explicit
+`stop`, or the program inside it exits on its own. Several sessions run at
+once, named `hai-<key>-<n>`; a socket attaches to at most one at a time. There
+is no server-side registry of what is live: `tmux list-sessions` already is
+one, and asking it is cheaper than a second source of truth that could drift
+from it.
 
-    up    {"launch": "<key>", "cols": n, "rows": n}   first message, once
+Wire protocol, several live terminals, one socket attached to at most one:
+
+    up    {"launch": "<key>", "cols": n, "rows": n}   start a session, attach
+          {"attach": "<name>", "cols": n, "rows": n}   attach an existing one
+          {"stop": "<name>"}   end a session outright, whoever is attached
           {"input": "<text>"}   {"resize": [cols, rows]}   {"cd": "<path>"}
     down  {"launchers": [{"key", "title"}, ...]}   on connect, from the table
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
-          {"started": "<key>", "title": "..."}   {"output": "<text>"}
-          {"error": "..."}   {"exit": <code>}
+          {"sessions": [{"name","key","title","cwd"}]}   on connect, on change,
+              pushed to every open socket, not only the one that caused it
+          {"started": "<key>", "session": "<name>", "title": "..."}
+          {"attached": "<name>", "key": "<key>", "title": "..."}
+          {"output": "<text>"}   history replay, then the live stream
+          {"exit": <int|null>, "session": "<name>"}   ended without a `stop`
+          {"stopped": "<name>"}
+          {"error": "...", "allowed": [...]}   allowed only on a bad key
 
 Where a launcher starts is the one thing the socket does choose. A directory is
 not a command, so this does not widen what may run; it is still confined to the
@@ -48,6 +66,7 @@ import json
 import logging
 import os
 import pty
+import re
 import signal
 import struct
 import subprocess
@@ -76,6 +95,19 @@ USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
 BROWSE_ROOT = Path.home()
 # One row of buttons, not a file manager: past this many the list is cut.
 BROWSE_LIMIT = 60
+# Our own tmux server, never the owner's interactive one: every session this
+# module creates lives behind this socket name, under this config, so a
+# `kill-server` in a test's teardown can never reach a real session. Tests
+# monkeypatch TMUX_SOCKET; nothing here needs its own copy of the config.
+TMUX_SOCKET = "hai"
+TMUX_CONF = Path(__file__).resolve().parent.parent.parent / "terminal.tmux.conf"
+# `<key>` is whatever terminals.toml allows, which may itself contain hyphens
+# (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
+# against, so the group is greedy and lets the final `-\d+` claim the digits.
+SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)$")
+# The number the owner picked; past it a `launch` is refused rather than left
+# to degrade eight terminals' worth of PTYs into fighting over one CPU.
+MAX_SESSIONS = 8
 
 
 class TerminalError(RuntimeError):
@@ -113,6 +145,13 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
             # a reader of this file can see exactly which launchers get it.
             "token_env": spec.get("token_env"),
         }
+    # `shell` runs a login shell with no allowlist inside it: `claude` and
+    # `omp` ask the owner before each command, so a stolen token still needs
+    # him in the loop; a raw shell executes whatever arrives on the socket
+    # with nobody asking anything. It stays in the table only when he has
+    # deliberately opted in for this run.
+    if "shell" in table and os.environ.get("HAI_TERMINAL_SHELL") != "1":
+        del table["shell"]
     return table
 
 
@@ -163,24 +202,104 @@ def _set_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-class Session:
-    """One launcher, running on its own PTY, tied to the life of one socket."""
+def _tmux(
+    *args: str, env: dict[str, str] | None = None, timeout: float = 5.0
+) -> subprocess.CompletedProcess[str]:
+    """One call against our own tmux server. Never raises on a refusal — the
+    caller reads `returncode`, because "no server running yet" and "no such
+    session" are both ordinary answers here, not failures of this function.
+    """
+    return subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
+        ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=timeout,
+    )
 
-    def __init__(self, spec: dict[str, Any], token: str, cols: int, rows: int) -> None:
-        self.spec = spec
+
+def _list_sessions() -> dict[str, str]:
+    """Session name to its cwd, straight from tmux — the one source of truth
+    for what is live, so nothing here can drift from it the way a cached
+    registry would the moment a session ends outside our own code path."""
+    result = _tmux("list-sessions", "-F", "#{session_name}\t#{session_path}")
+    if result.returncode != 0:
+        # No server has ever been started on this socket, which is the
+        # ordinary state before the first launch, not an error.
+        return {}
+    sessions: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        name, _, cwd = line.partition("\t")
+        if SESSION_RE.match(name):
+            sessions[name] = cwd
+    return sessions
+
+
+def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """The `{"sessions": [...]}` frame, key and title looked up fresh from the
+    table each time rather than cached at launch: a table entry can change or
+    disappear between a session's launch and this call, and the fallback to
+    the bare name is what the contract asks for when it has."""
+    sessions = []
+    for name, cwd in sorted(_list_sessions().items()):
+        key = SESSION_RE.match(name).group("key")
+        sessions.append({
+            "name": name,
+            "key": key,
+            "title": table.get(key, {}).get("title", name),
+            "cwd": cwd,
+        })
+    return {"sessions": sessions}
+
+
+def _next_name(key: str, live: dict[str, str]) -> str:
+    """`hai-<key>-<n>`, `<n>` the smallest positive integer not already in use
+    for this key, so a launcher's sessions stay numbered from 1 even after an
+    older one in the middle of that run has been stopped."""
+    used = {
+        int(m.group("n"))
+        for name in live
+        if (m := SESSION_RE.match(name)) and m.group("key") == key
+    }
+    n = 1
+    while n in used:
+        n += 1
+    return f"hai-{key}-{n}"
+
+
+def _create_session(
+    name: str, spec: dict[str, Any], token: str, cwd: str, cols: int, rows: int
+) -> None:
+    result = _tmux(
+        "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
+        "--", *spec["argv"],
+        env=_child_env(spec, token),
+    )
+    if result.returncode != 0:
+        raise TerminalError(result.stderr.strip() or "tmux refused the session")
+
+
+class Attachment:
+    """One socket's live view onto a tmux session: a PTY running `tmux attach`.
+
+    Ending this detaches that one client; the session it was watching runs on
+    exactly as before, because whether it lives is no longer this object's
+    business — only `stop`, or the program inside it exiting, decides that.
+    """
+
+    def __init__(self, name: str, cols: int, rows: int) -> None:
+        self.name = name
         self.master, slave = pty.openpty()
         _set_size(self.master, cols, rows)
         try:
-            self.proc = subprocess.Popen(  # noqa: S603 - argv comes from the table, never the socket
-                spec["argv"],
-                cwd=spec["cwd"],
-                env=_child_env(spec, token),
+            self.proc = subprocess.Popen(  # noqa: S603 - argv is fixed; name is validated before this runs
+                ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), "attach", "-t", name],
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
-                # Its own session and controlling terminal: a signal meant for
-                # the child never reaches the gateway, and killing the group
-                # takes whatever the launcher spawned with it.
+                # Its own session and controlling terminal: a SIGHUP meant to
+                # detach this one client is never mistaken for one hanging up
+                # the gateway process itself.
                 start_new_session=True,
             )
         finally:
@@ -192,8 +311,10 @@ class Session:
     def resize(self, cols: int, rows: int) -> None:
         _set_size(self.master, cols, rows)
 
-    def close(self) -> int | None:
-        """Kill the process group, then the fd. Returns the exit status."""
+    def detach(self) -> None:
+        """SIGHUP is what a tmux client reads as its terminal going away: it
+        detaches and exits, and — unlike the old `Session.close` this
+        replaces — never touches the session it was attached to."""
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(os.getpgid(self.proc.pid), signal.SIGHUP)
         try:
@@ -205,7 +326,21 @@ class Session:
                 self.proc.wait(timeout=KILL_GRACE_S)
         with contextlib.suppress(OSError):
             os.close(self.master)
-        return self.proc.returncode
+
+
+# Every open `/terminal` socket, so a `sessions` change can reach all of them
+# and not only whichever one caused it. Membership tracks `serve()` calls
+# one-to-one; a connection removes itself in that function's `finally`.
+_CONNECTIONS: set[Any] = set()
+
+
+async def _broadcast_sessions(table: dict[str, dict[str, Any]]) -> None:
+    frame = json.dumps(_sessions_frame(table))
+    for conn in list(_CONNECTIONS):
+        # One dead socket in the set must not stop the others from hearing
+        # about a session that just appeared or disappeared.
+        with contextlib.suppress(ConnectionClosed, OSError):
+            await conn.send(frame)
 
 
 async def serve(
@@ -214,11 +349,14 @@ async def serve(
     table: dict[str, dict[str, Any]] | None = None,
     on_launch: Callable[[str], None] | None = None,
 ) -> None:
-    """Run one terminal for the life of `connection`.
+    """Run terminal control for the life of `connection`.
 
-    `on_launch` is called with the key of every accepted launcher, so the
-    gateway can record it where the rest of the surface's activity is recorded.
-    A refused key is logged here and never reaches that trail as a launch.
+    A session this connection starts or attaches to outlives the connection
+    itself, so almost nothing here is torn down in `finally` any more: only
+    this one socket's own attachment detaches, never the tmux session behind
+    it. `on_launch` is called with the key of every accepted `launch`, so the
+    gateway can record it where the rest of the surface's activity is
+    recorded. A refused key is logged here and never reaches that trail.
     """
     try:
         table = load_table() if table is None else table
@@ -226,6 +364,7 @@ async def serve(
         await connection.send(json.dumps({"error": str(exc)}))
         return
 
+    _CONNECTIONS.add(connection)
     # The table announces itself, so the page's launcher buttons are built from
     # the allowlist rather than from a second list that can drift out of step.
     await connection.send(json.dumps({
@@ -233,9 +372,24 @@ async def serve(
     }))
     cwd = _default_cwd(table)
     await connection.send(json.dumps(_listing(cwd)))
+    await connection.send(json.dumps(_sessions_frame(table)))
 
-    session: Session | None = None
+    attached: str | None = None
+    attachment: Attachment | None = None
     pump: asyncio.Task | None = None
+
+    async def _detach() -> None:
+        """Unwind this socket's own view, cancelling the pump first so it can
+        never read the detach itself as the session having ended."""
+        nonlocal attached, attachment, pump
+        if pump:
+            pump.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pump
+        if attachment:
+            attachment.detach()
+        attached = attachment = pump = None
+
     try:
         async for raw in connection:
             try:
@@ -252,8 +406,26 @@ async def serve(
                 await connection.send(json.dumps(_listing(cwd)))
                 continue
 
-            if session is None:
-                key = msg.get("launch")
+            if isinstance(msg.get("stop"), str):
+                name = msg["stop"]
+                if not SESSION_RE.match(name) or name not in _list_sessions():
+                    await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
+                    continue
+                if attached == name:
+                    await _detach()
+                _tmux("kill-session", "-t", name)
+                await connection.send(json.dumps({"stopped": name}))
+                await _broadcast_sessions(table)
+                continue
+
+            if "launch" in msg:
+                if attached is not None:
+                    await connection.send(json.dumps({"error": "this socket is already attached"}))
+                    continue
+                key = msg["launch"]
+                # A key that is not even a string is refused here rather than
+                # skipped: every rejected launch has to leave the same visible
+                # trail, or a probe learns which shapes fall through silently.
                 spec = table.get(key) if isinstance(key, str) else None
                 if spec is None:
                     # Named explicitly: the refusal is the security property, so
@@ -264,57 +436,101 @@ async def serve(
                         "allowed": sorted(table),
                     }))
                     continue
+                live = _list_sessions()
+                if len(live) >= MAX_SESSIONS:
+                    await connection.send(json.dumps({
+                        "error": f"already at the cap of {MAX_SESSIONS} live sessions",
+                    }))
+                    continue
+                name = _next_name(key, live)
+                cols, rows = msg.get("cols", 80), msg.get("rows", 24)
                 try:
-                    session = Session(
-                        {**spec, "cwd": str(cwd)}, token, msg.get("cols", 80), msg.get("rows", 24)
-                    )
-                except OSError as exc:
+                    _create_session(name, spec, token, str(cwd), cols, rows)
+                except TerminalError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
                     continue
                 if on_launch:
                     on_launch(key)
-                await connection.send(json.dumps({"started": key, "title": spec["title"]}))
-                pump = asyncio.create_task(_pump(connection, session))
+                attachment = Attachment(name, cols, rows)
+                attached = name
+                await connection.send(json.dumps(
+                    {"started": key, "session": name, "title": spec["title"]}
+                ))
+                pump = asyncio.create_task(_pump(connection, attachment, name, table))
+                await _broadcast_sessions(table)
+                continue
+
+            if isinstance(msg.get("attach"), str):
+                if attached is not None:
+                    await connection.send(json.dumps({"error": "this socket is already attached"}))
+                    continue
+                name = msg["attach"]
+                if not SESSION_RE.match(name) or name not in _list_sessions():
+                    await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
+                    continue
+                key = SESSION_RE.match(name).group("key")
+                cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+                attachment = Attachment(name, cols, rows)
+                attached = name
+                await connection.send(json.dumps({
+                    "attached": name, "key": key, "title": table.get(key, {}).get("title", name),
+                }))
+                # Snapshotted before the live pump starts, so this is the pane
+                # exactly as the last client left it and never a live frame
+                # doubled into the history.
+                history = _tmux("capture-pane", "-p", "-e", "-S", "-", "-t", name)
+                if history.returncode == 0 and history.stdout:
+                    await connection.send(json.dumps({"output": history.stdout}))
+                pump = asyncio.create_task(_pump(connection, attachment, name, table))
                 continue
 
             if isinstance(msg.get("input"), str):
-                session.write(msg["input"])
+                if attachment:
+                    attachment.write(msg["input"])
             elif isinstance(msg.get("resize"), list) and len(msg["resize"]) == 2:
-                with contextlib.suppress(OSError, ValueError):
-                    session.resize(*msg["resize"])
+                if attachment:
+                    with contextlib.suppress(OSError, ValueError):
+                        attachment.resize(*msg["resize"])
     except ConnectionClosed:
         pass
     finally:
-        if pump:
-            pump.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await pump
-        if session:
-            session.close()
+        await _detach()
+        _CONNECTIONS.discard(connection)
 
 
-async def _pump(connection, session: Session) -> None:
-    """PTY to socket, until the child closes it."""
+async def _pump(
+    connection, attachment: Attachment, name: str, table: dict[str, dict[str, Any]]
+) -> None:
+    """Attach PTY to socket, until this client's `tmux attach` ends.
+
+    Cancellation (this socket detaching, by its own `stop` or by closing)
+    unwinds through the `await`s below without ever reaching the `exit` send.
+    Only the attach process ending on its own lands there — meaning tmux tore
+    the session down while this client was still watching: the program inside
+    it exited, or some other socket's `stop` reached it first.
+    """
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
 
     def readable() -> None:
         try:
-            data = os.read(session.master, READ_BYTES)
-        except OSError:  # the child exited and the pty hung up
+            data = os.read(attachment.master, READ_BYTES)
+        except OSError:  # the attach client exited and the pty hung up
             data = b""
         queue.put_nowait(data or None)
         if not data:
-            loop.remove_reader(session.master)
+            loop.remove_reader(attachment.master)
 
-    loop.add_reader(session.master, readable)
+    loop.add_reader(attachment.master, readable)
     try:
         while (chunk := await queue.get()) is not None:
             await connection.send(json.dumps({"output": chunk.decode(errors="replace")}))
-        session.proc.wait()
-        await connection.send(json.dumps({"exit": session.proc.returncode}))
+        # The real exit status lived inside tmux's pane and is gone with the
+        # session; null is the honest answer, not a guess at a number.
+        await connection.send(json.dumps({"exit": None, "session": name}))
+        await _broadcast_sessions(table)
     except ConnectionClosed:
         pass
     finally:
         with contextlib.suppress(ValueError, OSError):
-            loop.remove_reader(session.master)
+            loop.remove_reader(attachment.master)

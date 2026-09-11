@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
+import uuid
 
 import pytest
 
@@ -21,7 +23,7 @@ from hai_surface import terminal  # noqa: E402
 TABLE = """
 [terminals.echo]
 title = "echo"
-argv = ["/bin/sh", "-c", "printf hello-from-the-pty; exit 3"]
+argv = ["/bin/sh", "-c", "printf hello-from-the-pty; sleep 0.3; exit 3"]
 cwd = "/tmp"
 
 [terminals.cat]
@@ -30,6 +32,18 @@ cwd = "/tmp"
 env = { HAI_MARKER = "set-by-the-table" }
 token_env = "SECRET_FOR_THE_CHILD"
 """
+
+
+@pytest.fixture(autouse=True)
+def _tmux_test_socket(monkeypatch):
+    """Every test's tmux traffic goes to a socket of its own, never `-L hai`,
+    so a bug here can never reach, or need to clean up, a real session. tmux
+    keeps no state between sessions with different `-L` names, so a random
+    one per test is also test isolation for free."""
+    name = f"hai-test-{uuid.uuid4().hex[:10]}"
+    monkeypatch.setattr(terminal, "TMUX_SOCKET", name)
+    yield
+    subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5)
 
 
 class FakeConnection:
@@ -69,6 +83,21 @@ class FakeConnection:
     def of_type(self, key: str) -> list[dict]:
         return [f for f in self.frames if key in f]
 
+    async def wait_for_text(self, needle: str, timeout: float = 5.0) -> str:
+        """Wait for `needle` anywhere in the output so far, and return it all.
+
+        What arrives on an attached socket is tmux redrawing a screen, not the
+        child's bytes as it wrote them: the alt-screen setup comes first, and a
+        line can be split across frames or repainted in a later one. Asserting
+        on a single frame passes or fails on frame boundaries nothing controls.
+        """
+        async with asyncio.timeout(timeout):
+            while True:
+                seen = "".join(f["output"] for f in self.of_type("output"))
+                if needle in seen:
+                    return seen
+                await asyncio.sleep(0.02)
+
     async def wait_for(self, key: str, timeout: float = 5.0, nth: int = 1) -> dict:
         """The `nth` frame carrying `key`. A row that is answered twice needs the
         second one, and `hits[-1]` would hand back the first before it arrives."""
@@ -104,12 +133,19 @@ async def test_a_launcher_that_is_not_in_the_table_never_runs(table):
 
 
 async def test_a_named_launcher_runs_and_its_output_comes_back(table):
-    """Once a key is accepted it is a real PTY, and the child's exit is reported."""
+    """Once a key is accepted it is a real tmux session, and its output streams
+    back. The child's own exit code lives inside tmux's pane and cannot be
+    recovered once the session is gone, so `exit` reports `None` — the
+    contract types it as `int | None` for exactly this case."""
     conn = FakeConnection({"launch": "echo", "cols": 100, "rows": 30})
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
-    assert (await conn.wait_for("output"))["output"].startswith("hello-from-the-pty")
-    assert (await conn.wait_for("exit"))["exit"] == 3
-    assert conn.of_type("started")[0]["title"] == "echo"
+    await conn.wait_for_text("hello-from-the-pty")
+    exit_frame = await conn.wait_for("exit")
+    assert exit_frame["exit"] is None
+    assert exit_frame["session"] == conn.of_type("started")[0]["session"]
+    started = conn.of_type("started")[0]
+    assert started["title"] == "echo"
+    assert started["session"].startswith("hai-echo-")
     conn.hang_up()
     await served
 
@@ -139,7 +175,10 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
 
 PWD_TABLE = """
 [terminals.pwd]
-argv = ["/bin/sh", "-c", "pwd; exit 0"]
+# Prints and then blocks: a launcher that exits inside the few milliseconds
+# `attach` takes to come up leaves nothing for tmux to redraw, and the pane is
+# gone before the test could read it. Every real launcher here is long-lived.
+argv = ["/bin/sh", "-c", "pwd; exec cat"]
 cwd = "/tmp"
 """
 
@@ -193,37 +232,175 @@ async def test_the_launcher_starts_in_the_directory_the_row_reached(browsable, t
     await conn.wait_for("cwd", nth=2)
     conn.push({"launch": "pwd", "cols": 80, "rows": 24})
     await conn.wait_for("started")
-    await conn.wait_for("exit")
-    printed = "".join(f["output"] for f in conn.of_type("output"))
-    assert str(tmp_path / "Documents" / "GitHub") in printed, printed
+    await conn.wait_for_text(str(tmp_path / "Documents" / "GitHub"))
     conn.hang_up()
     await served
 
 
-async def test_the_child_dies_with_the_socket(table, monkeypatch):
-    """Nothing outlives the page: closing the socket kills the process group."""
-    started: list[terminal.Session] = []
-    real = terminal.Session
-
-    def record(*args, **kwargs):
-        session = real(*args, **kwargs)
-        started.append(session)
-        return session
-
-    monkeypatch.setattr(terminal, "Session", record)
-
-    conn = FakeConnection({"launch": "cat"})
+async def test_a_session_survives_its_socket_closing(table):
+    """The rule this whole change reverses: closing the socket used to SIGHUP
+    then SIGKILL the child. Now it only detaches — the tmux session, and the
+    program running in it, are untouched."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
-    await conn.wait_for("started")
-    pid = started[0].proc.pid
-    os.kill(pid, 0)  # alive, and blocked on its pty rather than exiting
+    name = (await conn.wait_for("started"))["session"]
+
+    pane_pid = terminal._tmux("list-panes", "-t", name, "-F", "#{pane_pid}").stdout.strip()
+    assert pane_pid, "the session never started a pane"
+    os.kill(int(pane_pid), 0)  # alive, blocked reading its pty
 
     conn.hang_up()
     await served
 
-    assert started[0].proc.returncode is not None, "the child was never reaped"
-    with pytest.raises((ProcessLookupError, PermissionError)):
-        os.killpg(os.getpgid(pid), 0)
+    assert name in terminal._list_sessions(), "the session was killed with the socket"
+    os.kill(int(pane_pid), 0)  # still alive: only the one client detached
+
+
+async def test_attaching_to_a_live_session_replays_history_then_streams(table):
+    """A second socket sees what happened before it connected, then keeps up
+    with what happens after — the two `output` frames the contract promises."""
+    first = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served_first = asyncio.ensure_future(terminal.serve(first, "token", table))
+    name = (await first.wait_for("started"))["session"]
+    first.push({"input": "before-the-attach\n"})
+    await first.wait_for("output")  # round-tripped through the pane already
+    first.hang_up()
+    await served_first
+
+    second = FakeConnection({"attach": name, "cols": 80, "rows": 24})
+    served_second = asyncio.ensure_future(terminal.serve(second, "token", table))
+    attached = await second.wait_for("attached")
+    assert attached == {"attached": name, "key": "cat", "title": "cat"}
+    await second.wait_for_text("before-the-attach")  # replayed, from before this socket existed
+
+    second.push({"input": "after-the-attach\n"})
+    await second.wait_for_text("after-the-attach")  # and the live stream after it
+
+    second.hang_up()
+    await served_second
+
+
+async def test_stop_kills_only_the_named_session_and_broadcasts_to_everyone(table):
+    """`stop` ends the session it names, whatever socket is attached to it,
+    and the resulting `sessions` frame reaches every open socket — not only
+    whichever one sent the `stop`."""
+    a = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served_a = asyncio.ensure_future(terminal.serve(a, "token", table))
+    name_a = (await a.wait_for("started"))["session"]
+    a.hang_up()
+    await served_a
+
+    b = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served_b = asyncio.ensure_future(terminal.serve(b, "token", table))
+    name_b = (await b.wait_for("started"))["session"]
+    b.hang_up()
+    await served_b
+
+    bystander = FakeConnection()  # open, idle, attached to nothing
+    served_bystander = asyncio.ensure_future(terminal.serve(bystander, "token", table))
+    await bystander.wait_for("sessions")  # the one sent on connect
+
+    stopper = FakeConnection({"stop": name_a})
+    served_stopper = asyncio.ensure_future(terminal.serve(stopper, "token", table))
+    assert (await stopper.wait_for("stopped"))["stopped"] == name_a
+    stopper.hang_up()
+    await served_stopper
+
+    live = terminal._list_sessions()
+    assert name_b in live, "the session that was not stopped disappeared too"
+    assert name_a not in live, "the stop did not actually end the session"
+
+    after = await bystander.wait_for("sessions", nth=2)
+    names = {s["name"] for s in after["sessions"]}
+    assert names, "the sessions frame came back with nothing to check"
+    assert name_a not in names
+    assert name_b in names
+
+    bystander.hang_up()
+    await served_bystander
+    terminal._tmux("kill-session", "-t", name_b)
+
+
+async def test_a_malformed_name_is_refused_before_reaching_tmux(table):
+    """`stop` and `attach` both check the name against the pattern first — a
+    value that never matches never reaches a tmux argument."""
+    for msg in ({"attach": "not-hai-prefixed"}, {"stop": "hai-cat-x"}, {"attach": "hai-CAT-1"}):
+        conn = FakeConnection(msg)
+        conn.hang_up()
+        await terminal.serve(conn, "token", table)
+        assert conn.of_type("error"), f"{msg} was not refused"
+        assert conn.of_type("attached") == []
+        assert conn.of_type("stopped") == []
+
+
+async def test_a_live_looking_name_tmux_does_not_list_is_refused(table):
+    """The pattern alone is not enough: the name must also currently be a
+    session tmux actually has, or it is refused just the same."""
+    for msg in ({"attach": "hai-cat-999"}, {"stop": "hai-cat-999"}):
+        conn = FakeConnection(msg)
+        conn.hang_up()
+        await terminal.serve(conn, "token", table)
+        assert conn.of_type("error"), f"{msg} was not refused"
+
+
+async def test_the_cap_refuses_a_ninth_live_session(table):
+    """Eight sessions, detached but live, then a ninth launch is refused —
+    the cap counts what tmux actually has, not what any one socket holds."""
+    for _ in range(terminal.MAX_SESSIONS):
+        conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+        served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+        await conn.wait_for("started")
+        conn.hang_up()
+        await served
+
+    live = terminal._list_sessions()
+    assert len(live) == terminal.MAX_SESSIONS, live
+
+    ninth = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    ninth.hang_up()
+    await terminal.serve(ninth, "token", table)
+    assert ninth.of_type("started") == [], "a launch past the cap was not refused"
+    refusal = ninth.of_type("error")
+    assert refusal, "the ninth launch produced no error at all"
+    assert "cap" in refusal[0]["error"]
+
+
+def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch):
+    """`shell` runs with no allowlist inside it, so it exists in the table
+    only for a run that has deliberately opted in with HAI_TERMINAL_SHELL=1."""
+    path = tmp_path / "terminals.toml"
+    path.write_text('[terminals.shell]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
+
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    assert "shell" not in terminal.load_table(path)
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "0")
+    assert "shell" not in terminal.load_table(path), 'only "1" may opt in'
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    assert "shell" in terminal.load_table(path)
+
+
+async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(table):
+    """The allowlist is only worth what tmux's own keys leave of it: a bound
+    prefix opens a new window running a shell, and nothing on the socket would
+    ever see it. The shipped config is what closes that, so assert on a server
+    started exactly the way `terminal.py` starts one."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+
+    assert terminal._tmux("list-keys").stdout.strip() == "", "a key is still bound"
+    for option in ("prefix", "prefix2"):
+        value = terminal._tmux("show-options", "-g", option).stdout.strip()
+        assert value.endswith("None"), f"{option} is set: {value!r}"
+
+    # The session really is up, so the emptiness above is a live server's
+    # answer and not a config that failed to load and took the keys with it.
+    assert name in terminal._list_sessions()
+
+    conn.hang_up()
+    await served
 
 
 def test_a_malformed_table_is_refused_whole(tmp_path):
@@ -237,8 +414,10 @@ def test_a_malformed_table_is_refused_whole(tmp_path):
         terminal.load_table(tmp_path / "absent.toml")
 
 
-def test_the_shipped_table_starts_nothing_that_takes_a_command():
-    """The repo's own table, read as the gateway reads it."""
+def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
+    """The repo's own table, read as the gateway reads it — with `shell`
+    itself dropped, since this run does not opt in to it."""
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
     table = terminal.load_table()
     assert set(table) == {"claude", "omp", "omp-hai", "doctor", "status", "smoke"}
     for key, spec in table.items():
@@ -286,8 +465,14 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
             async with asyncio.timeout(10):
                 while not any("exit" in f for f in seen):
                     seen.append(json.loads(await ws.recv()))
-        assert any(f.get("output", "").startswith("hello-from-the-pty") for f in seen), seen
-        assert [f["exit"] for f in seen if "exit" in f] == [3]
+        # Across the frames, not at the head of one: what arrives is tmux
+        # repainting a screen, and the alt-screen setup comes before the child
+        # has written anything at all.
+        printed = "".join(f.get("output", "") for f in seen)
+        assert "hello-from-the-pty" in printed, seen
+        # tmux, not this process, ran `echo`'s exit; the code it returned is
+        # gone with the session, so `exit` is `None` rather than a guess.
+        assert [f["exit"] for f in seen if "exit" in f] == [None]
 
         # The same port with no path is still the AG-UI stream it has always been.
         async with connect(url, additional_headers=headers) as ws:

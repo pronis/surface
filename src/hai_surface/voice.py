@@ -19,9 +19,14 @@ which is what keeps hai-surface installable without any of it.
 
 The gateway also feeds a second, long-lived hai-voice process the same PCM
 live, chunk by chunk, so the owner can watch a growing hypothesis while he is
-still speaking (`LiveTranscriber`, below). Its output is never the accurate
-transcript — that stays this module's one-shot `transcribe()`, re-run over
-the whole recording once the owner stops — it only makes the wait visible.
+still speaking (`LiveTranscriber`, below).
+
+Which of the two answers is *the* transcript is a setting, `HAI_VOICE_DOUBLE_SHOT`.
+Off, the default, the streaming process's own closing line is taken as the
+transcript and nothing re-decodes the recording; on, the one-shot `transcribe()`
+here is re-run over the whole utterance and its answer replaces the live one.
+The second pass is worth its second model load when the language is not the
+streaming model's: that one is English-only, `transcribe()` is not.
 
 Two rules the code carries rather than the docs:
 
@@ -164,16 +169,22 @@ async def transcribe(pcm: bytes, rate: int, argv: list[str] | None = None) -> st
 
 
 class LiveTranscriber:
-    """A long-lived process fed PCM as it is captured, for partials only.
+    """A long-lived process fed PCM as it is captured.
 
-    The accurate transcript never comes from here — the caller re-runs the
-    one-shot `transcribe()` over the full recording once the utterance ends.
-    This process exists only so a growing hypothesis can be shown while the
-    owner is still speaking; its own `{"final": ...}` line is never read.
+    It has always produced the partials shown while the owner is still
+    speaking. Since the streaming model became one that scores what the batch
+    engines score, its own `{"final": ...}` line is also usable as *the*
+    transcript, and `final` holds it once the stream has drained — which is
+    what `HAI_VOICE_DOUBLE_SHOT=0` reads instead of re-running `transcribe()`
+    over the whole recording. With the setting on, nothing reads it and the
+    accurate transcript comes from the batch engine as before.
     """
 
     def __init__(self, proc: asyncio.subprocess.Process) -> None:
         self._proc = proc
+        #: The process's own closing transcript, set by `partials()` when it
+        #: reaches the final line. `None` until the stream has drained.
+        self.final: str | None = None
 
     @classmethod
     async def start(cls, argv: list[str] | None = None) -> LiveTranscriber:
@@ -199,21 +210,44 @@ class LiveTranscriber:
         await self._proc.stdin.drain()
 
     async def partials(self) -> AsyncIterator[str]:
-        """Yield each growing `partial` hypothesis until stdout closes."""
+        """Yield each growing `partial` hypothesis until stdout closes.
+
+        The closing `final` is not yielded — it is not a partial, and a caller
+        drawing these would draw it twice. It lands in `self.final` instead,
+        for the caller that wants the stream's own answer rather than a second
+        engine's.
+        """
         assert self._proc.stdout is not None
         async for line in self._proc.stdout:
             try:
                 obj = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(obj, dict) and isinstance(obj.get("partial"), str):
+            if not isinstance(obj, dict):
+                continue
+            if isinstance(obj.get("partial"), str):
                 yield obj["partial"]
+            elif isinstance(obj.get("final"), str):
+                self.final = obj["final"]
 
-    async def close(self) -> None:
-        """Stop the process. Never waits on its own final line — the caller has one already."""
+    def close_stdin(self) -> None:
+        """End the utterance without killing the process, so it can decode its tail.
+
+        `--stream` treats EOF on stdin as the end of the utterance: it pads,
+        drains the decoder and prints its `final` line. Killing the process
+        instead — which `close()` does — skips all of that.
+        """
         if self._proc.stdin is not None and not self._proc.stdin.is_closing():
             with contextlib.suppress(ConnectionResetError, BrokenPipeError):
                 self._proc.stdin.close()
-        self._proc.kill()
+
+    async def close(self) -> None:
+        """Stop the process, whether or not it has said its final line.
+
+        A drained stream has already exited on its own by the time this runs,
+        which is what the suppression around `kill` is for.
+        """
+        self.close_stdin()
         with contextlib.suppress(ProcessLookupError):
+            self._proc.kill()
             await self._proc.wait()

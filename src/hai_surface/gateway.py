@@ -30,6 +30,10 @@ CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
+# How long the streaming process gets to pad its tail and print its closing line
+# once the recording stops. It is a fraction of a second of work; past this the
+# process is not answering and the batch engine takes the utterance instead.
+STREAM_DRAIN_S = 5.0
 
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
@@ -107,6 +111,10 @@ class Gateway:
         self.log = log or SessionLog()
         self._clients: set[_Client] = set()
         self._lock = asyncio.Lock()
+        # A streaming process loaded ahead of the press that needs it, when
+        # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
+        # press arriving mid-load waits for that load instead of starting a second.
+        self._spare: asyncio.Task | None = None
 
     # -- ingest -------------------------------------------------------------
 
@@ -257,6 +265,8 @@ class Gateway:
             await connection.send(json.dumps(self._session_list()))
         elif kind == "replay":
             await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
+        elif kind == "voice.toggle":
+            await self.voice_toggle(client)
         elif kind == "voice" and message.get("end"):
             await self.voice_end(connection, client)
         elif kind == "voice" and "chunk" in message:
@@ -324,6 +334,26 @@ class Gateway:
         value = await self._transcribe(pcm, int(message.get("rate") or voice.RATE))
         await self._send_voice(connection, value)
 
+    async def voice_toggle(self, sender: _Client) -> None:
+        """Ask the attached bodies to start or stop recording.
+
+        This is how a key pressed with no hai window focused reaches the
+        microphone: the compositor runs `hai-surface --voice-toggle`, which
+        connects, sends this, and leaves. Only a page can open a microphone, so
+        the gateway can do nothing here but pass the press on.
+
+        Not `emit`: nothing happened to the system, and a toggle in the session
+        log would have a replay reach for the owner's microphone. The sender is
+        skipped because it is the hotkey's own short-lived connection, which has
+        no page and no microphone behind it.
+        """
+        toggle = self.stamp(
+            event(AG.CUSTOM, self.translator.session_id, name="voice.toggle", value={})
+        )
+        for client in self._clients:
+            if client is not sender:
+                client.offer(toggle)
+
     async def voice_chunk(
         self, connection: ServerConnection, client: _Client, message: dict
     ) -> None:
@@ -336,12 +366,8 @@ class Gateway:
         utt = client.voice
         if utt is None:
             utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
-            try:
-                utt.live = await voice.LiveTranscriber.start()
-            except voice.VoiceError as exc:
-                # No partials this utterance; the accurate final still arrives at `end`.
-                logger.warning("live transcriber unavailable, continuing without partials: %s", exc)
-            else:
+            utt.live = await self._take_live()
+            if utt.live is not None:
                 utt.pump = asyncio.create_task(self._pump_partials(connection, utt.live))
         if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
             utt.over_budget = True
@@ -356,26 +382,73 @@ class Gateway:
                 await utt.live.feed(pcm)
 
     async def voice_end(self, connection: ServerConnection, client: _Client) -> None:
-        """Stop the live process and answer with the accurate transcript of the whole utterance."""
-        utt = await self._stop_voice(client)
+        """Stop the live process and answer with the transcript of the whole utterance.
+
+        Which process answers is `HAI_VOICE_DOUBLE_SHOT` (`voice.py` says why).
+        The batch engine is also the fallback whenever the streaming one never
+        started or never reached its closing line, so a transcript still arrives
+        when the stream has died rather than nothing at all.
+        """
+        double_shot = self.config.voice_double_shot
+        utt = await self._stop_voice(client, drain=not double_shot)
         if utt is None or utt.over_budget:
             return  # nothing recorded, or the cap already answered with an error
-        value = await self._transcribe(bytes(utt.pcm), utt.rate)
+        streamed = utt.live.final if utt.live is not None else None
+        if not double_shot and streamed is not None:
+            value = {"text": streamed}
+        else:
+            value = await self._transcribe(bytes(utt.pcm), utt.rate)
         await self._send_voice(connection, value)
 
-    async def _stop_voice(self, client: _Client) -> _VoiceUtterance | None:
-        """Tear down whatever live utterance a connection has in progress, closed or not."""
+    async def _stop_voice(
+        self, client: _Client, *, drain: bool = False
+    ) -> _VoiceUtterance | None:
+        """Tear down whatever live utterance a connection has in progress, closed or not.
+
+        `drain` ends the utterance the way the streaming protocol expects — stdin
+        closed, then its reader run to EOF — which is what pads the tail, decodes
+        it and fills `live.final`. Without it the process is killed where it
+        stands, because the caller is about to re-decode the whole recording.
+        """
         utt = client.voice
         client.voice = None
         if utt is None:
             return None
+        if drain and utt.live is not None and utt.pump is not None:
+            utt.live.close_stdin()
+            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+                await asyncio.wait_for(utt.pump, STREAM_DRAIN_S)
         if utt.live is not None:
             await utt.live.close()
         if utt.pump is not None:
             utt.pump.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await utt.pump
+        self._prewarm()
         return utt
+
+    def _prewarm(self) -> None:
+        """Load the next streaming process now, so the next press does not wait on it.
+
+        Nothing stops it at shutdown and nothing needs to: the process ends its
+        own utterance at EOF on stdin, which is what closing the gateway's pipe
+        gives it.
+        """
+        if self.config.voice_prewarm and self._spare is None:
+            self._spare = asyncio.create_task(self._start_live())
+
+    async def _start_live(self) -> voice.LiveTranscriber | None:
+        """A streaming process, or `None` — a missing one costs partials, not the turn."""
+        try:
+            return await voice.LiveTranscriber.start()
+        except voice.VoiceError as exc:
+            logger.warning("live transcriber unavailable, continuing without partials: %s", exc)
+            return None
+
+    async def _take_live(self) -> voice.LiveTranscriber | None:
+        """The pre-warmed process if one is ready or loading, otherwise a new one."""
+        spare, self._spare = self._spare, None
+        return await spare if spare is not None else await self._start_live()
 
     async def _pump_partials(
         self, connection: ServerConnection, live: voice.LiveTranscriber
@@ -477,4 +550,5 @@ class Gateway:
 
     def serve(self):
         """Async context manager yielding the running server."""
+        self._prewarm()
         return serve(self.handler, self.config.host, self.config.port)

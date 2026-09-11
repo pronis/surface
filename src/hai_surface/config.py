@@ -39,6 +39,15 @@ DEFAULT_BUDGET_POLL_S = 30.0
 # hai-os owns the trust dial; this sidecar reads it off disk rather than
 # importing hai-os, which is not a dependency of any sidecar.
 DEFAULT_DREAM_TOML = "~/Documents/GitHub/hai-os/background/dream.toml"
+# Off: the streaming process's own final line is the transcript. On: the batch
+# engine re-decodes the whole recording and its answer replaces it. Default off
+# since the streaming model became Nemotron 0.6B, which matches the batch engines
+# on English — the second pass buys the other 98 languages, and a second model load.
+DEFAULT_DOUBLE_SHOT = False
+# Off: the streaming process is spawned when a recording starts, so its ~2.8s
+# model load lands inside the first press. On: one spare is kept loaded and ready
+# between utterances, at the cost of ~950 MB resident for as long as the gateway runs.
+DEFAULT_VOICE_PREWARM = False
 
 
 class ConfigError(RuntimeError):
@@ -61,6 +70,8 @@ class Config:
     notifications_route: str = DEFAULT_NOTIFICATIONS_ROUTE
     budget_poll_s: float = DEFAULT_BUDGET_POLL_S
     dream_toml: str = DEFAULT_DREAM_TOML
+    voice_double_shot: bool = DEFAULT_DOUBLE_SHOT
+    voice_prewarm: bool = DEFAULT_VOICE_PREWARM
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -92,11 +103,13 @@ class Config:
             host=env.get("HAI_SURFACE_HOST", "127.0.0.1"),
             port=int(env.get("HAI_SURFACE_PORT", DEFAULT_PORT)),
             agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
-            raw=env.get("HAI_SURFACE_RAW", "").lower() in ("1", "true", "yes"),
+            raw=flag(env, "HAI_SURFACE_RAW"),
             approvals_source=approvals_source,
             notifications_route=notifications_route,
             budget_poll_s=float(env.get("HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
             dream_toml=env.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
+            voice_double_shot=flag(env, "HAI_VOICE_DOUBLE_SHOT"),
+            voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
             session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
                 env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
@@ -108,6 +121,11 @@ class Config:
         base = self.openjarvis.replace("https://", "wss://").replace("http://", "ws://")
         url = f"{base}/v1/agents/events"
         return f"{url}?agent_id={self.agent_id}" if self.agent_id else url
+
+
+def flag(env: Mapping[str, str], name: str) -> bool:
+    """An off-by-default switch. Absent, empty and anything unrecognised are all off."""
+    return env.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def default_notifications_route() -> str:

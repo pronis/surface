@@ -193,8 +193,9 @@ def test_the_wav_written_is_the_one_the_samples_describe(tmp_path):
 # -- live streaming (partial transcripts) ------------------------------------
 #
 # Reads raw PCM16 off stdin like the real `--stream` contract and reports how
-# much it has heard, so the pipe is what is under test and not a model. Its
-# own `{"final": ...}` is never read — the gateway re-transcribes accurately.
+# much it has heard, so the pipe is what is under test and not a model. Its own
+# `{"final": ...}` is the transcript by default and ignored under
+# `HAI_VOICE_DOUBLE_SHOT`, so it is worded to tell the two apart.
 STREAMS_PARTIALS = (
     "import sys, json\n"
     "print(json.dumps({'ready': True}), flush=True)\n"
@@ -205,7 +206,7 @@ STREAMS_PARTIALS = (
     "        break\n"
     "    total += len(chunk)\n"
     "    print(json.dumps({'partial': f'heard {total} bytes'}), flush=True)\n"
-    "print(json.dumps({'final': 'never read'}), flush=True)\n"
+    "print(json.dumps({'final': 'the streamed transcript'}), flush=True)\n"
 )
 # Not a real path: `LiveTranscriber.start()` must fail the same way a missing
 # `HAI_VOICE_TRANSCRIBE` does, without a model installed anywhere on this box.
@@ -232,7 +233,10 @@ def test_a_stream_override_is_taken_whole(monkeypatch):
 async def test_partials_reach_only_the_connection_recording_and_the_final_still_arrives(
     tmp_path, monkeypatch
 ):
-    """He watches his own words grow; a second tab sees none of it, then the accurate text."""
+    """He watches his own words grow; a second tab sees none of it, then the accurate text.
+
+    Double-shot on, which is the mode where the batch engine has the last word.
+    """
     from websockets.asyncio.client import connect
 
     from hai_surface.config import Config
@@ -247,7 +251,7 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {final}")
 
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0, voice_double_shot=True),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
@@ -359,3 +363,126 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
                     if ev.get("name") == "voice.transcript":
                         break
             assert ev["value"]["text"] == "hello from the microphone"
+
+
+async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, monkeypatch):
+    """The default: no second decode, and the streaming process's own final is the transcript.
+
+    The batch stub would answer with different words, so the assertion tells the
+    two engines apart rather than merely seeing a transcript arrive.
+    """
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stream = tmp_path / "stream.py"
+    stream.write_text(STREAMS_PARTIALS)
+    batch = tmp_path / "batch.py"
+    batch.write_text("print('the batch transcript')\n")
+    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
+
+    gateway = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    assert gateway.config.voice_double_shot is False, "the default under test moved"
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+
+            await ws.send(json.dumps({
+                "type": "voice", "rate": voice.RATE,
+                "chunk": base64.b64encode(tone(0.2)).decode(),
+            }))
+            await ws.send(json.dumps({"type": "voice", "end": True}))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev.get("name") == "voice.transcript":
+                        break
+            assert ev["value"]["text"] == "the streamed transcript"
+
+
+async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_path, monkeypatch):
+    """On, a process is waiting before the first press and another after it.
+
+    Off is the default and starts nothing until a recording does — which is the
+    difference between ~950 MB resident all day and ~950 MB while he is talking.
+    """
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stream = tmp_path / "stream.py"
+    stream.write_text(STREAMS_PARTIALS)
+    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+
+    cold = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "cold.db")),
+    )
+    async with cold.serve():
+        assert cold._spare is None, "a process was loaded with prewarm off"
+
+    warm = Gateway(
+        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0, voice_prewarm=True),
+        log=SessionLog(str(tmp_path / "warm.db")),
+    )
+    async with warm.serve():
+        assert warm._spare is not None, "prewarm is on and nothing was loaded"
+        live = await warm._take_live()
+        try:
+            assert live is not None
+            assert warm._spare is None, "the spare was handed out and not cleared"
+        finally:
+            if live is not None:
+                await live.close()
+
+
+async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
+    """`hai-surface --voice-toggle` is a connection with no microphone behind it.
+
+    It asks, the pages act. Its own socket must not be handed the toggle back,
+    and the toggle must not reach the session log, where a replay would reach
+    for the microphone on its own.
+    """
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    log = SessionLog(str(tmp_path / "s.db"))
+    gateway = Gateway(Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0), log=log)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-hai-token": "t"}) as hotkey:
+                for ws in (page, hotkey):
+                    seen = set()
+                    while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                        seen.add(json.loads(await ws.recv())["type"])
+
+                await hotkey.send(json.dumps({"type": "voice.toggle"}))
+                async with asyncio.timeout(20):
+                    while True:
+                        ev = json.loads(await page.recv())
+                        if ev.get("name") == "voice.toggle":
+                            break
+
+                with pytest.raises(TimeoutError):
+                    async with asyncio.timeout(1):
+                        while True:
+                            ev = json.loads(await hotkey.recv())
+                            assert ev.get("name") != "voice.toggle", "the hotkey toggled itself"
+
+    logged = [json.loads(row[0]) for row in log._conn.execute("SELECT payload FROM events")]
+    assert not [e for e in logged if e.get("name") == "voice.toggle"], (
+        "the hotkey press reached the session log"
+    )

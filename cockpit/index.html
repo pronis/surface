@@ -126,6 +126,13 @@
     <!-- Where the next launcher starts: the path, the way back, and one button
          per directory below it. The gateway pins all of it under $HOME. -->
     <div id="terminal-dirs" class="launchers dirs"></div>
+    <!-- One tab per live session, built from the gateway's own session list —
+         a reload rebuilds this row rather than losing it. The stop button
+         acts on whichever tab is showing; it is the only way to end one. -->
+    <div class="term-tabrow">
+      <div id="terminal-tabs" class="launchers tabs"></div>
+      <div class="launchers"><button type="button" id="terminal-stop" class="term-stop" hidden>stop</button></div>
+    </div>
     <div id="terminal-screen" class="screen"></div>
   </section>
   <!-- Past coding sessions, read over the socket rather than out of the

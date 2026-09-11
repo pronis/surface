@@ -483,6 +483,11 @@ class Handler(BaseHTTPRequestHandler):
         # this fake server says anything else — which is the only way to
         # prove its ResizeObserver actually fires after the panel is
         # reparented onto the coding page, rather than trusting the CSS by eye.
+        #
+        # It speaks the several-sessions protocol because the page now opens
+        # one socket per tab and expects `sessions` to reach every one of them:
+        # a fake that answered only the socket that asked would let a page that
+        # never listens for a broadcast pass.
         self.wfile.write(
             b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
             b"Sec-WebSocket-Accept: " + accept_key(self.headers["Sec-WebSocket-Key"]).encode()
@@ -490,11 +495,22 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.wfile.flush()
         send_frame(self.connection, json.dumps(
-            {"launchers": [{"key": "omp", "title": "omp"}]}
+            {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"}]}
         ).encode(), mask=False)
         # The directory row, the same shape terminal.py sends: the page must
         # build its hops from this and from nothing it knows on its own.
         send_frame(self.connection, json.dumps(TERMINAL_DIRS).encode(), mask=False)
+        with TERMINAL_LOCK:
+            TERMINAL_CLIENTS.append(self.connection)
+            send_frame(self.connection, json.dumps(_terminal_sessions()).encode(), mask=False)
+        try:
+            self._terminal_loop()
+        finally:
+            with TERMINAL_LOCK:
+                if self.connection in TERMINAL_CLIENTS:
+                    TERMINAL_CLIENTS.remove(self.connection)
+
+    def _terminal_loop(self) -> None:
         while True:
             frame = recv_frame(self.rfile)
             if frame is None or frame[0] == 0x8:
@@ -506,14 +522,91 @@ class Handler(BaseHTTPRequestHandler):
                 msg = json.loads(frame[1])
             except (ValueError, TypeError):
                 continue
-            if isinstance(msg, dict) and isinstance(msg.get("cd"), str):
+            if not isinstance(msg, dict):
+                continue
+            if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
                     "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
                 }).encode(), mask=False)
+                continue
+            if isinstance(msg.get("launch"), str):
+                key = msg["launch"]
+                with TERMINAL_LOCK:
+                    taken = {s["name"] for s in TERMINAL_STATE}
+                    n = 1
+                    while f"hai-{key}-{n}" in taken:
+                        n += 1
+                    name = f"hai-{key}-{n}"
+                    TERMINAL_STATE.append({"name": name, "key": key, "title": key,
+                                           "cwd": TERMINAL_DIRS["cwd"]})
+                send_frame(self.connection, json.dumps(
+                    {"started": key, "session": name, "title": key}
+                ).encode(), mask=False)
+                send_frame(self.connection, json.dumps(
+                    {"output": f"\x1b[H\x1b[2Jstarted {name}\r\n"}
+                ).encode(), mask=False)
+                _terminal_broadcast()
+                continue
+            if isinstance(msg.get("attach"), str):
+                name = msg["attach"]
+                with TERMINAL_LOCK:
+                    live = next((s for s in TERMINAL_STATE if s["name"] == name), None)
+                if live is None:
+                    send_frame(self.connection, json.dumps(
+                        {"error": f"{name!r} is not live"}
+                    ).encode(), mask=False)
+                    continue
+                send_frame(self.connection, json.dumps(
+                    {"attached": name, "key": live["key"], "title": live["title"]}
+                ).encode(), mask=False)
+                # History first, then the live stream: the page must write both
+                # without clearing between them or a reopened tab loses it all.
+                send_frame(self.connection, json.dumps(
+                    {"output": f"replayed {name}\r\n"}
+                ).encode(), mask=False)
+                continue
+            if isinstance(msg.get("stop"), str):
+                name = msg["stop"]
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != name]
+                send_frame(self.connection, json.dumps({"stopped": name}).encode(), mask=False)
+                _terminal_broadcast()
+                continue
+            if isinstance(msg.get("input"), str):
+                send_frame(self.connection, json.dumps(
+                    {"output": msg["input"].replace("\n", "\r\n")}
+                ).encode(), mask=False)
 
 
 #: What the fake gateway answers the terminal's first directory question with.
 TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"]}
+
+#: The sessions the fake gateway is holding, and every socket watching them.
+#: Terminals outlive the socket that started them now, so this lives beside the
+#: handler rather than inside it — a per-connection copy would make every tab
+#: see a different set and hide exactly the bug the tab row can have.
+TERMINAL_STATE: list[dict] = []
+TERMINAL_CLIENTS: list = []
+TERMINAL_LOCK = threading.Lock()
+
+
+def _terminal_sessions() -> dict:
+    """The frame's shape. Callers hold TERMINAL_LOCK; it is not re-entrant."""
+    return {"sessions": [dict(s) for s in TERMINAL_STATE]}
+
+
+def _terminal_broadcast() -> None:
+    """Every socket hears it, not just the one that caused it."""
+    with TERMINAL_LOCK:
+        frame = json.dumps(_terminal_sessions()).encode()
+        watching = list(TERMINAL_CLIENTS)
+    for conn in watching:
+        # A tab whose socket has already gone must not stop the others from
+        # hearing that a session appeared or ended.
+        try:
+            send_frame(conn, frame, mask=False)
+        except OSError:
+            pass
 
 
 def hotkey_press() -> None:
@@ -1584,6 +1677,102 @@ def main() -> int:
                     ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
+
+                # A terminal outlives its socket now, so the page is a switcher
+                # over several of them. Start a second one and the row must
+                # carry both, each with its own xterm still in the document:
+                # one shared screen reset on every switch is the failure this
+                # catches, and it looks identical until you go back to a tab.
+                cdp.click(launchers[1]["x"], launchers[1]["y"])
+                tabs = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')].map(b => {"
+                        " const r = b.getBoundingClientRect();"
+                        " return {t: b.textContent, on: b.classList.contains('active'),"
+                        "  x: r.x + r.width / 2, y: r.y + r.height / 2};"
+                        " })"
+                    ), lambda v: len(v) == 2, 5)
+                if not tabs or len(tabs) != 2:
+                    return fail(f"a second launcher did not leave two terminal tabs: {tabs}")
+                if [t["on"] for t in tabs] != [False, True]:
+                    return fail(f"the tab just started is not the one showing: {tabs}")
+                screens = cdp.evaluate(
+                    "document.querySelectorAll('#terminal-screen .xterm').length"
+                )
+                if screens != 2:
+                    return fail(f"each tab needs its own xterm, found {screens}")
+
+                # Switching back shows the first one's own screen, and the one
+                # it left keeps running: the page must not reconnect or reset.
+                cdp.click(tabs[0]["x"], tabs[0]["y"])
+                first_tab = tabs[0]["t"]
+                second_tab = tabs[1]["t"]
+                switched = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const on ="
+                        " document.querySelector('#terminal-tabs button.active');"
+                        " const shown ="
+                        " [...document.querySelectorAll('#terminal-screen .term-tab')]"
+                        "  .filter(e => !e.hidden).length;"
+                        " return {on: on?.textContent, shown}; })()"
+                    ), lambda v, want=first_tab: v and v["on"] == want, 5)
+                if not switched or switched["shown"] != 1:
+                    return fail(f"switching tabs did not show exactly one screen: {switched}")
+
+                # Stop is the only thing that ends a terminal now, so it arms on
+                # the first click and only sends on the second. No dialog is
+                # involved on purpose: a script dialog blocks WebKit's main
+                # thread, and this check is where that showed up — with a
+                # `confirm()` in this handler the page stopped processing every
+                # socket frame on every tab until something answered it.
+                #
+                # Two assertions rather than one, because they fail for
+                # different reasons: that nothing covers the button (a real
+                # pointer would reach it), and that arming and sending work.
+                # The presses go through the element rather than through
+                # synthesised mouse events — those do not reach this button
+                # here even at a point `elementFromPoint` resolves to it, and
+                # a check that cannot be trusted to click is worse than one
+                # that says plainly which half it proved.
+                # A tab has no name between its launch and the gateway's ack,
+                # and stop needs one — the button says so by staying disabled.
+                # Waiting on that is what makes this leg deterministic; clicking
+                # straight after the switch raced the ack and read as a dead
+                # button perhaps one run in three.
+                ready = until(
+                    lambda: cdp.evaluate(
+                        "document.getElementById('terminal-stop').disabled"
+                    ), lambda v: v is False, 5)
+                if ready is not False:
+                    return fail("the stop button never became usable for the shown tab")
+                reachable = cdp.evaluate(
+                    "(() => { const b = document.getElementById('terminal-stop');"
+                    " if (!b || b.hidden) return 'no stop button';"
+                    " const r = b.getBoundingClientRect();"
+                    " const at = document.elementFromPoint(r.x + r.width / 2,"
+                    "   r.y + r.height / 2);"
+                    " return at === b ? 'ok' : 'covered by ' + (at?.id || at?.tagName); })()"
+                )
+                if reachable != "ok":
+                    return fail(f"the stop button is not clickable: {reachable}")
+                cdp.evaluate("document.getElementById('terminal-stop').click()")
+                armed = cdp.evaluate(
+                    "(() => { const b = document.getElementById('terminal-stop');"
+                    " return {armed: b.classList.contains('armed'), text: b.textContent,"
+                    "  tabs: document.querySelectorAll('#terminal-tabs button').length}; })()"
+                )
+                if not armed["armed"] or armed["tabs"] != 2:
+                    return fail(f"the first click on stop did not just arm it: {armed}")
+                cdp.evaluate("document.getElementById('terminal-stop').click()")
+                left = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => b.textContent)"
+                    ), lambda v: len(v) == 1, 5)
+                if not left or left != [second_tab]:
+                    return fail(f"stop did not end exactly the tab that was showing: {left}")
+                print(f"ok terminal  2 tabs, own xterm each, switched back, "
+                      f"stop armed then ended {first_tab}, {left[0]} still live", flush=True)
         # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
         # is the strip's shortcut back to cockpit — board took 1 when it was
         # added, so every mode's digit moved up one. Both go through real key

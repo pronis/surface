@@ -1,30 +1,40 @@
-// The coding mode's terminal: a real PTY on the gateway's `/terminal` path.
+// The coding mode's terminal: real PTYs on the gateway's `/terminal` path,
+// backed by tmux sessions that outlive the socket (contract v2).
 //
-// The page could show what a coding agent had done and gave no way to run one.
-// This runs one: omp as the owner has it configured, or omp through hai-context
-// so the coding turn is metered and logged like every other model call. Which
-// of the two is a button, not a setting.
+// A terminal is now a tmux session the gateway keeps running after the socket
+// that started it closes. Several can be live at once, so the page is a tab
+// switcher over them: one WebSocket and one xterm.js instance per open tab,
+// each filling its hidden xterm in the background while another tab is
+// shown. A control socket, opened once on load and never touched by a
+// launch or an attach, carries the boilerplate every socket gets on connect
+// — launchers, the directory row, and the live session list — so the tab row
+// stays current even before any tab is opened.
 //
-// What it may start is not decided here. The socket sends a key; the gateway
-// looks it up in `terminals.toml` and refuses anything else, and the buttons on
-// this panel are built from the list that same file announces on connect. There
-// is deliberately no place to type a command into.
+// What may be launched is not decided here. The socket sends a key; the
+// gateway looks it up in `terminals.toml` and refuses anything else, and the
+// buttons on this panel are built from the list that same file announces on
+// connect. There is deliberately no place to type a command into.
 (() => {
   const qs = new URLSearchParams(location.search);
   const GATEWAY = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/terminal";
 
-  const host = document.getElementById("terminal-screen");
+  const screenHost = document.getElementById("terminal-screen");
   const bar = document.getElementById("terminal-launchers");
   const dirbar = document.getElementById("terminal-dirs");
   const status = document.getElementById("terminal-status");
-  if (!host || !bar || !dirbar || !status) return;
+  const tabbar = document.getElementById("terminal-tabs");
+  const stopBtn = document.getElementById("terminal-stop");
+  if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn) return;
 
-  let term = null;
-  let fit = null;
-  let socket = null;
-  let running = false;
-  // Where the next launcher starts. Held here because every launch opens its
-  // own socket, and the gateway's copy dies with the old one.
+  // Every open tab, whether attached (has a socket and a live xterm) or only
+  // listed (built from a `sessions` frame, not yet clicked). A tab keeps its
+  // name null from the moment it is launched until `started` names it, so a
+  // `sessions` push during that window neither matches nor duplicates it.
+  const openTabs = [];
+  let activeTab = null;
+  let controlSocket = null;
+  // Where the next launch starts. Held here, not per-socket, because every
+  // launch opens its own fresh socket and has nothing else to tell it.
   let cwd = null;
 
   // Same source app.js reads, and in the same order: this script runs first, so
@@ -37,11 +47,22 @@
     status.classList.toggle("err", Boolean(bad));
   };
 
-  // Built once and reused: a terminal is expensive to construct and keeping the
-  // scrollback across launches is what makes "run it again" useful.
-  function screen() {
-    if (term) return term;
-    term = new window.Terminal({
+  const sendCtl = (msg) => {
+    if (controlSocket?.readyState === WebSocket.OPEN) controlSocket.send(JSON.stringify(msg));
+  };
+  const sendOn = (tab, msg) => {
+    if (tab.socket?.readyState === WebSocket.OPEN) tab.socket.send(JSON.stringify(msg));
+  };
+
+  // Builds one tab's xterm, once. Its host starts hidden — appended before
+  // any fit() — so the very first size measurement happens in activate(),
+  // once the tab is actually shown; fitting a hidden box only ever measures 0.
+  function screen(tab) {
+    const host = document.createElement("div");
+    host.className = "term-tab";
+    host.hidden = true;
+    screenHost.append(host);
+    const term = new window.Terminal({
       // Literal, not `var(--mono)`: xterm measures a cell by writing this
       // string into a font shorthand, where a custom property does not resolve.
       fontFamily: 'ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace',
@@ -55,22 +76,122 @@
       // terminal reads as part of the page rather than a pasted-in box.
       theme: { background: "#00000000" },
     });
-    fit = new window.FitAddon.FitAddon();
+    const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
-    fit.fit();
-    term.onData((data) => send({ input: data }));
+    term.onData((data) => sendOn(tab, { input: data }));
+    // host.clientHeight is 0 both when this tab is the hidden one among
+    // several and when the whole panel is hidden by a mode switch — one
+    // guard covers both, the same idiom the single-terminal version used.
     new ResizeObserver(() => {
-      if (!host.clientHeight) return; // hidden in another mode: nothing to fit to
+      if (!host.clientHeight) return;
       fit.fit();
-      send({ resize: [term.cols, term.rows] });
+      sendOn(tab, { resize: [term.cols, term.rows] });
     }).observe(host);
-    return term;
+    tab.host = host;
+    tab.term = term;
+    tab.fit = fit;
   }
 
-  const send = (msg) => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
-  };
+  // Shows one tab and hides whatever was showing. The newly-shown tab is
+  // fit here, once, rather than waiting on the ResizeObserver: becoming
+  // visible does not itself guarantee a resize event fires before the next
+  // paint, and a stale size is what "hidden panel measures zero" looks like
+  // in reverse.
+  function activate(tab) {
+    if (activeTab && activeTab !== tab) {
+      activeTab.btn.classList.remove("active");
+      activeTab.host.hidden = true;
+    }
+    activeTab = tab;
+    tab.btn.classList.add("active");
+    // An arm aimed at the tab we just left must not carry over to this one.
+    disarm();
+    stopBtn.hidden = false;
+    // Between a launch and its `started` ack a tab has no name, and `stop`
+    // needs one. Disabled rather than hidden: the button appearing a moment
+    // later would move the row under the pointer.
+    stopBtn.disabled = !tab.name;
+    tab.host.hidden = false;
+    tab.fit.fit();
+    sendOn(tab, { resize: [tab.term.cols, tab.term.rows] });
+  }
+
+  // A tab row entry: `name` is null until a launch's `started` names it, so
+  // a `sessions` push racing that ack neither matches nor doubles it.
+  function makeTab(name, key, title) {
+    const tab = { name, key, title, term: null, fit: null, host: null, socket: null };
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = title || name || key;
+    b.title = name ? `${name} — ${title}` : title;
+    b.onclick = () => select(tab);
+    tabbar.append(b);
+    tab.btn = b;
+    openTabs.push(tab);
+    return tab;
+  }
+
+  // Click on a tab row entry: attach lazily the first time (a session from
+  // yesterday, listed but never opened this load), just show it after that
+  // — an already-attached tab never reconnects or resets.
+  function select(tab) {
+    if (tab.term) { activate(tab); return; }
+    screen(tab);
+    activate(tab);
+    connectTab(tab, (s) => s.send(JSON.stringify({
+      attach: tab.name, cols: tab.term.cols, rows: tab.term.rows,
+    })));
+  }
+
+  function launchNew(key) {
+    const tab = makeTab(null, key, key);
+    screen(tab);
+    activate(tab);
+    connectTab(tab, (s) => {
+      // A fresh socket knows nothing of where browsing had gotten to; tell
+      // it before the launch it is about to run.
+      if (cwd) s.send(JSON.stringify({ cd: cwd }));
+      s.send(JSON.stringify({ launch: key, cols: tab.term.cols, rows: tab.term.rows }));
+    });
+  }
+
+  // A session gone from the gateway's own list — stopped, exited, or never
+  // acked — leaves this page. Teardown lives only here, driven by that list,
+  // rather than duplicated at every message that might imply a session died.
+  function removeTab(tab) {
+    tab.socket?.close();
+    tab.btn.remove();
+    tab.host?.remove();
+    const i = openTabs.indexOf(tab);
+    if (i >= 0) openTabs.splice(i, 1);
+    if (tab === activeTab) {
+      activeTab = null;
+      stopBtn.hidden = true;
+      say(openTabs.length ? "pick a tab" : "pick a launcher");
+    }
+  }
+
+  // The one place the tab row is reconciled against the gateway's own list,
+  // pushed to every open socket on connect and on every create or stop:
+  // add what is missing, drop what is gone, touch nothing already matched.
+  function reconcileTabs(sessions) {
+    const names = new Set(sessions.map((s) => s.name));
+    for (const tab of [...openTabs]) {
+      if (tab.name && !names.has(tab.name)) removeTab(tab);
+    }
+    for (const s of sessions) {
+      if (openTabs.some((t) => t.name === s.name)) continue;
+      // A launch of our own whose `started` has not landed yet is almost
+      // certainly this session: the gateway broadcasts to every socket, and
+      // that push can overtake the ack on the tab's own socket. Leaving the
+      // naming to `started` costs one reconcile pass; drawing a tab here
+      // instead puts two entries on the row for a single terminal, and the
+      // second one never goes away because both carry the same name.
+      if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
+      makeTab(s.name, s.key, s.title);
+    }
+  }
 
   function buttons(launchers) {
     bar.replaceChildren();
@@ -79,7 +200,7 @@
       b.type = "button";
       b.textContent = key;
       b.title = title;
-      b.onclick = () => launch(key);
+      b.onclick = () => launchNew(key);
       bar.append(b);
     }
   }
@@ -87,7 +208,8 @@
   // The directory row: the path, the way back, and one hop per directory under
   // it. Clicking asks the gateway, which answers with the row for wherever it
   // decided we actually are — so an impossible hop corrects the page instead of
-  // leaving it pointing somewhere nothing will start.
+  // leaving it pointing somewhere nothing will start. Goes over the control
+  // socket: it is the one socket that outlives every launch.
   function dirs(listing) {
     cwd = listing.cwd;
     dirbar.replaceChildren();
@@ -101,7 +223,7 @@
       b.type = "button";
       b.textContent = label;
       b.title = title || path;
-      b.onclick = () => send({ cd: path });
+      b.onclick = () => sendCtl({ cd: path });
       dirbar.append(b);
     };
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
@@ -114,48 +236,113 @@
     }
   }
 
-  function launch(key) {
-    if (running && !confirm(`Stop the running terminal and start ${key}?`)) return;
-    const t = screen();
-    if (running) { socket.close(); running = false; }
-    t.reset();
-    connect(() => send({ launch: key, cols: t.cols, rows: t.rows }));
+  // The three frames every socket gets on connect, and `sessions` again on
+  // every later change — shared because the contract makes no distinction
+  // between the control socket and a tab's, and a tab socket getting a
+  // `sessions` push the control socket missed must still update the row.
+  function handleCommon(msg) {
+    if (msg.launchers) { buttons(msg.launchers); return true; }
+    if (msg.cwd) { dirs(msg); return true; }
+    if (msg.sessions) { reconcileTabs(msg.sessions); return true; }
+    return false;
   }
 
-  function connect(then) {
-    socket = new WebSocket(GATEWAY);
-    socket.onopen = () => {
-      // Same first-frame handshake the AG-UI socket uses: a browser cannot set
-      // a header on a WebSocket, and the token is already in localStorage.
-      socket.send(JSON.stringify({ token: token() }));
-      // A fresh socket starts where the table says; tell it where the row has
-      // moved to since, before anything is launched on it.
-      if (cwd) socket.send(JSON.stringify({ cd: cwd }));
-      then?.();
+  function connectTab(tab, then) {
+    const s = new WebSocket(GATEWAY);
+    tab.socket = s;
+    s.onopen = () => {
+      s.send(JSON.stringify({ token: token() }));
+      then(s);
     };
-    socket.onmessage = (ev) => {
+    s.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      if (msg.launchers) { buttons(msg.launchers); return; }
-      if (msg.cwd) { dirs(msg); return; }
-      if (msg.output) { screen().write(msg.output); return; }
-      if (msg.started) { running = true; say(`running ${msg.started} — ${msg.title}`); return; }
-      if (msg.exit !== undefined) { running = false; say(`exited ${msg.exit}`, msg.exit !== 0); return; }
+      if (handleCommon(msg)) return;
+      if (msg.started) {
+        tab.name = msg.session;
+        if (tab === activeTab) stopBtn.disabled = false;
+        tab.title = msg.title;
+        tab.btn.textContent = msg.title;
+        tab.btn.title = `${msg.session} — ${msg.title}`;
+        if (tab === activeTab) say(`running ${msg.started} — ${msg.title}`);
+        return;
+      }
+      if (msg.attached) {
+        tab.name = msg.attached;
+        if (tab === activeTab) stopBtn.disabled = false;
+        tab.key = msg.key;
+        tab.title = msg.title;
+        tab.btn.textContent = msg.title;
+        tab.btn.title = `${msg.attached} — ${msg.title}`;
+        if (tab === activeTab) say(`attached ${msg.attached} — ${msg.title}`);
+        return;
+      }
+      // History replay arrives as output frames before the live stream, in
+      // order — writing each one as it comes is all a reattach needs.
+      if (msg.output !== undefined) { tab.term.write(msg.output); return; }
+      if (msg.exit !== undefined) {
+        tab.term.writeln(`\r\n\x1b[2m[exited ${msg.exit}]\x1b[0m`);
+        if (tab === activeTab) say(`exited ${msg.exit}`, msg.exit !== 0);
+        // The session is gone; the row drops it once the gateway's own
+        // `sessions` push says so, not from this frame alone.
+        return;
+      }
+      if (msg.stopped !== undefined) return; // same: the row follows `sessions`, not this ack
       if (msg.error) {
-        running = false;
-        say(msg.error, true);
-        screen().writeln(`\r\n\x1b[31m${msg.error}\x1b[0m`);
+        tab.term?.writeln(`\r\n\x1b[31m${msg.error}\x1b[0m`);
+        if (tab === activeTab) say(msg.error, true);
       }
     };
-    socket.onclose = () => {
-      if (running) say("the gateway closed the terminal", true);
-      running = false;
+    s.onclose = () => {
+      if (tab === activeTab) say("the gateway closed this terminal", true);
     };
-    socket.onerror = () => say("cannot reach the gateway on /terminal", true);
+    s.onerror = () => {
+      if (tab === activeTab) say("cannot reach the gateway on /terminal", true);
+    };
   }
 
-  // Connected on load, before anything is launched, only to learn what may be
-  // launched: the buttons are the allowlist, so they must come from the server.
-  connect();
+  function connectControl() {
+    controlSocket = new WebSocket(GATEWAY);
+    controlSocket.onopen = () => controlSocket.send(JSON.stringify({ token: token() }));
+    controlSocket.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      handleCommon(msg);
+    };
+    controlSocket.onerror = () => say("cannot reach the gateway on /terminal", true);
+  }
+
+  // The only thing that kills a terminal now, so a stray click may not: the
+  // button arms on the first click and only sends on the second. This is not
+  // `confirm()` on purpose — a script dialog blocks WebKit's main thread until
+  // something answers it, and in an undecorated always-on-top window there may
+  // be nothing on screen to answer with, which hangs the whole page rather
+  // than the one panel.
+  let armed = null;
+  function disarm() {
+    clearTimeout(armed);
+    armed = null;
+    stopBtn.textContent = "stop";
+    stopBtn.classList.remove("armed");
+  }
+  stopBtn.onclick = () => {
+    if (!activeTab?.name) return;
+    if (!armed) {
+      stopBtn.textContent = "stop for good?";
+      stopBtn.classList.add("armed");
+      // Disarms itself, so a click left half-finished cannot sit there waiting
+      // to kill whatever tab happens to be showing later on.
+      armed = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    sendOn(activeTab, { stop: activeTab.name });
+  };
+
+  // Connected on load, before anything is launched or attached, only to learn
+  // what may be launched and what is already running: the launcher buttons
+  // are the allowlist and the tab row is the session list, so both must come
+  // from the gateway.
+  connectControl();
   say("pick a launcher");
 })();

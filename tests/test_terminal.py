@@ -451,6 +451,12 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     assert "--profile" in table["omp-hai"]["argv"], (
         "omp-hai must run in its own profile, or it uses the owner's own providers"
     )
+    # The metered path covers what the agent says to a model, not what it does
+    # to the machine; the hook is the half that gates its tool calls, and it
+    # fails closed, so losing it here would quietly widen this launcher.
+    assert any(a.startswith("--hook=") for a in table["omp-hai"]["argv"]), (
+        "omp-hai must carry the policy hook, or its tool calls are ungoverned"
+    )
     assert not table["omp"]["token_env"], "the plain omp launcher must not get the token"
     assert not table["claude"]["token_env"], (
         "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "

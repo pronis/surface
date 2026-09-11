@@ -40,10 +40,20 @@ cwd = "~/Documents/GitHub/hai-os"
 # Nemotron 3 Nano 4B at n_ctx 32768. The 0.6B plumbing GGUF it replaced could
 # not run this launcher at all — omp's smallest prompt is ~10,500 tokens
 # against an 8,192-token window (DECISIONS.md B.18).
+#
+# `--hook` puts the composition's permission gate in front of this agent's
+# tool calls, which the metered model path does not cover: every tool call
+# goes to the engine's /v1/policy/decide first, and an `ask` is parked there
+# and answered either in the cockpit or in a dialog inside this terminal,
+# whichever comes first. It fails closed — a gate that is absent, unreachable,
+# unparsable or silent blocks the call instead of allowing it — so this
+# launcher needs the engine up and HAI_POLICY_URL naming it. Only this entry
+# is hooked: `omp` above is deliberately the agent as the owner already runs it.
 [terminals.omp-hai]
-title = "omp — through hai-context, metered and logged"
+title = "omp — through hai-context, metered and gated"
 argv = [
   "~/.bun/bin/omp",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--profile", "hai",
   "--model", "hai/~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
 ]

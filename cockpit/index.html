@@ -123,6 +123,9 @@
   <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span></h2>
     <div id="terminal-launchers" class="launchers"></div>
+    <!-- Where the next launcher starts: the path, the way back, and one button
+         per directory below it. The gateway pins all of it under $HOME. -->
+    <div id="terminal-dirs" class="launchers dirs"></div>
     <div id="terminal-screen" class="screen"></div>
   </section>
   <!-- Past coding sessions, read over the socket rather than out of the

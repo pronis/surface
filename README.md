@@ -114,7 +114,10 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   field to type a command that is not on the allowlist. The table is Claude
   Code, omp as the owner runs it, omp through hai-context (metered), the
   doctor, `haictl status` and the smoke test — so the agent this system is
-  built with starts from the page rather than from somewhere else;
+  built with starts from the page rather than from somewhere else. A second row
+  under the buttons is where the next launcher starts: the path, the way back,
+  and one button per directory below it, walked one hop at a time and pinned
+  under `$HOME` by the gateway;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
 * **past sessions** — every coding session this box has left behind, both

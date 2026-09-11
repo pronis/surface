@@ -725,6 +725,19 @@ const microphone = createMicrophone({
 el.composeMic.onclick = () => microphone.toggle();
 el.headMic.onclick = () => microphone.toggle();
 
+/* F10 starts and stops it from anywhere on the page, the compose box included:
+   talking to the box must not need the pointer, and a function key is one of
+   the few a textarea has no use of its own for. Consumed, always — WebKitGTK
+   hands a key the page did not use back to the toplevel, and a press that
+   arrives twice would start the recorder and stop it again. It only reaches
+   the page that has focus; a key that works with another window in front is a
+   compositor binding, not a line of JavaScript. */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "F10" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  e.preventDefault();
+  microphone.toggle();
+});
+
 // Edit mode itself is Phase 4's; this is only the seam it lands on — a data
 // attribute so any panel or style can key off "is the layout editable" without
 // this file knowing what edit mode does.
@@ -959,11 +972,15 @@ function custom(ev) {
     }
     pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
   } else if (ev.name === "voice.partial") {
-    // The growing hypothesis, into the same box the final text lands in —
-    // never onto the status line, which stays for the accurate one.
+    // The growing hypothesis, into the box the final text lands in — and onto
+    // the said line under the face, in the same "Heard: …" words the accurate
+    // one uses. One line that refreshes: the partial is what the box has so
+    // far, the final overwrites it in place, and the owner reads the same spot
+    // throughout rather than watching two of them disagree.
     if (typeof value.text === "string") {
       const prefix = voicePrefix || "";
       el.composeInput.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
+      if (value.text) showSaid(`Heard: ${value.text}`);
     }
   } else if (ev.name === "voice.transcript") {
     const prefix = voicePrefix || "";

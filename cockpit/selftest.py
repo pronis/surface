@@ -448,12 +448,28 @@ class Handler(BaseHTTPRequestHandler):
         send_frame(self.connection, json.dumps(
             {"launchers": [{"key": "omp", "title": "omp"}]}
         ).encode(), mask=False)
+        # The directory row, the same shape terminal.py sends: the page must
+        # build its hops from this and from nothing it knows on its own.
+        send_frame(self.connection, json.dumps(TERMINAL_DIRS).encode(), mask=False)
         while True:
             frame = recv_frame(self.rfile)
             if frame is None or frame[0] == 0x8:
                 return
             if frame[0] == 0x9:
                 send_frame(self.connection, frame[1], mask=False, opcode=0xA)
+                continue
+            try:
+                msg = json.loads(frame[1])
+            except (ValueError, TypeError):
+                continue
+            if isinstance(msg, dict) and isinstance(msg.get("cd"), str):
+                send_frame(self.connection, json.dumps({
+                    "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
+                }).encode(), mask=False)
+
+
+#: What the fake gateway answers the terminal's first directory question with.
+TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"]}
 
 
 # -- the browser, over CDP ---------------------------------------------------
@@ -1416,6 +1432,30 @@ def main() -> int:
                 # element it sizes on every fit(), and a real width/height on
                 # it is the proof the observer fired rather than the panel
                 # painting at whatever size it had before the reparent.
+                # The directory row is built from the gateway's answer and a
+                # click on a hop must ask it again: a page that walked its own
+                # path would start the agent somewhere the gateway never
+                # agreed to.
+                hops = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-dirs button')].map(b => {"
+                        " const r = b.getBoundingClientRect();"
+                        " return {t: b.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2};"
+                        " })"
+                    ), lambda v: len(v) > 0, 5)
+                if [h["t"] for h in hops] != ["..", "GitHub", "private"]:
+                    return fail(f"the terminal's directory row is not the gateway's: {hops}")
+                github = next(h for h in hops if h["t"] == "GitHub")
+                cdp.click(github["x"], github["y"])
+                walked = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const r = document.getElementById('terminal-dirs');"
+                        " return {here: r.querySelector('.here')?.title,"
+                        " hops: [...r.querySelectorAll('button')].map(b => b.textContent)}; })()"
+                    ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
+                if not walked or walked["hops"] != ["..", "hai-os"]:
+                    return fail(f"clicking a hop did not refresh the row: {walked}")
+
                 launchers = until(
                     lambda: cdp.evaluate(
                         "[...document.querySelectorAll('#terminal-launchers button')].map(b => {"

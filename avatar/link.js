@@ -245,6 +245,16 @@ export function attachLink() {
     });
     mic.hidden = false;
     mic.onclick = () => microphone.toggle();
+    /* F10 starts and stops it without the pointer, the compose box included —
+       the same key the cockpit takes, so the gesture is one gesture whichever
+       of the two windows has focus. Consumed, always: WebKitGTK hands a key
+       the page did not use back to the toplevel, and a press arriving twice
+       would start the recorder and stop it again. */
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "F10" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      microphone.toggle();
+    });
   }
   /* Where the orb ends, in CSS pixels, so the window knows which clicks are
      "grow me" and which belong to the form underneath. Reported rather than

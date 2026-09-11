@@ -69,10 +69,12 @@ class FakeConnection:
     def of_type(self, key: str) -> list[dict]:
         return [f for f in self.frames if key in f]
 
-    async def wait_for(self, key: str, timeout: float = 5.0) -> dict:
+    async def wait_for(self, key: str, timeout: float = 5.0, nth: int = 1) -> dict:
+        """The `nth` frame carrying `key`. A row that is answered twice needs the
+        second one, and `hits[-1]` would hand back the first before it arrives."""
         async with asyncio.timeout(timeout):
             while True:
-                if hits := self.of_type(key):
+                if len(hits := self.of_type(key)) >= nth:
                     return hits[-1]
                 await asyncio.sleep(0.02)
 
@@ -131,6 +133,69 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     assert env["PATH"].split(os.pathsep)[:2] == [str(d) for d in terminal.USER_BIN]
     assert os.environ["PATH"].split(os.pathsep)[0] in env["PATH"].split(os.pathsep)
 
+    conn.hang_up()
+    await served
+
+
+PWD_TABLE = """
+[terminals.pwd]
+argv = ["/bin/sh", "-c", "pwd; exit 0"]
+cwd = "/tmp"
+"""
+
+
+@pytest.fixture
+def browsable(tmp_path, monkeypatch):
+    """A home of our own: three directories, one of them nested."""
+    monkeypatch.setattr(terminal, "BROWSE_ROOT", tmp_path)
+    for name in ("Documents/GitHub", "Music", ".hidden"):
+        (tmp_path / name).mkdir(parents=True)
+    path = tmp_path / "terminals.toml"
+    path.write_text(PWD_TABLE)
+    return terminal.load_table(path)
+
+
+async def test_the_directory_row_announces_itself_and_walks_one_hop(browsable, tmp_path):
+    """The row is the gateway's answer, not the page's guess: one hop at a time."""
+    conn = FakeConnection()
+    served = asyncio.ensure_future(terminal.serve(conn, "token", browsable))
+
+    # `/tmp` from the table is outside the root, so the row opens at the root.
+    first = await conn.wait_for("cwd")
+    assert first["cwd"] == str(tmp_path)
+    assert first["up"] is False, "there is no hop out of the root"
+    assert first["dirs"] == ["Documents", "Music"], "a dot-directory is not a hop"
+
+    conn.push({"cd": str(tmp_path / "Documents")})
+    hop = await conn.wait_for("cwd", nth=2)
+    assert hop["cwd"] == str(tmp_path / "Documents")
+    assert hop["dirs"] == ["GitHub"]
+    assert hop["up"] is True
+
+    conn.hang_up()
+    await served
+
+
+@pytest.mark.parametrize("escape", ["/etc", "../..", "/", "~root", "Documents/nowhere"])
+async def test_a_path_outside_the_root_lands_back_at_it(browsable, tmp_path, escape):
+    """A path from the socket names a directory under $HOME or it names the root."""
+    conn = FakeConnection({"cd": escape})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", browsable))
+    assert (await conn.wait_for("cwd", nth=2))["cwd"] == str(tmp_path)
+    conn.hang_up()
+    await served
+
+
+async def test_the_launcher_starts_in_the_directory_the_row_reached(browsable, tmp_path):
+    """The point of the row: `pwd` in the child is where the page said to go."""
+    conn = FakeConnection({"cd": str(tmp_path / "Documents" / "GitHub")})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", browsable))
+    await conn.wait_for("cwd", nth=2)
+    conn.push({"launch": "pwd", "cols": 80, "rows": 24})
+    await conn.wait_for("started")
+    await conn.wait_for("exit")
+    printed = "".join(f["output"] for f in conn.of_type("output"))
+    assert str(tmp_path / "Documents" / "GitHub") in printed, printed
     conn.hang_up()
     await served
 

@@ -686,6 +686,14 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers button:hover, .launchers button:focus-visible {
   color: var(--fg); border-color: var(--accent);
 }
+/* The directory row reads as a location, not a second set of actions: the path
+   itself is text, the hops beside it are quieter than a launcher. */
+.launchers.dirs { align-items: baseline; }
+.launchers.dirs .here {
+  font-size: var(--fs-1); color: var(--dim); font-family: var(--mono);
+  text-transform: none; letter-spacing: 0; margin-right: 2px;
+}
+.launchers.dirs button { text-transform: none; letter-spacing: 0; }
 .terminal-panel .screen { flex: 1; min-height: 0; }
 /* xterm paints its own background; the panel's is the one that should show. */
 .terminal-panel .xterm .xterm-viewport { background: transparent; }

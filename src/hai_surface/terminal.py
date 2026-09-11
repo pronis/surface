@@ -28,10 +28,15 @@ what routes a turn — the environment variable only steers `/v1/models`.
 Wire protocol, one live terminal per connection:
 
     up    {"launch": "<key>", "cols": n, "rows": n}   first message, once
-          {"input": "<text>"}   {"resize": [cols, rows]}
+          {"input": "<text>"}   {"resize": [cols, rows]}   {"cd": "<path>"}
     down  {"launchers": [{"key", "title"}, ...]}   on connect, from the table
+          {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
           {"started": "<key>", "title": "..."}   {"output": "<text>"}
           {"error": "..."}   {"exit": <code>}
+
+Where a launcher starts is the one thing the socket does choose. A directory is
+not a command, so this does not widen what may run; it is still confined to the
+owner's home, because a path from the page has no business naming `/etc`.
 """
 
 from __future__ import annotations
@@ -48,6 +53,7 @@ import struct
 import subprocess
 import termios
 import tomllib
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -65,6 +71,11 @@ READ_BYTES = 65536
 KILL_GRACE_S = 2.0
 # Where the owner's own tools live, prepended to the child's PATH.
 USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
+# The directory tree the page may walk. Everything a coding agent is started on
+# lives under it, and a path the socket sends is pinned inside it.
+BROWSE_ROOT = Path.home()
+# One row of buttons, not a file manager: past this many the list is cut.
+BROWSE_LIMIT = 60
 
 
 class TerminalError(RuntimeError):
@@ -115,6 +126,35 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     if spec["token_env"]:
         env[spec["token_env"]] = token
     return env
+
+
+def _resolve(path: str) -> Path:
+    """A directory the socket asked for, pinned under `BROWSE_ROOT`.
+
+    Anything outside it, or not a directory, silently becomes the root: the page
+    offers buttons built from what this returns, so there is nothing to report.
+    """
+    here = Path(path).expanduser()
+    with contextlib.suppress(OSError):
+        here = here.resolve()
+        if (here == BROWSE_ROOT or BROWSE_ROOT in here.parents) and here.is_dir():
+            return here
+    return BROWSE_ROOT
+
+
+def _listing(here: Path) -> dict[str, Any]:
+    """Where we are and the one hop from it, for the page's directory row."""
+    try:
+        names = sorted(p.name for p in here.iterdir() if p.is_dir() and p.name[0] != ".")
+    except OSError:
+        names = []
+    return {"cwd": str(here), "up": here != BROWSE_ROOT, "dirs": names[:BROWSE_LIMIT]}
+
+
+def _default_cwd(table: dict[str, dict[str, Any]]) -> Path:
+    """Where the row starts: the directory most of the table already names."""
+    counts = Counter(spec["cwd"] for spec in table.values())
+    return _resolve(counts.most_common(1)[0][0]) if counts else BROWSE_ROOT
 
 
 def _set_size(fd: int, cols: int, rows: int) -> None:
@@ -191,6 +231,8 @@ async def serve(
     await connection.send(json.dumps({
         "launchers": [{"key": k, "title": table[k]["title"]} for k in sorted(table)]
     }))
+    cwd = _default_cwd(table)
+    await connection.send(json.dumps(_listing(cwd)))
 
     session: Session | None = None
     pump: asyncio.Task | None = None
@@ -201,6 +243,13 @@ async def serve(
             except ValueError:
                 continue
             if not isinstance(msg, dict):
+                continue
+
+            if isinstance(msg.get("cd"), str):
+                # Answered whether or not something is running: a directory
+                # chosen now is where the next launcher starts.
+                cwd = _resolve(msg["cd"])
+                await connection.send(json.dumps(_listing(cwd)))
                 continue
 
             if session is None:
@@ -216,7 +265,9 @@ async def serve(
                     }))
                     continue
                 try:
-                    session = Session(spec, token, msg.get("cols", 80), msg.get("rows", 24))
+                    session = Session(
+                        {**spec, "cwd": str(cwd)}, token, msg.get("cols", 80), msg.get("rows", 24)
+                    )
                 except OSError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
                     continue

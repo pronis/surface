@@ -812,6 +812,16 @@ def main(argv=None):
 
     win.connect("key-press-event", on_key)
 
+    # A close collapses to the orb; it must never end the process. GTK3 destroys
+    # the window on the default `delete-event`, the `destroy` handler above then
+    # quits the main loop, and the unit's `Restart=on-failure` does not bring an
+    # exit 0 back — which is how the window went away on 2026-09-11 and stayed
+    # away. Collapsing rather than hiding is what keeps the orb on screen, which
+    # is the only handle this window has: it is skip-taskbar and skip-pager by
+    # design, and the avatar and the cockpit are one window, so anything that
+    # takes the window off screen takes the avatar with it.
+    win.connect("delete-event", lambda _w, _e: (show_avatar(), True)[1])
+
     #: One file per state, because the states look different and a check that
     #: overwrote one with the next could only ever grade the last of them.
     SHOT_SUFFIX = {1: "-dashboard"}

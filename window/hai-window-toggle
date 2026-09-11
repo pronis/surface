@@ -1,0 +1,24 @@
+#!/bin/sh
+# Bring the avatar window back, from a key, when nothing on screen can do it.
+#
+# In ordinary use there is nothing to restore: the avatar and the cockpit are
+# one window at three sizes, a right click or Escape collapses the cockpit back
+# to the orb, and the orb sits on top of everything. The window only leaves the
+# screen when the window manager takes it — a deliberate minimize — and it is
+# skip-taskbar and skip-pager, so at that moment nothing is left to click. This
+# is that handle, and it costs no pixels.
+#
+# Focused already: minimize, so one key is a toggle. Not running at all: start
+# the unit, which is the honest answer to a window that is not there.
+set -eu
+
+id=$(xdotool search --classname hai-window 2>/dev/null | head -n1 || true)
+if [ -z "$id" ]; then
+    exec systemctl --user start hai-window.service
+fi
+
+active=$(xdotool getactivewindow 2>/dev/null || echo 0)
+if [ "$id" = "$active" ]; then
+    exec xdotool windowminimize "$id"
+fi
+exec xdotool windowactivate "$id"

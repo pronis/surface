@@ -32,6 +32,12 @@
   // `sessions` push during that window neither matches nor duplicates it.
   const openTabs = [];
   let activeTab = null;
+  //: Where `activate` records the terminal on screen, so the next load of this
+  //: page can go back to it. Per browser profile, which is per window here.
+  const LAST_TAB = "hai.terminal.tab";
+  // Once per load: a restore must never pull a tab out from under someone who
+  // has already picked one, and `reconcileTabs` runs on every broadcast.
+  let restored = false;
   let controlSocket = null;
   // Where the next launch starts. Held here, not per-socket, because every
   // launch opens its own fresh socket and has nothing else to tell it.
@@ -93,6 +99,20 @@
     tab.fit = fit;
   }
 
+  // Which terminal was on screen is the one piece of this panel a reload
+  // cannot rebuild from the gateway: the sessions outlive the page, the choice
+  // between them does not. Recording it is what puts the window back where it
+  // was — after a minimise, after the orb round trip (which loads the cockpit
+  // fresh every time), after a mode swap.
+  //
+  // Called from `activate` and again from `started`/`attached`, because those
+  // are two different moments: a launched tab has no name yet when it is first
+  // shown, and writing only in `activate` recorded nothing at all for the tab
+  // most likely to be the one being watched.
+  function remember(tab) {
+    if (tab === activeTab && tab.name) localStorage.setItem(LAST_TAB, tab.name);
+  }
+
   // Shows one tab and hides whatever was showing. The newly-shown tab is
   // fit here, once, rather than waiting on the ResizeObserver: becoming
   // visible does not itself guarantee a resize event fires before the next
@@ -112,6 +132,7 @@
     // needs one. Disabled rather than hidden: the button appearing a moment
     // later would move the row under the pointer.
     stopBtn.disabled = !tab.name;
+    remember(tab);
     tab.host.hidden = false;
     tab.fit.fit();
     sendOn(tab, { resize: [tab.term.cols, tab.term.rows] });
@@ -169,6 +190,12 @@
       activeTab = null;
       stopBtn.hidden = true;
       say(openTabs.length ? "pick a tab" : "pick a launcher");
+      // Nothing is on screen now, and the session just named there is gone:
+      // leaving it recorded would spend the next load looking for a tab that
+      // cannot come back, and show nothing rather than say so.
+      if (tab.name && localStorage.getItem(LAST_TAB) === tab.name) {
+        localStorage.removeItem(LAST_TAB);
+      }
     }
   }
 
@@ -190,6 +217,14 @@
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
       makeTab(s.name, s.key, s.title);
+    }
+    if (!restored && !activeTab) {
+      restored = true;
+      const want = localStorage.getItem(LAST_TAB);
+      const tab = want && openTabs.find((t) => t.name === want);
+      // `select` is the same path a click takes, so the screen comes back the
+      // way any other attach does: history replayed, then the live stream.
+      if (tab) select(tab);
     }
   }
 
@@ -261,6 +296,7 @@
       if (msg.started) {
         tab.name = msg.session;
         if (tab === activeTab) stopBtn.disabled = false;
+        remember(tab);
         tab.title = msg.title;
         tab.btn.textContent = msg.title;
         tab.btn.title = `${msg.session} — ${msg.title}`;
@@ -270,6 +306,7 @@
       if (msg.attached) {
         tab.name = msg.attached;
         if (tab === activeTab) stopBtn.disabled = false;
+        remember(tab);
         tab.key = msg.key;
         tab.title = msg.title;
         tab.btn.textContent = msg.title;

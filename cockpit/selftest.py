@@ -1771,8 +1771,71 @@ def main() -> int:
                     ), lambda v: len(v) == 1, 5)
                 if not left or left != [second_tab]:
                     return fail(f"stop did not end exactly the tab that was showing: {left}")
+
+                # The tab that is showing when the page goes away is the one
+                # that has to come back, so put the survivor on screen first —
+                # which is also the state a stop leaves behind, minus the click.
+                remaining = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')].map(b => {"
+                        " const r = b.getBoundingClientRect();"
+                        " return {t: b.textContent, x: r.x + r.width / 2,"
+                        "  y: r.y + r.height / 2}; })"
+                    ), lambda v: isinstance(v, list) and len(v) == 1, 5)
+                if not isinstance(remaining, list) or len(remaining) != 1:
+                    return fail(f"expected one tab left after stop: {remaining}")
+                cdp.click(remaining[0]["x"], remaining[0]["y"])
+                on_screen = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const on ="
+                        " document.querySelector('#terminal-tabs button.active');"
+                        " return on ? on.textContent : null; })()"
+                    ), lambda v, want=left[0]: v == want, 5)
+                if on_screen != left[0]:
+                    return fail(f"could not put the surviving tab on screen: {on_screen}")
+
+                # Reloading is the whole point of remembering the tab: the tmux
+                # sessions outlive the page, but which one was on screen is page
+                # state, and the cockpit is loaded fresh on every orb round trip
+                # and every mode swap. This runs last because a reload drops the
+                # page back into its default mode, where the terminal panel is
+                # scrolled away — the hidden attribute is what is asserted here,
+                # not visibility, so that costs nothing.
+                #
+                # A read straight after a reload answers from the document being
+                # torn down, so mark this one first and wait for the mark to go.
+                cdp.evaluate("window.__preReload = true")
+                cdp.call("Page.reload")
+                if until(lambda: cdp.evaluate("window.__preReload === undefined"),
+                         lambda v: v is True, 20) is not True:
+                    return fail("the cockpit never came back from a reload")
+                back = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const on ="
+                        " document.querySelector('#terminal-tabs button.active');"
+                        " const shown ="
+                        " [...document.querySelectorAll('#terminal-screen .term-tab')]"
+                        "  .filter(e => !e.hidden).length;"
+                        " return {on: on ? on.textContent : null, shown}; })()"
+                    ), lambda v, want=left[0]: isinstance(v, dict)
+                    and v.get("on") == want and v.get("shown") == 1, 20)
+                # `until` hands back the last value it polled when it times out,
+                # not None, so the predicate has to be re-asserted here — a
+                # truthy dict that never matched reads as success otherwise, and
+                # this leg passed with the restore deleted until it did.
+                if not isinstance(back, dict) or back.get("on") != left[0] \
+                        or back.get("shown") != 1:
+                    state = cdp.evaluate(
+                        "(() => ({tabs:"
+                        " [...document.querySelectorAll('#terminal-tabs button')]"
+                        "  .map(b => b.textContent),"
+                        " want: localStorage.getItem('hai.terminal.tab')}))()"
+                    )
+                    return fail(f"a reload did not come back to the tab that was "
+                                f"showing: {state}")
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
-                      f"stop armed then ended {first_tab}, {left[0]} still live", flush=True)
+                      f"stop armed then ended {first_tab}, "
+                      f"{left[0]} still live and reopened after a reload", flush=True)
         # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
         # is the strip's shortcut back to cockpit — board took 1 when it was
         # added, so every mode's digit moved up one. Both go through real key

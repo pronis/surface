@@ -109,6 +109,13 @@ SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)$")
 # to degrade eight terminals' worth of PTYs into fighting over one CPU.
 MAX_SESSIONS = 8
 
+#: What every terminal this module opens calls itself. Never inherited: a
+#: systemd user service has no TERM at all, and `tmux attach` under one fails
+#: with "open terminal failed: terminal does not support clear" — which is
+#: every launcher broken, since the attach happens before argv matters. A test
+#: run from a shell inherits a working TERM and so cannot see this.
+TERM_NAME = "xterm-256color"
+
 
 class TerminalError(RuntimeError):
     """The launcher table cannot be used as given."""
@@ -156,7 +163,7 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
 
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
-    env = {**os.environ, **spec["env"], "TERM": "xterm-256color"}
+    env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
     # and the launchers here are tools installed under the owner's home: `omp`
     # is a bun script whose `#!/usr/bin/env bun` fails outright without them.
@@ -297,6 +304,11 @@ class Attachment:
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
+                # The attach client needs no launcher environment — that is the
+                # session's child's, set once at create time — but it does need
+                # a TERM it can look up, which the gateway's own service has not
+                # got.
+                env={**os.environ, "TERM": TERM_NAME},
                 # Its own session and controlling terminal: a SIGHUP meant to
                 # detach this one client is never mistaken for one hanging up
                 # the gateway process itself.

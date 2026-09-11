@@ -150,6 +150,25 @@ async def test_a_named_launcher_runs_and_its_output_comes_back(table):
     await served
 
 
+async def test_a_launch_works_with_no_TERM_in_the_environment(table, monkeypatch):
+    """The gateway runs as a systemd user service, which has no TERM at all,
+    and `tmux attach` under one dies with "open terminal failed: terminal does
+    not support clear" before argv is ever consulted — so every launcher in the
+    table fails at once. It shipped that way on 2026-09-11 and no test caught
+    it, because a suite run from a shell inherits a TERM that works.
+
+    Deleting it here is the whole point: this is the one test whose environment
+    must look like the service's and not like the developer's.
+    """
+    monkeypatch.delenv("TERM", raising=False)
+    conn = FakeConnection({"launch": "echo", "cols": 100, "rows": 30})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    await conn.wait_for_text("hello-from-the-pty")
+    assert conn.of_type("error") == []
+    conn.hang_up()
+    await served
+
+
 async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table):
     """`cat` echoes what is typed at it, so a round trip proves the pty both ways."""
     conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})

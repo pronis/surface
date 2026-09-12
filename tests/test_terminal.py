@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 
 import pytest
@@ -509,3 +510,40 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
     assert [e["value"]["launcher"] for e in launched if e.get("name") == "terminal.launched"] == [
         "echo"
     ], "the launch never reached the accountability log"
+
+
+def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
+    """tmux's own `session_activity` does not move with output (measured
+    2026-09-12) — `window_activity` does, and that difference is the whole
+    reason the avatar can tell a coding turn from a prompt waiting for input.
+
+    tmux reports that stamp in whole seconds, so the window here is a second
+    wider than the wait: a tighter one fails on the truncation alone.
+    """
+    terminal._tmux(
+        "new-session", "-d", "-s", "hai-omp-1",
+        "sh", "-c", "while true; do echo tick; sleep 0.1; done",
+    )
+    terminal._tmux("new-session", "-d", "-s", "hai-omp-2", "sleep", "30")
+    time.sleep(2.5)
+
+    active = terminal.active_sessions(within_s=1.0)
+
+    assert "hai-omp-1" in active, "a window writing output is the busy signal"
+    assert "hai-omp-2" not in active, "a quiet session must not pin the orb to working"
+
+
+def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatch):
+    """The parse, with no timing in it: only our own session names count, a
+    stamp tmux could not print is skipped rather than raising, and the cutoff
+    is exclusive of anything older than the window."""
+    listing = "hai-omp-1\t1000\nhai-omp-2\t900\nsomeone-elses\t1000\nhai-omp-3\tnot-a-number\n"
+    monkeypatch.setattr(
+        terminal, "_tmux",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
+    )
+    assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1"]
+
+
+def test_active_sessions_is_empty_with_no_server_running():
+    assert terminal.active_sessions() == []

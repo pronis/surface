@@ -163,3 +163,24 @@ async def test_a_caller_that_names_a_model_keeps_it():
     )
     assert [frame async for frame in gen] == []
     assert sent["model"] == "some-gguf"
+
+
+async def test_terminal_activity_is_emitted_only_when_it_changes(monkeypatch):
+    """The orb's poll is every couple of seconds for as long as the gateway
+    runs, so a frame per poll would be a frame per two seconds forever."""
+    from hai_surface import terminal
+
+    readings = iter([[], ["hai-omp-1"], ["hai-omp-1"], [], []])
+    monkeypatch.setattr(terminal, "active_sessions", lambda *a, **k: next(readings, []))
+
+    frames = []
+    stream = sources.poll_terminal_activity(interval=0)
+    for _ in range(3):
+        frames.append(await asyncio.wait_for(anext(stream), timeout=2))
+
+    # A fourth reading of the same quiet state must not produce a fourth frame.
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(anext(stream), timeout=0.2)
+    await stream.aclose()
+
+    assert [f["data"]["busy"] for f in frames] == [False, True, False]

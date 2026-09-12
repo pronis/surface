@@ -81,6 +81,11 @@ class Translator:
         self._messages: dict[str, str] = {}
         self._avatar_mode = "idle"
         self._speaking = False
+        # True while a terminal this surface launched is producing output. The
+        # engine's own events say nothing about a coding agent in a terminal —
+        # it runs beside the engine, not through it — so without this the orb
+        # reads "idle" through an entire coding session.
+        self._terminal_busy = False
 
     # -- threading ----------------------------------------------------------
 
@@ -99,6 +104,20 @@ class Translator:
                 delta=[{"op": "replace", "path": "/avatar/mode", "value": mode}],
             )
         ]
+
+    def _terminal(self, thread_id: str, busy: bool) -> list[dict]:
+        """Raise the orb to `working` while a terminal is busy, and only lower
+        what this raised: an engine turn that is thinking or speaking owns the
+        mode, and a terminal going quiet under it must not overwrite that.
+        """
+        if busy == self._terminal_busy:
+            return []
+        self._terminal_busy = busy
+        if busy:
+            return self._mode("working", thread_id) if self._avatar_mode == "idle" else []
+        if self._avatar_mode != "working" or self._tool_open():
+            return []
+        return self._mode("idle", thread_id)
 
     # -- the bus ------------------------------------------------------------
 
@@ -124,6 +143,8 @@ class Translator:
             return self._tool_start(thread, data)
         if name == "tool_call_end":
             return self._tool_end(thread, data)
+        if name == "terminal_activity":
+            return self._terminal(thread, bool(data.get("busy")))
         if name == "inference_start":
             return self._mode("thinking", thread)
         if name == "inference_end":

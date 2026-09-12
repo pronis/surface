@@ -25,6 +25,7 @@ from hai_surface.sources import (
     chat_frames,
     poll_approvals,
     poll_budget,
+    poll_terminal_activity,
     resolve_approval,
 )
 
@@ -49,6 +50,10 @@ async def run(config: Config) -> None:
         async for payload in poll_budget(config):
             await gateway.ingest_bus(payload)
 
+    async def pump_terminal() -> None:
+        async for payload in poll_terminal_activity():
+            await gateway.ingest_bus(payload)
+
     async def pump_notifications() -> None:
         # Route 1 (daemon, default): own org.freedesktop.Notifications outright,
         # so the avatar becomes the sole surface once dunst is stopped by hand.
@@ -69,7 +74,7 @@ async def run(config: Config) -> None:
             config.approvals_source,
             config.notifications_route,
         )
-        pumps = [pump_bus(), pump_notifications(), pump_budget()]
+        pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

@@ -182,6 +182,33 @@ async def poll_budget(
             await asyncio.sleep(config.budget_poll_s)
 
 
+#: The orb's own poll. Short, because it is one `tmux list-windows` against a
+#: socket on this box and the thing it tracks is a human watching a terminal.
+TERMINAL_POLL_INTERVAL = 2.0
+
+
+async def poll_terminal_activity(
+    *, interval: float = TERMINAL_POLL_INTERVAL
+) -> AsyncIterator[dict]:
+    """`terminal_activity` frames, emitted only when busy-ness changes.
+
+    A coding agent launched from the cockpit runs beside the engine rather than
+    through it, so no engine event ever mentions it and the avatar sat at
+    "idle" for the length of a session. This is the missing signal, and it is
+    read from tmux rather than from the agent: whether any session this surface
+    launched has written to its window recently.
+    """
+    from hai_surface import terminal
+
+    busy = None
+    while True:
+        current = bool(terminal.active_sessions())
+        if current != busy:
+            busy = current
+            yield {"type": "terminal_activity", "data": {"busy": current}}
+        await asyncio.sleep(interval)
+
+
 async def resolve_approval(
     config: Config,
     action_id: str,

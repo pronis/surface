@@ -285,3 +285,33 @@ def test_the_soft_line_turns_the_budget_terse_and_the_allowance_blocks_it():
     assert soft["delta"][0]["value"]["mode"] == "terse"
     hard = only(t.bus(_budget_frame("assistant", fraction=1.0)), AG.STATE_DELTA)
     assert hard["delta"][0]["value"]["mode"] == "blocked"
+
+
+def mode_of(events: list[dict]) -> str:
+    return only(events, AG.STATE_DELTA)["delta"][0]["value"]
+
+
+def test_a_busy_terminal_puts_the_avatar_to_work_and_quiet_puts_it_back():
+    """The gap this closes: a coding agent in a cockpit terminal runs beside the
+    engine, so no engine event mentions it and the orb read idle throughout."""
+    t = Translator()
+    assert mode_of(t.bus(bus("terminal_activity", busy=True))) == "working"
+    # Same reading again says nothing; the orb is already right.
+    assert t.bus(bus("terminal_activity", busy=True)) == []
+    assert mode_of(t.bus(bus("terminal_activity", busy=False))) == "idle"
+
+
+def test_a_quiet_terminal_never_overwrites_a_mode_it_did_not_set():
+    t = Translator()
+    t.bus(bus("terminal_activity", busy=True))
+    assert mode_of(t.bus(bus("inference_start", model="qwen"))) == "thinking"
+    # The terminal raised "working", the engine then claimed "thinking" — the
+    # terminal going quiet under it must not drop the engine's own mode.
+    assert t.bus(bus("terminal_activity", busy=False)) == []
+
+
+def test_a_terminal_going_quiet_leaves_an_open_tool_call_working():
+    t = Translator()
+    t.bus(bus("terminal_activity", busy=True))
+    t.bus(bus("tool_call_start", agent=AGENT, tool="shell"))
+    assert t.bus(bus("terminal_activity", busy=False)) == []

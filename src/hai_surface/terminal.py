@@ -71,6 +71,7 @@ import signal
 import struct
 import subprocess
 import termios
+import time
 import tomllib
 from collections import Counter
 from collections.abc import Callable
@@ -240,6 +241,37 @@ def _list_sessions() -> dict[str, str]:
         if SESSION_RE.match(name):
             sessions[name] = cwd
     return sessions
+
+
+#: How recently a window has to have written something for its session to count
+#: as busy. A coding agent redraws while it works and goes quiet at its prompt,
+#: so this separates "running a turn" from "sitting there waiting for input".
+ACTIVE_WITHIN_S = 8.0
+
+
+def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = None) -> list[str]:
+    """The names of sessions that wrote to a window in the last `within_s`.
+
+    tmux's `session_activity` does not move with output — measured 2026-09-12,
+    it tracks the session, not the pane — so this reads `window_activity`,
+    which does. A session with no live window, or a server that was never
+    started, is simply absent.
+    """
+    result = _tmux("list-windows", "-a", "-F", "#{session_name}\t#{window_activity}")
+    if result.returncode != 0:
+        return []
+    cutoff = (time.time() if now is None else now) - within_s
+    active: set[str] = set()
+    for line in result.stdout.splitlines():
+        name, _, stamp = line.partition("\t")
+        if not SESSION_RE.match(name):
+            continue
+        try:
+            if float(stamp) >= cutoff:
+                active.add(name)
+        except ValueError:
+            continue
+    return sorted(active)
 
 
 def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:

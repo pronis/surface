@@ -27,10 +27,16 @@ POLL_INTERVAL = 2.0
 CONTEXT_URL = "http://127.0.0.1:18701"
 
 # What goes in the chat request's required `model` field when the caller sends
-# none. Not a configuration knob: the engine routes by its own backend setting
-# and never reads this, so a value here that named a real GGUF would be the
-# more misleading of the two.
+# none and the engine cannot say what it is running. Only a last resort: the
+# engine's MultiEngine routes *by model name* and refuses a name it does not
+# own ("Model 'local' not found in any engine"), so the real name is asked for
+# below and this stands in only when that question fails.
 CHAT_MODEL = "local"
+#: The engine's own answer to "what are you running" (`/v1/info`), asked once
+#: and kept: it is the backend's configuration, which does not change under a
+#: running server, and asking per turn would put a round-trip in front of every
+#: reply.
+_engine_model: str | None = None
 
 # Copied, not imported: a sidecar may not depend on hai-os. The source is
 # `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
@@ -252,6 +258,32 @@ def parse_sse(buffer: str) -> tuple[str | None, str] | None:
     return name, "\n".join(data)
 
 
+async def engine_model(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> str:
+    """What the engine says it is running, asked once, `CHAT_MODEL` if it will not say."""
+    global _engine_model
+    if _engine_model is not None:
+        return _engine_model
+    headers = {}
+    if config.openjarvis_key:
+        headers["Authorization"] = f"Bearer {config.openjarvis_key}"
+    try:
+        async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+            response = await client.get(f"{config.openjarvis}/v1/info", headers=headers)
+            response.raise_for_status()
+            model = str(response.json().get("model") or "")
+    except Exception as exc:
+        logger.warning("engine would not name its model (%s), sending %r", exc, CHAT_MODEL)
+        model = ""
+    # Not cached when it failed: the engine may be starting, and one turn early
+    # must not fix the wrong name for the life of the process.
+    if not model:
+        return CHAT_MODEL
+    _engine_model = model
+    return model
+
+
 async def chat_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
@@ -261,12 +293,13 @@ async def chat_frames(
         headers["Authorization"] = f"Bearer {config.openjarvis_key}"
     body = {k: v for k, v in request.items() if k != "type"}
     body["stream"] = True
-    # `model` is required by the engine's schema and ignored by its routing —
-    # it picks the backend from its own configuration, and answers a name that
-    # matches nothing in `/v1/models` (which is empty) exactly the same way.
-    # Without it every turn came back 422 and the cockpit's compose box looked
-    # like it was sending nothing at all.
-    body.setdefault("model", CHAT_MODEL)
+    # `model` is required by the engine's schema — without it every turn came
+    # back 422 and the cockpit's compose box looked like it was sending nothing
+    # at all — and it is what the engine routes on, so it has to be a name that
+    # engine owns. `/v1/models` is the picker's list and leaves the running
+    # backend out of it; `/v1/info` answers with the backend itself.
+    if "model" not in body:
+        body["model"] = await engine_model(config, transport=transport)
     url = f"{config.openjarvis}/v1/chat/completions"
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         async with client.stream("POST", url, json=body, headers=headers) as response:

@@ -128,25 +128,56 @@ async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
         await gen.aclose()
 
 
-async def test_a_chat_turn_carries_a_model_because_the_engine_demands_one():
+async def test_a_chat_turn_carries_the_model_the_engine_says_it_is_running():
     # `/v1/chat/completions` lists model as required and 422s without it, and a
     # 422 here is invisible in the cockpit: the compose box clears, no reply
-    # ever arrives, and the box looks like it is sending nothing at all.
+    # ever arrives, and the box looks like it is sending nothing at all. The
+    # name has to be one the engine owns too — its MultiEngine routes on it and
+    # refuses anything else — so it comes from the engine's own `/v1/info`.
     sent = {}
 
     def engine(request):
+        if request.url.path == "/v1/info":
+            return httpx.Response(200, json={"model": "/models/nemotron.gguf",
+                                             "agent": "orchestrator", "engine": "multi"})
         sent.update(json.loads(request.content))
         return httpx.Response(200, text="data: [DONE]\n\n")
 
+    sources._engine_model = None
     gen = sources.chat_frames(
         Config(tokens={"gateway": TOKEN}),
         {"type": "chat", "messages": [{"role": "user", "content": "hi"}]},
         transport=httpx.MockTransport(engine),
     )
     assert [frame async for frame in gen] == []
-    assert sent["model"] == sources.CHAT_MODEL
+    assert sent["model"] == "/models/nemotron.gguf"
     assert sent["stream"] is True
     assert "type" not in sent  # the socket's envelope, not the engine's field
+
+
+async def test_a_chat_turn_falls_back_when_the_engine_will_not_name_its_model():
+    # An engine still starting must not fix the wrong name for the life of the
+    # process: the turn goes out under CHAT_MODEL and the next one asks again.
+    sent = {}
+    asked = []
+
+    def engine(request):
+        if request.url.path == "/v1/info":
+            asked.append(1)
+            return httpx.Response(503, text="starting")
+        sent.update(json.loads(request.content))
+        return httpx.Response(200, text="data: [DONE]\n\n")
+
+    sources._engine_model = None
+    for _ in range(2):
+        gen = sources.chat_frames(
+            Config(tokens={"gateway": TOKEN}),
+            {"type": "chat", "messages": [{"role": "user", "content": "hi"}]},
+            transport=httpx.MockTransport(engine),
+        )
+        assert [frame async for frame in gen] == []
+    assert sent["model"] == sources.CHAT_MODEL
+    assert len(asked) == 2
 
 
 async def test_a_caller_that_names_a_model_keeps_it():
@@ -156,6 +187,7 @@ async def test_a_caller_that_names_a_model_keeps_it():
         sent.update(json.loads(request.content))
         return httpx.Response(200, text="data: [DONE]\n\n")
 
+    sources._engine_model = None
     gen = sources.chat_frames(
         Config(tokens={"gateway": TOKEN}),
         {"type": "chat", "model": "some-gguf", "messages": []},

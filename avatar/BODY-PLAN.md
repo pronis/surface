@@ -38,11 +38,17 @@ would need its own pixel geometry kept in sync with each).
    since nexus has no cues.
 2. **orb** — a dark radial-gradient circle (nexus's canvas background,
    `#07090F`, darkened further at the rim) with a specular highlight offset by
-   `setGaze` and brightened by the current viseme's openness while speaking —
-   the closest thing to a mouth this face has, since the orb carries no
-   drawn face.
-3. **label** — the current state name, small and dim, below the orb.
-4. **life** — whole-orb breathing (≈1.5 % scale, ~0.25 Hz), paused when the
+   `setGaze` and brightened by the current viseme's openness while speaking.
+3. **face** — the v0.3 prototype page's drawn face (`nexus/docs/"HAI OS.html"`,
+   `.avatar-svg`), ported off its 72-unit viewBox onto this raster by the one
+   factor `ORB_R / 31`: two glowing eyes in the ring's colour that blink on the
+   SVG's own 5.5 s cycle and slide with `setGaze`, over the prototype's two
+   faint inner circles, plus a mouth per state — a flat line idle, an arc
+   listening, three bouncing dots thinking and working, and bars scaled by the
+   live viseme's openness while speaking. A stand-in until the Rive body is
+   authored, and the fallback after it; no assets, same contract.
+4. **label** — the current state name, small and dim, below the orb.
+5. **life** — whole-orb breathing (≈1.5 % scale, ~0.25 Hz), paused when the
    page is hidden.
 
 No external assets: fonts are system, nothing fetched at runtime.

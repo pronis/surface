@@ -119,11 +119,14 @@
 
   // -- layers: orb, ring -------------------------------------------------
 
+  // Shared by the orb and the face drawn on it: both ride the same breath,
+  // so the eyes never drift off the sphere they are painted on.
+  const breathe = (vT) => 1 + 0.015 * Math.sin(vT * 2 * Math.PI * 0.25);
+
   function drawOrb(vT) {
-    const breathe = 1 + 0.015 * Math.sin(vT * 2 * Math.PI * 0.25);
     ctx.save();
     ctx.translate(CX, CY);
-    ctx.scale(breathe, breathe);
+    ctx.scale(breathe(vT), breathe(vT));
     ctx.translate(-CX, -CY);
 
     const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
@@ -151,6 +154,117 @@
     hi.addColorStop(1, "rgba(120,170,200,0)");
     ctx.fillStyle = hi;
     ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // -- layer: face -------------------------------------------------------
+  // The v0.3 prototype's drawn face — a pair of glowing eyes that blink and
+  // a mouth that is a different shape in every state — is a stand-in until
+  // the Rive body is authored, and the fallback once it is. Geometry lifted
+  // from that page's avatar SVG (nexus/docs/"HAI OS.html", `.avatar-svg`, a
+  // 72-unit viewBox whose orb is r=31) and scaled onto this raster by one
+  // factor, so the whole face tracks ORB_R.
+  const S = ORB_R / 31;
+  const EYE_DX = 11.5 * S, EYE_DY = -1 * S, EYE_RX = 6 * S, EYE_RY = 4 * S;
+  const HALO_RX = 7.5 * S, HALO_RY = 5.5 * S;
+  const MOUTH_Y = 14.5 * S;   // SVG y≈50.5 measured off the orb centre (36)
+  // Solid eyes, no pupil to move, so `setGaze` slides the pair instead.
+  const GAZE_PX = 4 * S;
+  const BLINK_PERIOD = 5.5;   // the SVG's own `ry` keyTimes, pinched at .82
+
+  function blinkScale(t) {
+    const p = (t % BLINK_PERIOD) / BLINK_PERIOD;
+    if (p < 0.72 || p > 0.92) return 1;
+    const k = 1 - Math.abs(p - 0.82) / 0.10;   // 0 at the edges, 1 at the pinch
+    return 1 - 0.94 * k;
+  }
+
+  function ellipse(x, y, rx, ry, fill) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, Math.max(ry, 0.4), 0, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+
+  // Mouths, one per state, all in the ring's current colour: a flat line when
+  // idle, an arc while listening, three bouncing dots while thinking or
+  // working, and bars driven by the live viseme while speaking — the same
+  // openness the highlight uses, so a viseme stream and the scripted babble
+  // both read as speech.
+  function drawMouth(rgb, t, open) {
+    const y = CY + MOUTH_Y;
+    ctx.save();
+    ctx.lineCap = "round";
+    if (state === "idle") {
+      ctx.strokeStyle = `rgba(${rgb},0.32)`;
+      ctx.lineWidth = 1.5 * S;
+      ctx.beginPath();
+      ctx.moveTo(CX - 6 * S, y);
+      ctx.lineTo(CX + 6 * S, y);
+      ctx.stroke();
+    } else if (state === "listening") {
+      ctx.strokeStyle = `rgba(${rgb},0.6)`;
+      ctx.lineWidth = 1.8 * S;
+      ctx.beginPath();
+      ctx.moveTo(CX - 9 * S, y - 0.5 * S);
+      ctx.quadraticCurveTo(CX, y + 6.5 * S, CX + 9 * S, y - 0.5 * S);
+      ctx.stroke();
+    } else if (state === "thinking" || state === "working") {
+      const period = state === "working" ? 0.8 : 1.2;
+      for (let i = 0; i < 3; i++) {
+        const ph = ((t + i * period / 6) % period) / period;
+        // Up and down over the first half of the period, resting the second.
+        const hop = ph < 0.5 ? -4 * S * Math.sin(ph * 2 * Math.PI) : 0;
+        ellipse(CX + (i - 1) * 7 * S, y + hop, 2 * S, 2 * S, `rgba(${rgb},0.8)`);
+      }
+    } else {
+      // speaking: five bars, tallest in the middle, scaled by how open the
+      // current viseme is and wobbling so no two bars move together.
+      // A floor as well as a scale: the quietest viseme still has to read as
+      // bars and not as the thinking dots one row down.
+      const amp = 7 * S + 11 * S * open;
+      for (let i = 0; i < 5; i++) {
+        const shape = [0.55, 0.85, 1, 0.8, 0.5][i];
+        const wob = 0.65 + 0.35 * Math.sin(t * 7 + i * 1.7);
+        const h = Math.max(2.5 * S, amp * shape * wob);
+        const x = CX + (i - 2) * 5.5 * S - 1.5 * S;
+        ctx.fillStyle = `rgba(${rgb},0.8)`;
+        ctx.beginPath();
+        ctx.roundRect(x, y + 1 * S - h / 2, 3 * S, h, 1.5 * S);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawFace(t, vT) {
+    const rgb = ringSpec().color;
+    const b = breathe(vT);
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.scale(b, b);
+    ctx.translate(-CX, -CY);
+
+    // The prototype's two faint inner circles: they read as the orb's own
+    // depth behind the face rather than as anything anatomical.
+    ctx.strokeStyle = `rgba(${rgb},0.14)`;
+    ctx.lineWidth = 0.8 * S;
+    for (const r of [23 * S, 15 * S]) {
+      ctx.beginPath();
+      ctx.arc(CX, CY, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const ey = CY + EYE_DY + gaze.y * GAZE_PX;
+    const ry = EYE_RY * blinkScale(t);
+    const lid = 0.55 + 0.45 * (0.5 - 0.5 * Math.cos((t % 3.2) / 3.2 * 2 * Math.PI));
+    for (const side of [-1, 1]) {
+      const ex = CX + side * EYE_DX + gaze.x * GAZE_PX;
+      ellipse(ex, ey, HALO_RX, HALO_RY * blinkScale(t), `rgba(${rgb},0.10)`);
+      ellipse(ex, ey, EYE_RX, ry, `rgba(${rgb},${lid.toFixed(2)})`);
+    }
+
+    drawMouth(rgb, t, VISEME_OPEN[viseme] || 0.1);
     ctx.restore();
   }
 
@@ -199,6 +313,8 @@
     ctx.clearRect(0, 0, W, H);
     drawRing(ts / 1000);
     drawOrb(vT);
+    // Last: the face sits on the orb it is painted on, over the highlight.
+    drawFace(ts / 1000, vT);
   }
 
   // A timer, not requestAnimationFrame: chrome-headless-shell's --dump-dom

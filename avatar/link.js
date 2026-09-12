@@ -104,8 +104,8 @@ function handle(ev) {
       // The growing hypothesis while he is still speaking, in the same box
       // the final transcript lands in — never on the status line beside it.
       else if (ev.name === "voice.partial") heardPartial(ev.value || {});
-      // A transcript lands in the box as a draft, never as a turn: the send is
-      // the owner's gesture, because a misheard sentence must not become one.
+      // A transcript lands in the box and leaves as a turn at once: stopping
+      // the microphone is the send gesture.
       else if (ev.name === "voice.transcript") heard(ev.value || {});
       // The global hotkey, relayed by the gateway because the key was pressed
       // with some other window in front. Only a visible page answers it.
@@ -140,6 +140,10 @@ let voicePrefix = null;
    block that builds the recorder. Null wherever there is no microphone to
    open, which is every browser without capture permission. */
 let toggleMicrophone = null;
+/* The compose row's own send, reachable from the socket handler for the same
+   reason: a finished transcript leaves as a turn, and `attachLink` is where
+   the box and the socket are both in scope. */
+let sendCompose = null;
 
 function heardPartial(value) {
   const input = $("compose-input");
@@ -160,7 +164,10 @@ function heard(value) {
   if (!input) return;
   input.value = prefix ? `${prefix} ${value.text}` : value.text;
   input.dispatchEvent(new Event("input"));
-  input.focus();
+  // Stopping the microphone is the send: the transcript goes out as a turn
+  // rather than waiting for Enter on a box the owner is not looking at.
+  if (sendCompose) sendCompose();
+  else input.focus();
   // No "heard: …" line: the words are in the box, which is the same words twice
   // in a window this small.
   showSaid("");
@@ -224,6 +231,7 @@ export function attachLink() {
       grow();
     };
     form.onsubmit = (e) => { e.preventDefault(); send(); };
+    sendCompose = send;
     // Enter sends, shift-Enter is a new line: a textarea is here to grow, not
     // to make the owner reach for a button that is no longer on the row.
     input.addEventListener("keydown", (e) => {

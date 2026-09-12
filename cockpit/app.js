@@ -692,9 +692,9 @@ dragRegion(document.querySelector("header"));
 
 /* Talk instead of type. The capture, the downsample and the framing are shared
    with the always-on window (avatar/mic.js); what stays here is how this page
-   draws it. What comes back lands in the compose box rather than being sent: a
-   transcript is a draft, and pressing send stays the owner's gesture, because a
-   misheard sentence should not become a turn on its own. */
+   draws it. What comes back lands in the compose box and leaves as a turn in
+   the same breath: stopping the recording is the send gesture, so talking to
+   the box never needs a second press. */
 // Whatever was already in the box when the mic opened, frozen there so a
 // growing partial — and then the final transcript — appends after it rather
 // than after its own last partial, which would double it up.
@@ -994,10 +994,13 @@ function custom(ev) {
     if (value.error) {
       showSaid(`Could not transcribe that: ${value.error}`, true);
     } else if (value.text) {
-      // Into the box, not into the conversation — see the microphone section.
+      // Into the box and straight out as a turn: stopping the microphone is
+      // the owner's send gesture, so nothing else has to be pressed. Whatever
+      // was typed before the mic opened rides along in front of it.
       el.composeInput.value = prefix ? `${prefix} ${value.text}` : value.text;
-      el.composeInput.focus();
-      showSaid(`Heard: ${value.text}`);
+      // No "Heard: …" line of its own: the words are a turn now, and the reply
+      // streaming onto this same line is what the owner is waiting for.
+      el.composeForm.requestSubmit();
     } else {
       showSaid("Heard nothing.");
     }

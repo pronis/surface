@@ -168,6 +168,10 @@ PAGE_SOCKET: list = [None]
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
 layout_frames: list[dict] = []
+# Every {type:"chat"} frame the fake gateway receives, in order — what the voice
+# leg reads to prove stopping the microphone sent the transcript as a turn
+# rather than leaving it in the compose box.
+chat_frames: list[dict] = []
 
 # Phase 3's layout leg: a document the shipped layout-default.json's own
 # pages/ids/rows, so every other assertion below (the five mode buttons, which
@@ -389,6 +393,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 continue
             if message.get("type") == "chat":
+                chat_frames.append(message)
                 # Mirrors Gateway.run_chat: the user's own turn goes out first,
                 # as its own TEXT_MESSAGE_START/CONTENT/END, then chat_start on
                 # the first reply frame, then every frame through chat_chunk.
@@ -860,9 +865,10 @@ HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
 #: The line under the face, which is where a recording is read from across the
 #: room — the compose box holds the same words, but small and at the far edge.
 DOCK_SAY = "(() => document.getElementById('dock-say').textContent)()"
-#: Cleared by hand once the voice leg has graded it: the transcript lands in the
-#: compose box and focuses it, and a focused textarea swallows the single-key
-#: mode switches the palette leg presses further down.
+#: Cleared and blurred by hand once the voice leg has graded it: a focused
+#: textarea swallows the single-key mode switches the palette leg presses
+#: further down.
+COMPOSE_VALUE = "(() => document.getElementById('compose-input').value)()"
 CLEAR_COMPOSE = ("(() => { const b = document.getElementById('compose-input');"
                  " b.value = ''; b.blur(); return document.activeElement.tagName; })()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
@@ -1170,12 +1176,17 @@ def main() -> int:
             return fail(f"stopping the header mic never sent the end frame: {voice_frames[-3:]}")
         mic_frames = len(voice_frames)
 
-        # The said line is the one the owner reads while speaking, so it carries
-        # the growing hypothesis and then the accurate transcript, in that order
-        # and in the same words — one line refreshing, never two disagreeing.
-        said = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == f"Heard: {VOICE_FINAL}", 5)
-        if said != f"Heard: {VOICE_FINAL}":
-            return fail(f"the final transcript never reached the said line: {said!r}")
+        # Stopping the microphone is the send: the transcript leaves as a turn
+        # on its own, and the box it passed through is empty behind it.
+        sent = until(lambda: [f for f in chat_frames
+                              if str((f.get("messages") or [{}])[-1].get("content", ""))
+                              == VOICE_FINAL],
+                     lambda f: f, 5)
+        if not sent:
+            return fail(f"the transcript never left as a chat turn: {chat_frames[-3:]}")
+        box = until(lambda: cdp.evaluate(COMPOSE_VALUE), lambda v: v == "", 5)
+        if box != "":
+            return fail(f"the compose box kept the transcript after sending it: {box!r}")
         focus = cdp.evaluate(CLEAR_COMPOSE)
         if focus == "TEXTAREA":
             return fail("the compose box kept focus after the voice leg cleared it")
@@ -1516,13 +1527,17 @@ def main() -> int:
         # was already graded above.
         cdp.evaluate(send_expr("hello hai"))
         chatted = until(lambda: cdp.evaluate(SUMMARY),
-                        lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1, 10)
+                        lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1
+                        and s["transcript"][-2] == {"role": "user", "text": "hello hai"}
+                        and s["transcript"][-1].get("role") == "assistant", 10)
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply", chatted)
-        if chatted["transcript"][0] != {"role": "user", "text": "hello hai"}:
-            return fail(f"user bubble wrong: {chatted['transcript'][0]}")
-        if chatted["transcript"][1] != {"role": "assistant", "text": "hai says hi back."}:
-            return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
+        # The last two bubbles, not the first two: every voice leg above sends a
+        # turn of its own now, so this exchange sits at the end of the transcript.
+        if chatted["transcript"][-2] != {"role": "user", "text": "hello hai"}:
+            return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
+        if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
+            return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
         page_problems = check_page_broken(chatted)
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])
@@ -1937,7 +1952,8 @@ def main() -> int:
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, F10 and a relayed voice.toggle both drive "
-              f"the same mic, partial then final on the said line, mic click -> {mic_frames} "
+              f"the same mic, partial on the said line, transcript sent as a turn, "
+              f"mic click -> {mic_frames} "
               f"voice frame(s) incl. end, edit click toggles body[data-edit]")
         print(f"ok edit      deleted history, {len(kept)} other item(s) unmoved, + re-added it "
               f"at x9/y9, gateway document passes layout.py's validate() ({edit_shot})")

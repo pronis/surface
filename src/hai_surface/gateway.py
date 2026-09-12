@@ -55,6 +55,17 @@ def presented_token(headers) -> str | None:
     return None
 
 
+def reply_text(chunk: dict) -> str:
+    """The assistant text in one SSE chunk — "" for a chunk that carries none.
+
+    The same shape `Translator.chat_chunk` folds into the transcript: the agent
+    branch delivers a whole answer in one chunk, the direct-engine branch a
+    token at a time, and both arrive here as `choices[0].delta.content`.
+    """
+    choices = chunk.get("choices") or [{}]
+    return str((choices[0].get("delta") or {}).get("content") or "")
+
+
 class _Client:
     __slots__ = ("queue", "desynced", "voice")
 
@@ -115,6 +126,12 @@ class Gateway:
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
         # press arriving mid-load waits for that load instead of starting a second.
         self._spare: asyncio.Task | None = None
+        # The box's own voice: hai-voice's `--speak` process, started on the
+        # first reply that needs it rather than at boot, because loading the
+        # synthesizer costs seconds and a box nobody talks to should not pay it.
+        self._speaker: voice.Speaker | None = None
+        self._speaker_task: asyncio.Task | None = None
+        self._speaker_pump: asyncio.Task | None = None
 
     # -- ingest -------------------------------------------------------------
 
@@ -365,6 +382,11 @@ class Gateway:
             return
         utt = client.voice
         if utt is None:
+            # The barge-in: the owner has started talking, so the box stops. It
+            # happens on the recording's first chunk rather than on its
+            # transcript, because a reply that keeps going until the sentence
+            # interrupting it has been decoded is not an interruption.
+            await self.hush()
             utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
             utt.live = await self._take_live()
             if utt.live is not None:
@@ -517,6 +539,78 @@ class Gateway:
                 )
             ])
 
+    async def say(self, text: str) -> None:
+        """Say a finished reply out loud, if this box speaks at all.
+
+        Never raises at the caller: a synthesizer that will not start is a box
+        that answers in text, which is what it did before it could talk, and not
+        a failed turn.
+        """
+        if not self.config.speak or not text.strip():
+            return
+        speaker = await self._voice_out()
+        if speaker is None:
+            return
+        try:
+            await speaker.say(text)
+        except voice.VoiceError as exc:
+            logger.warning("the synthesizer would not take the reply: %s", exc)
+            await self._drop_speaker()
+            return
+        await self.emit([
+            event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
+                  value={"on": True, "listen": self.config.open_mic}),
+        ])
+
+    async def hush(self) -> None:
+        """Cut off whatever is being said. Silent when nothing is."""
+        if self._speaker is None:
+            return
+        try:
+            await self._speaker.stop()
+        except voice.VoiceError as exc:
+            logger.warning("the synthesizer would not stop: %s", exc)
+            await self._drop_speaker()
+
+    async def _voice_out(self) -> voice.Speaker | None:
+        """The speaking process, started once and shared by every later reply."""
+        if self._speaker is not None:
+            return self._speaker
+        if self._speaker_task is None:
+            self._speaker_task = asyncio.create_task(voice.Speaker.start())
+        try:
+            self._speaker = await self._speaker_task
+        except voice.VoiceError as exc:
+            logger.warning("this box cannot speak: %s", exc)
+            self._speaker_task = None
+            return None
+        self._speaker_pump = asyncio.create_task(self._pump_speaking())
+        return self._speaker
+
+    async def _pump_speaking(self) -> None:
+        """Tell the room when the box has stopped talking.
+
+        The page needs the end of a reply, not only its start: an avatar that
+        went on mouthing after the sound stopped would be the same lie the
+        `speaking` state told when nothing was ever synthesized.
+        """
+        speaker = self._speaker
+        assert speaker is not None
+        async for done in speaker.finished():
+            await self.emit([
+                event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
+                      value={"on": False, "interrupted": done}),
+            ])
+
+    async def _drop_speaker(self) -> None:
+        """Forget a synthesizer that has died, so the next reply starts a new one."""
+        speaker, self._speaker, self._speaker_task = self._speaker, None, None
+        if self._speaker_pump is not None:
+            self._speaker_pump.cancel()
+            self._speaker_pump = None
+        if speaker is not None:
+            await speaker.close()
+
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""
         messages = request.get("messages") or []
@@ -531,6 +625,11 @@ class Gateway:
                 event(AG.TEXT_MESSAGE_END, thread, messageId=message_id),
             ])
         started = False
+        # ponytail: the whole reply is spoken once it is finished, so the box is
+        # silent while the model is still writing. Speaking sentence by sentence
+        # as they arrive is the upgrade, and needs a sentence splitter that does
+        # not cut on "Dr." — worth it once replies are long enough to wait for.
+        spoken = []
         try:
             async for chunk in self._chat(request):
                 if not started:
@@ -541,12 +640,15 @@ class Gateway:
                 if chunk.get("event"):
                     await self.emit(self.translator.named(chunk["event"], chunk.get("data") or {}))
                 else:
+                    spoken.append(reply_text(chunk))
                     await self.ingest_chat_chunk(chunk)
         except Exception as exc:  # noqa: BLE001 - a failed turn is a surface event
             logger.warning("chat relay failed: %s", exc)
             await self.emit(
                 self.translator.named("agent_tick_error", {"error": str(exc)})
             )
+            return
+        await self.say("".join(spoken))
 
     def serve(self):
         """Async context manager yielding the running server."""

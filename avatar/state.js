@@ -40,6 +40,12 @@ export function createAvatarBridge() {
     if (name === "sense.listening") {
       listening = !!value.active;
       resolve();
+    } else if (name === "voice.speaking") {
+      // The box's own voice, which is the only thing "speaking" ever meant. The
+      // TEXT_MESSAGE_* pair below still drives it too, for a box configured not
+      // to speak at all: there the streaming reply is the closest thing to it.
+      speaking = !!value.on;
+      resolve();
     } else if (name === "voice.gaze") {
       call("setGaze", value.x ?? 0, value.y ?? 0);
     } else if (name === "approval.requested") {

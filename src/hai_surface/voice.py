@@ -69,6 +69,12 @@ DEFAULT_COMMAND = (
 #: EOF) instead of taking one file and exiting. Overridden the same way, with
 #: `HAI_VOICE_STREAM`.
 DEFAULT_STREAM_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --stream"
+#: The reply half: a long-lived process that takes `{"text": ...}` lines and says
+#: them through the box's speaker, and `{"stop": true}` to cut one off. Long-lived
+#: because loading Kokoro costs seconds and a reply must not pay that every turn,
+#: which is also why a barge-in is a message here and not a kill. Overridden with
+#: `HAI_VOICE_SPEAK`, the way the two transcribers are.
+DEFAULT_SPEAK_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --speak"
 #: 16 kHz mono 16-bit: a minute of speech is under 2 MB, so anything past this
 #: is not a held button and is refused rather than decoded.
 MAX_BYTES = 4 * 1024 * 1024
@@ -115,6 +121,11 @@ def command(repo_root: Path | None = None) -> list[str]:
 def stream_command(repo_root: Path | None = None) -> list[str]:
     """The streaming transcriber argv, resolved the same way as `command()`."""
     return _resolve("HAI_VOICE_STREAM", DEFAULT_STREAM_COMMAND, repo_root)
+
+
+def speak_command(repo_root: Path | None = None) -> list[str]:
+    """The synthesizer argv, resolved the same way as `command()`."""
+    return _resolve("HAI_VOICE_SPEAK", DEFAULT_SPEAK_COMMAND, repo_root)
 
 
 def write_wav(path: Path, pcm: bytes, rate: int) -> None:
@@ -248,6 +259,98 @@ class LiveTranscriber:
         which is what the suppression around `kill` is for.
         """
         self.close_stdin()
+        with contextlib.suppress(ProcessLookupError):
+            self._proc.kill()
+            await self._proc.wait()
+
+
+class Speaker:
+    """hai-voice's `--speak` process: the box's own voice, kept warm.
+
+    One process for the life of the gateway. Each reply is a line on its stdin
+    and each barge-in is another, because the alternative — a process per reply —
+    reloads a TTS model that takes seconds to load, and a kill is the one thing
+    that cannot be undone when the next reply arrives a moment later.
+
+    Nothing spoken is logged here. The reply is already a message in the
+    transcript; what the speaker does with it is not a second record of it.
+    """
+
+    def __init__(self, proc: asyncio.subprocess.Process) -> None:
+        self._proc = proc
+
+    @classmethod
+    async def start(cls, argv: list[str] | None = None) -> Speaker:
+        """Spawn it and wait for its `ready` line, so the first reply is not lost.
+
+        The engine loads before `ready`, which on a cold cache is tens of seconds;
+        the caller starts this off the turn that needs it for that reason.
+        """
+        argv = argv or speak_command()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env={**os.environ, "HF_HUB_OFFLINE": "1"},
+            )
+        except FileNotFoundError as exc:
+            raise VoiceError(f"no synthesizer at {argv[0]} — is hai-voice installed?") from exc
+        speaker = cls(proc)
+        await speaker._ready()
+        return speaker
+
+    async def _ready(self) -> None:
+        assert self._proc.stdout is not None
+        try:
+            line = await asyncio.wait_for(self._proc.stdout.readline(), TIMEOUT_S)
+        except TimeoutError:
+            await self.close()
+            raise VoiceError(f"the synthesizer did not start in {TIMEOUT_S:.0f}s") from None
+        if not line:
+            await self.close()
+            raise VoiceError("the synthesizer exited before it was ready")
+
+    async def say(self, text: str) -> None:
+        """Speak one reply. Returns as soon as it is queued, never when it is heard."""
+        await self._send({"text": text})
+
+    async def stop(self) -> None:
+        """Cut off whatever is being said right now — the barge-in."""
+        await self._send({"stop": True})
+
+    async def finished(self) -> AsyncIterator[bool]:
+        """One value per reply that has stopped being heard: True if it was cut off.
+
+        `--speak` answers `{"spoke": ...}` when a reply reached the end of its
+        audio and `{"stopped": ...}` when a barge-in took it, so this is where
+        the end of the box's own voice comes from — the `say()` that queued it
+        returned as soon as the text was handed over.
+        """
+        assert self._proc.stdout is not None
+        async for line in self._proc.stdout:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            if "stopped" in obj:
+                yield True
+            elif "spoke" in obj:
+                yield False
+
+    async def _send(self, message: dict) -> None:
+        if self._proc.stdin is None or self._proc.stdin.is_closing():
+            raise VoiceError("the synthesizer is gone")
+        try:
+            self._proc.stdin.write((json.dumps(message) + "\n").encode())
+            await self._proc.stdin.drain()
+        except (ConnectionResetError, BrokenPipeError) as exc:
+            raise VoiceError("the synthesizer is gone") from exc
+
+    async def close(self) -> None:
         with contextlib.suppress(ProcessLookupError):
             self._proc.kill()
             await self._proc.wait()

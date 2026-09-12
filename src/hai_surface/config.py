@@ -48,6 +48,16 @@ DEFAULT_DOUBLE_SHOT = False
 # model load lands inside the first press. On: one spare is kept loaded and ready
 # between utterances, at the cost of ~950 MB resident for as long as the gateway runs.
 DEFAULT_VOICE_PREWARM = False
+# On: a finished reply is also said out loud, through hai-voice's synthesizer and
+# the box's own speaker. Off with `HAI_SURFACE_SPEAK=0` — a box that talks is the
+# point of this one, so this is the only voice switch that defaults on.
+DEFAULT_SPEAK = True
+# Off: the microphone opens when the owner presses it, and pressing it while the
+# box is talking cuts the reply off. On: it also opens by itself while the box is
+# speaking, so talking over it is enough. Off by default because over speakers,
+# with no echo cancellation on the box, the reply is heard by the microphone that
+# is listening for an interruption and the box answers itself in a loop.
+DEFAULT_OPEN_MIC = False
 
 
 class ConfigError(RuntimeError):
@@ -72,6 +82,8 @@ class Config:
     dream_toml: str = DEFAULT_DREAM_TOML
     voice_double_shot: bool = DEFAULT_DOUBLE_SHOT
     voice_prewarm: bool = DEFAULT_VOICE_PREWARM
+    speak: bool = DEFAULT_SPEAK
+    open_mic: bool = DEFAULT_OPEN_MIC
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -110,6 +122,8 @@ class Config:
             dream_toml=env.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
             voice_double_shot=flag(env, "HAI_VOICE_DOUBLE_SHOT"),
             voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
+            speak=on_flag(env, "HAI_SURFACE_SPEAK", DEFAULT_SPEAK),
+            open_mic=flag(env, "HAI_SURFACE_OPEN_MIC"),
             session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
                 env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
@@ -126,6 +140,14 @@ class Config:
 def flag(env: Mapping[str, str], name: str) -> bool:
     """An off-by-default switch. Absent, empty and anything unrecognised are all off."""
     return env.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def on_flag(env: Mapping[str, str], name: str, default: bool) -> bool:
+    """A switch that has a default either way: unset keeps it, anything else decides."""
+    raw = env.get(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in ("1", "true", "yes", "on")
 
 
 def default_notifications_route() -> str:

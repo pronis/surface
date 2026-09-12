@@ -1004,6 +1004,16 @@ function custom(ev) {
     } else {
       showSaid("Heard nothing.");
     }
+  } else if (ev.name === "voice.speaking") {
+    /* The box is talking. `listen` is the gateway's open-mic setting: with it
+       on the microphone opens by itself so talking over the reply is enough to
+       cut it, and the first chunk of that recording is what stops the reply.
+       Only a visible page, for the same reason the relayed hotkey checks. */
+    showSaid(value.on ? "Speaking…" : "");
+    if (value.on && value.listen && !microphone.recording
+        && document.visibilityState === "visible") {
+      microphone.toggle();
+    }
   } else if (ev.name === "notification") {
     /* The engine's push channel: a message the system chose to send, rather
        than a reply to a turn. It reached this page already and matched no

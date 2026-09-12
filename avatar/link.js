@@ -112,6 +112,10 @@ function handle(ev) {
       else if (ev.name === "voice.toggle" && document.visibilityState === "visible") {
         if (toggleMicrophone) toggleMicrophone();
       }
+      // The box talking. With the gateway's open-mic setting on it also opens
+      // the microphone, so talking over the reply cuts it off; the recording's
+      // first chunk is what stops it.
+      else if (ev.name === "voice.speaking") spoke(ev.value || {});
       break;
     default:
       break;
@@ -144,6 +148,9 @@ let toggleMicrophone = null;
    reason: a finished transcript leaves as a turn, and `attachLink` is where
    the box and the socket are both in scope. */
 let sendCompose = null;
+//: Whether the page is recording right now — the open-mic branch must not open a
+//: microphone that is already open.
+let recording = null;
 
 function heardPartial(value) {
   const input = $("compose-input");
@@ -171,6 +178,14 @@ function heard(value) {
   // No "heard: …" line: the words are in the box, which is the same words twice
   // in a window this small.
   showSaid("");
+}
+
+function spoke(value) {
+  showSaid(value.on ? "speaking…" : "");
+  if (!value.on || !value.listen || !toggleMicrophone) return;
+  if (recording && recording()) return;
+  if (document.visibilityState !== "visible") return;
+  toggleMicrophone();
 }
 
 function drop(key) {
@@ -264,6 +279,7 @@ export function attachLink() {
     mic.hidden = false;
     mic.onclick = () => microphone.toggle();
     toggleMicrophone = () => microphone.toggle();
+    recording = () => microphone.recording;
     /* F10 starts and stops it without the pointer, the compose box included —
        the same key the cockpit takes, so the gesture is one gesture whichever
        of the two windows has focus. Consumed, always: WebKitGTK hands a key

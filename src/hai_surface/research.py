@@ -1,0 +1,132 @@
+"""The research tab's only door into hai-research: a subprocess, never an import.
+
+RULES.md keeps a lane's own code out of every other lane's imports, so the
+gateway does not `import hai_research` — it spawns hai-research's own CLI, the
+same way `voice.py` spawns hai-voice's, and reads the one JSON object that CLI
+promises on stdout. That keeps hai-surface installable, and its own tests
+runnable, on a box with no wiki, no model, and no `hai-research` package at
+all.
+
+Every subcommand of `hai-research` prints exactly one JSON object on stdout
+and exits 1 with `{"error": ...}` on failure (hai-research's own contract) —
+this module trusts that shape rather than re-deriving it, and turns every way
+that trust could be broken (a missing binary, a non-zero exit with nothing
+parseable, a hung process) into one `ResearchError` the gateway can hand back
+to the page that asked.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import shlex
+import shutil
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+#: hai-research lives in its own venv and is deliberately not imported (see
+#: module docstring) — a command, not a package, is what keeps hai-surface
+#: installable without it. Overridden whole with `HAI_RESEARCH_CLI`, which is
+#: also how a test points this at a stand-in that needs no wiki.
+DEFAULT_COMMAND = "../hai-research/.venv/bin/hai-research"
+#: hai-research's own cap on a question (piece A's contract). Read by the
+#: gateway so a question too long to ever succeed is refused before a process
+#: exists for it, rather than after one has been spawned and asked to fail.
+MAX_QUESTION = 500
+#: A run can read the web and a model; a page holding a socket open on it
+#: needs a bound, not a call that waits forever for one CLI invocation.
+TIMEOUT_S = 600.0
+#: `list` and `show` only read files off the disk. They get their own, far
+#: shorter bound: sharing a run's ten minutes would leave a page that clicked a
+#: row waiting that long on a CLI that has hung, for a read that should take
+#: milliseconds.
+READ_TIMEOUT_S = 30.0
+
+
+class ResearchError(RuntimeError):
+    """The CLI could not be run, or did not answer with something usable."""
+
+
+def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
+    argv = shlex.split(os.environ.get(env_var) or default)
+    if not argv:
+        raise ResearchError(f"{env_var} is empty")
+    root = repo_root or Path(__file__).resolve().parent.parent.parent
+    first = Path(argv[0])
+    if not first.is_absolute():
+        # Normalised, never `resolve()`d: a venv's `bin/hai-research` can be a
+        # symlink, and following it can land outside the venv whose
+        # site-packages its shebang depends on — the same reasoning
+        # `voice._resolve` carries for `bin/python`.
+        candidate = Path(os.path.normpath(root / first))
+        argv[0] = str(candidate) if os.sep in argv[0] else (shutil.which(argv[0]) or argv[0])
+    return argv
+
+
+def command(repo_root: Path | None = None) -> list[str]:
+    """The hai-research CLI's argv, resolved against this repo's own location.
+
+    A relative default is resolved from `hai-surface/`, so the composition
+    works from a checkout without anything configured — and an absolute
+    `HAI_RESEARCH_CLI` overrides it for a deployment laid out differently.
+    """
+    return _resolve("HAI_RESEARCH_CLI", DEFAULT_COMMAND, repo_root)
+
+
+async def _invoke(argv: list[str], timeout: float) -> dict:
+    """Run one subcommand, parse its one JSON object, or raise `ResearchError`."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        with contextlib.suppress(ProcessLookupError):
+            await proc.wait()
+        raise ResearchError(f"research CLI timed out after {timeout:.0f}s") from None
+    stdout = out.decode(errors="replace").strip()
+    try:
+        parsed = json.loads(stdout) if stdout else None
+    except ValueError:
+        parsed = None
+    if proc.returncode != 0:
+        # hai-research's own contract is `{"error": ...}` on stdout for a
+        # failure it saw coming; fall back to stderr's last line for one it
+        # did not, the same fallback `voice.transcribe` uses.
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
+            raise ResearchError(parsed["error"])
+        detail = err.decode(errors="replace").strip().splitlines()
+        raise ResearchError(detail[-1] if detail else f"research CLI exited {proc.returncode}")
+    if not isinstance(parsed, dict):
+        raise ResearchError("research CLI printed something that was not one JSON object")
+    return parsed
+
+
+async def listing(argv: list[str] | None = None) -> dict:
+    """The wiki's pages, newest first — `hai-research list`."""
+    return await _invoke([*(argv or command()), "list"], READ_TIMEOUT_S)
+
+
+async def read(slug: str, argv: list[str] | None = None) -> dict:
+    """One page by slug, panel and markdown both — `hai-research show`."""
+    return await _invoke([*(argv or command()), "show", slug], READ_TIMEOUT_S)
+
+
+async def run(question: str, argv: list[str] | None = None, timeout: float = TIMEOUT_S) -> dict:
+    """Ask a new question and write its answer into the wiki — `hai-research ask`.
+
+    Whether the question is one this should even be spawned for is the
+    gateway's call (`MAX_QUESTION`, checked before a run starts, not here) —
+    this function's job is only to run the CLI and hand back what it says.
+    """
+    return await _invoke([*(argv or command()), "ask", question], timeout)

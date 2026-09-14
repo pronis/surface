@@ -22,6 +22,7 @@
 import { createAvatarBridge } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerMessage, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
+import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -407,6 +408,20 @@ function send(message) {
   return false;
 }
 
+/* `send` answers a dead socket by opening the reader, which is the right answer
+   only for the three things the reader is the destination for — a transcript, a
+   logged run, a note. A press on the research page's own button is not one of
+   them: it has a status line to say so in place, and throwing a full-bleed
+   overlay over the dashboard instead would bury that line under a modal nobody
+   asked for. Same check, no side effect. */
+function sendQuiet(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+    return true;
+  }
+  return false;
+}
+
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
 function renderSenses() {
@@ -462,7 +477,7 @@ function bind(v, scope) {
     marker in place, never throws, so one bad node never blanks the rest of the
     tree. a2uiNode itself is the last line of defense for anything those checks
     miss (e.g. `each` pointed at something that is not an array). */
-function a2uiNode(value, scope) {
+export function a2uiNode(value, scope) {
   try {
     return a2uiBuild(value, scope);
   } catch (err) {
@@ -782,6 +797,10 @@ function connect() {
     // shipped default arrives, so this is asked for here rather than there —
     // one socket for the page, opened in one place.
     socket.send(JSON.stringify({ type: "layout" }));
+    // The research page's past pages, the same "ask on open, resend on
+    // reconnect" treatment sessions/transcripts/layout already get above —
+    // research.js holds none of this connection's state itself.
+    socket.send(JSON.stringify({ type: "research.list" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -1039,6 +1058,16 @@ function custom(ev) {
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
+  } else if (ev.name === "research.list") {
+    researchList(value);
+  } else if (ev.name === "research.read") {
+    researchRead(value);
+  } else if (ev.name === "research.started") {
+    researchStarted(value);
+  } else if (ev.name === "research.done") {
+    researchDone(value);
+  } else if (ev.name === "research.error") {
+    researchError(value);
   }
 }
 
@@ -1050,6 +1079,7 @@ renderPanels();
 renderPage();
 renderReplaySessions();
 renderHistory();
+initResearch(sendQuiet, a2uiNode);
 loadDoctor();
 loadCatalog();
 connect();

@@ -148,6 +148,31 @@ BROKEN_PAGE_FIXTURE = {
     ],
 }
 
+# The research page's canned answers — hai-research is not spawned here (no
+# dependency crosses into this fake), so this stands in for the two reads
+# research.js drives on its own: the list it asks for on socket open, and the
+# read it asks for when a row is clicked. The panel value is the same shape
+# panel.panel() produces (a2ui-catalog.json's "panel"/"heading"/"text"), so it
+# renders through the identical a2uiNode this file already grades above.
+RESEARCH_LIST = {"pages": [
+    {"slug": "local-llm-eval", "title": "local LLM eval frameworks",
+     "updated": "2026-09-10T09:00:00", "status": "proposal", "claims": 2, "questions": 1},
+]}
+RESEARCH_PANEL = {
+    "component": "panel",
+    "children": [
+        {"component": "heading", "props": {"text": "local LLM eval frameworks"}},
+        {"component": "text", "props": {
+            "text": "lm-evaluation-harness is the most cited open eval runner."}},
+    ],
+}
+RESEARCH_READ = {
+    "slug": "local-llm-eval", "title": "local LLM eval frameworks",
+    "updated": "2026-09-10T09:00:00", "panel": RESEARCH_PANEL,
+    "markdown": "# local LLM eval frameworks\n\n"
+                "lm-evaluation-harness is the most cited open eval runner.",
+}
+
 posted: list[str] = []
 #: What the fake gateway answers a recording with. Two different strings on
 #: purpose: the page must show the partial and then *replace* it with the
@@ -289,6 +314,7 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/state.js": "../avatar/state.js",
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
+        "/research.js": "research.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}
@@ -457,6 +483,14 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "layout":
                 reply = {"type": "CUSTOM", "name": "layout.read",
                          "value": {"layout": TEST_LAYOUT}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "research.list":
+                reply = {"type": "CUSTOM", "name": "research.list", "value": RESEARCH_LIST}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "research.read":
+                reply = {"type": "CUSTOM", "name": "research.read", "value": RESEARCH_READ}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "layout.save":
@@ -970,7 +1004,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen"]
+            "terminal-screen", "research-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -1851,6 +1885,43 @@ def main() -> int:
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
                       f"stop armed then ended {first_tab}, "
                       f"{left[0]} still live and reopened after a reload", flush=True)
+            elif b["mode"] == "research":
+                # research.js asked for the list the moment the socket opened
+                # (same page, same connection as everything graded above), so
+                # the fake's canned RESEARCH_LIST should already be rendered —
+                # this is not waiting on a request this click causes.
+                rows = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#research-list .session-title')]"
+                        ".map(e => e.textContent)"
+                    ), lambda v: v == [p["title"] for p in RESEARCH_LIST["pages"]], 5)
+                if rows != [p["title"] for p in RESEARCH_LIST["pages"]]:
+                    return fail(f"the research list did not render on socket open: {rows}")
+                # The immediately-preceding "coding" leg reloads the page, and
+                # the catalog every a2ui panel renders through is re-fetched
+                # from scratch on every load (~1.5s, see the offline-fallback
+                # comment below) — clicking once and reading the DOM straight
+                # away can catch the panel rendered before its own catalog
+                # arrived. Re-clicking inside the poll (research.read answers
+                # freshly every time) rather than only re-reading is what
+                # makes this deterministic instead of a race against that load.
+                def click_and_read():
+                    cdp.evaluate("document.querySelector('#research-list .session').click()")
+                    return cdp.evaluate(
+                        "[...document.querySelectorAll('#research-panel .a2ui-heading')]"
+                        ".map(h => h.textContent)")
+                headings = until(click_and_read, lambda v: v == ["local LLM eval frameworks"], 5)
+                if headings != ["local LLM eval frameworks"]:
+                    return fail(f"clicking a research row did not render its panel: {headings}")
+                note = cdp.evaluate(
+                    "document.querySelector('.research-detail .reader-note').textContent")
+                if "review directory" not in note or "vault note" not in note:
+                    return fail(f"no visible proposal-not-a-vault-note line: {note!r}")
+                if cdp.evaluate("document.getElementById('research-read-full').hidden"):
+                    return fail("Read in full stayed hidden for a page with markdown")
+                print("ok research  list rendered on socket open, row click rendered "
+                      "its a2ui panel, review-directory note shown, Read in full armed",
+                      flush=True)
         # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
         # is the strip's shortcut back to cockpit — board took 1 when it was
         # added, so every mode's digit moved up one. Both go through real key

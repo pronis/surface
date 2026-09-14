@@ -264,17 +264,10 @@
       "rows": 12,
       "items": [
         {
-          "surface": "panels",
+          "surface": "research",
           "x": 0,
           "y": 0,
-          "w": 3,
-          "h": 12
-        },
-        {
-          "surface": "page",
-          "x": 3,
-          "y": 0,
-          "w": 5,
+          "w": 8,
           "h": 12
         },
         {

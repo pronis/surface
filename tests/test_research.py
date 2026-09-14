@@ -1,0 +1,291 @@
+"""The research tab's wire: `hai_research.py`'s subprocess seam, and the gateway around it.
+
+Every test here drives a scripted stand-in CLI (a `python -c`/tmp file, never
+`hai-research` itself) through `research.command`'s env override — the same
+shape `test_voice.py` uses for hai-voice, and for the same reason: this suite
+must run on a box with no wiki, no model, and no `hai-research` package
+installed at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import textwrap
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from hai_surface import research  # noqa: E402
+
+# Echoes back whatever subcommand and arguments it was called with, so a test
+# can assert the CLI was handed the slug or question it expects — the pipe is
+# what is under test here, not a wiki.
+ECHOES_ARGV = [sys.executable, "-c", "import sys, json; print(json.dumps({'argv': sys.argv[1:]}))"]
+# hai-research's own contract for a failure it saw coming: one JSON error on
+# stdout, exit 1.
+FAILS_WITH_JSON_ERROR = [
+    sys.executable, "-c",
+    "import sys, json; print(json.dumps({'error': 'wiki is locked'})); sys.exit(1)",
+]
+# A crash it did not see coming: nothing usable on stdout, a reason on stderr.
+FAILS_WITH_STDERR_ONLY = [
+    sys.executable, "-c",
+    "import sys; print('stack trace nobody wants on stdout', file=sys.stderr); sys.exit(1)",
+]
+# Exits clean but never printed the one JSON object the contract promises.
+PRINTS_GARBAGE = [sys.executable, "-c", "print('not json')"]
+
+
+def canned_page(**overrides) -> dict:
+    page = {
+        "slug": "why-the-sky-is-blue", "title": "Why the sky is blue",
+        "updated": "2026-09-12T00:00:00Z",
+        "panel": {"type": "panel", "title": "Why the sky is blue"},
+        "markdown": "# Why the sky is blue\n\nRayleigh scattering.\n",
+        "sources": ["https://example.com/rayleigh"], "unverified": [],
+    }
+    page.update(overrides)
+    return page
+
+
+# -- research.py: the subprocess seam ----------------------------------------
+
+
+def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
+    """A venv's `bin/hai-research` can be a symlink; following it can escape the venv."""
+    monkeypatch.delenv("HAI_RESEARCH_CLI", raising=False)
+    venv = tmp_path / "hai-research/.venv/bin"
+    venv.mkdir(parents=True)
+    (venv / "hai-research").symlink_to(sys.executable)
+
+    argv = research.command(repo_root=tmp_path / "hai-surface")
+    assert argv == [str(venv / "hai-research")]
+
+
+def test_an_override_is_taken_whole(monkeypatch):
+    monkeypatch.setenv("HAI_RESEARCH_CLI", "/opt/research/bin/ask --json")
+    assert research.command() == ["/opt/research/bin/ask", "--json"]
+
+
+async def test_listing_returns_the_parsed_object():
+    assert await research.listing(ECHOES_ARGV) == {"argv": ["list"]}
+
+
+async def test_read_passes_the_slug_through():
+    assert await research.read("some-slug", ECHOES_ARGV) == {"argv": ["show", "some-slug"]}
+
+
+async def test_run_passes_the_whole_question_through_argv_not_a_shell():
+    """Spaces in the question must survive as one argument, never a shell word-split."""
+    out = await research.run("is the sky blue on mars?", ECHOES_ARGV)
+    assert out == {"argv": ["ask", "is the sky blue on mars?"]}
+
+
+async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():
+    with pytest.raises(research.ResearchError, match="wiki is locked"):
+        await research.listing(FAILS_WITH_JSON_ERROR)
+
+
+async def test_a_failed_exit_with_no_usable_stdout_falls_back_to_stderr():
+    with pytest.raises(research.ResearchError, match="stack trace nobody wants"):
+        await research.listing(FAILS_WITH_STDERR_ONLY)
+
+
+async def test_a_clean_exit_with_no_json_object_is_still_an_error():
+    with pytest.raises(research.ResearchError, match="not one JSON object"):
+        await research.listing(PRINTS_GARBAGE)
+
+
+async def test_a_missing_cli_says_so_rather_than_hanging():
+    with pytest.raises(research.ResearchError, match="is hai-research installed"):
+        await research.listing(["/nonexistent/hai-research"])
+
+
+# -- gateway wiring -----------------------------------------------------------
+
+from websockets.asyncio.client import connect  # noqa: E402
+
+from hai_surface.agui import EventType as AG  # noqa: E402
+from hai_surface.config import Config  # noqa: E402
+from hai_surface.gateway import Gateway  # noqa: E402
+
+TOKEN = "shared-local-token"
+
+
+@pytest.fixture
+async def running():
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        yield gateway, f"ws://127.0.0.1:{port}"
+
+
+async def drain_snapshot(ws) -> None:
+    """Consume both connect-time snapshots (state, then messages) before anything else."""
+    while json.loads(await ws.recv())["type"] != AG.MESSAGES_SNAPSHOT:
+        pass
+
+
+async def next_named(ws, name, limit=20):
+    for _ in range(limit):
+        ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        if ev.get("name") == name:
+            return ev
+    raise AssertionError(f"never saw {name}")
+
+
+async def test_research_list_answers_only_the_asking_client(running, tmp_path, monkeypatch):
+    script = tmp_path / "list.py"
+    script.write_text("import json\nprint(json.dumps({'pages': [{'slug': 'a'}]}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
+            connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
+        await drain_snapshot(asker)
+        await drain_snapshot(bystander)
+        await asker.send(json.dumps({"type": "research.list"}))
+        ev = await next_named(asker, "research.list")
+        assert ev["value"] == {"pages": [{"slug": "a"}]}
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(bystander.recv(), 0.3)
+
+
+async def test_research_read_passes_the_slug_and_reports_a_cli_error(
+    running, tmp_path, monkeypatch
+):
+    script = tmp_path / "show_fails.py"
+    script.write_text(
+        "import sys, json\nprint(json.dumps({'error': 'no such page'}))\nsys.exit(1)\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.read", "slug": "missing"}))
+        ev = await next_named(ws, "research.read")
+        assert ev["value"] == {"error": "no such page"}
+
+
+async def test_a_research_run_is_visible_to_every_attached_body(
+    running, tmp_path, monkeypatch
+):
+    page = canned_page()
+    script = tmp_path / "ask.py"
+    script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
+            connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
+        await drain_snapshot(asker)
+        await drain_snapshot(bystander)
+
+        await asker.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+        started = await next_named(asker, "research.started")
+        assert started["value"] == {"question": "why is the sky blue?"}
+
+        done = await next_named(asker, "research.done")
+        assert done["value"] == page
+
+        # The whole run is broadcast, not answered to the asker alone: the
+        # engine starts one through hai-research's plugin, over a socket that
+        # is not the window the owner is watching, and a private exchange there
+        # would leave the cockpit's research page blank for the whole run.
+        assert (await next_named(bystander, "research.started"))["value"] == {
+            "question": "why is the sky blue?"
+        }
+        panel = await next_named(bystander, "a2ui.panel")
+        assert panel["value"] == page["panel"]
+        assert (await next_named(bystander, "research.done"))["value"] == page
+
+
+async def test_a_finished_run_announces_itself_as_a_notification(
+    running, tmp_path, monkeypatch
+):
+    # `research.done` reaches a body that renders panels and nobody else. A run
+    # takes minutes and outlives the reply that asked for it, so the owner is
+    # somewhere else when it lands — and the only thing the avatar draws is a
+    # notification. Same event a desktop `Notify` becomes, so it replays too.
+    page = canned_page(sources=["https://a.example", "https://b.example"])
+    script = tmp_path / "ask.py"
+    script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+        await next_named(ws, "research.done")
+
+        toast = await asyncio.wait_for(next_named(ws, "notification"), 2)
+        assert toast["value"]["app"] == "HAI OS"
+        assert toast["value"]["summary"] == "Research finished"
+        assert "Why the sky is blue" in toast["value"]["body"]
+        assert "2 sources" in toast["value"]["body"]
+
+
+async def test_a_failed_run_says_so_on_the_surface_rather_than_only_in_the_log(
+    running, tmp_path, monkeypatch
+):
+    script = tmp_path / "ask_fails.py"
+    script.write_text(
+        "import sys, json\nprint(json.dumps({'error': 'the web run died'}))\nsys.exit(1)\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+        await next_named(ws, "research.error")
+
+        toast = await asyncio.wait_for(next_named(ws, "notification"), 2)
+        assert toast["value"]["summary"] == "Research failed"
+        assert "the web run died" in toast["value"]["body"]
+
+
+async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawned(
+    running, tmp_path, monkeypatch
+):
+    """A CLI that would hang if it were ever invoked — proof nothing spawned it."""
+    hang = tmp_path / "hang.py"
+    hang.write_text("import time\ntime.sleep(60)\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {hang}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "  "}))
+        ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+        assert "1-500" in ev["value"]["error"]
+
+        await ws.send(json.dumps({"type": "research.run", "question": "x" * 501}))
+        ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+        assert "1-500" in ev["value"]["error"]
+
+
+async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):
+    gate = tmp_path / "go"
+    page = canned_page()
+    script = tmp_path / "slow_ask.py"
+    script.write_text(textwrap.dedent(f"""
+        import json, os, time
+        while not os.path.exists({str(gate)!r}):
+            time.sleep(0.01)
+        print(json.dumps({page!r}))
+    """))
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+
+        await ws.send(json.dumps({"type": "research.run", "question": "first"}))
+        await next_named(ws, "research.started")
+
+        await ws.send(json.dumps({"type": "research.run", "question": "second"}))
+        blocked = await next_named(ws, "research.error")
+        assert "already going" in blocked["value"]["error"]
+
+        gate.write_text("go")
+        done = await next_named(ws, "research.done")
+        assert done["value"] == page

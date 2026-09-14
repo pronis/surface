@@ -427,12 +427,23 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-user { align-self: flex-end; background: rgba(var(--teal), .1); border: 1px solid rgba(var(--teal), .2); color: var(--ink); }
 .msg-assistant { align-self: flex-start; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
-.compose textarea {
+/* The research form's single-line input is the same field, just not a
+   textarea — one rule for both rather than a second one that would only ever
+   drift from this. */
+.compose textarea, .compose input[type="text"] {
   flex: 1; resize: none; font: inherit; font-size: var(--fs-3); background: var(--layer-1); color: var(--ink);
   border: 1px solid var(--hair); border-radius: var(--r-s); padding: 6px 8px;
 }
-.compose textarea:focus { outline: 0; border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
+.compose textarea:focus, .compose input[type="text"]:focus { outline: 0; border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
 .compose button { align-self: flex-end; }
+
+/* Research: a form on top, then two columns — past pages on the left (the
+   same .history/.session look the coding-session list already uses, so a
+   third list style is never invented), the selected one's rendered panel on
+   the right. */
+.research-body { display: flex; gap: 10px; flex: 1; min-height: 0; }
+#research-list { flex: 0 0 200px; }
+.research-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 
 /* Five short lines, kept whole however squeezed the column is: Morning, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's

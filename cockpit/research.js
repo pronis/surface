@@ -1,0 +1,177 @@
+/* The research page: a question typed here becomes a page in hai-research's
+   review directory, never a vault note written straight to the wiki without a
+   look. This module owns the DOM inside `[data-surface="research"]` only —
+   the socket itself, and the a2ui catalog every panel renders through, both
+   live in app.js, so this file is handed a `send` function and app.js's own
+   `a2uiNode` rather than opening a second connection or a second renderer
+   (PAGE_FORMAT.md already says a new renderer is the wrong answer).
+
+   Wire shapes, the contract three pieces built to together:
+     -> {"type":"research.list"}                    <- CUSTOM research.list  {pages:[...]}
+     -> {"type":"research.read","slug":...}         <- CUSTOM research.read  {slug,title,updated,panel,markdown}
+     -> {"type":"research.run","question":...}      <- CUSTOM research.started {question}
+                                                     <- CUSTOM research.done    {slug,title,updated,panel,markdown,sources,unverified}
+                                                     <- CUSTOM research.error   {error}
+   The three run frames are broadcast to every attached body, not answered to
+   the asker alone: the engine starts a run through hai-research's plugin, over
+   a socket that is not the window being watched. Only a refusal (empty or
+   overlong question, a run already going) stays private to whoever asked.
+   `/avatar/mode` goes to `research` for the same span, which is what the orb
+   and the mode badge read.
+   Every value above is untrusted network input, so — same rule as reader.js —
+   nothing here uses innerHTML; every string lands as a text node or as
+   textContent. */
+
+import { openReader, renderMarkdown, readerWhen } from "./reader.js";
+
+const $ = (id) => document.getElementById(id);
+
+const node = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+};
+
+let els = null;
+let send = null;
+let a2uiNode = null;
+let pages = [];
+let running = false;
+let selected = { title: "", sub: "", markdown: "" };
+
+function elements() {
+  if (!els) {
+    els = {
+      form: $("research-form"), input: $("research-question"), ask: $("research-ask"),
+      status: $("research-status"), list: $("research-list"), panel: $("research-panel"),
+      readFull: $("research-read-full"),
+    };
+  }
+  return els;
+}
+
+function setBusy(busy) {
+  running = busy;
+  const e = elements();
+  e.ask.disabled = busy;
+  e.input.disabled = busy;
+}
+
+function renderList() {
+  const e = elements();
+  e.list.replaceChildren();
+  if (!pages.length) {
+    e.list.append(node("p", "empty",
+      "No research pages yet. Ask a question above to start one."));
+    return;
+  }
+  for (const page of pages) {
+    const row = node("button", "session");
+    row.type = "button";
+    row.append(node("span", "session-title", page.title || page.slug || "(untitled)"));
+    const meta = node("span", "session-meta");
+    meta.append(
+      node("span", "chip", page.status || "proposal"),
+      node("span", "session-when", page.updated ? readerWhen(page.updated) : ""),
+    );
+    row.append(meta);
+    row.onclick = () => {
+      e.panel.replaceChildren(node("p", "empty", "Reading…"));
+      e.readFull.hidden = true;
+      if (!send({ type: "research.read", slug: page.slug })) {
+        e.panel.replaceChildren(node("p", "empty",
+          "The gateway is not connected, so this cannot be read here yet."));
+      }
+    };
+    e.list.append(row);
+  }
+}
+
+/** research.read and research.done overlap on this exact shape — one page
+    selected, rendered as the same a2ui value every other panel uses. */
+function showPage(value) {
+  const e = elements();
+  if (!value || value.error) {
+    e.panel.replaceChildren(node("p", "empty", (value && value.error) || "Could not read that page."));
+    e.readFull.hidden = true;
+    return;
+  }
+  e.panel.replaceChildren(a2uiNode(value.panel));
+  selected = {
+    title: value.title || value.slug || "research",
+    sub: value.slug ? `${value.slug} · review proposal` : "review proposal",
+    markdown: value.markdown || "",
+  };
+  e.readFull.hidden = !selected.markdown;
+}
+
+export function initResearch(sendMessage, panelRenderer) {
+  send = sendMessage;
+  a2uiNode = panelRenderer;
+  const e = elements();
+  e.form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const question = e.input.value.trim();
+    if (!question || running) return;
+    setBusy(true);
+    e.status.textContent = `Researching: "${question}"…`;
+    if (!send({ type: "research.run", question })) {
+      e.status.textContent = "The gateway is not connected.";
+      setBusy(false);
+    }
+  });
+  e.readFull.addEventListener("click", () => {
+    if (!selected.markdown) return;
+    renderMarkdown(openReader(selected.title, selected.sub), selected.markdown);
+  });
+}
+
+export function researchList(value) {
+  pages = (value && value.pages) || [];
+  renderList();
+  if (running) {
+    // app.js asks for this list on every socket open, so arriving here mid-run
+    // means the connection dropped and came back. The gateway answers a run on
+    // the socket that asked for it, so that answer can no longer reach us — and
+    // a form left disabled waiting for it is dead until the page is reloaded.
+    // The run itself may well have finished and written its page, which is why
+    // this points at the list rather than claiming the run failed.
+    setBusy(false);
+    elements().status.textContent =
+      "The connection dropped during that run. If it finished, its page is in the list.";
+  }
+}
+
+export function researchRead(value) {
+  showPage(value);
+}
+
+export function researchStarted(value) {
+  // Broadcast, not an answer to this page's own submit: a run the engine
+  // started through hai-research's plugin lands here too, and the form has to
+  // lock for that one as well — the gateway allows only one run at a time.
+  setBusy(true);
+  elements().status.textContent = `Researching: "${(value && value.question) || ""}"…`;
+}
+
+export function researchDone(value) {
+  const e = elements();
+  if (value && value.slug) {
+    // hai-research slugs a page from the question itself, so asking the same
+    // thing twice updates one page on disk. Dropping the old row first keeps
+    // the list a view of the wiki rather than a log of runs.
+    pages = pages.filter((p) => p.slug !== value.slug);
+    pages.unshift({ slug: value.slug, title: value.title, updated: value.updated });
+    renderList();
+  }
+  showPage(value);
+  e.status.textContent = "";
+  e.input.value = "";
+  setBusy(false);
+}
+
+export function researchError(value) {
+  elements().status.textContent = (value && value.error) || "The research run failed.";
+  setBusy(false);
+}

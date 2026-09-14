@@ -81,6 +81,11 @@ class Translator:
         self._messages: dict[str, str] = {}
         self._avatar_mode = "idle"
         self._speaking = False
+        # A research run outlives the turn that started it: `hai-research ask`
+        # takes minutes and the engine's tool call returns as soon as the run
+        # is accepted, so without this the orb falls back to idle while the
+        # box is still reading.
+        self._researching = False
         # True while a terminal this surface launched is producing output. The
         # engine's own events say nothing about a coding agent in a terminal —
         # it runs beside the engine, not through it — so without this the orb
@@ -105,6 +110,18 @@ class Translator:
             )
         ]
 
+    def _rest(self) -> str:
+        """The mode to fall back to once whatever was transient has finished.
+
+        Anything long-running the orb should keep showing lives here, so every
+        "and now what" branch agrees instead of each one naming "idle".
+        """
+        if self._researching:
+            return "research"
+        if self._tool_open():
+            return "working"
+        return "idle"
+
     def _terminal(self, thread_id: str, busy: bool) -> list[dict]:
         """Raise the orb to `working` while a terminal is busy, and only lower
         what this raised: an engine turn that is thinking or speaking owns the
@@ -117,7 +134,7 @@ class Translator:
             return self._mode("working", thread_id) if self._avatar_mode == "idle" else []
         if self._avatar_mode != "working" or self._tool_open():
             return []
-        return self._mode("idle", thread_id)
+        return self._mode(self._rest(), thread_id)
 
     # -- the bus ------------------------------------------------------------
 
@@ -148,7 +165,7 @@ class Translator:
         if name == "inference_start":
             return self._mode("thinking", thread)
         if name == "inference_end":
-            return self._mode("working" if self._tool_open() else "idle", thread)
+            return self._mode(self._rest(), thread)
         if name in _IMPAIRED_EVENTS:
             return self._impaired(name, thread, data)
         if name in ("channel_message_received", "channel_message_sent"):
@@ -323,7 +340,7 @@ class Translator:
             ),
         ]
         if not self._speaking and not self._tool_open():
-            out.extend(self._mode("thinking" if self._runs else "idle", thread))
+            out.extend(self._mode("thinking" if self._runs else self._rest(), thread))
         return out
 
     # -- degradation and approvals -----------------------------------------
@@ -415,4 +432,17 @@ class Translator:
         thread = thread_id or self.session_id
         if on:
             return self._mode("speaking", thread)
-        return self._mode("working" if self._tool_open() else "idle", thread)
+        return self._mode(self._rest(), thread)
+
+    def research(self, on: bool, thread_id: str | None = None) -> list[dict]:
+        """A research run started or finished: its own mode, not `working`.
+
+        Asked for by name — "it should show research instead of thinking if it
+        is doing that" — and it is the mode both bodies read, so the orb and
+        the cockpit badge cannot disagree about it.
+        """
+        self._researching = on
+        thread = thread_id or self.session_id
+        if on:
+            return self._mode("research", thread)
+        return self._mode(self._rest(), thread)

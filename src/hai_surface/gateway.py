@@ -9,13 +9,15 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import uuid
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import layout, notes, terminal, transcripts, voice
+from hai_surface import layout, notes, research, terminal, transcripts, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import SURFACE, Config, token_for
@@ -64,6 +66,80 @@ def reply_text(chunk: dict) -> str:
     """
     choices = chunk.get("choices") or [{}]
     return str((choices[0].get("delta") or {}).get("content") or "")
+
+
+# A period after one of these (case-insensitively) is an abbreviation, not a
+# sentence end. Multi-dot ones ("e.g.", "i.e.") are keyed by everything but
+# the final dot, since that dot is the one the splitter is deciding about.
+_ABBREVIATIONS = {
+    "dr", "mr", "mrs", "ms", "prof", "st", "vs", "e.g", "i.e", "etc", "fig", "no",
+}
+# A terminator not followed by whitespace is either mid-word (an abbreviation
+# like "Dr.Smith" has none of this class's exceptions to worry about, since
+# there is nothing here to split on yet) or inside a number ("3.14", "v1.2.3")
+# — both cases the splitter should leave for the next `feed()` to resolve.
+_TERMINATOR_RE = re.compile(r"[.!?]\s+")
+
+
+class _SentenceSplitter:
+    """Turns a stream of text fragments into whole sentences, holding back
+    whatever hasn't been confirmed complete yet.
+
+    Speaking a reply as it streams means deciding, from a partial string,
+    where one sentence ends and the next begins — and a period alone does not
+    say that ("Dr.", "3.14", "v1.2.3" all contain one that isn't a sentence
+    end). Requiring the terminator to be followed by whitespace already rules
+    out a decimal or a version number, whose internal dots never have space
+    after them; only the abbreviation and initial cases need a lookback.
+    """
+
+    def __init__(self) -> None:
+        self._buffer = ""
+
+    def feed(self, text: str) -> list[str]:
+        """Whole sentences newly confirmed by `text`; the rest stays buffered."""
+        self._buffer += text
+        sentences = []
+        pos = 0
+        for match in _TERMINATOR_RE.finditer(self._buffer):
+            if match.start() < pos or self._is_false_end(match.start()):
+                continue
+            sentences.append(self._buffer[pos:match.end()])
+            pos = match.end()
+        self._buffer = self._buffer[pos:]
+        return sentences
+
+    def flush(self) -> str:
+        """Whatever never reached a confirmed sentence end, once the stream is done."""
+        remainder, self._buffer = self._buffer, ""
+        return remainder
+
+    def _is_false_end(self, period_index: int) -> bool:
+        """True for an abbreviation or an initial — a "." the splitter must not act on."""
+        if self._buffer[period_index] != ".":
+            return False  # "!" and "?" have no abbreviated form to guard against
+        start = period_index
+        while start > 0 and not self._buffer[start - 1].isspace():
+            start -= 1
+        token = self._buffer[start:period_index].strip("\"'()[]{}")
+        if token.lower() in _ABBREVIATIONS:
+            return True
+        return len(token) == 1 and token.isalpha() and token.isupper()
+
+
+def _landed(question: str, result: dict) -> str:
+    """The body of the notification a finished research run announces itself with.
+
+    Title and source count, never the page: a toast the owner reads in passing
+    says what landed and how well cited it is, and the page itself is already on
+    every surface as a panel."""
+    title = str(result.get("title") or question)
+    sources = result.get("sources")
+    count = len(sources) if isinstance(sources, list) else 0
+    cited = f"{count} source{'' if count == 1 else 's'}"
+    if result.get("unverified"):
+        cited += ", some claims unverified"
+    return f"{title} ({cited})."
 
 
 class _Client:
@@ -132,6 +208,25 @@ class Gateway:
         self._speaker: voice.Speaker | None = None
         self._speaker_task: asyncio.Task | None = None
         self._speaker_pump: asyncio.Task | None = None
+        # One future per `say()` still waiting to be heard out or cut off, in
+        # the order hai-voice was handed them — `Speaker.finished()` reports in
+        # that same order, so this is what lets a caller wait on one utterance
+        # among several sharing the one long-lived process.
+        self._say_waiters: deque[asyncio.Future[bool]] = deque()
+        # The current turn's stop switch: set by `hush()` so the feeder in
+        # `run_chat` stops queuing this turn's remaining sentences. Only one
+        # turn is ever being spoken at a time, same assumption `_speaker` and
+        # the rest of this state already make.
+        self._active_speech_hush: asyncio.Event | None = None
+        # A reference to the running `_speak_turn`, so asyncio does not garbage
+        # collect it mid-turn — never awaited here, same fire-and-forget shape
+        # as `_speaker_pump` above.
+        self._speak_task: asyncio.Task | None = None
+        # The one `hai-research ask` in flight, if any — checked so a second
+        # `research.run` while this is running is refused rather than queued
+        # or raced against it (both would write into the same wiki slug logic
+        # hai-research owns, which this gateway has no business arbitrating).
+        self._research_task: asyncio.Task | None = None
 
     # -- ingest -------------------------------------------------------------
 
@@ -309,6 +404,13 @@ class Gateway:
         elif kind == "layout.save":
             await self.private(connection, "layout.saved",
                                lambda: {"layout": layout.write(message.get("layout"))})
+        elif kind == "research.list":
+            await self.private_async(connection, "research.list", research.listing)
+        elif kind == "research.read":
+            await self.private_async(connection, "research.read",
+                                     lambda: research.read(str(message.get("slug") or "")))
+        elif kind == "research.run":
+            await self.research_run(connection, message)
 
     async def private(
         self, connection: ServerConnection, name: str, produce: Callable[[], dict]
@@ -334,6 +436,136 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    async def private_async(
+        self, connection: ServerConnection, name: str, produce: Callable[[], Awaitable[dict]]
+    ) -> None:
+        """Like `private`, for a producer that is already a coroutine.
+
+        A subprocess spawn does not block the event loop the way a disk read
+        does, so there is nothing here for `asyncio.to_thread` to buy — the
+        producer is simply awaited instead. Everything `private`'s own
+        docstring says about answering one client and never reaching the
+        session log holds here too.
+        """
+        thread = self.translator.session_id
+        try:
+            value = await produce()
+        except Exception as exc:  # noqa: BLE001 - a bad request must not kill the socket
+            logger.warning("%s failed: %s", name, exc)
+            value = {"error": str(exc)}
+        await connection.send(json.dumps(
+            self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
+        ))
+
+    async def research_run(self, connection: ServerConnection, message: dict) -> None:
+        """Start one `hai-research ask`, broadcast to every attached body.
+
+        A refusal below is private — it answers a request only this client
+        made — but the run itself is not: the engine starts one through
+        hai-research's plugin, whose socket is not the window the owner is
+        watching, so a private `research.started` would leave the cockpit's
+        research page blank for the whole run.
+
+        Checked and refused here, before anything is spawned: a question that
+        cannot succeed (empty, or past hai-research's own cap) and a second
+        run while one is already going, which would either race the first
+        into the same wiki or double the minutes-long wait for no reason.
+        """
+        question = str(message.get("question") or "").strip()
+        if self._research_task is not None and not self._research_task.done():
+            await self._research_frame(
+                connection, "research.error", {"error": "a research run is already going"}
+            )
+            return
+        if not question or len(question) > research.MAX_QUESTION:
+            await self._research_frame(connection, "research.error", {
+                "error": f"a research question must be 1-{research.MAX_QUESTION} characters",
+            })
+            return
+        # The task is created — and so claims the "one run at a time" slot —
+        # before anything here awaits. Sending `research.started` first and
+        # scheduling the task after would leave a gap where a second
+        # `research.run`, arriving while that send is in flight, reads
+        # `_research_task` as still empty and starts a race instead of a
+        # refusal.
+        self._research_task = asyncio.create_task(self._run_research(question))
+        await self.emit(
+            self.translator.research(True)
+            + [event(AG.CUSTOM, self.translator.session_id,
+                     name="research.started", value={"question": question})]
+        )
+
+    async def _run_research(self, question: str) -> None:
+        """The run itself, off the message handler so the socket stays live for it.
+
+        A crashed or slow CLI ends the run with `research.error` rather than
+        raising: the surface stays up and the orb comes back off `research`
+        either way, which a raised exception here would not do.
+        """
+        try:
+            result = await research.run(question)
+        except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
+            logger.warning("research.run failed: %s", exc)
+            await self.emit(
+                self.translator.research(False)
+                + [event(AG.CUSTOM, self.translator.session_id,
+                         name="research.error", value={"error": str(exc)})]
+            )
+            await self._announce(
+                "Research failed", f"{question}\n\n{exc}", urgency=2
+            )
+            return
+        # Broadcast: the finished panel is the one part every attached body
+        # should show, and `state.REPLAYED_CUSTOM` already carries
+        # `a2ui.panel`, so a client that reconnects later gets it back free.
+        thread = self.translator.session_id
+        # Only a panel that is actually there is broadcast. A `null` value would
+        # reach every attached body and render as the catalog's unknown-node
+        # placeholder — a visible artifact in everyone's window for a run that
+        # otherwise succeeded, and the asking client still gets the whole
+        # payload below either way.
+        panel = result.get("panel")
+        if isinstance(panel, dict):
+            await self.emit([event(AG.CUSTOM, thread, name="a2ui.panel", value=panel)])
+        await self.emit(
+            self.translator.research(False)
+            + [event(AG.CUSTOM, thread, name="research.done", value=result)]
+        )
+        # A run takes minutes and outlives the reply that started it, so the
+        # owner is somewhere else when it lands. `research.done` reaches an
+        # attached body that renders panels and nobody else; a notification is
+        # what the avatar actually draws (2026-09-14). Same door a desktop
+        # `Notify` comes through, so it replays on reconnect like any other.
+        await self._announce("Research finished", _landed(question, result))
+
+    async def _announce(self, summary: str, body: str, *, urgency: int = 1) -> None:
+        """One notification from inside this process, exactly as if it had arrived
+        on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
+        outside daemon to hand it to and no second notification system to build."""
+        await self.ingest_bus(
+            {
+                "type": "notification",
+                "data": {
+                    "app_name": "HAI OS",
+                    "summary": summary,
+                    "body": body,
+                    "urgency": urgency,
+                },
+            }
+        )
+
+    async def _research_frame(self, connection: ServerConnection, name: str, value: dict) -> None:
+        """One private CUSTOM frame to the asking client, quiet if it has since disconnected.
+
+        `research.run` can take minutes; the page that asked is free to close
+        in the meantime, and a dead socket here is not this gateway's problem
+        to raise — same suppression `_pump_partials` uses for the same reason.
+        """
+        with contextlib.suppress(ConnectionClosed):
+            await connection.send(json.dumps(
+                self.stamp(event(AG.CUSTOM, self.translator.session_id, name=name, value=value))
+            ))
 
     async def transcribe(self, connection: ServerConnection, message: dict) -> None:
         """Turn the dock's recording into text, and answer only the page that sent it.
@@ -625,11 +857,16 @@ class Gateway:
                 event(AG.TEXT_MESSAGE_END, thread, messageId=message_id),
             ])
         started = False
-        # ponytail: the whole reply is spoken once it is finished, so the box is
-        # silent while the model is still writing. Speaking sentence by sentence
-        # as they arrive is the upgrade, and needs a sentence splitter that does
-        # not cut on "Dr." — worth it once replies are long enough to wait for.
-        spoken = []
+        # Sentences reach the speaker as they complete, not once the whole
+        # reply is written — fed to `_speak_turn` as a background task so a
+        # slow-to-speak turn never stalls this loop's own text streaming or
+        # the connection's read loop (which is what a later barge-in needs
+        # free to arrive on).
+        splitter = _SentenceSplitter()
+        hushed = asyncio.Event()
+        self._active_speech_hush = hushed
+        sentences: asyncio.Queue[str | None] = asyncio.Queue()
+        self._speak_task = asyncio.create_task(self._speak_turn(sentences, hushed))
         try:
             async for chunk in self._chat(request):
                 if not started:
@@ -640,15 +877,22 @@ class Gateway:
                 if chunk.get("event"):
                     await self.emit(self.translator.named(chunk["event"], chunk.get("data") or {}))
                 else:
-                    spoken.append(reply_text(chunk))
                     await self.ingest_chat_chunk(chunk)
+                    for sentence in splitter.feed(reply_text(chunk)):
+                        sentences.put_nowait(sentence)
         except Exception as exc:  # noqa: BLE001 - a failed turn is a surface event
             logger.warning("chat relay failed: %s", exc)
             await self.emit(
                 self.translator.named("agent_tick_error", {"error": str(exc)})
             )
+            # Whatever was already split off and queued still gets said — it
+            # is finished text. What was never confirmed complete is not.
+            sentences.put_nowait(None)
             return
-        await self.say("".join(spoken))
+        tail = splitter.flush()
+        if tail:
+            sentences.put_nowait(tail)
+        sentences.put_nowait(None)
 
     def serve(self):
         """Async context manager yielding the running server."""

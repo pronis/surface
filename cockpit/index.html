@@ -117,6 +117,29 @@
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
   </section>
+  <!-- hai-research's CLI, spawned by hai-surface's gateway (research.py) — a
+       question in, a page in the review directory back. The rendered panel is
+       never a vault note: it is a proposal sitting where the owner still has
+       to read it, same a2ui catalog every other panel here renders through. -->
+  <section class="panel" data-surface="research">
+    <h2>Research</h2>
+    <form id="research-form" class="compose">
+      <input id="research-question" type="text" maxlength="500"
+             placeholder="Ask a research question…" autocomplete="off">
+      <button id="research-ask" type="submit">Research</button>
+    </form>
+    <p id="research-status" class="reader-note"></p>
+    <div class="research-body">
+      <div id="research-list" class="history"><p class="empty">Looking for past research…</p></div>
+      <div class="research-detail">
+        <p class="reader-note">A page here is a proposal in the review directory, not a vault note.</p>
+        <div id="research-panel" class="a2ui-page-body">
+          <p class="empty">Pick a page on the left, or ask a question above.</p>
+        </div>
+        <button id="research-read-full" type="button" hidden>Read in full</button>
+      </div>
+    </div>
+  </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
        allowlist, announced by terminals.toml on connect; there is no field to
        type a command into, on purpose. -->

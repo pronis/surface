@@ -18,7 +18,7 @@
   // was empty pixels between the face and whatever the dock says next.
   let W = 320, H = 320, CX = W / 2, CY = H / 2;
   const ORB_R = 86, RING_R = ORB_R + 16, RING_W = 7;
-  const STATES = ["idle", "listening", "thinking", "speaking", "working"];
+  const STATES = ["idle", "listening", "thinking", "research", "speaking", "working"];
   const CUES = ["success", "uncertainty", "warning"];
   const CUE_MS = 1200;
 
@@ -32,6 +32,9 @@
     thinking:  { color: "139,92,246", alpha: [0.75, 0.85], period: 2.0, spin: true },
     speaking:  { color: "245,158,11", alpha: [0.55, 1.00], period: 0.6, spin: false },
     working:   { color: "245,158,11", alpha: [0.75, 0.85], period: 0.5, spin: true },
+    // Research is minutes of reading, not a turn: its own blue, and the
+    // slowest spin on the table, so a glance tells it from thinking.
+    research:  { color: "56,189,248", alpha: [0.45, 0.80], period: 3.0, spin: true },
   };
   // A cue is a 1.2s ring override, same three names as the Rive body's
   // triggers; warning is nexus's own red, success/uncertainty extend its
@@ -187,8 +190,8 @@
   }
 
   // Mouths, one per state, all in the ring's current colour: a flat line when
-  // idle, an arc while listening, three bouncing dots while thinking or
-  // working, and bars driven by the live viseme while speaking — the same
+  // idle, an arc while listening, three bouncing dots while thinking, working
+  // or researching, and bars driven by the live viseme while speaking — the same
   // openness the highlight uses, so a viseme stream and the scripted babble
   // both read as speech.
   function drawMouth(rgb, t, open) {
@@ -209,8 +212,10 @@
       ctx.moveTo(CX - 9 * S, y - 0.5 * S);
       ctx.quadraticCurveTo(CX, y + 6.5 * S, CX + 9 * S, y - 0.5 * S);
       ctx.stroke();
-    } else if (state === "thinking" || state === "working") {
-      const period = state === "working" ? 0.8 : 1.2;
+    } else if (state === "thinking" || state === "working" || state === "research") {
+      // Anything but `speaking` has to be named here: the last branch is the
+      // viseme bars, and an unnamed state would draw a mouth talking.
+      const period = state === "working" ? 0.8 : state === "research" ? 1.8 : 1.2;
       for (let i = 0; i < 3; i++) {
         const ph = ((t + i * period / 6) % period) / period;
         // Up and down over the first half of the period, resting the second.
@@ -291,7 +296,7 @@
       return;
     }
 
-    // Spin states (thinking/working): a faint full ring plus a brighter arc
+    // Spin states (thinking/working/research): a faint full ring plus a brighter arc
     // sweeping around it once every `period` seconds.
     ctx.save();
     ctx.strokeStyle = `rgba(${spec.color},0.18)`;

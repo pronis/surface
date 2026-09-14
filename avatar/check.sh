@@ -65,7 +65,7 @@ shoot() {
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
 
-for s in idle listening thinking working; do shoot "$s" "state=$s"; done
+for s in idle listening thinking research working; do shoot "$s" "state=$s"; done
 shoot speaking "state=speaking"
 shoot notification "$NOTIF_Q"
 shoot notification2 "$NOTIF2_Q"
@@ -74,6 +74,7 @@ python3 - \
   "$(dump 'state=idle' 1200)" \
   "$(dump 'state=listening' 1200)" \
   "$(dump 'state=thinking' 1200)" \
+  "$(dump 'state=research' 1200)" \
   "$(dump 'state=speaking' 1200)" \
   "$(dump 'state=working' 1200)" \
   "$(dump 'state=speaking' 300)" \
@@ -87,8 +88,8 @@ python3 - \
 <<'PY'
 import json, os, sys
 
-names = ["idle", "listening", "thinking", "speaking", "working"]
-dumps = [json.loads(a) for a in sys.argv[1:6]]
+names = ["idle", "listening", "thinking", "research", "speaking", "working"]
+dumps = [json.loads(a) for a in sys.argv[1:7]]
 for name, d in zip(names, dumps):
     assert d["ready"] and not d["error"], (name, d)
     assert d["frames"] > 0, (name, "canvas did not advance", d)
@@ -96,32 +97,32 @@ for name, d in zip(names, dumps):
     assert d["fallback"] is True, (name, "this body is always the procedural orb, no art asset to fall back from", d)
     print(f"ok {name:<9} frames={d['frames']} viseme={d['viseme']} cue={d['cue']}")
 
-v1 = json.loads(sys.argv[6])
-v2 = json.loads(sys.argv[7])
+v1 = json.loads(sys.argv[7])
+v2 = json.loads(sys.argv[8])
 assert v1["viseme"] != v2["viseme"], ("viseme did not change while speaking", v1, v2)
 print(f"ok viseme    changed while speaking: {v1['viseme']} -> {v2['viseme']}")
 
-c1 = json.loads(sys.argv[8])
-c2 = json.loads(sys.argv[9])
+c1 = json.loads(sys.argv[9])
+c2 = json.loads(sys.argv[10])
 assert c1["cue"] == "success", ("cue not set right after fireCue", c1)
 assert c2["cue"] is None, ("cue did not clear within 2s", c2)
 print("ok cue       fires then clears within 2s")
 
-n = json.loads(sys.argv[10])
+n = json.loads(sys.argv[11])
 assert n["cue"] == "uncertainty", ("notification did not fire its acknowledging cue", n)
 print("ok notify    acknowledging cue fires: uncertainty")
 
-n2 = json.loads(sys.argv[11])
+n2 = json.loads(sys.argv[12])
 assert n2["cue"] == "warning", ("urgency-2 notification did not fire its warning cue", n2)
 print("ok notify    urgency-2 acknowledging cue fires: warning")
 
-t1 = json.loads(sys.argv[12])
+t1 = json.loads(sys.argv[13])
 assert t1["visible"] and t1["dismissals"] == 0, ("toast did not show", t1)
 assert t1["app"] == "Signal" and t1["summary"] == "New message", ("toast fields wrong", t1)
 assert t1["body"] == "a collaborator: call at 4?" and t1["urgency"] == 1, ("toast fields wrong", t1)
 print(f"ok toast     shown: {t1['app']!r} / {t1['summary']!r} / {t1['body']!r}")
 
-t2 = json.loads(sys.argv[13])
+t2 = json.loads(sys.argv[14])
 assert not t2["visible"] and t2["dismissals"] == 1, ("toast did not auto-dismiss", t2)
 print("ok toast     auto-dismissed on its own")
 
@@ -133,5 +134,5 @@ for name in names:
     assert size > floor, (name, "screenshot too small, looks blank", size, path)
     print(f"ok shot      {path} {size}B")
 
-print("OK: code-built body offline, 5 states + viseme change + cue lifecycle + notification toast + shots")
+print("OK: code-built body offline, 6 states + viseme change + cue lifecycle + notification toast + shots")
 PY

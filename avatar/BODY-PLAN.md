@@ -14,7 +14,7 @@ would need its own pixel geometry kept in sync with each).
 
 ## Contract (shared with `rive/index.html`)
 
-- `setAvatarState(idle | listening | thinking | speaking | working)`
+- `setAvatarState(idle | listening | thinking | research | speaking | working)`
 - `fireCue(success | uncertainty | warning)` — a 1.2 s overlay, then back to state
 - `setViseme(n)` — n in 0–14, the numbering of Rive's `lip-sync.riv` (`numViseme`),
   so a TTS viseme stream drives either body unchanged
@@ -22,18 +22,23 @@ would need its own pixel geometry kept in sync with each).
 - `window.__avatar` diagnostics: `{ready, error, frames, state, viseme, cue, fallback}`
 - One module, `avatar/state.js`, maps AG-UI events to these calls for both bodies:
   `RUN_STARTED`/inference → thinking, `TOOL_CALL_*` with no speech → working,
-  speech start/stop → speaking (+ visemes when the voice lane sends them), a
+  the voice lane's own start/stop → speaking (+ visemes when it sends them), a
   listening flag from the voice/senses lane, run outcome → cue, else idle.
+  A streaming reply is **not** speaking: the whole reply is written before a
+  word of it is synthesized, and `TEXT_MESSAGE_START` also carries the echo of
+  what the owner typed. Modes that outlive a turn — `research` while a run is
+  going — are computed server-side and arrive as `STATE_DELTA` on
+  `/avatar/mode`, so the orb and the cockpit's badge cannot disagree.
 
 ## Layers (one canvas, 320×320, transparent, drawn bottom to top)
 
 1. **ring** — a glowing stroked circle, colour + motion per state (nexus's
    `ringColor`/`ringAnimation` tables): idle/listening teal, thinking violet,
-   speaking/working amber; idle/listening/speaking pulse (alpha breathing at
-   4s/0.8s/0.6s), thinking/working spin (a bright arc sweeping a faint full
-   ring, 2s/0.5s per revolution — working reuses nexus's "acting" entry, same
-   state under this contract's name). A fired cue (`success`/`uncertainty`/
-   `warning`) overrides the ring's colour and motion for 1.2 s, then reverts;
+   speaking/working amber, research blue; idle/listening/speaking pulse (alpha
+   breathing at 4s/0.8s/0.6s), thinking/working/research spin (a bright arc
+   sweeping a faint full ring, 2s/0.5s/3s per revolution — working reuses
+   nexus's "acting" entry, same state under this contract's name). A fired
+   cue (`success`/`uncertainty`/`warning`) overrides the ring's colour and motion for 1.2 s, then reverts;
    `warning` is nexus's own red, the other two extend its table the same way
    since nexus has no cues.
 2. **orb** — a dark radial-gradient circle (nexus's canvas background,

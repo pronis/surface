@@ -771,31 +771,47 @@ class Gateway:
                 )
             ])
 
-    async def say(self, text: str) -> None:
-        """Say a finished reply out loud, if this box speaks at all.
+    async def say(self, text: str) -> asyncio.Future[bool] | None:
+        """Queue one piece of a reply to be spoken, if this box speaks at all.
 
-        Never raises at the caller: a synthesizer that will not start is a box
-        that answers in text, which is what it did before it could talk, and not
-        a failed turn.
+        Returns as soon as it is queued, never when it is heard — same
+        contract as `voice.Speaker.say` — but with a future that resolves once
+        hai-voice reports this utterance finished (True if a barge-in cut it
+        off), so a caller feeding a reply piece by piece can wait for one
+        before sending the next. None if the box does not speak, the text is
+        blank, or the synthesizer would not take it — never raises at the
+        caller, because a synthesizer that will not start is a box that
+        answers in text, which is what it did before it could talk, and not a
+        failed turn.
         """
         if not self.config.speak or not text.strip():
-            return
+            return None
         speaker = await self._voice_out()
         if speaker is None:
-            return
+            return None
+        waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._say_waiters.append(waiter)
         try:
             await speaker.say(text)
         except voice.VoiceError as exc:
             logger.warning("the synthesizer would not take the reply: %s", exc)
+            self._say_waiters.remove(waiter)
             await self._drop_speaker()
-            return
-        await self.emit([
-            event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
-                  value={"on": True, "listen": self.config.open_mic}),
-        ])
+            return None
+        return waiter
 
     async def hush(self) -> None:
-        """Cut off whatever is being said. Silent when nothing is."""
+        """Cut off whatever is being said, and stop the turn behind it from
+        queuing its next sentence. Silent when nothing is being said.
+
+        hai-voice's own `stop` only drops the utterance playing right now
+        (hai-voice/src/hai_voice/__main__.py:298-304 kills the speaker and sets
+        the cut flag, but never touches what is already sitting in its
+        `incoming` queue) — so without the flag below, a barge-in would cut
+        one sentence and the next would start immediately anyway.
+        """
+        if self._active_speech_hush is not None:
+            self._active_speech_hush.set()
         if self._speaker is None:
             return
         try:
@@ -820,19 +836,19 @@ class Gateway:
         return self._speaker
 
     async def _pump_speaking(self) -> None:
-        """Tell the room when the box has stopped talking.
+        """Resolve each `say()` waiter, in the order hai-voice reports them finished.
 
-        The page needs the end of a reply, not only its start: an avatar that
-        went on mouthing after the sound stopped would be the same lie the
-        `speaking` state told when nothing was ever synthesized.
+        `Speaker.finished()` yields once per queued utterance in queued order,
+        and every `say()` appended its waiter to `_say_waiters` in that same
+        order, so the leftmost one is always the one this event belongs to.
         """
         speaker = self._speaker
         assert speaker is not None
         async for done in speaker.finished():
-            await self.emit([
-                event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
-                      value={"on": False, "interrupted": done}),
-            ])
+            if self._say_waiters:
+                waiter = self._say_waiters.popleft()
+                if not waiter.done():
+                    waiter.set_result(done)
 
     async def _drop_speaker(self) -> None:
         """Forget a synthesizer that has died, so the next reply starts a new one."""
@@ -840,8 +856,52 @@ class Gateway:
         if self._speaker_pump is not None:
             self._speaker_pump.cancel()
             self._speaker_pump = None
+        while self._say_waiters:
+            waiter = self._say_waiters.popleft()
+            if not waiter.done():
+                waiter.cancel()
         if speaker is not None:
             await speaker.close()
+
+    async def _speak_turn(
+        self, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
+    ) -> None:
+        """Feed one turn's sentences to the speaker one at a time.
+
+        Each is only sent once the last has been heard out or cut off, so
+        `hush()` setting `hushed` always lands before the next one is queued —
+        see `hush()`'s docstring for why that has to be true one at a time
+        rather than checked once up front. `voice.speaking` brackets the whole
+        turn, once, regardless of how many sentences it took: announcing per
+        utterance was the thing worth avoiding here, or the orb would strobe
+        between every sentence.
+        """
+        started = False
+        interrupted = False
+        while True:
+            sentence = await sentences.get()
+            if sentence is None or hushed.is_set():
+                break
+            waiter = await self.say(sentence)
+            if waiter is None:
+                continue
+            if not started:
+                started = True
+                await self.emit(
+                    self.translator.speaking(True)
+                    + [event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
+                             value={"on": True, "listen": self.config.open_mic})]
+                )
+            if await waiter:
+                interrupted = True
+                hushed.set()
+                break
+        if started:
+            await self.emit(
+                self.translator.speaking(False)
+                + [event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
+                         value={"on": False, "interrupted": interrupted})]
+            )
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

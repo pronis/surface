@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface.config import Config  # noqa: E402
-from hai_surface.gateway import Gateway, _Client, reply_text  # noqa: E402
+from hai_surface.gateway import Gateway, _Client, _SentenceSplitter, reply_text  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
 
 TOKEN = "shared-local-token"
@@ -158,6 +158,43 @@ async def test_speaking_is_announced_so_the_face_is_not_lying(tmp_path, monkeypa
     await gateway._drop_speaker()
 
 
+async def test_the_mode_the_room_reads_turns_speaking_only_when_the_voice_does(
+    tmp_path, monkeypatch
+):
+    """`avatar.mode` is what the cockpit's badge shows and what a body reads out
+    of the snapshot, and it never said `speaking` at all: say() emitted the
+    CUSTOM frame straight past the translator that owns the mode. The orb,
+    meanwhile, drew speaking off the streaming reply — so the two disagreed on
+    screen, which is exactly the complaint.
+    """
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    client, collected = watcher(gateway), []
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+    await until(
+        lambda: speaking_events(client, collected)
+        if len(speaking_events(client, collected)) >= 2 else None
+    )
+
+    modes = [
+        (i, op["value"])
+        for i, event in enumerate(collected)
+        if event.get("type") == "STATE_DELTA"
+        for op in event.get("delta", [])
+        if op.get("path") == "/avatar/mode"
+    ]
+    assert "speaking" in [mode for _, mode in modes]
+    said_at = next(
+        i for i, event in enumerate(collected)
+        if event.get("name") == "voice.speaking" and event["value"]["on"]
+    )
+    # Nothing earlier may claim it: the whole reply is written, and streams to
+    # the page, before a word of it is synthesized. The mode and the CUSTOM
+    # frame go out in one emit, mode first, so the announcement is the pair.
+    assert min(i for i, mode in modes if mode == "speaking") == said_at - 1
+    assert modes[-1][1] == "idle"
+    await gateway._drop_speaker()
+
+
 async def test_open_mic_is_carried_to_the_pages_that_own_the_microphone(tmp_path, monkeypatch):
     """The gateway cannot open a microphone — only a page can — so the setting
     rides on the event rather than staying on this side of the socket."""
@@ -214,3 +251,138 @@ async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path,
         event.get("type") == "TEXT_MESSAGE_CONTENT" and event.get("delta") == "hi there"
         for event in collected
     )
+
+
+def multi_sentence_gateway(tmp_path, monkeypatch, content_chunks: list[str]):
+    """Like `speaking_gateway`, but the reply streams in as the chunks given
+    rather than the fixed "hi there" — for the sentence-by-sentence tests,
+    where the split points inside the reply are the point."""
+    log = tmp_path / "spoken.jsonl"
+    monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(speaker_argv(log)))
+    frames = [chunk("chatcmpl-abc")]
+    frames += [chunk("chatcmpl-abc", content=piece) for piece in content_chunks]
+    frames.append(chunk("chatcmpl-abc", finish="stop"))
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
+        chat=chat_source(frames),
+    )
+    return gateway, log
+
+
+async def test_a_multi_sentence_reply_reaches_the_speaker_as_several_utterances(
+    tmp_path, monkeypatch
+):
+    """The whole point of the upgrade: each sentence is said as it completes,
+    not all at once at the end — so it reaches the speaker as more than one
+    line, in the order it was written, and nothing in it is lost."""
+    reply = "First one. Second one. Third one."
+    gateway, log = multi_sentence_gateway(tmp_path, monkeypatch, [reply])
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+
+    spoken = await until(lambda: said(log) if len(said(log)) >= 3 else None)
+    assert [m["text"] for m in spoken] == ["First one. ", "Second one. ", "Third one."]
+    assert "".join(m["text"] for m in spoken) == reply
+    await gateway._drop_speaker()
+
+
+async def test_voice_speaking_fires_once_each_way_across_a_multi_sentence_reply(
+    tmp_path, monkeypatch
+):
+    """Naively announcing per sentence would flip `voice.speaking` on and off
+    between every one of them — the orb strobing. It must bracket the whole
+    turn instead: one True while any of it is being said, one False once none
+    of it is."""
+    gateway, log = multi_sentence_gateway(tmp_path, monkeypatch, ["One. Two. Three."])
+    client, collected = watcher(gateway), []
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+    await until(lambda: said(log) if len(said(log)) >= 3 else None)
+
+    events = await until(
+        lambda: speaking_events(client, collected)
+        if len(speaking_events(client, collected)) >= 2 else None
+    )
+    assert len(events) == 2, events
+    assert events[0]["value"] == {"on": True, "listen": False}
+    assert events[1]["value"] == {"on": False, "interrupted": False}
+    await gateway._drop_speaker()
+
+
+async def test_an_abbreviation_is_not_read_as_a_sentence_break(tmp_path, monkeypatch):
+    """The splitter's whole reason to exist: "Dr." must not end up on its own."""
+    gateway, log = multi_sentence_gateway(tmp_path, monkeypatch, ["Dr. Smith called."])
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+
+    spoken = await until(lambda: said(log))
+    assert spoken == [{"text": "Dr. Smith called."}]
+    await gateway._drop_speaker()
+
+
+async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
+    """hush() only cuts what hai-voice is playing right now — its own `stop`
+    never touches a line already sitting in its `incoming` queue behind it
+    (hai-voice/src/hai_voice/__main__.py:298-304). So the gateway's own stop
+    switch, not hai-voice's, is what has to keep the second sentence from
+    starting the instant the first is cut off. Driven directly against
+    `_speak_turn`, with `say()` stubbed, so the assertion does not depend on
+    winning a real race against a synthesizer that answers instantly.
+    """
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    calls: list[str] = []
+    first_queued = asyncio.Event()
+    first_waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+    async def fake_say(text: str) -> asyncio.Future[bool] | None:
+        calls.append(text)
+        first_queued.set()
+        return first_waiter
+
+    monkeypatch.setattr(gateway, "say", fake_say)
+    sentences: asyncio.Queue[str | None] = asyncio.Queue()
+    hushed = asyncio.Event()
+    sentences.put_nowait("First. ")
+    sentences.put_nowait("Second.")
+    sentences.put_nowait(None)
+    task = asyncio.create_task(gateway._speak_turn(sentences, hushed))
+
+    # The first sentence is in flight — this is the barge-in landing mid-utterance.
+    await first_queued.wait()
+    hushed.set()
+    first_waiter.set_result(False)  # the first finished on its own, unrelated to the hush
+
+    await asyncio.wait_for(task, 2.0)
+    assert calls == ["First. "]
+
+
+# -- _SentenceSplitter -------------------------------------------------------
+
+
+def test_splitter_holds_back_an_incomplete_sentence_until_more_arrives():
+    splitter = _SentenceSplitter()
+    assert splitter.feed("Hello there, this is") == []
+    assert splitter.feed(" still going. Next one starts") == ["Hello there, this is still going. "]
+    assert splitter.flush() == "Next one starts"
+
+
+def test_splitter_does_not_split_abbreviations_initials_decimals_or_versions():
+    splitter = _SentenceSplitter()
+    text = (
+        "Dr. Smith met Prof. Jones at 3.14pm near the St. Mary sign, "
+        "riding v1.2.3 of the app, with J. R. R. Tolkien's book, e.g. this one, "
+        "next to No. 5 and Fig. 2, vs. the etc. pile"
+    )
+    # None of the above is a real sentence end, so nothing comes back until
+    # the stream is declared over and whatever is left gets flushed.
+    assert splitter.feed(text) == []
+    assert splitter.flush() == text
+
+
+def test_splitter_never_loses_or_reorders_text_across_arbitrary_chunk_boundaries():
+    text = "Dr. Smith arrived. He said hello! Then he asked: is 3.14 close enough? Yes."
+    splitter = _SentenceSplitter()
+    emitted = []
+    # Feed it back one character at a time — the hardest possible chunking —
+    # and the reassembly still has to equal the input exactly.
+    for ch in text:
+        emitted.extend(splitter.feed(ch))
+    emitted.append(splitter.flush())
+    assert "".join(emitted) == text

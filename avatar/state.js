@@ -9,10 +9,12 @@
 // face, the Rive body, the cockpit's embed) so one module drives them all.
 //
 // Mapping (BODY-PLAN.md): RUN_STARTED/inference -> thinking, TOOL_CALL_* with
-// no speech -> working, speech start/stop -> speaking (+ visemes when the
-// voice lane sends them), a listening flag from the voice/senses lane ->
+// no speech -> working, the voice lane's own start/stop -> speaking (+ visemes
+// when it sends them), a listening flag from the voice/senses lane ->
 // listening, run outcome -> cue, a CUSTOM notification -> an on-screen toast
-// plus an acknowledging cue, else idle.
+// plus an acknowledging cue, else idle. Longer-lived modes the server owns —
+// `research` while a run is going — arrive as STATE_SNAPSHOT/STATE_DELTA on
+// /avatar/mode, so the orb and the cockpit's badge read one source.
 
 const call = (fn, ...args) => {
   if (typeof window !== "undefined" && typeof window[fn] === "function") window[fn](...args);
@@ -41,9 +43,13 @@ export function createAvatarBridge() {
       listening = !!value.active;
       resolve();
     } else if (name === "voice.speaking") {
-      // The box's own voice, which is the only thing "speaking" ever meant. The
-      // TEXT_MESSAGE_* pair below still drives it too, for a box configured not
-      // to speak at all: there the streaming reply is the closest thing to it.
+      // The box's own voice, which is the only thing "speaking" ever meant —
+      // and now the only thing that sets it. TEXT_MESSAGE_* used to as well,
+      // which lit the orb amber the moment a reply began streaming (and on the
+      // echo of the owner's own typed message, which carries role "user"),
+      // minutes before a word was spoken: the whole reply is synthesized only
+      // once it is written. A box that does not speak at all reads "thinking"
+      // while it writes, which is what it is doing.
       speaking = !!value.on;
       resolve();
     } else if (name === "voice.gaze") {
@@ -72,16 +78,8 @@ export function createAvatarBridge() {
         toolsOpen = Math.max(0, toolsOpen - 1);
         resolve();
         break;
-      case "TEXT_MESSAGE_START":
-        speaking = true;
-        resolve();
-        break;
       case "TEXT_MESSAGE_CONTENT":
         if (typeof ev.viseme === "number") call("setViseme", ev.viseme);
-        break;
-      case "TEXT_MESSAGE_END":
-        speaking = false;
-        resolve();
         break;
       /* A cue and a toast are things the face does once, as they happen. The
          gateway hands a connecting body the activity feed it missed so the

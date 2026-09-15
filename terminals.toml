@@ -18,9 +18,20 @@
 # OpenAI shape on /v1, and Claude Code speaks the Anthropic Messages API, so
 # pointing it at the proxy would not route, it would fail — omp is the launcher
 # that carries the metered path (`omp-hai` below).
+#
+# `--settings` adds one `PermissionRequest` hook (machine/policy/claude_hooks.json)
+# and changes nothing else: Claude Code still decides for itself what needs
+# asking, and still shows its own dialog. The hook parks that same question on
+# the approvals queue, so it can be answered from the orb while this tab is
+# behind a collapsed dashboard — and withdraws it the moment the dialog is
+# answered here instead. It is not a gate: if the engine is down or holds no
+# `claude-code` token, the hook decides nothing and the dialog is all there is.
 [terminals.claude]
 title = "Claude Code — the agent this is built with"
-argv = ["~/.local/bin/claude"]
+argv = [
+  "~/.local/bin/claude",
+  "--settings", "~/Documents/GitHub/hai-os/machine/policy/claude_hooks.json",
+]
 cwd = "~/Documents/GitHub/hai-os"
 
 # The coding agent as the owner already runs it: his own omp profile, his own

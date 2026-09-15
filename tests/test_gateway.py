@@ -186,7 +186,15 @@ async def test_an_approval_answer_is_posted_never_emitted(running):
     calls = []
     gateway._approvals = approval_resolver(calls)
     await gateway.resolve_approval({"id": "a1", "decision": "approve", "always": True})
-    assert calls == [("a1", "approve", True)]
+    assert calls == [("a1", "approve", True, "")]
+
+
+async def test_a_denial_carries_the_owners_message_to_the_resolver(running):
+    gateway, url = running
+    calls = []
+    gateway._approvals = approval_resolver(calls)
+    await gateway.resolve_approval({"id": "a1", "decision": "deny", "message": " use mkdir "})
+    assert calls == [("a1", "deny", False, "use mkdir")]
 
 
 async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(running):
@@ -225,7 +233,7 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
             if calls:
                 break
             await asyncio.sleep(0.02)
-    assert calls == [("a1", "deny", False)]
+    assert calls == [("a1", "deny", False, "")]
 
 
 async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():

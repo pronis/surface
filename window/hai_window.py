@@ -271,6 +271,24 @@ IDLE_MAX = 300
 #: rather than a ratio, because type does not get bigger with the panel — this
 #: is a line of status, a couple of lines of reply and the input row.
 DOCK_STRIP = 100
+#: The tallest the dock may make the closed window grow itself, for a card that
+#: does not fit the strip — an approval waiting on the owner. A ceiling rather
+#: than whatever the page asks for: the closed window sits over his desktop all
+#: day, and a page with a layout bug must not be able to cover it.
+DOCK_MAX = 340
+
+
+def dock_height(closed_height, wanted):
+    """Height the closed window takes for a dock asking for `wanted` pixels.
+
+    The strip is the floor — a page reporting less never shrinks the window
+    below the layout it was designed for — and `DOCK_MAX` the ceiling.
+    """
+    return (closed_height - DOCK_STRIP) + int(
+        max(DOCK_STRIP, min(round(wanted), DOCK_MAX))
+    )
+
+
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
 #: which is the ring plus its glow and no more, and then pulls the dock up over
 #: the 22.5 rows of glow below the ring. The window has to know the ratio that
@@ -812,6 +830,19 @@ def main(argv=None):
             ui["orb"] = args.size[1] - DOCK_STRIP
             resize_to(args.size, avatar_url)
 
+    def grow_dock(wanted):
+        """Height the closed window for a dock asking for more than the strip.
+
+        Only closed: the cockpit is sized by the owner's own drag, and a dock
+        height reported by the page it left would fight it.
+        """
+        if ui["level"] != 0:
+            return
+        height = dock_height(args.size[1], wanted)
+        if height == ui["size"][1]:
+            return
+        resize_to((args.size[0], height), None)
+
     def show_dashboard():
         show(1)
 
@@ -904,6 +935,8 @@ def main(argv=None):
             keyboard["claimed"] = asked["keyboard"] == "claim"
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = float(asked["orb"])
+        elif isinstance(asked.get("dock"), (int, float)):
+            grow_dock(float(asked["dock"]))
         elif isinstance(asked.get("toast"), dict):
             show_toast(asked["toast"])
 

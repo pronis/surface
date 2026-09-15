@@ -282,17 +282,22 @@ async def resolve_approval(
     decision: str,
     *,
     always: bool = False,
+    message: str = "",
     transport: httpx.BaseTransport | None = None,
 ) -> dict:
     """The surface's own answer: POST to the existing `/v1/approvals/{id}/...` REST.
 
     Never an AG-UI event — the client's decision reaches the engine as a plain
-    POST, same as any other approvals-UI caller.
+    POST, same as any other approvals-UI caller. `message` rides a denial only:
+    it is what the asking agent is told to do instead.
     """
     if decision not in ("approve", "deny"):
         raise ValueError(f"unknown approval decision: {decision!r}")
     url = f"{config.openjarvis}/v1/approvals/{action_id}/{decision}"
-    body = {"always": always} if decision == "approve" else None
+    if decision == "approve":
+        body = {"always": always}
+    else:
+        body = {"message": message} if message else None
     headers = {"Authorization": f"Bearer {config.openjarvis_key}"} if config.openjarvis_key else {}
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         response = await client.post(url, json=body, headers=headers)

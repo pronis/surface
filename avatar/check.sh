@@ -36,6 +36,15 @@ dump() {
     | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
+dumpAsk() {
+  # Same shape again, reading the dock's approval card diagnostics.
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
+    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    | grep -o '<pre id="ask-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
+}
+
 dumpToast() {
   # Same shape as dump(), reading the toast's own diagnostics pre instead.
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
@@ -55,6 +64,19 @@ NOTIF_Q="events=$(enc "$NOTIF")&step=50"
 NOTIF2='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"Urgent","body":"Call now","urgency":2}}]'
 NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 
+# An approval waiting on the owner: the card holds the question until it is
+# answered (unlike the toast, which says a thing once), a second one queues
+# behind the first rather than overwriting it, and a resolution anywhere — the
+# cockpit, the agent's own terminal, this card — takes it down again.
+# The row's real shape, as `/v1/approvals/pending` serializes it: what the card
+# needs is inside `payload`, and reading only the top level names no tool.
+ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"}}}}]'
+ASK_Q="events=$(enc "$ASK")&step=50"
+ASK2='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","payload":{"tool":"Bash"}}},
+       {"type":"CUSTOM","name":"approval.requested","value":{"id":"r2","payload":{"tool":"Write"}}},
+       {"type":"CUSTOM","name":"approval.resolved","value":{"id":"r1"}}]'
+ASK2_Q="events=$(enc "$ASK2")&step=50"
+
 mkdir -p shots
 shoot() {
   # $1 = state name -> shots/$1.png, $2 = query string
@@ -69,6 +91,17 @@ for s in idle listening thinking research working; do shoot "$s" "state=$s"; don
 shoot speaking "state=speaking"
 shoot notification "$NOTIF_Q"
 shoot notification2 "$NOTIF2_Q"
+# At the height the window grows to for a card (hai_window.py's `grow_dock`),
+# so the shot shows what the owner sees: a question with its buttons under it,
+# not the top of one cut off by the closed window's own strip.
+shoot_tall() {
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
+    --window-size=320,460 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
+    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d)" \
+    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
+}
+shoot_tall approval "$ASK_Q"
 
 python3 - \
   "$(dump 'state=idle' 1200)" \
@@ -85,6 +118,10 @@ python3 - \
   "$(dump "$NOTIF2_Q" 700)" \
   "$(dumpToast "$NOTIF_Q" 700)" \
   "$(dumpToast "$NOTIF_Q" 7000)" \
+  "$(dumpAsk "$ASK_Q" 700)" \
+  "$(dumpAsk "$ASK_Q" 9000)" \
+  "$(dumpToast "$ASK_Q" 700)" \
+  "$(dumpAsk "$ASK2_Q" 900)" \
 <<'PY'
 import json, os, sys
 
@@ -126,7 +163,26 @@ t2 = json.loads(sys.argv[14])
 assert not t2["visible"] and t2["dismissals"] == 1, ("toast did not auto-dismiss", t2)
 print("ok toast     auto-dismissed on its own")
 
-names = names + ["notification", "notification2"]
+a1 = json.loads(sys.argv[15])
+assert a1["waiting"] == 1 and a1["id"] == "r1", ("approval card did not show", a1)
+assert a1["what"] == "claude-code: Bash", ("card names neither the agent nor the tool", a1)
+assert "touch hello.txt" in a1["detail"], ("card does not show what would run", a1)
+print(f"ok ask       card shown: {a1['what']!r} / {a1['detail']!r}")
+
+a2 = json.loads(sys.argv[16])
+assert a2["waiting"] == 1 and a2["id"] == "r1", ("card left before it was answered", a2)
+print("ok ask       card stays up past the toast's own lifetime")
+
+at = json.loads(sys.argv[17])
+assert at["visible"] and at["urgency"] == 2, ("an approval did not toast at all", at)
+assert "Bash" in at["summary"], ("the toast does not name what is being asked", at)
+print(f"ok ask       toasted as well: {at['summary']!r}")
+
+a3 = json.loads(sys.argv[18])
+assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)
+print("ok ask       second queues behind the first, resolving the first promotes it")
+
+names = names + ["notification", "notification2", "approval"]
 floor = 8000
 for name in names:
     path = f"shots/{name}.png"

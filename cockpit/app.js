@@ -590,6 +590,15 @@ function approvalId(value) {
   return String(value.approval_id ?? value.id ?? value.action_id ?? "");
 }
 
+// `/v1/approvals/pending` nests the tool, the agent and the arguments inside
+// `payload`, and leaves `description` at the top; read payload first, or every
+// row reads "action".
+function approvalWhat(value, fallback) {
+  const payload = value.payload || {};
+  return payload.tool || value.tool || payload.action || value.action
+    || value.capability || value.summary || value.description || fallback;
+}
+
 function renderApprovals() {
   el.approvals.replaceChildren();
   el.approvalsCount.textContent = model.approvals.size;
@@ -601,12 +610,12 @@ function renderApprovals() {
   for (const [id, value] of model.approvals) {
     const card = node("div", "approval");
     card.dataset.approval = id;
-    const what = value.tool || value.action || value.capability || value.summary || "action";
-    card.append(node("h3", null, String(what)));
-    const who = value.agent_name || value.agent || value.agent_id;
+    const payload = value.payload || {};
+    card.append(node("h3", null, String(approvalWhat(value, "action"))));
+    const who = payload.agent || value.agent_name || value.agent || value.agent_id;
     const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
     card.append(meta);
-    const detail = value.arguments ?? value.detail ?? value.reason;
+    const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
     if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
     const buttons = node("div", "buttons");
     for (const decision of ["approve", "deny"]) {
@@ -1005,12 +1014,13 @@ function custom(ev) {
     const id = approvalId(value);
     model.approvals.set(id, value);
     renderApprovals();
-    pushRow("approval", value.tool || value.action || id, value.arguments ?? value.detail, ev.timestamp);
+    pushRow("approval", approvalWhat(value, id),
+            (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp);
   } else if (ev.name === "approval.resolved") {
     const id = approvalId(value);
     model.approvals.delete(id);
     renderApprovals();
-    pushRow("approval", value.tool || value.action || id, value.decision || "resolved", ev.timestamp);
+    pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", clip(value), ev.timestamp);
   } else if (ev.name === "sense.message") {

@@ -55,7 +55,18 @@ export function createAvatarBridge() {
     } else if (name === "voice.gaze") {
       call("setGaze", value.x ?? 0, value.y ?? 0);
     } else if (name === "approval.requested") {
-      if (!ev.replay) call("fireCue", "uncertainty");
+      if (ev.replay) return;
+      call("fireCue", "uncertainty");
+      // A question is the one thing that cannot wait to be noticed: the card in
+      // the dock holds it until it is answered, and this is what makes the
+      // owner look at the dock in the first place.
+      // As `/v1/approvals/pending` serializes a row: the tool is in `payload`.
+      const payload = value.payload || {};
+      const what = payload.tool || value.tool || payload.action || value.action
+        || value.description || "a tool call";
+      const who = payload.agent || value.agent || value.agent_name || "";
+      call("showToast", "HAI OS", `Approve ${what}?`,
+           who ? `${who} is waiting on you` : "waiting on you", 2);
     } else if (name === "notification") {
       if (ev.replay) return;
       call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency);
@@ -136,7 +147,11 @@ function playScript(bridge, events, stepMs) {
   const ready = () => window.__avatar && (window.__avatar.ready || window.__avatar.fallback);
   const wait = () => {
     if (!ready()) return void setTimeout(wait, 25);
-    events.forEach((ev, i) => setTimeout(() => bridge.feed(ev), i * stepMs));
+    // Through `window.feedAvatarEvent` as it stands when the event fires, not
+    // through this bridge: `link.js` chains the dock's own handler onto it
+    // after this runs, and a scripted check has to drive both.
+    events.forEach((ev, i) => setTimeout(
+      () => (window.feedAvatarEvent || bridge.feed)(ev), i * stepMs));
   };
   wait();
 }

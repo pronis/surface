@@ -65,8 +65,14 @@ FRAMES = [
     ("agent_tick_error", {"agent": "scribe", "error": "tool shell.run timed out"}),
     ("approval_requested", {"agent": "atlas", "approval_id": "a-1", "tool": "shell.run",
                             "risk": "high", "arguments": "rm -rf ~/Documents/scratch"}),
-    ("approval_requested", {"agent": "scribe", "approval_id": "a-2", "tool": "mail.send",
-                            "risk": "medium", "arguments": "to: mail.alex@example.org"}),
+    # The engine's own shape, as `/v1/approvals/pending` serializes a row and
+    # `poll_approvals` hands it on: the tool and the arguments live in `payload`
+    # and the id is `id`, not `approval_id`. The row above keeps the flat shape
+    # a bus event carries, so both readings are covered.
+    ("approval_requested", {"id": "a-2", "action_type": "agent_permission_prompt",
+                            "description": "scribe asks to run mail.send", "tier": "high",
+                            "payload": {"agent": "scribe", "tool": "mail.send",
+                                        "arguments": "to: mail.alex@example.org"}}),
     # Spec 2's ingest contract, already triaged by the core: source/kind/payload/
     # urgency/sender plus the fixed table's decision and one-sentence reason.
     ("channel_message_received", {"source": "dbus-notify", "kind": "toast",
@@ -797,6 +803,7 @@ SUMMARY = """(() => {
     totals: [document.getElementById('total-tokens').textContent,
              document.getElementById('total-cost').textContent],
     approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
+    approvalTitles: [...document.querySelectorAll('.approval h3')].map(h => h.textContent),
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
     panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
@@ -1700,6 +1707,10 @@ def main() -> int:
         after = until(lambda: cdp.evaluate(SUMMARY), lambda s: len(s["approvals"]) == 1, 15)
         if len(after["approvals"]) != 1 or after["approvals"][0] != "a-2":
             return fail(f"approval did not clear: {after['approvals']}", after)
+        # a-2 is the engine's own row shape: the card names the tool only if it
+        # reads `payload`, and reads "action" if it reads the top level alone.
+        if after["approvalTitles"] != ["mail.send"]:
+            return fail(f"card does not name the tool: {after['approvalTitles']}", after)
         if posted != ["/v1/approvals/a-1/approve"]:
             return fail(f"approvals REST saw {posted}")
 

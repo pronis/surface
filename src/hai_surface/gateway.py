@@ -870,7 +870,12 @@ class Gateway:
         if not action_id or decision not in ("approve", "deny"):
             return
         try:
-            await self._approvals(str(action_id), decision, always=bool(message.get("always")))
+            await self._approvals(
+                str(action_id),
+                decision,
+                always=bool(message.get("always")),
+                message=str(message.get("message") or "").strip(),
+            )
         except Exception as exc:  # noqa: BLE001 - a failed POST must not kill the socket
             logger.warning("approval %s %s failed: %s", action_id, decision, exc)
             await self.emit([

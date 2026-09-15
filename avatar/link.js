@@ -58,6 +58,81 @@ function setLink(status) {
   if (dot) dot.className = status;
 }
 
+/* How tall the dock's own content is, told to the window so the closed window
+   can grow for a card that is taller than the strip it was sized for. The page
+   is the only side that knows: the dock's height is this file's own layout.
+   Nothing but a number, and only while the window is closed — `hai_window.py`
+   ignores it at any other level, and holds the last one it acted on: a page
+   that keeps reporting the same height must not resize the window again, and
+   the height it needs does not change just because the window resized. */
+function reportDock() {
+  const dock = $("dock");
+  // `scrollHeight` rather than the box's own height: the dock clips its
+  // overflow, so its height is what it was given, never what it needs.
+  window.webkit?.messageHandlers?.hai?.postMessage({ dock: Math.ceil(dock?.scrollHeight || 0) });
+}
+
+/* Approvals waiting on the owner, oldest first: the whole point of showing them
+   here is that the cockpit is one click away and the orb is what is on screen,
+   so a question raised while the window is closed has to be answerable without
+   opening anything. Kept as a queue because a second one arriving must not
+   overwrite the first, which would lose a question nobody ever answered. */
+const asks = new Map();
+
+/* What a parked row says it is. `/v1/approvals/pending` nests the interesting
+   half — which agent, which tool, with what arguments — inside `payload`, and
+   leaves `description` at the top as the sentence a queue with no UI would
+   print; a row reaching this page some other way may carry them flat. Both are
+   read, payload first, so the card names the tool rather than "action". */
+function askLines(value) {
+  const payload = value.payload || {};
+  const what = payload.tool || value.tool || payload.action || value.action
+    || value.capability || value.summary || value.description || "a tool call";
+  const agent = payload.agent || value.agent || value.agent_name || "";
+  const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
+  return {
+    what: agent ? `${agent}: ${what}` : String(what),
+    detail: typeof detail === "string" ? detail : (detail === undefined ? "" : JSON.stringify(detail)),
+  };
+}
+
+function showAsk() {
+  const card = $("ask");
+  if (!card) return;
+  const [id, value] = asks.entries().next().value || [];
+  card.hidden = !id;
+  if (id) {
+    const { what, detail } = askLines(value);
+    $("ask-what").textContent = what;
+    $("ask-detail").textContent = detail;
+    const more = $("ask-more");
+    // Only when there is a second: a "1 more" line under a single question is
+    // the same fact as the card itself.
+    more.hidden = asks.size < 2;
+    more.textContent = asks.size < 2 ? "" : `${asks.size - 1} more waiting`;
+    for (const b of [$("ask-approve"), $("ask-deny")]) b.disabled = false;
+    $("ask-message").value = "";
+  }
+  reportDock();
+  // For the checks: what the dock believes it is asking, without scraping
+  // pixels — the same shape `#out` and `#toast-out` carry for the body.
+  const out = $("ask-out");
+  if (out) out.textContent = JSON.stringify({ waiting: asks.size, id: id || null, ...(id ? askLines(value) : {}) });
+}
+
+/* The answer leaves the way the cockpit's does — `{type: "approval"}` on the
+   socket, posted to `/v1/approvals/{id}/...` by the gateway — so this page
+   never holds the engine's key. A message is a denial that says what to do
+   instead, which is the answer that is neither yes nor a dead end. */
+function answerAsk(decision, message = "") {
+  const id = asks.keys().next().value;
+  if (!id || !socket || socket.readyState !== WebSocket.OPEN) return;
+  for (const b of [$("ask-approve"), $("ask-deny")]) b.disabled = true;
+  socket.send(JSON.stringify({ type: "approval", id, decision, message }));
+  // Not dropped here: the card goes when the queue says the row is resolved,
+  // so a POST that failed leaves the question on screen instead of losing it.
+}
+
 /* The reply as it streams. Kept per message id because the gateway echoes the
    owner's own turn back on its own id, and the two must not overwrite each
    other's text mid-sentence. */
@@ -101,6 +176,21 @@ function handle(ev) {
       // A notification is the system addressing its owner, so it belongs on
       // the same line as a reply, marked — the toast says it once and goes.
       if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
+      // A question waiting on him stays on the card until it is answered —
+      // anywhere: the cockpit, the terminal the agent is in, or this card.
+      else if (ev.name === "approval.requested") {
+        const value = ev.value || {};
+        asks.set(String(value.id ?? value.action_id ?? value.approval_id ?? ""), value);
+        showAsk();
+      } else if (ev.name === "approval.resolved") {
+        const value = ev.value || {};
+        asks.delete(String(value.id ?? value.action_id ?? value.approval_id ?? ""));
+        showAsk();
+      } else if (ev.name === "approval.failed") {
+        // The answer never landed upstream, so the question is still open.
+        showAsk();
+        showSaid(`approval not recorded: ${(ev.value || {}).reason || "unknown"}`, true);
+      }
       // The growing hypothesis while he is still speaking, in the same box
       // the final transcript lands in — never on the status line beside it.
       else if (ev.name === "voice.partial") heardPartial(ev.value || {});
@@ -207,8 +297,10 @@ function connect() {
   socket.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
+    // One entry point: `attachLink` chains this file's own handler onto the
+    // body's, so a scripted check feeding `feedAvatarEvent` drives the dock too.
     if (typeof window.feedAvatarEvent === "function") window.feedAvatarEvent(ev);
-    handle(ev);
+    else handle(ev);
   };
   socket.onclose = (e) => {
     setLink(e.code === 1008 ? "unauthorized" : "offline");
@@ -309,16 +401,37 @@ export function attachLink() {
     reportOrb();
     window.addEventListener("resize", reportOrb);
   }
+  // A page loaded into a window that is already the wrong height for it — the
+  // window resets to the closed size on every collapse — says so once itself.
+  reportDock();
+  const ask = $("ask");
+  if (ask) {
+    $("ask-approve").onclick = () => answerAsk("approve");
+    $("ask-deny").onclick = () => answerAsk("deny");
+    // Enter on the message box is the send, as it is in the compose row above:
+    // the gesture is one gesture wherever a sentence is typed in this window.
+    $("ask-message").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey) return;
+      e.preventDefault();
+      const message = e.target.value.trim();
+      if (message) answerAsk("deny", message);
+    });
+  }
   // The orb is a handle the window already knows about; the dock's own text is
   // one it does not, which is what makes the closed window draggable by all of
   // itself rather than by its top half.
   dragRegion($("dock"));
   showDoing();
+  showAsk();
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without
   // credentials must not sit retrying a socket that will never answer.
   if (qs.has("token") || qs.has("gw")) connect();
   else setLink("offline");
+  // Everything the body is fed reaches the dock too, in one place: the socket
+  // above, and a scripted `?events=` check, both go through this one function.
+  const body = window.feedAvatarEvent;
+  window.feedAvatarEvent = (ev) => { body?.(ev); handle(ev); };
   // For the checks: what the window believes, without scraping its pixels.
-  window.__link = { doing, said, socket: () => socket, feed: handle };
+  window.__link = { doing, said, asks, socket: () => socket, feed: handle };
 }

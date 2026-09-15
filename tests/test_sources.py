@@ -60,8 +60,18 @@ async def test_resolve_approval_posts_to_the_existing_rest():
         config, "a1", "approve", always=True, transport=fake.transport
     )
     assert result == {"status": "approve", "id": "a1"}
-    assert fake.decisions == [("a1", "approve", True)]
+    assert fake.decisions == [("a1", "approve", True, "")]
     assert "a1" not in fake.pending
+
+
+async def test_resolve_approval_posts_a_denials_message():
+    fake = FakeApprovals()
+    fake.queue("a1", action_type="agent_permission_prompt")
+    config = Config(tokens={"gateway": TOKEN})
+    await sources.resolve_approval(
+        config, "a1", "deny", message="use mkdir", transport=fake.transport
+    )
+    assert fake.decisions == [("a1", "deny", False, "use mkdir")]
 
 
 async def test_resolve_approval_rejects_an_unknown_decision():

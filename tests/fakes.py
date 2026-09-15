@@ -49,7 +49,7 @@ class FakeApprovals:
 
     def __init__(self) -> None:
         self.pending: dict[str, dict] = {}
-        self.decisions: list[tuple[str, str, bool]] = []
+        self.decisions: list[tuple[str, str, bool, str]] = []
 
     def queue(self, action_id: str, **fields) -> None:
         self.pending[action_id] = {"id": action_id, **fields}
@@ -58,9 +58,11 @@ class FakeApprovals:
         if request.url.path == "/v1/approvals/pending":
             return httpx.Response(200, json={"actions": list(self.pending.values())})
         action_id, decision = request.url.path.split("/")[-2:]
-        always = bool(json.loads(request.content or b"{}").get("always"))
+        body = json.loads(request.content or b"{}")
         self.pending.pop(action_id, None)
-        self.decisions.append((action_id, decision, always))
+        self.decisions.append(
+            (action_id, decision, bool(body.get("always")), body.get("message", ""))
+        )
         return httpx.Response(200, json={"status": decision, "id": action_id})
 
     @property
@@ -68,11 +70,13 @@ class FakeApprovals:
         return httpx.MockTransport(self.handler)
 
 
-def approval_resolver(calls: list[tuple[str, str, bool]]):
+def approval_resolver(calls: list[tuple[str, str, bool, str]]):
     """An `ApprovalResolver` recording what it was asked to answer."""
 
-    async def resolve(action_id: str, decision: str, *, always: bool = False) -> dict:
-        calls.append((action_id, decision, always))
+    async def resolve(
+        action_id: str, decision: str, *, always: bool = False, message: str = ""
+    ) -> dict:
+        calls.append((action_id, decision, always, message))
         return {"status": decision, "id": action_id}
 
     return resolve
@@ -81,7 +85,9 @@ def approval_resolver(calls: list[tuple[str, str, bool]]):
 def failing_approval_resolver(reason: str):
     """An `ApprovalResolver` that always raises, for the failure-event path."""
 
-    async def resolve(action_id: str, decision: str, *, always: bool = False) -> dict:
+    async def resolve(
+        action_id: str, decision: str, *, always: bool = False, message: str = ""
+    ) -> dict:
         raise RuntimeError(reason)
 
     return resolve

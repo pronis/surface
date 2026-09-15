@@ -113,6 +113,37 @@ html[data-theme="light-blue"] #mic.recording{color:#b91c1c}
 html[data-theme="light-blue"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
 html[data-theme="light-blue"] #toast .app{color:#0f766e}
+/* An approval waiting on him, in the dock rather than in the toast: a toast
+   says a thing once and goes, and a question has to stay until it is answered.
+   Under the compose row and over `#say`, because the row above it is where the
+   answer is typed either way. Never over the orb — the window hands every
+   click up there to "open the cockpit" (hai_window.py's `on_orb`), so a button
+   drawn there could not be pressed. */
+#ask{flex:none;margin:6px 0 0;padding:6px 8px;border-radius:8px;
+  border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.10)}
+#ask[hidden]{display:none}
+#ask .what{font-weight:600;color:#f59e0b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask .detail{margin-top:2px;opacity:.82;overflow:hidden;text-overflow:ellipsis;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#ask .buttons{display:flex;gap:6px;margin-top:6px}
+#ask button{flex:1;padding:3px 0;border-radius:6px;font:inherit;color:#d9e1e8;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
+#ask button.approve{color:#4ade80;border-color:rgba(74,222,128,.45)}
+#ask button.deny{color:#f87171;border-color:rgba(248,113,113,.45)}
+#ask button:disabled{opacity:.5}
+/* The third answer: not yes, not a bare no, but what to do instead. One line,
+   Enter sends it as the denial's message. */
+#ask-message{width:100%;box-sizing:border-box;margin-top:6px;padding:3px 7px;border-radius:6px;
+  color:#d9e1e8;border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit}
+#ask-message:focus{outline:1px solid rgba(245,158,11,.5)}
+#ask-more{margin-top:4px;opacity:.7}
+html[data-theme="light-blue"] #ask .detail,html[data-theme="light-blue"] #ask-more{color:#16324a}
+html[data-theme="light-blue"] #ask button{color:#16324a;border-color:rgba(22,50,74,.18);
+  background:rgba(22,50,74,.06)}
+html[data-theme="light-blue"] #ask button.approve{color:#15803d}
+html[data-theme="light-blue"] #ask button.deny{color:#b91c1c}
+html[data-theme="light-blue"] #ask-message{color:#16324a;border-color:rgba(22,50,74,.18);
+  background:#eaf3fb}
 </style>
 <script>
 // Same origin as the cockpit (hai_window.py loads one webview at either URL),
@@ -153,11 +184,23 @@ try {
     <textarea id="compose-input" rows="1" autocomplete="off"
               placeholder="Say something"></textarea>
   </form>
+  <!-- Filled and shown by link.js while something is waiting on him. -->
+  <div id="ask" hidden>
+    <div class="what" id="ask-what"></div>
+    <div class="detail" id="ask-detail"></div>
+    <div class="buttons">
+      <button type="button" class="approve" id="ask-approve">Approve</button>
+      <button type="button" class="deny" id="ask-deny">Deny</button>
+    </div>
+    <input id="ask-message" autocomplete="off" placeholder="…or say what to do instead">
+    <div class="detail" id="ask-more" hidden></div>
+  </div>
   <p id="doing" hidden></p>
   <p id="say"></p>
 </div>
 <pre id="out" hidden></pre>
 <pre id="toast-out" hidden></pre>
+<pre id="ask-out" hidden></pre>
 <script src="body.js"></script>
 <script>
 // A notification arrives as a CUSTOM event (state.js) and shows as a toast

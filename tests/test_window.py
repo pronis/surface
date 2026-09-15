@@ -312,3 +312,17 @@ def test_default_dashboard_size_falls_back_to_the_shipped_constant(tmp_path):
         hai_window.default_dashboard_size(lambda _k: None, path=str(tmp_path / "nope.json"))
         == "1280x800"
     )
+
+
+def test_a_dock_that_fits_its_strip_leaves_the_closed_window_alone():
+    # 280 closed = a 180 face plus the 100 strip; a card needing less than the
+    # strip must not shrink the window under the layout it was drawn for.
+    assert hai_window.dock_height(280, 60) == 280
+
+
+def test_a_card_taller_than_the_strip_grows_the_closed_window():
+    assert hai_window.dock_height(280, 240) == 180 + 240
+
+
+def test_a_dock_asking_for_the_screen_is_capped():
+    assert hai_window.dock_height(280, 4000) == 180 + hai_window.DOCK_MAX

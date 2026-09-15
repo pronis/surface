@@ -25,7 +25,7 @@ body{position:relative;display:flex;flex-direction:column}
    said, and the row that takes a sentence typed or spoken. There is no orb-only
    state — a face that cannot be answered was the whole complaint. */
 #dock{position:relative;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;
-  padding:0 6px 10px;font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
+  padding:0 8px 10px;font:12px/1.4 ui-monospace,"JetBrains Mono",Menlo,monospace;color:#d9e1e8}
 /* The state and the microphone share one line directly under the orb: the
    label is what the face is doing, the button is how you answer it. */
 /* As tall as the microphone and no taller: the button is absolutely placed on
@@ -58,7 +58,7 @@ body{position:relative;display:flex;flex-direction:column}
 #compose{flex:none;display:flex;gap:6px;align-items:flex-end}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
-#compose-input{flex:1;min-width:0;box-sizing:border-box;padding:1px 7px;border-radius:6px;color:#d9e1e8;
+#compose-input{flex:1;min-width:0;box-sizing:border-box;padding:3px 7px;border-radius:6px;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
   resize:none;overflow-y:auto;max-height:96px;line-height:1.2}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}

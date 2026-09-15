@@ -489,9 +489,9 @@ def main():
             f"it closed back to where it was dropped: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
             f"(want +{dropped['X']}+{dropped['Y']})",
         )
-        # A question waiting on him, beside the orb and answerable there: the
-        # popup is a window of its own, so this is the only place it can be
-        # graded — and the answer has to come back out through the page's
+        # A question waiting on him, beside the orb and answerable there: it is
+        # a card in the notification window, so this is the only place it can
+        # be graded — and the answer has to come back out through the page's
         # socket, which is what makes it an answer rather than a button.
         check(gateway.connected(), "the page opened a socket to the stub gateway")
         question = {
@@ -510,15 +510,43 @@ def main():
             time.sleep(1)
             ask_ids = run("xdotool", "search", "--onlyvisible", "--name",
                           hai_window.ASK_TITLE).stdout.split()
-        check(bool(ask_ids), "the question opened a popup of its own")
+        check(bool(ask_ids), "the question raised a card beside the orb")
+        # The page toasts on every load, so that toast is in the stack under
+        # the question right now: they pile up rather than replacing each
+        # other, and the toast is the one that leaves on its own.
+        piled = geometry(ask_ids[0])
+        time.sleep(hai_window.TOAST_MS / 1000 + 1)
         a, g = geometry(ask_ids[0]), geometry(wid)
         check(
+            a["HEIGHT"] < piled["HEIGHT"],
+            f"the toast under it left on its own, the question stayed: "
+            f"{piled['HEIGHT']} -> {a['HEIGHT']}",
+        )
+        check(
             a["X"] + a["WIDTH"] <= g["X"] or a["X"] >= g["X"] + g["WIDTH"],
-            f"the popup sits beside the orb, never over it: "
+            f"the question sits beside the orb, never over it: "
             f"{a['WIDTH']}x{a['HEIGHT']}+{a['X']}+{a['Y']} beside +{g['X']}+{g['Y']}",
         )
         if shutil.which("import"):
             run("import", "-window", "root", str(shots / "window-ask.png"))
+        # Dragged across the desktop, the question travels with the orb: it is
+        # anchored to the window, not to the spot on screen where it opened.
+        moved_from = (a["X"], a["Y"])
+        run("xdotool", "mousemove", "--sync",
+            str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30), "mousedown", "1")
+        for step in (40, 120, 200):
+            run("xdotool", "mousemove", "--sync",
+                str(g["X"] + g["WIDTH"] // 2 + step), str(g["Y"] + 30 + step // 2))
+            time.sleep(0.1)
+        run("xdotool", "mouseup", "1")
+        time.sleep(2)
+        a, g = geometry(ask_ids[0]), geometry(wid)
+        check(
+            (a["X"], a["Y"]) != moved_from
+            and a["X"] + a["WIDTH"] + hai_window.TOAST_GAP == g["X"],
+            f"the question followed the orb it is beside: {a['X']}+{a['Y']} "
+            f"(was {moved_from[0]}+{moved_from[1]}) beside +{g['X']}+{g['Y']}",
+        )
         # The message box is the bottom row, the buttons the row above it: a
         # denial that says what to do instead is one gesture from here.
         run("xdotool", "mousemove", "--sync",

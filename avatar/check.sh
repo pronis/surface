@@ -37,7 +37,7 @@ dump() {
 }
 
 dumpAsk() {
-  # Same shape again, reading the dock's approval card diagnostics.
+  # Same shape again, reading what the page hands the window as its question.
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
@@ -64,10 +64,11 @@ NOTIF_Q="events=$(enc "$NOTIF")&step=50"
 NOTIF2='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"Urgent","body":"Call now","urgency":2}}]'
 NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 
-# An approval waiting on the owner: the card holds the question until it is
-# answered (unlike the toast, which says a thing once), a second one queues
-# behind the first rather than overwriting it, and a resolution anywhere — the
-# cockpit, the agent's own terminal, this card — takes it down again.
+# An approval waiting on the owner: the page holds the question until it is
+# answered (unlike the toast, which says a thing once) and hands it to the
+# window, which draws it beside the orb; a second one queues behind the first
+# rather than overwriting it, and a resolution anywhere — the cockpit, the
+# agent's own terminal, the card beside the orb — takes it down again.
 # The row's real shape, as `/v1/approvals/pending` serializes it: what the card
 # needs is inside `payload`, and reading only the top level names no tool.
 ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"}}}}]'
@@ -173,10 +174,11 @@ a2 = json.loads(sys.argv[16])
 assert a2["waiting"] == 1 and a2["id"] == "r1", ("card left before it was answered", a2)
 print("ok ask       card stays up past the toast's own lifetime")
 
-at = json.loads(sys.argv[17])
-assert at["visible"] and at["urgency"] == 2, ("an approval did not toast at all", at)
-assert "Bash" in at["summary"], ("the toast does not name what is being asked", at)
-print(f"ok ask       toasted as well: {at['summary']!r}")
+# Empty, not a JSON object: `showToast` never ran, so the diagnostics pre was
+# never written at all — which is the whole assertion.
+at = sys.argv[17].strip()
+assert at == "", ("an approval toasted as well as raising its question", at)
+print("ok ask       raises no toast of its own: the question is the notification")
 
 a3 = json.loads(sys.argv[18])
 assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)

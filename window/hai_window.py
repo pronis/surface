@@ -78,16 +78,21 @@ STATE_SAVE_DEBOUNCE_MS = 400
 SWAP_BLANK_MS = 1500
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
 MIN_DASHBOARD = (480, 320)
-# A notification is drawn beside the orb, in a popup of its own — see
-# `show_toast`. Width, gap from the window, and the title the checks find it by.
+# Notifications, and any question waiting on the owner, are drawn beside the
+# orb in one window holding a stack of cards — see `show_toast` and `show_ask`.
+# Width, gap from the window, and the title the checks find it by.
 TOAST_TITLE = "HAI OS toast"
 TOAST_WIDTH = 340
 TOAST_GAP = 12
 TOAST_MS = 6000  # avatar/index.html's own TOAST_MS
-# A question waiting on the owner gets a window of its own at the same place,
-# with the answer on it. The title is what the checks find it by.
+# How many cards the stack may hold before the oldest toast is dropped: enough
+# that a burst piles up, few enough that it never covers the screen.
+TOAST_STACK_MAX = 5
+# The stack's title while a question is waiting in it. Nothing reads a title on
+# an undecorated window but the checks, which have no other way to tell a pile
+# of notifications from one that is waiting on an answer.
 ASK_TITLE = "HAI OS asks"
-# The popup mirrors `#toast` in avatar/index.html, which a page outside this
+# The cards mirror `#toast` in avatar/index.html, which a page outside this
 # window still draws over itself.
 TOAST_CSS = b"""
 .hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
@@ -640,35 +645,40 @@ def main(argv=None):
         anchor()  # a position asked for before the map, so there is no jump
     win.connect("map-event", anchor)  # a WM that ignored the initial position
 
-    # A notification sits beside the orb, never over it. Its own popup rather
-    # than a wider window: a transparent strip next to the orb would still
-    # swallow every click meant for the desktop under it. The page posts the
-    # notification (avatar/index.html's `showToast`) because only this side
-    # knows where the orb is on screen.
+    # Notifications sit beside the orb, never over it. Their own window rather
+    # than a wider one: a transparent strip next to the orb would still swallow
+    # every click meant for the desktop under it. The page posts them
+    # (avatar/index.html's `showToast`) because only this side knows where the
+    # orb is on screen.
     style_css = Gtk.CssProvider()
     style_css.load_from_data(TOAST_CSS)
     Gtk.StyleContext.add_provider_for_screen(
         screen, style_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
-    toast = Gtk.Window(type=Gtk.WindowType.POPUP, title=TOAST_TITLE)
-    toast.set_app_paintable(True)  # transparent round the card's corners
+    # One window holding a stack of cards, newest at the top: a notification
+    # and a question waiting on him are the same surface, so a question can
+    # never be hidden behind a toast that landed on the same spot, and two
+    # notifications arriving together pile up instead of replacing each other.
+    # TOPLEVEL, not an override-redirect POPUP: a question's message box has to
+    # be typed into, and the keyboard is never given to an override-redirect
+    # window.
+    notif_win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title=TOAST_TITLE)
+    notif_win.set_decorated(False)
+    notif_win.set_keep_above(True)
+    notif_win.set_skip_taskbar_hint(True)
+    notif_win.set_skip_pager_hint(True)
+    notif_win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+    # It appears while he is working in another window: taking the keyboard
+    # would put his next sentence into it. A click gives it focus, which is
+    # what typing an answer already costs.
+    notif_win.set_focus_on_map(False)
+    notif_win.set_app_paintable(True)  # transparent round the cards' corners
     if visual is not None:
-        toast.set_visual(visual)
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    card.get_style_context().add_class("hai-toast")
-    card.set_size_request(TOAST_WIDTH, -1)
-    toast_lines = {}
-    for name, lines in (("app", 1), ("summary", 1), ("body", 2)):
-        label = Gtk.Label(xalign=0)
-        label.get_style_context().add_class(name)
-        label.set_line_wrap(lines > 1)
-        label.set_lines(lines)
-        label.set_ellipsize(3)  # Pango.EllipsizeMode.END, without importing Pango
-        card.pack_start(label, False, False, 0)
-        toast_lines[name] = label
-    toast.add(card)
-    card.show_all()
-    toast_timer = {"id": None}
+        notif_win.set_visual(visual)
+    stack = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    stack.set_size_request(TOAST_WIDTH, -1)
+    notif_win.add(stack)
+    stack.show()
 
     def place_beside(popup):
         """Put `popup` on the orb's free side, its middle on the ring's centre.
@@ -683,14 +693,46 @@ def main(argv=None):
                    TOAST_WIDTH, TOAST_GAP)
         _minimum, natural = popup.get_preferred_size()
         y = max(area[1], frame.y + round(frame.width * ORB_CENTRE) - natural.height // 2)
-        popup.resize(1, 1)  # down to the card's own height
+        popup.resize(1, 1)  # down to the cards' own height
         popup.move(x, y)
 
-    def hide_toast():
-        if toast_timer["id"] is not None:
-            GLib.source_remove(toast_timer["id"])
-            toast_timer["id"] = None
-        toast.hide()
+    def restack():
+        """Re-place the window around what the stack now holds, or hide it."""
+        if not stack.get_children():
+            notif_win.hide()
+            return False
+        place_beside(notif_win)
+        notif_win.show()
+        return False
+
+    def new_card(*classes):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for name in ("hai-toast", *classes):
+            card.get_style_context().add_class(name)
+        card.set_size_request(TOAST_WIDTH, -1)
+        return card
+
+    def add_line(card, name, lines):
+        label = Gtk.Label(xalign=0)
+        label.get_style_context().add_class(name)
+        label.set_line_wrap(lines > 1)
+        label.set_lines(lines)
+        label.set_ellipsize(3)  # Pango.EllipsizeMode.END, without importing Pango
+        card.pack_start(label, False, False, 0)
+        return label
+
+    def drop_card(card):
+        if card.get_parent() is not None:
+            stack.remove(card)
+            card.destroy()
+        restack()
+        return False
+
+    def clear_toasts():
+        """Every card that leaves on its own; a question stays until answered."""
+        for card in stack.get_children():
+            if card is not ask["card"]:
+                drop_card(card)
         return False
 
     def show_toast(said):
@@ -702,126 +744,107 @@ def main(argv=None):
             # layer-shell or hyprctl route of its own.
             view.run_javascript(f"showToastHere({json.dumps(said)})", None, None, None)
             return
-        gdk_win = win.get_window()
-        if gdk_win is None:
+        if win.get_window() is None:
             return
-        for name, label in toast_lines.items():
-            text = str(said.get(name) or "")
-            label.set_text(text.upper() if name == "app" else text)
-            label.set_visible(bool(text))
-        style = card.get_style_context()
+        card = new_card()
         if said.get("theme") == "light-blue":
-            style.add_class("light")
-        else:
-            style.remove_class("light")
-        place_beside(toast)
-        toast.show()
-        if toast_timer["id"] is not None:
-            GLib.source_remove(toast_timer["id"])
-        toast_timer["id"] = GLib.timeout_add(TOAST_MS, hide_toast)
+            card.get_style_context().add_class("light")
+        empty = []
+        for name, lines in (("app", 1), ("summary", 1), ("body", 2)):
+            text = str(said.get(name) or "")
+            label = add_line(card, name, lines)
+            label.set_text(text.upper() if name == "app" else text)
+            if not text:
+                empty.append(label)
+        # `show_all` first, then hide what has no text: it shows every child,
+        # so a line hidden before it would come back with the card.
+        card.show_all()
+        for label in empty:
+            label.set_visible(False)
+        stack.pack_start(card, False, False, 0)
+        # Newest on top, but never above a question: that one is what he has to
+        # answer, and a toast pushing it down the pile is how it gets missed.
+        stack.reorder_child(card, 1 if ask["card"] is not None else 0)
+        # A stack taller than the screen is nobody's notification centre: the
+        # oldest thing that leaves on its own goes when the pile gets there.
+        while len(stack.get_children()) > TOAST_STACK_MAX:
+            oldest = [c for c in stack.get_children() if c is not ask["card"]][-1]
+            drop_card(oldest)
+        GLib.timeout_add(TOAST_MS, drop_card, card)
+        restack()
 
-    # A question waiting on him, beside the orb, with the answer on it: the one
-    # surface that reaches him while he is working in another window, with
-    # nothing to open first. A toast says a thing once and goes; this stays
-    # until the question is answered anywhere.
-    # TOPLEVEL, not POPUP like the toast: an override-redirect window is never
-    # given the keyboard, and the message box has to be typed into.
-    ask_win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title=ASK_TITLE)
-    ask_win.set_decorated(False)
-    ask_win.set_keep_above(True)
-    ask_win.set_skip_taskbar_hint(True)
-    ask_win.set_skip_pager_hint(True)
-    ask_win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
-    # It appears while he is working in another window: taking the keyboard
-    # would put his next sentence into this box. A click gives it focus, which
-    # is what typing an answer already costs.
-    ask_win.set_focus_on_map(False)
-    ask_win.set_app_paintable(True)
-    if visual is not None:
-        ask_win.set_visual(visual)
-    ask_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    for name in ("hai-toast", "hai-ask"):
-        ask_card.get_style_context().add_class(name)
-    ask_card.set_size_request(TOAST_WIDTH, -1)
-    ask_lines = {}
-    for name, lines in (("what", 1), ("detail", 2), ("more", 1)):
-        label = Gtk.Label(xalign=0)
-        label.get_style_context().add_class(name)
-        label.set_line_wrap(lines > 1)
-        label.set_lines(lines)
-        label.set_ellipsize(3)
-        ask_card.pack_start(label, False, False, 0)
-        ask_lines[name] = label
-    ask_buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
-    ask_card.pack_start(ask_buttons, False, False, 0)
-    ask_message = Gtk.Entry()
-    ask_message.set_placeholder_text("…or say what to do instead")
-    ask_card.pack_start(ask_message, False, False, 0)
-    ask_win.add(ask_card)
-    ask_card.show_all()
-
-    def hide_ask():
-        ask_win.hide()
-        return False
+    # A question waiting on him is a card in the same stack, with the answer on
+    # it: the one surface that reaches him while he is working in another
+    # window, with nothing to open first. A toast says a thing once and goes;
+    # this one stays until the question is answered anywhere.
+    ask = {"card": None, "widgets": ()}
 
     def answer_ask(decision, message=""):
         """Hand the answer to the page, which owns the socket and the queue.
 
-        Nothing is decided here and the popup holds no credentials: this window
-        only draws the question and takes the click. The buttons go dead until
-        the page says what happened — resolved takes the popup down, and a
-        failure re-raises the same question with its buttons live again.
+        Nothing is decided here and the card holds no credentials: this window
+        only draws the question and takes the click. The controls go dead until
+        the page says what happened — resolved takes the card down, and a
+        failure re-raises the same question with them live again.
         """
-        for widget in (*ask_buttons.get_children(), ask_message):
+        for widget in ask["widgets"]:
             widget.set_sensitive(False)
         view.run_javascript(
             f"window.answerAsk && window.answerAsk({json.dumps(decision)}, {json.dumps(message)})",
             None, None, None,
         )
 
-    for decision, label in (("approve", "Approve"), ("deny", "Deny")):
-        button = Gtk.Button(label=label)
-        button.get_style_context().add_class(decision)
-        button.connect("clicked", lambda _b, d=decision: answer_ask(d))
-        ask_buttons.pack_start(button, True, True, 0)
-    ask_buttons.show_all()
-
-    def on_ask_message(entry):
-        message = entry.get_text().strip()
-        if message:
-            answer_ask("deny", message)
-
-    ask_message.connect("activate", on_ask_message)
-
-    def on_ask_key(_widget, event):
-        # Escape puts the popup away without answering: the question is still
-        # waiting in the dock, which is where it lives.
-        if Gdk.keyval_name(event.keyval) == "Escape":
-            hide_ask()
-            return True
+    def hide_ask():
+        if ask["card"] is not None:
+            card, ask["card"], ask["widgets"] = ask["card"], None, ()
+            notif_win.set_title(TOAST_TITLE)
+            drop_card(card)
         return False
-
-    ask_win.connect("key-press-event", on_ask_key)
 
     def show_ask(asked):
         """`{ask: {...}}` from the page: the question it is showing, or None."""
         if not asked or ui["level"] != 0 or on_hyprland or win.get_window() is None:
             hide_ask()
             return
-        ask_lines["what"].set_text(str(asked.get("what") or "a tool call"))
-        ask_lines["detail"].set_text(str(asked.get("detail") or ""))
-        ask_lines["detail"].set_visible(bool(asked.get("detail")))
-        more = int(asked.get("more") or 0)
-        ask_lines["more"].set_text(f"{more} more waiting" if more > 0 else "")
-        ask_lines["more"].set_visible(more > 0)
-        for widget in (*ask_buttons.get_children(), ask_message):
-            widget.set_sensitive(True)
-        ask_message.set_text("")
-        # One card beside the orb, never two stacked on the same spot: the
-        # toast that announced this question has been read by now.
-        hide_toast()
-        place_beside(ask_win)
-        ask_win.show()
+        hide_ask()  # the previous question, answered or superseded
+        card = new_card("hai-ask")
+        add_line(card, "what", 1).set_text(str(asked.get("what") or "a tool call"))
+        detail = add_line(card, "detail", 2)
+        detail.set_text(str(asked.get("detail") or ""))
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+        for decision, label in (("approve", "Approve"), ("deny", "Deny")):
+            button = Gtk.Button(label=label)
+            button.get_style_context().add_class(decision)
+            button.connect("clicked", lambda _b, d=decision: answer_ask(d))
+            buttons.pack_start(button, True, True, 0)
+        card.pack_start(buttons, False, False, 0)
+        message = Gtk.Entry()
+        message.set_placeholder_text("…or say what to do instead")
+        message.connect("activate", lambda entry: entry.get_text().strip()
+                        and answer_ask("deny", entry.get_text().strip()))
+        card.pack_start(message, False, False, 0)
+        more = add_line(card, "more", 1)
+        waiting = int(asked.get("more") or 0)
+        more.set_text(f"{waiting} more waiting" if waiting > 0 else "")
+        card.show_all()  # every control, then the lines with nothing in them
+        detail.set_visible(bool(asked.get("detail")))
+        more.set_visible(waiting > 0)
+        stack.pack_start(card, False, False, 0)
+        stack.reorder_child(card, 0)  # the one thing here that is waiting on him
+        ask["card"], ask["widgets"] = card, (*buttons.get_children(), message)
+        notif_win.set_title(ASK_TITLE)
+        restack()
+
+    def on_notif_key(_widget, event):
+        # Escape puts the stack away without answering: a question is still
+        # waiting in the cockpit's queue, which is where it lives.
+        if Gdk.keyval_name(event.keyval) == "Escape":
+            hide_ask()
+            clear_toasts()
+            return True
+        return False
+
+    notif_win.connect("key-press-event", on_notif_key)
 
     # Phase 5: the owner drags the cockpit's own resize grip and the new size
     # outlives this run. `configure-event` carries it directly — never
@@ -852,6 +875,12 @@ def main(argv=None):
         if ui["level"] == 1:
             ui["size"] = (event.width, event.height)
             persist_size_soon(ui["size"])
+        # The cards are anchored to the orb, not to the screen: dragging the
+        # orb across the desktop carries whatever is waiting beside it, rather
+        # than leaving it standing where the orb used to be. Every pixel of the
+        # drag, so they travel with it instead of jumping at the drop.
+        elif stack.get_children():
+            restack()
         return False
 
     win.connect("configure-event", on_configure)
@@ -939,10 +968,11 @@ def main(argv=None):
         if level == ui["level"]:
             return
         ui["level"] = level
-        hide_toast()  # it belongs beside the orb, and the orb is changing size
-        # The same for the question's popup: the cockpit has its own approval
-        # bars, and the page that posts this one is not loaded there.
+        # The stack belongs beside the orb, and the orb is changing size. The
+        # question goes with it: the cockpit has its own approval bars, and the
+        # page that posts this one is not loaded there.
         hide_ask()
+        clear_toasts()
         if level == 1:
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
@@ -1023,7 +1053,6 @@ def main(argv=None):
             )
         else:
             ui["dragged"] = True
-            hide_toast()  # it would be left standing where the orb was
             win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
         return True
 

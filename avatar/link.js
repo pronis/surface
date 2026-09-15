@@ -97,26 +97,12 @@ function askLines(value) {
 }
 
 function showAsk() {
-  const card = $("ask");
-  if (!card) return;
   const [id, value] = asks.entries().next().value || [];
-  card.hidden = !id;
-  if (id) {
-    const { what, detail } = askLines(value);
-    $("ask-what").textContent = what;
-    $("ask-detail").textContent = detail;
-    const more = $("ask-more");
-    // Only when there is a second: a "1 more" line under a single question is
-    // the same fact as the card itself.
-    more.hidden = asks.size < 2;
-    more.textContent = asks.size < 2 ? "" : `${asks.size - 1} more waiting`;
-    for (const b of [$("ask-approve"), $("ask-deny")]) b.disabled = false;
-    $("ask-message").value = "";
-  }
-  reportDock();
-  // And to the window, which draws the same question in a popup of its own
-  // beside the orb — the one surface that reaches him while he is working in
-  // another window entirely, with nothing to open first.
+  // To the window, which draws the question as a card in the notification
+  // stack beside the orb — the one surface that reaches him while he is
+  // working in another window entirely, with nothing to open first. Nothing
+  // is drawn in the dock: a second copy of the question under the orb is the
+  // same question twice, in the half of the screen he is not looking at.
   window.webkit?.messageHandlers?.hai?.postMessage(
     { ask: id ? { id, ...askLines(value), more: asks.size - 1 } : null });
   // For the checks: what the dock believes it is asking, without scraping
@@ -132,7 +118,6 @@ function showAsk() {
 function answerAsk(decision, message = "") {
   const id = asks.keys().next().value;
   if (!id || !socket || socket.readyState !== WebSocket.OPEN) return;
-  for (const b of [$("ask-approve"), $("ask-deny")]) b.disabled = true;
   socket.send(JSON.stringify({ type: "approval", id, decision, message }));
   // Not dropped here: the card goes when the queue says the row is resolved,
   // so a POST that failed leaves the question on screen instead of losing it.
@@ -409,19 +394,6 @@ export function attachLink() {
   // A page loaded into a window that is already the wrong height for it — the
   // window resets to the closed size on every collapse — says so once itself.
   reportDock();
-  const ask = $("ask");
-  if (ask) {
-    $("ask-approve").onclick = () => answerAsk("approve");
-    $("ask-deny").onclick = () => answerAsk("deny");
-    // Enter on the message box is the send, as it is in the compose row above:
-    // the gesture is one gesture wherever a sentence is typed in this window.
-    $("ask-message").addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.shiftKey) return;
-      e.preventDefault();
-      const message = e.target.value.trim();
-      if (message) answerAsk("deny", message);
-    });
-  }
   // The orb is a handle the window already knows about; the dock's own text is
   // one it does not, which is what makes the closed window draggable by all of
   // itself rather than by its top half.

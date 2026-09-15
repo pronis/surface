@@ -9,6 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
+from hai_surface import sources
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -362,6 +363,34 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
     assert dream_toml.read_text() == (
         '[operator.gates]\n# a comment that must survive\ndial = "experimental"\n'
     )
+
+
+async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):
+    """The click's own answer carries no allowance, and `poll_budget` is 30s
+    out, so the panel would sit on the old dial's ceiling until then."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "observer"\n')
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+    )
+    # The republish reuses the spend the last poll left in the state, so there
+    # has to be one: with no budget at all there is nothing to republish.
+    await gateway.ingest_bus(
+        sources.budget_frame({"day": "2026-09-15", "tokens_spent": 10}, {}, "observer")
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
+            await read_until(ws, AG.CUSTOM)
+            delta = (await read_until(ws, AG.STATE_DELTA))[-1]
+    budget = delta["delta"][0]["value"]
+    assert budget["dial"] == "partner"
+    assert budget["daily_tokens"] == sources.DAILY_TOKENS["partner"]
+    assert budget["tokens_spent"] == 10
 
 
 async def test_an_unknown_dial_is_refused_not_written(tmp_path):

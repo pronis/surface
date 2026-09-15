@@ -17,7 +17,16 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import dial, layout, notes, research, terminal, transcripts, voice
+from hai_surface import (
+    dial,
+    layout,
+    notes,
+    research,
+    sources,
+    terminal,
+    transcripts,
+    voice,
+)
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import SURFACE, Config, token_for
@@ -236,6 +245,28 @@ class Gateway:
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
         return await self.emit(self.translator.chat_chunk(chunk))
 
+    async def republish_budget(self) -> list[dict]:
+        """The budget frame again, with the dial re-read off disk.
+
+        `poll_budget` runs every `budget_poll_s` (30s), and the dial's own
+        allowance is derived from the dial rather than fetched, so without this
+        a dial click leaves the panel on the previous position's ceiling for
+        most of a minute and reads as a click that did nothing. Only the dial
+        is re-read: the spend and the cloud ledger are hai-context's, and this
+        reuses whatever the last poll put in the state rather than asking for
+        them again on a keystroke.
+        """
+        budget = self.state.state.get("budget")
+        if not budget:
+            return []
+        return await self.ingest_bus(
+            sources.budget_frame(
+                {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
+                budget.get("cloud") or {},
+                sources.read_dial(self.config.dream_toml),
+            )
+        )
+
     async def emit(self, events: list[dict]) -> list[dict]:
         """Number, fold into the state, then fan out — in that order, under one lock.
 
@@ -415,6 +446,10 @@ class Gateway:
                 connection, "dial.saved",
                 lambda: {"dial": dial.write(self.config.dream_toml, message.get("dial"))},
             )
+            # Unconditional, and off the file rather than off the message: a
+            # refused click republishes the dial that is still on disk, which
+            # is the truth either way.
+            await self.republish_budget()
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":

@@ -36,8 +36,8 @@ body{position:relative;display:flex;flex-direction:column}
 /* On a pill of the ring's current colour (body.js sets --ring each time it
    changes), dark text on it in either theme, so the state is readable against
    whatever desktop shows through the window. */
-#state-label{font:700 15px/1 system-ui,sans-serif;letter-spacing:.06em;color:#0b0f14;
-  padding:4px 10px;border-radius:999px;background:rgb(var(--ring,0,229,204))}
+#state-label{font:700 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:#0b0f14;
+  padding:1px 6px;border-radius:999px;background:rgb(var(--ring,0,229,204))}
 /* Both sit under the compose row, and the only margin in this dock is the one
    that separates them from it: the label's line and the row you answer on are
    flush, which is what the window looks like most of the time. */
@@ -55,10 +55,12 @@ body{position:relative;display:flex;flex-direction:column}
 #say{flex:0 1 auto;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
-#compose{flex:none;display:flex;gap:6px;align-items:flex-end}
+/* Inset from the dock's edges: a row as long as the window reads as heavier
+   than the orb above it. */
+#compose{flex:none;display:flex;gap:6px;align-items:flex-end;margin:0 8px}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
-#compose-input{flex:1;min-width:0;padding:5px 8px;border-radius:6px;color:#d9e1e8;
+#compose-input{flex:1;min-width:0;padding:3px 7px;border-radius:6px;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
   resize:none;overflow-y:auto;max-height:96px;line-height:1.4}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}

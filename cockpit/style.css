@@ -641,6 +641,9 @@ button[disabled] { cursor: default; opacity: .5; }
     opacity var(--t) var(--ease), text-shadow var(--t) var(--ease);
 }
 .bar i { transition: width var(--t) var(--ease), background-color var(--t) var(--ease), box-shadow var(--t) var(--ease); }
+/* The soft line moves when the dial does; it slides with the fill rather than
+   jumping to the new allowance's mark ahead of it. */
+.bar b { transition: left var(--t) var(--ease); }
 #grid > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; }
 @keyframes surface-in {
   from { opacity: 0; transform: translateY(3px); }

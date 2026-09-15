@@ -280,6 +280,9 @@ function renderTrust() {
   const pct = cap ? Math.min(100, (spent / cap) * 100) : 0;
   el.trustFill.style.width = pct.toFixed(1) + "%";
   el.trustFill.dataset.pct = pct.toFixed(1);
+  // The soft line marks a fraction of the allowance, so it means nothing on a
+  // dial that has none: mark the bar only when there is a ceiling to mark.
+  el.trustSoft.hidden = !cap;
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   el.trustBar.className = "bar" + (b.mode === "blocked" ? " bad" : b.mode === "terse" ? " warn" : "");
   el.trustTokens.textContent = cap

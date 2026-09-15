@@ -60,7 +60,7 @@ body{position:relative;display:flex;flex-direction:column}
 #compose{flex:none;display:flex;gap:6px;align-items:flex-end;margin:0 8px}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
-#compose-input{flex:1;min-width:0;padding:3px 7px;border-radius:6px;color:#d9e1e8;
+#compose-input{flex:1;min-width:0;box-sizing:border-box;padding:3px 7px;border-radius:6px;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
   resize:none;overflow-y:auto;max-height:96px;line-height:1.4}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}

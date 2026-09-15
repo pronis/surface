@@ -236,9 +236,13 @@ export function attachLink() {
   const input = $("compose-input");
   if (form && input) {
     // The box grows with what is in it, up to the CSS cap, then scrolls.
+    // `scrollHeight` already holds the padding, so the height is set as a
+    // border box (index.html) with the border added back — a content-box
+    // height of `scrollHeight` counted the padding twice, as empty space
+    // under the first line.
     const grow = () => {
       input.style.height = "auto";
-      input.style.height = `${input.scrollHeight}px`;
+      input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
     };
     const send = () => {
       if (!say(input.value.trim())) return;

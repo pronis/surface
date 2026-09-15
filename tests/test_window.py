@@ -83,31 +83,27 @@ def test_parse_size():
 
 
 def test_the_idle_orb_is_the_same_object_on_every_panel():
-    """150px at 1920, 300px at 4K — the widths the owner asked for, 2026-09-08.
+    """A 150px budget at 1920, 300px at 4K — the owner's ratio, 2026-09-08.
 
-    The height is the face at its own ratio (the canvas is 320x256, the ring
-    and its glow), scaled by the share of the window the orb itself takes
-    (avatar/index.html's `#face`), plus the dock, which is a fixed strip: type
-    does not get bigger with the panel.
+    The orb is drawn at `ORB_SCALE` of that budget and the window is exactly
+    the orb's width (avatar/index.html's `#face` fills it), so the compose row
+    is no longer than the face. The height is the face at its own ratio (the
+    canvas is 320x256, the ring and its glow) plus the dock, which is a fixed
+    strip: type does not get bigger with the panel.
     """
     strip = hai_window.DOCK_STRIP
-    def face(side):
-        return round(side * hai_window.FACE_RATIO * hai_window.ORB_SCALE)
+    def closed(side):
+        width = round(side * hai_window.ORB_SCALE)
+        return width, round(width * hai_window.FACE_RATIO) + strip
 
-    assert hai_window.idle_size(1920) == (150, face(150) + strip)
-    assert hai_window.idle_size(3840) == (300, face(300) + strip)
-    assert hai_window.idle_size(2560) == (200, face(200) + strip)
-    # The face is shorter than the window is wide, or the leftover height shows
-    # up as empty space between the orb and the dock's first line.
-    assert face(200) < 200
-    # The orb is narrower than the window it sits in — the compose row under it
-    # keeps the full width, the ring does not.
-    assert 0 < hai_window.ORB_SCALE < 1
+    assert hai_window.idle_size(1920) == closed(150)
+    assert hai_window.idle_size(3840) == closed(300)
+    assert hai_window.idle_size(2560) == closed(200) == (150, 109 + strip)
     # Clamped at both ends: smaller than 150 is a dot, larger than 300 is
     # furniture, and a panel of 0 width is a display that has not answered.
-    assert hai_window.idle_size(800) == (150, face(150) + strip)
-    assert hai_window.idle_size(7680) == (300, face(300) + strip)
-    assert hai_window.idle_size(0) == (150, face(150) + strip)
+    assert hai_window.idle_size(800) == closed(150)
+    assert hai_window.idle_size(7680) == closed(300)
+    assert hai_window.idle_size(0) == closed(150)
 
 
 #: `xrandr --query` on the Galaxy Book, trimmed: a 2880x1800 panel that KDE/X11
@@ -142,9 +138,9 @@ def test_an_output_marking_no_preferred_mode_falls_back_to_its_widest():
 
 
 def test_the_dense_panel_gets_a_bigger_orb_than_its_framebuffer_would():
-    """2880x1800 behind a 1920 framebuffer: 225, not the 150 Gdk alone gives."""
-    assert hai_window.idle_size(2880)[0] == 225
-    assert hai_window.idle_size(1920)[0] == 150
+    """2880x1800 behind a 1920 framebuffer: a 225 budget, not the 150 Gdk alone gives."""
+    assert hai_window.idle_size(2880)[0] == round(225 * hai_window.ORB_SCALE)
+    assert hai_window.idle_size(1920)[0] == round(150 * hai_window.ORB_SCALE)
 
 
 def test_panel_width_says_nothing_rather_than_guessing():

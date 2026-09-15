@@ -81,15 +81,15 @@ MIN_DASHBOARD = (480, 320)
 # A notification is drawn beside the orb, in a popup of its own — see
 # `show_toast`. Width, gap from the window, and the title the checks find it by.
 TOAST_TITLE = "HAI OS toast"
-TOAST_WIDTH = 300
+TOAST_WIDTH = 340
 TOAST_GAP = 12
 TOAST_MS = 6000  # avatar/index.html's own TOAST_MS
 # The popup mirrors `#toast` in avatar/index.html, which a page outside this
 # window still draws over itself.
 TOAST_CSS = b"""
 .hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
-  border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 12px; }
-.hai-toast .app { font-weight: 700; font-size: 10px; color: #8fd8cc; }
+  border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 14px; }
+.hai-toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
 .hai-toast .summary { font-weight: 600; }
 .hai-toast .body { opacity: 0.82; }
 .hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
@@ -270,18 +270,22 @@ IDLE_MAX = 300
 #: the last thing said, and the compose row with its microphone. A fixed number
 #: rather than a ratio, because type does not get bigger with the panel — this
 #: is a line of status, a couple of lines of reply and the input row.
-DOCK_STRIP = 100
+DOCK_STRIP = 117
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
 #: which is the ring plus its glow and no more, and then pulls the dock up over
 #: the 22.5 rows of glow below the ring. The window has to know the ratio that
 #: leaves, or the height goes to the dock as empty space between the orb and the
 #: first line under it.
 FACE_RATIO = (256 - 22.5) / 320
-#: How much of the closed window's width the orb itself takes: avatar/index.html
-#: gives `#face` exactly this share and centres it, so the ring is smaller than
-#: the window without the compose row under it getting any narrower. The height
-#: has to know it too — the face is that much shorter as well, and the rest
-#: would open as empty raster between the ring and the first line of the dock.
+#: The ring's centre, as a share of the window's width down from its top: the
+#: canvas is as wide as the window and 256/320 of that tall, and body.js draws
+#: the ring in its middle. A notification is levelled on this line.
+ORB_CENTRE = 128 / 320
+#: The share of the panel's budget (`IDLE_DIVISOR` and its clamps) the orb is
+#: drawn at, and the closed window is exactly that wide: avatar/index.html gives
+#: `#face` the window's whole width. A window wider than the face left the ring
+#: in a band of empty width, the compose row under it far longer than the orb,
+#: and a notification beside the window a long way from the ring.
 ORB_SCALE = 0.75
 #: xrandr answers immediately or it is not going to.
 XRANDR_TIMEOUT_S = 2.0
@@ -303,7 +307,8 @@ def idle_size(pixels):
     """
     side = int(round(max(pixels, 0) / IDLE_DIVISOR))
     side = max(IDLE_MIN, min(IDLE_MAX, side))
-    return side, int(round(side * FACE_RATIO * ORB_SCALE)) + DOCK_STRIP
+    width = int(round(side * ORB_SCALE))
+    return width, int(round(width * FACE_RATIO)) + DOCK_STRIP
 
 
 def preferred_width(xrandr_query, output):
@@ -510,6 +515,15 @@ def main(argv=None):
         "dragged": False,
     }
 
+    # Whether a surface inside the page owns the keyboard right now. Only the
+    # page knows where focus is, and the window's one keyboard gesture — see
+    # `on_key` — has to stand aside while a terminal has it. Held here rather
+    # than asked for per keystroke: focus moves long before the key arrives, so
+    # a flag set on focus is settled by the time the key lands, where asking
+    # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
+    # it, and `resize_to` drops it with the document that made it.
+    keyboard = {"claimed": False}
+
     def workarea_x11():
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
@@ -658,10 +672,15 @@ def main(argv=None):
         # The frame's own position, not `ui["inset"]`: a dragged window only
         # becomes the new anchor at the next resize (`adopt_drag`).
         frame = gdk_win.get_frame_extents()
-        x = beside(workarea_x11(), (frame.x, frame.y, frame.width, frame.height),
+        area = workarea_x11()
+        x = beside(area, (frame.x, frame.y, frame.width, frame.height),
                    TOAST_WIDTH, TOAST_GAP)
+        # Its middle on the ring's centre, never above the work area: asked
+        # after the lines are set, so the height is this notification's own.
+        _minimum, natural = toast.get_preferred_size()
+        y = max(area[1], frame.y + round(frame.width * ORB_CENTRE) - natural.height // 2)
         toast.resize(1, 1)  # down to the card's height for this notification
-        toast.move(x, frame.y)
+        toast.move(x, y)
         toast.show()
         if toast_timer["id"] is not None:
             GLib.source_remove(toast_timer["id"])
@@ -764,6 +783,11 @@ def main(argv=None):
         else:
             anchor_x11(size)
         if url is not None:
+            # A claim belongs to the document that made it. Shrinking away from
+            # a focused terminal tears that document down without any blur to
+            # report, and a claim left standing would leave the avatar unable to
+            # close on Escape for the rest of the process's life.
+            keyboard["claimed"] = False
             view.load_uri(url)
 
     # The avatar page is loaded once and stays loaded across the first two
@@ -858,9 +882,11 @@ def main(argv=None):
         return False
 
     # The page asks for the cockpit; the window is what can grow to hold it.
-    # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button, and
+    # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
     # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
-    # grip — a page-to-window seam narrow enough to name in one line each.
+    # grip, and `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
+    # terminal takes and gives up focus — a page-to-window seam narrow enough
+    # to name in one line each.
     def on_page_message(_manager, message):
         try:
             asked = json.loads(message.get_js_value().to_json(0))
@@ -874,6 +900,8 @@ def main(argv=None):
             press["drag"] = True
         elif asked.get("resize") == "corner":
             press["resize"] = True
+        elif asked.get("keyboard") in ("claim", "free"):
+            keyboard["claimed"] = asked["keyboard"] == "claim"
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = float(asked["orb"])
         elif isinstance(asked.get("toast"), dict):
@@ -911,6 +939,15 @@ def main(argv=None):
     handled = {"escape": 0}
 
     def on_key(_widget, event):
+        # A page that has claimed the keyboard gets Escape untouched. This
+        # handler is on the toplevel and runs *before* GTK's default handler
+        # propagates the key to the focused child, so the page cannot decline
+        # it after the fact: preventDefault() in the document is downstream of
+        # this decision and never reaches it. The claim is the only way a
+        # terminal — where Escape leaves an editor's insert mode or cancels a
+        # prompt — can keep a keystroke the window would otherwise spend.
+        if keyboard["claimed"]:
+            return False
         if event.keyval == Gdk.KEY_Escape and event.time != handled["escape"]:
             handled["escape"] = event.time
             show_avatar()

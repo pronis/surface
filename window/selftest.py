@@ -38,7 +38,7 @@ TITLE = "HAI OS avatar"
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
 #: line clicks above and below have to land on opposite sides of.
-SIZE = (320, round(320 * hai_window.FACE_RATIO * hai_window.ORB_SCALE) + hai_window.DOCK_STRIP)
+SIZE = (240, round(240 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
 ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
 MARGIN = 24
 DASHBOARD_SIZE = (1280, 800)
@@ -226,7 +226,7 @@ def main():
 
         # The page's ?toast= fired one notification at load. It opens beside the
         # window, not over it, on the side with room: the window sits in the
-        # top-right corner, so that is its left, level with the orb's top.
+        # top-right corner, so that is its left, its middle on the ring's centre.
         toast_ids = []
         deadline = time.time() + 5
         while time.time() < deadline and not toast_ids:
@@ -236,9 +236,10 @@ def main():
         check(bool(toast_ids), "the notification opened a popup of its own")
         t, g = geometry(toast_ids[0]), geometry(wid)
         check(
-            t["X"] + t["WIDTH"] + hai_window.TOAST_GAP == g["X"] and t["Y"] == g["Y"],
-            f"the toast sits on the orb's left: {t['WIDTH']}x{t['HEIGHT']}+{t['X']}+{t['Y']} "
-            f"beside +{g['X']}+{g['Y']}",
+            t["X"] + t["WIDTH"] + hai_window.TOAST_GAP == g["X"]
+            and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * hai_window.ORB_CENTRE)) <= 1,
+            f"the toast sits on the orb's left, level with its centre: "
+            f"{t['WIDTH']}x{t['HEIGHT']}+{t['X']}+{t['Y']} beside +{g['X']}+{g['Y']}",
         )
         if shutil.which("import"):
             run("import", "-window", "root", str(shots / "window-toast.png"))

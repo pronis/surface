@@ -262,7 +262,11 @@
       .filter((el) => !placed.has(el.dataset.surface))
       .map((el) => {
         const h2 = el.matches("h2") ? el : el.querySelector("h2");
-        const label = h2.firstChild ? h2.firstChild.textContent.trim() : "";
+        // decorateItems() appends its own "x"/pencil buttons into every h2, so
+        // firstChild alone can land on one of those once edit mode has run;
+        // the label is the first actual text node, never an injected control.
+        const textNode = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+        const label = textNode ? textNode.textContent.trim() : "";
         // A text box placed nowhere has never been given words, so its own
         // name is the only thing left to call it by in the list.
         return { surface: el.dataset.surface, label: label || el.dataset.surface };

@@ -71,7 +71,11 @@
     function label(it) {
       if (!it.el) return it.label;
       const h2 = it.el.matches("h2") ? it.el : it.el.querySelector("h2");
-      const text = h2 && h2.firstChild ? h2.firstChild.textContent.trim() : "";
+      // edit.js's decorateItems() appends its own "x"/pencil buttons into
+      // every h2, so firstChild can land on one of those; the label is the
+      // first actual text node, never an injected control.
+      const textNode = h2 && [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+      const text = textNode ? textNode.textContent.trim() : "";
       return text || it.key;
     }
 

@@ -70,6 +70,7 @@ owner's home, because a path from the page has no business naming `/etc`.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import fcntl
 import json
@@ -745,7 +746,11 @@ async def serve(
                 # doubled into the history.
                 history = _tmux("capture-pane", "-p", "-e", "-S", "-", "-t", name)
                 if history.returncode == 0 and history.stdout:
-                    await connection.send(json.dumps({"output": history.stdout}))
+                    # capture-pane ends lines with a bare LF, which on the live
+                    # stream means "down, same column"; the page no longer turns
+                    # one into CR+LF (terminal.js), so the replay carries its own.
+                    replay = history.stdout.replace("\n", "\r\n")
+                    await connection.send(json.dumps({"output": replay}))
                 pump = asyncio.create_task(_pump(connection, attachment, name, table))
                 continue
 
@@ -776,6 +781,10 @@ async def _pump(
     """
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+    # A read ends wherever the pty buffer did, often inside a multi-byte
+    # character (Claude Code's ● and ⎿); decoding each read on its own turns
+    # both halves into U+FFFD and shifts the rest of that row by a cell.
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
     def readable() -> None:
         try:
@@ -789,7 +798,8 @@ async def _pump(
     loop.add_reader(attachment.master, readable)
     try:
         while (chunk := await queue.get()) is not None:
-            await connection.send(json.dumps({"output": chunk.decode(errors="replace")}))
+            if text := decoder.decode(chunk):
+                await connection.send(json.dumps({"output": text}))
         # The real exit status lived inside tmux's pane and is gone with the
         # session; null is the honest answer, not a guess at a number.
         await connection.send(json.dumps({"exit": None, "session": name}))

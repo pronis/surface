@@ -118,7 +118,12 @@
       // The page sets a 1.45 line-height globally; at xterm's default of 1 the
       // rows overlap and every glyph is clipped top and bottom.
       lineHeight: 1.25,
-      convertEol: true,
+      // No convertEol: tmux sends a bare LF to mean "one row down, same
+      // column" (xterm-256color's cud1, and a linefeed in a scroll region).
+      // Turning it into CR+LF drops the cursor to column 0 while tmux believes
+      // it stayed, so every later partial redraw lands in the wrong cells —
+      // the stale left-hand columns after scrolling. The history replay is
+      // given its CRs by the gateway instead (terminal.py, `attach`).
       cursorBlink: true,
       // Transparent so the panel's own background shows through and the
       // terminal reads as part of the page rather than a pasted-in box.

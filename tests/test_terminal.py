@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 import uuid
 
 import pytest
@@ -334,6 +335,11 @@ async def test_attaching_to_a_live_session_replays_history_then_streams(table):
     attached = await second.wait_for("attached")
     assert attached == {"attached": name, "key": "cat", "title": "cat"}
     await second.wait_for_text("before-the-attach")  # replayed, from before this socket existed
+    # The replay is the first output frame, and the page writes it with
+    # convertEol off: a bare LF there would stack every line in a staircase.
+    replay = second.of_type("output")[0]["output"]
+    assert "before-the-attach\r\n" in replay
+    assert replay.count("\n") == replay.count("\r\n"), "a bare LF in the replay"
 
     second.push({"input": "after-the-attach\n"})
     await second.wait_for_text("after-the-attach")  # and the live stream after it
@@ -712,3 +718,21 @@ def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monk
 
     # No dream_toml configured: never touch argv rather than guess.
     assert terminal._argv_for(terminal.CLAUDE_KEY, spec, None) == spec["argv"]
+
+
+async def test_the_pump_keeps_a_character_split_across_two_reads_whole():
+    """A pty read ends wherever its buffer did, often inside Claude Code's ●;
+    each half decoded alone came out as U+FFFD and shifted the row a cell."""
+    read_fd, write_fd = os.pipe()
+    conn = FakeConnection()
+    pump = asyncio.ensure_future(
+        terminal._pump(conn, types.SimpleNamespace(master=read_fd), "hai-cat-1", {})
+    )
+    dot = "●".encode()
+    os.write(write_fd, b"a" + dot[:2])
+    await asyncio.sleep(0.1)  # read on its own, so the split is real
+    os.write(write_fd, dot[2:] + b"b")
+    os.close(write_fd)
+    await pump
+    os.close(read_fd)
+    assert "".join(f["output"] for f in conn.of_type("output")) == "a●b"

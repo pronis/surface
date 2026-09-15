@@ -100,7 +100,8 @@ FRAMES = [
     # The gateway's budget poll (sources.budget_frame), one frame: the day's
     # spend against the dial's allowance, and hai-context's cloud ledger.
     ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
-                "daily_tokens": 150000, "soft_ratio": 0.8, "mode": "normal",
+                "daily_tokens": 150000, "unlimited": False,
+                "soft_ratio": 0.8, "mode": "normal",
                 # No `cost_ceiling_usd` in this dream.toml, so the per-tick
                 # ceiling is the dial's own table entry, not an owner override.
                 "per_tick_usd": 0.25, "per_tick_overridden": False,

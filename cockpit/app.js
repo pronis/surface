@@ -300,9 +300,13 @@ function renderTrust() {
   el.trustSoft.hidden = !cap;
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   el.trustBar.className = "bar" + (b.mode === "blocked" ? " bad" : b.mode === "terse" ? " warn" : "");
+  // Three different bars, not two: a dial with an allowance, Experimental
+  // with none by design, and a dial this build does not recognise.
   el.trustTokens.textContent = cap
     ? `${spent.toLocaleString()} / ${cap.toLocaleString()} tokens`
-    : `${spent.toLocaleString()} tokens, no allowance for this dial`;
+    : b.unlimited
+      ? `${spent.toLocaleString()} tokens, no daily limit`
+      : `${spent.toLocaleString()} tokens, no allowance for this dial`;
   el.trustMode.textContent = b.mode || "";
   // Never while he is typing in it: a budget poll lands every 30s and would
   // otherwise overwrite a half-entered number mid-keystroke.

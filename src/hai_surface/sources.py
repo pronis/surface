@@ -41,12 +41,13 @@ _engine_model: str | None = None
 # Copied, not imported: a sidecar may not depend on hai-os. The source is
 # `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
 # SOFT_BUDGET_RATIO. Change them there first, then here.
-DAILY_TOKENS = {
+DAILY_TOKENS: dict[str, int | None] = {
     "observer": 20_000, "assistant": 150_000, "partner": 750_000,
-    # Experimental sits above Partner on one thing only (Claude Code's own
-    # permission gate, locally); its allowance is Partner's, copied from
-    # hai-os's `background/trust.py` table like the three above it.
-    "experimental": 750_000,
+    # None is the table's own value, not a gap: Experimental has no daily
+    # stop. A dial missing from this mapping is a dial this copy does not
+    # know, which is a different thing — `budget_frame` tells the two apart
+    # by membership, never by the value.
+    "experimental": None,
 }
 #: TRUST_TABLE's `per_tick_ceiling_usd`, same copy rule as DAILY_TOKENS above.
 #: This one is only the fallback: `dream.toml` may carry an owner's
@@ -157,8 +158,17 @@ def read_ceiling(path: str) -> float | None:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
-def budget_mode(tokens_spent: object, daily_tokens: int | None) -> str | None:
-    """`trust.py`'s `daily_budget_mode`: a soft line at the ratio, a hard stop at the allowance."""
+def budget_mode(
+    tokens_spent: object, daily_tokens: int | None, *, unlimited: bool = False
+) -> str | None:
+    """`trust.py`'s `daily_budget_mode`: a soft line at the ratio, a hard stop at the allowance.
+
+    None means the mode is unknown — an unreadable dial, or a spend figure
+    that never arrived. A dial with no allowance is not unknown: it is
+    "normal" for good, which is what `unlimited` says.
+    """
+    if unlimited:
+        return "normal"
     if daily_tokens is None or not isinstance(tokens_spent, int | float):
         return None
     if tokens_spent >= daily_tokens:
@@ -179,6 +189,10 @@ def budget_frame(
     changing something or setting it for the first time.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
+    # A known dial whose entry is None has no daily stop; an unknown dial
+    # reads the same way here, and the panel must not say "no limit" about a
+    # dial it could not identify.
+    unlimited = daily_tokens is None and dial in DAILY_TOKENS
     tokens_spent = spent.get("tokens_spent")
     return {
         "type": "budget",
@@ -187,10 +201,11 @@ def budget_frame(
             "tokens_spent": tokens_spent,
             "dial": dial,
             "daily_tokens": daily_tokens,
+            "unlimited": unlimited,
             "per_tick_usd": ceiling if ceiling is not None else PER_TICK_USD.get(dial or ""),
             "per_tick_overridden": ceiling is not None,
             "soft_ratio": SOFT_BUDGET_RATIO,
-            "mode": budget_mode(tokens_spent, daily_tokens),
+            "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
         },
     }

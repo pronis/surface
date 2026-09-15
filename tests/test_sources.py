@@ -86,6 +86,7 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "tokens_spent": TOKENS_SPENT_BODY["tokens_spent"],
             "dial": dial,
             "daily_tokens": sources.DAILY_TOKENS[dial],
+            "unlimited": False,
             # The fixture's dream.toml carries no cost_ceiling_usd, so the
             # ceiling in force is the dial's own table entry.
             "per_tick_usd": sources.PER_TICK_USD[dial],
@@ -116,6 +117,16 @@ async def test_poll_budget_reports_an_unreadable_dial_as_unknown(tmp_path):
     assert frame["data"]["dial"] is None
     assert frame["data"]["daily_tokens"] is None
     assert frame["data"]["mode"] is None
+    # An unreadable dial has no allowance to report, which is not the same
+    # claim as Experimental's "no limit" — the panel says different things.
+    assert frame["data"]["unlimited"] is False
+
+
+def test_experimental_has_no_daily_stop_rather_than_an_unknown_one():
+    frame = sources.budget_frame({"day": "2026-09-15", "tokens_spent": 10**9}, {}, "experimental")
+    assert frame["data"]["daily_tokens"] is None
+    assert frame["data"]["unlimited"] is True
+    assert frame["data"]["mode"] == "normal"
 
 
 async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):

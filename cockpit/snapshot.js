@@ -283,8 +283,9 @@
     // running gateway last published — not a second copy of either.
     fill("board-context", snap.context, (host, c) => {
       const share = c.daily_tokens ? Math.round((c.tokens_spent / c.daily_tokens) * 100) : 0;
-      host.append(node("p", "lede",
-        `${c.tokens_spent} of ${c.daily_tokens} tokens today (${share}%) — ${c.mode}`));
+      host.append(node("p", "lede", c.daily_tokens
+        ? `${c.tokens_spent} of ${c.daily_tokens} tokens today (${share}%) — ${c.mode}`
+        : `${c.tokens_spent} tokens today, no daily limit — ${c.mode}`));
       rows(host, [
         ["dial", c.dial, c.dial_from_gateway
           ? "as the gateway last set it"

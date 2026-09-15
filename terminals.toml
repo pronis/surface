@@ -24,8 +24,11 @@
 # asking, and still shows its own dialog. The hook parks that same question on
 # the approvals queue, so it can be answered from the orb while this tab is
 # behind a collapsed dashboard — and withdraws it the moment the dialog is
-# answered here instead. It is not a gate: if the engine is down or holds no
-# `claude-code` token, the hook decides nothing and the dialog is all there is.
+# answered here instead. A question or a plan (AskUserQuestion, ExitPlanMode)
+# is never parked: yes/no cannot answer it, so the hook only sends a
+# notification pointing back at this tab. It is not a gate: if the engine is
+# down or holds no `claude-code` token, the hook decides nothing and the dialog
+# is all there is.
 [terminals.claude]
 title = "Claude Code — the agent this is built with"
 argv = [

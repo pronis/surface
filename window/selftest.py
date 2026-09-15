@@ -15,12 +15,16 @@ sets on itself — which is exactly what a WM would read.
 
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import http.server
 import importlib.util
+import json
 import os
 import pathlib
 import shutil
+import socket
 import socketserver
 import subprocess
 import sys
@@ -120,6 +124,129 @@ def start_window_manager():
     return None
 
 
+class StubGateway:
+    """The surface gateway, reduced to what the ask popup needs of it.
+
+    One socket: the page's token frame is swallowed, events are pushed on
+    demand, and every answer the page sends is kept — so the check can raise a
+    real question and read back the answer the popup produced, with no engine
+    anywhere.
+
+    RFC 6455 by hand rather than the `websockets` package, because this file
+    runs under whichever interpreter has the GTK typelib — the system python3,
+    whose `websockets` is too old for its own sync API.
+    """
+
+    GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+    def __init__(self):
+        self.answers = []
+        self._client = None
+        self._server = socket.socket()
+        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._server.bind(("127.0.0.1", 0))
+        self._server.listen(1)
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        # A loop, not one connection: the window reloads the avatar page every
+        # time it closes back from the cockpit, and each load opens a socket of
+        # its own. Serving only the first left the check talking to the page
+        # that had already been thrown away.
+        while True:
+            try:
+                client, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(client,), daemon=True).start()
+
+    def _serve(self, client):
+        request = b""
+        while b"\r\n\r\n" not in request:
+            chunk = client.recv(4096)
+            if not chunk:
+                return
+            request += chunk
+        key = ""
+        for line in request.decode("latin-1").splitlines():
+            if line.lower().startswith("sec-websocket-key:"):
+                key = line.split(":", 1)[1].strip()
+        accept = base64.b64encode(
+            hashlib.sha1(key.encode() + self.GUID).digest()
+        ).decode()
+        client.sendall(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+            b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept.encode() + b"\r\n\r\n"
+        )
+        self._client = client
+        self._read(client)
+        # A page that has gone away is not somebody to send to: the window
+        # reloads the avatar page on every close, and a check that kept the
+        # old socket pushed its question at a document already thrown away.
+        if self._client is client:
+            self._client = None
+
+    def _read(self, client):
+        buf = b""
+        while True:
+            try:
+                chunk = client.recv(4096)
+            except OSError:
+                return
+            if not chunk:
+                return
+            buf += chunk
+            while True:
+                frame, buf = self._take_frame(buf)
+                if frame is None:
+                    break
+                try:
+                    message = json.loads(frame)
+                except ValueError:
+                    continue
+                if message.get("type"):  # the token frame carries no type
+                    self.answers.append(message)
+
+    @staticmethod
+    def _take_frame(buf):
+        """One unmasked payload off `buf`, or (None, buf) while it is short."""
+        if len(buf) < 2:
+            return None, buf
+        length, at = buf[1] & 0x7F, 2
+        if length == 126:
+            if len(buf) < 4:
+                return None, buf
+            length, at = int.from_bytes(buf[2:4], "big"), 4
+        masked = bool(buf[1] & 0x80)
+        mask, at = (buf[at:at + 4], at + 4) if masked else (b"", at)
+        if len(buf) < at + length:
+            return None, buf
+        payload = bytearray(buf[at:at + length])
+        for i in range(length):
+            payload[i] ^= mask[i % 4] if masked else 0
+        return bytes(payload), buf[at + length:]
+
+    def connected(self, timeout=20):
+        deadline = time.time() + timeout
+        while time.time() < deadline and self._client is None:
+            time.sleep(0.2)
+        return self._client is not None
+
+    def send(self, event):
+        payload = json.dumps(event).encode()
+        header = b"\x81" + (
+            bytes([len(payload)]) if len(payload) < 126
+            else b"\x7e" + len(payload).to_bytes(2, "big")
+        )
+        self._client.sendall(header + payload)
+
+    def close(self):
+        self._server.close()
+        if self._client is not None:
+            self._client.close()
+
+
 def main():
     here = pathlib.Path(__file__).resolve().parent
     shots = here / "shots"
@@ -142,8 +269,13 @@ def main():
     handler = functools.partial(QuietHandler, directory=str(here.parent / "cockpit"))
     httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # A stub gateway so the page has a socket: the ask popup's whole point is
+    # that the answer leaves through the page, and without one there is nothing
+    # to grade but pixels.
+    gateway = StubGateway()
     url = (f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html"
-           "?state=speaking&toast=Selftest+notification")
+           "?state=speaking&toast=Selftest+notification"
+           f"&gw=ws://127.0.0.1:{gateway.port}&token=selftest")
 
     # The window saves the cockpit's size on every configure-event; point it at
     # this run's own file so the check proves the write without touching
@@ -357,10 +489,79 @@ def main():
             f"it closed back to where it was dropped: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
             f"(want +{dropped['X']}+{dropped['Y']})",
         )
+        # A question waiting on him, beside the orb and answerable there: the
+        # popup is a window of its own, so this is the only place it can be
+        # graded — and the answer has to come back out through the page's
+        # socket, which is what makes it an answer rather than a button.
+        check(gateway.connected(), "the page opened a socket to the stub gateway")
+        question = {
+            "type": "CUSTOM", "name": "approval.requested",
+            "value": {"id": "ask-1", "payload": {"agent": "claude-code", "tool": "Bash",
+                                                 "arguments": {"command": "touch hello"}}},
+        }
+        ask_ids = []
+        deadline = time.time() + 20
+        while time.time() < deadline and not ask_ids:
+            # Asked again each second rather than once: the window reloads the
+            # page on every close, so the socket that is live now may belong to
+            # a document already gone, and the next load has to be asked too.
+            # A repeat is harmless — the same id lands on the same question.
+            gateway.send(question)
+            time.sleep(1)
+            ask_ids = run("xdotool", "search", "--onlyvisible", "--name",
+                          hai_window.ASK_TITLE).stdout.split()
+        check(bool(ask_ids), "the question opened a popup of its own")
+        a, g = geometry(ask_ids[0]), geometry(wid)
+        check(
+            a["X"] + a["WIDTH"] <= g["X"] or a["X"] >= g["X"] + g["WIDTH"],
+            f"the popup sits beside the orb, never over it: "
+            f"{a['WIDTH']}x{a['HEIGHT']}+{a['X']}+{a['Y']} beside +{g['X']}+{g['Y']}",
+        )
+        if shutil.which("import"):
+            run("import", "-window", "root", str(shots / "window-ask.png"))
+        # The message box is the bottom row, the buttons the row above it: a
+        # denial that says what to do instead is one gesture from here.
+        run("xdotool", "mousemove", "--sync",
+            str(a["X"] + a["WIDTH"] // 2), str(a["Y"] + a["HEIGHT"] - 20), "click", "1")
+        run("xdotool", "type", "--clearmodifiers", "use the Write tool instead")
+        run("xdotool", "key", "--clearmodifiers", "Return")
+        deadline = time.time() + 10
+        while time.time() < deadline and not gateway.answers:
+            time.sleep(0.2)
+        check(bool(gateway.answers), "the popup's answer reached the gateway")
+        answered = gateway.answers[-1]
+        check(
+            answered == {"type": "approval", "id": "ask-1", "decision": "deny",
+                         "message": "use the Write tool instead"},
+            f"typed into the popup, it denied with his own words: {answered}",
+        )
+
+        # A second question, answered with the button instead.
+        gateway.send({
+            "type": "CUSTOM", "name": "approval.resolved", "value": {"id": "ask-1"},
+        })
+        gateway.send({
+            "type": "CUSTOM", "name": "approval.requested",
+            "value": {"id": "ask-2", "payload": {"agent": "claude-code", "tool": "Write"}},
+        })
+        time.sleep(2)
+        a = geometry(ask_ids[0])
+        run("xdotool", "mousemove", "--sync",
+            str(a["X"] + a["WIDTH"] // 4), str(a["Y"] + a["HEIGHT"] - 54), "click", "1")
+        deadline = time.time() + 10
+        while time.time() < deadline and len(gateway.answers) < 2:
+            time.sleep(0.2)
+        check(len(gateway.answers) >= 2, "the Approve button sent an answer")
+        check(
+            gateway.answers[-1] == {"type": "approval", "id": "ask-2",
+                                    "decision": "approve", "message": ""},
+            f"the Approve button approved the second question: {gateway.answers[-1]}",
+        )
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
     finally:
+        gateway.close()
         proc.terminate()
         try:
             proc.wait(timeout=10)
@@ -378,7 +579,8 @@ def main():
     print(
         "OK: always-on window — above, undecorated, skip-taskbar, painted, "
         "dock clicks stay in the dock, orb -> cockpit -> orb, "
-        "anchored top-right at every size, and back to wherever it was dropped"
+        "anchored top-right at every size, back to wherever it was dropped, "
+        "and a question answered from its own popup beside the orb"
     )
     return 0
 

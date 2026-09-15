@@ -84,6 +84,9 @@ TOAST_TITLE = "HAI OS toast"
 TOAST_WIDTH = 340
 TOAST_GAP = 12
 TOAST_MS = 6000  # avatar/index.html's own TOAST_MS
+# A question waiting on the owner gets a window of its own at the same place,
+# with the answer on it. The title is what the checks find it by.
+ASK_TITLE = "HAI OS asks"
 # The popup mirrors `#toast` in avatar/index.html, which a page outside this
 # window still draws over itself.
 TOAST_CSS = b"""
@@ -95,6 +98,14 @@ TOAST_CSS = b"""
 .hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
   color: #16324a; }
 .hai-toast.light .app { color: #0f766e; }
+.hai-ask .what { font-weight: 600; color: #f59e0b; }
+.hai-ask .more { opacity: 0.7; font-size: 12px; }
+.hai-ask button { background-image: none; background-color: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.14); color: #e8ebee; padding: 2px 0; }
+.hai-ask button.approve { color: #4ade80; border-color: rgba(74,222,128,0.45); }
+.hai-ask button.deny { color: #f87171; border-color: rgba(248,113,113,0.45); }
+.hai-ask entry { background-image: none; background-color: #0d1117; color: #e8ebee;
+  border: 1px solid rgba(255,255,255,0.14); }
 """
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
@@ -659,6 +670,22 @@ def main(argv=None):
     card.show_all()
     toast_timer = {"id": None}
 
+    def place_beside(popup):
+        """Put `popup` on the orb's free side, its middle on the ring's centre.
+
+        The frame's own position, not `ui["inset"]`: a dragged window only
+        becomes the new anchor at the next resize (`adopt_drag`). The height is
+        asked for after the caller has filled the card, so it is this card's.
+        """
+        frame = win.get_window().get_frame_extents()
+        area = workarea_x11()
+        x = beside(area, (frame.x, frame.y, frame.width, frame.height),
+                   TOAST_WIDTH, TOAST_GAP)
+        _minimum, natural = popup.get_preferred_size()
+        y = max(area[1], frame.y + round(frame.width * ORB_CENTRE) - natural.height // 2)
+        popup.resize(1, 1)  # down to the card's own height
+        popup.move(x, y)
+
     def hide_toast():
         if toast_timer["id"] is not None:
             GLib.source_remove(toast_timer["id"])
@@ -687,22 +714,114 @@ def main(argv=None):
             style.add_class("light")
         else:
             style.remove_class("light")
-        # The frame's own position, not `ui["inset"]`: a dragged window only
-        # becomes the new anchor at the next resize (`adopt_drag`).
-        frame = gdk_win.get_frame_extents()
-        area = workarea_x11()
-        x = beside(area, (frame.x, frame.y, frame.width, frame.height),
-                   TOAST_WIDTH, TOAST_GAP)
-        # Its middle on the ring's centre, never above the work area: asked
-        # after the lines are set, so the height is this notification's own.
-        _minimum, natural = toast.get_preferred_size()
-        y = max(area[1], frame.y + round(frame.width * ORB_CENTRE) - natural.height // 2)
-        toast.resize(1, 1)  # down to the card's height for this notification
-        toast.move(x, y)
+        place_beside(toast)
         toast.show()
         if toast_timer["id"] is not None:
             GLib.source_remove(toast_timer["id"])
         toast_timer["id"] = GLib.timeout_add(TOAST_MS, hide_toast)
+
+    # A question waiting on him, beside the orb, with the answer on it: the one
+    # surface that reaches him while he is working in another window, with
+    # nothing to open first. A toast says a thing once and goes; this stays
+    # until the question is answered anywhere.
+    # TOPLEVEL, not POPUP like the toast: an override-redirect window is never
+    # given the keyboard, and the message box has to be typed into.
+    ask_win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, title=ASK_TITLE)
+    ask_win.set_decorated(False)
+    ask_win.set_keep_above(True)
+    ask_win.set_skip_taskbar_hint(True)
+    ask_win.set_skip_pager_hint(True)
+    ask_win.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+    # It appears while he is working in another window: taking the keyboard
+    # would put his next sentence into this box. A click gives it focus, which
+    # is what typing an answer already costs.
+    ask_win.set_focus_on_map(False)
+    ask_win.set_app_paintable(True)
+    if visual is not None:
+        ask_win.set_visual(visual)
+    ask_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    for name in ("hai-toast", "hai-ask"):
+        ask_card.get_style_context().add_class(name)
+    ask_card.set_size_request(TOAST_WIDTH, -1)
+    ask_lines = {}
+    for name, lines in (("what", 1), ("detail", 2), ("more", 1)):
+        label = Gtk.Label(xalign=0)
+        label.get_style_context().add_class(name)
+        label.set_line_wrap(lines > 1)
+        label.set_lines(lines)
+        label.set_ellipsize(3)
+        ask_card.pack_start(label, False, False, 0)
+        ask_lines[name] = label
+    ask_buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
+    ask_card.pack_start(ask_buttons, False, False, 0)
+    ask_message = Gtk.Entry()
+    ask_message.set_placeholder_text("…or say what to do instead")
+    ask_card.pack_start(ask_message, False, False, 0)
+    ask_win.add(ask_card)
+    ask_card.show_all()
+
+    def hide_ask():
+        ask_win.hide()
+        return False
+
+    def answer_ask(decision, message=""):
+        """Hand the answer to the page, which owns the socket and the queue.
+
+        Nothing is decided here and the popup holds no credentials: this window
+        only draws the question and takes the click. The buttons go dead until
+        the page says what happened — resolved takes the popup down, and a
+        failure re-raises the same question with its buttons live again.
+        """
+        for widget in (*ask_buttons.get_children(), ask_message):
+            widget.set_sensitive(False)
+        view.run_javascript(
+            f"window.answerAsk && window.answerAsk({json.dumps(decision)}, {json.dumps(message)})",
+            None, None, None,
+        )
+
+    for decision, label in (("approve", "Approve"), ("deny", "Deny")):
+        button = Gtk.Button(label=label)
+        button.get_style_context().add_class(decision)
+        button.connect("clicked", lambda _b, d=decision: answer_ask(d))
+        ask_buttons.pack_start(button, True, True, 0)
+    ask_buttons.show_all()
+
+    def on_ask_message(entry):
+        message = entry.get_text().strip()
+        if message:
+            answer_ask("deny", message)
+
+    ask_message.connect("activate", on_ask_message)
+
+    def on_ask_key(_widget, event):
+        # Escape puts the popup away without answering: the question is still
+        # waiting in the dock, which is where it lives.
+        if Gdk.keyval_name(event.keyval) == "Escape":
+            hide_ask()
+            return True
+        return False
+
+    ask_win.connect("key-press-event", on_ask_key)
+
+    def show_ask(asked):
+        """`{ask: {...}}` from the page: the question it is showing, or None."""
+        if not asked or ui["level"] != 0 or on_hyprland or win.get_window() is None:
+            hide_ask()
+            return
+        ask_lines["what"].set_text(str(asked.get("what") or "a tool call"))
+        ask_lines["detail"].set_text(str(asked.get("detail") or ""))
+        ask_lines["detail"].set_visible(bool(asked.get("detail")))
+        more = int(asked.get("more") or 0)
+        ask_lines["more"].set_text(f"{more} more waiting" if more > 0 else "")
+        ask_lines["more"].set_visible(more > 0)
+        for widget in (*ask_buttons.get_children(), ask_message):
+            widget.set_sensitive(True)
+        ask_message.set_text("")
+        # One card beside the orb, never two stacked on the same spot: the
+        # toast that announced this question has been read by now.
+        hide_toast()
+        place_beside(ask_win)
+        ask_win.show()
 
     # Phase 5: the owner drags the cockpit's own resize grip and the new size
     # outlives this run. `configure-event` carries it directly — never
@@ -821,6 +940,9 @@ def main(argv=None):
             return
         ui["level"] = level
         hide_toast()  # it belongs beside the orb, and the orb is changing size
+        # The same for the question's popup: the cockpit has its own approval
+        # bars, and the page that posts this one is not loaded there.
+        hide_ask()
         if level == 1:
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
@@ -937,6 +1059,8 @@ def main(argv=None):
             ui["orb"] = float(asked["orb"])
         elif isinstance(asked.get("dock"), (int, float)):
             grow_dock(float(asked["dock"]))
+        elif "ask" in asked:
+            show_ask(asked["ask"] if isinstance(asked["ask"], dict) else None)
         elif isinstance(asked.get("toast"), dict):
             show_toast(asked["toast"])
 

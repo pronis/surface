@@ -114,6 +114,11 @@ function showAsk() {
     $("ask-message").value = "";
   }
   reportDock();
+  // And to the window, which draws the same question in a popup of its own
+  // beside the orb — the one surface that reaches him while he is working in
+  // another window entirely, with nothing to open first.
+  window.webkit?.messageHandlers?.hai?.postMessage(
+    { ask: id ? { id, ...askLines(value), more: asks.size - 1 } : null });
   // For the checks: what the dock believes it is asking, without scraping
   // pixels — the same shape `#out` and `#toast-out` carry for the body.
   const out = $("ask-out");
@@ -432,6 +437,9 @@ export function attachLink() {
   // above, and a scripted `?events=` check, both go through this one function.
   const body = window.feedAvatarEvent;
   window.feedAvatarEvent = (ev) => { body?.(ev); handle(ev); };
+  // The window's own popup answers through the page, so the socket and the
+  // answer's shape stay in one file and the popup holds no credentials.
+  window.answerAsk = answerAsk;
   // For the checks: what the window believes, without scraping its pixels.
   window.__link = { doing, said, asks, socket: () => socket, feed: handle };
 }

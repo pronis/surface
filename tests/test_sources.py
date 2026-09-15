@@ -86,6 +86,10 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "tokens_spent": TOKENS_SPENT_BODY["tokens_spent"],
             "dial": dial,
             "daily_tokens": sources.DAILY_TOKENS[dial],
+            # The fixture's dream.toml carries no cost_ceiling_usd, so the
+            # ceiling in force is the dial's own table entry.
+            "per_tick_usd": sources.PER_TICK_USD[dial],
+            "per_tick_overridden": False,
             "soft_ratio": sources.SOFT_BUDGET_RATIO,
             "mode": "normal",
             "cloud": {

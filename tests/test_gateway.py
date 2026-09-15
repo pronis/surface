@@ -365,6 +365,38 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
     )
 
 
+async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
+    """`jobs` answers the manifest; `jobs.save` edits it in place and answers
+    with what disk now says; a refused change comes back as an error."""
+    jobs_toml = tmp_path / "jobs.toml"
+    jobs_toml.write_text('[jobs.observe]\nrepo = "x"\nentrypoint = "o.py"\ntrigger = "idle"\n')
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\nafk_minutes = 10.0\ndial = "observer"\n')
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0,
+                             dream_toml=str(dream_toml), jobs_toml=str(jobs_toml)))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "jobs"}))
+            listed = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            await ws.send(json.dumps(
+                {"type": "jobs.save", "change": {"job": "observe", "enabled": False}}))
+            saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            await ws.send(json.dumps(
+                {"type": "jobs.save", "change": {"job": "observe", "repo": "/tmp/evil"}}))
+            refused = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert listed["name"] == "jobs.read"
+    assert [j["enabled"] for j in listed["value"]["jobs"]] == [True]
+    assert saved["name"] == "jobs.saved"
+    assert [j["enabled"] for j in saved["value"]["jobs"]] == [False]
+    assert "enabled = false" in jobs_toml.read_text()
+    assert "error" in refused["value"]
+    assert "evil" not in jobs_toml.read_text()
+
+
 async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):
     """The click's own answer carries no allowance, and `poll_budget` is 30s
     out, so the panel would sit on the old dial's ceiling until then."""
@@ -391,6 +423,59 @@ async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_po
     assert budget["dial"] == "partner"
     assert budget["daily_tokens"] == sources.DAILY_TOKENS["partner"]
     assert budget["tokens_spent"] == 10
+
+
+async def test_a_ceiling_edit_writes_the_gate_the_dream_loop_reads(tmp_path):
+    """`cost_ceiling_usd` is the line `dream_tick.py` holds its own tick to, so
+    this is a real budget change and the frame must say it came from the file
+    rather than from the dial's table."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "partner"\n')
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+    )
+    await gateway.ingest_bus(
+        sources.budget_frame({"day": "2026-09-15", "tokens_spent": 10}, {}, "partner")
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "ceiling", "per_tick_usd": 0.33}))
+            answer = (await read_until(ws, AG.CUSTOM))[-1]
+            budget = (await read_until(ws, AG.STATE_DELTA))[-1]["delta"][0]["value"]
+
+            await ws.send(json.dumps({"type": "ceiling", "per_tick_usd": None}))
+            await read_until(ws, AG.CUSTOM)
+            cleared = (await read_until(ws, AG.STATE_DELTA))[-1]["delta"][0]["value"]
+    assert answer["value"] == {"per_tick_usd": 0.33}
+    assert (budget["per_tick_usd"], budget["per_tick_overridden"]) == (0.33, True)
+    # Cleared means the line is gone, so the ceiling is the dial's own again.
+    assert "cost_ceiling_usd" not in dream_toml.read_text()
+    assert cleared["per_tick_usd"] == sources.PER_TICK_USD["partner"]
+    assert cleared["per_tick_overridden"] is False
+
+
+async def test_a_ceiling_the_loop_could_not_be_held_to_is_refused(tmp_path):
+    dream_toml = tmp_path / "dream.toml"
+    original = '[operator.gates]\ndial = "partner"\n'
+    dream_toml.write_text(original)
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "ceiling", "per_tick_usd": 9000}))
+            answer = (await read_until(ws, AG.CUSTOM))[-1]
+    assert answer["name"] == "ceiling.saved"
+    assert "at most" in answer["value"]["error"]
+    assert dream_toml.read_text() == original
 
 
 async def test_an_unknown_dial_is_refused_not_written(tmp_path):

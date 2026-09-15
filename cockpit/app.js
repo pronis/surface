@@ -51,7 +51,8 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
-  trustCloud: $("trust-cloud"), trustDay: $("trust-day") };
+  trustCloud: $("trust-cloud"), trustDay: $("trust-day"),
+  trustCeiling: $("trust-ceiling"), trustCeilingNote: $("trust-ceiling-note") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -261,15 +262,28 @@ function renderLedger() {
 
 const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
 
-// One click, one write: the socket answers `dial.saved`, and the lit position
-// itself only moves once the next budget poll republishes it — the click does
-// not paint a guess ahead of what the box actually did.
-for (const s of el.trustDial.children) {
-  s.onclick = () => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: "dial", dial: s.dataset.dial }));
-  };
+/** Send only on a live socket — a queued write would land on a box whose
+    dream.toml may have moved on under it. */
+function sendGate(message) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify(message));
 }
+
+// One click, one write: the socket answers `dial.saved`, and the gateway
+// republishes the budget right behind it — the click does not paint a guess
+// ahead of what the box actually did.
+for (const s of el.trustDial.children) {
+  s.onclick = () => sendGate({ type: "dial", dial: s.dataset.dial });
+}
+
+// Commit on Enter or on leaving the field, never per keystroke: each write is
+// a rewrite of the owner's dream.toml, and "0.5" passes through "0" and "0."
+// on the way in. Empty clears the override back to the dial's own ceiling.
+el.trustCeiling.onkeydown = (e) => { if (e.key === "Enter") el.trustCeiling.blur(); };
+el.trustCeiling.onchange = () => {
+  const raw = el.trustCeiling.value.trim();
+  sendGate({ type: "ceiling", per_tick_usd: raw === "" ? null : Number(raw) });
+};
 
 function renderTrust() {
   const b = model.state.budget;
@@ -289,6 +303,12 @@ function renderTrust() {
     ? `${spent.toLocaleString()} / ${cap.toLocaleString()} tokens`
     : `${spent.toLocaleString()} tokens, no allowance for this dial`;
   el.trustMode.textContent = b.mode || "";
+  // Never while he is typing in it: a budget poll lands every 30s and would
+  // otherwise overwrite a half-entered number mid-keystroke.
+  if (document.activeElement !== el.trustCeiling) {
+    el.trustCeiling.value = b.per_tick_usd == null ? "" : Number(b.per_tick_usd).toFixed(2);
+  }
+  el.trustCeilingNote.textContent = b.per_tick_overridden ? "set here" : "from the dial";
   const c = b.cloud || {};
   el.trustCloud.textContent = c.configured === false
     ? "no cloud route"
@@ -998,6 +1018,11 @@ function custom(ev) {
     // file) is the one case with nothing else to show it, so it borrows the
     // mode line.
     if (value.error) el.trustMode.textContent = "dial: " + value.error;
+  } else if (ev.name === "ceiling.saved") {
+    // Same shape as dial.saved: the budget STATE_DELTA behind it repaints the
+    // field from what the file actually says, which is what puts a refused
+    // number back. Only the refusal itself needs saying.
+    if (value.error) el.trustMode.textContent = "ceiling: " + value.error;
   } else if (ev.name.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

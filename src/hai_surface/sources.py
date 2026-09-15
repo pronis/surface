@@ -48,6 +48,13 @@ DAILY_TOKENS = {
     # hai-os's `background/trust.py` table like the three above it.
     "experimental": 750_000,
 }
+#: TRUST_TABLE's `per_tick_ceiling_usd`, same copy rule as DAILY_TOKENS above.
+#: This one is only the fallback: `dream.toml` may carry an owner's
+#: `cost_ceiling_usd` override, and `dream_tick.py` prefers that line over the
+#: dial's entry, so `read_ceiling` has to ask the file before this table.
+PER_TICK_USD = {
+    "observer": 0.05, "assistant": 0.25, "partner": 1.00, "experimental": 1.00,
+}
 SOFT_BUDGET_RATIO = 0.8
 CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
 
@@ -132,6 +139,24 @@ def read_dial(path: str) -> str | None:
     return None
 
 
+def read_ceiling(path: str) -> float | None:
+    """`[operator.gates] cost_ceiling_usd`, or None when the owner has set none.
+
+    None is not "unknown" here, the way `read_dial`'s is: an absent line is
+    `dream.toml`'s own way of saying "use the dial's number", and
+    `dream_tick.py`'s `TickConfig.__post_init__` is what resolves it. The
+    caller needs the two apart to show which one the loop is actually on.
+    """
+    try:
+        with open(Path(path).expanduser(), "rb") as handle:
+            document = tomllib.load(handle)
+    except (OSError, ValueError):
+        return None
+    gates = document.get("operator", {}).get("gates", {})
+    value = gates.get("cost_ceiling_usd") if isinstance(gates, dict) else None
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
 def budget_mode(tokens_spent: object, daily_tokens: int | None) -> str | None:
     """`trust.py`'s `daily_budget_mode`: a soft line at the ratio, a hard stop at the allowance."""
     if daily_tokens is None or not isinstance(tokens_spent, int | float):
@@ -143,8 +168,16 @@ def budget_mode(tokens_spent: object, daily_tokens: int | None) -> str | None:
     return "normal"
 
 
-def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
-    """The two hai-context bodies plus the dial, as one bus-shaped frame."""
+def budget_frame(
+    spent: dict, ledger: dict, dial: str | None, ceiling: float | None = None
+) -> dict:
+    """The two hai-context bodies plus the dial, as one bus-shaped frame.
+
+    `ceiling` is the owner's `cost_ceiling_usd` override or None for "the dial
+    decides"; the frame carries both the number in force and which of the two
+    it came from, because the panel has to say whether editing it would be
+    changing something or setting it for the first time.
+    """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     tokens_spent = spent.get("tokens_spent")
     return {
@@ -154,6 +187,8 @@ def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
             "tokens_spent": tokens_spent,
             "dial": dial,
             "daily_tokens": daily_tokens,
+            "per_tick_usd": ceiling if ceiling is not None else PER_TICK_USD.get(dial or ""),
+            "per_tick_overridden": ceiling is not None,
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
@@ -183,7 +218,12 @@ async def poll_budget(
                 spent.raise_for_status()
                 ledger = await client.get(f"{CONTEXT_URL}/v1/cloud/ledger", headers=headers)
                 ledger.raise_for_status()
-                frame = budget_frame(spent.json(), ledger.json(), read_dial(config.dream_toml))
+                frame = budget_frame(
+                    spent.json(),
+                    ledger.json(),
+                    read_dial(config.dream_toml),
+                    read_ceiling(config.dream_toml),
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - hai-context restarting is normal

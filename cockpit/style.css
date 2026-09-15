@@ -475,11 +475,15 @@ button[disabled] { cursor: default; opacity: .5; }
 .trust { display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-2); }
 /* The dial is a three-position selector; the lit stop is a live value. */
 .dial { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); }
+/* Four positions, not three, since Experimental joined them: at fs-1 with the
+   standard tracking "EXPERIMENTAL" is wider than its quarter of the panel and
+   clips against the edge. The step down is what keeps the longest label whole,
+   which matters most for the one position that costs a safety property. */
 .dial span {
-  flex: 1; text-align: center; padding: 2px 0; border-radius: 3px;
-  color: var(--dim); font-size: var(--fs-1); letter-spacing: var(--track); text-transform: uppercase;
+  flex: 1; text-align: center; padding: 2px 0; border-radius: 3px; cursor: pointer;
+  color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track-tight);
+  text-transform: uppercase;
 }
-.dial span { cursor: pointer; }
 .dial span.lit { color: var(--ok); background: rgba(var(--green), .12); text-shadow: 0 0 8px rgba(var(--green), .6); }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
@@ -496,6 +500,18 @@ button[disabled] { cursor: default; opacity: .5; }
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
 .bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
 .bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
+/* The one editable number on the page, so it reads as a field rather than as
+   another readout: a hairline box, and the spinner buttons dropped — they are
+   a mouse-sized target on a 6px-tall row and the step is typed, not nudged. */
+.trust-line.ceiling { display: flex; align-items: center; gap: 5px; }
+.trust-line.ceiling #trust-ceiling-note { margin-left: auto; color: var(--dim); font-size: var(--fs-0); }
+#trust-ceiling {
+  width: 5.5ch; padding: 1px 4px; font: inherit; font-feature-settings: var(--num);
+  color: var(--ink); background: var(--layer-2);
+  border: 1px solid var(--line); border-radius: var(--r-s);
+}
+#trust-ceiling:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--edge); }
+#trust-ceiling::-webkit-inner-spin-button { appearance: none; margin: 0; }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }

@@ -251,10 +251,10 @@ class Gateway:
         `poll_budget` runs every `budget_poll_s` (30s), and the dial's own
         allowance is derived from the dial rather than fetched, so without this
         a dial click leaves the panel on the previous position's ceiling for
-        most of a minute and reads as a click that did nothing. Only the dial
-        is re-read: the spend and the cloud ledger are hai-context's, and this
-        reuses whatever the last poll put in the state rather than asking for
-        them again on a keystroke.
+        most of a minute and reads as a click that did nothing. Only the two
+        `dream.toml` gates are re-read: the spend and the cloud ledger are
+        hai-context's, and this reuses whatever the last poll put in the state
+        rather than asking for them again on a keystroke.
         """
         budget = self.state.state.get("budget")
         if not budget:
@@ -264,6 +264,7 @@ class Gateway:
                 {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
                 budget.get("cloud") or {},
                 sources.read_dial(self.config.dream_toml),
+                sources.read_ceiling(self.config.dream_toml),
             )
         )
 
@@ -450,6 +451,35 @@ class Gateway:
             # refused click republishes the dial that is still on disk, which
             # is the truth either way.
             await self.republish_budget()
+        elif kind == "ceiling":
+            # The per-tick spend the dream loop is held to, not a display
+            # number — `dream_tick.py` reads this same line. `null` clears the
+            # override and hands the ceiling back to the dial's own table.
+            await self.private(
+                connection, "ceiling.saved",
+                lambda: {
+                    "per_tick_usd": dial.write_ceiling(
+                        self.config.dream_toml, message.get("per_tick_usd")
+                    )
+                },
+            )
+            await self.republish_budget()
+        elif kind == "jobs":
+            # hai-os's background jobs, read off disk for the panel that edits
+            # them — private for the reason a dial click is.
+            await self.private(connection, "jobs.read", lambda: jobs.read(
+                self.config.jobs_toml, self.config.dream_toml))
+        elif kind == "jobs.save":
+            await self.private(connection, "jobs.saved", lambda: jobs.save(
+                self.config.jobs_toml, self.config.dream_toml, message.get("change")))
+        elif kind == "policy":
+            # What the metered coding agent's tool calls are judged against —
+            # read for the client that asked, like a layout, never broadcast.
+            await self.private_async(connection, "policy.read",
+                                     lambda: sources.read_policy(self.config))
+        elif kind in ("policy.rule", "policy.bar"):
+            await self.private_async(connection, "policy.read",
+                                     lambda: self.write_policy(client, kind, message))
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":

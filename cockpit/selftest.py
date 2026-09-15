@@ -101,6 +101,9 @@ FRAMES = [
     # spend against the dial's allowance, and hai-context's cloud ledger.
     ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
                 "daily_tokens": 150000, "soft_ratio": 0.8, "mode": "normal",
+                # No `cost_ceiling_usd` in this dream.toml, so the per-tick
+                # ceiling is the dial's own table entry, not an owner override.
+                "per_tick_usd": 0.25, "per_tick_overridden": False,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False}}),
 ]
@@ -773,6 +776,9 @@ SUMMARY = """(() => {
       mode: document.getElementById('trust-mode').textContent,
       cloud: document.getElementById('trust-cloud').textContent,
       day: document.getElementById('trust-day').textContent,
+      ceiling: document.getElementById('trust-ceiling').value,
+      ceilingNote: document.getElementById('trust-ceiling-note').textContent,
+      softHidden: document.getElementById('trust-soft').hidden,
     },
     replaySessions: [...document.querySelectorAll('#replay-session option')]
       .map(o => o.value).filter(Boolean),
@@ -2110,6 +2116,13 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
     if trust["day"] != "counting 2026-09-07":
         bad.append(f"trust day wrong: {trust['day']!r}")
+    # The fixture carries no override, so the field shows the dial's own
+    # ceiling and says where it came from. An empty field would mean the
+    # budget frame reached the page without a per-tick number at all.
+    if trust["ceiling"] != "0.25" or trust["ceilingNote"] != "from the dial":
+        bad.append(f"trust ceiling wrong: {trust['ceiling']!r} {trust['ceilingNote']!r}")
+    if trust["softHidden"]:
+        bad.append("soft line hidden while the dial has an allowance")
     return bad
 
 

@@ -583,20 +583,31 @@ class Gateway:
                 "error": f"a research question must be 1-{research.MAX_QUESTION} characters",
             })
             return
+        sources = message.get("sources", research.DEFAULT_SOURCES)
+        # A bool is an int to Python; `true` is never a count of pages.
+        if (
+            isinstance(sources, bool)
+            or not isinstance(sources, int)
+            or not 1 <= sources <= research.MAX_SOURCES
+        ):
+            await self._research_frame(connection, "research.error", {
+                "error": f"research sources must be a whole number 1-{research.MAX_SOURCES}",
+            })
+            return
         # The task is created — and so claims the "one run at a time" slot —
         # before anything here awaits. Sending `research.started` first and
         # scheduling the task after would leave a gap where a second
         # `research.run`, arriving while that send is in flight, reads
         # `_research_task` as still empty and starts a race instead of a
         # refusal.
-        self._research_task = asyncio.create_task(self._run_research(question))
+        self._research_task = asyncio.create_task(self._run_research(question, sources))
         await self.emit(
             self.translator.research(True)
             + [event(AG.CUSTOM, self.translator.session_id,
                      name="research.started", value={"question": question})]
         )
 
-    async def _run_research(self, question: str) -> None:
+    async def _run_research(self, question: str, sources: int) -> None:
         """The run itself, off the message handler so the socket stays live for it.
 
         A crashed or slow CLI ends the run with `research.error` rather than
@@ -604,7 +615,7 @@ class Gateway:
         either way, which a raised exception here would not do.
         """
         try:
-            result = await research.run(question)
+            result = await research.run(question, sources=sources)
         except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
             logger.warning("research.run failed: %s", exc)
             await self.emit(

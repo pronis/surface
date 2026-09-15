@@ -82,7 +82,25 @@ async def test_read_passes_the_slug_through():
 async def test_run_passes_the_whole_question_through_argv_not_a_shell():
     """Spaces in the question must survive as one argument, never a shell word-split."""
     out = await research.run("is the sky blue on mars?", ECHOES_ARGV)
-    assert out == {"argv": ["ask", "is the sky blue on mars?"]}
+    assert out == {"argv": ["ask", "--max-sources", "3", "--", "is the sky blue on mars?"]}
+
+
+async def test_run_hands_the_source_count_over_and_a_dashed_question_stays_a_question():
+    out = await research.run("-v or not?", ECHOES_ARGV, sources=8)
+    assert out == {"argv": ["ask", "--max-sources", "8", "--", "-v or not?"]}
+
+
+async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
+    bounds = []
+
+    async def invoke(argv, timeout):
+        bounds.append(timeout)
+        return {}
+
+    monkeypatch.setattr(research, "_invoke", invoke)
+    await research.run("q")
+    await research.run("q", sources=12)
+    assert bounds == [research.TIMEOUT_S, 12 * research.PER_SOURCE_S]
 
 
 async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():
@@ -262,6 +280,23 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
         await ws.send(json.dumps({"type": "research.run", "question": "x" * 501}))
         ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
         assert "1-500" in ev["value"]["error"]
+
+        for sources in (0, 13, "5", True, 2.5):
+            await ws.send(json.dumps({"type": "research.run", "question": "q", "sources": sources}))
+            ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+            assert "1-12" in ev["value"]["error"]
+
+
+async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_path, monkeypatch):
+    script = tmp_path / "ask.py"
+    script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why?", "sources": 7}))
+        done = await next_named(ws, "research.done")
+        assert done["value"]["argv"] == ["ask", "--max-sources", "7", "--", "why?"]
 
 
 async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):

@@ -37,9 +37,16 @@ DEFAULT_COMMAND = "../hai-research/.venv/bin/hai-research"
 #: gateway so a question too long to ever succeed is refused before a process
 #: exists for it, rather than after one has been spawned and asked to fail.
 MAX_QUESTION = 500
+#: hai-research's `synth.DEFAULT_MAX_SOURCES` and `synth.MAX_SOURCES`: how many
+#: pages one run reads when the asker does not say, and the most it may ask for.
+DEFAULT_SOURCES = 3
+MAX_SOURCES = 12
 #: A run can read the web and a model; a page holding a socket open on it
 #: needs a bound, not a call that waits forever for one CLI invocation.
 TIMEOUT_S = 600.0
+#: hai-research makes one model call per source, so a deeper run gets longer:
+#: the bound is the larger of `TIMEOUT_S` and this much per source asked for.
+PER_SOURCE_S = 120.0
 #: `list` and `show` only read files off the disk. They get their own, far
 #: shorter bound: sharing a run's ten minutes would leave a page that clicked a
 #: row waiting that long on a CLI that has hung, for a read that should take
@@ -122,11 +129,21 @@ async def read(slug: str, argv: list[str] | None = None) -> dict:
     return await _invoke([*(argv or command()), "show", slug], READ_TIMEOUT_S)
 
 
-async def run(question: str, argv: list[str] | None = None, timeout: float = TIMEOUT_S) -> dict:
+async def run(
+    question: str,
+    argv: list[str] | None = None,
+    timeout: float | None = None,
+    *,
+    sources: int = DEFAULT_SOURCES,
+) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
     Whether the question is one this should even be spawned for is the
-    gateway's call (`MAX_QUESTION`, checked before a run starts, not here) —
-    this function's job is only to run the CLI and hand back what it says.
+    gateway's call (`MAX_QUESTION` and `MAX_SOURCES`, checked before a run
+    starts, not here) — this function's job is only to run the CLI and hand
+    back what it says.
     """
-    return await _invoke([*(argv or command()), "ask", question], timeout)
+    bound = timeout if timeout is not None else max(TIMEOUT_S, PER_SOURCE_S * sources)
+    # `--` ends the options, so a question that starts with a dash is still the question.
+    tail = ["ask", "--max-sources", str(sources), "--", question]
+    return await _invoke([*(argv or command()), *tail], bound)

@@ -337,3 +337,48 @@ async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_pa
     assert answer["name"] == "layout.saved"
     assert "right of the grid" in answer["value"]["error"]
     assert not target.exists()
+
+
+async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
+    """The click writes into the same file `sources.read_dial` polls, and
+    leaves the rest of the owner's hand-authored file alone."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text(
+        '[operator.gates]\n# a comment that must survive\ndial = "assistant"\n'
+    )
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "dial.saved"
+    assert answer["value"] == {"dial": "experimental"}
+    assert dream_toml.read_text() == (
+        '[operator.gates]\n# a comment that must survive\ndial = "experimental"\n'
+    )
+
+
+async def test_an_unknown_dial_is_refused_not_written(tmp_path):
+    dream_toml = tmp_path / "dream.toml"
+    original = '[operator.gates]\ndial = "assistant"\n'
+    dream_toml.write_text(original)
+    gateway = Gateway(
+        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "dial", "dial": "root"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "dial.saved"
+    assert "must be one of" in answer["value"]["error"]
+    assert dream_toml.read_text() == original

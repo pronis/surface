@@ -46,6 +46,7 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  headTheme: $("head-theme"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
@@ -259,6 +260,16 @@ function renderLedger() {
 // -- trust (state.budget: the dial, today's tokens against the allowance, the cloud ledger)
 
 const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
+
+// One click, one write: the socket answers `dial.saved`, and the lit position
+// itself only moves once the next budget poll republishes it — the click does
+// not paint a guess ahead of what the box actually did.
+for (const s of el.trustDial.children) {
+  s.onclick = () => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: "dial", dial: s.dataset.dial }));
+  };
+}
 
 function renderTrust() {
   const b = model.state.budget;
@@ -761,6 +772,16 @@ el.headEdit.onclick = () => {
   else document.body.dataset.edit = "on";
 };
 
+// On <html>, not <body>: the head's own inline script (index.html) reads
+// this same flag before <body> exists, to paint the right theme on first
+// frame instead of flashing dark then swapping.
+el.headTheme.onclick = () => {
+  const on = document.documentElement.dataset.theme === "light-blue";
+  if (on) delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = "light-blue";
+  try { localStorage.setItem("hai-theme", on ? "dark" : "light-blue"); } catch (_) { /* no-op */ }
+};
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;
@@ -966,6 +987,11 @@ function custom(ev) {
     });
     model.senses.length = Math.min(model.senses.length, MAX_SENSES);
     renderSenses();
+  } else if (ev.name === "dial.saved") {
+    // Written straight into dream.toml; the panel itself catches up on the
+    // next budget poll. A rejected click (bad name, unreadable file) is the
+    // one case with nothing else to show it, so it borrows the mode line.
+    if (value.error) el.trustMode.textContent = "dial: " + value.error;
   } else if (ev.name.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

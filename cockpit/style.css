@@ -457,7 +457,12 @@ button[disabled] { cursor: default; opacity: .5; }
   flex: 1; text-align: center; padding: 2px 0; border-radius: 3px;
   color: var(--dim); font-size: var(--fs-1); letter-spacing: var(--track); text-transform: uppercase;
 }
+.dial span { cursor: pointer; }
 .dial span.lit { color: var(--ok); background: rgba(var(--green), .12); text-shadow: 0 0 8px rgba(var(--green), .6); }
+/* Experimental drops Claude Code's own permission gate (local only, never the
+   cloud lane) — lit red rather than green, so the one dial position that
+   costs a real safety property never reads as just another notch up. */
+.dial span.experimental.lit { color: var(--bad); background: rgba(var(--red), .14); text-shadow: 0 0 8px rgba(var(--red), .6); }
 .bar { position: relative; height: 6px; background: var(--layer-3); border-radius: 3px; }
 .bar i { display: block; height: 100%; width: 0; max-width: 100%; border-radius: 3px; background: var(--ok); box-shadow: var(--live); }
 .bar.warn i { background: var(--warn); box-shadow: var(--live-warn); }

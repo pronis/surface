@@ -10,6 +10,17 @@
      reason — the page has no build step and no network. -->
 <link rel="stylesheet" href="vendor/gridstack.min.css">
 <link rel="stylesheet" href="style.css">
+<script>
+// Applied before the body paints, so a reload never flashes the wrong theme.
+// localStorage is per-origin, and the avatar page (avatar/index.html) is
+// served from this same origin (hai_window.py swaps one webview between the
+// two URLs) — the same key there picks up this choice with no bridge needed.
+try {
+  if (localStorage.getItem("hai-theme") === "light-blue") {
+    document.documentElement.dataset.theme = "light-blue";
+  }
+} catch (_) { /* private mode or blocked storage: falls back to dark */ }
+</script>
 </head>
 <body>
 <header>
@@ -38,6 +49,13 @@
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
         <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
+      </svg>
+    </button>
+    <button type="button" id="head-theme" class="head-btn" title="Light blue mode" aria-label="Toggle light blue mode">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 1.5v1.6M8 12.9v1.6M2.8 8h1.6M11.6 8h1.6M4.3 4.3l1.1 1.1M10.6 10.6l1.1 1.1M4.3 11.7l1.1-1.1M10.6 5.4l1.1-1.1"/>
+        <circle cx="8" cy="8" r="3"/>
       </svg>
     </button>
     <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
@@ -182,6 +200,7 @@
         <span data-dial="observer">observer</span>
         <span data-dial="assistant">assistant</span>
         <span data-dial="partner">partner</span>
+        <span data-dial="experimental" class="experimental">experimental</span>
       </div>
       <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
       <div class="trust-line"><em id="trust-tokens">—</em> <span id="trust-mode"></span></div>

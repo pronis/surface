@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import layout, notes, research, terminal, transcripts, voice
+from hai_surface import dial, layout, notes, research, terminal, transcripts, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import SURFACE, Config, token_for
@@ -287,6 +287,7 @@ class Gateway:
             await terminal.serve(
                 connection,
                 token_for(self.config.tokens, SURFACE),
+                dream_toml=self.config.dream_toml,
                 # Logged, not emitted: a launch is accountability, and the
                 # AG-UI state has no place to fold it into. The session log is
                 # where hai-os's snapshot reads the surface's own activity from.
@@ -404,6 +405,16 @@ class Gateway:
         elif kind == "layout.save":
             await self.private(connection, "layout.saved",
                                lambda: {"layout": layout.write(message.get("layout"))})
+        elif kind == "dial":
+            # The owner's own trust level, not an event: like a layout save,
+            # answered only to the client that clicked it. `sources.read_dial`
+            # picks the new value up on its next poll and republishes it as
+            # `/budget`'s `dial` field the way every other dial change already
+            # reaches the panel; nothing here broadcasts it directly.
+            await self.private(
+                connection, "dial.saved",
+                lambda: {"dial": dial.write(self.config.dream_toml, message.get("dial"))},
+            )
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":

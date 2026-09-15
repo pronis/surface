@@ -80,6 +80,8 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
+from hai_surface.sources import read_dial
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent / "terminals.toml"
@@ -116,6 +118,15 @@ MAX_SESSIONS = 8
 #: every launcher broken, since the attach happens before argv matters. A test
 #: run from a shell inherits a working TERM and so cannot see this.
 TERM_NAME = "xterm-256color"
+
+
+#: `[terminals.claude]`'s key: the owner's own Claude Code, as he runs it
+#: everywhere else. The only launcher `_create_session` ever mutates.
+CLAUDE_KEY = "claude"
+#: What Experimental buys that no other dial position does (`trust.py`'s
+#: `skip_local_permissions`) — dropped into this launcher's argv, never into
+#: `omp`/`omp-hai`'s, which keep their own gate (`--hook`) regardless of dial.
+SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 
 
 class TerminalError(RuntimeError):
@@ -306,12 +317,35 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     return f"hai-{key}-{n}"
 
 
+def _argv_for(key: str, spec: dict[str, Any], dream_toml: str | None) -> list[str]:
+    """`spec["argv"]`, with the owner's current dial folded in.
+
+    Read fresh at every spawn rather than once at `load_table` time: the whole
+    point of a click-to-switch dial is that the next terminal an already-open
+    page starts picks it up without a reconnect.
+    """
+    argv = spec["argv"]
+    if key != CLAUDE_KEY or not dream_toml:
+        return argv
+    if read_dial(dream_toml) == "experimental":
+        return [*argv, SKIP_PERMISSIONS_FLAG]
+    return argv
+
+
 def _create_session(
-    name: str, spec: dict[str, Any], token: str, cwd: str, cols: int, rows: int
+    name: str,
+    spec: dict[str, Any],
+    token: str,
+    cwd: str,
+    cols: int,
+    rows: int,
+    *,
+    key: str = "",
+    dream_toml: str | None = None,
 ) -> None:
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
-        "--", *spec["argv"],
+        "--", *_argv_for(key, spec, dream_toml),
         env=_child_env(spec, token),
     )
     if result.returncode != 0:
@@ -392,6 +426,7 @@ async def serve(
     token: str,
     table: dict[str, dict[str, Any]] | None = None,
     on_launch: Callable[[str], None] | None = None,
+    dream_toml: str | None = None,
 ) -> None:
     """Run terminal control for the life of `connection`.
 
@@ -489,7 +524,10 @@ async def serve(
                 name = _next_name(key, live)
                 cols, rows = msg.get("cols", 80), msg.get("rows", 24)
                 try:
-                    _create_session(name, spec, token, str(cwd), cols, rows)
+                    _create_session(
+                        name, spec, token, str(cwd), cols, rows,
+                        key=key, dream_toml=dream_toml,
+                    )
                 except TerminalError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
                     continue

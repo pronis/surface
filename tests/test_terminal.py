@@ -547,3 +547,22 @@ def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatc
 
 def test_active_sessions_is_empty_with_no_server_running():
     assert terminal.active_sessions() == []
+
+
+def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
+    """Every other launcher, and every other dial, gets its argv back unchanged."""
+    dream_toml = tmp_path / "dream.toml"
+    spec = {"argv": ["~/.local/bin/claude"]}
+
+    dream_toml.write_text('dial = "experimental"\n')
+    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, str(dream_toml)) == [
+        "~/.local/bin/claude", terminal.SKIP_PERMISSIONS_FLAG,
+    ]
+    # A different launcher keeps its own gate even at Experimental.
+    assert terminal._argv_for("omp-hai", spec, str(dream_toml)) == spec["argv"]
+
+    dream_toml.write_text('dial = "partner"\n')
+    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, str(dream_toml)) == spec["argv"]
+
+    # No dream_toml configured: never touch argv rather than guess.
+    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, None) == spec["argv"]

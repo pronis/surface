@@ -41,7 +41,13 @@ _engine_model: str | None = None
 # Copied, not imported: a sidecar may not depend on hai-os. The source is
 # `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
 # SOFT_BUDGET_RATIO. Change them there first, then here.
-DAILY_TOKENS = {"observer": 20_000, "assistant": 150_000, "partner": 750_000}
+DAILY_TOKENS = {
+    "observer": 20_000, "assistant": 150_000, "partner": 750_000,
+    # Experimental sits above Partner on one thing only (Claude Code's own
+    # permission gate, locally); its allowance is Partner's, copied from
+    # hai-os's `background/trust.py` table like the three above it.
+    "experimental": 750_000,
+}
 SOFT_BUDGET_RATIO = 0.8
 CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
 

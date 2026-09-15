@@ -988,10 +988,13 @@ function custom(ev) {
     model.senses.length = Math.min(model.senses.length, MAX_SENSES);
     renderSenses();
   } else if (ev.name === "dial.saved") {
-    // Written straight into dream.toml; the panel itself catches up on the
-    // next budget poll. A rejected click (bad name, unreadable file) is the
-    // one case with nothing else to show it, so it borrows the mode line.
+    // Written straight into dream.toml. The budget poll is every 30s, so
+    // waiting for it to republish the dial reads as a dead click; this is the
+    // value the box confirmed writing, not a guess, so the lit position moves
+    // on it. A rejected click (bad name, unreadable file) is the one case with
+    // nothing else to show it, so it borrows the mode line.
     if (value.error) el.trustMode.textContent = "dial: " + value.error;
+    else if (model.state.budget) { model.state.budget.dial = value.dial; renderTrust(); }
   } else if (ev.name.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

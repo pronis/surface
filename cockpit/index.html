@@ -159,8 +159,10 @@ try {
     </div>
   </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
-       allowlist, announced by terminals.toml on connect; there is no field to
-       type a command into, on purpose. -->
+       allowlist, announced by terminals.toml/user_terminals.toml on connect.
+       The "+" types a command once and freezes it into the latter file
+       (terminal.py's add_custom_terminal); there is still no field on this
+       page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span></h2>
     <div id="terminal-launchers" class="launchers"></div>

@@ -423,6 +423,110 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     await served
 
 
+def test_a_custom_terminal_is_frozen_once_and_never_edited(tmp_path):
+    """The write-then-frozen contract: a second add of the same key is
+    refused rather than replacing the command, and only removing it first
+    opens the name back up."""
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+
+    table = terminal.add_custom_terminal(
+        "lazygit", "lazygit", ["/usr/bin/lazygit"], default_path=path
+    )
+    assert table["lazygit"]["argv"] == ["/usr/bin/lazygit"]
+    assert table["lazygit"]["title"] == "lazygit"
+    # The shipped entries are untouched by a custom one landing beside them.
+    assert table["echo"]["argv"][0] == "/bin/sh"
+
+    with pytest.raises(terminal.TerminalError, match="already a terminal"):
+        terminal.add_custom_terminal("lazygit", "lazygit", ["/usr/bin/htop"], default_path=path)
+    # The refused second write did not overwrite the file with the new argv.
+    assert terminal.load_table(path)["lazygit"]["argv"] == ["/usr/bin/lazygit"]
+
+    with pytest.raises(terminal.TerminalError, match="already a terminal"):
+        terminal.add_custom_terminal("echo", "echo", ["/usr/bin/true"], default_path=path)
+
+    table = terminal.remove_custom_terminal("lazygit", default_path=path)
+    assert "lazygit" not in table
+
+    with pytest.raises(terminal.TerminalError, match="not a custom terminal"):
+        terminal.remove_custom_terminal("lazygit", default_path=path)
+    with pytest.raises(terminal.TerminalError, match="not a custom terminal"):
+        # A shipped entry is never removable through this path.
+        terminal.remove_custom_terminal("echo", default_path=path)
+
+    table = terminal.add_custom_terminal("lazygit", "lazygit", ["/usr/bin/htop"], default_path=path)
+    assert table["lazygit"]["argv"] == ["/usr/bin/htop"], "the name is free again once removed"
+
+
+def test_a_custom_terminal_key_is_checked_the_same_way_a_session_name_is(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    for bad in ["Has-Caps", "-leading-dash", "has space", "semi;colon", ""]:
+        with pytest.raises(terminal.TerminalError, match="not a valid terminal name"):
+            terminal.add_custom_terminal(bad, bad, ["/usr/bin/true"], default_path=path)
+    with pytest.raises(terminal.TerminalError, match="needs a command"):
+        terminal.add_custom_terminal("empty", "empty", [], default_path=path)
+
+
+async def test_add_custom_over_the_socket_runs_the_exact_command_frozen(
+    table, tmp_path, monkeypatch
+):
+    """The one path the cockpit's "+" actually uses: a command line typed
+    once, parsed the way a shell would, then launched by key — never by
+    sending the command line itself at launch time."""
+    path = tmp_path / "terminals.toml"
+    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+
+    conn = FakeConnection(
+        {"add_custom": {
+            "key": "greeter", "title": "greeter",
+            # A sleep after, like the shipped "echo" launcher above: the pane
+            # would otherwise exit and the session vanish before the attach
+            # below has a chance to read it.
+            "command": "/bin/sh -c 'echo hi there; sleep 0.3'",
+        }},
+    )
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    frame = await conn.wait_for("launchers", nth=2)
+    assert {"key": "greeter", "title": "greeter", "custom": True} in frame["launchers"]
+
+    conn.push({"launch": "greeter", "cols": 80, "rows": 24})
+    await conn.wait_for_text("hi there")
+    conn.hang_up()
+    await served
+
+    # Frozen on disk, so a fresh connection sees it too.
+    assert "greeter" in terminal.load_table(path)
+
+    second = FakeConnection({"add_custom": {"key": "greeter", "command": "echo again"}})
+    served2 = asyncio.ensure_future(terminal.serve(second, "token", None))
+    err = await second.wait_for("error")
+    assert "already a terminal" in err["error"]
+    second.hang_up()
+    await served2
+
+
+async def test_remove_custom_over_the_socket_drops_only_that_entry(table, tmp_path, monkeypatch):
+    path = tmp_path / "terminals.toml"
+    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+    terminal.add_custom_terminal("scratch", "scratch", ["/bin/true"], default_path=path)
+
+    conn = FakeConnection({"remove_custom": "scratch"})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", None))
+    frame = await conn.wait_for("launchers", nth=2)
+    assert "scratch" not in {launcher["key"] for launcher in frame["launchers"]}
+    conn.hang_up()
+    await served
+
+    other = FakeConnection({"remove_custom": "echo"})
+    served2 = asyncio.ensure_future(terminal.serve(other, "token", table))
+    err = await other.wait_for("error")
+    assert "not a custom terminal" in err["error"]
+    other.hang_up()
+    await served2
+
+
 def test_a_malformed_table_is_refused_whole(tmp_path):
     """Half a launcher table is a table nobody can predict by reading it."""
     bad = tmp_path / "terminals.toml"

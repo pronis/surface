@@ -29,6 +29,24 @@
      of this file by prefers-reduced-motion. */
   --t: 160ms; --ease: cubic-bezier(.2, .7, .2, 1);
   --r: 6px; --r-s: 4px;
+  /* Text colours that assume a dark chip wash under them (chip.bad, the
+     approve/deny buttons) and the status words painted straight on --bg
+     (st-up/impaired/absent): both need a second value on a light background
+     or they lose contrast, so they're variables instead of literals below. */
+  --chip-bad-ink: #f4c7c0; --approve-ink: #c6f2d4; --deny-ink: #f6c9c2;
+  --st-up: #4ade80; --st-impaired: #f59e0b; --st-absent: #ef4444;
+}
+/* Light blue: same tokens, a bright ground instead of the dark one. Accent
+   hues (--teal/--violet/--amber/--green/--red/--blue) stay put — they're the
+   avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING), so the
+   page and the face keep meaning the same thing by them regardless of mode. */
+html[data-theme="light-blue"] {
+  color-scheme: light;
+  --bg: #eaf3fb; --panel: #ffffff; --line: #c9dcee; --ink: #16324a; --dim: #5c7690;
+  --layer-1: rgba(255, 255, 255, .82); --layer-2: rgba(22, 50, 74, .04);
+  --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
+  --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
+  --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
 }
 * { box-sizing: border-box; }
 /* A background on <body> and none on <html> is propagated to the canvas and
@@ -136,6 +154,10 @@ h1 span { color: var(--dim); }
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
 body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
+/* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
+   before this page's own body exists, to paint the right theme on first
+   frame) rather than on body[data-edit]. */
+html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rgba(var(--blue), .5); background: rgba(var(--blue), .1); }
 /* What it is doing and what it last said: one row of its own under the strip,
    and no row at all while both are empty — a header that grows by a line for a
    notification takes that line from every panel below it. */
@@ -202,7 +224,7 @@ body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal
   border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); background: var(--layer-1);
 }
 .chip.ok { color: var(--ok); border-color: rgba(var(--green), .3); }
-.chip.bad { color: #f4c7c0; border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
+.chip.bad { color: var(--chip-bad-ink); border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
 .chip i { color: var(--dim); font-style: normal; }
 
 /* One page per mode, the same panels laid out five different ways; the HUD
@@ -328,8 +350,8 @@ button {
   border: 1px solid var(--hair); background: var(--layer-3); color: var(--ink);
 }
 button:hover { border-color: var(--line); background: rgba(255, 255, 255, .1); }
-button.approve { border-color: rgba(var(--green), .4); background: rgba(var(--green), .14); color: #c6f2d4; }
-button.deny { border-color: rgba(var(--red), .4); background: rgba(var(--red), .12); color: #f6c9c2; }
+button.approve { border-color: rgba(var(--green), .4); background: rgba(var(--green), .14); color: var(--approve-ink); }
+button.deny { border-color: rgba(var(--red), .4); background: rgba(var(--red), .12); color: var(--deny-ink); }
 button[disabled] { cursor: default; opacity: .5; }
 
 /* Tables: the header engraved small, the figures right-aligned and tabular. */
@@ -660,9 +682,9 @@ table.board tr:not(:has(td.d)) td.v { max-width: 0; width: 100%; overflow: hidde
 table.board a { color: var(--accent); text-decoration: none; }
 table.board a:hover { text-decoration: underline; }
 /* The doctor's own three words, coloured the way its printed board reads. */
-.st-up { color: #4ade80; }
-.st-impaired { color: #f59e0b; }
-.st-absent { color: #ef4444; }
+.st-up { color: var(--st-up); }
+.st-impaired { color: var(--st-impaired); }
+.st-absent { color: var(--st-absent); }
 .stamp.count { font-variant-numeric: tabular-nums; }
 
 /* Bands: the board's only structural device. Five of them, in the order a
@@ -695,8 +717,9 @@ body[data-mode="board"] .board-panel:not(.hero) { background: var(--layer-1); }
 body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0 1px 0 rgba(255,255,255,.05); }
 
 /* The terminal. The launcher row is the allowlist made visible — every button
-   is one entry in terminals.toml, and there is nowhere to type a command that
-   is not on it. */
+   is one entry in terminals.toml or user_terminals.toml, and there is nowhere
+   to type a command that is not fixed in one of the two: the "+" freezes a
+   new one there once, it never runs a command line straight off the page. */
 .terminal-panel { display: flex; flex-direction: column; min-height: 0; }
 .launchers { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .launchers button {
@@ -707,6 +730,13 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers button:hover, .launchers button:focus-visible {
   color: var(--fg); border-color: var(--accent);
 }
+#terminal-add-custom { color: var(--dim); font-weight: 600; }
+/* Sits inside a launcher button, after its key text — quiet until hovered,
+   the same "not routine" convention edit mode's own .edit-del already uses. */
+.custom-remove {
+  margin-left: 6px; opacity: .5; font-weight: 700;
+}
+.custom-remove:hover { color: var(--bad); opacity: 1; }
 /* The directory row reads as a location, not a second set of actions: the path
    itself is text, the hops beside it are quieter than a launcher. */
 .launchers.dirs { align-items: baseline; }

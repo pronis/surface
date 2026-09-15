@@ -11,9 +11,11 @@
 // stays current even before any tab is opened.
 //
 // What may be launched is not decided here. The socket sends a key; the
-// gateway looks it up in `terminals.toml` and refuses anything else, and the
-// buttons on this panel are built from the list that same file announces on
-// connect. There is deliberately no place to type a command into.
+// gateway looks it up in terminals.toml/user_terminals.toml and refuses
+// anything else, and the buttons on this panel are built from the list those
+// files announce on connect. The "+" types a command, once — it goes to the
+// gateway as add_custom, which freezes it into user_terminals.toml and hands
+// back a key; nothing here ever sends a command line on a `launch`.
 (() => {
   const qs = new URLSearchParams(location.search);
   const GATEWAY = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/terminal";
@@ -230,14 +232,48 @@
 
   function buttons(launchers) {
     bar.replaceChildren();
-    for (const { key, title } of launchers) {
+    for (const { key, title, custom } of launchers) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = key;
       b.title = title;
       b.onclick = () => launchNew(key);
+      // Only a custom entry (terminal.py's user_terminals.toml) gets a
+      // remove: a shipped one is edited by hand, never from this page.
+      if (custom) {
+        const x = document.createElement("span");
+        x.className = "custom-remove";
+        x.textContent = "×";
+        x.title = `Remove ${key}`;
+        x.onclick = (e) => {
+          e.stopPropagation();
+          if (confirm(`Remove the "${key}" terminal? This does not stop a session already running from it.`)) {
+            sendCtl({ remove_custom: key });
+          }
+        };
+        b.append(x);
+      }
       bar.append(b);
     }
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "terminal-add-custom";
+    add.title = "Add a custom terminal — a fixed command, frozen once";
+    add.textContent = "+";
+    add.onclick = addCustom;
+    bar.append(add);
+  }
+
+  // A fixed command, typed once. There is no later edit: the key already
+  // taken is the only feedback loop, and remove-then-add-again is how a
+  // command actually changes (terminal.py's add_custom_terminal — "set once,
+  // cancel after" is a frozen entry, not an editable one).
+  function addCustom() {
+    const key = (prompt("Name (lowercase, e.g. lazygit)") || "").trim().toLowerCase();
+    if (!key) return;
+    const command = (prompt(`Command to run for "${key}" (e.g. lazygit, htop, yazi)`) || "").trim();
+    if (!command) return;
+    sendCtl({ add_custom: { key, title: key, command } });
   }
 
   // The directory row: the path, the way back, and one hop per directory under
@@ -344,7 +380,11 @@
     controlSocket.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
-      handleCommon(msg);
+      if (handleCommon(msg)) return;
+      // Only an add_custom/remove_custom refusal lands here unhandled — a
+      // tab socket's own launch/attach errors are written into its xterm
+      // instead (connectTab's own onmessage), never through this path.
+      if (msg.error) say(msg.error, true);
     };
     controlSocket.onerror = () => say("cannot reach the gateway on /terminal", true);
   }

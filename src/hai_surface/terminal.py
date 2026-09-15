@@ -7,11 +7,16 @@ start.
 A shell would be the obvious answer and is the wrong one: the page is reachable
 by anything holding the shared token, and a socket that runs an arbitrary
 command string turns that one secret into arbitrary code execution on the
-owner's account. So the client sends a **key**, never a command line, and the
-key must name an entry in `terminals.toml` — a file in this repo, changed by
-editing it, not by anything the socket can say. Once a launcher starts it is a
-full interactive PTY, because a coding agent that cannot be typed at is not a
-coding agent; the boundary is *which program starts*, not what it may then do.
+owner's account. So the client sends a **key**, never a command line — a
+`launch` names an entry, it never carries a command. `terminals.toml` is one
+source of those entries, changed only by hand; `user_terminals.toml` beside it
+is the other, changed by the cockpit's own `add_custom`/`remove_custom`, and
+still not a place the socket can run a command string through: `add_custom`
+writes a new fixed `argv` to that file and every later `launch` of its key
+starts exactly that argv, unchangeable without first removing the entry. Once
+a launcher starts it is a full interactive PTY, because a coding agent that
+cannot be typed at is not a coding agent; the boundary is *which program
+starts*, not what it may then do.
 
 Two omp entries, because the choice is real and the owner should see it: `omp`
 runs the agent as he already has it configured, and `omp-hai` runs it through an
@@ -41,7 +46,11 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"attach": "<name>", "cols": n, "rows": n}   attach an existing one
           {"stop": "<name>"}   end a session outright, whoever is attached
           {"input": "<text>"}   {"resize": [cols, rows]}   {"cd": "<path>"}
-    down  {"launchers": [{"key", "title"}, ...]}   on connect, from the table
+          {"add_custom": {"key","title","command"}}   freeze one fixed
+              command into the custom table, once; refused if the key exists
+          {"remove_custom": "<key>"}   drop one custom entry, never a shipped one
+    down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
+              the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
           {"sessions": [{"name","key","title","cwd"}]}   on connect, on change,
               pushed to every open socket, not only the one that caused it
@@ -67,6 +76,7 @@ import logging
 import os
 import pty
 import re
+import shlex
 import signal
 import struct
 import subprocess
@@ -133,23 +143,22 @@ class TerminalError(RuntimeError):
     """The launcher table cannot be used as given."""
 
 
-def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    """The allowlist, parsed and checked.
+#: A custom terminal's own key: lowercase, short, no path or shell characters
+#: — it becomes both a TOML table name and a tmux session-name component
+#: (`SESSION_RE`), so the same shape that keeps a launcher key safe there
+#: keeps one typed in from the cockpit safe here too.
+CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
-    Raises rather than silently dropping a malformed entry: a launcher table
-    that half-loads is a table whose contents nobody can predict from reading
-    it, which is the one property it exists to have.
+
+def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """One file's `[terminals.*]` tables, expanded and checked.
+
+    Shared by `terminals.toml` and the custom table so both are held to the
+    one rule that makes either trustworthy: an entry that cannot be parsed
+    raises rather than being dropped.
     """
-    path = path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
-    try:
-        raw = tomllib.loads(path.read_text())
-    except FileNotFoundError as exc:
-        raise TerminalError(f"no launcher table at {path}") from exc
-    except tomllib.TOMLDecodeError as exc:
-        raise TerminalError(f"{path} is not valid TOML: {exc}") from exc
-
     table: dict[str, dict[str, Any]] = {}
-    for key, spec in (raw.get("terminals") or {}).items():
+    for key, spec in raw_terms.items():
         argv = spec.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise TerminalError(f"terminals.{key}.argv must be a non-empty list of strings")
@@ -164,6 +173,49 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
             # a reader of this file can see exactly which launchers get it.
             "token_env": spec.get("token_env"),
         }
+    return table
+
+
+def _user_table_path(default_path: Path) -> Path:
+    """Beside `terminals.toml` itself, never a fixed repo path: a test that
+    points `load_table` at a `tmp_path` copy must not also pick up whatever
+    custom entries this machine's real cockpit has saved."""
+    return default_path.parent / "user_terminals.toml"
+
+
+def _load_user_terms(user_path: Path) -> dict[str, Any]:
+    if not user_path.exists():
+        return {}
+    try:
+        raw = tomllib.loads(user_path.read_text())
+    except tomllib.TOMLDecodeError as exc:
+        raise TerminalError(f"{user_path} is not valid TOML: {exc}") from exc
+    return raw.get("terminals") or {}
+
+
+def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """The allowlist, parsed and checked: the shipped table plus whatever the
+    cockpit has frozen into the custom one beside it (`add_custom_terminal`).
+
+    Raises rather than silently dropping a malformed entry: a launcher table
+    that half-loads is a table whose contents nobody can predict from reading
+    it, which is the one property it exists to have.
+    """
+    path = path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    try:
+        raw = tomllib.loads(path.read_text())
+    except FileNotFoundError as exc:
+        raise TerminalError(f"no launcher table at {path}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise TerminalError(f"{path} is not valid TOML: {exc}") from exc
+
+    table = _parse_terms(raw.get("terminals") or {})
+    # A custom key never shadows a shipped one: the shipped table is edited by
+    # hand and reviewed like any other file here, the custom one is written by
+    # this process on the owner's own say-so, and the two must never resolve
+    # to the same launcher by write order.
+    user_terms = _parse_terms(_load_user_terms(_user_table_path(path)))
+    table.update({k: v for k, v in user_terms.items() if k not in table})
     # `shell` runs a login shell with no allowlist inside it: `claude` and
     # `omp` ask the owner before each command, so a stolen token still needs
     # him in the loop; a raw shell executes whatever arrives on the socket
@@ -172,6 +224,66 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     if "shell" in table and os.environ.get("HAI_TERMINAL_SHELL") != "1":
         del table["shell"]
     return table
+
+
+def _render_user_table(terms: dict[str, Any]) -> str:
+    parts = [
+        "# Custom terminals, added from the cockpit's own \"+\" and frozen here.\n"
+        "# Edited by hai-surface when you add or remove one there — hand-editing\n"
+        "# this file works too, but the cockpit never re-reads a key it already\n"
+        "# wrote, so change a command by removing the entry and adding it again.\n"
+    ]
+    for key in sorted(terms):
+        spec = terms[key]
+        argv_toml = ", ".join(json.dumps(a) for a in spec["argv"])
+        parts.append(
+            f"\n[terminals.{key}]\n"
+            f"title = {json.dumps(spec.get('title') or key)}\n"
+            f"argv = [{argv_toml}]\n"
+            f"cwd = {json.dumps(spec.get('cwd') or '~')}\n"
+        )
+    return "".join(parts)
+
+
+def add_custom_terminal(
+    key: str, title: str, argv: list[str], *, default_path: Path | None = None
+) -> dict[str, dict[str, Any]]:
+    """Freeze one fixed command into the custom table, once.
+
+    There is deliberately no "edit": a key already in the shipped or the
+    custom table is refused outright, so the only way to change a command is
+    `remove_custom_terminal` then this again — "set once, cancel after" is a
+    write-then-frozen entry, not an editable one, since an editable command
+    reopens the exact hole `terminals.toml`'s own header warns about: the
+    socket choosing what runs rather than only which allowed thing does.
+    """
+    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    if not CUSTOM_KEY_RE.match(key):
+        raise TerminalError(f"{key!r} is not a valid terminal name")
+    if not argv or not all(isinstance(a, str) and a.strip() for a in argv):
+        raise TerminalError("a custom terminal needs a command")
+    if key in load_table(default_path):
+        raise TerminalError(f"{key!r} is already a terminal")
+    user_path = _user_table_path(default_path)
+    terms = _load_user_terms(user_path)
+    terms[key] = {"title": (title or key).strip()[:80], "argv": argv, "cwd": "~"}
+    user_path.write_text(_render_user_table(terms))
+    return load_table(default_path)
+
+
+def remove_custom_terminal(
+    key: str, *, default_path: Path | None = None
+) -> dict[str, dict[str, Any]]:
+    """Drop one entry the cockpit itself added. Never touches `terminals.toml`
+    — a custom terminal is the only kind the socket may ever remove."""
+    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    user_path = _user_table_path(default_path)
+    terms = _load_user_terms(user_path)
+    if key not in terms:
+        raise TerminalError(f"{key!r} is not a custom terminal")
+    del terms[key]
+    user_path.write_text(_render_user_table(terms))
+    return load_table(default_path)
 
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
@@ -283,6 +395,16 @@ def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = No
         except ValueError:
             continue
     return sorted(active)
+
+
+def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
+    """The `{"launchers": [...]}` frame, `custom` marking the ones the
+    cockpit's own "×" is allowed to remove — everything else is
+    `terminals.toml`, editable only by hand."""
+    custom = set(_load_user_terms(_user_table_path(default_path)))
+    return {"launchers": [
+        {"key": k, "title": table[k]["title"], "custom": k in custom} for k in sorted(table)
+    ]}
 
 
 def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -421,6 +543,18 @@ async def _broadcast_sessions(table: dict[str, dict[str, Any]]) -> None:
             await conn.send(frame)
 
 
+async def _broadcast_launchers(table: dict[str, dict[str, Any]], default_path: Path) -> None:
+    # ponytail: every other open tab's own `table` var stays the stale
+    # in-memory dict it loaded at connect, so this only refreshes what each
+    # tab's buttons show — launching a key added from elsewhere still needs
+    # that tab to reconnect first. Fine for one owner, rarely two tabs open;
+    # revisit if a second tab launching a same-second addition matters.
+    frame = json.dumps(_launchers_frame(table, default_path))
+    for conn in list(_CONNECTIONS):
+        with contextlib.suppress(ConnectionClosed, OSError):
+            await conn.send(frame)
+
+
 async def serve(
     connection,
     token: str,
@@ -437,8 +571,9 @@ async def serve(
     gateway can record it where the rest of the surface's activity is
     recorded. A refused key is logged here and never reaches that trail.
     """
+    default_path = Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
     try:
-        table = load_table() if table is None else table
+        table = load_table(default_path) if table is None else table
     except TerminalError as exc:
         await connection.send(json.dumps({"error": str(exc)}))
         return
@@ -446,9 +581,7 @@ async def serve(
     _CONNECTIONS.add(connection)
     # The table announces itself, so the page's launcher buttons are built from
     # the allowlist rather than from a second list that can drift out of step.
-    await connection.send(json.dumps({
-        "launchers": [{"key": k, "title": table[k]["title"]} for k in sorted(table)]
-    }))
+    await connection.send(json.dumps(_launchers_frame(table, default_path)))
     cwd = _default_cwd(table)
     await connection.send(json.dumps(_listing(cwd)))
     await connection.send(json.dumps(_sessions_frame(table)))
@@ -483,6 +616,39 @@ async def serve(
                 # chosen now is where the next launcher starts.
                 cwd = _resolve(msg["cd"])
                 await connection.send(json.dumps(_listing(cwd)))
+                continue
+
+            if isinstance(msg.get("add_custom"), dict):
+                spec_in = msg["add_custom"]
+                key, command = spec_in.get("key"), spec_in.get("command")
+                if not isinstance(key, str) or not isinstance(command, str):
+                    err = {"error": "add_custom needs a key and a command"}
+                    await connection.send(json.dumps(err))
+                    continue
+                try:
+                    # shlex, not a raw split: the fixed command line is typed
+                    # once and frozen, so it is parsed the way a shell would
+                    # read it (quoting included), the same as any argv this
+                    # table has ever held — never re-interpreted at launch.
+                    argv = shlex.split(command)
+                    table = add_custom_terminal(
+                        key, spec_in.get("title") or key, argv, default_path=default_path
+                    )
+                except (TerminalError, ValueError) as exc:
+                    await connection.send(json.dumps({"error": str(exc)}))
+                    continue
+                # This connection is already in _CONNECTIONS (added above), so
+                # the broadcast is its own answer too — no separate direct reply.
+                await _broadcast_launchers(table, default_path)
+                continue
+
+            if isinstance(msg.get("remove_custom"), str):
+                try:
+                    table = remove_custom_terminal(msg["remove_custom"], default_path=default_path)
+                except TerminalError as exc:
+                    await connection.send(json.dumps({"error": str(exc)}))
+                    continue
+                await _broadcast_launchers(table, default_path)
                 continue
 
             if isinstance(msg.get("stop"), str):

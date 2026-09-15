@@ -57,6 +57,23 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return document.querySelector(`[data-surface="${name}"]`);
   }
 
+  // A text box the owner added has no line in index.html: every one is the
+  // same empty heading, so a `text-…` surface is built the first time a page
+  // places it rather than shipped as a fixed number of spares. edit.js mints
+  // the id; layout.py's own ID pattern is all that constrains it.
+  const TEXT_BOX = /^text-/;
+
+  function textBox(name) {
+    const el = document.createElement("h2");
+    el.className = "band";
+    el.dataset.surface = name;
+    el.hidden = true;
+    gridEl.appendChild(el);
+    return el;
+  }
+
+  window.HaiLayout.textBox = textBox;
+
   // A text box carries no words of its own: `h2.band` is empty in the markup
   // and its title and sentence come from the layout item, so the same element
   // reads differently on two pages and edit mode can rewrite it by writing
@@ -199,6 +216,13 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // of empty rows, so it refits for the same reason a window resize does.
     new MutationObserver(() => { if (current && !current.rows) fitPage(current); })
       .observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
+    // Built here for every page, not only in showPage(): modes.js lists its
+    // jump targets off the DOM once, on the event below.
+    for (const page of doc.pages) {
+      for (const item of page.items) {
+        if (TEXT_BOX.test(item.surface) && !surfaceEl(item.surface)) textBox(item.surface);
+      }
+    }
     // modes.js (and any later listener) waits on this rather than assuming
     // script order guarantees a document has resolved by the time it runs —
     // it never does, so a synchronous read of window.HaiLayout.pages right

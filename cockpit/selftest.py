@@ -1552,6 +1552,50 @@ def main() -> int:
         if not add_below or add_below["y"] < add_below["deep"]:
             return fail(f"no '+' over the empty row below the Board's panels: "
                         f"hovered {below}, got {add_below}")
+
+        # Text boxes are one "Text box" entry, never one line per spare
+        # heading, and picking it twice would make two boxes: this picks it
+        # once and reads a fresh `text-…` surface off the grid and the save.
+        texts_before = {k for k in cdp.evaluate(ITEM_RECTS) if k.startswith("text-")}
+        add_btn = cdp.evaluate(ADD_BTN_CENTER)
+        cdp.click(add_btn["x"], add_btn["y"])
+        labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
+        if not labels or labels.count("Text box") != 1:
+            return fail(f"the picker does not offer exactly one 'Text box': {labels}")
+        if any(lbl.startswith(("text-", "band-")) for lbl in labels):
+            return fail(f"the picker lists text boxes one by one again: {labels}")
+        entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Text box')"), lambda r: r, 5)
+        cdp.click(entry["x"], entry["y"])
+        added = until(lambda: {k for k in cdp.evaluate(ITEM_RECTS) if k.startswith("text-")},
+                      lambda s: len(s - texts_before) == 1, 5)
+        if not added or len(added - texts_before) != 1:
+            return fail(f"picking 'Text box' did not place one new text box: {added}")
+        new_text = next(iter(added - texts_before))
+
+        def _saved_text(frames):
+            doc = frames[-1]["layout"] if frames else None
+            page = next((p for p in (doc or {}).get("pages", []) if p.get("id") == "board"), None)
+            return any(i.get("surface") == new_text for i in (page or {}).get("items", []))
+
+        if not _saved_text(until(lambda: layout_frames, _saved_text, 5) or []):
+            return fail(f"the new text box {new_text} never reached the gateway")
+        try:
+            layout_validate(layout_frames[-1]["layout"])
+        except Exception as exc:
+            return fail(f"adding a text box produced a layout validate() refuses: {exc}")
+        # Taken back off with its own "x", so the Fit leg below measures the
+        # Board it was written against rather than one this leg made deeper.
+        text_del = cdp.evaluate(
+            f"(() => {{ const b = document.querySelector('[data-surface=\"{new_text}\"] .edit-del');"
+            " if (!b) return null; b.scrollIntoView({block: 'nearest'});"
+            " const r = b.getBoundingClientRect();"
+            " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+        if not text_del:
+            return fail(f"the new text box {new_text} shows no delete 'x' in edit mode")
+        cdp.click(text_del["x"], text_del["y"])
+        gone = until(lambda: cdp.evaluate(ITEM_RECTS), lambda r: new_text not in r, 5)
+        if gone is None or new_text in gone:
+            return fail(f"the new text box {new_text} did not come back off the Board: {gone}")
         cdp.evaluate("(() => { document.querySelector('main').scrollTop = 0; })()")
 
         board_deep = cdp.evaluate(

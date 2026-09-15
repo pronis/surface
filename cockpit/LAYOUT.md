@@ -102,10 +102,11 @@ as `title` and `subtitle`. Both are optional; a box placed with neither reads
 
 The board's five bands are text boxes, not a special kind of heading: the
 stage names a request moves through are the shipped document's words, and any
-of them can be retitled from the page. Three more (`text-1`, `text-2`,
-`text-3`) ship unplaced, so a page can carry headings of its own without a
-code edit. More than three is one `<h2 class="band" data-surface="…">` line in
-`index.html` and nothing else.
+of them can be retitled from the page. Every other text box is one the owner
+added: the add-panel list offers a single "Text box" entry, and picking it
+mints a fresh `text-<id>` surface. Those have no line in `index.html` —
+`layout.js` builds the empty heading for each `text-…` surface a page places —
+so there is no fixed number of spares and no entry per box in the list.
 
 A box placed by an item that carries *no* `title` key at all falls back to
 whatever `layout-default.json` says for that surface — which is what keeps a

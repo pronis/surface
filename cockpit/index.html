@@ -270,10 +270,8 @@ try {
        did. Reading the page top to bottom is meant to teach the architecture,
        so a tile belongs to the stage it reports on, not to the store it
        happens to be read from — but every one of these is retitled from the
-       page itself, and the three spares below start blank. -->
-  <h2 class="band" data-surface="text-1"></h2>
-  <h2 class="band" data-surface="text-2"></h2>
-  <h2 class="band" data-surface="text-3"></h2>
+       page itself. Any other text box is not in this file at all: layout.js
+       builds one for each `text-…` surface a page places. -->
   <h2 class="band" data-surface="band-running"></h2>
   <section class="panel board-panel hero" data-surface="system">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>

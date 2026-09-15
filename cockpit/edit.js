@@ -127,6 +127,21 @@
 
   // -- delete a panel ---------------------------------------------------------
 
+  // One shape for every small control this file builds by hand — a button, a
+  // kbd, a picker's <li> — so each is this with different text and handlers,
+  // not its own little createElement/set-properties block.
+  function mkEl(tag, { id, text, title, className, onclick, stopMousedown } = {}) {
+    const el = document.createElement(tag);
+    if (tag === "button") el.type = "button";
+    if (id) el.id = id;
+    if (text != null) el.textContent = text;
+    if (title) el.title = title;
+    if (className) el.className = className;
+    if (stopMousedown) el.addEventListener("mousedown", (e) => e.stopPropagation());
+    if (onclick) el.addEventListener("click", onclick);
+    return el;
+  }
+
   // One "x" per surface, built once for every panel in the DOM — hidden ones
   // included, since a page not on screen right now may still be the one being
   // edited next — and left in the markup for the rest of the session;
@@ -135,19 +150,13 @@
   function decorateItems() {
     for (const el of document.querySelectorAll("[data-surface]")) {
       if (el.querySelector(":scope > .edit-del")) continue;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "edit-del";
-      btn.title = "Remove from this page";
-      btn.textContent = "×";
       // GridStack wires its own drag start on mousedown at the item level
       // (there is no .grid-stack-item-content handle in this markup, so the
-      // whole item is the fallback handle, LAYOUT.md); stopping it here is
-      // what keeps a click on this button from also arming a drag.
-      btn.addEventListener("mousedown", (e) => e.stopPropagation());
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        deleteItem(el);
+      // whole item is the fallback handle, LAYOUT.md); stopMousedown is what
+      // keeps a click on this button from also arming a drag.
+      const btn = mkEl("button", {
+        className: "edit-del", title: "Remove from this page", text: "×",
+        stopMousedown: true, onclick: (e) => { e.stopPropagation(); deleteItem(el); },
       });
       el.appendChild(btn);
       // A text box is the one surface whose content is the owner's to write.
@@ -155,13 +164,10 @@
       // double-click alone is a gesture nothing on screen advertises, and the
       // box would read as decoration rather than as something to fill in.
       if (el.classList.contains("band")) {
-        const pen = document.createElement("button");
-        pen.type = "button";
-        pen.className = "edit-text";
-        pen.title = "Write this box";
-        pen.textContent = "✎";
-        pen.addEventListener("mousedown", (e) => e.stopPropagation());
-        pen.addEventListener("click", (e) => { e.stopPropagation(); retitle(el); });
+        const pen = mkEl("button", {
+          className: "edit-text", title: "Write this box", text: "✎",
+          stopMousedown: true, onclick: (e) => { e.stopPropagation(); retitle(el); },
+        });
         el.appendChild(pen);
         el.addEventListener("dblclick", (e) => { e.stopPropagation(); retitle(el); });
       }
@@ -197,11 +203,8 @@
 
   // -- add a panel --------------------------------------------------------
 
-  const addBtn = document.createElement("button");
-  addBtn.type = "button";
-  addBtn.id = "edit-add";
+  const addBtn = mkEl("button", { id: "edit-add", text: "+" });
   addBtn.hidden = true;
-  addBtn.textContent = "+";
   gridEl.appendChild(addBtn);
 
   const picker = document.createElement("ul");
@@ -220,10 +223,9 @@
   // `.edit-only` is what keeps it invisible, and so inert, outside edit mode
   // — the same gate `#edit-rows`/`#edit-restore` already use, so there is no
   // second listener to add or remove on every toggle.
-  const resizeGrip = document.createElement("div");
-  resizeGrip.id = "edit-resize";
-  resizeGrip.className = "edit-only";
-  resizeGrip.title = "Drag to resize the window";
+  const resizeGrip = mkEl("div", {
+    id: "edit-resize", className: "edit-only", title: "Drag to resize the window",
+  });
   resizeGrip.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     window.webkit?.messageHandlers?.hai?.postMessage({ resize: "corner" });
@@ -261,11 +263,13 @@
   }
 
   // Every surface not already placed on this page, by the same heading-text
-  // convention modes.js's own palette already uses for the same job.
+  // convention modes.js's own palette already uses for the same job. Text
+  // boxes are one entry, not one per box: they are all the same empty heading
+  // until written, so picking it makes a new one (surface: null).
   function availableSurfaces() {
     if (!currentPage) return [];
     const placed = new Set(currentPage.items.map((it) => it.surface));
-    return [...document.querySelectorAll("[data-surface]")]
+    return [...document.querySelectorAll("[data-surface]:not(.band)")]
       .filter((el) => !placed.has(el.dataset.surface))
       .map((el) => {
         const h2 = el.matches("h2") ? el : el.querySelector("h2");
@@ -274,10 +278,27 @@
         // the label is the first actual text node, never an injected control.
         const textNode = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
         const label = textNode ? textNode.textContent.trim() : "";
-        // A text box placed nowhere has never been given words, so its own
-        // name is the only thing left to call it by in the list.
         return { surface: el.dataset.surface, label: label || el.dataset.surface };
-      });
+      })
+      .concat({ surface: null, label: TEXT_BOX_LABEL });
+  }
+
+  const TEXT_BOX_LABEL = "Text box";
+
+  // The box the open picker's "Text box" entry previews and places. Minted on
+  // first use so the list can be opened and closed without leaving empty
+  // headings in the grid, and dropped again by closePicker() unless it landed.
+  let pendingText = null;
+
+  function pendingTextSurface() {
+    if (!pendingText) {
+      // Same construction as addPage()'s id, so it already satisfies layout.py's ID pattern.
+      const id = `text-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      pendingText = window.HaiLayout.textBox(id);
+      window.HaiLayout.bandText(pendingText, { surface: id });
+      decorateItems();
+    }
+    return pendingText.dataset.surface;
   }
 
   addBtn.addEventListener("click", (e) => {
@@ -296,6 +317,10 @@
 
   function closePicker() {
     dropPreview();
+    if (pendingText && !currentPage?.items.some((it) => it.surface === pendingText.dataset.surface)) {
+      pendingText.remove();
+    }
+    pendingText = null;
     picker.hidden = true;
     document.removeEventListener("click", onOutsideClick);
   }
@@ -340,18 +365,18 @@
   function openPicker(cell) {
     closePicker();
     picker.replaceChildren(...availableSurfaces().map((s) => {
-      const li = document.createElement("li");
-      li.textContent = s.label;
+      const li = mkEl("li", { text: s.label });
       // Hovering a name shows the panel itself, on the grid, at the size and
       // place it would take — the panel's own live content, not a labelled
       // rectangle, because what a name means is exactly what is hard to
       // remember from the name. It is the real element, placed for real and
       // taken back on the way out, so nothing here can drift from what
       // picking it would actually do.
-      li.addEventListener("mouseenter", () => showPreview(s.surface, cell));
+      const surface = () => s.surface || pendingTextSurface();
+      li.addEventListener("mouseenter", () => showPreview(surface(), cell));
       li.addEventListener("mouseleave", dropPreview);
       li.addEventListener("click", () => {
-        keepPreview() || placeSurface(s.surface, cell);
+        keepPreview() || placeSurface(surface(), cell);
         closePicker();
         hideAdd();
       });
@@ -421,23 +446,19 @@
   function decorateModeStrip() {
     for (const b of nav.querySelectorAll("button[data-mode]")) decorateModeButton(b);
     if (!nav.querySelector(".edit-page-add")) {
-      const add = document.createElement("button");
-      add.type = "button";
-      add.className = "edit-page-add";
-      add.title = "Add a page";
-      add.textContent = "+";
-      add.addEventListener("click", addPage);
+      const add = mkEl("button", {
+        className: "edit-page-add", title: "Add a page", text: "+", onclick: addPage,
+      });
       nav.insertBefore(add, document.getElementById("palette-open"));
     }
   }
 
   function decorateModeButton(b) {
     if (b.querySelector(":scope > .edit-del-page")) return;
-    const x = document.createElement("span");
-    x.className = "edit-del edit-del-page";
-    x.title = "Delete this page";
-    x.textContent = "×";
-    x.addEventListener("click", (e) => { e.stopPropagation(); deletePage(b.dataset.mode); });
+    const x = mkEl("span", {
+      className: "edit-del edit-del-page", title: "Delete this page", text: "×",
+      onclick: (e) => { e.stopPropagation(); deletePage(b.dataset.mode); },
+    });
     b.appendChild(x);
     b.addEventListener("dblclick", (e) => { e.stopPropagation(); renamePage(b.dataset.mode); });
   }
@@ -463,12 +484,9 @@
     const id = `page-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const page = { id, title: "Untitled", rows: 12, cellHeight: 38, items: [] };
     pages.push(page);
-    const btn = document.createElement("button");
-    btn.type = "button";
+    const btn = mkEl("button", { onclick: () => switchTo(id) });
     btn.dataset.mode = id;
-    const kbd = document.createElement("kbd");
-    btn.append(kbd, page.title);
-    btn.addEventListener("click", () => switchTo(id));
+    btn.append(mkEl("kbd"), page.title);
     decorateModeButton(btn);
     nav.insertBefore(btn, nav.querySelector(".edit-page-add"));
     renumberModeStrip();
@@ -529,21 +547,15 @@
     location.reload();
   }
 
-  const fitBtn = document.createElement("button");
-  fitBtn.type = "button";
-  fitBtn.id = "edit-fit";
-  fitBtn.className = "head-btn edit-only";
-  fitBtn.title = "Fit this page to the window";
-  fitBtn.textContent = "⤡";
-  fitBtn.addEventListener("click", makeFit);
+  const fitBtn = mkEl("button", {
+    id: "edit-fit", className: "head-btn edit-only", title: "Fit this page to the window",
+    text: "⤡", onclick: makeFit,
+  });
   headControls.appendChild(fitBtn);
 
-  const restoreBtn = document.createElement("button");
-  restoreBtn.type = "button";
-  restoreBtn.id = "edit-restore";
-  restoreBtn.className = "head-btn edit-only";
-  restoreBtn.title = "Restore the shipped layout";
-  restoreBtn.textContent = "↺";
-  restoreBtn.addEventListener("click", restoreDefaults);
+  const restoreBtn = mkEl("button", {
+    id: "edit-restore", className: "head-btn edit-only", title: "Restore the shipped layout",
+    text: "↺", onclick: restoreDefaults,
+  });
   headControls.appendChild(restoreBtn);
 })();

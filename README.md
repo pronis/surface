@@ -129,7 +129,12 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   built with starts from the page rather than from somewhere else. A second row
   under the buttons is where the next launcher starts: the path, the way back,
   and one button per directory below it, walked one hop at a time and pinned
-  under `$HOME` by the gateway;
+  under `$HOME` by the gateway. Each running terminal is a tab named by the
+  task its agent is on, with a dot for what the agent is doing: teal while it
+  works, amber while it waits on the owner (a permission or a question), green
+  once it is done. Claude Code's hooks and omp's `omp_state_hook.js` write that
+  state (`machine/policy/pane_state.sh`); other launchers show no dot. Stopping
+  the tab on screen shows the one beside it;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
 * **past sessions** — every coding session this box has left behind, both

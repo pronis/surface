@@ -19,6 +19,9 @@
 (() => {
   const qs = new URLSearchParams(location.search);
   const GATEWAY = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/terminal";
+  //: The terminal a clicked notification came from: the window loads this page
+  //: with `?terminal=<session>` (hai_window.py's `open_terminal`).
+  const wantedTab = qs.get("terminal");
 
   const screenHost = document.getElementById("terminal-screen");
   const bar = document.getElementById("terminal-launchers");
@@ -135,10 +138,6 @@
     term.loadAddon(fit);
     term.open(host);
     term.onData((data) => sendOn(tab, { input: data }));
-    // The program names its own tab, as in any terminal emulator: Claude Code
-    // titles its pane with the task, and tmux's set-titles hands every change
-    // to this attach client (terminal.tmux.conf).
-    term.onTitleChange((t) => { tab.task = t; paint(tab); });
     // Fit to the box, then tell the far end how big it now is. The gateway
     // sizes the tmux window from what arrives here, and `sendOn` drops
     // anything handed to a socket that is not open yet — so a fit that
@@ -207,8 +206,8 @@
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
-  function makeTab(name, key, title, task = "") {
-    const tab = { name, key, title, task, term: null, refit: null, host: null, socket: null };
+  function makeTab(name, key, title, task = "", state = "") {
+    const tab = { name, key, title, task, state, term: null, refit: null, host: null, socket: null };
     tab.btn = mkEl("button", "", "", () => select(tab));
     paint(tab);
     tabbar.append(tab.btn);
@@ -221,7 +220,10 @@
   // tooltip, not on a tab.
   function paint(tab) {
     tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
-    tab.btn.title = [tab.name, tab.title, tab.task].filter(Boolean).join(" — ");
+    tab.btn.title = [tab.name, tab.title, tab.task, tab.state].filter(Boolean).join(" — ");
+    // The dot before the name (style.css): working, waiting on the owner, done.
+    if (tab.state) tab.btn.dataset.state = tab.state;
+    else delete tab.btn.dataset.state;
   }
 
   // Click on a tab row entry: attach lazily the first time (a session from
@@ -278,7 +280,7 @@
   // The one place the tab row is reconciled against the gateway's own list,
   // pushed to every open socket on connect and on every create or stop:
   // add what is missing, drop what is gone, and of a tab already matched
-  // refresh only its title — a tab never attached hears of no other change.
+  // refresh only its title and state, which the gateway re-sends as they move.
   function reconcileTabs(sessions) {
     const names = new Set(sessions.map((s) => s.name));
     for (const tab of [...openTabs]) {
@@ -288,6 +290,7 @@
       const known = openTabs.find((t) => t.name === s.name);
       if (known) {
         known.task = s.task ?? known.task;
+        known.state = s.state ?? known.state;
         paint(known);
         continue;
       }
@@ -298,10 +301,11 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title, s.task);
+      makeTab(s.name, s.key, s.title, s.task, s.state);
     }
     if (!restored && !activeTab) {
       restored = true;
+      if (wantedTab && window.openTerminal(wantedTab)) return;
       const want = localStorage.getItem(LAST_TAB);
       const tab = want && openTabs.find((t) => t.name === want);
       // `select` is the same path a click takes, so the screen comes back the
@@ -562,6 +566,32 @@
     }
     disarm();
     sendOn(activeTab, { stop: activeTab.name });
+  };
+
+  // Following a notification back to the terminal it came from — `?terminal=`
+  // on load, or a notice row in the activity stream (app.js). The mode that
+  // carries this panel comes forward first, through its own button so the
+  // switch is remembered like a click, and the tab takes the keyboard: whoever
+  // followed a notification here is about to answer it. False when no such
+  // session is open, so a caller can fall back.
+  function showPanel() {
+    const pages = window.HaiLayout?.pages || [];
+    if (!pages.length) {
+      // Layout not fetched yet; modes.js builds its buttons on this same event
+      // and registered first, so they exist by the time this one runs.
+      document.addEventListener("hai:layout", showPanel, { once: true });
+      return;
+    }
+    const carrying = pages.filter((p) => p.items.some((it) => it.surface === "terminal")).map((p) => p.id);
+    if (!carrying.length || carrying.includes(document.body.dataset.mode)) return;
+    document.querySelector(`#modes button[data-mode="${carrying[0]}"]`)?.click();
+  }
+  window.openTerminal = (name) => {
+    const tab = openTabs.find((t) => t.name === name);
+    if (!tab) return false;
+    showPanel();
+    select(tab, true);
+    return true;
   };
 
   // Connected on load, before anything is launched or attached, only to learn

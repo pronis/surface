@@ -636,8 +636,10 @@ class Handler(BaseHTTPRequestHandler):
                     while f"hai-{key}-{n}" in taken:
                         n += 1
                     name = f"hai-{key}-{n}"
+                    # Every fake session waits on the owner, so the row has a
+                    # dot to draw (terminal.py's `state`).
                     TERMINAL_STATE.append({"name": name, "key": key, "title": key,
-                                           "cwd": TERMINAL_DIRS["cwd"]})
+                                           "state": "waiting", "cwd": TERMINAL_DIRS["cwd"]})
                 send_frame(self.connection, json.dumps(
                     {"started": key, "session": name, "title": key}
                 ).encode(), mask=False)
@@ -1896,6 +1898,20 @@ def main() -> int:
                 )
                 if screens != 2:
                     return fail(f"each tab needs its own xterm, found {screens}")
+                # What the agent in a tab is doing reaches the row as a dot.
+                # Its colour is asserted; how it sits beside the name can only
+                # be judged from the picture saved next to the others.
+                amber = "rgb(245, 158, 11)"
+                dot = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const b = document.querySelector("
+                        "'#terminal-tabs button[data-state=\"waiting\"]');"
+                        " return b ? getComputedStyle(b, '::before').backgroundColor : null; })()"
+                    ), lambda v, want=amber: v == want, 5)
+                if dot != amber:
+                    return fail(f"a tab waiting on the owner has no amber dot: {dot}")
+                shot.with_name("cockpit-tabs.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 
                 # Switching back shows the first one's own screen, and the one
                 # it left keeps running: the page must not reconnect or reset.

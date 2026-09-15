@@ -52,9 +52,11 @@ Wire protocol, several live terminals, one socket attached to at most one:
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
-          {"sessions": [{"name","key","title","task","cwd"}]}   on connect, on
-              change, pushed to every open socket, not only the one that
-              caused it; `task` is the title the program set, "" until it does
+          {"sessions": [{"name","key","title","task","state","cwd"}]}   on
+              connect, on change, pushed to every open socket, not only the
+              one that caused it, and again whenever a `task` or `state`
+              changes; `task` is the title the program set, "" until it does;
+              `state` is "working"|"waiting"|"done" from the agent's hooks, or ""
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}
           {"output": "<text>"}   history replay, then the live stream
@@ -133,9 +135,19 @@ TERM_NAME = "xterm-256color"
 
 #: A session's title for the tab row: whatever the program in it set (Claude
 #: Code sets its task there), or empty while it has set none — tmux's own
-#: default is the host name, which names nothing. terminal.tmux.conf's
-#: `set-titles-string` carries the same format to every attached page.
+#: default is the host name, which names nothing.
 TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
+
+#: The pane option an agent's hooks set to say what it is doing, and the only
+#: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
+#: the writer; anything else a program in the pane puts there reads as none.
+STATE_OPTION = "@hai_state"
+STATES = frozenset({"working", "waiting", "done"})
+
+#: How often an open socket re-reads the session list. Titles and states are
+#: written from inside the panes, never through a socket, so nothing else here
+#: would notice them change.
+WATCH_S = 1.0
 
 
 #: `[terminals.claude]`'s key: the owner's own Claude Code, as he runs it
@@ -420,16 +432,24 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     table each time rather than cached at launch: a table entry can change or
     disappear between a session's launch and this call, and the fallback to
     the bare name is what the contract asks for when it has."""
-    listed = _tmux("list-sessions", "-F", f"#{{session_name}}\t{TITLE_FORMAT}")
-    tasks = dict(line.partition("\t")[::2] for line in listed.stdout.splitlines())
+    # One tmux call, since every open socket makes it once a second; the title
+    # goes last because it is the one field a program chooses, tabs included.
+    listed = _tmux(
+        "list-sessions", "-F",
+        f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}\t{TITLE_FORMAT}",
+    )
     sessions = []
-    for name, cwd in sorted(_list_sessions().items()):
-        key = SESSION_RE.match(name).group("key")
+    for line in sorted(listed.stdout.splitlines()):
+        name, cwd, state, task = (line.split("\t", 3) + ["", "", ""])[:4]
+        if not (match := SESSION_RE.match(name)):
+            continue
+        key = match.group("key")
         sessions.append({
             "name": name,
             "key": key,
             "title": table.get(key, {}).get("title", name),
-            "task": tasks.get(name, ""),
+            "task": task,
+            "state": state if state in STATES else "",
             "cwd": cwd,
         })
     return {"sessions": sessions}
@@ -552,6 +572,25 @@ class Attachment:
 _CONNECTIONS: set[Any] = set()
 
 
+async def _watch_sessions(connection, table: Callable[[], dict[str, dict[str, Any]]]) -> None:
+    """Re-send this socket the `sessions` frame whenever it changes.
+
+    The frame sent on connect is the baseline, so the first read only records
+    it. `table` is read on every pass because an `add_custom` on this socket
+    replaces the table this connection holds.
+    """
+    # ponytail: one poll per open socket, two tmux processes a second for a
+    # cockpit with a tab open; one shared watcher if several pages stay open.
+    last = None
+    while True:
+        frame = json.dumps(_sessions_frame(table()))
+        if last is not None and frame != last:
+            with contextlib.suppress(ConnectionClosed, OSError):
+                await connection.send(frame)
+        last = frame
+        await asyncio.sleep(WATCH_S)
+
+
 async def _broadcast_sessions(table: dict[str, dict[str, Any]]) -> None:
     frame = json.dumps(_sessions_frame(table))
     for conn in list(_CONNECTIONS):
@@ -603,6 +642,7 @@ async def serve(
     cwd = _default_cwd(table)
     await connection.send(json.dumps(_listing(cwd)))
     await connection.send(json.dumps(_sessions_frame(table)))
+    watch = asyncio.create_task(_watch_sessions(connection, lambda: table))
 
     attached: str | None = None
     attachment: Attachment | None = None
@@ -764,6 +804,7 @@ async def serve(
     except ConnectionClosed:
         pass
     finally:
+        watch.cancel()
         await _detach()
         _CONNECTIONS.discard(connection)
 

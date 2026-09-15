@@ -20,6 +20,7 @@
 # that carries the metered path (`omp-hai` below).
 #
 # `--settings` adds one `PermissionRequest` hook (machine/policy/claude_hooks.json)
+# plus the tab row's state hooks (working, waiting, done — pane_state.sh),
 # and changes nothing else: Claude Code still decides for itself what needs
 # asking, and still shows its own dialog. The hook parks that same question on
 # the approvals queue, so it can be answered from the orb while this tab is
@@ -39,9 +40,14 @@ cwd = "~/Documents/GitHub/hai-os"
 
 # The coding agent as the owner already runs it: his own omp profile, his own
 # models, his own keys. Nothing about that traffic is visible to this system.
+# Its one `--hook` only tells the tab row whether it is working, waiting on
+# him or done (machine/policy/omp_state_hook.js); it decides and blocks nothing.
 [terminals.omp]
 title = "omp — coding agent, as configured"
-argv = ["~/.bun/bin/omp"]
+argv = [
+  "~/.bun/bin/omp",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
+]
 cwd = "~/Documents/GitHub/hai-os"
 
 # The same agent with its model traffic inside the composition: an isolated omp
@@ -62,12 +68,14 @@ cwd = "~/Documents/GitHub/hai-os"
 # whichever comes first. It fails closed — a gate that is absent, unreachable,
 # unparsable or silent blocks the call instead of allowing it — so this
 # launcher needs the engine up and HAI_POLICY_URL naming it. Only this entry
-# is hooked: `omp` above is deliberately the agent as the owner already runs it.
+# is gated: `omp` above is deliberately the agent as the owner already runs it.
+# The second `--hook` is the same tab-row state hook `omp` carries.
 [terminals.omp-hai]
 title = "omp — through hai-context, metered and gated"
 argv = [
   "~/.bun/bin/omp",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",
   "--model", "hai/~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
 ]

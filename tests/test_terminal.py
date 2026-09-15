@@ -299,21 +299,31 @@ async def test_a_resize_after_attaching_reaches_the_tmux_window(table):
     await served
 
 
-async def test_a_session_carries_the_title_its_program_set(table):
+async def test_a_session_carries_the_title_and_state_its_agent_set(table):
     """A tab is named by what the program inside says it is doing — Claude Code
-    titles its pane with the task. tmux's own default title is the host name,
-    which names nothing, so until a program sets one there is no title at all."""
+    titles its pane with the task — and marked by what its hooks say it is
+    doing. tmux's own default title is the host name, which names nothing, so
+    until a program sets one there is no title at all."""
     conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     name = (await conn.wait_for("started"))["session"]
     [session] = terminal._sessions_frame(table)["sessions"]
-    assert session["task"] == ""
+    assert (session["task"], session["state"]) == ("", "")
 
+    # Both are written from inside the pane, never through this socket, and
+    # the page still has to hear of them.
     terminal._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
-    [session] = terminal._sessions_frame(table)["sessions"]
+    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "waiting")
+    async with asyncio.timeout(5):
+        while not any(s["state"] == "waiting" for f in conn.of_type("sessions") for s in f["sessions"]):
+            await asyncio.sleep(0.05)
+    [session] = conn.of_type("sessions")[-1]["sessions"]
     assert session["task"] == "✳ Fix the tab row"
-    # The attached page hears the change as it happens, not on the next push.
-    await conn.wait_for_text("\x1b]0;✳ Fix the tab row\x07")
+
+    # A value no hook writes is not a state the page is handed.
+    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "<b>pwned</b>")
+    [session] = terminal._sessions_frame(table)["sessions"]
+    assert session["state"] == ""
 
     conn.hang_up()
     await served

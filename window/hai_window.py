@@ -270,7 +270,7 @@ IDLE_MAX = 300
 #: the last thing said, and the compose row with its microphone. A fixed number
 #: rather than a ratio, because type does not get bigger with the panel — this
 #: is a line of status, a couple of lines of reply and the input row.
-DOCK_STRIP = 117
+DOCK_STRIP = 100
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
 #: which is the ring plus its glow and no more, and then pulls the dock up over
 #: the 22.5 rows of glow below the ring. The window has to know the ratio that

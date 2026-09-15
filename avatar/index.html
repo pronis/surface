@@ -33,7 +33,11 @@ body{position:relative;display:flex;flex-direction:column}
    above and the compose row below. */
 #status{position:relative;flex:none;display:flex;align-items:center;justify-content:center;
   min-height:24px}
-#state-label{font:700 15px/1 system-ui,sans-serif;letter-spacing:.06em;color:#7c8894}
+/* On a pill of the ring's current colour (body.js sets --ring each time it
+   changes), dark text on it in either theme, so the state is readable against
+   whatever desktop shows through the window. */
+#state-label{font:700 15px/1 system-ui,sans-serif;letter-spacing:.06em;color:#0b0f14;
+  padding:4px 10px;border-radius:999px;background:rgb(var(--ring,0,229,204))}
 /* Both sit under the compose row, and the only margin in this dock is the one
    that separates them from it: the label's line and the row you answer on are
    flush, which is what the window looks like most of the time. */
@@ -98,7 +102,6 @@ body{position:relative;display:flex;flex-direction:column}
    this repaints the text and chips that sit on top of whatever desktop shows
    through. */
 html[data-theme="light-blue"] #dock{color:#16324a}
-html[data-theme="light-blue"] #state-label{color:#5c7690}
 html[data-theme="light-blue"] #doing{color:#5c7690}
 html[data-theme="light-blue"] #doing.busy{color:#16324a}
 html[data-theme="light-blue"] #say{color:#16324a}

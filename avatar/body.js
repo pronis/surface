@@ -18,6 +18,12 @@
   // was empty pixels between the face and whatever the dock says next.
   let W = 320, H = 320, CX = W / 2, CY = H / 2;
   const ORB_R = 86, RING_R = ORB_R + 16, RING_W = 7;
+  // Read on every frame, not cached: the cockpit's #head-theme (app.js)
+  // flips the <html> attribute live, with no reload, so the orb it draws in
+  // its own header badge has to notice on the very next repaint. The ring's
+  // own hues (RING/CUE_RING below) stay fixed regardless — they are the
+  // state vocabulary, not decoration.
+  function isLight() { return document.documentElement.dataset.theme === "light-blue"; }
   const STATES = ["idle", "listening", "thinking", "research", "speaking", "working"];
   const CUES = ["success", "uncertainty", "warning"];
   const CUE_MS = 1200;
@@ -75,6 +81,7 @@
   let lastVisemeAt = 0;
   let babbleIdx = 0, babbleAt = 0;
   let lastTs = null, visibleT = 0;
+  let labelRing = null;
 
   window.setAvatarState = function setAvatarState(name) {
     if (STATES.indexOf(name) === -1) { diag.error = "unknown state " + name; return; }
@@ -132,9 +139,15 @@
     ctx.scale(breathe(vT), breathe(vT));
     ctx.translate(-CX, -CY);
 
+    const light = isLight();
     const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
-    body.addColorStop(0, "#141c24");
-    body.addColorStop(1, "#05070a");
+    if (light) {
+      body.addColorStop(0, "#eef6fd");
+      body.addColorStop(1, "#a9c9e6");
+    } else {
+      body.addColorStop(0, "#141c24");
+      body.addColorStop(1, "#05070a");
+    }
     ctx.beginPath();
     ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
     ctx.fillStyle = body;
@@ -152,9 +165,17 @@
     ctx.beginPath();
     ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
     ctx.clip();
+    // Dark orb needs the highlight to brighten it; the light orb already
+    // reads pale, so the same rgba there would just wash it out flatter —
+    // it darkens gently towards the rim instead, off the same centre.
     const hi = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
-    hi.addColorStop(0, `rgba(120,170,200,${(0.20 + speakBoost).toFixed(2)})`);
-    hi.addColorStop(1, "rgba(120,170,200,0)");
+    if (light) {
+      hi.addColorStop(0, `rgba(255,255,255,${(0.35 + speakBoost).toFixed(2)})`);
+      hi.addColorStop(1, "rgba(255,255,255,0)");
+    } else {
+      hi.addColorStop(0, `rgba(120,170,200,${(0.20 + speakBoost).toFixed(2)})`);
+      hi.addColorStop(1, "rgba(120,170,200,0)");
+    }
     ctx.fillStyle = hi;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
@@ -337,6 +358,14 @@
     if (!document.hidden) visibleT += dt;
 
     if (cueName && ts >= cueEndsAt) cueName = null;
+
+    // The state label wears the ring's colour, a cue's included, so the state
+    // reads at a glance; written only on a change, never once a frame.
+    const ring = ringSpec().color;
+    if (ring !== labelRing) {
+      labelRing = ring;
+      document.documentElement.style.setProperty("--ring", ring);
+    }
 
     draw(ts, visibleT);
     diag.frames++;

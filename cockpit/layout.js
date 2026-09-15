@@ -19,33 +19,33 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   let doc = null;
   let current = null;
 
-  // Two kinds of page (the owner's hard requirement, not a Board special
-  // case): rows:N must fit the window, so maxRow caps it and cellHeight is
-  // the container's live height divided by N — the page never scrolls.
-  // rows:0 is as long as its content: no maxRow, so a panel placed past the
-  // bottom extends the page instead of being clamped, and the document's own
-  // pixel cellHeight is used as-is so the page scrolls instead. main's
-  // clientHeight, less #grid's own margin, is the fit target: #grid holds
-  // nothing but absolutely positioned items, so its own height is whatever
-  // GridStack last wrote from this very cellHeight — reading it here would
-  // divide the answer by itself and collapse every row to a pixel.
+  // page.rows sets the cell height only, never a ceiling: "Fit" (edit.js)
+  // writes it as a one-time squeeze — cellHeight is the container's live
+  // height divided by N, so the deepest panel lands flush with the window —
+  // but maxRow stays 0 always, so a panel dropped past that squeeze extends
+  // the page and main (style.css's unconditional overflow-y) just scrolls to
+  // it instead of being refused. rows:0 skips the squeeze and uses the
+  // document's own pixel cellHeight as-is. main's clientHeight, less #grid's
+  // own margin, is the fit target: #grid holds nothing but absolutely
+  // positioned items, so its own height is whatever GridStack last wrote from
+  // this very cellHeight — reading it here would divide the answer by itself
+  // and collapse every row to a pixel.
   function fitPage(page) {
-    if (page.rows) {
-      const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
-      const px = Math.max(1, Math.floor((main.clientHeight - gap * 2) / page.rows));
-      grid.updateOptions({ maxRow: page.rows, cellHeight: px, minRow: 0 });
-    } else {
-      // A long page is exactly as tall as its content, which leaves nowhere to
-      // drop a panel below the deepest one and nothing to scroll to. In edit
-      // mode it keeps a tail of empty rows past the bottom for that: room to
-      // add downwards, the way there is always room to add to the right.
-      const deep = page.items.reduce((n, it) => Math.max(n, it.y + it.h), 0);
-      grid.updateOptions({
-        maxRow: 0,
-        cellHeight: page.cellHeight || doc.cellHeight || 38,
-        minRow: document.body.dataset.edit ? deep + EDIT_SPARE_ROWS : 0,
-      });
-    }
+    const cellHeight = page.rows
+      ? (() => {
+          const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
+          return Math.max(1, Math.floor((main.clientHeight - gap * 2) / page.rows));
+        })()
+      : page.cellHeight || doc.cellHeight || 38;
+    // Nothing to drop a panel below the deepest one, or scroll to, unless
+    // edit mode keeps a tail of empty rows past it: room to add downwards,
+    // the way there is always room to add to the right.
+    const deep = page.items.reduce((n, it) => Math.max(n, it.y + it.h), 0);
+    grid.updateOptions({
+      maxRow: 0,
+      cellHeight,
+      minRow: document.body.dataset.edit ? Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS : 0,
+    });
   }
 
   // The tail is what a page in edit mode scrolls into: deep enough to drop
@@ -107,6 +107,17 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       el.hidden = true;
     }
     fitPage(page);
+    // hai_window.py's own gotcha (see its win.get_size() comment): a resize
+    // is asked for before the page loads, but the compositor settles it
+    // asynchronously, so this fitPage can measure main at its old, smaller
+    // size the moment the cockpit reappears — cellHeight comes out too
+    // small and a row-based page's last row sits short of the real bottom.
+    // The one extra measurement, once the browser has actually painted a
+    // frame at whatever size main is now, is what catches that up; it costs
+    // nothing when the first measurement was already right.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (current === page && page.rows) fitPage(page);
+    }));
     for (const item of page.items) {
       const el = surfaceEl(item.surface);
       if (!el) continue; // a stale surface name in the JSON must not blank the rest of the page

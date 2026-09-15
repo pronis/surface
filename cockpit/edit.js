@@ -81,6 +81,14 @@
       items.push(item);
     }
     page.items = items;
+    // A fitted page's rows is layout.py's own ceiling on its items (never a
+    // JS-only visual), so growing past what Fit last squeezed to has to grow
+    // this too, or the save it triggers is refused server-side. Only grows:
+    // shrinking it back on a delete would re-squeeze the cellHeight of every
+    // panel still on the page, which nothing here asked for.
+    if (page.rows) {
+      page.rows = Math.max(page.rows, items.reduce((n, it) => Math.max(n, it.y + it.h), 0));
+    }
   }
 
   function currentId() {
@@ -229,10 +237,9 @@
     if (e.target.closest(".grid-stack-item")) { hideAdd(); return; }
     const g = G();
     const { x, y } = g.getCellFromPixel({ left: e.clientX, top: e.clientY }, true);
-    // A fitting page has a real floor (layout.py: y+h <= rows); a long page
-    // has none, and MAX_SPAN alone bounds how tall a freshly added panel
-    // grows into it.
-    if (x < 0 || x >= COLUMNS || y < 0 || (currentPage.rows && y >= currentPage.rows)
+    // No floor on y: a fitted page's rows grows to whatever gets placed on it
+    // (syncItems), so there is nowhere below the grid a panel cannot go.
+    if (x < 0 || x >= COLUMNS || y < 0
       || !g.isAreaEmpty(x, y, 1, 1) || !availableSurfaces().length) {
       hideAdd();
       return;
@@ -371,9 +378,8 @@
     const maxW = Math.min(MAX_SPAN, COLUMNS - cell.x);
     let w = 1;
     while (w < maxW && g.isAreaEmpty(cell.x, cell.y, w + 1, 1)) w++;
-    const maxH = currentPage.rows ? Math.min(MAX_SPAN, currentPage.rows - cell.y) : MAX_SPAN;
     let h = 1;
-    while (h < maxH && g.isAreaEmpty(cell.x, cell.y, w, h + 1)) h++;
+    while (h < MAX_SPAN && g.isAreaEmpty(cell.x, cell.y, w, h + 1)) h++;
     return { w, h };
   }
 
@@ -487,11 +493,8 @@
     persistNow();
   }
 
-  // A page's own two kinds (LAYOUT.md), one button each rather than one that
-  // flips between them: which of the two a page is on is not visible from the
-  // page itself, so a single control never says what it is about to do.
-  // Both hand the refit back to showPage(), the same call every mode switch
-  // already makes, rather than duplicating fitPage()'s math here.
+  // Fitting hands the refit back to showPage(), the same call every mode
+  // switch already makes, rather than duplicating fitPage()'s math here.
 
   function makeFit() {
     if (!currentPage) return;
@@ -501,19 +504,6 @@
     // past the floor, and layout.py refuses a document like that outright, so
     // the whole save would be lost rather than this one page.
     currentPage.rows = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
-    window.HaiLayout.showPage(currentPage.id);
-    persistNow();
-  }
-
-  function makeScroll() {
-    if (!currentPage || !currentPage.rows) return;
-    // The page keeps the cell height it is being looked at right now. Falling
-    // back to the document's own 38px instead is what used to shrink every
-    // panel on the spot and leave the page too short to scroll at all: a
-    // 12-row page in an 816px window is on 67px cells, and 38 is barely half
-    // of that.
-    currentPage.cellHeight = Math.round(G().getCellHeight());
-    currentPage.rows = 0;
     window.HaiLayout.showPage(currentPage.id);
     persistNow();
   }
@@ -547,15 +537,6 @@
   fitBtn.textContent = "⤡";
   fitBtn.addEventListener("click", makeFit);
   headControls.appendChild(fitBtn);
-
-  const scrollBtn = document.createElement("button");
-  scrollBtn.type = "button";
-  scrollBtn.id = "edit-scroll";
-  scrollBtn.className = "head-btn edit-only";
-  scrollBtn.title = "Let this page be longer than the window";
-  scrollBtn.textContent = "↕";
-  scrollBtn.addEventListener("click", makeScroll);
-  headControls.appendChild(scrollBtn);
 
   const restoreBtn = document.createElement("button");
   restoreBtn.type = "button";

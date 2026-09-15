@@ -1497,28 +1497,14 @@ def main() -> int:
             layout_validate(fitted_doc)
         except Exception as exc:
             return fail(f"fitting the Board produced a document validate() refuses: {exc}")
-        # A page told to be long keeps the height it is being looked at: the
-        # fallback to the document's own 38px cells used to shrink every panel
-        # on the spot and leave the page too short to scroll at all.
+        # Fit is a one-time squeeze, not a ceiling: maxRow never comes back, so
+        # a fitted page in edit mode still carries tail room below its deepest
+        # panel — no separate control needed to get back to scrollable.
         fitted_cell = cdp.evaluate(cell_height)
-        scroll_btn = head_btn("edit-scroll")
-        cdp.click(scroll_btn["x"], scroll_btn["y"])
-        long_again = until(
-            lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
-            lambda v: v == 0, 5)
-        if long_again != 0:
-            return fail(f"the Board would not go back to being a long page: {long_again}")
-        loose_cell = cdp.evaluate(cell_height)
-        if loose_cell != fitted_cell:
-            return fail(f"making the Board long resized every panel on it: cells went "
-                        f"from {fitted_cell}px to {loose_cell}px")
-        # Tail room: a long page in edit mode reaches past its deepest panel,
-        # which is what there is to scroll into and what leaves cells free to
-        # add a panel below everything rather than only to the right of it.
         tail = tail_room()
         if tail["rows"] <= tail["deep"] or not tail["free"]:
-            return fail(f"a long page in edit mode has no room below its panels: {tail}")
-        if tail["h"] < tail["rows"] * loose_cell:
+            return fail(f"a fitted page in edit mode has no room below its panels: {tail}")
+        if tail["h"] < tail["rows"] * fitted_cell:
             return fail(f"the grid does not stand as tall as the rows it counts: {tail}")
         # A text box is written from a control the page shows, not from a
         # double-click nothing advertises: the pencil has to be on screen in
@@ -1532,15 +1518,15 @@ def main() -> int:
         band_edit_shot.write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 
-        # And the tail is usable, not just present: the "+" has to come up over
-        # a cell below everything, which is the whole point of the room being
-        # there — adding downwards, the way adding sideways already worked.
+        # And the tail is usable, not just present: the fit's own squeeze
+        # leaves the page exactly window-height, but the tail room past it
+        # is what makes a fitted page scroll too, the same as a long one.
         scrolls = until(
             lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
                                  " return {sh: m.scrollHeight, ch: m.clientHeight}; })()"),
             lambda r: r["sh"] > r["ch"], 5)
         if not scrolls or scrolls["sh"] <= scrolls["ch"]:
-            return fail(f"a Board switched back to long does not scroll: {scrolls}")
+            return fail(f"a fitted Board's tail room does not scroll: {scrolls}")
         cdp.key("5", "Digit5", text="5")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
 

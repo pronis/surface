@@ -220,6 +220,25 @@ try {
       <div id="trust-day" class="trust-line"></div>
     </div>
   </section>
+  <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls
+       are judged against and the rules remembered for it, both held by the
+       engine. Only the cockpit's own token may change them. -->
+  <section class="panel" data-surface="gate">
+    <h2>Agent gate <span id="gate-count" class="count">0</span></h2>
+    <div class="gate">
+      <div class="trust-line">omp-hai runs unasked up to the <em id="gate-context">autonomous</em> bar</div>
+      <div id="gate-bar" class="dial"></div>
+      <div id="gate-classes" class="trust-line"></div>
+      <div id="gate-rules" class="gate-rules"><p class="empty">Asking the engine for the gate…</p></div>
+      <form id="gate-form" class="gate-form">
+        <input id="gate-tool" type="text" placeholder="tool (bash, write…)" autocomplete="off">
+        <select id="gate-class"><option value="">every class</option></select>
+        <button class="approve" type="submit" value="allow">Allow</button>
+        <button class="deny" type="submit" value="deny">Deny</button>
+      </form>
+      <div id="gate-note" class="trust-line"></div>
+    </div>
+  </section>
   <!-- hai-os's background jobs (jobs.js): on/off, gates and cadence per job,
        and the dream tick's numbers — edited in place through the gateway. -->
   <section class="panel" data-surface="jobs">

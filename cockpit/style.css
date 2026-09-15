@@ -899,3 +899,14 @@ body[data-edit] .edit-only { display: flex; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 6em; }
 
+/* The agent gate panel (gate.js): the live bar as a dial, remembered rules as rows. */
+.gate { display: flex; flex-direction: column; gap: 7px; overflow: auto; font-size: var(--fs-2); }
+.gate-rules { display: flex; flex-direction: column; gap: 4px; }
+.gate-rule { display: flex; align-items: center; gap: 8px; }
+.gate-rule code { color: var(--ink); }
+.gate-rule .gate-class { color: var(--dim); flex: 1; }
+.gate-rule .tag.allow { color: var(--ok); }
+.gate-rule .tag.deny { color: var(--bad); }
+.gate-form { display: flex; flex-wrap: wrap; gap: 4px; }
+.gate-form input { flex: 1; min-width: 8em; }
+[data-surface="gate"] .armed { border-color: rgba(var(--red), .6); color: var(--bad); }

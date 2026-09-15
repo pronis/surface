@@ -30,7 +30,7 @@ from hai_surface import (
 )
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
-from hai_surface.config import SURFACE, Config, token_for
+from hai_surface.config import COCKPIT, SURFACE, Config, token_for
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
@@ -153,9 +153,11 @@ def _landed(question: str, result: dict) -> str:
 
 
 class _Client:
-    __slots__ = ("queue", "desynced", "voice")
+    __slots__ = ("queue", "desynced", "voice", "principal")
 
-    def __init__(self) -> None:
+    def __init__(self, principal: str | None = None) -> None:
+        # Whose token opened this socket; a policy write is the cockpit's alone.
+        self.principal = principal
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=CLIENT_QUEUE)
         self.desynced = False
         # The one live utterance this connection is mid-recording, if any.
@@ -309,7 +311,8 @@ class Gateway:
     # -- serving ------------------------------------------------------------
 
     async def handler(self, connection: ServerConnection) -> None:
-        if await self.principal(connection) is None:
+        caller = await self.principal(connection)
+        if caller is None:
             await connection.close(1008, "unauthorized")
             return
         # One port, two paths. `/terminal` is a PTY restricted to the
@@ -335,7 +338,7 @@ class Gateway:
                 ),
             )
             return
-        client = _Client()
+        client = _Client(caller)
         async with self._lock:
             snapshot = self._resume()
             self._clients.add(client)
@@ -488,6 +491,26 @@ class Gateway:
                                      lambda: research.read(str(message.get("slug") or "")))
         elif kind == "research.run":
             await self.research_run(connection, message)
+
+    async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
+        """One change to the coding agent's gate, answered with the policy as it now stands.
+
+        The write reaches the engine under the cockpit's principal, so only a socket
+        that authenticated as the cockpit may ask for one: the metered terminal's
+        child holds the surface token, can open this socket too, and must never
+        borrow the cockpit's right to loosen its own gate.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(
+                f"principal {client.principal!r} may not change the agent policy"
+            )
+        if kind == "policy.rule":
+            body = {key: message.get(key) for key in ("tool", "class", "decision")}
+            await sources.write_policy(self.config, "rules", body)
+        else:
+            body = {"context": message.get("context"), "bar": message.get("bar")}
+            await sources.write_policy(self.config, "bar", body)
+        return await sources.read_policy(self.config)
 
     async def private(
         self, connection: ServerConnection, name: str, produce: Callable[[], dict]

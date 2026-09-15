@@ -178,6 +178,19 @@ RESEARCH_READ = {
 }
 
 posted: list[str] = []
+# Every policy.bar / policy.rule the fake gateway receives, and the policy it
+# answers with — the engine's GET /v1/policy shape (gate.js), mutated by a bar
+# write so the page can only move its lit position on the answer.
+policy_frames: list[dict] = []
+POLICY_VIEW = {
+    "context": "autonomous",
+    "bars": {"interactive": "write", "autonomous": "write", "headless": "read"},
+    "choices": ["none", "read", "write", "network", "destructive"],
+    "classes": ["read", "write", "network", "install", "destructive"],
+    "rules": [{"permission_key": "agent_tool_call:bash:network", "decision": "always_approve",
+               "times_approved": 1, "times_denied": 0, "last_updated": "", "notes": ""}],
+}
+GATE_CLICK = "document.querySelector('#gate-bar [data-bar=network]').click()"
 #: What the fake gateway answers a recording with. Two different strings on
 #: purpose: the page must show the partial and then *replace* it with the
 #: final, which one string could not tell apart from the partial never being
@@ -333,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
         "/reader.js": "reader.js",
         "/research.js": "research.js",
         "/jobs.js": "jobs.js",
+        "/gate.js": "gate.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}
@@ -514,6 +528,15 @@ class Handler(BaseHTTPRequestHandler):
                             job["enabled"] = change["enabled"]
                     name = "jobs.saved"
                 reply = {"type": "CUSTOM", "name": name, "value": view}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("policy", "policy.bar", "policy.rule"):
+                if message["type"] == "policy.bar":
+                    policy_frames.append(message)
+                    POLICY_VIEW["bars"][message["context"]] = message["bar"]
+                elif message["type"] == "policy.rule":
+                    policy_frames.append(message)
+                reply = {"type": "CUSTOM", "name": "policy.read", "value": POLICY_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -795,6 +818,12 @@ SUMMARY = """(() => {
       unknownComponents: document.querySelectorAll('#page [data-unknown-component]').length,
       errors: document.querySelectorAll('#page .a2ui-error').length,
       roundTrip: window.__cockpit ? JSON.stringify(window.__cockpit.page) : null,
+    },
+    gate: {
+      lit: [...document.querySelectorAll('#gate-bar .lit')].map(s => s.dataset.bar),
+      rules: [...document.querySelectorAll('.gate-rule')].map(r => r.dataset.key),
+      classes: document.getElementById('gate-classes').textContent,
+      note: document.getElementById('gate-note').textContent,
     },
     trust: {
       dial: [...document.querySelectorAll('#trust-dial .lit')].map(s => s.dataset.dial),
@@ -1630,6 +1659,24 @@ def main() -> int:
         if posted != ["/v1/approvals/a-1/approve"]:
             return fail(f"approvals REST saw {posted}")
 
+        # The agent gate: rendered from the policy asked for on open; one click
+        # on a bar position only arms it, the second sends policy.bar, and the
+        # lit position moves on the fake engine's answer, not on the click.
+        gate = after["gate"]
+        if gate["lit"] != ["write"] or gate["rules"] != ["agent_tool_call:bash:network"]:
+            return fail(f"gate panel did not render the policy: {gate}")
+        if "asks: network, install, destructive" not in gate["classes"]:
+            return fail(f"gate classes line wrong: {gate['classes']!r}")
+        cdp.evaluate(GATE_CLICK)
+        time.sleep(0.3)
+        if policy_frames:
+            return fail(f"one click on the gate bar already sent {policy_frames}")
+        cdp.evaluate(GATE_CLICK)
+        gated = until(lambda: cdp.evaluate(SUMMARY), lambda s: s["gate"]["lit"] == ["network"], 10)
+        sent = [(f["type"], f.get("bar")) for f in policy_frames]
+        if gated["gate"]["lit"] != ["network"] or sent != [("policy.bar", "network")]:
+            return fail(f"gate bar did not move: {gated['gate']} after {sent}")
+
         # R8: the replay panel — session auto-picked, Load fetches the logged
         # sequence from the (fake) session log, the scrubber then walks it.
         if not after["replaySessions"]:
@@ -2083,6 +2130,7 @@ def main() -> int:
               f"({reader_shot})")
         print(f"ok replay    {loaded['replayMax']} events logged, session picked, "
               f"scrubbing changes the shown event")
+        print("ok gate      bar write lit, 1 rule; second click sent policy.bar network, lit moved")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
         print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 5 came back")

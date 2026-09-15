@@ -149,6 +149,18 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   and `jobs.save` edits one key in place, both answered only to the asker;
   `repo` and `entrypoint` are not editable from the page. The runner picks a
   change up on its next pass.
+* **agent gate** — what the metered coding terminal (`omp-hai`) is judged
+  against before any tool call runs, read from the engine's `GET /v1/policy`:
+  the `autonomous` approval bar as a dial, which command classes that lets run
+  unasked, and every remembered always-allow or always-deny rule. `policy`
+  reads it; `policy.bar` and `policy.rule` change it (a bar change or a removal
+  takes two clicks), and each answers only to the asker with `policy.read`.
+  A bar change is live at once and written into `~/.openjarvis/config.toml`;
+  the bar is shared by every autonomous lane, not only this terminal. Only a
+  socket authenticated with the cockpit's own token may write, because the
+  terminal's child holds the surface token and can open this socket too, and
+  the engine refuses the write from any principal its
+  `security.policy_write_principals` does not name.
 
 **The reader** is one overlay, shared by the three things you read rather than
 watch: a past coding session, a logged gateway run, and a vault note clicked on

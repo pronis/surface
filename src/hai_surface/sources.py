@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 import websockets
 
-from hai_surface.config import SURFACE, Config, token_for
+from hai_surface.config import COCKPIT, SURFACE, Config, token_for
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +298,50 @@ async def resolve_approval(
         response = await client.post(url, json=body, headers=headers)
         response.raise_for_status()
         return response.json()
+
+
+async def read_policy(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """The engine's `/v1/policy`: what an outside coding agent's tool calls are judged by.
+
+    The live approval bars and every remembered `agent_tool_call` rule, read with the
+    same key as every other engine call here.
+    """
+    headers = {"Authorization": f"Bearer {config.openjarvis_key}"} if config.openjarvis_key else {}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{config.openjarvis}/v1/policy", headers=headers)
+    return _engine_answer(response)
+
+
+async def write_policy(
+    config: Config, what: str, body: dict, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """`POST /v1/policy/rules` or `/v1/policy/bar`, as the cockpit.
+
+    Never under `openjarvis_key`: that is the surface token, which the metered
+    terminal's child also holds, and the engine refuses it a policy write on purpose.
+    """
+    if what not in ("rules", "bar"):
+        raise ValueError(f"unknown policy write: {what!r}")
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.post(
+            f"{config.openjarvis}/v1/policy/{what}", json=body, headers=headers
+        )
+    return _engine_answer(response)
+
+
+def _engine_answer(response: httpx.Response) -> dict:
+    """The body, or the engine's own `detail` as the error the panel shows."""
+    if response.is_error:
+        try:
+            detail = response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        detail = detail or response.text[:200]
+        raise RuntimeError(f"engine answered {response.status_code}: {detail}")
+    return response.json()
 
 
 def parse_sse(buffer: str) -> tuple[str | None, str] | None:

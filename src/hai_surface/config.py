@@ -17,6 +17,9 @@ GATEWAY = "gateway"
 # This sidecar as a client: the budget poll on hai-context, and the metered terminal
 # launcher's child, both call out under this name.
 SURFACE = "surface"
+# The cockpit page's own socket, and the only principal this sidecar lends the engine
+# for changing the coding agent's gate (`sources.write_policy`).
+COCKPIT = "cockpit"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # ws_bridge forwards only a fixed event-type whitelist over `/v1/agents/events`,
 # and approvals are not in it yet — poll is the only source that works today.

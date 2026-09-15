@@ -24,6 +24,7 @@ import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerMessage, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
+import { gateRead, initGate } from "./gate.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -850,6 +851,9 @@ function connect() {
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     socket.send(JSON.stringify({ type: "research.list" }));
+    // What the metered coding agent is judged against (gate.js), asked on open
+    // like the rest: the engine holds it, this socket only relays it.
+    socket.send(JSON.stringify({ type: "policy" }));
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
     socket.send(JSON.stringify({ type: "jobs" }));
   };
@@ -1132,6 +1136,8 @@ function custom(ev) {
     researchDone(value);
   } else if (ev.name === "research.error") {
     researchError(value);
+  } else if (ev.name === "policy.read") {
+    gateRead(value);
   } else if (ev.name === "jobs.read") {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {
@@ -1149,6 +1155,7 @@ renderReplaySessions();
 renderHistory();
 initResearch(sendQuiet, a2uiNode);
 initJobs(sendQuiet);
+initGate(sendQuiet);
 loadDoctor();
 loadCatalog();
 connect();

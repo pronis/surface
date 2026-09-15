@@ -78,6 +78,24 @@ STATE_SAVE_DEBOUNCE_MS = 400
 SWAP_BLANK_MS = 1500
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
 MIN_DASHBOARD = (480, 320)
+# A notification is drawn beside the orb, in a popup of its own — see
+# `show_toast`. Width, gap from the window, and the title the checks find it by.
+TOAST_TITLE = "HAI OS toast"
+TOAST_WIDTH = 300
+TOAST_GAP = 12
+TOAST_MS = 6000  # avatar/index.html's own TOAST_MS
+# The popup mirrors `#toast` in avatar/index.html, which a page outside this
+# window still draws over itself.
+TOAST_CSS = b"""
+.hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 12px; }
+.hai-toast .app { font-weight: 700; font-size: 10px; color: #8fd8cc; }
+.hai-toast .summary { font-weight: 600; }
+.hai-toast .body { opacity: 0.82; }
+.hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
+  color: #16324a; }
+.hai-toast.light .app { color: #0f766e; }
+"""
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
@@ -164,6 +182,20 @@ def anchored(workarea, size, inset):
 def top_right(workarea, size, margin):
     """`anchored` at an equal margin in from the top and the right."""
     return anchored(workarea, size, (margin, margin))
+
+
+def beside(workarea, window, width, gap):
+    """x for a `width`-wide toast next to `window` = (x, y, w, h).
+
+    On whichever side of the window has more room in `workarea` (x, y, w, h):
+    the orb in its top-right corner gets it on the left, one dragged against
+    the left edge gets it on the right. Clamped to the area when neither fits.
+    """
+    ax, _ay, aw, _ah = workarea
+    x, _y, w, _h = window
+    left_room, right_room = x - ax, ax + aw - (x + w)
+    want = x - gap - width if left_room >= right_room else x + w + gap
+    return max(ax, min(want, ax + aw - width))
 
 
 def parse_size(text):
@@ -565,6 +597,76 @@ def main(argv=None):
         anchor()  # a position asked for before the map, so there is no jump
     win.connect("map-event", anchor)  # a WM that ignored the initial position
 
+    # A notification sits beside the orb, never over it. Its own popup rather
+    # than a wider window: a transparent strip next to the orb would still
+    # swallow every click meant for the desktop under it. The page posts the
+    # notification (avatar/index.html's `showToast`) because only this side
+    # knows where the orb is on screen.
+    style_css = Gtk.CssProvider()
+    style_css.load_from_data(TOAST_CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        screen, style_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+    toast = Gtk.Window(type=Gtk.WindowType.POPUP, title=TOAST_TITLE)
+    toast.set_app_paintable(True)  # transparent round the card's corners
+    if visual is not None:
+        toast.set_visual(visual)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    card.get_style_context().add_class("hai-toast")
+    card.set_size_request(TOAST_WIDTH, -1)
+    toast_lines = {}
+    for name, lines in (("app", 1), ("summary", 1), ("body", 2)):
+        label = Gtk.Label(xalign=0)
+        label.get_style_context().add_class(name)
+        label.set_line_wrap(lines > 1)
+        label.set_lines(lines)
+        label.set_ellipsize(3)  # Pango.EllipsizeMode.END, without importing Pango
+        card.pack_start(label, False, False, 0)
+        toast_lines[name] = label
+    toast.add(card)
+    card.show_all()
+    toast_timer = {"id": None}
+
+    def hide_toast():
+        if toast_timer["id"] is not None:
+            GLib.source_remove(toast_timer["id"])
+            toast_timer["id"] = None
+        toast.hide()
+        return False
+
+    def show_toast(said):
+        if ui["level"] != 0:
+            return
+        if on_hyprland:
+            # ponytail: a Wayland popup cannot place itself beside another
+            # window; the page draws it over the orb there until this gets a
+            # layer-shell or hyprctl route of its own.
+            view.run_javascript(f"showToastHere({json.dumps(said)})", None, None, None)
+            return
+        gdk_win = win.get_window()
+        if gdk_win is None:
+            return
+        for name, label in toast_lines.items():
+            text = str(said.get(name) or "")
+            label.set_text(text.upper() if name == "app" else text)
+            label.set_visible(bool(text))
+        style = card.get_style_context()
+        if said.get("theme") == "light-blue":
+            style.add_class("light")
+        else:
+            style.remove_class("light")
+        # The frame's own position, not `ui["inset"]`: a dragged window only
+        # becomes the new anchor at the next resize (`adopt_drag`).
+        frame = gdk_win.get_frame_extents()
+        x = beside(workarea_x11(), (frame.x, frame.y, frame.width, frame.height),
+                   TOAST_WIDTH, TOAST_GAP)
+        toast.resize(1, 1)  # down to the card's height for this notification
+        toast.move(x, frame.y)
+        toast.show()
+        if toast_timer["id"] is not None:
+            GLib.source_remove(toast_timer["id"])
+        toast_timer["id"] = GLib.timeout_add(TOAST_MS, hide_toast)
+
     # Phase 5: the owner drags the cockpit's own resize grip and the new size
     # outlives this run. `configure-event` carries it directly — never
     # `win.get_size()`, which answers with the size the window just *left*
@@ -676,6 +778,7 @@ def main(argv=None):
         if level == ui["level"]:
             return
         ui["level"] = level
+        hide_toast()  # it belongs beside the orb, and the orb is changing size
         if level == 1:
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
@@ -743,6 +846,7 @@ def main(argv=None):
             )
         else:
             ui["dragged"] = True
+            hide_toast()  # it would be left standing where the orb was
             win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
         return True
 
@@ -772,6 +876,8 @@ def main(argv=None):
             press["resize"] = True
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = float(asked["orb"])
+        elif isinstance(asked.get("toast"), dict):
+            show_toast(asked["toast"])
 
     content = view.get_user_content_manager()
     content.register_script_message_handler("hai")

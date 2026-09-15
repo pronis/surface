@@ -131,9 +131,11 @@ body{position:relative;display:flex;flex-direction:column}
 <pre id="toast-out" hidden></pre>
 <script src="body.js"></script>
 <script>
-// Display only (V2-5a): a notification arrives as a CUSTOM event (state.js)
-// and shows here as a toast until it auto-dismisses — no D-Bus ownership, no
-// suppressing whatever else is already popping notifications on the desktop.
+// A notification arrives as a CUSTOM event (state.js) and shows as a toast
+// until it auto-dismisses. Inside hai-window it is handed to the window, which
+// draws it in a popup beside the orb (hai_window.py's `show_toast`) — only the
+// window knows where the orb is on screen. Anywhere else it is drawn over the
+// page itself.
 (function () {
   var TOAST_MS = 6000;
   var el, appEl, summaryEl, bodyEl, outEl, timer = null;
@@ -148,7 +150,7 @@ body{position:relative;display:flex;flex-direction:column}
     if (el) el.hidden = true;
     report();
   }
-  window.showToast = function showToast(app, summary, body, urgency) {
+  function find() {
     if (!el) {
       el = document.getElementById("toast");
       appEl = document.getElementById("toast-app");
@@ -156,17 +158,30 @@ body{position:relative;display:flex;flex-direction:column}
       bodyEl = document.getElementById("toast-body");
       outEl = document.getElementById("toast-out");
     }
-    if (!el) return;
+    return el;
+  }
+  // Over the page: the fallback, and what the window asks for where it cannot
+  // place a popup of its own (Hyprland).
+  window.showToastHere = function showToastHere(said) {
+    if (!find()) return;
+    appEl.textContent = said.app || "";
+    summaryEl.textContent = said.summary || "";
+    bodyEl.textContent = said.body || "";
+    el.hidden = false;
+  };
+  window.showToast = function showToast(app, summary, body, urgency) {
+    if (!find()) return;
     diag.app = app || "";
     diag.summary = summary || "";
     diag.body = body || "";
     diag.urgency = urgency == null ? 1 : urgency;
     diag.visible = true;
     diag.shownAt = performance.now();
-    appEl.textContent = diag.app;
-    summaryEl.textContent = diag.summary;
-    bodyEl.textContent = diag.body;
-    el.hidden = false;
+    var said = { app: diag.app, summary: diag.summary, body: diag.body, urgency: diag.urgency,
+                 theme: document.documentElement.dataset.theme || "" };
+    var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
+    if (hai) hai.postMessage({ toast: said });
+    else window.showToastHere(said);
     report();
     clearTimeout(timer);
     timer = setTimeout(hide, TOAST_MS);
@@ -188,11 +203,12 @@ attachLink();
 </script>
 <script>
 // Query params for standalone testing, same shape as rive/index.html:
-// state=, viseme=, cue=, gaze=x,y ; ?calibrate=1 draws the anchor overlay.
+// state=, viseme=, cue=, gaze=x,y, toast=summary ; ?calibrate=1 draws the anchor overlay.
 (function () {
   const q = new URLSearchParams(location.search);
   function apply() {
     if (q.get("state")) setAvatarState(q.get("state"));
+    if (q.get("toast")) showToast("HAI OS", q.get("toast"), "", 1);
     if (q.get("viseme") !== null) setViseme(Number(q.get("viseme")));
     if (q.get("cue")) fireCue(q.get("cue"));
     if (q.get("gaze")) {

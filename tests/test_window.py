@@ -57,6 +57,23 @@ def test_the_dashboard_is_wider_than_the_area_it_is_anchored_in():
     assert hai_window.anchored((0, 0, 1280, 900), (1280, 800), (24, 24)) == (0, 24)
 
 
+def test_a_toast_beside_the_top_right_orb_goes_on_its_left():
+    assert hai_window.beside((0, 0, 1920, 1200), (1576, 24, 320, 280), 300, 12) == 1264
+
+
+def test_a_toast_beside_an_orb_dragged_left_goes_on_its_right():
+    assert hai_window.beside((0, 0, 1920, 1200), (24, 24, 320, 280), 300, 12) == 356
+
+
+def test_a_toast_follows_the_room_on_a_second_monitor():
+    # 400px of room on the left, 1200 on the right: the right has more.
+    assert hai_window.beside((1920, 0, 1920, 1200), (2320, 0, 320, 280), 300, 12) == 2652
+
+
+def test_a_toast_with_no_room_either_side_stays_on_the_area():
+    assert hai_window.beside((0, 0, 500, 400), (100, 0, 320, 280), 300, 12) == 0
+
+
 def test_parse_size():
     assert hai_window.parse_size("320x240") == (320, 240)
     assert hai_window.parse_size("300X300") == (300, 300)

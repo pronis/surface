@@ -142,7 +142,8 @@ def main():
     handler = functools.partial(QuietHandler, directory=str(here.parent / "cockpit"))
     httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html?state=speaking"
+    url = (f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html"
+           "?state=speaking&toast=Selftest+notification")
 
     # The window saves the cockpit's size on every configure-event; point it at
     # this run's own file so the check proves the write without touching
@@ -222,6 +223,25 @@ def main():
         check(shot.exists(), "the page finished loading (screenshot written)")
         size = shot.stat().st_size
         check(size > SHOT_FLOOR, f"window painted a non-blank frame: {shot} {size}B")
+
+        # The page's ?toast= fired one notification at load. It opens beside the
+        # window, not over it, on the side with room: the window sits in the
+        # top-right corner, so that is its left, level with the orb's top.
+        toast_ids = []
+        deadline = time.time() + 5
+        while time.time() < deadline and not toast_ids:
+            toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
+                            hai_window.TOAST_TITLE).stdout.split()
+            time.sleep(0.2)
+        check(bool(toast_ids), "the notification opened a popup of its own")
+        t, g = geometry(toast_ids[0]), geometry(wid)
+        check(
+            t["X"] + t["WIDTH"] + hai_window.TOAST_GAP == g["X"] and t["Y"] == g["Y"],
+            f"the toast sits on the orb's left: {t['WIDTH']}x{t['HEIGHT']}+{t['X']}+{t['Y']} "
+            f"beside +{g['X']}+{g['Y']}",
+        )
+        if shutil.which("import"):
+            run("import", "-window", "root", str(shots / "window-toast.png"))
 
         # Two states, and the clicks between them. The handler lives on the
         # WebKit view rather than in the page, so a synthetic X click is the

@@ -276,6 +276,48 @@ async def test_a_session_survives_its_socket_closing(table):
     os.kill(int(pane_pid), 0)  # still alive: only the one client detached
 
 
+async def test_a_resize_after_attaching_reaches_the_tmux_window(table):
+    """The page sends its real size once the socket is open, which is after the
+    attach already fixed one. That later `resize` has to move the tmux window,
+    or everything below the attach-time height stays unpainted."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+
+    conn.push({"resize": [100, 40]})
+    size = ""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        size = terminal._tmux("list-windows", "-t", name, "-F", "#{window_width}x#{window_height}").stdout.strip()
+        if size == "100x40":
+            break
+        await asyncio.sleep(0.05)
+    assert size == "100x40", f"tmux stayed at {size} after a resize to 100x40"
+
+    conn.hang_up()
+    await served
+
+
+async def test_a_session_carries_the_title_its_program_set(table):
+    """A tab is named by what the program inside says it is doing — Claude Code
+    titles its pane with the task. tmux's own default title is the host name,
+    which names nothing, so until a program sets one there is no title at all."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    [session] = terminal._sessions_frame(table)["sessions"]
+    assert session["task"] == ""
+
+    terminal._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
+    [session] = terminal._sessions_frame(table)["sessions"]
+    assert session["task"] == "✳ Fix the tab row"
+    # The attached page hears the change as it happens, not on the next push.
+    await conn.wait_for_text("\x1b]0;✳ Fix the tab row\x07")
+
+    conn.hang_up()
+    await served
+
+
 async def test_attaching_to_a_live_session_replays_history_then_streams(table):
     """A second socket sees what happened before it connected, then keeps up
     with what happens after — the two `output` frames the contract promises."""

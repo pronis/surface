@@ -1966,6 +1966,14 @@ def main() -> int:
                     ), lambda v: len(v) == 1, 5)
                 if not left or left != [second_tab]:
                     return fail(f"stop did not end exactly the tab that was showing: {left}")
+                # Closing the tab on screen puts its neighbour there, as a
+                # browser's tab row does, rather than leaving the panel empty.
+                shown = until(
+                    lambda: cdp.evaluate(
+                        "document.querySelector('#terminal-tabs button.active')?.textContent ?? null"
+                    ), lambda v: v == second_tab, 5)
+                if shown != second_tab:
+                    return fail(f"stopping the tab on screen did not show its neighbour: {shown}")
 
                 # The tab that is showing when the page goes away is the one
                 # that has to come back, so put the survivor on screen first —

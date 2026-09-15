@@ -130,6 +130,10 @@
     term.loadAddon(fit);
     term.open(host);
     term.onData((data) => sendOn(tab, { input: data }));
+    // The program names its own tab, as in any terminal emulator: Claude Code
+    // titles its pane with the task, and tmux's set-titles hands every change
+    // to this attach client (terminal.tmux.conf).
+    term.onTitleChange((t) => { tab.task = t; paint(tab); });
     // Fit to the box, then tell the far end how big it now is. The gateway
     // sizes the tmux window from what arrives here, and `sendOn` drops
     // anything handed to a socket that is not open yet — so a fit that
@@ -198,15 +202,21 @@
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
-  function makeTab(name, key, title) {
-    const tab = { name, key, title, term: null, refit: null, host: null, socket: null };
-    const b = mkEl(
-      "button", title || name || key, name ? `${name} — ${title}` : title, () => select(tab),
-    );
-    tabbar.append(b);
-    tab.btn = b;
+  function makeTab(name, key, title, task = "") {
+    const tab = { name, key, title, task, term: null, refit: null, host: null, socket: null };
+    tab.btn = mkEl("button", "", "", () => select(tab));
+    paint(tab);
+    tabbar.append(tab.btn);
     openTabs.push(tab);
     return tab;
+  }
+
+  // What a tab reads as: the title its program set, else the launcher's name
+  // alone — a table title's description after " — " belongs on the launcher's
+  // tooltip, not on a tab.
+  function paint(tab) {
+    tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
+    tab.btn.title = [tab.name, tab.title, tab.task].filter(Boolean).join(" — ");
   }
 
   // Click on a tab row entry: attach lazily the first time (a session from
@@ -237,6 +247,8 @@
   // acked — leaves this page. Teardown lives only here, driven by that list,
   // rather than duplicated at every message that might imply a session died.
   function removeTab(tab) {
+    // Read before the host goes: removing the focused element drops the focus.
+    const typing = tab.host?.contains(document.activeElement) || document.activeElement === stopBtn;
     tab.socket?.close();
     tab.btn.remove();
     tab.host?.remove();
@@ -244,27 +256,36 @@
     if (i >= 0) openTabs.splice(i, 1);
     if (tab === activeTab) {
       activeTab = null;
-      stopBtn.hidden = true;
-      say(openTabs.length ? "pick a tab" : "pick a launcher");
-      // Nothing is on screen now, and the session just named there is gone:
-      // leaving it recorded would spend the next load looking for a tab that
-      // cannot come back, and show nothing rather than say so.
+      // The session just named there is gone: leaving it recorded would spend
+      // the next load looking for a tab that cannot come back.
       if (tab.name && localStorage.getItem(LAST_TAB) === tab.name) {
         localStorage.removeItem(LAST_TAB);
       }
+      // Closing the tab on screen shows its neighbour, as a browser's tab row
+      // does: the one that slid into its place, else the one before it.
+      const next = i >= 0 && openTabs[Math.min(i, openTabs.length - 1)];
+      if (next) { select(next, typing); return; }
+      stopBtn.hidden = true;
+      say("pick a launcher");
     }
   }
 
   // The one place the tab row is reconciled against the gateway's own list,
   // pushed to every open socket on connect and on every create or stop:
-  // add what is missing, drop what is gone, touch nothing already matched.
+  // add what is missing, drop what is gone, and of a tab already matched
+  // refresh only its title — a tab never attached hears of no other change.
   function reconcileTabs(sessions) {
     const names = new Set(sessions.map((s) => s.name));
     for (const tab of [...openTabs]) {
       if (tab.name && !names.has(tab.name)) removeTab(tab);
     }
     for (const s of sessions) {
-      if (openTabs.some((t) => t.name === s.name)) continue;
+      const known = openTabs.find((t) => t.name === s.name);
+      if (known) {
+        known.task = s.task ?? known.task;
+        paint(known);
+        continue;
+      }
       // A launch of our own whose `started` has not landed yet is almost
       // certainly this session: the gateway broadcasts to every socket, and
       // that push can overtake the ack on the tab's own socket. Leaving the
@@ -272,7 +293,7 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title);
+      makeTab(s.name, s.key, s.title, s.task);
     }
     if (!restored && !activeTab) {
       restored = true;
@@ -451,8 +472,7 @@
         if (tab === activeTab) stopBtn.disabled = false;
         remember(tab);
         tab.title = msg.title;
-        tab.btn.textContent = msg.title;
-        tab.btn.title = `${msg.session} — ${msg.title}`;
+        paint(tab);
         if (tab === activeTab) say(`running ${msg.started} — ${msg.title}`);
         // The socket is open now, which it was not when this tab was first
         // shown: whatever size it settled at in the meantime has never
@@ -466,8 +486,7 @@
         remember(tab);
         tab.key = msg.key;
         tab.title = msg.title;
-        tab.btn.textContent = msg.title;
-        tab.btn.title = `${msg.attached} — ${msg.title}`;
+        paint(tab);
         if (tab === activeTab) say(`attached ${msg.attached} — ${msg.title}`);
         // Same as `started`: a reopened cockpit fits its terminal before the
         // socket exists, so the session is still the size it was left at.

@@ -52,8 +52,9 @@ Wire protocol, several live terminals, one socket attached to at most one:
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
-          {"sessions": [{"name","key","title","cwd"}]}   on connect, on change,
-              pushed to every open socket, not only the one that caused it
+          {"sessions": [{"name","key","title","task","cwd"}]}   on connect, on
+              change, pushed to every open socket, not only the one that
+              caused it; `task` is the title the program set, "" until it does
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}
           {"output": "<text>"}   history replay, then the live stream
@@ -128,6 +129,12 @@ MAX_SESSIONS = 8
 #: every launcher broken, since the attach happens before argv matters. A test
 #: run from a shell inherits a working TERM and so cannot see this.
 TERM_NAME = "xterm-256color"
+
+#: A session's title for the tab row: whatever the program in it set (Claude
+#: Code sets its task there), or empty while it has set none — tmux's own
+#: default is the host name, which names nothing. terminal.tmux.conf's
+#: `set-titles-string` carries the same format to every attached page.
+TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 
 
 #: `[terminals.claude]`'s key: the owner's own Claude Code, as he runs it
@@ -412,6 +419,8 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     table each time rather than cached at launch: a table entry can change or
     disappear between a session's launch and this call, and the fallback to
     the bare name is what the contract asks for when it has."""
+    listed = _tmux("list-sessions", "-F", f"#{{session_name}}\t{TITLE_FORMAT}")
+    tasks = dict(line.partition("\t")[::2] for line in listed.stdout.splitlines())
     sessions = []
     for name, cwd in sorted(_list_sessions().items()):
         key = SESSION_RE.match(name).group("key")
@@ -419,6 +428,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "name": name,
             "key": key,
             "title": table.get(key, {}).get("title", name),
+            "task": tasks.get(name, ""),
             "cwd": cwd,
         })
     return {"sessions": sessions}
@@ -510,6 +520,13 @@ class Attachment:
 
     def resize(self, cols: int, rows: int) -> None:
         _set_size(self.master, cols, rows)
+        # The kernel signals a size change only to a terminal's foreground
+        # process group, and this client has none: its own session was started
+        # without ever acquiring the pty as a controlling terminal. Unsignalled,
+        # tmux never re-reads the size and keeps painting at the one it attached
+        # with — the blank rows under a reopened cockpit terminal.
+        with contextlib.suppress(ProcessLookupError):
+            self.proc.send_signal(signal.SIGWINCH)
 
     def detach(self) -> None:
         """SIGHUP is what a tmux client reads as its terminal going away: it

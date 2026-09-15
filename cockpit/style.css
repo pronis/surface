@@ -756,6 +756,23 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   margin-left: 6px; opacity: .5; font-weight: 700;
 }
 .custom-remove:hover { color: var(--bad); opacity: 1; }
+/* Armed, the same two-click shape as the stop button: it has to read as a
+   different control than the one just clicked, or the second click is a
+   reflex rather than an answer. */
+.custom-remove[data-armed] {
+  color: var(--bad); opacity: 1; text-transform: uppercase;
+  letter-spacing: var(--track-wide); font-size: var(--fs-1);
+}
+/* The add-a-terminal form, which takes the "+" button's place in the row
+   while it is open rather than opening a dialog over the page. */
+.term-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.term-add input {
+  font: inherit; font-size: var(--fs-1); font-family: var(--mono);
+  color: var(--fg); background: var(--layer-1);
+  border: 1px solid var(--hair); border-radius: 3px; padding: 3px 7px; min-width: 9rem;
+}
+.term-add input::placeholder { color: var(--dim); }
+.term-add input:focus-visible { outline: none; border-color: var(--accent); }
 /* The directory row reads as a location, not a second set of actions: the path
    itself is text, the hops beside it are quieter than a launcher. */
 .launchers.dirs { align-items: baseline; }
@@ -774,6 +791,12 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    button does not need — same shape as the directory row above it. */
 .term-tabrow { display: flex; gap: 8px; }
 .term-tabrow > .tabs { flex: 1; }
+/* A tab reads as the task its program named, which can run long: one line in
+   its own case, cut short, the whole of it on hover. */
+.launchers.tabs button {
+  text-transform: none; letter-spacing: 0; max-width: 28ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
 /* Quiet until hovered, like edit mode's own delete button — a stop is the
    only way to end a session now, so it should not read as routine. */

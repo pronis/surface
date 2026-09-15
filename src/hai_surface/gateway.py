@@ -19,6 +19,7 @@ from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
     dial,
+    jobs,
     layout,
     notes,
     research,

@@ -196,6 +196,19 @@ PAGE_SOCKET: list = [None]
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
 layout_frames: list[dict] = []
+# Every jobs.save the background panel sent, and the view the fake answers with.
+jobs_frames: list[dict] = []
+JOBS_VIEW = {
+    "gates": ["afk", "change", "battery", "signed-in", "soft-budget"],
+    "jobs": [
+        {"id": "dream-tick", "trigger": "idle", "enabled": True, "gates": ["afk", "change"],
+         "min_interval": "", "status": "skipped (change)", "at": None, "ran_at": None},
+        {"id": "observe", "trigger": "idle", "enabled": True, "gates": [],
+         "min_interval": "", "status": "ran", "at": None, "ran_at": None},
+    ],
+    "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
+              "wrap_timeout_s": 120.0},
+}
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
 # leg reads to prove stopping the microphone sent the transcript as a turn
 # rather than leaving it in the compose box.
@@ -318,6 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
         "/research.js": "research.js",
+        "/jobs.js": "jobs.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}
@@ -486,6 +500,19 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "layout":
                 reply = {"type": "CUSTOM", "name": "layout.read",
                          "value": {"layout": TEST_LAYOUT}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("jobs", "jobs.save"):
+                view = json.loads(json.dumps(JOBS_VIEW))
+                name = "jobs.read"
+                if message["type"] == "jobs.save":
+                    jobs_frames.append(message)
+                    change = message.get("change") or {}
+                    for job in view["jobs"]:
+                        if job["id"] == change.get("job") and "enabled" in change:
+                            job["enabled"] = change["enabled"]
+                    name = "jobs.saved"
+                reply = {"type": "CUSTOM", "name": name, "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -1010,7 +1037,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen", "research-list"]
+            "terminal-screen", "research-list", "jobs-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -1375,6 +1402,30 @@ def main() -> int:
         # just this page. Switching back has to make it long again.
         cdp.key("1", "Digit1", text="1")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
+        # The background panel: the jobs the gateway listed, one switch each, and
+        # a flip of that switch leaving as a jobs.save the gateway can apply.
+        jobs_rows = until(
+            lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
+                                 ".map(b => b.textContent)"),
+            lambda ids: ids == ["dream-tick", "observe"], 5)
+        if jobs_rows != ["dream-tick", "observe"]:
+            return fail(f"the background panel did not list the jobs: {jobs_rows}")
+        cdp.evaluate("document.querySelector('#jobs-list .job input[type=checkbox]').click()")
+        until(lambda: jobs_frames, bool, 5)
+        want_change = {"job": "dream-tick", "enabled": False}
+        if not jobs_frames or jobs_frames[-1].get("change") != want_change:
+            return fail(f"switching dream-tick off sent no jobs.save: {jobs_frames}")
+        jobs_off = until(
+            lambda: cdp.evaluate("document.querySelector('#jobs-list .job').className"),
+            lambda c: "off" in c, 5)
+        if "off" not in (jobs_off or ""):
+            return fail(f"the saved answer did not repaint dream-tick as off: {jobs_off!r}")
+        cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
+        time.sleep(0.3)
+        jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+        jobs_shot = shot.with_name("cockpit-selftest-jobs.png")
+        jobs_shot.write_bytes(jobs_png)
+        cdp.evaluate("(() => { document.querySelector('main').scrollTop = 0; })()")
         # The owner's standing requirement, on the page that carries it and
         # before this leg starts changing that page's shape: a long page runs
         # past the fold and scrolls.

@@ -46,6 +46,7 @@ caller presents it, exactly as before the split.
 | `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
 | `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
 | `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
+| `HAI_SURFACE_JOBS_TOML` | `~/Documents/GitHub/hai-os/background/jobs.toml` | the background runner's manifest the Background panel edits |
 
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
 the sidecar GETs hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger` on
@@ -141,6 +142,13 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   over the dial's allowance with the soft line marked (warn past it, bad at
   `blocked`), the cloud spend today and this month or "no cloud route", and
   the day it counts. The page fetches nothing itself.
+* **background** — hai-os's background jobs (`jobs.py`): one row per job in
+  `background/jobs.toml` with an on/off switch, its gates as chips, its
+  cadence floor and its last pass from `jobs_status.json`, plus the dream
+  tick's away-minutes, spec-search cadence and wrap timeout. `jobs` reads them
+  and `jobs.save` edits one key in place, both answered only to the asker;
+  `repo` and `entrypoint` are not editable from the page. The runner picks a
+  change up on its next pass.
 
 **The reader** is one overlay, shared by the three things you read rather than
 watch: a past coding session, a logged gateway run, and a vault note clicked on

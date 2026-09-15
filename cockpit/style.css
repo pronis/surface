@@ -884,3 +884,18 @@ body[data-edit] .edit-only { display: flex; }
 #edit-resize:hover {
   background: linear-gradient(135deg, transparent 0 50%, var(--accent) 50% 100%);
 }
+
+/* The background panel (jobs.js): one block per job, its gates as chips. */
+.jobs { display: flex; flex-direction: column; gap: 8px; overflow: auto; font-size: var(--fs-2); }
+.job { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--hair); }
+.job.off b { color: var(--dim); text-decoration: line-through; }
+.job-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.job-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.job-status, .job-ran, .job-floor, .job-knob { color: var(--dim); font-size: var(--fs-1); }
+.job-status.bad { color: var(--bad); }
+.job-gates, .job-dream { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.job-gates .chip { cursor: pointer; }
+.job-dream h3 { width: 100%; margin: 4px 0 0; }
+.job-knob { display: flex; align-items: center; gap: 4px; }
+.jobs input[type="text"], .jobs input[type="number"] { width: 6em; }
+

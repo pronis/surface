@@ -325,7 +325,7 @@
       rows(host, o.jobs, (j) => [
         ["k", j.job],
         ["v", j.last ? `${ago(j.last)} ago` : "never"],
-        ["d", `${j.trigger} · gates: ${j.gates}`],
+        ["d", `${j.enabled === false ? "off · " : ""}${j.status || j.trigger} · gates: ${j.gates}`],
       ]);
     });
 

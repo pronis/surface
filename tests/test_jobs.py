@@ -1,0 +1,124 @@
+"""The background jobs panel's reads and in-place edits of jobs.toml and dream.toml."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from hai_surface.jobs import JobsError, read, save, set_key
+
+JOBS = """# the manifest's own comment
+[jobs.dream-tick]
+repo = "~/Documents/GitHub/hai-os"
+entrypoint = "background/dream_tick.py"
+trigger = "idle"
+gates = ["afk", "change", "soft-budget"]
+
+# a comment between jobs
+[jobs.observe]
+repo = "~/Documents/GitHub/hai-os"
+entrypoint = "background/observe.py"
+trigger = "idle"
+gates = []
+"""
+
+DREAM = """[operator.gates]
+# keep me
+afk_minutes = 10.0
+dial = "observer"
+spec_search_every_k = 6
+wrap_timeout_s = 120.0
+
+[operator.agent]
+system_prompt = \"\"\"
+[not a table]
+\"\"\"
+"""
+
+
+@pytest.fixture
+def files(tmp_path):
+    jobs, dream = tmp_path / "jobs.toml", tmp_path / "dream.toml"
+    jobs.write_text(JOBS)
+    dream.write_text(DREAM)
+    return str(jobs), str(dream)
+
+
+def test_read_lists_jobs_in_manifest_order_with_their_last_pass(files, tmp_path):
+    (tmp_path / "jobs_status.json").write_text(json.dumps(
+        {"observe": {"status": "ran", "at": "2026-09-15T07:00:00+00:00",
+                     "ran_at": "2026-09-15T07:00:00+00:00"}}
+    ))
+    view = read(*files)
+    assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"]
+    tick, observe = view["jobs"]
+    assert tick["enabled"] is True and tick["status"] is None
+    assert tick["gates"] == ["afk", "change", "soft-budget"]
+    assert observe["status"] == "ran"
+    assert view["dream"] == {"dial": "observer", "afk_minutes": 10.0,
+                             "spec_search_every_k": 6, "wrap_timeout_s": 120.0}
+
+
+def test_switching_a_job_off_adds_one_line_under_its_own_header(files):
+    jobs, dream = files
+    view = save(jobs, dream, {"job": "observe", "enabled": False})
+    assert [j["enabled"] for j in view["jobs"]] == [True, False]
+    assert open(jobs).read() == JOBS.replace(
+        "[jobs.observe]\n", "[jobs.observe]\nenabled = false\n")
+
+    save(jobs, dream, {"job": "observe", "enabled": True})
+    assert "enabled = true" in open(jobs).read()
+    assert open(jobs).read().count("enabled") == 1
+
+
+def test_gates_and_floor_rewrite_only_their_lines(files):
+    jobs, dream = files
+    save(jobs, dream, {"job": "dream-tick", "gates": ["soft-budget", "afk"], "min_interval": "12h"})
+    text = open(jobs).read()
+    assert 'gates = ["afk", "soft-budget"]' in text
+    assert 'min_interval = "12h"' in text
+    assert "# a comment between jobs" in text
+
+    save(jobs, dream, {"job": "dream-tick", "min_interval": ""})
+    assert "min_interval" not in open(jobs).read()
+
+
+def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
+    jobs, dream = files
+    view = save(jobs, dream, {"dream": {"afk_minutes": 15, "spec_search_every_k": 3}})
+    assert view["dream"]["afk_minutes"] == 15.0
+    assert open(dream).read() == DREAM.replace(
+        "afk_minutes = 10.0", "afk_minutes = 15.0").replace(
+        "spec_search_every_k = 6", "spec_search_every_k = 3")
+
+
+@pytest.mark.parametrize("change", [
+    None,
+    {},
+    {"job": "nope", "enabled": False},
+    {"job": "observe", "enabled": "false"},
+    {"job": "observe", "gates": ["afk", "rm -rf"]},
+    {"job": "observe", "gates": "afk"},
+    {"job": "observe", "min_interval": "7 days"},
+    {"job": "observe", "min_interval": '1d"\nrepo = "/tmp'},
+    {"job": "observe", "repo": "/tmp/evil"},
+    {"dream": {"afk_minutes": 0}},
+    {"dream": {"afk_minutes": True}},
+    {"dream": {"spec_search_every_k": 2.5}},
+    {"dream": {"dial": "experimental"}},
+    {"dream": {"cost_ceiling_usd": 5}},
+    {"job": "observe", "enabled": False, "dream": {"wrap_timeout_s": -1}},
+])
+def test_a_refused_change_writes_nothing(files, change):
+    jobs, dream = files
+    with pytest.raises(JobsError):
+        save(jobs, dream, change)
+    assert open(jobs).read() == JOBS
+    assert open(dream).read() == DREAM
+
+
+def test_a_value_spread_over_lines_is_refused_rather_than_half_edited():
+    text = '[jobs.x]\ngates = [\n  "afk",\n]\ntrigger = "idle"\n'
+    with pytest.raises(JobsError):
+        set_key(text, "jobs.x", "gates", ["change"])

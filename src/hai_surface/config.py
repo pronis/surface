@@ -39,6 +39,8 @@ DEFAULT_BUDGET_POLL_S = 30.0
 # hai-os owns the trust dial; this sidecar reads it off disk rather than
 # importing hai-os, which is not a dependency of any sidecar.
 DEFAULT_DREAM_TOML = "~/Documents/GitHub/hai-os/background/dream.toml"
+# The background runner's manifest, which the jobs panel edits (jobs.py).
+DEFAULT_JOBS_TOML = "~/Documents/GitHub/hai-os/background/jobs.toml"
 # Off: the streaming process's own final line is the transcript. On: the batch
 # engine re-decodes the whole recording and its answer replaces it. Default off
 # since the streaming model became Nemotron 0.6B, which matches the batch engines
@@ -80,6 +82,7 @@ class Config:
     notifications_route: str = DEFAULT_NOTIFICATIONS_ROUTE
     budget_poll_s: float = DEFAULT_BUDGET_POLL_S
     dream_toml: str = DEFAULT_DREAM_TOML
+    jobs_toml: str = DEFAULT_JOBS_TOML
     voice_double_shot: bool = DEFAULT_DOUBLE_SHOT
     voice_prewarm: bool = DEFAULT_VOICE_PREWARM
     speak: bool = DEFAULT_SPEAK
@@ -120,6 +123,7 @@ class Config:
             notifications_route=notifications_route,
             budget_poll_s=float(env.get("HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
             dream_toml=env.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
+            jobs_toml=env.get("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
             voice_double_shot=flag(env, "HAI_VOICE_DOUBLE_SHOT"),
             voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
             speak=on_flag(env, "HAI_SURFACE_SPEAK", DEFAULT_SPEAK),

@@ -62,6 +62,46 @@
     if (tab.socket?.readyState === WebSocket.OPEN) tab.socket.send(JSON.stringify(msg));
   };
 
+  // hai_window.py reads Escape as "shrink to the orb", and decides that before
+  // the page is offered the key at all: its handler sits on the toplevel,
+  // ahead of the propagation that hands the key to the view, so nothing this
+  // document does with the event is upstream of that decision. Escape inside a
+  // shell belongs to the shell — leaving an editor's insert mode, cancelling a
+  // half-typed prompt — so the window is told to stand down for as long as a
+  // terminal holds focus, and told again the moment one does not.
+  //
+  // Focus, not the keystroke, is what is reported: it settles long before a key
+  // arrives, where a message sent per-keystroke would race the key it is about.
+  const claimKeyboard = (claim) =>
+    window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: claim ? "claim" : "free" });
+  screenHost.addEventListener("focusin", () => claimKeyboard(true));
+  // Moving between two terminals fires this before the matching focusin, so a
+  // release is only real once focus has left the panel altogether —
+  // `relatedTarget` is where it went, and null (focus lost entirely) counts.
+  screenHost.addEventListener("focusout", (e) => {
+    if (!screenHost.contains(e.relatedTarget)) claimKeyboard(false);
+  });
+
+  // xterm paints text from its own palette, not the page's, and that palette's
+  // default foreground is white: typed text vanished on the light-blue ground.
+  // The background stays transparent but carries the ground's colour, because
+  // the contrast floor measures against it — that floor is what keeps a
+  // program's own hard-coded colours (Claude Code's dark theme) legible there.
+  const termTheme = () => {
+    const css = getComputedStyle(document.documentElement);
+    const ink = css.getPropertyValue("--ink").trim();
+    const bg = css.getPropertyValue("--bg").trim();
+    return {
+      background: `${bg}00`, foreground: ink, cursor: ink, cursorAccent: bg,
+      selectionBackground: `${ink}40`,
+    };
+  };
+  // The theme toggle lives in app.js; the attribute it flips is the one signal
+  // both scripts already share.
+  new MutationObserver(() => {
+    for (const tab of openTabs) if (tab.term) tab.term.options.theme = termTheme();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
   // Builds one tab's xterm, once. Its host starts hidden — appended before
   // any fit() — so the very first size measurement happens in activate(),
   // once the tab is actually shown; fitting a hidden box only ever measures 0.
@@ -82,23 +122,33 @@
       cursorBlink: true,
       // Transparent so the panel's own background shows through and the
       // terminal reads as part of the page rather than a pasted-in box.
-      theme: { background: "#00000000" },
+      theme: termTheme(),
+      // WCAG AA: xterm lifts any glyph colour short of it against the theme.
+      minimumContrastRatio: 4.5,
     });
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
     term.onData((data) => sendOn(tab, { input: data }));
+    // Fit to the box, then tell the far end how big it now is. The gateway
+    // sizes the tmux window from what arrives here, and `sendOn` drops
+    // anything handed to a socket that is not open yet — so a fit that
+    // happens while the tab is still connecting tells nobody, and tmux keeps
+    // painting at the size it was last told while xterm has already grown
+    // taller. The unwritten rows underneath the last line of output are
+    // exactly that gap. Repeated rather than trusted once, for that reason.
+    //
     // host.clientHeight is 0 both when this tab is the hidden one among
     // several and when the whole panel is hidden by a mode switch — one
     // guard covers both, the same idiom the single-terminal version used.
-    new ResizeObserver(() => {
+    tab.refit = () => {
       if (!host.clientHeight) return;
       fit.fit();
       sendOn(tab, { resize: [term.cols, term.rows] });
-    }).observe(host);
+    };
+    new ResizeObserver(() => tab.refit()).observe(host);
     tab.host = host;
     tab.term = term;
-    tab.fit = fit;
   }
 
   // Which terminal was on screen is the one piece of this panel a reload
@@ -120,7 +170,7 @@
   // visible does not itself guarantee a resize event fires before the next
   // paint, and a stale size is what "hidden panel measures zero" looks like
   // in reverse.
-  function activate(tab) {
+  function activate(tab, take = true) {
     if (activeTab && activeTab !== tab) {
       activeTab.btn.classList.remove("active");
       activeTab.host.hidden = true;
@@ -136,19 +186,23 @@
     stopBtn.disabled = !tab.name;
     remember(tab);
     tab.host.hidden = false;
-    tab.fit.fit();
-    sendOn(tab, { resize: [tab.term.cols, tab.term.rows] });
+    tab.refit();
+    // Picking a tab by hand means "I am about to type here", so it takes
+    // focus: without this the terminal gets no keystrokes until an extra click
+    // into it. A tab restored on load is not that gesture — it takes focus
+    // only when asked for, because focus here claims Escape off the window
+    // (see `claimKeyboard`), and reopening the cockpit must not quietly cost
+    // the owner the gesture that closes it again.
+    if (take) tab.term.focus();
   }
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
   function makeTab(name, key, title) {
-    const tab = { name, key, title, term: null, fit: null, host: null, socket: null };
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = title || name || key;
-    b.title = name ? `${name} — ${title}` : title;
-    b.onclick = () => select(tab);
+    const tab = { name, key, title, term: null, refit: null, host: null, socket: null };
+    const b = mkEl(
+      "button", title || name || key, name ? `${name} — ${title}` : title, () => select(tab),
+    );
     tabbar.append(b);
     tab.btn = b;
     openTabs.push(tab);
@@ -158,10 +212,10 @@
   // Click on a tab row entry: attach lazily the first time (a session from
   // yesterday, listed but never opened this load), just show it after that
   // — an already-attached tab never reconnects or resets.
-  function select(tab) {
-    if (tab.term) { activate(tab); return; }
+  function select(tab, take = true) {
+    if (tab.term) { activate(tab, take); return; }
     screen(tab);
-    activate(tab);
+    activate(tab, take);
     connectTab(tab, (s) => s.send(JSON.stringify({
       attach: tab.name, cols: tab.term.cols, rows: tab.term.rows,
     })));
@@ -225,42 +279,61 @@
       const want = localStorage.getItem(LAST_TAB);
       const tab = want && openTabs.find((t) => t.name === want);
       // `select` is the same path a click takes, so the screen comes back the
-      // way any other attach does: history replayed, then the live stream.
-      if (tab) select(tab);
+      // way any other attach does: history replayed, then the live stream —
+      // but without the focus, which nobody asked for on a restore.
+      if (tab) select(tab, false);
     }
+  }
+
+  // One shape for every text control this row shows — a launcher, its
+  // remove, the trailing "+" — so each is just this with different text and
+  // a handler, not its own little block of createElement/set-properties.
+  function mkEl(tag, text, title, onclick, className) {
+    const el = document.createElement(tag);
+    if (tag === "button") el.type = "button";
+    el.textContent = text;
+    if (title) el.title = title;
+    if (onclick) el.onclick = onclick;
+    if (className) el.className = className;
+    return el;
   }
 
   function buttons(launchers) {
     bar.replaceChildren();
     for (const { key, title, custom } of launchers) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = key;
-      b.title = title;
-      b.onclick = () => launchNew(key);
+      const b = mkEl("button", key, title, () => launchNew(key));
       // Only a custom entry (terminal.py's user_terminals.toml) gets a
       // remove: a shipped one is edited by hand, never from this page.
       if (custom) {
-        const x = document.createElement("span");
-        x.className = "custom-remove";
-        x.textContent = "×";
-        x.title = `Remove ${key}`;
+        const x = mkEl("span", "×", `Remove ${key}`, null, "custom-remove");
+        // Two clicks rather than confirm(), for the reason the stop button
+        // below already gives: a script dialog blocks WebKit's main thread
+        // until something answers it, and in an undecorated always-on-top
+        // window there may be nothing on screen to answer with.
         x.onclick = (e) => {
           e.stopPropagation();
-          if (confirm(`Remove the "${key}" terminal? This does not stop a session already running from it.`)) {
+          if (x.dataset.armed) {
             sendCtl({ remove_custom: key });
+            return;
           }
+          x.dataset.armed = "1";
+          x.textContent = "remove?";
+          x.title = "click again to remove; a session already running from it keeps running";
+          // Disarms itself, so a click left half-finished cannot sit there
+          // waiting for a stray second click much later.
+          setTimeout(() => {
+            delete x.dataset.armed;
+            x.textContent = "×";
+            x.title = `Remove ${key}`;
+          }, 4000);
         };
         b.append(x);
       }
       bar.append(b);
     }
-    const add = document.createElement("button");
-    add.type = "button";
+    const add = mkEl("button", "+", "Add a custom terminal — a fixed command, frozen once");
     add.id = "terminal-add-custom";
-    add.title = "Add a custom terminal — a fixed command, frozen once";
-    add.textContent = "+";
-    add.onclick = addCustom;
+    add.onclick = () => addCustom(add);
     bar.append(add);
   }
 
@@ -268,12 +341,62 @@
   // taken is the only feedback loop, and remove-then-add-again is how a
   // command actually changes (terminal.py's add_custom_terminal — "set once,
   // cancel after" is a frozen entry, not an editable one).
-  function addCustom() {
-    const key = (prompt("Name (lowercase, e.g. lazygit)") || "").trim().toLowerCase();
-    if (!key) return;
-    const command = (prompt(`Command to run for "${key}" (e.g. lazygit, htop, yazi)`) || "").trim();
-    if (!command) return;
-    sendCtl({ add_custom: { key, title: key, command } });
+  //
+  // Both fields are typed into the launcher row itself rather than into a
+  // prompt(): a script dialog blocks WebKit's main thread until something
+  // answers it, and an undecorated always-on-top window may never put one on
+  // screen at all — so the dialog returns nothing, the name reads as empty,
+  // and the whole flow silently gives up before the command is ever asked
+  // for. Same reason the stop button arms in two clicks instead of calling
+  // confirm().
+  function addCustom(addBtn) {
+    const form = document.createElement("form");
+    form.className = "term-add";
+    const field = (placeholder) => {
+      const el = document.createElement("input");
+      el.type = "text";
+      el.placeholder = placeholder;
+      el.autocomplete = "off";
+      return el;
+    };
+    const key = field("name, e.g. lazygit");
+    const command = field("command, e.g. lazygit");
+    const ok = document.createElement("button");
+    ok.type = "submit";
+    ok.textContent = "add";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "cancel";
+    const close = () => {
+      form.remove();
+      addBtn.hidden = false;
+      claimKeyboard(false);
+    };
+    cancel.onclick = close;
+    // Escape belongs to whoever is typing, here as much as in a terminal: the
+    // window is told to stand down for as long as this form is open, and the
+    // key cancels the form instead of shrinking the cockpit.
+    form.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") close();
+    });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const k = key.value.trim().toLowerCase();
+      const c = command.value.trim();
+      // The gateway is what decides whether a key is free; an empty field is
+      // the one refusal worth making here, since it has nothing to send.
+      if (!k || !c) {
+        (k ? command : key).focus();
+        return;
+      }
+      sendCtl({ add_custom: { key: k, title: k, command: c } });
+      close();
+    };
+    form.append(key, command, ok, cancel);
+    addBtn.hidden = true;
+    bar.append(form);
+    claimKeyboard(true);
+    key.focus();
   }
 
   // The directory row: the path, the way back, and one hop per directory under
@@ -289,14 +412,8 @@
     here.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
     here.title = listing.cwd;
     dirbar.append(here);
-    const hop = (label, path, title) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = label;
-      b.title = title || path;
-      b.onclick = () => sendCtl({ cd: path });
-      dirbar.append(b);
-    };
+    const hop = (label, path, title) =>
+      dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path })));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
     for (const name of listing.dirs) hop(name, `${listing.cwd}/${name}`);
     if (!listing.up && !listing.dirs.length) {
@@ -337,6 +454,10 @@
         tab.btn.textContent = msg.title;
         tab.btn.title = `${msg.session} — ${msg.title}`;
         if (tab === activeTab) say(`running ${msg.started} — ${msg.title}`);
+        // The socket is open now, which it was not when this tab was first
+        // shown: whatever size it settled at in the meantime has never
+        // reached the session behind it.
+        tab.refit();
         return;
       }
       if (msg.attached) {
@@ -348,6 +469,9 @@
         tab.btn.textContent = msg.title;
         tab.btn.title = `${msg.attached} — ${msg.title}`;
         if (tab === activeTab) say(`attached ${msg.attached} — ${msg.title}`);
+        // Same as `started`: a reopened cockpit fits its terminal before the
+        // socket exists, so the session is still the size it was left at.
+        tab.refit();
         return;
       }
       // History replay arrives as output frames before the live stream, in

@@ -156,8 +156,22 @@
       ]);
     });
 
+    // Both machines, on the two tiles that answer a question about the owner
+    // rather than about a box: his day and his spend are the sum of every box
+    // he worked on, and a machine that has not reported today is named as
+    // stale rather than added in (observe.py's `boxes`).
+    const acrossBoxes = (host, pick) => {
+      const both = snap.boxes;
+      if (!both || both.hosts.length < 2) return;
+      const split = both.hosts
+        .map((h) => `${h.host} ${pick(h) ?? "—"}${h.stale ? ` (stale, ${h.day || "never"})` : ""}`)
+        .join(" · ");
+      host.append(node("p", "lede", `both machines: ${pick(both.totals)} — ${split}`));
+    };
+
     // -- the day: where the hours went, and what moved in the vault --------
     fill("board-activity", snap.activity, (host, a) => {
+      acrossBoxes(host, (x) => `${x.tracked_hours}h`);
       if (!a.top?.length) {
         hint(host, "No window activity recorded. ActivityWatch is what the box reads the day from; nothing here means it is not running or has no events yet.",
              "systemctl --user start hai-senses-activitywatch.service");
@@ -282,6 +296,7 @@
     // upstream. The ceiling is the dial's, and the dial is whichever one the
     // running gateway last published — not a second copy of either.
     fill("board-context", snap.context, (host, c) => {
+      acrossBoxes(host, (x) => `${x.tokens_spent} tokens · $${x.cloud_cost_usd}`);
       const share = c.daily_tokens ? Math.round((c.tokens_spent / c.daily_tokens) * 100) : 0;
       host.append(node("p", "lede", c.daily_tokens
         ? `${c.tokens_spent} of ${c.daily_tokens} tokens today (${share}%) — ${c.mode}`

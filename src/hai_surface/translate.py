@@ -120,6 +120,11 @@ class Translator:
             return "research"
         if self._tool_open():
             return "working"
+        # A coding agent in a terminal outlives the engine turn beside it, so a
+        # turn ending must not lower the orb under it: `_terminal` only fires on
+        # a change and would have nothing left to re-raise with.
+        if self._terminal_busy:
+            return "working"
         return "idle"
 
     def _terminal(self, thread_id: str, busy: bool) -> list[dict]:

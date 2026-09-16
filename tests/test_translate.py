@@ -231,6 +231,12 @@ def test_notification_defaults_missing_fields():
     assert value == {"app": "", "summary": "Battery low", "body": "", "urgency": 1}
 
 
+def test_notification_keeps_the_terminal_it_came_from():
+    t = Translator()
+    out = t.bus(bus("notification", agent=AGENT, summary="Claude Code", terminal="hai-claude-1"))
+    assert only(out, AG.CUSTOM)["value"]["terminal"] == "hai-claude-1"
+
+
 def test_telemetry_is_dropped_by_default_and_raw_only_on_request():
     t = Translator()
     for name in ("memory_store", "trace_step", "telemetry_record", "session_start"):
@@ -334,3 +340,13 @@ def test_a_terminal_going_quiet_leaves_an_open_tool_call_working():
     t.bus(bus("terminal_activity", busy=True))
     t.bus(bus("tool_call_start", agent=AGENT, tool="shell"))
     assert t.bus(bus("terminal_activity", busy=False)) == []
+
+
+def test_an_engine_turn_ending_leaves_a_busy_terminal_working():
+    """What put the orb at idle with three coding sessions open: `_terminal`
+    fires only on a change, so a turn settling back to `_rest()` under it had
+    nothing left to re-raise the orb with."""
+    t = Translator()
+    t.bus(bus("terminal_activity", busy=True))
+    t.bus(bus("inference_start", model="qwen"))
+    assert mode_of(t.bus(bus("inference_end", model="qwen"))) == "working"

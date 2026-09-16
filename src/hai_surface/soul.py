@@ -1,0 +1,145 @@
+"""The constitution, read and written by the page that lives under it.
+
+`SOUL.md` is the top of every prompt this box builds (`~/.openjarvis/config.toml`
+points `[memory_files] soul_path` at the repo copy, so a change is a diff on
+`main` and never an untracked edit nobody can review). Clicking the face in the
+cockpit opens it here.
+
+Two things this module owns that a plain file write would not:
+
+  - **The rulebook stays mirrored.** One section of the constitution is the
+    owner's own rulebook, and he also reads it on his phone as a vault note.
+    Saving writes both, byte-identical, so Obsidian and the prompt can never
+    quietly disagree about the rules the box runs under. A read reports the
+    drift an Obsidian edit leaves behind rather than hiding it.
+  - **A save that the prompt would truncate is refused.** `[system_prompt]
+    soul_max_chars` is 12000 with `head_tail` truncation: past that the engine
+    cuts the middle out of the constitution silently, which is the one failure
+    mode nothing downstream can see.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from . import notes
+
+HOME = Path.home()
+
+DEFAULT_SOUL_MD = "~/Documents/GitHub/hai-os/machine/alignment/proposals/SOUL.md"
+#: The heading whose body is the owner's rulebook, and the vault note it mirrors.
+RULEBOOK_HEADING = "## The owner's rulebook"
+RULEBOOK_NOTE = "Work/Plans/HAI OS/Hai OS RULEBOOK.md"
+#: The tag the vault note carries for his own search; it is his filing, not a
+#: rule, so it never rides into the prompt and is put back on every mirror.
+NOTE_TAG = "#important"
+#: `[system_prompt] soul_max_chars` in `~/.openjarvis/config.toml`. Restated
+#: rather than parsed: this sidecar does not read the engine's config, the same
+#: reason `dial.py` restates `trust.py`'s dial names.
+MAX_CHARS = 12000
+
+
+class SoulError(ValueError):
+    """The constitution could not be read, or the text offered is not one."""
+
+
+def path() -> Path:
+    return Path(os.environ.get("HAI_SOUL_MD") or DEFAULT_SOUL_MD).expanduser()
+
+
+def _section(text: str, heading: str) -> str:
+    """The body under one `##` heading, verbatim, up to the next heading of the
+    same or shallower level. Raises rather than returning "" for a missing
+    heading: a renamed section must break loudly here, the way `seed.py` does,
+    not mirror an empty rulebook over the note on the next save.
+    """
+    lines = text.splitlines()
+    level = len(heading) - len(heading.lstrip("#"))
+    try:
+        start = lines.index(heading) + 1
+    except ValueError:
+        raise SoulError(f"no {heading!r} section") from None
+    body: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("#") and len(line) - len(line.lstrip("#")) <= level:
+            break
+        body.append(line)
+    return "\n".join(body).strip("\n")
+
+
+def rules(text: str) -> str:
+    """The rulebook's rules alone — the section without the prose frame that
+    explains where it is mirrored. Every line up to the first blank line after
+    the frame is the frame; what follows is his words."""
+    body = _section(text, RULEBOOK_HEADING)
+    parts = body.split("\n\n")
+    return parts[-1].strip("\n") if len(parts) > 1 else body
+
+
+def note_rules() -> str:
+    """The same rules as the vault note holds them, tag stripped."""
+    try:
+        text = notes.read(RULEBOOK_NOTE)["text"]
+    except LookupError:
+        return ""
+    return "\n".join(
+        line for line in text.splitlines()
+        if line.strip() and line.strip() != NOTE_TAG
+    ).strip("\n")
+
+
+def read() -> dict:
+    """The whole constitution, plus whether the vault's copy of the rulebook
+    has drifted from it."""
+    target = path()
+    try:
+        text = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise SoulError(f"can't read {target}: {exc}") from exc
+    return {
+        "path": str(target),
+        "title": "SOUL.md",
+        "text": text,
+        "chars": len(text),
+        "max_chars": MAX_CHARS,
+        "drift": rules(text) != note_rules(),
+    }
+
+
+def write(text: object) -> dict:
+    """Save the constitution and mirror its rulebook into the vault note."""
+    if not isinstance(text, str) or not text.strip():
+        raise SoulError("an empty constitution is not a save")
+    if len(text) > MAX_CHARS:
+        raise SoulError(
+            f"{len(text)} chars is over the prompt's {MAX_CHARS} — the middle "
+            "would be truncated out of every turn"
+        )
+    body = rules(text)  # raises before anything is written if the heading is gone
+    if not body:
+        raise SoulError(f"{RULEBOOK_HEADING} is empty")
+    target = path()
+    tmp = target.with_suffix(".md.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(target)
+    _mirror(body)
+    return read()
+
+
+def _mirror(body: str) -> None:
+    """The rulebook, as the vault note. Written only when it differs, so a save
+    that did not touch the rules does not restamp a synced file's mtime."""
+    target = (notes.root() / RULEBOOK_NOTE).resolve()
+    wanted = f"{body}\n\n{NOTE_TAG}\n"
+    if not target.is_relative_to(notes.root().resolve()):
+        raise SoulError("the rulebook note is not in the vault")
+    if target.is_file() and target.read_text(encoding="utf-8") == wanted:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".md.tmp")
+    tmp.write_text(wanted, encoding="utf-8")
+    tmp.replace(target)
+
+
+__all__ = ["MAX_CHARS", "RULEBOOK_HEADING", "RULEBOOK_NOTE", "SoulError", "read", "write", "rules"]

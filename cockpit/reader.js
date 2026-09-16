@@ -246,3 +246,44 @@ function inline(text) {
 }
 
 export { when as readerWhen };
+
+/* -- an editable file ------------------------------------------------------
+   The one thing in the reader that writes: the constitution, opened from the
+   face. A textarea and a Save, not a Markdown editor — the file is prose the
+   owner wrote and the prompt reads verbatim, so what he edits is what the
+   model gets, with nothing rendering in between to disagree about.
+
+   The counter is not decoration. Past `max`, the engine truncates the middle
+   out of the constitution on every turn and nothing downstream can see it, so
+   the number is live and the gateway refuses the save as well. */
+export function renderEditor(host, { text, max, drift, note }, onSave) {
+  host.replaceChildren();
+  if (drift) {
+    host.append(node("p", "reader-note",
+      `${note} has drifted from this file — an edit in Obsidian. Saving here overwrites it.`));
+  }
+  const area = node("textarea", "reader-edit");
+  area.value = text;
+  area.spellcheck = false;
+  const count = node("span", "reader-count");
+  const save = node("button", "reader-save", "Save");
+  save.type = "button";
+  const status = node("span", "reader-note");
+  const tally = () => {
+    count.textContent = `${area.value.length} / ${max} characters`;
+    const over = area.value.length > max;
+    count.classList.toggle("over", over);
+    save.disabled = over || !area.value.trim() || area.value === text;
+  };
+  area.oninput = tally;
+  save.onclick = () => {
+    save.disabled = true;
+    status.textContent = "Saving…";
+    onSave(area.value);
+  };
+  const foot = node("div", "reader-foot");
+  foot.append(count, status, save);
+  host.append(area, foot);
+  tally();
+  return { status, done: (msg) => { status.textContent = msg; text = area.value; tally(); } };
+}

@@ -21,7 +21,8 @@
 
 import { createAvatarBridge } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerMessage, renderEditor, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
+import { openReader, readerBack, readerMessage, renderEditor, renderEvents, renderLibrary,
+  renderMarkdown, renderTurns } from "./reader.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
@@ -476,16 +477,31 @@ document.addEventListener("hai:note", (e) => {
   send({ type: "note", path: e.detail.path });
 });
 
-// The face is the handle on what the box is running under. SOUL.md is the top
-// of every prompt it builds, and the owner's rulebook is a section of it, so
-// clicking the avatar opens the constitution itself rather than a copy of it.
-let soulEditor = null;
-$("avatar-canvas")?.addEventListener("click", () => {
-  soulEditor = null;
-  openReader("SOUL.md", "the constitution — everything runs under this");
-  readerMessage("Reading the constitution…");
-  send({ type: "soul" });
-});
+// The face is the handle on what the box is running under: the constitution at
+// the top of every prompt it builds, the user model beside it, and the files a
+// coding agent loads before it touches anything. Clicking the avatar opens the
+// index of them rather than one file, so nothing else has to know a path.
+let fileEditor = null;
+let libraryIndex = null;
+const LIBRARY_TITLE = "What this box runs under";
+const LIBRARY_SUB = "the files every agent here is handed, and the ones that describe them";
+
+function openLibrary() {
+  fileEditor = null;
+  const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
+  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning);
+  else readerMessage("Reading what this box runs under…");
+  send({ type: "library" });
+}
+
+function openGoverning(entry) {
+  fileEditor = null;
+  openReader(entry.title, entry.blurb || "");
+  readerMessage("Reading…");
+  send({ type: "library.read", id: entry.id });
+}
+
+$("avatar-canvas")?.addEventListener("click", openLibrary);
 
 // Phase 4's editor saves through layout.js, which has no socket of its own.
 // Silent when the gateway is down, deliberately: a save is a background write
@@ -1275,24 +1291,37 @@ function custom(ev) {
         `${value.agent} · ${shortProject(value.project)} · ${value.messages} messages`);
       renderTurns(host, value);
     }
-  } else if (ev.name === "soul.read") {
+  } else if (ev.name === "library.index") {
+    libraryIndex = value.error ? null : value;
+    if (value.error) readerMessage(value.error);
+    else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning);
+  } else if (ev.name === "library.file") {
     if (value.error) readerMessage(value.error);
     else {
-      soulEditor = renderEditor(
-        openReader(value.title, value.path),
-        { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
-        (text) => send({ type: "soul.save", text }),
-      );
+      const host = openReader(value.title, value.path);
+      if (value.editable) {
+        fileEditor = renderEditor(
+          host,
+          { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
+          (text) => send({ type: "library.save", id: value.id, text }),
+        );
+      } else {
+        // Read-only means it governs coding agents or describes what was built:
+        // both are prose to read, so they render rather than open in a textarea.
+        renderMarkdown(host, value.text);
+      }
+      readerBack(host, openLibrary);
     }
-  } else if (ev.name === "soul.saved") {
+  } else if (ev.name === "library.saved") {
     // The save answers with the file as it now stands, so a refusal leaves the
     // owner's own text in the box to fix rather than throwing it away.
-    if (!soulEditor) return;
+    if (!fileEditor) return;
     // What the personas line says is what each audience will actually be handed
     // on the next turn — the one part of a save nothing else on the page shows.
-    soulEditor.done(value.error
+    fileEditor.done(value.error
       ? value.error
-      : `Saved · rulebook mirrored to the vault${value.personas ? ` · ${value.personas}` : ""}`);
+      : `Saved${value.id === "soul" ? " · rulebook mirrored to the vault" : ""}`
+        + (value.personas ? ` · ${value.personas}` : ""));
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);

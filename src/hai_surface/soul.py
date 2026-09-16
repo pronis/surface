@@ -128,14 +128,14 @@ def write(text: object) -> dict:
     body = rules(text)  # raises before anything is written if the heading is gone
     if not body:
         raise SoulError(f"{RULEBOOK_HEADING} is empty")
-    _check(text)
+    check(text)
     target = path()
     tmp = target.with_suffix(".md.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
     _mirror(body)
     result = read()
-    result["personas"] = _compose()
+    result["personas"] = compose()
     return result
 
 
@@ -153,7 +153,7 @@ def _run_composer(*args: str, stdin: str | None = None) -> subprocess.CompletedP
     )
 
 
-def _check(text: str) -> None:
+def check(text: str) -> None:
     """Refuse a constitution that cannot be composed, before it reaches disk.
 
     A section with no `**Audience:**` line, or one naming an audience that does
@@ -171,7 +171,7 @@ def _check(text: str) -> None:
         raise SoulError(done.stderr.strip() or "the constitution does not compose")
 
 
-def _compose() -> str:
+def compose() -> str:
     """Rewrite the per-audience personas, and say what happened.
 
     Reported rather than raised: the constitution is already saved and correct
@@ -206,5 +206,5 @@ def _mirror(body: str) -> None:
 
 __all__ = [
     "MAX_CHARS", "RULEBOOK_HEADING", "RULEBOOK_NOTE",
-    "SoulError", "read", "rules", "write",
+    "SoulError", "check", "compose", "read", "rules", "write",
 ]

@@ -287,3 +287,56 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
   tally();
   return { status, done: (msg) => { status.textContent = msg; text = area.value; tally(); } };
 }
+
+/* -- the library -----------------------------------------------------------
+   What the box is governed by, as an index rather than a file: two tabs —
+   what an agent is handed, and what a person goes looking for — and under
+   each one a few named groups. The index carries names and one line each,
+   never text; a file is fetched only when it is picked.
+
+   The tabs are buttons and not links: the reader is an overlay over a
+   dashboard, and a URL change would take the page out from under it. */
+export function renderLibrary(host, data, onPick) {
+  host.replaceChildren();
+  const strip = node("div", "reader-tabs");
+  const panes = [];
+  const select = (want) => panes.forEach((p, i) => {
+    p.label.classList.toggle("on", i === want);
+    p.pane.hidden = i !== want;
+  });
+  (data.tabs || []).forEach((tab, index) => {
+    const label = node("button", "reader-tab", tab.title);
+    label.type = "button";
+    label.onclick = () => select(index);
+    const pane = node("div", "reader-pane");
+    for (const group of tab.groups || []) {
+      pane.append(node("h3", "reader-group", group.title));
+      for (const entry of group.entries || []) {
+        const row = node("button", "reader-row");
+        row.type = "button";
+        row.append(
+          node("span", "reader-row-title", entry.title),
+          node("span", "reader-row-blurb", entry.blurb || ""),
+          node("span", "reader-row-tag", entry.editable ? "editable" : "read-only"),
+        );
+        row.onclick = () => onPick(entry);
+        pane.append(row);
+      }
+    }
+    if (!(tab.groups || []).length) {
+      pane.append(node("p", "empty", "Nothing here on this box."));
+    }
+    strip.append(label);
+    panes.push({ label, pane });
+  });
+  host.append(strip, ...panes.map((p) => p.pane));
+  select(0);
+}
+
+/** A way back to the index from a file, put above whatever was rendered. */
+export function readerBack(host, onBack) {
+  const back = node("button", "reader-back", "‹ All files");
+  back.type = "button";
+  back.onclick = onBack;
+  host.prepend(back);
+}

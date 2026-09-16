@@ -21,11 +21,11 @@ from hai_surface import (
     dial,
     jobs,
     layout,
+    library,
     models,
     notes,
     research,
     setup,
-    soul,
     sources,
     terminal,
     transcripts,
@@ -446,14 +446,20 @@ class Gateway:
         elif kind == "note":
             await self.private(connection, "note.read",
                                lambda: notes.read(str(message.get("path") or "")))
-        elif kind == "soul":
-            # The constitution the prompt is built from, answered only to the
-            # client that asked: it carries the owner's rulebook, and a file
-            # that outranks everything else in a turn is not an event.
-            await self.private(connection, "soul.read", soul.read)
-        elif kind == "soul.save":
-            await self.private(connection, "soul.saved",
-                               lambda: soul.write(message.get("text")))
+        elif kind == "library":
+            # What this box is governed by: the constitution and the user model
+            # it runs on, the CLAUDE.md files a coding agent loads, and the
+            # documents describing the composition. The index is names only.
+            await self.private(connection, "library.index", library.index)
+        elif kind == "library.read":
+            # Answered only to the client that asked: the constitution carries
+            # the owner's rulebook, and a file that outranks everything else in
+            # a turn is not an event.
+            await self.private(connection, "library.file",
+                               lambda: library.read(message.get("id")))
+        elif kind == "library.save":
+            await self.private(connection, "library.saved",
+                               lambda: library.write(message.get("id"), message.get("text")))
         elif kind == "layout":
             # The owner's own arrangement of the page, answered only to the
             # client that asked for it — `private`, not `emit`, for the same

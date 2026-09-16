@@ -216,14 +216,36 @@ PAGE_SOCKET: list = [None]
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
 layout_frames: list[dict] = []
-# Every {type:"soul.save"} the face's editor sent, and the constitution the fake
-# answers a {type:"soul"} with. `soul.py` is what really produces this shape;
-# here it only has to be a file long enough to edit and a rulebook heading.
+# Every {type:"library.save"} the face's editor sent, the index the fake answers
+# a {type:"library"} with, and the two files it will hand over. `library.py` and
+# `soul.py` are what really produce these shapes; here the constitution only has
+# to be long enough to edit, and the read-only file only has to be prose.
 soul_frames: list[dict] = []
 SOUL_VIEW = {
+    "id": "soul", "editable": True,
     "path": "/tmp/SOUL.md", "title": "SOUL.md", "max_chars": 12000, "drift": True,
     "text": "# SOUL.md — constitution\n\n## The owner's rulebook\n\nKeep the source.\n",
 }
+CLAUDE_VIEW = {
+    "id": "claude", "editable": False, "path": "/tmp/CLAUDE.md", "title": "CLAUDE.md",
+    "max_chars": 0, "drift": False, "text": "# hai-os\n\nCompose, never import.\n",
+}
+LIBRARY_INDEX = {"tabs": [
+    {"id": "instructions", "title": "Instructions", "groups": [
+        {"title": "This box runs on", "entries": [
+            {"id": "soul", "title": "SOUL.md", "blurb": "The constitution", "editable": True},
+        ]},
+        {"title": "Coding agents run on", "entries": [
+            {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": False},
+        ]},
+    ]},
+    {"id": "documentation", "title": "Documentation", "groups": [
+        {"title": "How it is put together", "entries": [
+            {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": False},
+        ]},
+    ]},
+]}
+LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -587,15 +609,21 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "research.read", "value": RESEARCH_READ}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") == "soul":
-                reply = {"type": "CUSTOM", "name": "soul.read", "value": SOUL_VIEW}
+            if message.get("type") == "library":
+                reply = {"type": "CUSTOM", "name": "library.index", "value": LIBRARY_INDEX}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") == "soul.save":
-                # Mirrors soul.write(): answers with the file as it now stands,
-                # which is what re-baselines the editor's Save button.
+            if message.get("type") == "library.read":
+                view = LIBRARY_FILES.get(message.get("id"))
+                reply = {"type": "CUSTOM", "name": "library.file",
+                         "value": view or {"error": "no such file in the library"}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "library.save":
+                # Mirrors library.write(): answers with the file as it now
+                # stands, which is what re-baselines the editor's Save button.
                 soul_frames.append(message)
-                reply = {"type": "CUSTOM", "name": "soul.saved",
+                reply = {"type": "CUSTOM", "name": "library.saved",
                          "value": {**SOUL_VIEW, "text": message.get("text"), "drift": False,
                                    "personas": "owner    SOUL.md, USER.md"}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -1002,6 +1030,31 @@ SOUL_OPEN = """(() => {
 })()"""
 
 
+#: The library index as the page drew it: the tab labels, which one is on, and
+#: the rows the visible pane is offering. A hidden pane's rows are in the
+#: document, so this reads only the pane that is not hidden.
+LIBRARY_OPEN = """(() => {
+  const tabs = [...document.querySelectorAll('#reader .reader-tab')];
+  if (!tabs.length) return null;
+  const pane = [...document.querySelectorAll('#reader .reader-pane')].find((p) => !p.hidden);
+  return {
+    tabs: tabs.map((t) => t.textContent),
+    active: tabs.filter((t) => t.classList.contains('on')).map((t) => t.textContent),
+    rows: pane ? [...pane.querySelectorAll('.reader-row-title')].map((r) => r.textContent) : [],
+  };
+})()"""
+
+
+def library_click_expr(selector: str, text: str) -> str:
+    """Click the tab or row whose label is `text`, the way a hand would."""
+    return (
+        f"(() => {{ const el = [...document.querySelectorAll({json.dumps(selector)})]"
+        f".find((e) => e.textContent.includes({json.dumps(text)}));"
+        f" if (!el) return {json.dumps(text)} + ' is not in the library';"
+        " el.click(); return ''; })()"
+    )
+
+
 def soul_edit_expr(text: str) -> str:
     """Type into the constitution and press Save, the way a hand would: the
     input event is what re-arms the button, so setting `value` alone would
@@ -1302,14 +1355,65 @@ def main() -> int:
         if not layout_frames or layout_frames[-1].get("layout") != SAVE_TEST_DOC:
             return fail(f"layout.save did not arrive at the fake gateway intact: {layout_frames}")
 
-        # The face is the handle on SOUL.md. `soul.py` is graded against the
-        # disk by the unit tests; what only a browser can grade is that a click
-        # on the avatar opens the constitution editable, that the vault's drift
-        # is visible, and that Save puts the typed text on the wire.
+        # The face is the handle on what the box runs under. `library.py` and
+        # `soul.py` are graded against the disk by the unit tests; what only a
+        # browser can grade is that a click on the avatar opens the index, that
+        # the two tabs show and hide their own groups, that a read-only file
+        # renders rather than opening a textarea, and that Save puts the typed
+        # text on the wire.
         cdp.evaluate("document.getElementById('avatar-canvas').click(); null")
+        index = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
+        if not index or index.get("tabs") != ["Instructions", "Documentation"]:
+            return fail(f"a click on the face did not open the library: {index}")
+        if index.get("active") != ["Instructions"] or "SOUL.md" not in index.get("rows", []):
+            return fail(f"the library did not open on the instructions it hands an agent: {index}")
+        if "README.md" in index.get("rows", []):
+            return fail("the documentation tab's rows were visible under Instructions")
+        # Whether the index is readable — the rows one line each, nothing
+        # overlapping the tab strip — is a question only an image answers.
+        time.sleep(0.3)  # the dialog's own fade, settled before the shot
+        library_shot = shot.with_name("cockpit-library.png")
+        library_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+        library_shot.write_bytes(library_png)
+        if len(library_png) < 20000:
+            return fail(f"the library painted blank: {len(library_png)}B ({library_shot})")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Documentation"))
+        if missed:
+            return fail(missed)
+        docs = cdp.evaluate(LIBRARY_OPEN)
+        if not docs or docs.get("rows") != ["README.md"] or docs.get("active") != ["Documentation"]:
+            return fail(f"the Documentation tab did not show its own files alone: {docs}")
+
+        # A read-only file renders as prose and offers no way to write it.
+        missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Instructions"))
+        if missed:
+            return fail(missed)
+        missed = cdp.evaluate(library_click_expr("#reader .reader-row", "CLAUDE.md"))
+        if missed:
+            return fail(missed)
+        read_only = until(
+            lambda: cdp.evaluate(
+                "(() => { const r = document.getElementById('reader-body');"
+                " return {md: !!r.querySelector('.md-h'), edit: !!r.querySelector('.reader-edit'),"
+                " back: !!r.querySelector('.reader-back')}; })()"),
+            lambda v: bool(v and v.get("md")), 5)
+        if not read_only or read_only.get("edit"):
+            return fail(f"a read-only file opened in an editor: {read_only}")
+        if not read_only.get("back"):
+            return fail("a file opened from the library with no way back to it")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        if missed:
+            return fail(missed)
+        back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
+        if not back or "SOUL.md" not in back.get("rows", []):
+            return fail(f"the way back did not return to the library: {back}")
+
+        missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
+        if missed:
+            return fail(missed)
         opened = until(lambda: cdp.evaluate(SOUL_OPEN), lambda v: bool(v and v.get("text")), 5)
         if not opened or opened.get("text") != SOUL_VIEW["text"]:
-            return fail(f"a click on the face did not open the constitution to edit: {opened}")
+            return fail(f"the constitution did not open editable from the library: {opened}")
         if not opened.get("drift"):
             return fail("the editor drew no drift line for a vault rulebook that has one")
         if not opened.get("disabled"):
@@ -1320,7 +1424,7 @@ def main() -> int:
             return fail(refused)
         until(lambda: soul_frames, lambda f: bool(f), 5)
         if not soul_frames or soul_frames[-1].get("text") != edited:
-            return fail(f"soul.save did not arrive at the fake gateway intact: {soul_frames}")
+            return fail(f"library.save did not arrive at the fake gateway intact: {soul_frames}")
         saved = until(lambda: cdp.evaluate(SOUL_OPEN),
                       lambda v: bool(v and v.get("status").startswith("Saved")), 5)
         if not saved or "owner    SOUL.md" not in saved.get("status", ""):

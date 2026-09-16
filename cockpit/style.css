@@ -150,6 +150,17 @@ h1 span { color: var(--dim); }
 .head-btn:hover { color: var(--ink); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
+/* The model menu reads as one more head control: same band, same 28px height,
+   same border. Wider than a button because it carries a model's name, and
+   capped so a long GGUF filename cannot push the mode strip out of the row. */
+.model-select {
+  height: 28px; max-width: 190px; padding: 0 6px;
+  border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-1); color: var(--dim); font: inherit; font-size: 12px;
+}
+.model-select:hover, .model-select:focus-visible { color: var(--ink); border-color: rgba(var(--teal), .5); }
+.model-select:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
+.model-select:disabled { opacity: .55; }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
@@ -170,7 +181,10 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .dock-face canvas {
   width: 51px; height: 51px; border-radius: 50%; background: var(--panel);
   box-shadow: 0 0 0 1px var(--hair);
+  /* The face is the handle on SOUL.md — the only clickable thing in the dock. */
+  cursor: pointer;
 }
+.dock-face canvas:hover { box-shadow: 0 0 0 1px var(--ink); }
 .dock-face span {
   padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
@@ -226,6 +240,34 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .chip.ok { color: var(--ok); border-color: rgba(var(--green), .3); }
 .chip.bad { color: var(--chip-bad-ink); border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
 .chip i { color: var(--dim); font-style: normal; }
+
+/* The setup banner, beside the impaired strip: the same chips, because it
+   answers the same shape of question one layer down — not "what is impaired"
+   but "was this box ever finished". Nothing is drawn while it is healthy and
+   nothing has been asked yet (app.js hides it), so a finished box spends no
+   header height on it beyond one pill. */
+.setup {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
+  flex: 0 1 auto; min-width: fit-content; max-width: 100%;
+  overflow-x: auto; scrollbar-width: none;
+  padding: 2px 4px; border-radius: 999px;
+}
+/* `display:flex` beats `[hidden]`'s own `display:none`, so an unanswered
+   banner would sit there as a padded empty strip and cost the page its height. */
+.setup[hidden] { display: none; }
+.setup::-webkit-scrollbar { display: none; }
+.setup > * { flex: none; }
+.setup.bad {
+  padding: 2px 10px; border: 1px solid rgba(var(--amber), .45);
+  background: rgba(var(--amber), .12);
+}
+.setup.bad .chip-label { color: var(--warn); }
+.setup button {
+  padding: 2px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  font-size: var(--fs-2); background: var(--layer-1); color: var(--ink); cursor: pointer;
+}
+.setup .setup-run { border-color: rgba(var(--amber), .5); color: var(--warn); }
+.setup .setup-again { color: var(--dim); }
 
 /* One page per mode, the same panels laid out five different ways; the HUD
    grid sits behind them as a fixed pattern and shows through the gaps and the
@@ -322,6 +364,8 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
   padding: 4px 4px; border-bottom: 1px solid var(--hair);
 }
 .row:hover { background: var(--layer-2); }
+/* A notice traced back to the terminal it came from: clicking it goes there. */
+.row.to-terminal { cursor: pointer; }
 .row time { color: var(--dim); opacity: .7; font-size: var(--fs-1); }
 .tag {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; color: var(--dim);
@@ -586,6 +630,21 @@ button[disabled] { cursor: default; opacity: .5; }
   max-height: 320px; overflow: auto;
 }
 .reader-note { color: var(--dim); font-size: var(--fs-1); margin: 0 0 10px; }
+
+/* The constitution, edited in place. A textarea and nothing else: what the
+   owner types is what the prompt reads, so nothing renders in between. */
+.reader-edit {
+  display: block; width: 100%; height: calc(100% - 40px); min-height: 240px; resize: none;
+  padding: 12px 14px; background: var(--layer-2); color: var(--ink);
+  border: 1px solid var(--hair); border-radius: var(--r-s);
+  font: var(--fs-2)/1.6 var(--mono); white-space: pre-wrap;
+}
+.reader-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.reader-foot .reader-note { margin: 0; flex: 1; }
+.reader-count { color: var(--dim); font-size: var(--fs-1); }
+.reader-count.over { color: var(--bad); }
+.reader-save { padding: 4px 14px; border-radius: var(--r-s); }
+.reader-save:disabled { opacity: .45; cursor: default; }
 
 /* A note, as prose. One measure, so a page of Markdown reads like a page. */
 .md-h { margin: 18px 0 6px; font-size: var(--fs-4); color: var(--ink); letter-spacing: var(--track-tight); text-transform: none; }

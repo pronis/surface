@@ -1,0 +1,104 @@
+"""Which model answers: the local GGUFs on disk, and the cloud routes hai-context pins.
+
+Picking a local model is a backend restart, not a request field. `llama-server` loads one
+GGUF at startup (`machine/boot/units/hai-llama-server.service`) and ignores the `model` a
+chat body names — measured 2026-09-16: a request naming a model that is not loaded is
+answered by the loaded one, with the name echoed back. So the picker writes the unit's
+drop-in and restarts it, which is why only the cockpit principal may ask for it.
+
+Picking a cloud route is the opposite: nothing restarts, the turn is escalated through
+hai-context's lane (`sources.cloud_frames`), which keeps the fence, the ledger and the
+egress announcement that lane already owns.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+#: Where the GGUFs live. The unit's `LLAMA_MODEL` points into the same directory.
+MODELS_DIR = Path(os.environ.get("HAI_MODELS_DIR", "~/Documents/models")).expanduser()
+UNIT = "hai-llama-server.service"
+#: A drop-in rather than an edit of the unit: the unit is a file in this repo, symlinked
+#: into place by the installer, and a picker that rewrote it would put a runtime choice in
+#: a tracked file.
+DROP_IN = Path(
+    os.environ.get(
+        "HAI_LLAMA_DROP_IN",
+        f"~/.config/systemd/user/{UNIT}.d/override.conf",
+    )
+).expanduser()
+RESTART_TIMEOUT_S = 180.0
+
+CLOUD_PREFIX = "cloud:"
+LOCAL_PREFIX = "local:"
+
+
+def local_models(active: str | None = None) -> list[dict]:
+    """Every GGUF in `MODELS_DIR`, newest name order, with the loaded one marked.
+
+    `active` is what the engine says it is running (`sources.engine_model`), which is a
+    path on this box; a name that is not on disk simply marks nothing.
+    """
+    out = []
+    for path in sorted(MODELS_DIR.glob("*.gguf")):
+        out.append({
+            "id": LOCAL_PREFIX + str(path),
+            "name": path.name,
+            "path": str(path),
+            "active": active is not None and str(path) == active,
+        })
+    return out
+
+
+def resolve_local(choice: str) -> Path:
+    """The GGUF a `local:` choice names, or ValueError.
+
+    A trust boundary: the choice arrives from the page, and what it names is written into
+    a systemd drop-in and executed. Only a file this directory actually holds passes.
+    """
+    wanted = Path(choice.removeprefix(LOCAL_PREFIX)).expanduser()
+    for path in MODELS_DIR.glob("*.gguf"):
+        if path == wanted:
+            return path
+    raise ValueError(f"no such local model: {choice!r} (looked in {MODELS_DIR})")
+
+
+async def select_local(choice: str) -> None:
+    """Point the backend at that GGUF and restart it.
+
+    Returns when the unit is back — `systemctl restart` waits on the unit's own health
+    check, so the caller can answer with the model that is now live rather than one that
+    is still loading.
+    """
+    path = resolve_local(choice)
+    DROP_IN.parent.mkdir(parents=True, exist_ok=True)
+    DROP_IN.write_text(
+        "[Service]\n"
+        "# Written by the cockpit's model picker (hai-surface/models.py). llama-server\n"
+        "# loads one GGUF at startup, so choosing another one is this line and a restart.\n"
+        f"Environment=LLAMA_MODEL={path}\n",
+        encoding="utf-8",
+    )
+    await _systemctl("daemon-reload")
+    await _systemctl("restart", UNIT)
+
+
+async def _systemctl(*args: str) -> None:
+    process = await asyncio.create_subprocess_exec(
+        "systemctl", "--user", *args,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        out, _ = await asyncio.wait_for(process.communicate(), timeout=RESTART_TIMEOUT_S)
+    except TimeoutError:
+        process.kill()
+        raise RuntimeError(f"systemctl --user {' '.join(args)} did not finish") from None
+    if process.returncode != 0:
+        raise RuntimeError(
+            f"systemctl --user {' '.join(args)} failed: {out.decode(errors='replace')[:200]}"
+        )

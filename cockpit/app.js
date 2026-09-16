@@ -21,7 +21,7 @@
 
 import { createAvatarBridge } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerMessage, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
+import { openReader, readerMessage, renderEditor, renderEvents, renderMarkdown, renderTurns } from "./reader.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
@@ -37,7 +37,7 @@ const MAX_PANELS = 20;
 const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 
 const $ = (id) => document.getElementById(id);
-const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-count"),
+const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
   avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
@@ -48,7 +48,7 @@ const el = { strip: $("strip"), stream: $("stream"), streamCount: $("stream-coun
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
-  headTheme: $("head-theme"),
+  headTheme: $("head-theme"), modelSelect: $("model-select"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
@@ -71,11 +71,13 @@ const model = {
   page: null,            // a2ui.page value, the one authored dashboard page (PAGE_FORMAT.md)
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
+  setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context
+  models: null,          // what may answer: local GGUFs, cloud routes, and the pick
 };
 
 // Diagnostics/test hook, same spirit as the avatar's window.__avatar: read-only
@@ -176,6 +178,54 @@ function renderStrip() {
     chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
     el.strip.append(chip);
   }
+}
+
+// -- the setup banner -------------------------------------------------------
+/* The strip above says what is impaired right now; this says whether the box
+   was ever finished being installed. hai-os grades that off disk
+   (machine/install/setup_state.py) and the gateway relays it, so a box with
+   nothing running still gets a straight answer — and the button re-runs the
+   installer in the terminal panel, where step 4's key prompt and step 6's
+   doctor board are readable while they happen. */
+
+function renderSetup() {
+  const state = model.setup;
+  el.setup.replaceChildren();
+  // Nothing asked yet, or a gateway that cannot reach the check: no claim is
+  // better than a wrong one, and the strip already says the gateway is down.
+  if (!state || state.error) { el.setup.hidden = true; return; }
+  el.setup.hidden = false;
+  const short = (state.steps || []).filter((s) => !s.ok);
+  const blocking = short.filter((s) => s.blocking);
+  el.setup.className = "setup " + (blocking.length ? "bad" : "ok");
+  el.setup.append(node("span", "chip-label", blocking.length ? "setup" : "setup ok"));
+  if (!short.length) {
+    el.setup.append(node("span", "chip ok", "install.sh has finished here"));
+  }
+  for (const step of short) {
+    // A non-blocking step is the model backend: install.sh never spends its
+    // 2.9 GB, so it is named with its own command rather than counted against
+    // the banner — `fix` is that command when the check knows one.
+    const chip = node("span", "chip " + (step.blocking ? "bad" : ""));
+    chip.append(node("b", null, step.label), node("i", null, clip(step.detail)));
+    if (step.fix) chip.title = `run: ${step.fix}`;
+    else if (step.missing?.length) chip.title = `missing: ${step.missing.join(", ")}`;
+    el.setup.append(chip);
+  }
+  if (blocking.length) {
+    const run = node("button", "setup-run", "Run setup");
+    run.type = "button";
+    run.title = `re-runs ${state.root}/machine/install/install.sh in a terminal tab`;
+    // The terminal panel's own allowlist entry, started the way a launcher
+    // button starts one: this page never sends a command line.
+    run.onclick = () => window.startTerminal(state.launcher || "install");
+    el.setup.append(run);
+  }
+  const again = node("button", "setup-again", "check again");
+  again.type = "button";
+  again.title = `last checked ${state.checked || "—"}`;
+  again.onclick = () => sendQuiet({ type: "setup" });
+  el.setup.append(again);
 }
 
 async function loadDoctor() {
@@ -424,6 +474,17 @@ document.addEventListener("hai:note", (e) => {
   openReader(e.detail.title || e.detail.path, "vault note");
   readerMessage("Reading the note…");
   send({ type: "note", path: e.detail.path });
+});
+
+// The face is the handle on what the box is running under. SOUL.md is the top
+// of every prompt it builds, and the owner's rulebook is a section of it, so
+// clicking the avatar opens the constitution itself rather than a copy of it.
+let soulEditor = null;
+$("avatar-canvas")?.addEventListener("click", () => {
+  soulEditor = null;
+  openReader("SOUL.md", "the constitution — everything runs under this");
+  readerMessage("Reading the constitution…");
+  send({ type: "soul" });
 });
 
 // Phase 4's editor saves through layout.js, which has no socket of its own.
@@ -694,6 +755,64 @@ el.composeInput.addEventListener("keydown", (e) => {
   el.composeForm.requestSubmit();
 });
 
+// -- which model answers ----------------------------------------------------
+
+/* Two groups, because they are two different acts: picking a local GGUF
+   restarts the backend onto it (so the menu is disabled until the gateway
+   answers with the model that is live), picking a cloud purpose escalates the
+   next turn through hai-context instead. The gateway holds the choice — the
+   page only shows it, so a second surface agrees with this one. */
+function renderModels() {
+  const menu = el.modelSelect;
+  if (!menu) return;
+  const value = model.models;
+  menu.replaceChildren();
+  if (!value) {
+    menu.append(node("option", null, "model…"));
+    return;
+  }
+  const local = node("optgroup");
+  local.label = "local";
+  for (const m of value.local || []) {
+    const option = node("option", null, m.name);
+    option.value = m.id;
+    local.append(option);
+  }
+  if (local.children.length) menu.append(local);
+  const routes = (value.cloud || {}).routes || [];
+  if (routes.length && !(value.cloud || {}).configured) {
+    // The lane exists and is not usable — say which, rather than showing a
+    // menu with no cloud in it at all and letting it look like a missing feature.
+    const off = node("option", null,
+      (value.cloud || {}).local_only ? "cloud · off (privacy mode)" : "cloud · off (no key)");
+    off.disabled = true;
+    menu.append(off);
+  }
+  if ((value.cloud || {}).configured && routes.length) {
+    const cloud = node("optgroup");
+    cloud.label = "cloud";
+    for (const route of routes) {
+      const option = node("option", null, `${route.purpose} · ${route.model}`);
+      option.value = route.id;
+      cloud.append(option);
+    }
+    menu.append(cloud);
+  }
+  if (!menu.children.length) menu.append(node("option", null, "no model"));
+  menu.value = value.selected || "";
+  menu.disabled = false;
+  menu.title = value.error ? value.error : "Which model answers";
+}
+
+if (el.modelSelect) {
+  el.modelSelect.onchange = () => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    // Loading a GGUF takes seconds; the menu says so rather than looking idle.
+    el.modelSelect.disabled = true;
+    socket.send(JSON.stringify({ type: "model.select", model: el.modelSelect.value }));
+  };
+}
+
 // -- the dock's two lines ---------------------------------------------------
 
 /* What the box is doing right now. The activity feed already carries it — a
@@ -865,6 +984,11 @@ function connect() {
     socket.send(JSON.stringify({ type: "policy" }));
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
     socket.send(JSON.stringify({ type: "jobs" }));
+    // Whether install.sh ever finished here — asked on open, and again from
+    // the banner's own button after a run.
+    socket.send(JSON.stringify({ type: "setup" }));
+    // Which model answers, for the header's menu.
+    socket.send(JSON.stringify({ type: "models" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -1117,7 +1241,25 @@ function custom(ev) {
        branch here, so it went nowhere — the dock is where it belongs. */
     const said = [value.summary, value.body].filter(Boolean).join(" — ");
     showSaid(`${value.app || "hai"}: ${said}`, true);
-    pushRow("notice", value.app || "hai", said, ev.timestamp);
+    const row = pushRow("notice", value.app || "hai", said, ev.timestamp);
+    // Sent from inside a cockpit terminal (the surface traced it there): the
+    // row is a way back to that terminal, as the toast beside the orb is.
+    if (value.terminal) {
+      row.classList.add("to-terminal");
+      row.title = `Open ${value.terminal}`;
+      row.addEventListener("click", () => window.openTerminal?.(value.terminal));
+    }
+  } else if (ev.name === "models.list") {
+    // A refused pick answers on this same name with an error and no menu (private_async);
+    // the menu that is drawn stays, and the gateway is asked what is actually live.
+    if (value.error) {
+      el.modelSelect.disabled = false;
+      el.modelSelect.title = value.error;
+      socket.send(JSON.stringify({ type: "models" }));
+    } else {
+      model.models = value;
+      renderModels();
+    }
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();
@@ -1133,6 +1275,20 @@ function custom(ev) {
         `${value.agent} · ${shortProject(value.project)} · ${value.messages} messages`);
       renderTurns(host, value);
     }
+  } else if (ev.name === "soul.read") {
+    if (value.error) readerMessage(value.error);
+    else {
+      soulEditor = renderEditor(
+        openReader(value.title, value.path),
+        { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
+        (text) => send({ type: "soul.save", text }),
+      );
+    }
+  } else if (ev.name === "soul.saved") {
+    // The save answers with the file as it now stands, so a refusal leaves the
+    // owner's own text in the box to fix rather than throwing it away.
+    if (!soulEditor) return;
+    soulEditor.done(value.error ? value.error : "Saved — the rulebook is mirrored to the vault.");
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
@@ -1148,6 +1304,9 @@ function custom(ev) {
     researchError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
+  } else if (ev.name === "setup.read") {
+    model.setup = value;
+    renderSetup();
   } else if (ev.name === "jobs.read") {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {
@@ -1156,6 +1315,7 @@ function custom(ev) {
 }
 
 renderStrip();
+renderSetup();
 renderApprovals();
 renderLedger();
 renderSenses();

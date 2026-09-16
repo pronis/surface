@@ -39,12 +39,31 @@ try {
        Outside <main>, so it is never a GridStack item and needs no page entry
        to stay visible in every one of them. -->
   <section id="strip" class="strip"></section>
+  <!-- The other question the strip does not answer: is this box installed, or
+       only running. hai-os's own machine/install/setup_state.py grades the
+       installer's six steps off disk and the gateway relays it (setup.py);
+       the button starts the installer in the terminal panel's `install`
+       launcher, so the run is watched rather than fired off into a route.
+       Beside the strip, outside <main>, for the same reason it is: no page
+       entry, visible in every layout. -->
+  <section id="setup" class="setup" hidden></section>
   <!-- Two controls the closed always-on window already carries (its own mic,
        BODY-PLAN.md) or is about to (Phase 4's edit mode), pulled forward onto
        the open window too rather than left reachable from only one of them.
        Immediately left of the face, mic nearest it, because the gesture "talk
        to the box" belongs beside the thing that is listening. -->
   <div id="head-controls" class="head-controls">
+    <!-- Which model answers, in the header rather than in a panel: it applies to
+         every thread on the page and to the orb's own turns, so it belongs where
+         the face and the mic are, not inside one layout's Talk panel. Inside this
+         strip rather than beside it — the strip is anchored to the face's left
+         edge and grows leftwards, so it needs no offset of its own. The local
+         entries are the GGUFs on disk (picking one restarts the backend onto
+         it); the cloud entries are hai-context's pinned escalation purposes. -->
+    <select id="model-select" class="model-select" title="Which model answers"
+            aria-label="Which model answers">
+      <option value="">model…</option>
+    </select>
     <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">

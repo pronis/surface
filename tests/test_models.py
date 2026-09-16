@@ -1,0 +1,207 @@
+"""The model picker: what may answer, and what picking one actually does."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from hai_surface import models, sources
+from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from hai_surface.gateway import Gateway, _Client
+
+GATEWAY_TOKEN = "gateway-secret"
+SURFACE_TOKEN = "surface-secret"
+LEDGER = {
+    "configured": True,
+    "local_only": False,
+    "routes": [{"purpose": "reason", "model": "deepseek/deepseek-v4-flash"}],
+}
+
+
+def config() -> Config:
+    return Config(
+        tokens={GATEWAY: GATEWAY_TOKEN, SURFACE: SURFACE_TOKEN, COCKPIT: "c"},
+        host="127.0.0.1",
+        port=0,
+    )
+
+
+@pytest.fixture
+def models_dir(tmp_path, monkeypatch):
+    for name in ("NVIDIA-Nemotron-3-Nano-4B.gguf", "Qwen3-0.6B-Q8_0.gguf", "notes.txt"):
+        (tmp_path / name).write_text("x")
+    monkeypatch.setattr(models, "MODELS_DIR", tmp_path)
+    return tmp_path
+
+
+def test_the_menu_lists_the_ggufs_on_disk_and_marks_the_loaded_one(models_dir):
+    listed = models.local_models(str(models_dir / "Qwen3-0.6B-Q8_0.gguf"))
+
+    assert [m["name"] for m in listed] == [
+        "NVIDIA-Nemotron-3-Nano-4B.gguf", "Qwen3-0.6B-Q8_0.gguf",
+    ]
+    assert [m["active"] for m in listed] == [False, True]
+
+
+def test_a_model_the_directory_does_not_hold_is_refused(models_dir, tmp_path):
+    """The choice arrives from the page and is written into a systemd drop-in."""
+    outsider = tmp_path.parent / "elsewhere.gguf"
+    outsider.write_text("x")
+
+    with pytest.raises(ValueError):
+        models.resolve_local(models.LOCAL_PREFIX + str(outsider))
+
+
+async def test_picking_a_local_model_points_the_unit_at_it_and_restarts(
+    models_dir, tmp_path, monkeypatch
+):
+    ran: list[tuple[str, ...]] = []
+    drop_in = tmp_path / "drop" / "override.conf"
+    monkeypatch.setattr(models, "DROP_IN", drop_in)
+    monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
+
+    await models.select_local(models.LOCAL_PREFIX + str(models_dir / "Qwen3-0.6B-Q8_0.gguf"))
+
+    assert f"Environment=LLAMA_MODEL={models_dir / 'Qwen3-0.6B-Q8_0.gguf'}" in drop_in.read_text()
+    assert ran == [("daemon-reload",), ("restart", models.UNIT)]
+
+
+async def _noop(ran: list, args: tuple) -> None:
+    ran.append(args)
+
+
+async def test_the_cloud_routes_are_read_under_the_surface_principal():
+    seen: list[httpx.Request] = []
+
+    def context(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=LEDGER)
+
+    options = await sources.cloud_options(config(), transport=httpx.MockTransport(context))
+
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    assert options["configured"] is True
+    assert options["routes"] == [
+        {"id": "cloud:reason", "purpose": "reason", "model": "deepseek/deepseek-v4-flash"}
+    ]
+
+
+async def test_a_privacy_locked_box_offers_no_cloud_route():
+    """`local_only` is hai-context refusing to build the upstream at all."""
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(200, json={**LEDGER, "local_only": True})
+    )
+
+    options = await sources.cloud_options(config(), transport=transport)
+
+    assert options["configured"] is False
+
+
+async def test_a_cloud_pick_leaves_by_the_escalation_lane_as_the_gateway():
+    seen: list[httpx.Request] = []
+
+    def context(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={
+            "id": "chatcmpl-cloud-1",
+            "choices": [{"message": {"role": "assistant", "content": "the answer"},
+                         "finish_reason": "stop"}],
+            "usage": {"total_tokens": 12},
+        })
+
+    sources._engine_model = None
+    frames = [
+        frame
+        async for frame in sources.chat_frames(
+            config(),
+            {"type": "chat", "model": "cloud:reason",
+             "messages": [{"role": "user", "content": "hi"}]},
+            transport=httpx.MockTransport(context),
+        )
+    ]
+
+    assert seen[0].url.path == "/v1/chat/completions"
+    assert str(seen[0].url).startswith(sources.CONTEXT_URL)
+    assert seen[0].headers["x-hai-escalate"] == "reason"
+    assert seen[0].headers["authorization"] == f"Bearer {GATEWAY_TOKEN}"
+    assert json.loads(seen[0].content)["messages"] == [{"role": "user", "content": "hi"}]
+    # One chunk, shaped like the stream's: START/CONTENT/END all fold out of it.
+    assert len(frames) == 1
+    assert frames[0]["choices"][0]["delta"]["content"] == "the answer"
+    assert frames[0]["choices"][0]["finish_reason"] == "stop"
+
+
+async def test_a_refused_escalation_is_raised_in_hai_contexts_own_words():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(
+        402, json={"error": {"message": "per-day cap reached"}}
+    ))
+
+    with pytest.raises(RuntimeError, match="per-day cap reached"):
+        async for _ in sources.chat_frames(
+            config(), {"model": "cloud:reason", "messages": []}, transport=transport
+        ):
+            pass
+
+
+async def test_only_the_cockpit_may_choose_the_model():
+    """A local pick restarts a systemd unit, and the metered terminal's child
+    holds the surface token — same reason the agent policy is the cockpit's."""
+    gateway = Gateway(config())
+
+    with pytest.raises(PermissionError):
+        await gateway.select_model(_Client(SURFACE), {"model": "cloud:reason"})
+
+
+async def test_a_cloud_purpose_nobody_pinned_is_refused(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "cloud_options", _options)
+
+    with pytest.raises(ValueError):
+        await gateway.select_model(_Client(COCKPIT), {"model": "cloud:invent-one"})
+    assert gateway._cloud_purpose is None
+
+
+async def _options(_config, **_kwargs) -> dict:
+    return {"configured": True, "local_only": False,
+            "routes": [{"id": "cloud:reason", "purpose": "reason", "model": "m"}]}
+
+
+async def test_a_chosen_cloud_route_carries_the_next_turn(models_dir, monkeypatch):
+    """The pick is the box's, not the client's: it reaches the engine call as the
+    request's model, which is what `chat_frames` branches on."""
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "cloud_options", _options)
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    sent: list[dict] = []
+
+    async def chat(request):
+        sent.append(request)
+        return
+        yield  # pragma: no cover - an empty async generator
+
+    gateway._chat = chat
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": "cloud:reason"})
+    assert menu["selected"] == "cloud:reason"
+
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+    assert sent[0]["model"] == "cloud:reason"
+
+    # And back to local: the pick is cleared, so the engine answers again.
+    monkeypatch.setattr(models, "select_local", _select_local)
+    await gateway.select_model(
+        _Client(COCKPIT),
+        {"model": models.LOCAL_PREFIX + str(models_dir / "Qwen3-0.6B-Q8_0.gguf")},
+    )
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+    assert "model" not in sent[1]
+
+
+async def _engine_model(_config, **_kwargs) -> str:
+    return "/models/whatever.gguf"
+
+
+async def _select_local(_choice: str) -> None:
+    await asyncio.sleep(0)

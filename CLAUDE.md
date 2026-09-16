@@ -38,6 +38,8 @@ own rules are in `../CLAUDE.md`.
 
 ## The cockpit page
 
+- `llama-server` ignores the `model` a chat body names and answers with the GGUF it loaded at startup; switching local models is `LLAMA_MODEL` in the unit's drop-in plus a restart (`src/hai_surface/models.py`).
+- A `cloud:<purpose>` model name is not an engine's: `sources.chat_frames` sends that turn down hai-context's escalation lane as the `gateway` principal, with no agent loop, tools or memory tiers behind it.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
@@ -63,6 +65,7 @@ own rules are in `../CLAUDE.md`.
 
 ## Checks
 
+- A failing leg of `cockpit/check.sh` leaves its server holding :38700, so the next run dies on "Address already in use" — kill `python3 selftest.py` before re-running.
 - A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
 - A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.
 - `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.

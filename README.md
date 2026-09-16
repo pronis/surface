@@ -167,6 +167,22 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   the engine refuses the write from any principal its
   `security.policy_write_principals` does not name.
 
+**The model menu** sits in the header, beside the face, because the choice is
+the box's rather than one panel's: a turn typed in the cockpit and a turn spoken
+at the orb go to whatever it names. It lists two different things. A *local*
+entry is one of the GGUFs in `~/Documents/models` (`HAI_MODELS_DIR`); picking
+one writes `LLAMA_MODEL` into `hai-llama-server.service`'s drop-in and restarts
+the unit, because `llama-server` loads a single model at startup and ignores the
+`model` a chat body names. A *cloud* entry is one of hai-context's pinned
+escalation purposes, listed from the cloud ledger the trust poll already reads
+and shown as off, with the reason, when the lane has no key or the box is in
+privacy mode; picking one sends the next turns through that lane — the fence,
+the ledger and the egress announcement all still apply, but the engine's agent
+loop, tools and memory tiers do not, since that lane answers the thread
+directly. The pick lives on the gateway (`models` reads the menu,
+`model.select` changes it, both the cockpit principal's alone, and a restart
+falls back to local).
+
 **The reader** is one overlay, shared by the three things you read rather than
 watch: a past coding session, a logged gateway run, and a vault note clicked on
 the board. It is translucent and sits over the page it was opened from, so
@@ -334,6 +350,20 @@ There the name is held by the Omarchy shell — one quickshell process that is
 also the bar, the launcher and the lock screen — so route 1 cannot take it
 without taking the desktop down with it, and `dbus/install.sh` refuses to try.
 Route 2 delivers the same notifications to the avatar and asks for nothing.
+
+A notification sent from inside a cockpit terminal leads back to that terminal.
+On route 1 the daemon asks the bus which process sent the call
+(`GetConnectionUnixProcessID`) and walks that pid's parents until one of them is
+a tmux pane of a cockpit session, so a hook's `notify-send` — a grandchild of
+the program in the pane — is traced as well as the program itself. The session
+name rides the frame as `terminal`, and because it is read off the process tree
+rather than off anything the notification says, a notification cannot point a
+click at a terminal it did not come from. Clicking the card beside the orb opens
+the cockpit at `?terminal=<session>` (`window/hai_window.py`), and
+`cockpit/terminal.js` brings the mode carrying the terminal panel forward and
+selects that tab; a notice row in the activity stream takes the same way in
+through `window.openTerminal(name)`. Route 2 sees no sender pid, so a
+notification watched on the bus carries no terminal and its card stays inert.
 
 Both bodies run on that one module. `avatar/rive/index.html` (Blueprint slot 9)
 calls the same `attachAvatarBridge()`, so the cockpit socket, the native window

@@ -21,8 +21,11 @@ from hai_surface import (
     dial,
     jobs,
     layout,
+    models,
     notes,
     research,
+    setup,
+    soul,
     sources,
     terminal,
     transcripts,
@@ -239,6 +242,12 @@ class Gateway:
         # or raced against it (both would write into the same wiki slug logic
         # hai-research owns, which this gateway has no business arbitrating).
         self._research_task: asyncio.Task | None = None
+        # The cloud purpose the owner picked in the cockpit's model menu, or None for
+        # "the local backend answers". Held here rather than per client, because the
+        # choice is the box's — a turn spoken at the orb goes to the same model as one
+        # typed in the cockpit. Not persisted: a restart falls back to local, which is
+        # the cheaper and more private of the two.
+        self._cloud_purpose: str | None = None
 
     # -- ingest -------------------------------------------------------------
 
@@ -410,6 +419,12 @@ class Gateway:
             await self.run_chat(message)
         elif kind == "approval":
             await self.resolve_approval(message)
+        elif kind == "models":
+            await self.private_async(connection, "models.list", self.model_menu)
+        elif kind == "model.select":
+            await self.private_async(
+                connection, "models.list", lambda: self.select_model(client, message)
+            )
         elif kind == "sessions":
             await connection.send(json.dumps(self._session_list()))
         elif kind == "replay":
@@ -431,6 +446,14 @@ class Gateway:
         elif kind == "note":
             await self.private(connection, "note.read",
                                lambda: notes.read(str(message.get("path") or "")))
+        elif kind == "soul":
+            # The constitution the prompt is built from, answered only to the
+            # client that asked: it carries the owner's rulebook, and a file
+            # that outranks everything else in a turn is not an event.
+            await self.private(connection, "soul.read", soul.read)
+        elif kind == "soul.save":
+            await self.private(connection, "soul.saved",
+                               lambda: soul.write(message.get("text")))
         elif kind == "layout":
             # The owner's own arrangement of the page, answered only to the
             # client that asked for it — `private`, not `emit`, for the same
@@ -484,6 +507,11 @@ class Gateway:
         elif kind in ("policy.rule", "policy.bar"):
             await self.private_async(connection, "policy.read",
                                      lambda: self.write_policy(client, kind, message))
+        elif kind == "setup":
+            # Has install.sh finished on this box — asked of hai-os's own check,
+            # private like a layout: nothing happened, and every open client
+            # asks for itself on connect anyway.
+            await self.private_async(connection, "setup.read", setup.read)
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":
@@ -511,6 +539,55 @@ class Gateway:
             body = {"context": message.get("context"), "bar": message.get("bar")}
             await sources.write_policy(self.config, "bar", body)
         return await sources.read_policy(self.config)
+
+    async def model_menu(self) -> dict:
+        """What may answer this box, and what is answering it now.
+
+        Two lists, because they are two different acts: a local model is the GGUF
+        `llama-server` has loaded (choosing another restarts it), a cloud route is one of
+        hai-context's pinned purposes (choosing one escalates the next turn instead).
+        """
+        active = await sources.engine_model(self.config)
+        try:
+            cloud = await sources.cloud_options(self.config)
+        except Exception as exc:  # noqa: BLE001 - hai-context down is "no cloud", not an error page
+            logger.info("cloud routes unreadable (%s); offering local only", exc)
+            cloud = {"configured": False, "local_only": False, "routes": []}
+        local = models.local_models(active)
+        if self._cloud_purpose:
+            selected = models.CLOUD_PREFIX + self._cloud_purpose
+        else:
+            selected = next((m["id"] for m in local if m["active"]), "")
+        return {"local": local, "cloud": cloud, "selected": selected, "active": active}
+
+    async def select_model(self, client: _Client, message: dict) -> dict:
+        """Point the box at one model, answered with the menu as it now stands.
+
+        The cockpit's principal only, same as the agent policy: choosing a local model
+        restarts a systemd unit, and the metered terminal's child holds the surface token.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(
+                f"principal {client.principal!r} may not choose the model"
+            )
+        choice = str(message.get("model") or "")
+        if choice.startswith(models.CLOUD_PREFIX):
+            purpose = choice.removeprefix(models.CLOUD_PREFIX)
+            options = await sources.cloud_options(self.config)
+            known = {str(route["purpose"]) for route in options["routes"]}
+            if not options["configured"] or purpose not in known:
+                raise ValueError(
+                    f"no cloud route {purpose!r} to pick"
+                    + ("" if options["configured"] else " (the cloud lane is not configured)")
+                )
+            self._cloud_purpose = purpose
+        else:
+            await models.select_local(choice)
+            # The backend is a different process on a different GGUF now, and what the
+            # engine answers about itself is cached for the life of this one.
+            sources.forget_engine_model()
+            self._cloud_purpose = None
+        return await self.model_menu()
 
     async def private(
         self, connection: ServerConnection, name: str, produce: Callable[[], dict]
@@ -1021,6 +1098,11 @@ class Gateway:
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""
+        # The owner's pick travels as the request's model, which is what `chat_frames`
+        # branches on — a `cloud:` name leaves by hai-context's escalation lane, anything
+        # else by the engine. A caller naming its own model still wins.
+        if self._cloud_purpose and not request.get("model"):
+            request = {**request, "model": models.CLOUD_PREFIX + self._cloud_purpose}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]

@@ -16,7 +16,8 @@ from pathlib import Path
 import httpx
 import websockets
 
-from hai_surface.config import COCKPIT, SURFACE, Config, token_for
+from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
+from hai_surface.models import CLOUD_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -394,10 +395,103 @@ async def engine_model(
     return model
 
 
+def forget_engine_model() -> None:
+    """Drop the cached answer — the backend was just restarted onto another GGUF."""
+    global _engine_model
+    _engine_model = None
+
+
+async def cloud_options(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """The cloud lane as the picker needs it: is it usable, and what are its purposes.
+
+    Off the same `/v1/cloud/ledger` body the budget poll already reads, under the same
+    `surface` principal — reading the routes is not escalating on them.
+    """
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/cloud/ledger", headers=headers)
+        response.raise_for_status()
+        body = response.json()
+    return {
+        "configured": bool(body.get("configured")) and not body.get("local_only"),
+        "local_only": bool(body.get("local_only")),
+        "routes": [
+            {
+                "id": CLOUD_PREFIX + str(route.get("purpose")),
+                "purpose": route.get("purpose"),
+                "model": route.get("model"),
+            }
+            for route in body.get("routes") or []
+        ],
+    }
+
+
+async def cloud_frames(
+    config: Config, request: dict, purpose: str, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """One turn through hai-context's escalation lane, yielded as a single chunk.
+
+    The lane answers whole rather than streaming, and it assembles the cloud-bound prompt
+    itself from the provenance-filtered scroll — so this sends the turn and reads one
+    answer, it does not compose a body. The principal is `gateway`, the only one
+    hai-context lets escalate for any purpose.
+
+    This is not the engine's path: no tools, no agent loop, no memory tiers — the cloud
+    model answers the thread and nothing else.
+    """
+    headers = {
+        "Authorization": f"Bearer {token_for(config.tokens, GATEWAY)}",
+        "x-hai-escalate": purpose,
+        "x-hai-escalate-reason": "the owner picked this model in the cockpit",
+    }
+    body = {
+        "model": CLOUD_PREFIX + purpose,
+        "messages": [
+            {"role": m.get("role"), "content": m.get("content")}
+            for m in request.get("messages") or []
+        ],
+    }
+    async with httpx.AsyncClient(timeout=None, transport=transport) as client:
+        response = await client.post(
+            f"{CONTEXT_URL}/v1/chat/completions", json=body, headers=headers
+        )
+    payload = response.json() if response.content else {}
+    if response.is_error:
+        error = payload.get("error") if isinstance(payload, dict) else None
+        detail = error.get("message") if isinstance(error, dict) else None
+        raise RuntimeError(f"cloud turn refused: {detail or response.text[:200]}")
+    choices = payload.get("choices") or [{}]
+    content = str((choices[0].get("message") or {}).get("content") or "")
+    yield {
+        "id": str(payload.get("id") or "chatcmpl-cloud"),
+        "choices": [
+            {
+                "index": 0,
+                "delta": {"role": "assistant", "content": content},
+                "finish_reason": choices[0].get("finish_reason") or "stop",
+            }
+        ],
+        "usage": payload.get("usage"),
+    }
+
+
 async def chat_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
-    """POST one chat turn and yield its frames as `{...chunk}` or `{event, data}`."""
+    """POST one chat turn and yield its frames as `{...chunk}` or `{event, data}`.
+
+    A `cloud:<purpose>` model is not a name any engine owns: it is the cockpit's way of
+    saying "this turn escalates", and it leaves by hai-context's lane instead.
+    """
+    picked = str(request.get("model") or "")
+    if picked.startswith(CLOUD_PREFIX):
+        async for frame in cloud_frames(
+            config, request, picked.removeprefix(CLOUD_PREFIX), transport=transport
+        ):
+            yield frame
+        return
     headers = {"Accept": "text/event-stream"}
     if config.openjarvis_key:
         headers["Authorization"] = f"Bearer {config.openjarvis_key}"

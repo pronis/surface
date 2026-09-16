@@ -41,6 +41,7 @@ own rules are in `../CLAUDE.md`.
 - `llama-server` ignores the `model` a chat body names and answers with the GGUF it loaded at startup; switching local models is `LLAMA_MODEL` in the unit's drop-in plus a restart (`src/hai_surface/models.py`).
 - A `cloud:<purpose>` model name is not an engine's: `sources.chat_frames` sends that turn down hai-context's escalation lane as the `gateway` principal, with no agent loop, tools or memory tiers behind it.
 - Clicking the face opens `SOUL.md` editable (`src/hai_surface/soul.py`): a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
+- That save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.

@@ -596,7 +596,8 @@ class Handler(BaseHTTPRequestHandler):
                 # which is what re-baselines the editor's Save button.
                 soul_frames.append(message)
                 reply = {"type": "CUSTOM", "name": "soul.saved",
-                         "value": {**SOUL_VIEW, "text": message.get("text"), "drift": False}}
+                         "value": {**SOUL_VIEW, "text": message.get("text"), "drift": False,
+                                   "personas": "owner    SOUL.md, USER.md"}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "layout.save":
@@ -1322,8 +1323,8 @@ def main() -> int:
             return fail(f"soul.save did not arrive at the fake gateway intact: {soul_frames}")
         saved = until(lambda: cdp.evaluate(SOUL_OPEN),
                       lambda v: bool(v and v.get("status").startswith("Saved")), 5)
-        if not saved or not saved.get("status", "").startswith("Saved"):
-            return fail(f"the editor never reported the save back: {saved}")
+        if not saved or "owner    SOUL.md" not in saved.get("status", ""):
+            return fail(f"the editor never reported which personas the save rewrote: {saved}")
         cdp.evaluate("document.getElementById('reader-close').click(); null")
 
         # The header controls: reachable (inside <header>, left of the face

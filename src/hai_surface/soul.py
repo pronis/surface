@@ -21,6 +21,8 @@ Two things this module owns that a plain file write would not:
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 from . import notes
@@ -34,6 +36,13 @@ RULEBOOK_NOTE = "Work/Plans/HAI OS/Hai OS RULEBOOK.md"
 #: The tag the vault note carries for his own search; it is his filing, not a
 #: rule, so it never rides into the prompt and is put back on every mirror.
 NOTE_TAG = "#important"
+#: The composer beside the constitution (`machine/alignment/compose.py`), which
+#: splits it per audience into the engine's `personas/<audience>/` directories.
+#: Run as a process, not imported: it lives in another repo, and it is stdlib
+#: only, so any interpreter on this box can run it.
+COMPOSE_PY = "compose.py"
+COMPOSE_TIMEOUT_S = 20.0
+
 #: `[system_prompt] soul_max_chars` in `~/.openjarvis/config.toml`. Restated
 #: rather than parsed: this sidecar does not read the engine's config, the same
 #: reason `dial.py` restates `trust.py`'s dial names.
@@ -119,12 +128,65 @@ def write(text: object) -> dict:
     body = rules(text)  # raises before anything is written if the heading is gone
     if not body:
         raise SoulError(f"{RULEBOOK_HEADING} is empty")
+    _check(text)
     target = path()
     tmp = target.with_suffix(".md.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
     _mirror(body)
-    return read()
+    result = read()
+    result["personas"] = _compose()
+    return result
+
+
+def _composer() -> Path:
+    """`machine/alignment/compose.py`, found from the constitution beside it
+    rather than from a second configured path that could name another tree."""
+    return path().parent.parent / COMPOSE_PY
+
+
+def _run_composer(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(  # noqa: S603 - a fixed script beside the constitution
+        [sys.executable, str(_composer()), *args],
+        input=stdin, capture_output=True, text=True,
+        timeout=COMPOSE_TIMEOUT_S, check=False,
+    )
+
+
+def _check(text: str) -> None:
+    """Refuse a constitution that cannot be composed, before it reaches disk.
+
+    A section with no `**Audience:**` line, or one naming an audience that does
+    not exist, would otherwise save fine and leave every persona directory stale
+    at the previous edit — two disagreeing constitutions, with nothing inside a
+    turn able to see it.
+    """
+    if not _composer().is_file():
+        return  # a checkout without the composer saves exactly as it did before
+    try:
+        done = _run_composer("--check", stdin=text)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SoulError(f"could not check the constitution: {exc}") from exc
+    if done.returncode != 0:
+        raise SoulError(done.stderr.strip() or "the constitution does not compose")
+
+
+def _compose() -> str:
+    """Rewrite the per-audience personas, and say what happened.
+
+    Reported rather than raised: the constitution is already saved and correct
+    at this point, so a composer that fails here is a stale-personas warning for
+    the owner to see, not a reason to claim the save did not happen.
+    """
+    if not _composer().is_file():
+        return "composer not found — personas not rewritten"
+    try:
+        done = _run_composer()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"personas not rewritten: {exc}"
+    if done.returncode != 0:
+        return f"personas not rewritten: {done.stderr.strip()}"
+    return " · ".join(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
 def _mirror(body: str) -> None:
@@ -142,4 +204,7 @@ def _mirror(body: str) -> None:
     tmp.replace(target)
 
 
-__all__ = ["MAX_CHARS", "RULEBOOK_HEADING", "RULEBOOK_NOTE", "SoulError", "read", "write", "rules"]
+__all__ = [
+    "MAX_CHARS", "RULEBOOK_HEADING", "RULEBOOK_NOTE",
+    "SoulError", "read", "rules", "write",
+]

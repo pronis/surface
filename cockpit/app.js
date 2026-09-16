@@ -1288,7 +1288,11 @@ function custom(ev) {
     // The save answers with the file as it now stands, so a refusal leaves the
     // owner's own text in the box to fix rather than throwing it away.
     if (!soulEditor) return;
-    soulEditor.done(value.error ? value.error : "Saved — the rulebook is mirrored to the vault.");
+    // What the personas line says is what each audience will actually be handed
+    // on the next turn — the one part of a save nothing else on the page shows.
+    soulEditor.done(value.error
+      ? value.error
+      : `Saved · rulebook mirrored to the vault${value.personas ? ` · ${value.personas}` : ""}`);
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);

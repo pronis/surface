@@ -90,3 +90,60 @@ def test_write_refuses_a_soul_with_the_rulebook_heading_gone(box):
 
     assert md.read_text() == SOUL
     assert note.read_text() == before
+
+
+FAKE_COMPOSER = '''import sys
+if "--check" in sys.argv[1:]:
+    text = sys.stdin.read()
+    if "## House style" in text:
+        print("section 'House style' has no **Audience:** line", file=sys.stderr)
+        raise SystemExit(1)
+    raise SystemExit(0)
+print("owner    SOUL.md, USER.md")
+print("unknown  SOUL.md")
+'''
+
+
+@pytest.fixture
+def composed(tmp_path, monkeypatch):
+    """The real directory shape: the composer sits one level above the
+    `proposals/` directory holding the constitution, which is how `soul.py`
+    finds it without a second configured path."""
+    proposals = tmp_path / "alignment" / "proposals"
+    proposals.mkdir(parents=True)
+    md = proposals / "SOUL.md"
+    md.write_text(SOUL)
+    (tmp_path / "alignment" / "compose.py").write_text(FAKE_COMPOSER)
+    vault = tmp_path / "vault"
+    (vault / RULEBOOK_NOTE).parent.mkdir(parents=True)
+    monkeypatch.setenv("HAI_SOUL_MD", str(md))
+    monkeypatch.setenv("HAI_VAULT", str(vault))
+    return md, vault / RULEBOOK_NOTE
+
+
+def test_a_save_rewrites_the_per_audience_personas(composed):
+    out = soul.write(SOUL)
+    assert out["personas"] == "owner    SOUL.md, USER.md · unknown  SOUL.md"
+
+
+def test_a_constitution_that_does_not_compose_never_reaches_disk(composed):
+    """An untagged section would otherwise save fine and leave every persona
+    directory stale at the previous edit — two disagreeing constitutions."""
+    md, note = composed
+    soul.write(SOUL)
+    before, note_before = md.read_text(), note.read_text()
+
+    with pytest.raises(SoulError, match="House style"):
+        soul.write(SOUL + "\n## House style\n\nNo audience line.\n")
+
+    assert md.read_text() == before
+    assert note.read_text() == note_before
+
+
+def test_a_checkout_without_the_composer_saves_as_it_did_before(box):
+    """`box` has no compose.py beside it: the save must still work, so a
+    checkout that predates the composer is not bricked by it."""
+    md, _ = box
+    out = soul.write(SOUL)
+    assert md.read_text() == SOUL
+    assert "composer not found" in out["personas"]

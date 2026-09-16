@@ -65,7 +65,7 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"error": "...", "allowed": [...]}   allowed only on a bad key
 
 A tmux session outlives its socket but not a reboot, so what was open is also
-written down: `.hai-terminals/sessions.json` in the composition root holds one
+written down: `.hai-shared/terminals/sessions.json` in the composition root holds one
 record per live session, and the first socket to connect against a tmux server
 with nothing in it starts them again. Claude Code comes back as the same
 conversation because the id is ours to mint (`--session-id`, then `--resume`);
@@ -183,7 +183,7 @@ class TerminalError(RuntimeError):
 #: nothing here: `~/.claude/projects` already syncs.
 STATE_DIR = Path(
     os.environ.get("HAI_TERMINAL_STATE")
-    or Path(__file__).resolve().parents[3] / ".hai-terminals"
+    or Path(__file__).resolve().parents[3] / ".hai-shared" / "terminals"
 )
 #: Name to `{key, cwd, session_id}` for every session meant to survive the
 #: tmux server dying. tmux itself is still the truth about what is *live*

@@ -64,6 +64,16 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"stopped": "<name>"}
           {"error": "...", "allowed": [...]}   allowed only on a bad key
 
+A tmux session outlives its socket but not a reboot, so what was open is also
+written down: `.hai-terminals/sessions.json` in the composition root holds one
+record per live session, and the first socket to connect against a tmux server
+with nothing in it starts them again. Claude Code comes back as the same
+conversation because the id is ours to mint (`--session-id`, then `--resume`);
+omp has no such flag, so each tab is given a session directory of its own and
+resumes the newest transcript in it. Both places are inside Syncthing folders —
+`~/.claude/projects` for one, this repo for the other — so a tab opened on one
+box comes back on the other with its history.
+
 Where a launcher starts is the one thing the socket does choose. A directory is
 not a command, so this does not widen what may run; it is still confined to the
 owner's home, because a path from the page has no business naming `/etc`.
@@ -87,6 +97,7 @@ import subprocess
 import termios
 import time
 import tomllib
+import uuid
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -161,6 +172,26 @@ SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 
 class TerminalError(RuntimeError):
     """The launcher table cannot be used as given."""
+
+
+#: Where a terminal's own resumable state lives: the record of what was open
+#: (`sessions.json`) and, for omp, one session directory per tab. It sits
+#: inside the composition root rather than under `~/.local/state/hai` because
+#: this directory is a Syncthing folder and that one is not — a tab opened on
+#: one box is meant to come back on the other, and omp's transcript has to
+#: travel with it for `--resume` to have anything to read. Claude Code needs
+#: nothing here: `~/.claude/projects` already syncs.
+STATE_DIR = Path(
+    os.environ.get("HAI_TERMINAL_STATE")
+    or Path(__file__).resolve().parents[3] / ".hai-terminals"
+)
+#: Name to `{key, cwd, session_id}` for every session meant to survive the
+#: tmux server dying. tmux itself is still the truth about what is *live*
+#: (`_list_sessions`); this file only says what should be brought back.
+SESSIONS_FILE = "sessions.json"
+#: The launchers that carry a conversation worth resuming. Everything else in
+#: the table is a command that is cheap to simply run again.
+OMP_KEYS = frozenset({"omp", "omp-hai"})
 
 
 #: A custom terminal's own key: lowercase, short, no path or shell characters
@@ -470,19 +501,144 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     return f"hai-{key}-{n}"
 
 
-def _argv_for(key: str, spec: dict[str, Any], dream_toml: str | None) -> list[str]:
-    """`spec["argv"]`, with the owner's current dial folded in.
+def _argv_for(
+    key: str,
+    spec: dict[str, Any],
+    dream_toml: str | None,
+    extra: list[str] | None = None,
+) -> list[str]:
+    """`spec["argv"]`, with the owner's current dial and any resume flags folded in.
 
     Read fresh at every spawn rather than once at `load_table` time: the whole
     point of a click-to-switch dial is that the next terminal an already-open
     page starts picks it up without a reconnect.
     """
-    argv = spec["argv"]
+    argv = [*spec["argv"], *(extra or [])]
     if key != CLAUDE_KEY or not dream_toml:
         return argv
     if read_dial(dream_toml) == "experimental":
         return [*argv, SKIP_PERMISSIONS_FLAG]
     return argv
+
+
+def _records() -> dict[str, dict[str, Any]]:
+    """What was open last time this box (or the other one) had the cockpit up.
+
+    A missing or unreadable file is an empty answer, never an error: nothing
+    here is worth refusing to open a terminal over.
+    """
+    try:
+        loaded = json.loads((STATE_DIR / SESSIONS_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _write_records(records: dict[str, dict[str, Any]]) -> None:
+    with contextlib.suppress(OSError):
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        (STATE_DIR / SESSIONS_FILE).write_text(json.dumps(records, indent=2, sort_keys=True))
+
+
+def _remember(name: str, record: dict[str, Any]) -> None:
+    records = _records()
+    records[name] = record
+    _write_records(records)
+
+
+def _forget(name: str) -> None:
+    """Dropped the moment a session ends on purpose or on its own: what stays
+    in the file is only what the owner would expect back."""
+    records = _records()
+    if records.pop(name, None) is not None:
+        _write_records(records)
+
+
+def _newest_session(directory: Path) -> Path | None:
+    """omp names a session file `<ISO timestamp>_<id>.jsonl`, so the newest is
+    the last by name — no stat call, and no tie for two written in one second."""
+    with contextlib.suppress(OSError):
+        if files := sorted(directory.rglob("*.jsonl")):
+            return files[-1]
+    return None
+
+
+def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool) -> list[str]:
+    """The flags that make this tab the same conversation it was before.
+
+    Claude Code is given a session id we mint, so resuming it is that id again
+    — and because `~/.claude/projects` is a Syncthing folder, the id resolves on
+    the other box too. omp has no such flag, so each tab gets a session
+    directory of its own under `STATE_DIR` and resumes the newest file in it;
+    that directory syncs for the same reason.
+
+    Mutates `record` for Claude Code: the minted id has to be written down, and
+    this is the one place that knows it.
+    """
+    if key == CLAUDE_KEY:
+        record["session_id"] = record.get("session_id") or str(uuid.uuid4())
+        return ["--resume" if resuming else "--session-id", record["session_id"]]
+    if key in OMP_KEYS:
+        directory = STATE_DIR / "omp" / name
+        with contextlib.suppress(OSError):
+            directory.mkdir(parents=True, exist_ok=True)
+        args = ["--session-dir", str(directory)]
+        if resuming and (previous := _newest_session(directory)):
+            args += ["--resume", str(previous)]
+        return args
+    return []
+
+
+def restore_sessions(
+    table: dict[str, dict[str, Any]],
+    token: str,
+    *,
+    dream_toml: str | None = None,
+    cols: int = 80,
+    rows: int = 24,
+) -> list[str]:
+    """Start again every remembered session tmux does not already have.
+
+    Called on every connect rather than once at boot: the tmux server dies with
+    a reboot or a logout, and the first page to open afterwards is exactly when
+    the tabs should come back. The second socket of that page finds a server
+    that is no longer empty and does nothing, so two connects cannot double a
+    tab; tmux refusing a name it already has is the backstop.
+
+    A launcher that has since left the table, or a name that is not ours, is
+    forgotten. A session that simply fails to start (a cwd that exists only on
+    the other box) is kept and tried again next time.
+
+    Nothing is restored while the tmux server still holds a session: a
+    remembered name missing from a *live* server is one whose program ended
+    with nobody attached to notice, and bringing that back would be resurrecting
+    a terminal the owner watched finish. A server with nothing in it is the only
+    unambiguous "this box was restarted".
+    """
+    records = _records()
+    live = _list_sessions()
+    if live:
+        return []
+    restored: list[str] = []
+    for name, record in sorted(records.items()):
+        key = str(record.get("key", ""))
+        if not SESSION_RE.match(name) or key not in table:
+            _forget(name)
+            continue
+        if len(restored) >= MAX_SESSIONS:
+            break
+        cwd = str(record.get("cwd") or table[key]["cwd"])
+        try:
+            _create_session(
+                name, table[key], token, cwd, cols, rows,
+                key=key, dream_toml=dream_toml,
+                extra=_resume_args(key, name, record, resuming=True),
+            )
+        except TerminalError as exc:
+            logger.warning("terminal: could not restore %s: %s", name, exc)
+            continue
+        restored.append(name)
+    return restored
 
 
 def _create_session(
@@ -495,10 +651,11 @@ def _create_session(
     *,
     key: str = "",
     dream_toml: str | None = None,
+    extra: list[str] | None = None,
 ) -> None:
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
-        "--", *_argv_for(key, spec, dream_toml),
+        "--", *_argv_for(key, spec, dream_toml, extra),
         env=_child_env(spec, token),
     )
     if result.returncode != 0:
@@ -641,6 +798,9 @@ async def serve(
     await connection.send(json.dumps(_launchers_frame(table, default_path)))
     cwd = _default_cwd(table)
     await connection.send(json.dumps(_listing(cwd)))
+    # Before the first session list, so a page opening after a reboot is handed
+    # its tabs already back rather than an empty row that fills in a beat later.
+    restore_sessions(table, token, dream_toml=dream_toml)
     await connection.send(json.dumps(_sessions_frame(table)))
     watch = asyncio.create_task(_watch_sessions(connection, lambda: table))
 
@@ -717,6 +877,7 @@ async def serve(
                 if attached == name:
                     await _detach()
                 _tmux("kill-session", "-t", name)
+                _forget(name)
                 await connection.send(json.dumps({"stopped": name}))
                 await _broadcast_sessions(table)
                 continue
@@ -747,14 +908,17 @@ async def serve(
                     continue
                 name = _next_name(key, live)
                 cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+                record: dict[str, Any] = {"key": key, "cwd": str(cwd)}
                 try:
                     _create_session(
                         name, spec, token, str(cwd), cols, rows,
                         key=key, dream_toml=dream_toml,
+                        extra=_resume_args(key, name, record, resuming=False),
                     )
                 except TerminalError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
                     continue
+                _remember(name, record)
                 if on_launch:
                     on_launch(key)
                 attachment = Attachment(name, cols, rows)
@@ -843,6 +1007,7 @@ async def _pump(
                 await connection.send(json.dumps({"output": text}))
         # The real exit status lived inside tmux's pane and is gone with the
         # session; null is the honest answer, not a guess at a number.
+        _forget(name)
         await connection.send(json.dumps({"exit": None, "session": name}))
         await _broadcast_sessions(table)
     except ConnectionClosed:

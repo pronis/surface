@@ -37,6 +37,13 @@ token_env = "SECRET_FOR_THE_CHILD"
 
 
 @pytest.fixture(autouse=True)
+def _terminal_state(monkeypatch, tmp_path):
+    """The record of what was open is a real file in the composition root; no
+    test may write there, and each one starts with nothing remembered."""
+    monkeypatch.setattr(terminal, "STATE_DIR", tmp_path / "state")
+
+
+@pytest.fixture(autouse=True)
 def _tmux_test_socket(monkeypatch):
     """Every test's tmux traffic goes to a socket of its own, never `-L hai`,
     so a bug here can never reach, or need to clean up, a real session. tmux
@@ -746,3 +753,81 @@ async def test_the_pump_keeps_a_character_split_across_two_reads_whole():
     await pump
     os.close(read_fd)
     assert "".join(f["output"] for f in conn.of_type("output")) == "a●b"
+
+
+async def test_the_terminals_that_were_open_come_back_after_a_restart(table):
+    """What the owner asked for: the tmux server dies with a reboot, and the
+    first page to open afterwards has its tabs back rather than an empty row."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    conn.hang_up()
+    await served
+
+    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
+    assert terminal._list_sessions() == {}, "the reboot this stands in for did not happen"
+
+    back = FakeConnection()
+    back.hang_up()
+    await terminal.serve(back, "token", table)
+
+    listed = [s["name"] for s in back.of_type("sessions")[-1]["sessions"]]
+    assert listed == [name], f"the tab did not come back: {listed}"
+
+
+async def test_a_session_the_owner_stopped_is_not_brought_back(table):
+    """A stop is a decision, and the file is the record of what he would expect
+    back — not of everything that ever ran."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    conn.push({"stop": name})
+    await conn.wait_for("stopped")
+    conn.hang_up()
+    await served
+
+    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
+    back = FakeConnection()
+    back.hang_up()
+    await terminal.serve(back, "token", table)
+    assert back.of_type("sessions")[-1]["sessions"] == [], "a stopped terminal came back"
+
+
+async def test_nothing_is_restored_while_the_server_still_holds_a_session(table):
+    """A remembered name missing from a live server is a program that ended with
+    nobody attached; restoring it would resurrect a terminal he watched finish."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.hang_up()
+    await served
+
+    terminal._remember("hai-cat-7", {"key": "cat", "cwd": "/tmp"})
+    assert terminal.restore_sessions(table, "token") == []
+    assert "hai-cat-7" not in terminal._list_sessions()
+
+
+def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypatch):
+    """Claude Code is given an id we mint, so resuming is that same id; omp has
+    no such flag, so it gets a session directory of its own and resumes the
+    newest file in it. Everything else in the table resumes with nothing."""
+    monkeypatch.setattr(terminal, "STATE_DIR", tmp_path)
+    record: dict = {}
+    first = terminal._resume_args(terminal.CLAUDE_KEY, "hai-claude-1", record, resuming=False)
+    assert first[0] == "--session-id" and first[1] == record["session_id"]
+    again = terminal._resume_args(terminal.CLAUDE_KEY, "hai-claude-1", record, resuming=True)
+    assert again == ["--resume", record["session_id"]], "resumed a different conversation"
+
+    session_dir = tmp_path / "omp" / "hai-omp-1"
+    fresh = terminal._resume_args("omp", "hai-omp-1", {}, resuming=False)
+    assert fresh == ["--session-dir", str(session_dir)]
+    assert terminal._resume_args("omp", "hai-omp-1", {}, resuming=True) == fresh, (
+        "resumed a session directory that has nothing in it"
+    )
+    (session_dir / "2026-09-01T00-00-00Z_old.jsonl").write_text("{}\n")
+    (session_dir / "2026-09-02T00-00-00Z_new.jsonl").write_text("{}\n")
+    assert terminal._resume_args("omp", "hai-omp-1", {}, resuming=True) == [
+        *fresh, "--resume", str(session_dir / "2026-09-02T00-00-00Z_new.jsonl"),
+    ]
+
+    assert terminal._resume_args("cat", "hai-cat-1", {}, resuming=True) == []

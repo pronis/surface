@@ -55,6 +55,9 @@ own rules are in `../CLAUDE.md`.
 - A tmux server hosting an allowlisted launcher must unbind every key table and set both prefixes to `None` — a bound prefix opens a window running a shell, which bypasses `terminals.toml` entirely (`terminal.tmux.conf`).
 - tmux's `session_activity` does not move with pane output; `window_activity` does, and it is what tells a working terminal from one sitting at its prompt (`src/hai_surface/terminal.py`).
 - What arrives on a socket attached to tmux is a screen redraw, not the child's bytes in write order: assert on the accumulated output, never on one frame.
+- What was open is recorded in `STATE_DIR/sessions.json` and restarted on the first connect that finds an empty tmux server; a name missing from a *live* server is a program that ended and is never brought back (`src/hai_surface/terminal.py`).
+- A resumable tab gets its conversation back through flags, not state: Claude Code by an id the gateway mints (`--session-id`, then `--resume`), omp by its own `--session-dir` plus `--resume <path to the newest .jsonl>`.
+- That state directory sits in the composition root, not `~/.local/state/hai`, because only the repo is a Syncthing folder — the other box needs the record and omp's transcripts to resume the same tab.
 - A PTY read can end inside a UTF-8 character; decode a stream with `codecs.getincrementaldecoder`, never `bytes.decode` per read (`terminal._pump`).
 
 ## Checks

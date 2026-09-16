@@ -216,6 +216,14 @@ PAGE_SOCKET: list = [None]
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
 layout_frames: list[dict] = []
+# Every {type:"soul.save"} the face's editor sent, and the constitution the fake
+# answers a {type:"soul"} with. `soul.py` is what really produces this shape;
+# here it only has to be a file long enough to edit and a rulebook heading.
+soul_frames: list[dict] = []
+SOUL_VIEW = {
+    "path": "/tmp/SOUL.md", "title": "SOUL.md", "max_chars": 12000, "drift": True,
+    "text": "# SOUL.md — constitution\n\n## The owner's rulebook\n\nKeep the source.\n",
+}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -229,6 +237,28 @@ JOBS_VIEW = {
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
 }
+#: What the fake gateway answers {type:"setup"} with: a box whose installer
+#: never finished (machine/install/setup_state.py's own shape). One blocking
+#: step and one that is not, so the banner's two different treatments — a red
+#: chip that raises it, and the model backend named with its own command —
+#: are both on screen in the same run.
+SETUP_VIEW = {
+    "checked": "2026-09-16T09:00:00+00:00",
+    "root": "/home/box/Documents/GitHub/hai-os",
+    "launcher": "install",
+    "done": False,
+    "steps": [
+        {"id": "repositories", "label": "checkouts", "ok": True, "missing": [],
+         "detail": "8/8 in /home/box/Documents/GitHub/hai-os", "blocking": True, "fix": None},
+        {"id": "engine", "label": "engine config", "ok": False,
+         "missing": ["require_auth"], "blocking": True, "fix": None,
+         "detail": "13/14 sections — any local process can answer an approval"},
+        {"id": "model", "label": "model backend", "ok": False, "missing": ["llama-server"],
+         "detail": "no model behind the proxy", "blocking": False,
+         "fix": "/home/box/Documents/GitHub/hai-os/machine/install/model-backend.sh"},
+    ],
+}
+
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
 # leg reads to prove stopping the microphone sent the transcript as a turn
 # rather than leaving it in the compose box.
@@ -545,12 +575,28 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "policy.read", "value": POLICY_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "setup":
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "research.list":
                 reply = {"type": "CUSTOM", "name": "research.list", "value": RESEARCH_LIST}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.read":
                 reply = {"type": "CUSTOM", "name": "research.read", "value": RESEARCH_READ}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "soul":
+                reply = {"type": "CUSTOM", "name": "soul.read", "value": SOUL_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "soul.save":
+                # Mirrors soul.write(): answers with the file as it now stands,
+                # which is what re-baselines the editor's Save button.
+                soul_frames.append(message)
+                reply = {"type": "CUSTOM", "name": "soul.saved",
+                         "value": {**SOUL_VIEW, "text": message.get("text"), "drift": False}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "layout.save":
@@ -799,6 +845,12 @@ SUMMARY = """(() => {
     link: document.getElementById('link').dataset.link,
     stripClass: document.getElementById('strip').className,
     chips: [...document.querySelectorAll('#strip .chip')].map(c => c.dataset.part || c.textContent),
+    setup: {
+      hidden: document.getElementById('setup').hidden,
+      cls: document.getElementById('setup').className,
+      chips: [...document.querySelectorAll('#setup .chip')].map(c => c.textContent),
+      buttons: [...document.querySelectorAll('#setup button')].map(b => b.textContent),
+    },
     rows,
     ledger: [...document.querySelectorAll('#ledger-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
@@ -930,6 +982,36 @@ LAYOUT_RECTS = """(() => {
   };
   return { talk: rect('talk'), activity: rect('activity') };
 })()"""
+
+
+#: What the face's editor looks like once it is open: the constitution's text,
+#: whether the vault-drift line was drawn, and whether Save is armed. The drift
+#: line is a direct child of the body; the status line lives in the foot.
+SOUL_OPEN = """(() => {
+  const area = document.querySelector('#reader .reader-edit');
+  if (!area) return null;
+  const drift = document.querySelector('#reader .reader-body > .reader-note');
+  const status = document.querySelector('#reader .reader-foot .reader-note');
+  return {
+    text: area.value,
+    drift: !!drift && /drifted/.test(drift.textContent),
+    disabled: document.querySelector('#reader .reader-save').disabled,
+    status: status ? status.textContent : "",
+  };
+})()"""
+
+
+def soul_edit_expr(text: str) -> str:
+    """Type into the constitution and press Save, the way a hand would: the
+    input event is what re-arms the button, so setting `value` alone would
+    prove nothing about the editor's own gate."""
+    return (
+        "(() => { const a = document.querySelector('#reader .reader-edit');"
+        f" a.value = {json.dumps(text)}; a.dispatchEvent(new Event('input'));"
+        " const b = document.querySelector('#reader .reader-save');"
+        " if (b.disabled) return 'Save stayed disabled after an edit';"
+        " b.click(); return ''; })()"
+    )
 
 
 def save_expr(doc: dict) -> str:
@@ -1218,6 +1300,31 @@ def main() -> int:
         until(lambda: layout_frames, lambda f: bool(f), 5)
         if not layout_frames or layout_frames[-1].get("layout") != SAVE_TEST_DOC:
             return fail(f"layout.save did not arrive at the fake gateway intact: {layout_frames}")
+
+        # The face is the handle on SOUL.md. `soul.py` is graded against the
+        # disk by the unit tests; what only a browser can grade is that a click
+        # on the avatar opens the constitution editable, that the vault's drift
+        # is visible, and that Save puts the typed text on the wire.
+        cdp.evaluate("document.getElementById('avatar-canvas').click(); null")
+        opened = until(lambda: cdp.evaluate(SOUL_OPEN), lambda v: bool(v and v.get("text")), 5)
+        if not opened or opened.get("text") != SOUL_VIEW["text"]:
+            return fail(f"a click on the face did not open the constitution to edit: {opened}")
+        if not opened.get("drift"):
+            return fail("the editor drew no drift line for a vault rulebook that has one")
+        if not opened.get("disabled"):
+            return fail("Save was armed on a constitution nobody had edited yet")
+        edited = SOUL_VIEW["text"] + "Build only what is needed.\n"
+        refused = cdp.evaluate(soul_edit_expr(edited))
+        if refused:
+            return fail(refused)
+        until(lambda: soul_frames, lambda f: bool(f), 5)
+        if not soul_frames or soul_frames[-1].get("text") != edited:
+            return fail(f"soul.save did not arrive at the fake gateway intact: {soul_frames}")
+        saved = until(lambda: cdp.evaluate(SOUL_OPEN),
+                      lambda v: bool(v and v.get("status").startswith("Saved")), 5)
+        if not saved or not saved.get("status", "").startswith("Saved"):
+            return fail(f"the editor never reported the save back: {saved}")
+        cdp.evaluate("document.getElementById('reader-close').click(); null")
 
         # The header controls: reachable (inside <header>, left of the face
         # and never under it), and each wired to the thing it names rather than
@@ -1803,15 +1910,28 @@ def main() -> int:
             # within one cell of main's; rows:0 is as long as its content and
             # has to run past the fold instead — the owner's "the interface can
             # be long" requirement, which nothing else here would notice losing.
-            box = cdp.evaluate(
+            box_expr = (
                 "(() => { const m = document.querySelector('main'),"
                 " g = document.getElementById('grid');"
                 " const gs = g.gridstack;"
                 " return {sh: m.scrollHeight, ch: m.clientHeight,"
                 " gh: g.getBoundingClientRect().height,"
+                # The header is what takes height away from main, and it grows
+                # when the setup banner is answered: a grid fit before that and
+                # measured after would read as a page that does not fit.
+                " hh: document.querySelector('header').getBoundingClientRect().height,"
+                " su: document.getElementById('setup').getBoundingClientRect().height,"
+                " cell: gs.getCellHeight(), rows: gs.getRow(),"
+                " gap: parseFloat(getComputedStyle(g).marginTop),"
                 " long: gs.getRow() * gs.getCellHeight()}; })()")
+            box = cdp.evaluate(box_expr)
             rows = next(p["rows"] for p in layout_doc["pages"] if p["id"] == b["mode"])
             if rows:
+                # A fit is one frame behind whatever last changed the header's
+                # height, so this settles rather than reading once: edit mode's
+                # extra buttons and the setup banner both rewrap that row.
+                box = until(lambda: cdp.evaluate(box_expr),
+                            lambda v, r=rows: v["ch"] - v["ch"] / r <= v["gh"] <= v["ch"], 5)
                 if not (box["ch"] - box["ch"] / rows <= box["gh"] <= box["ch"]):
                     return fail(f"{b['mode']} fits {rows} rows but its grid is "
                                 f"{box['gh']}px inside a {box['ch']}px window", box)
@@ -1984,12 +2104,13 @@ def main() -> int:
                     return fail(f"stop did not end exactly the tab that was showing: {left}")
                 # Closing the tab on screen puts its neighbour there, as a
                 # browser's tab row does, rather than leaving the panel empty.
-                shown = until(
+                neighbour = until(
                     lambda: cdp.evaluate(
                         "document.querySelector('#terminal-tabs button.active')?.textContent ?? null"
                     ), lambda v: v == second_tab, 5)
-                if shown != second_tab:
-                    return fail(f"stopping the tab on screen did not show its neighbour: {shown}")
+                if neighbour != second_tab:
+                    return fail("stopping the tab on screen did not show its neighbour: "
+                                f"{neighbour}")
 
                 # The tab that is showing when the page goes away is the one
                 # that has to come back, so put the survivor on screen first —
@@ -2052,6 +2173,22 @@ def main() -> int:
                     )
                     return fail(f"a reload did not come back to the tab that was "
                                 f"showing: {state}")
+                # The setup banner's button, clicked where a terminal socket is
+                # already up: it starts the installer through the same allowlist
+                # a launcher button uses, so what is asserted is a new tab for
+                # the `install` key — never a command line from the page.
+                if cdp.evaluate("!document.querySelector('#setup .setup-run')"):
+                    return fail("the setup banner has no Run setup button to click")
+                cdp.evaluate("document.querySelector('#setup .setup-run').click()")
+                started = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => b.textContent)"
+                    ), lambda v: isinstance(v, list) and "install" in v, 5)
+                if not isinstance(started, list) or "install" not in started:
+                    return fail(f"Run setup did not start the installer tab: {started}")
+                print("ok setup     banner raised, Run setup started the install "
+                      "launcher", flush=True)
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
                       f"stop armed then ended {first_tab}, "
                       f"{left[0]} still live and reopened after a reload", flush=True)
@@ -2163,6 +2300,44 @@ def main() -> int:
                         f"default: {offline} link="
                         + str(cdp.evaluate("document.getElementById('link').dataset.link")))
 
+        # ?terminal=: a notification sent from inside a terminal, clicked beside
+        # the orb, opens the cockpit on that terminal (hai_window.open_terminal).
+        # From research, which carries no terminal, the page has to bring coding
+        # forward and select that tab. The remembered tab is pointed at a
+        # session that does not exist, so a restore alone would select nothing.
+        with TERMINAL_LOCK:
+            live = [s["name"] for s in TERMINAL_STATE]
+        if not live:
+            return fail("the coding leg left no fake terminal to open")
+        cdp.evaluate("localStorage.setItem('hai.terminal.tab', 'hai-gone-1')")
+        tab_state = (
+            "(() => { const on = document.querySelector('#terminal-tabs button.active');"
+            " return {url: location.search, mode: document.body.dataset.mode,"
+            "  active: on ? on.title : null}; })()"
+        )
+
+        def opened(name):
+            return lambda st: bool(st) and "terminal=" in st.get("url", "") \
+                and st.get("mode") == "coding" and name in (st.get("active") or "")
+
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     f"&token=selftest&mode=research&terminal={live[0]}")
+        followed = until(lambda: cdp.evaluate(tab_state), opened(live[0]), 10)
+        if not opened(live[0])(followed):
+            return fail(f"?terminal={live[0]} did not open coding on that tab: {followed}")
+        # The activity stream's notice row takes the same way in, with the page
+        # already loaded and showing a mode without the terminal.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"research\"]').click()")
+        until(lambda: cdp.evaluate(tab_state), lambda st: st and st.get("mode") == "research", 5)
+        cdp.evaluate(f"window.openTerminal({json.dumps(live[-1])})")
+        followed = until(lambda: cdp.evaluate(tab_state), opened(live[-1]), 5)
+        if not opened(live[-1])(followed):
+            return fail(f"openTerminal({live[-1]!r}) did not bring that tab forward: {followed}")
+        # Planted above, gone before the next leg: a remembered tab that does
+        # not exist is this leg's own fixture, not the page's normal state.
+        cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")
+
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those
         # two navigations reloaded it in research, and the catalog the panels
@@ -2213,6 +2388,8 @@ def main() -> int:
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
         print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 5 came back")
+        print(f"ok follow    ?terminal={live[0]} and openTerminal({live[-1]!r}) each brought "
+              f"coding forward on that tab, from research")
         print("ok modes     " + ", ".join(
             f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
             for m, kb in mode_shots.items())
@@ -2251,6 +2428,15 @@ def check_render(s: dict) -> list[str]:
             bad.append(f"{part} missing from the impaired strip {s['chips']}")
     if "gpu" in s["chips"] or "openjarvis" in s["chips"]:
         bad.append(f"a healthy part is on the strip: {s['chips']}")
+    setup = s["setup"]
+    if setup["hidden"] or "bad" not in setup["cls"]:
+        bad.append(f"setup banner not raised on an unfinished box: {setup}")
+    if not any("engine config" in c for c in setup["chips"]):
+        bad.append(f"the incomplete installer step is not named: {setup['chips']}")
+    if any("checkouts" in c for c in setup["chips"]):
+        bad.append(f"a finished step is on the setup banner: {setup['chips']}")
+    if "Run setup" not in setup["buttons"]:
+        bad.append(f"no way to re-run the installer: {setup['buttons']}")
     tool = [r for r in s["rows"] if r["kind"] == "tool"]
     if not tool:
         bad.append("no tool call in the activity stream")

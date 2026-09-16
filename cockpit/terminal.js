@@ -586,6 +586,14 @@
     if (!carrying.length || carrying.includes(document.body.dataset.mode)) return;
     document.querySelector(`#modes button[data-mode="${carrying[0]}"]`)?.click();
   }
+  // Starting a launcher from somewhere else on the page — the setup banner's
+  // button (app.js) is the first. The key is one of the gateway's own
+  // allowlist entries, the same thing a launcher button sends: nothing here
+  // widens what may be started.
+  window.startTerminal = (key) => {
+    showPanel();
+    launchNew(key);
+  };
   window.openTerminal = (name) => {
     const tab = openTabs.find((t) => t.name === name);
     if (!tab) return false;

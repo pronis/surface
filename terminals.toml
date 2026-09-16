@@ -116,3 +116,15 @@ cwd = "~/Documents/GitHub/hai-os"
 title = "shell — a login shell, nothing asks before it runs a command"
 argv = ["/usr/bin/zsh", "-l"]
 cwd = "~"
+
+# The installer itself, so the cockpit's setup banner has somewhere to send a
+# box that is not finished. It is the same idempotent script the owner would
+# run by hand — it writes only under $HOME, mints nothing twice, and prints the
+# lines to add by hand for the one thing it refuses to edit (an engine config
+# that already exists). Run in a terminal rather than by a route of its own:
+# step 4 asks for the cloud key on a tty, step 6 prints the doctor's whole
+# board, and both are meant to be read while they happen.
+[terminals.install]
+title = "install.sh — finish or re-run the setup"
+argv = ["~/Documents/GitHub/hai-os/machine/install/install.sh"]
+cwd = "~/Documents/GitHub/hai-os"

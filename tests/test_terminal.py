@@ -608,7 +608,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     itself dropped, since this run does not opt in to it."""
     monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
     table = terminal.load_table()
-    assert set(table) == {"claude", "omp", "omp-hai", "doctor", "status", "smoke"}
+    assert set(table) == {"claude", "omp", "omp-hai", "doctor", "status", "smoke", "install"}
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
         assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
@@ -632,6 +632,12 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
         "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "
         "the token would route nothing and leak it into a child's environment"
     )
+    # The setup banner's button starts this one and no argument reaches it from
+    # the page: `install.sh` re-run bare is idempotent, while its own `--trust`
+    # would set the autonomy preset from a click.
+    assert table["install"]["argv"] == [
+        os.path.expanduser("~/Documents/GitHub/hai-os/machine/install/install.sh")
+    ]
 
 
 async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeypatch):

@@ -40,9 +40,12 @@ own rules are in `../CLAUDE.md`.
 
 - `llama-server` ignores the `model` a chat body names and answers with the GGUF it loaded at startup; switching local models is `LLAMA_MODEL` in the unit's drop-in plus a restart (`src/hai_surface/models.py`).
 - A `cloud:<purpose>` model name is not an engine's: `sources.chat_frames` sends that turn down hai-context's escalation lane as the `gateway` principal, with no agent loop, tools or memory tiers behind it.
+- Clicking the face opens `SOUL.md` editable (`src/hai_surface/soul.py`): a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
+- A rows:N page's cell height is main's live height over N and is never floored — a whole-pixel cell throws the remainder away once per row, and at 43 rows that is 40px the deepest panel never reaches (`cockpit/layout.js`).
+- Anything added to `<header>` takes that height from main and refits every rows:N page; a browser drops the second ResizeObserver delivery, so grade a fit with `until`, never one read.
 - A panel's size comes from the layout document, never a CSS `min-height`: one on a grid item holds it taller than its rows and it covers the cells below it.
 - A `background` on `<body>` with none on `<html>` is propagated to the canvas and painted square over the whole viewport; give the root its own background or a `border-radius` on `<body>` is never visible.
 - A cockpit tab's dot is the tmux pane option `@hai_state`, written only through `machine/policy/pane_state.sh`; callers are `claude_hooks.json`, `omp_state_hook.js` and the omp-hai gate's parked ask, and the gateway re-sends `sessions` when it changes.
@@ -65,6 +68,7 @@ own rules are in `../CLAUDE.md`.
 
 ## Checks
 
+- A failing leg also leaks `chrome-headless-shell` on :39222; the next run then drives the stale browser and dies with "devtools never answered Page.captureScreenshot in 20s" — kill both ports.
 - A failing leg of `cockpit/check.sh` leaves its server holding :38700, so the next run dies on "Address already in use" — kill `python3 selftest.py` before re-running.
 - A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
 - A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.

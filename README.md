@@ -109,6 +109,14 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
 * **impaired strip** (R12) — every `impaired.*` key of the state, plus every
   part of D5's `machine/doctor/last.json` that is `wired:false` or not ok, in one
   strip. Nothing degrades silently: a dropped socket is a chip on it too;
+* **setup banner** — the other question the strip does not answer: whether
+  `install.sh` ever finished on this box. hai-os grades its own six steps off
+  disk (`machine/install/setup_state.py`, spawned by `src/hai_surface/setup.py`
+  the way the research tab spawns hai-research) and the banner names each step
+  that is short, with a button that re-runs the installer in the terminal's
+  `install` launcher. Hidden while the check has not answered, and the model
+  backend — the seventh step `install.sh` never spends 2.9 GB on — is named
+  with its own command rather than counted against the box;
 * **approvals** (R1) — a card per `approval.requested`, Approve/Deny sending
   `{"type":"approval","id":…,"decision":…}` so the *gateway* POSTs
   `/v1/approvals/{id}/approve|deny`. The page never holds the upstream key;

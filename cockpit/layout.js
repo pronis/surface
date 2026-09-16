@@ -34,7 +34,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     const cellHeight = page.rows
       ? (() => {
           const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
-          return Math.max(1, Math.floor((main.clientHeight - gap * 2) / page.rows));
+          // Not floored: a whole-pixel cell throws away the remainder once
+          // per row, and at 43 rows that is 40px of window the deepest panel
+          // never reaches — the squeeze's whole point is landing flush.
+          return Math.max(1, (main.clientHeight - gap * 2) / page.rows);
         })()
       : page.cellHeight || doc.cellHeight || 38;
     // Nothing to drop a panel below the deepest one, or scroll to, unless

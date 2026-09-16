@@ -9,6 +9,7 @@ own rules are in `../CLAUDE.md`.
 - Desktop-facing code detects the compositor, never the distro: `HYPRLAND_INSTANCE_SIGNATURE` for the Hyprland/Omarchy path, `/usr/share/omarchy` only for Omarchy-specific policy (`window/hypr.py`).
 - Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
+- `action = 'set'` toggles rather than sets in Hyprland 0.56.2's `hl.dsp.window.float`: guard every layout dispatch on the state it asks for, or the second placement undoes the first.
 - A transparent window on Omarchy is a grey slab until its class is opted out of `decoration.blur` — judge any desktop surface from a `grim` capture, never from the page in a browser.
 - The framebuffer is not the panel — KDE/X11 drives this 2880x1800 screen at 1920x1200, and Gdk's geometry, scale factor and millimetres all describe the framebuffer; the connector's preferred `xrandr` mode is the panel.
 - A window manager clamps a move against the size and minimum-size hint it currently knows: place with one `Gdk.Window.move_resize` (hints published first), never `win.move()` after `win.resize()`.

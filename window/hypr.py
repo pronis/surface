@@ -110,8 +110,15 @@ def workarea(index: int = -1, run=None) -> tuple[int, int, int, int]:
 def _place_lua(pid: int, x: int, y: int, size: tuple[int, int] | None) -> str:
     # One call carries the whole placement, so there is no half-placed window
     # to recover from — either the compositor has not mapped it yet ("pending")
-    # or it comes back floating and pinned. `float` and `pin` are set rather
-    # than toggled: re-running this on an already-placed window is a no-op.
+    # or it comes back floating and pinned.
+    #
+    # `action = 'set'` does not mean "set" in Hyprland 0.56.2: `float` toggles,
+    # so the second placement of a window — the one that grows the orb into the
+    # dashboard — tiled it back into the layout and unpinned it with it, which
+    # is a dashboard that opens *beside* the other windows instead of over
+    # them. Hence the state guards: dispatch only what is not already true.
+    # The handle is re-read after each one, since a window that has just
+    # changed layout is not the object that was asked to change.
     resize = (
         f"hl.dispatch(hl.dsp.window.resize({{x = {size[0]}, y = {size[1]}, window = w}})) "
         if size
@@ -120,8 +127,12 @@ def _place_lua(pid: int, x: int, y: int, size: tuple[int, int] | None) -> str:
     return (
         f"local w = hl.get_window('pid:{pid}') "
         "if not w then return 'pending' end "
+        "if not w.floating then "
         "hl.dispatch(hl.dsp.window.float({action = 'set', window = w})) "
+        f"w = hl.get_window('pid:{pid}') end "
+        "if not w.pinned then "
         "hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) "
+        f"w = hl.get_window('pid:{pid}') end "
         "hl.dispatch(hl.dsp.window.set_prop({prop = 'noborder', value = true, window = w})) "
         "hl.dispatch(hl.dsp.window.set_prop({prop = 'norounding', value = true, window = w})) "
         f"{resize}"
@@ -186,6 +197,11 @@ def _self_check() -> None:
     # avatar windows would otherwise fight over one placement.
     assert "pid:4242" in _place_lua(4242, 10, 20, None)
     assert "resize" not in _place_lua(4242, 10, 20, None)
+    # Both layout dispatches are guarded on the state they mean to reach —
+    # unguarded, each one toggles, and the second placement undoes the first.
+    for dispatch in ("float", "pin"):
+        assert f"if not w.{'floating' if dispatch == 'float' else 'pinned'} then " \
+            f"hl.dispatch(hl.dsp.window.{dispatch}(" in _place_lua(4242, 10, 20, None)
     assert "x = 320, y = 320" in _place_lua(4242, 10, 20, (320, 320))
     assert "hl.get_active_monitor()" in _workarea_lua(-1)
     assert "hl.get_monitors()[2]" in _workarea_lua(1)

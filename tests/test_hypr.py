@@ -121,6 +121,19 @@ def test_the_placement_asks_for_every_property_the_x11_hints_cover():
     assert "hl.dsp.window.pin({action = 'set'" in code
 
 
+def test_the_layout_dispatches_are_guarded_on_the_state_they_ask_for():
+    # `action = 'set'` toggles in Hyprland 0.56.2, so an unguarded placement
+    # undoes the one before it: the second call — the one that grows the orb
+    # into the dashboard — tiled the window back into the layout and unpinned
+    # it, which is an avatar sharing the screen instead of sitting over it.
+    code = hypr._place_lua(1, 0, 0, None)
+    assert "if not w.floating then hl.dispatch(hl.dsp.window.float(" in code
+    assert "if not w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
+    # The handle is re-read after each one: the window that just changed
+    # layout is not the object the dispatch was handed.
+    assert code.count("hl.get_window('pid:1')") == 4
+
+
 def test_the_blur_opt_out_is_a_rule_and_names_the_class():
     # `set_prop` takes 'noblur'/'no_blur' without complaining and does nothing
     # with either; a window rule is the only form Hyprland acts on. Without it

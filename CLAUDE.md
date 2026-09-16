@@ -1,0 +1,66 @@
+# hai-surface
+
+The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
+the cockpit, and the terminal bridge behind the cockpit's tabs. The composition's
+own rules are in `../CLAUDE.md`.
+
+## Compositor and window
+
+- Desktop-facing code detects the compositor, never the distro: `HYPRLAND_INSTANCE_SIGNATURE` for the Hyprland/Omarchy path, `/usr/share/omarchy` only for Omarchy-specific policy (`window/hypr.py`).
+- Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
+- Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
+- A transparent window on Omarchy is a grey slab until its class is opted out of `decoration.blur` — judge any desktop surface from a `grim` capture, never from the page in a browser.
+- The framebuffer is not the panel — KDE/X11 drives this 2880x1800 screen at 1920x1200, and Gdk's geometry, scale factor and millimetres all describe the framebuffer; the connector's preferred `xrandr` mode is the panel.
+- A window manager clamps a move against the size and minimum-size hint it currently knows: place with one `Gdk.Window.move_resize` (hints published first), never `win.move()` after `win.resize()`.
+- A GTK window placement reads the size its caller passes: `win.get_size()` answers with the size the window just left until the resize has been through the compositor.
+- GTK's `set_size_request` doubles as the window manager's minimum-size hint; a window left with a request equal to its current size can be grown but never shrunk.
+- `set_resizable(False)` pins the min and max size hints together, and a window manager honours those over a `begin_resize_drag` request.
+- The avatar and the cockpit are one GTK window at three sizes, skip-taskbar and skip-pager, so the orb is its only handle: nothing may destroy it (`delete-event` collapses to the orb) and `Restart=on-failure` never brings an exit 0 back.
+- The orb's dock reports the height it needs to the window as `{dock: px}`, and `grow_dock` is what sizes the closed window to it (`window/hai_window.py`).
+
+## The notification stack beside the orb
+
+- The page posts `{ask: {...}|null}` and the window draws that question as a card in its notification stack beside the orb; the answer goes back through the page (`window.answerAsk`), so the window holds no token.
+- That stack is one TOPLEVEL with `set_focus_on_map(False)`, never a POPUP: an override-redirect window is never given the keyboard, so its message box could not be typed into.
+- It is titled `ASK_TITLE` while a question is in it and `TOAST_TITLE` otherwise — an undecorated window's title is read by nothing but the checks, which need to tell the two apart.
+- A notification's `terminal` is the tmux session the `daemon` route traced the sender's pid to, never anything the notification said; the card opens the cockpit at `?terminal=<session>` and `cockpit/terminal.js` selects that tab.
+- A Gtk.Box takes no clicks: a card that must be clickable is wrapped in a `Gtk.EventBox` with `set_visible_window(False)`, and the handler defers the work with `GLib.idle_add` because opening the cockpit destroys the card it fired from.
+- A GTK card built and packed with `show()` shows an empty box: `show_all()` on the card, then hide the lines with no text, or the stack draws as padding.
+- `/v1/approvals/pending` nests the tool, the agent and the arguments inside `payload` and leaves the sentence in `description`; a surface reading the top level alone names no tool.
+
+## WebKitGTK
+
+- WebKitGTK hands a key the page did not use back to the toplevel, so one press arrives twice; guard a window-level key handler on `event.time`.
+- WebKitGTK keeps media capture off: set `enable-media-stream` and answer `permission-request`, or `getUserMedia` rejects with no visible error.
+- WebKit keeps painting the old document while the window resizes under it: hide the view across a page swap and show it on `LoadEvent.FINISHED`, under a timeout that shows it anyway.
+- `confirm()`, `alert()` and `prompt()` block WebKitGTK's renderer main thread in the cockpit window, freezing the page; an undecorated always-on-top window may never show the modal at all, so arm a button in two clicks or take the text in an inline form instead.
+
+## The cockpit page
+
+- `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
+- A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
+- GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
+- A panel's size comes from the layout document, never a CSS `min-height`: one on a grid item holds it taller than its rows and it covers the cells below it.
+- A `background` on `<body>` with none on `<html>` is propagated to the canvas and painted square over the whole viewport; give the root its own background or a `border-radius` on `<body>` is never visible.
+- A cockpit tab's dot is the tmux pane option `@hai_state`, written only through `machine/policy/pane_state.sh`; callers are `claude_hooks.json`, `omp_state_hook.js` and the omp-hai gate's parked ask, and the gateway re-sends `sessions` when it changes.
+- xterm.js paints from its own `theme`, never the page's CSS; a cockpit colour token reaches the terminal only through `termTheme()` in `cockpit/terminal.js`.
+- xterm.js `convertEol` stays off on a tmux stream: tmux sends a bare LF as "down, same column" (`cud1`), so a text replay such as `capture-pane` output gets its CRs on the gateway instead.
+
+## Terminals
+
+- A systemd user service inherits a system-only PATH, so a launcher whose shebang is `#!/usr/bin/env bun` (`~/.bun/bin/omp`) fails until the child's PATH carries `~/.bun/bin` (`src/hai_surface/terminal.py`).
+- A systemd user service has no `TERM`, and `tmux attach` under one fails with "open terminal failed: terminal does not support clear" before argv matters; a suite run from a shell inherits a working TERM and never sees it (`src/hai_surface/terminal.py`).
+- The gateway's `tmux attach` client has no controlling terminal, so `TIOCSWINSZ` alone never signals it; `Attachment.resize` must send SIGWINCH itself (`src/hai_surface/terminal.py`).
+- A `{resize}` handed to a terminal tab's socket before it is open is dropped silently: refit again on the `started`/`attached` ack.
+- A tmux server hosting an allowlisted launcher must unbind every key table and set both prefixes to `None` — a bound prefix opens a window running a shell, which bypasses `terminals.toml` entirely (`terminal.tmux.conf`).
+- tmux's `session_activity` does not move with pane output; `window_activity` does, and it is what tells a working terminal from one sitting at its prompt (`src/hai_surface/terminal.py`).
+- What arrives on a socket attached to tmux is a screen redraw, not the child's bytes in write order: assert on the accumulated output, never on one frame.
+- A PTY read can end inside a UTF-8 character; decode a stream with `codecs.getincrementaldecoder`, never `bytes.decode` per read (`terminal._pump`).
+
+## Checks
+
+- A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
+- A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.
+- `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.
+- A window check with no window manager grants every move verbatim and grades no placement; `window/selftest.py` starts `kwin_x11` on its virtual display for that reason.
+- The window reloads the avatar page on every close, so a check driving it over a socket must re-send until the current document answers — the live socket may belong to a document already gone (`window/selftest.py`).

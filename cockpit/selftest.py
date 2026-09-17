@@ -249,9 +249,18 @@ LIBRARY_INDEX = {"tabs": [
         {"title": "How it is put together", "entries": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": False},
         ]},
+        {"title": "Written as pages", "entries": [
+            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
+             "editable": False, "kind": "html"},
+        ]},
     ]},
 ]}
-LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW}
+PAGE_VIEW = {
+    "id": "blueprint", "editable": False, "path": "/tmp/hai-os-blueprint.html",
+    "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "html",
+    "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>",
+}
+LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -391,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
         "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
-        "/edit.js": "edit.js",
+        "/edit.js": "edit.js", "/keyboard.js": "keyboard.js",
         "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js",
         # xterm is vendored rather than fetched: the page has no build step and
         # no network, and a terminal that only renders online is not a terminal.
@@ -1369,8 +1378,19 @@ def main() -> int:
         # the two tabs show and hide their own groups, that a read-only file
         # renders rather than opening a textarea, and that Save puts the typed
         # text on the wire.
+        # hai_window.py takes Escape off the toplevel unless the page claims the
+        # keyboard, so the claim is what keeps one press inside the overlay
+        # instead of collapsing the whole cockpit behind it. There is no
+        # WebKitGTK here; the handler it would post to is what gets recorded.
+        cdp.evaluate(
+            "window.__kb = []; window.webkit = {messageHandlers: {hai: {postMessage:"
+            " (m) => window.__kb.push(m)}}}; null")
         cdp.evaluate("document.getElementById('avatar-canvas').click(); null")
         index = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
+        claim = until(lambda: cdp.evaluate("window.__kb.at(-1)?.keyboard || ''"),
+                      lambda v: v == "claim", 5)
+        if claim != "claim":
+            return fail(f"the open reader never claimed Escape from the window: {claim!r}")
         if not index or index.get("tabs") != ["Instructions", "Documentation"]:
             return fail(f"a click on the face did not open the library: {index}")
         if index.get("active") != ["Instructions"] or "SOUL.md" not in index.get("rows", []):
@@ -1389,8 +1409,33 @@ def main() -> int:
         if missed:
             return fail(missed)
         docs = cdp.evaluate(LIBRARY_OPEN)
-        if not docs or docs.get("rows") != ["README.md"] or docs.get("active") != ["Documentation"]:
+        if not docs or docs.get("active") != ["Documentation"]:
+            return fail(f"the Documentation tab did not come forward: {docs}")
+        if docs.get("rows") != ["README.md", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
+
+        # A document written as a page keeps its own layout: it goes in a frame
+        # that may run its scripts and may not reach this page.
+        missed = cdp.evaluate(library_click_expr("#reader .reader-row", "Blueprint"))
+        if missed:
+            return fail(missed)
+        framed = until(
+            lambda: cdp.evaluate(
+                "(() => { const f = document.querySelector('#reader-body iframe');"
+                " return f ? {sandbox: f.getAttribute('sandbox'), drawn:"
+                " f.srcdoc.includes('The whole box'), md:"
+                " !!document.querySelector('#reader-body .md-h')} : null; })()"),
+            lambda v: bool(v), 5)
+        if not framed or not framed.get("drawn"):
+            return fail(f"the blueprint page did not reach a frame: {framed}")
+        if framed.get("md"):
+            return fail("an HTML page was run through the Markdown renderer as well")
+        if framed.get("sandbox") != "allow-scripts":
+            return fail(f"the page's frame was not sandboxed away from the cockpit: {framed}")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        if missed:
+            return fail(missed)
+        until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
 
         # A read-only file renders as prose and offers no way to write it.
         missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Instructions"))
@@ -1438,6 +1483,10 @@ def main() -> int:
         if not saved or "owner    SOUL.md" not in saved.get("status", ""):
             return fail(f"the editor never reported which personas the save rewrote: {saved}")
         cdp.evaluate("document.getElementById('reader-close').click(); null")
+        freed = until(lambda: cdp.evaluate("window.__kb.at(-1)?.keyboard || ''"),
+                      lambda v: v == "free", 5)
+        if freed != "free":
+            return fail(f"the closed reader never gave Escape back to the window: {freed!r}")
 
         # The header controls: reachable (inside <header>, left of the face
         # and never under it), and each wired to the thing it names rather than

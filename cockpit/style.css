@@ -705,6 +705,13 @@ button[disabled] { cursor: default; opacity: .5; }
 .reader-row-title { color: var(--ink); font-size: var(--fs-3); }
 .reader-row-blurb { flex: 1; color: var(--dim); font-size: var(--fs-2); }
 .reader-row-tag { color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; }
+/* A page shown as a page: the frame fills what the reader gives it, minus the
+   row the back button sits in, and keeps its own white ground. */
+.reader-frame {
+  display: block; width: 100%; height: calc(100% - 40px); min-height: 320px;
+  border: 0; border-radius: var(--r-s); background: #fff;
+}
+
 .reader-back {
   margin: 0 0 12px; padding: 3px 10px; border-radius: var(--r-s);
   color: var(--dim); font-size: var(--fs-2);

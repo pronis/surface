@@ -30,6 +30,9 @@ def box(tmp_path, monkeypatch):
     (proposals / "USER.md").write_text(USER)
     (tmp_path / "CLAUDE.md").write_text("# hai-os\n\nCompose, do not import.\n")
     (tmp_path / "README.md").write_text("# HAI OS\n")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "HAI-OS.html").write_text("<!DOCTYPE html><title>HAI OS</title>")
     vault = tmp_path / "vault"
     (vault / library.soul.RULEBOOK_NOTE).parent.mkdir(parents=True)
     monkeypatch.setenv("HAI_SOUL_MD", str(proposals / "SOUL.md"))
@@ -51,10 +54,19 @@ def test_the_index_is_two_tabs_and_names_only(box):
 
     assert [tab["title"] for tab in index["tabs"]] == ["Instructions", "Documentation"]
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "claude"}
-    assert set(entries(index, library.DOCUMENTATION)) == {"readme"}
+    assert set(entries(index, library.DOCUMENTATION)) == {"readme", "handbook"}
     assert not any(
         "text" in entry for entry in entries(index, library.INSTRUCTIONS).values()
     ), "the index carries names, never the files themselves"
+
+
+def test_a_page_says_it_is_one_so_the_reader_does_not_render_its_tags(box):
+    shown = entries(library.index(), library.DOCUMENTATION)
+
+    assert shown["readme"]["kind"] == "markdown"
+    assert shown["handbook"]["kind"] == "html"
+    assert library.read("handbook")["kind"] == "html"
+    assert library.read("handbook")["text"].startswith("<!DOCTYPE html>")
 
 
 def test_a_file_this_box_does_not_have_is_left_out(box):

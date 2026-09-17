@@ -65,25 +65,16 @@
     if (tab.socket?.readyState === WebSocket.OPEN) tab.socket.send(JSON.stringify(msg));
   };
 
-  // hai_window.py reads Escape as "shrink to the orb", and decides that before
-  // the page is offered the key at all: its handler sits on the toplevel,
-  // ahead of the propagation that hands the key to the view, so nothing this
-  // document does with the event is upstream of that decision. Escape inside a
-  // shell belongs to the shell — leaving an editor's insert mode, cancelling a
-  // half-typed prompt — so the window is told to stand down for as long as a
-  // terminal holds focus, and told again the moment one does not.
-  //
-  // Focus, not the keystroke, is what is reported: it settles long before a key
-  // arrives, where a message sent per-keystroke would race the key it is about.
-  const claimKeyboard = (claim) =>
-    window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: claim ? "claim" : "free" });
-  screenHost.addEventListener("focusin", () => claimKeyboard(true));
-  // Moving between two terminals fires this before the matching focusin, so a
-  // release is only real once focus has left the panel altogether —
-  // `relatedTarget` is where it went, and null (focus lost entirely) counts.
-  screenHost.addEventListener("focusout", (e) => {
-    if (!screenHost.contains(e.relatedTarget)) claimKeyboard(false);
-  });
+  // Escape inside a shell belongs to the shell — leaving an editor's insert
+  // mode, cancelling a half-typed prompt — so the window is told to stand down
+  // for as long as a terminal holds focus. Focus, not the keystroke, is what is
+  // reported: it settles long before a key arrives, where a message sent
+  // per-keystroke would race the key it is about. Who ends up holding Escape is
+  // keyboard.js's to decide — an open overlay wants it too, and the two must
+  // not answer the window separately (see the comment there).
+  const claimed = () => window.haiKeyboard?.refresh();
+  screenHost.addEventListener("focusin", claimed);
+  screenHost.addEventListener("focusout", claimed);
 
   // xterm paints text from its own palette, not the page's, and that palette's
   // default foreground is white: typed text vanished on the light-blue ground.

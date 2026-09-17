@@ -296,6 +296,23 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
 
    The tabs are buttons and not links: the reader is an overlay over a
    dashboard, and a URL change would take the page out from under it. */
+/* A document that was written as a page rather than as prose.
+
+   The two files under `docs/` are self-contained HTML — their own type scale,
+   their own navigation — and running them through the Markdown renderer would
+   show their tags. They go in a frame with `sandbox="allow-scripts"` and no
+   `allow-same-origin`: their own scripts run, and the frame sits on an opaque
+   origin, so nothing in the document can reach this page, its socket or its
+   storage. `srcdoc` rather than a URL because the text arrived over the socket;
+   the cockpit's static root does not serve the repo. */
+export function renderDocPage(host, text) {
+  const frame = node("iframe", "reader-frame");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.srcdoc = text;
+  host.replaceChildren(frame);
+}
+
 export function renderLibrary(host, data, onPick) {
   host.replaceChildren();
   const strip = node("div", "reader-tabs");

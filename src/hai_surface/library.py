@@ -61,6 +61,9 @@ class Entry:
     group: str
     #: 0 for a read-only entry; the prompt's cap for one this box runs on.
     max_chars: int = 0
+    #: "markdown" for a file the reader renders as prose, "html" for a page
+    #: that was written as a page and is shown as one.
+    kind: str = "markdown"
 
     @property
     def editable(self) -> bool:
@@ -70,6 +73,7 @@ class Entry:
 _AGENT = "Coding agents run on"
 _SELF = "This box runs on"
 _DOCS = "How it is put together"
+_PAGES = "Written as pages"
 
 MANIFEST: tuple[Entry, ...] = (
     Entry("soul", "SOUL.md", "The constitution — every prompt starts here",
@@ -100,6 +104,10 @@ MANIFEST: tuple[Entry, ...] = (
           "RULES.md", DOCUMENTATION, _DOCS),
     Entry("decisions", "DECISIONS.md", "Every decision, with what it cost",
           "DECISIONS.md", DOCUMENTATION, _DOCS),
+    Entry("handbook", "HAI OS — Documentation", "The documentation page, rendered",
+          "docs/HAI-OS.html", DOCUMENTATION, _PAGES, kind="html"),
+    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
+          "docs/hai-os-blueprint.html", DOCUMENTATION, _PAGES, kind="html"),
 )
 
 BY_ID = {entry.id: entry for entry in MANIFEST}
@@ -134,6 +142,7 @@ def index() -> dict:
                 "title": entry.title,
                 "blurb": entry.blurb,
                 "editable": entry.editable,
+                "kind": entry.kind,
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
     return {"tabs": tabs}
@@ -166,6 +175,7 @@ def read(entry_id: object) -> dict:
         "chars": len(text),
         "max_chars": entry.max_chars,
         "editable": entry.editable,
+        "kind": entry.kind,
         "drift": False,
     }
 

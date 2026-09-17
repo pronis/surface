@@ -1,0 +1,45 @@
+/* Who owns Escape.
+
+   `hai_window.py` reads Escape as "shrink to the orb" and decides it on the
+   toplevel, before the key is propagated to the page at all — so
+   preventDefault() in this document is downstream of that decision and never
+   reaches it. The window stands down only while the page has *claimed* the
+   keyboard, which makes that claim the one thing able to keep an Escape here.
+
+   Two things on this page need it: a terminal, where Escape leaves an editor's
+   insert mode, and an open overlay, where Escape closes the overlay and nothing
+   else. Each posting its own claim from its own events is what used to send
+   Escape through both — opening the reader from a focused terminal fires the
+   terminal's focusout and the dialog's open in whichever order the browser
+   chooses, so a "free" could land after the "claim". There is one claim, so
+   there is one place that computes it: everything else only says "something
+   changed", and the page is read once the events have settled. */
+(() => {
+  const TERMINAL = "terminal-screen";
+  let pending = false;
+
+  /** Recompute who holds Escape, after the current run of events has settled. */
+  const refresh = () => {
+    if (pending) return;
+    pending = true;
+    // A focusout arrives before focus lands, so `activeElement` is only true to
+    // the page one turn later; the same deferral folds an overlay opening and
+    // the blur that belongs to the same gesture into one message.
+    setTimeout(() => {
+      pending = false;
+      const held = Boolean(document.querySelector("dialog[open]"))
+        || Boolean(document.getElementById(TERMINAL)?.contains(document.activeElement));
+      window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: held ? "claim" : "free" });
+    }, 0);
+  };
+
+  // A <dialog> has no open event, and `close` does not bubble: the `open`
+  // attribute is what both showModal() and close() move, so one observer over
+  // the document sees every overlay on the page without any of them knowing
+  // this file exists.
+  new MutationObserver(refresh).observe(document.documentElement, {
+    subtree: true, attributes: true, attributeFilter: ["open"],
+  });
+
+  window.haiKeyboard = { refresh };
+})();

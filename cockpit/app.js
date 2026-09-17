@@ -21,8 +21,8 @@
 
 import { createAvatarBridge } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerBack, readerMessage, renderEditor, renderEvents, renderLibrary,
-  renderMarkdown, renderTurns } from "./reader.js";
+import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents,
+  renderLibrary, renderMarkdown, renderTurns } from "./reader.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
@@ -1373,6 +1373,10 @@ function custom(ev) {
           { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
           (text) => send({ type: "library.save", id: value.id, text }),
         );
+      } else if (value.kind === "html") {
+        // A page keeps its own layout: it was written as one, and the Markdown
+        // renderer would only show its tags.
+        renderDocPage(host, value.text);
       } else {
         // Read-only means it governs coding agents or describes what was built:
         // both are prose to read, so they render rather than open in a textarea.

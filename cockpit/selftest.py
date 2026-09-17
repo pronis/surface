@@ -108,9 +108,9 @@ FRAMES = [
     ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
                 "daily_tokens": 150000, "unlimited": False,
                 "soft_ratio": 0.8, "mode": "normal",
-                # No `cost_ceiling_usd` in this dream.toml, so the per-tick
-                # ceiling is the dial's own table entry, not an owner override.
-                "per_tick_usd": 0.25, "per_tick_overridden": False,
+                # Both caps are the dial's own table entries: the bar is the
+                # dollar one, which every dial has.
+                "daily_usd": 2.0, "spent_usd": 0.31, "usd_mode": "normal",
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False}}),
 ]
@@ -923,8 +923,7 @@ SUMMARY = """(() => {
       mode: document.getElementById('trust-mode').textContent,
       cloud: document.getElementById('trust-cloud').textContent,
       day: document.getElementById('trust-day').textContent,
-      ceiling: document.getElementById('trust-ceiling').value,
-      ceilingNote: document.getElementById('trust-ceiling-note').textContent,
+      spend: document.getElementById('trust-spend').textContent,
       softHidden: document.getElementById('trust-soft').hidden,
     },
     replaySessions: [...document.querySelectorAll('#replay-session option')]
@@ -2578,21 +2577,19 @@ def check_render(s: dict) -> list[str]:
     trust = s["trust"]
     if trust["dial"] != ["assistant"]:
         bad.append(f"trust dial not lit on assistant: {trust['dial']}")
-    if trust["pct"] != "12.3" or trust["barClass"] != "bar":
+    # The bar is money now: $0.31 of Assistant's $2.00 cap, not the tokens.
+    if trust["pct"] != "15.5" or trust["barClass"] != "bar":
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
-    if trust["tokens"] != "18,422 / 150,000 tokens" or trust["mode"] != "normal":
-        bad.append(f"trust token line wrong: {trust['tokens']!r} {trust['mode']!r}")
+    if trust["spend"] != "$0.31 / $2.00 today" or trust["mode"] != "normal":
+        bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
+    if trust["tokens"] != "18,422 / 150,000 tokens · normal":
+        bad.append(f"trust token line wrong: {trust['tokens']!r}")
     if trust["cloud"] != "cloud $0.31 today, $4.20 this month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
     if trust["day"] != "counting 2026-09-07":
         bad.append(f"trust day wrong: {trust['day']!r}")
-    # The fixture carries no override, so the field shows the dial's own
-    # ceiling and says where it came from. An empty field would mean the
-    # budget frame reached the page without a per-tick number at all.
-    if trust["ceiling"] != "0.25" or trust["ceilingNote"] != "from the dial":
-        bad.append(f"trust ceiling wrong: {trust['ceiling']!r} {trust['ceilingNote']!r}")
     if trust["softHidden"]:
-        bad.append("soft line hidden while the dial has an allowance")
+        bad.append("soft line hidden while the dial has a cap")
     return bad
 
 

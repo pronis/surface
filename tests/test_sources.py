@@ -97,10 +97,11 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "dial": dial,
             "daily_tokens": sources.DAILY_TOKENS[dial],
             "unlimited": False,
-            # The fixture's dream.toml carries no cost_ceiling_usd, so the
-            # ceiling in force is the dial's own table entry.
-            "per_tick_usd": sources.PER_TICK_USD[dial],
-            "per_tick_overridden": False,
+            # Both caps are the dial's own table entries; there is nowhere
+            # else a spend number can be set (2026-09-17).
+            "daily_usd": sources.DAILY_USD[dial],
+            "spent_usd": CLOUD_LEDGER_BODY["spent_today_usd"],
+            "usd_mode": "normal",
             "soft_ratio": sources.SOFT_BUDGET_RATIO,
             "mode": "normal",
             "cloud": {
@@ -137,6 +138,31 @@ def test_experimental_has_no_daily_stop_rather_than_an_unknown_one():
     assert frame["data"]["daily_tokens"] is None
     assert frame["data"]["unlimited"] is True
     assert frame["data"]["mode"] == "normal"
+
+
+def test_every_dial_carries_a_dollar_cap_and_experimental_can_hit_it():
+    """The token stop is Experimental's to drop; the money stop is nobody's.
+    A ledger reading its cap back must come through as blocked, on the dial
+    whose whole point is that it does not stop on tokens."""
+    for dial in sources.DAILY_TOKENS:
+        assert sources.DAILY_USD[dial] > 0, dial
+    cap = sources.DAILY_USD["experimental"]
+    spent = {"day": "2026-09-15", "tokens_spent": 10**9}
+    over = sources.budget_frame(spent, {"spent_today_usd": cap}, "experimental")["data"]
+    assert over["usd_mode"] == "blocked"
+    assert over["mode"] == "normal"  # tokens still unlimited there
+    under = sources.budget_frame(spent, {"spent_today_usd": cap / 2}, "experimental")["data"]
+    assert under["usd_mode"] == "normal"
+    soft = sources.budget_frame(spent, {"spent_today_usd": cap * 0.9}, "experimental")["data"]
+    assert soft["usd_mode"] == "terse"
+
+
+def test_an_unreadable_dial_has_no_dollar_cap_to_report():
+    frame = sources.budget_frame(
+        {"day": "2026-09-15", "tokens_spent": 1}, {"spent_today_usd": 4.0}, "sideways"
+    )["data"]
+    assert frame["daily_usd"] is None
+    assert frame["usd_mode"] is None
 
 
 async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):

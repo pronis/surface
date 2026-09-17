@@ -262,9 +262,9 @@ class Gateway:
 
         `poll_budget` runs every `budget_poll_s` (30s), and the dial's own
         allowance is derived from the dial rather than fetched, so without this
-        a dial click leaves the panel on the previous position's ceiling for
-        most of a minute and reads as a click that did nothing. Only the two
-        `dream.toml` gates are re-read: the spend and the cloud ledger are
+        a dial click leaves the panel on the previous position's caps for
+        most of a minute and reads as a click that did nothing. Only the dial
+        is re-read from `dream.toml`: the spend and the cloud ledger are
         hai-context's, and this reuses whatever the last poll put in the state
         rather than asking for them again on a keystroke.
         """
@@ -276,7 +276,6 @@ class Gateway:
                 {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
                 budget.get("cloud") or {},
                 sources.read_dial(self.config.dream_toml),
-                sources.read_ceiling(self.config.dream_toml),
             )
         )
 
@@ -483,19 +482,6 @@ class Gateway:
             # Unconditional, and off the file rather than off the message: a
             # refused click republishes the dial that is still on disk, which
             # is the truth either way.
-            await self.republish_budget()
-        elif kind == "ceiling":
-            # The per-tick spend the dream loop is held to, not a display
-            # number — `dream_tick.py` reads this same line. `null` clears the
-            # override and hands the ceiling back to the dial's own table.
-            await self.private(
-                connection, "ceiling.saved",
-                lambda: {
-                    "per_tick_usd": dial.write_ceiling(
-                        self.config.dream_toml, message.get("per_tick_usd")
-                    )
-                },
-            )
             await self.republish_budget()
         elif kind == "jobs":
             # hai-os's background jobs, read off disk for the panel that edits

@@ -108,9 +108,15 @@ FRAMES = [
     ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
                 "daily_tokens": 150000, "unlimited": False,
                 "soft_ratio": 0.8, "mode": "normal",
-                # Both caps are the dial's own table entries: the bar is the
-                # dollar one, which every dial has.
+                # The level's three caps, with the day one edited by the owner
+                # — the panel must show that box as his and the other two as
+                # the level's preset. The bar is the day cap.
+                "caps": {"per_task_usd": 0.25, "per_day_usd": 2.0,
+                         "per_month_usd": 20.0},
+                "caps_set_here": ["per_day_usd"],
+                "cap_fields": ["per_task_usd", "per_day_usd", "per_month_usd"],
                 "daily_usd": 2.0, "spent_usd": 0.31, "usd_mode": "normal",
+                "spent_month_usd": 4.2,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False}}),
 ]
@@ -925,6 +931,9 @@ SUMMARY = """(() => {
       day: document.getElementById('trust-day').textContent,
       spend: document.getElementById('trust-spend').textContent,
       softHidden: document.getElementById('trust-soft').hidden,
+      caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
+        i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
+      capsNote: document.getElementById('trust-caps-note').textContent,
     },
     replaySessions: [...document.querySelectorAll('#replay-session option')]
       .map(o => o.value).filter(Boolean),
@@ -2588,6 +2597,14 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
     if trust["day"] != "counting 2026-09-07":
         bad.append(f"trust day wrong: {trust['day']!r}")
+    # The owner's control: the level's three caps, editable, with the one he
+    # set himself marked as his (the dial alone would say nothing about money).
+    if trust["caps"] != [["per_task_usd", "0.25", False, False],
+                         ["per_day_usd", "2", True, False],
+                         ["per_month_usd", "20", False, False]]:
+        bad.append(f"trust caps wrong: {trust['caps']!r}")
+    if "1 of 3 set by you" not in trust["capsNote"]:
+        bad.append(f"trust caps note wrong: {trust['capsNote']!r}")
     if trust["softHidden"]:
         bad.append("soft line hidden while the dial has a cap")
     return bad

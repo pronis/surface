@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import sources
+from hai_surface import caps, sources
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -356,7 +356,13 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
         '[operator.gates]\n# a comment that must survive\ndial = "assistant"\n'
     )
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+        Config(
+            tokens={"gateway": TOKEN},
+            host="127.0.0.1",
+            port=0,
+            dream_toml=str(dream_toml),
+            caps_file=str(tmp_path / "cloud-caps.json"),
+        )
     )
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -411,7 +417,13 @@ async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_po
     dream_toml = tmp_path / "dream.toml"
     dream_toml.write_text('[operator.gates]\ndial = "observer"\n')
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+        Config(
+            tokens={"gateway": TOKEN},
+            host="127.0.0.1",
+            port=0,
+            dream_toml=str(dream_toml),
+            caps_file=str(tmp_path / "cloud-caps.json"),
+        )
     )
     # The republish reuses the spend the last poll left in the state, so there
     # has to be one: with no budget at all there is nothing to republish.
@@ -442,7 +454,13 @@ async def test_a_dial_click_moves_the_dollar_cap_the_loop_is_held_to(tmp_path):
     original = '[operator.gates]\ndial = "observer"\n'
     dream_toml.write_text(original)
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+        Config(
+            tokens={"gateway": TOKEN},
+            host="127.0.0.1",
+            port=0,
+            dream_toml=str(dream_toml),
+            caps_file=str(tmp_path / "cloud-caps.json"),
+        )
     )
     await gateway.ingest_bus(
         sources.budget_frame(
@@ -459,11 +477,55 @@ async def test_a_dial_click_moves_the_dollar_cap_the_loop_is_held_to(tmp_path):
             await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
             await read_until(ws, AG.CUSTOM)
             budget = (await read_until(ws, AG.STATE_DELTA))[-1]["delta"][0]["value"]
-    assert budget["daily_usd"] == sources.DAILY_USD["partner"]
+    assert budget["caps"] == caps.PRESETS["partner"]
+    assert budget["daily_usd"] == caps.PRESETS["partner"]["per_day_usd"]
     assert budget["spent_usd"] == 0.5
     assert budget["usd_mode"] == "normal"
     assert "cost_ceiling_usd" not in dream_toml.read_text()
     assert "per_tick_usd" not in budget
+
+
+async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
+    """The panel's three boxes: one edit writes `dream.toml` for the dream
+    tick, publishes all three where hai-context judges the next escalation,
+    and comes straight back to the panel without waiting for the 30s poll."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "partner"\n')
+    published = tmp_path / "cloud-caps.json"
+    gateway = Gateway(
+        Config(
+            tokens={"gateway": TOKEN},
+            host="127.0.0.1",
+            port=0,
+            dream_toml=str(dream_toml),
+            caps_file=str(published),
+        )
+    )
+    await gateway.ingest_bus(
+        sources.budget_frame(
+            {"day": "2026-09-15", "tokens_spent": 10}, {"spent_today_usd": 0.5}, "partner"
+        )
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "cap", "field": "per_day_usd", "usd": 4.0}))
+            saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            budget = (await read_until(ws, AG.STATE_DELTA))[-1]["delta"][0]["value"]
+            await ws.send(json.dumps({"type": "cap", "field": "per_year_usd", "usd": 4.0}))
+            refused = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert saved["name"] == "cap.saved"
+    assert saved["value"] == {"field": "per_day_usd", "usd": 4.0}
+    assert budget["caps"]["per_day_usd"] == 4.0
+    assert budget["caps"]["per_task_usd"] == caps.PRESETS["partner"]["per_task_usd"]
+    assert budget["caps_set_here"] == ["per_day_usd"]
+    assert budget["daily_usd"] == 4.0
+    assert json.loads(published.read_text())["per_day_usd"] == 4.0
+    assert "error" in refused["value"]
+    assert "per_year_usd" not in dream_toml.read_text()
 
 
 async def test_an_unknown_dial_is_refused_not_written(tmp_path):
@@ -471,7 +533,13 @@ async def test_an_unknown_dial_is_refused_not_written(tmp_path):
     original = '[operator.gates]\ndial = "assistant"\n'
     dream_toml.write_text(original)
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml))
+        Config(
+            tokens={"gateway": TOKEN},
+            host="127.0.0.1",
+            port=0,
+            dream_toml=str(dream_toml),
+            caps_file=str(tmp_path / "cloud-caps.json"),
+        )
     )
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]

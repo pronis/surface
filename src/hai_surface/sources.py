@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 import websockets
 
+from hai_surface import caps
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
 
@@ -50,12 +51,9 @@ DAILY_TOKENS: dict[str, int | None] = {
     # by membership, never by the value.
     "experimental": None,
 }
-#: TRUST_TABLE's `daily_usd`, same copy rule as DAILY_TOKENS above: the day's
-#: hard dollar cap per dial. Every dial has one, Experimental included, and
-#: `dream.toml` carries no override to prefer over it (2026-09-17).
-DAILY_USD = {
-    "observer": 0.25, "assistant": 2.00, "partner": 10.00, "experimental": 25.00,
-}
+#: The dial's money lives in `caps.py`: three caps per level (per task, per
+#: day, per month), preset from the same table and edited by the owner in
+#: `dream.toml`'s `[operator.budget.<dial>]`.
 SOFT_BUDGET_RATIO = 0.8
 CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
 
@@ -162,14 +160,17 @@ def budget_mode(
     return "normal"
 
 
-def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
-    """The two hai-context bodies plus the dial, as one bus-shaped frame.
+def budget_frame(
+    spent: dict, ledger: dict, dial: str | None, overrides: dict | None = None
+) -> dict:
+    """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
 
-    Two caps, both the dial's and neither settable anywhere else: `daily_usd`
-    is the hard dollar stop on cloud spend (the only spend there is — local
-    inference costs nothing), and `daily_tokens` is the token stop, which
-    Experimental alone does without. `spent_usd` is today's cloud spend from
-    the same ledger the dream tick's `CostLedger` reads.
+    `caps` is what this level may spend per task, per day and per month — the
+    level's preset, with the owner's own number wherever he set one, and
+    `caps_set_here` names which of the three those are so the panel can say so.
+    `daily_tokens` is the separate token stop, which Experimental alone does
+    without. `spent_usd` and `spent_month_usd` come from the same ledger
+    hai-context judges an escalation against.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     # A known dial whose entry is None has no daily stop; an unknown dial
@@ -177,7 +178,9 @@ def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
     # dial it could not identify.
     unlimited = daily_tokens is None and dial in DAILY_TOKENS
     tokens_spent = spent.get("tokens_spent")
-    daily_usd = DAILY_USD.get(dial or "")
+    money = caps.caps_for(dial, overrides)
+    in_force = money["caps"] or {}
+    daily_usd = in_force.get("per_day_usd")
     spent_usd = ledger.get("spent_today_usd")
     return {
         "type": "budget",
@@ -187,8 +190,12 @@ def budget_frame(spent: dict, ledger: dict, dial: str | None) -> dict:
             "dial": dial,
             "daily_tokens": daily_tokens,
             "unlimited": unlimited,
+            "caps": money["caps"],
+            "caps_set_here": money["set_here"],
+            "cap_fields": list(caps.FIELDS),
             "daily_usd": daily_usd,
             "spent_usd": spent_usd,
+            "spent_month_usd": ledger.get("spent_this_month_usd"),
             "usd_mode": budget_mode(spent_usd, daily_usd),
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
@@ -223,6 +230,7 @@ async def poll_budget(
                     spent.json(),
                     ledger.json(),
                     read_dial(config.dream_toml),
+                    caps.read_overrides(config.dream_toml),
                 )
             except asyncio.CancelledError:
                 raise

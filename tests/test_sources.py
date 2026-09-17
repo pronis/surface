@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from hai_surface import sources
+from hai_surface import caps, sources
 from hai_surface.config import Config
 from hai_surface.sources import parse_sse
 from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, FakeApprovals, FakeContext, dream_toml
@@ -97,10 +97,14 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "dial": dial,
             "daily_tokens": sources.DAILY_TOKENS[dial],
             "unlimited": False,
-            # Both caps are the dial's own table entries; there is nowhere
-            # else a spend number can be set (2026-09-17).
-            "daily_usd": sources.DAILY_USD[dial],
+            # The three caps are the level's own presets: this dream.toml
+            # carries no `[operator.budget.*]` override, so none is set here.
+            "caps": caps.PRESETS[dial],
+            "caps_set_here": [],
+            "cap_fields": list(caps.FIELDS),
+            "daily_usd": caps.PRESETS[dial]["per_day_usd"],
             "spent_usd": CLOUD_LEDGER_BODY["spent_today_usd"],
+            "spent_month_usd": CLOUD_LEDGER_BODY["spent_this_month_usd"],
             "usd_mode": "normal",
             "soft_ratio": sources.SOFT_BUDGET_RATIO,
             "mode": "normal",
@@ -144,9 +148,11 @@ def test_every_dial_carries_a_dollar_cap_and_experimental_can_hit_it():
     """The token stop is Experimental's to drop; the money stop is nobody's.
     A ledger reading its cap back must come through as blocked, on the dial
     whose whole point is that it does not stop on tokens."""
+    assert sources.DAILY_TOKENS, "no dials to check"
     for dial in sources.DAILY_TOKENS:
-        assert sources.DAILY_USD[dial] > 0, dial
-    cap = sources.DAILY_USD["experimental"]
+        for field in caps.FIELDS:
+            assert caps.PRESETS[dial][field] > 0, (dial, field)
+    cap = caps.PRESETS["experimental"]["per_day_usd"]
     spent = {"day": "2026-09-15", "tokens_spent": 10**9}
     over = sources.budget_frame(spent, {"spent_today_usd": cap}, "experimental")["data"]
     assert over["usd_mode"] == "blocked"
@@ -161,6 +167,7 @@ def test_an_unreadable_dial_has_no_dollar_cap_to_report():
     frame = sources.budget_frame(
         {"day": "2026-09-15", "tokens_spent": 1}, {"spent_today_usd": 4.0}, "sideways"
     )["data"]
+    assert frame["caps"] is None
     assert frame["daily_usd"] is None
     assert frame["usd_mode"] is None
 

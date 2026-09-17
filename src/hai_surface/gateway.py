@@ -13,11 +13,13 @@ import re
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
+    caps,
     dial,
     jobs,
     layout,
@@ -257,6 +259,35 @@ class Gateway:
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
         return await self.emit(self.translator.chat_chunk(chunk))
 
+    def _publish_caps(self, lit: str) -> None:
+        """The lit level's three caps, where hai-context reads them."""
+        caps.publish(
+            caps.caps_for(lit, caps.read_overrides(self.config.dream_toml))["caps"],
+            Path(self.config.caps_file).expanduser(),
+        )
+
+    def _set_dial(self, value: object) -> str:
+        """Write the level, then publish its caps where the proxy reads them.
+
+        In that order and in one step: a level whose money did not move with it
+        is a dial that only half-turned, and hai-context would keep judging
+        escalations against the level he just left.
+        """
+        written = dial.write(self.config.dream_toml, value)
+        self._publish_caps(written)
+        return written
+
+    def _set_cap(self, field: object, value: object) -> float | None:
+        """Set (or clear) one cap of the lit level, then publish the three."""
+        lit = sources.read_dial(self.config.dream_toml)
+        if lit is None:
+            raise caps.CapError(f"no dial set in {self.config.dream_toml}")
+        if not isinstance(field, str):
+            raise caps.CapError(f"a cap needs a field name, got {field!r}")
+        written = caps.write_override(self.config.dream_toml, lit, field, value)
+        self._publish_caps(lit)
+        return written
+
     async def republish_budget(self) -> list[dict]:
         """The budget frame again, with the dial re-read off disk.
 
@@ -276,6 +307,7 @@ class Gateway:
                 {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
                 budget.get("cloud") or {},
                 sources.read_dial(self.config.dream_toml),
+                caps.read_overrides(self.config.dream_toml),
             )
         )
 
@@ -477,11 +509,25 @@ class Gateway:
             # reaches the panel; nothing here broadcasts it directly.
             await self.private(
                 connection, "dial.saved",
-                lambda: {"dial": dial.write(self.config.dream_toml, message.get("dial"))},
+                lambda: {"dial": self._set_dial(message.get("dial"))},
             )
             # Unconditional, and off the file rather than off the message: a
             # refused click republishes the dial that is still on disk, which
             # is the truth either way.
+            await self.republish_budget()
+        elif kind == "cap":
+            # One of the three caps of the level that is lit — what he may
+            # spend per task, per day, per month. Written into `dream.toml` so
+            # the dream tick reads the same number, and published where
+            # hai-context reads it so the next escalation is judged against it.
+            # `null` clears it back to the level's preset.
+            await self.private(
+                connection, "cap.saved",
+                lambda: {
+                    "field": message.get("field"),
+                    "usd": self._set_cap(message.get("field"), message.get("usd")),
+                },
+            )
             await self.republish_budget()
         elif kind == "jobs":
             # hai-os's background jobs, read off disk for the panel that edits

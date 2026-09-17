@@ -566,6 +566,22 @@ button[disabled] { cursor: default; opacity: .5; }
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */
 .dial span.experimental.lit { color: var(--bad); background: rgba(var(--red), .14); text-shadow: 0 0 8px rgba(var(--red), .6); }
+/* The lit level's three caps, side by side: the periods he thinks in, in the
+   order they grow. A box he set himself is inked rather than dim, which is the
+   whole difference between "this level costs that" and "I said that". */
+.caps { display: flex; gap: 6px; }
+.caps label {
+  flex: 1; display: flex; flex-direction: column; gap: 2px;
+  color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track-tight);
+  text-transform: uppercase;
+}
+.caps input {
+  width: 100%; padding: 3px 5px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-1); color: var(--dim); font: inherit; font-size: var(--fs-2);
+  text-transform: none; letter-spacing: normal;
+}
+.caps input.set { color: var(--ink); border-color: var(--ok); }
+.caps input:disabled { opacity: .4; cursor: not-allowed; }
 .bar { position: relative; height: 6px; background: var(--layer-3); border-radius: 3px; }
 .bar i { display: block; height: 100%; width: 0; max-width: 100%; border-radius: 3px; background: var(--ok); box-shadow: var(--live); }
 .bar.warn i { background: var(--warn); box-shadow: var(--live-warn); }

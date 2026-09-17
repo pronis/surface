@@ -55,7 +55,8 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
   trustCloud: $("trust-cloud"), trustDay: $("trust-day"),
-  trustSpend: $("trust-spend") };
+  trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
+  trustCapsNote: $("trust-caps-note") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -366,10 +367,40 @@ for (const s of el.trustDial.children) {
   s.onclick = () => sendGate({ type: "dial", dial: s.dataset.dial });
 }
 
+// The three boxes are the lit level's own money. An edit names the field and
+// the level is read on the gateway's side — the page never says which level it
+// meant, so a dial that moved between the click and the blur cannot be written
+// with the previous level's number. An emptied box clears the override.
+const CAP_INPUTS = [...el.trustCaps.querySelectorAll("input[data-cap]")];
+for (const input of CAP_INPUTS) {
+  input.onchange = () => {
+    const raw = input.value.trim();
+    sendGate({ type: "cap", field: input.dataset.cap, usd: raw === "" ? null : Number(raw) });
+  };
+}
+
+function renderCaps(b) {
+  const caps = b.caps || null;
+  const own = new Set(b.caps_set_here || []);
+  for (const input of CAP_INPUTS) {
+    const cap = caps ? caps[input.dataset.cap] : null;
+    input.disabled = !caps;
+    // Never overwrite the box he is typing in: the poll lands every 30s.
+    if (document.activeElement !== input) input.value = cap == null ? "" : cap;
+    input.classList.toggle("set", own.has(input.dataset.cap));
+  }
+  el.trustCapsNote.textContent = !caps
+    ? "no caps for this dial"
+    : own.size
+      ? `${[...own].length} of 3 set by you · empty a box for the preset`
+      : "the level's presets";
+}
+
 function renderTrust() {
   const b = model.state.budget;
   for (const s of el.trustDial.children) s.classList.toggle("lit", !!b && s.dataset.dial === b.dial);
   if (!b) return;
+  renderCaps(b);
   // The bar is the money cap — the dial's daily_usd, which every dial has.
   // The token line below it is the other stop, and Experimental has none.
   const spentUsd = Number(b.spent_usd) || 0;
@@ -1217,6 +1248,10 @@ function custom(ev) {
     // file) is the one case with nothing else to show it, so it borrows the
     // mode line.
     if (value.error) el.trustMode.textContent = "dial: " + value.error;
+  } else if (ev.name === "cap.saved") {
+    // Same shape as a dial click: the budget STATE_DELTA behind it repaints
+    // the boxes off disk, so a refused number never sits in one looking saved.
+    if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
   } else if (ev.name.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

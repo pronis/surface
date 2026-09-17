@@ -265,6 +265,29 @@ async def test_the_launcher_starts_in_the_directory_the_row_reached(browsable, t
     await served
 
 
+def test_the_tmux_server_runs_outside_this_process_cgroup(table):
+    """The one thing that keeps a terminal alive across `systemctl restart`.
+
+    A tmux server forked straight from the gateway sits in
+    `hai-surface.service`'s cgroup, and systemd kills that whole cgroup when the
+    unit stops — which is how a restart took six live sessions with it on
+    2026-09-17. The first session therefore starts inside a systemd scope, and
+    what this asserts is the consequence: the server is in a cgroup of its own,
+    not in the one this process is in.
+    """
+    probe = subprocess.run(
+        ["systemd-run", "--user", "--scope", "--quiet", "true"],
+        capture_output=True, timeout=10,
+    )
+    if probe.returncode != 0:
+        pytest.skip("no usable systemd user manager here")
+    terminal._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    pid = terminal._tmux("display-message", "-p", "#{pid}").stdout.strip()
+    server = open(f"/proc/{pid}/cgroup").read()
+    assert ".scope" in server, f"the server is not in a scope of its own: {server}"
+    assert server != open("/proc/self/cgroup").read(), "the server shares this cgroup"
+
+
 async def test_a_session_survives_its_socket_closing(table):
     """The rule this whole change reverses: closing the socket used to SIGHUP
     then SIGKILL the child. Now it only detaches — the tmux session, and the

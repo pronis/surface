@@ -384,15 +384,51 @@ def _set_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
+#: How the first session is started, and the reason terminals survive a restart
+#: of this gateway. A tmux server forked from here lands in
+#: `hai-surface.service`'s cgroup, and systemd's default `KillMode=control-group`
+#: kills that whole cgroup on stop — so `systemctl restart hai-surface` took six
+#: live agent sessions with it on 2026-09-17. Starting the server inside a
+#: transient scope of its own puts it outside this unit: the scope is the
+#: server's own cgroup, systemd collects it when the server exits, and restarting,
+#: reloading or crashing this gateway no longer reaches a single terminal.
+SCOPE_RUN = (
+    "systemd-run", "--user", "--scope", "--quiet", "--collect",
+    "--description=HAI OS terminal tmux server",
+)
+
+
 def _tmux(
-    *args: str, env: dict[str, str] | None = None, timeout: float = 5.0
+    *args: str,
+    env: dict[str, str] | None = None,
+    timeout: float = 5.0,
+    scope: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """One call against our own tmux server. Never raises on a refusal — the
     caller reads `returncode`, because "no server running yet" and "no such
     session" are both ordinary answers here, not failures of this function.
+
+    `scope=True` asks for this call to run inside a systemd scope of its own,
+    which matters for exactly one call: the one that starts the server (see
+    `SCOPE_RUN`). Anything systemd cannot do — no `systemd-run` on PATH, no user
+    manager, a scope it refuses to make — falls back to running the same command
+    plainly, because a terminal that starts in the wrong cgroup is still better
+    than no terminal.
     """
+    argv = ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), *args]
+    if scope:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            scoped = subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
+                [*SCOPE_RUN, *argv],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=timeout,
+            )
+            if scoped.returncode == 0:
+                return scoped
     return subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
-        ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), *args],
+        argv,
         capture_output=True,
         text=True,
         env=env,
@@ -653,10 +689,15 @@ def _create_session(
     dream_toml: str | None = None,
     extra: list[str] | None = None,
 ) -> None:
+    # The server forks from whichever client first needs one, and inherits that
+    # client's cgroup for as long as it lives — so the scope goes on the first
+    # `new-session` and never on a later one, which only talks to a server that
+    # is already placed.
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         "--", *_argv_for(key, spec, dream_toml, extra),
         env=_child_env(spec, token),
+        scope=not _list_sessions(),
     )
     if result.returncode != 0:
         raise TerminalError(result.stderr.strip() or "tmux refused the session")

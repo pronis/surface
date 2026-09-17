@@ -83,7 +83,13 @@ body{position:relative;display:flex;flex-direction:column}
   width:7px;height:7px;border-radius:50%;background:#7d8a96}
 #link.live{background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.55)}
 #link.offline,#link.unauthorized{background:#ef4444}
-#link.connecting{background:#f59e0b}
+/* Connecting breathes; unfinished does not. The dot is the whole box's health,
+   not only the socket's (link.js), so both states are amber and what separates
+   them is that one is transient — a socket being opened — and the other is a
+   standing fact: install.sh never got to the end here. */
+#link.connecting{background:#f59e0b;animation:link-breathe 1.2s ease-in-out infinite}
+#link.unfinished{background:#f59e0b;box-shadow:0 0 6px rgba(245,158,11,.5)}
+@keyframes link-breathe{50%{opacity:.35}}
 /* Level with the ring's centre, as hai_window.py's popup is: the canvas is as
    wide as the page and 256/320 of that tall, so its middle is 40vw down. */
 #toast{position:absolute;left:8px;right:8px;top:40vw;transform:translateY(-50%);z-index:2;
@@ -197,9 +203,15 @@ try {
     appEl.textContent = said.app || "";
     summaryEl.textContent = said.summary || "";
     bodyEl.textContent = said.body || "";
+    // From a cockpit terminal: a click opens that terminal. Only the window can
+    // grow into the cockpit, so the click is handed to it; a plain browser has
+    // no window to hand it to and the toast stays inert.
+    var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
+    el.onclick = said.terminal && hai ? function () { hai.postMessage({ terminal: said.terminal }); } : null;
+    el.style.cursor = el.onclick ? "pointer" : "";
     el.hidden = false;
   };
-  window.showToast = function showToast(app, summary, body, urgency) {
+  window.showToast = function showToast(app, summary, body, urgency, terminal) {
     if (!find()) return;
     diag.app = app || "";
     diag.summary = summary || "";
@@ -208,7 +220,7 @@ try {
     diag.visible = true;
     diag.shownAt = performance.now();
     var said = { app: diag.app, summary: diag.summary, body: diag.body, urgency: diag.urgency,
-                 theme: document.documentElement.dataset.theme || "" };
+                 theme: document.documentElement.dataset.theme || "", terminal: terminal || "" };
     var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
     if (hai) hai.postMessage({ toast: said });
     else window.showToastHere(said);

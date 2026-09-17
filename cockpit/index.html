@@ -60,10 +60,16 @@ try {
          edge and grows leftwards, so it needs no offset of its own. The local
          entries are the GGUFs on disk (picking one restarts the backend onto
          it); the cloud entries are hai-context's pinned escalation purposes. -->
-    <select id="model-select" class="model-select" title="Which model answers"
-            aria-label="Which model answers">
-      <option value="">model…</option>
-    </select>
+    <!-- Wrapped, so the caret is drawn rather than the platform's own: a bare
+         <select> in this header is the one control on the page rendered by the
+         OS instead of by the theme, and it shows. The span's ::after is the
+         chevron, the select is transparent over it. -->
+    <span class="model-pick">
+      <select id="model-select" class="model-select" title="Which model answers"
+              aria-label="Which model answers">
+        <option value="">model…</option>
+      </select>
+    </span>
     <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -212,8 +218,9 @@ try {
       <tfoot><tr><td colspan="4">total</td><td id="total-tokens">0</td><td id="total-cost">—</td></tr></tfoot>
     </table>
   </section>
-  <!-- The dial, the day's token line and the cloud ledger, all read off state.budget:
-       the gateway polls hai-context, the page fetches nothing itself. -->
+  <!-- The dial, the day's spend against its cap, the token line and the cloud
+       ledger, all read off state.budget: the gateway polls hai-context, the
+       page fetches nothing itself. -->
   <section class="panel trust-panel" data-surface="trust">
     <h2>Trust</h2>
     <div class="trust">
@@ -223,18 +230,12 @@ try {
         <span data-dial="partner">partner</span>
         <span data-dial="experimental" class="experimental">experimental</span>
       </div>
+      <!-- The bar is money: the lit dial's `daily_usd`, the hard cap the dream
+           loop stops at mid-run. It is set per dial in background/trust.py and
+           nowhere else — there is no per-tick field and no override to edit. -->
       <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
-      <div class="trust-line"><em id="trust-tokens">—</em> <span id="trust-mode"></span></div>
-      <!-- The dream loop's per-tick spend cap, not a readout: this is the same
-           `[operator.gates] cost_ceiling_usd` dream_tick.py reads, so an edit
-           here is the ceiling the loop is held to on its next tick. Blank hands
-           it back to whatever the lit dial's own table says. -->
-      <div class="trust-line ceiling">
-        <label for="trust-ceiling">per tick</label>
-        <span>$</span><input id="trust-ceiling" type="number" inputmode="decimal"
-          step="0.05" min="0.01" max="1000" placeholder="—">
-        <em id="trust-ceiling-note"></em>
-      </div>
+      <div class="trust-line"><em id="trust-spend">—</em> <span id="trust-mode"></span></div>
+      <div class="trust-line"><em id="trust-tokens">—</em></div>
       <div id="trust-cloud" class="trust-line">no budget yet</div>
       <div id="trust-day" class="trust-line"></div>
     </div>

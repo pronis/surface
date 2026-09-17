@@ -53,9 +53,36 @@ function showSaid(text, notice = false) {
   line.classList.toggle("notice", notice);
 }
 
+/* The dot on the orb's ring is this window's whole health readout — the point of
+   an always-on window is that the question "is my box fine" is answered without
+   opening anything, so it answers the same three questions the cockpit's does:
+   is the socket up, is every part wired, did install.sh ever finish here. Green
+   is all three; amber is a box that is merely unfinished; red is something down.
+   The words are the dot's tooltip, because there is no room here for a strip. */
+let linkStatus = "connecting";
+const impaired = new Map();   // part -> what impaired it, off STATE_SNAPSHOT/DELTA
+let setupShort = null;        // installer steps still short, or null: never asked
+
 function setLink(status) {
+  linkStatus = status;
+  showLink();
+}
+
+function showLink() {
   const dot = $("link");
-  if (dot) dot.className = status;
+  if (!dot) return;
+  const down = linkStatus !== "live" || impaired.size;
+  // `connecting` keeps its own class: it is the one state that animates, and a
+  // still amber dot would read as a box that is only unfinished.
+  dot.className = linkStatus === "connecting" ? "connecting"
+    : down ? "offline" : setupShort?.length ? "unfinished" : "live";
+  dot.title = [
+    linkStatus === "live" ? "link live" : `link ${linkStatus}`,
+    impaired.size ? `impaired: ${[...impaired.keys()].join(", ")}` : "every part wired",
+    setupShort === null ? null
+      : setupShort.length ? `setup short: ${setupShort.map((s) => s.label).join(", ")}`
+        : "install.sh has finished here",
+  ].filter(Boolean).join(" · ");
 }
 
 /* How tall the dock's own content is, told to the window so the closed window
@@ -153,6 +180,23 @@ function handle(ev) {
     case "TOOL_CALL_RESULT":
       drop(`tool:${ev.toolCallId}`);
       break;
+    // What is impaired, the two ways the gateway says it: the whole map on
+    // connect, one path per part after that (`translate.py::_impaired`). Only
+    // /impaired is read — the rest of the state is the cockpit's business.
+    case "STATE_SNAPSHOT":
+      impaired.clear();
+      for (const [part, why] of Object.entries(ev.snapshot?.impaired || {})) impaired.set(part, why);
+      showLink();
+      break;
+    case "STATE_DELTA":
+      for (const op of ev.delta || []) {
+        const part = String(op.path || "").match(/^\/impaired\/(.+)$/)?.[1];
+        if (!part) continue;
+        if (op.op === "remove") impaired.delete(part);
+        else impaired.set(part.replace(/~1/g, "/").replace(/~0/g, "~"), op.value);
+      }
+      showLink();
+      break;
     case "TEXT_MESSAGE_START":
       said.set(ev.messageId, "");
       break;
@@ -165,7 +209,12 @@ function handle(ev) {
     case "CUSTOM":
       // A notification is the system addressing its owner, so it belongs on
       // the same line as a reply, marked — the toast says it once and goes.
-      if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
+      if (ev.name === "setup.read") {
+        const value = ev.value || {};
+        setupShort = value.error ? null : (value.steps || []).filter((s) => !s.ok);
+        showLink();
+      }
+      else if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
       // A question waiting on him stays on the card until it is answered —
       // anywhere: the cockpit, the terminal the agent is in, or this card.
       else if (ev.name === "approval.requested") {
@@ -283,6 +332,10 @@ function connect() {
     socket.send(JSON.stringify({ token: qs.get("token") || "" }));
     setLink("live");
     backoff = 500;
+    // Whether install.sh ever finished here: the third fact the dot is, and the
+    // only one that does not arrive on its own. Asked again on every reconnect,
+    // because a run of the installer is exactly what a reconnect follows.
+    socket.send(JSON.stringify({ type: "setup" }));
   };
   socket.onmessage = (m) => {
     let ev;

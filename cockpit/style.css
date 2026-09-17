@@ -88,16 +88,23 @@ h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
   display: flex; align-items: center; gap: 10px;
 }
-/* The title's dot is the socket: green live, amber connecting, red down. It is
-   the only link indicator on the page — a pill beside the face said the same
-   thing twice and spent a corner of the header on it. */
+/* The title's dot is the whole box's health, not just the socket's: green when
+   the link is live, every part is wired and install.sh has finished here; amber
+   while something is only unfinished; red when something is down. It is the one
+   indicator on the page, so nothing else has to draw a pill saying "fine" — the
+   strip and the setup banner beside it draw only what is wrong. app.js keys it
+   off data-health and leaves data-link carrying the socket's own word; the
+   tooltip spells all three out. */
 h1::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
-h1[data-link="live"]::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="ok"]::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="warn"]::before { background: var(--warn); box-shadow: var(--live-warn); }
+h1[data-health="bad"]::before { background: var(--bad); box-shadow: var(--live-bad); }
+/* Connecting is the one state that moves: it is transient by definition, and a
+   still amber dot would read as a box that is merely unfinished. */
 h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
-h1[data-link="offline"]::before, h1[data-link="unauthorized"]::before { background: var(--bad); box-shadow: var(--live-bad); }
 h1 span { color: var(--dim); }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
@@ -152,15 +159,38 @@ h1 span { color: var(--dim); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and
-   capped so a long GGUF filename cannot push the mode strip out of the row. */
-.model-select {
-  height: 28px; max-width: 190px; padding: 0 6px;
-  border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-1); color: var(--dim); font: inherit; font-size: 12px;
+   capped so a long GGUF filename cannot push the mode strip out of the row.
+   The chevron is the wrapper's, not the platform's: the native arrow is drawn
+   by the OS in the OS's own grey and is the one thing in this header that does
+   not belong to the theme. */
+.model-pick {
+  position: relative; display: inline-flex; align-items: center;
+  height: 28px; max-width: 190px;
+  border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1);
 }
-.model-select:hover, .model-select:focus-visible { color: var(--ink); border-color: rgba(var(--teal), .5); }
-.model-select:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
-.model-select:disabled { opacity: .55; }
+.model-pick::after {
+  content: ""; position: absolute; right: 9px; width: 6px; height: 6px;
+  border: solid var(--dim); border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg);
+  pointer-events: none;
+}
+.model-pick:hover, .model-pick:focus-within { border-color: rgba(var(--teal), .5); }
+.model-pick:focus-within { box-shadow: 0 0 0 1px var(--edge); }
+.model-pick:hover::after, .model-pick:focus-within::after { border-color: var(--accent); }
+.model-select {
+  appearance: none; -webkit-appearance: none;
+  /* The name, not the box, is what the eye is looking for: the select carries
+     no border or ground of its own — the wrapper draws both — and reads in the
+     ink colour, because which model answers is a fact, not a hint. */
+  height: 100%; width: 100%; padding: 0 22px 0 9px;
+  border: 0; border-radius: var(--r-s); background: transparent;
+  color: var(--ink); font: inherit; font-size: 12px;
+  text-overflow: ellipsis; cursor: pointer;
+}
+.model-select:focus-visible { outline: 0; }
+/* The open menu is the platform's, and it inherits nothing: give the options
+   the page's own ground so a light-blue theme does not open a dark list. */
+.model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
+.model-pick:has(.model-select:disabled) { opacity: .55; }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
@@ -211,8 +241,8 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .mic.recording { border-color: rgba(var(--teal), .6); color: var(--ink); background: var(--layer-2); }
 
 /* R12: one strip, in the header beside the modes rather than in a band of its
-   own — on a healthy box it is a single green pill, and a full-width row for it
-   spends 30px of every panel below, forever. It never wraps: the chips scroll
+   own — on a healthy box it is empty and draws nothing at all, and a full-width
+   row for it spends 30px of every panel below, forever. It never wraps: the chips scroll
    sideways so the header keeps its height whatever is impaired. */
 .strip {
   display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
@@ -224,6 +254,9 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   overflow-x: auto; scrollbar-width: none;
   padding: 2px 4px; border-radius: 999px;
 }
+/* A healthy box renders no chips at all, and `display:flex` would still spend
+   the padding and the header's own 16px gap on an empty box. */
+.strip:empty { display: none; }
 .strip::-webkit-scrollbar { display: none; }
 .strip > * { flex: none; }
 .strip.bad {
@@ -243,9 +276,9 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 
 /* The setup banner, beside the impaired strip: the same chips, because it
    answers the same shape of question one layer down — not "what is impaired"
-   but "was this box ever finished". Nothing is drawn while it is healthy and
-   nothing has been asked yet (app.js hides it), so a finished box spends no
-   header height on it beyond one pill. */
+   but "was this box ever finished". A finished box draws nothing here at all
+   (app.js hides it): the title's dot already says installed, and a pill
+   repeating it spends header width on a fact nobody is asking about. */
 .setup {
   display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
   flex: 0 1 auto; min-width: fit-content; max-width: 100%;
@@ -257,11 +290,11 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .setup[hidden] { display: none; }
 .setup::-webkit-scrollbar { display: none; }
 .setup > * { flex: none; }
-.setup.bad {
+.setup.bad, .setup.warn {
   padding: 2px 10px; border: 1px solid rgba(var(--amber), .45);
   background: rgba(var(--amber), .12);
 }
-.setup.bad .chip-label { color: var(--warn); }
+.setup.bad .chip-label, .setup.warn .chip-label { color: var(--warn); }
 .setup button {
   padding: 2px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
   font-size: var(--fs-2); background: var(--layer-1); color: var(--ink); cursor: pointer;
@@ -540,22 +573,10 @@ button[disabled] { cursor: default; opacity: .5; }
 .bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
-#trust-tokens { font-size: var(--fs-4); }
+#trust-spend { font-size: var(--fs-4); }
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
 .bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
 .bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
-/* The one editable number on the page, so it reads as a field rather than as
-   another readout: a hairline box, and the spinner buttons dropped — they are
-   a mouse-sized target on a 6px-tall row and the step is typed, not nudged. */
-.trust-line.ceiling { display: flex; align-items: center; gap: 5px; }
-.trust-line.ceiling #trust-ceiling-note { margin-left: auto; color: var(--dim); font-size: var(--fs-0); }
-#trust-ceiling {
-  width: 5.5ch; padding: 1px 4px; font: inherit; font-feature-settings: var(--num);
-  color: var(--ink); background: var(--layer-2);
-  border: 1px solid var(--line); border-radius: var(--r-s);
-}
-#trust-ceiling:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--edge); }
-#trust-ceiling::-webkit-inner-spin-button { appearance: none; margin: 0; }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }

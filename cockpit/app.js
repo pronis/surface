@@ -55,7 +55,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
   trustCloud: $("trust-cloud"), trustDay: $("trust-day"),
-  trustCeiling: $("trust-ceiling"), trustCeilingNote: $("trust-ceiling-note") };
+  trustSpend: $("trust-spend") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -73,6 +73,11 @@ const model = {
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
+  // The three facts the title's dot is: what the socket is, what is impaired,
+  // which installer steps are short. Derived, kept here so renderLight() reads
+  // them without re-deriving what the two renderers above already have.
+  impaired: [],
+  setupShort: [],
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
   replaySessions: [],    // R8: past sessions the gateway's log can replay
@@ -165,20 +170,50 @@ function renderStrip() {
   if (model.link !== "live") {
     chips.unshift({ part: "surface gateway", detail: model.link, source: "link" });
   }
+  model.impaired = chips;
   el.strip.className = "strip " + (chips.length ? "bad" : "ok");
   el.strip.replaceChildren();
-  if (!chips.length) {
-    el.strip.append(node("span", "chip ok", "every part wired"));
-    return;
+  // A healthy box draws nothing here. "Every part wired" as a green pill is the
+  // light beside the title saying the same thing a second time, in more words
+  // and more pixels — the strip is for the exception, the dot is for the state.
+  if (chips.length) {
+    el.strip.append(node("span", "chip-label", "impaired"));
+    for (const c of chips) {
+      const chip = node("span", "chip bad");
+      chip.dataset.part = c.part;
+      chip.dataset.source = c.source;
+      chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
+      el.strip.append(chip);
+    }
   }
-  el.strip.append(node("span", "chip-label", "impaired"));
-  for (const c of chips) {
-    const chip = node("span", "chip bad");
-    chip.dataset.part = c.part;
-    chip.dataset.source = c.source;
-    chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
-    el.strip.append(chip);
-  }
+  renderLight();
+}
+
+// -- the health light -------------------------------------------------------
+/* One dot, three questions: is the socket up, is every part wired, was this box
+   ever installed. It is green only when all three answer yes, amber while
+   something is merely unfinished, red when something is down — and its tooltip
+   spells all three out in words. Nothing else on the page says "healthy": the
+   strip and the setup banner draw only what is wrong, so a good box has a
+   header with a title in it and nothing more. The avatar window's own dot
+   (avatar/link.js) is fed the same three facts, so the small window answers
+   the question without opening this one. */
+function renderLight() {
+  const short = model.setupShort;
+  const down = model.link !== "live" || model.impaired.length;
+  el.link.dataset.health = down ? "bad" : short.length ? "warn" : "ok";
+  el.link.title = [
+    model.link === "live" ? "link live"
+      : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
+    model.impaired.length
+      ? `impaired: ${model.impaired.map((c) => c.part).join(", ")}`
+      : "every part wired",
+    // No setup line at all until the gateway has answered: an absent claim
+    // beats a wrong one, and the dot stays keyed off the two facts it has.
+    !model.setup || model.setup.error ? null
+      : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
+        : "install.sh has finished here",
+  ].filter(Boolean).join(" · ");
 }
 
 // -- the setup banner -------------------------------------------------------
@@ -194,15 +229,16 @@ function renderSetup() {
   el.setup.replaceChildren();
   // Nothing asked yet, or a gateway that cannot reach the check: no claim is
   // better than a wrong one, and the strip already says the gateway is down.
-  if (!state || state.error) { el.setup.hidden = true; return; }
-  el.setup.hidden = false;
-  const short = (state.steps || []).filter((s) => !s.ok);
+  const short = !state || state.error ? [] : (state.steps || []).filter((s) => !s.ok);
+  model.setupShort = short;
+  // A finished box draws nothing either — the light beside the title is where
+  // "installed" is said, and its tooltip is where it is said in words. The
+  // banner exists for the box that is short, which is the box that needs it.
+  el.setup.hidden = !short.length;
+  if (!short.length) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
-  el.setup.className = "setup " + (blocking.length ? "bad" : "ok");
-  el.setup.append(node("span", "chip-label", blocking.length ? "setup" : "setup ok"));
-  if (!short.length) {
-    el.setup.append(node("span", "chip ok", "install.sh has finished here"));
-  }
+  el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
+  el.setup.append(node("span", "chip-label", "setup"));
   for (const step of short) {
     // A non-blocking step is the model backend: install.sh never spends its
     // 2.9 GB, so it is named with its own command rather than counted against
@@ -227,6 +263,7 @@ function renderSetup() {
   again.title = `last checked ${state.checked || "—"}`;
   again.onclick = () => sendQuiet({ type: "setup" });
   el.setup.append(again);
+  renderLight();
 }
 
 async function loadDoctor() {
@@ -311,7 +348,7 @@ function renderLedger() {
   el.cost.textContent = costed ? "$" + cost.toFixed(4) : "—";
 }
 
-// -- trust (state.budget: the dial, today's tokens against the allowance, the cloud ledger)
+// -- trust (state.budget: the dial, today's spend against its cap, the cloud ledger)
 
 const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
 
@@ -329,43 +366,36 @@ for (const s of el.trustDial.children) {
   s.onclick = () => sendGate({ type: "dial", dial: s.dataset.dial });
 }
 
-// Commit on Enter or on leaving the field, never per keystroke: each write is
-// a rewrite of the owner's dream.toml, and "0.5" passes through "0" and "0."
-// on the way in. Empty clears the override back to the dial's own ceiling.
-el.trustCeiling.onkeydown = (e) => { if (e.key === "Enter") el.trustCeiling.blur(); };
-el.trustCeiling.onchange = () => {
-  const raw = el.trustCeiling.value.trim();
-  sendGate({ type: "ceiling", per_tick_usd: raw === "" ? null : Number(raw) });
-};
-
 function renderTrust() {
   const b = model.state.budget;
   for (const s of el.trustDial.children) s.classList.toggle("lit", !!b && s.dataset.dial === b.dial);
   if (!b) return;
-  const spent = Number(b.tokens_spent) || 0;
-  const cap = Number(b.daily_tokens) || 0;
-  const pct = cap ? Math.min(100, (spent / cap) * 100) : 0;
+  // The bar is the money cap — the dial's daily_usd, which every dial has.
+  // The token line below it is the other stop, and Experimental has none.
+  const spentUsd = Number(b.spent_usd) || 0;
+  const capUsd = Number(b.daily_usd) || 0;
+  const pct = capUsd ? Math.min(100, (spentUsd / capUsd) * 100) : 0;
   el.trustFill.style.width = pct.toFixed(1) + "%";
   el.trustFill.dataset.pct = pct.toFixed(1);
-  // The soft line marks a fraction of the allowance, so it means nothing on a
-  // dial that has none: mark the bar only when there is a ceiling to mark.
-  el.trustSoft.hidden = !cap;
+  // The soft line marks a fraction of the cap, so it means nothing on a dial
+  // this build cannot identify: mark the bar only when there is a cap to mark.
+  el.trustSoft.hidden = !capUsd;
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
-  el.trustBar.className = "bar" + (b.mode === "blocked" ? " bad" : b.mode === "terse" ? " warn" : "");
-  // Three different bars, not two: a dial with an allowance, Experimental
-  // with none by design, and a dial this build does not recognise.
-  el.trustTokens.textContent = cap
-    ? `${spent.toLocaleString()} / ${cap.toLocaleString()} tokens`
+  const usdMode = b.usd_mode;
+  el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
+  el.trustSpend.textContent = capUsd
+    ? `${usd(spentUsd)} / ${usd(capUsd)} today`
+    : `${usd(b.spent_usd)} today, no cap for this dial`;
+  el.trustMode.textContent = usdMode || "";
+  const tokens = Number(b.tokens_spent) || 0;
+  const capTokens = Number(b.daily_tokens) || 0;
+  // Three token lines, not two: a dial with an allowance, Experimental with
+  // none by design, and a dial this build does not recognise.
+  el.trustTokens.textContent = capTokens
+    ? `${tokens.toLocaleString()} / ${capTokens.toLocaleString()} tokens${b.mode ? " · " + b.mode : ""}`
     : b.unlimited
-      ? `${spent.toLocaleString()} tokens, no daily limit`
-      : `${spent.toLocaleString()} tokens, no allowance for this dial`;
-  el.trustMode.textContent = b.mode || "";
-  // Never while he is typing in it: a budget poll lands every 30s and would
-  // otherwise overwrite a half-entered number mid-keystroke.
-  if (document.activeElement !== el.trustCeiling) {
-    el.trustCeiling.value = b.per_tick_usd == null ? "" : Number(b.per_tick_usd).toFixed(2);
-  }
-  el.trustCeilingNote.textContent = b.per_tick_overridden ? "set here" : "from the dial";
+      ? `${tokens.toLocaleString()} tokens, no daily limit`
+      : `${tokens.toLocaleString()} tokens, no allowance for this dial`;
   const c = b.cloud || {};
   el.trustCloud.textContent = c.configured === false
     ? "no cloud route"
@@ -790,8 +820,14 @@ function renderModels() {
   const local = node("optgroup");
   local.label = "local";
   for (const m of value.local || []) {
-    const option = node("option", null, m.name);
+    // The filename is what is on disk; the menu shows the model. `.gguf` is
+    // true of every entry in the group and the quant rides behind a middot, so
+    // the name that identifies it is not pushed off the menu's width cap by a
+    // file extension. The whole filename stays, in the option's own tooltip.
+    const option = node("option", null,
+      m.name.replace(/\.gguf$/i, "").replace(/-((?:I?Q\d|F16|BF16)[\w_]*)$/i, " · $1"));
     option.value = m.id;
+    option.title = m.name;
     local.append(option);
   }
   if (local.children.length) menu.append(local);
@@ -965,8 +1001,10 @@ let backoff = 500;
    gateway out in words, so the header spends no width saying it twice. */
 function setLink(status, why) {
   model.link = status;
+  model.linkWhy = why || "";
   el.link.dataset.link = status;
-  el.link.title = why ? `${status} · ${why}` : status;
+  // The tooltip itself is renderLight()'s, which renderStrip() ends in: the dot
+  // answers for the socket, the wiring and the installer at once, not just this.
   renderStrip();
   // layout.js is waiting on an answer that will never come when there is no
   // gateway; this is how it learns to stop waiting and paint the shipped
@@ -1173,17 +1211,12 @@ function custom(ev) {
     renderSenses();
   } else if (ev.name === "dial.saved") {
     // Written straight into dream.toml. The whole panel — lit position, the
-    // dial's allowance, the mode the allowance implies — moves on the budget
+    // dial's caps, the mode they imply — moves on the budget
     // STATE_DELTA the gateway republishes right behind this, so nothing here
     // paints a half-frame of its own. A rejected click (bad name, unreadable
     // file) is the one case with nothing else to show it, so it borrows the
     // mode line.
     if (value.error) el.trustMode.textContent = "dial: " + value.error;
-  } else if (ev.name === "ceiling.saved") {
-    // Same shape as dial.saved: the budget STATE_DELTA behind it repaints the
-    // field from what the file actually says, which is what puts a refused
-    // number back. Only the refusal itself needs saying.
-    if (value.error) el.trustMode.textContent = "ceiling: " + value.error;
   } else if (ev.name.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

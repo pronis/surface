@@ -928,13 +928,14 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* What the agent in a tab is doing, from its hooks (hai-os
-   machine/policy/pane_state.sh): working breathes in the accent, waiting on
-   the owner glows amber, done sits green. No state, no dot. */
+   machine/policy/pane_state.sh): working sits in the accent, waiting on
+   the owner glows amber, done sits green. No state, no dot. Only waiting is
+   lit, because it is the only one of the three that wants him. */
 .launchers.tabs button[data-state]::before {
   content: ""; display: inline-block; width: 7px; height: 7px;
   border-radius: 50%; margin-right: 6px; vertical-align: middle;
 }
-.launchers.tabs button[data-state="working"]::before { background: var(--accent); animation: breathe 1.2s ease-in-out infinite; }
+.launchers.tabs button[data-state="working"]::before { background: var(--accent); }
 .launchers.tabs button[data-state="waiting"]::before { background: var(--warn); box-shadow: var(--live-warn); }
 .launchers.tabs button[data-state="done"]::before { background: var(--ok); }
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }

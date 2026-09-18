@@ -1,4 +1,5 @@
-# omp's "hai" profile: the only model it can reach is the one hai-context serves.
+# omp's "hai" profile: every model it can reach goes through hai-context on 18701 —
+# the local one it serves itself, and the cloud ones it meters and fences on the way out.
 #
 # An isolated profile, so nothing here touches the default `agent` profile's
 # auth, sessions or model roles. `apiKey` names an environment variable rather
@@ -18,17 +19,12 @@ providers:
         contextWindow: 32768
         maxTokens: 4096
 
-  # The off-box coding tiers of `background/tiers.toml`. They pass neither the meter
-  # nor the egress fence, which is why they are off the ladder and a plan has to name
-  # one (DECISIONS.md D.26). `apiKey` names an environment variable; the unit supplies
-  # it, as with HAI_TOKEN above. The owner's account requires zero data retention:
-  # check a slug against /api/v1/endpoints/zdr before pinning it, or the call 404s.
-  openrouter:
-    baseUrl: https://openrouter.ai/api/v1
-    api: openai-completions
-    apiKey: OPENROUTER_API_KEY
-    authHeader: true
-    models:
+      # The cloud coding tiers of `background/tiers.toml`. They are named here under the
+      # `hai` provider, not OpenRouter's: hai-context recognises these two slugs and
+      # forwards the agent's own body — tools and stream included — to OpenRouter under
+      # its caps, its secrets pass, its egress descriptor and its ledger (DECISIONS.md
+      # D.43). Pointing them at openrouter.ai instead would work and would leave the box
+      # with none of that, which is the whole reason the lane exists.
       # Both measured on machine/evals/orchestra.py's ledger fixture, 2026-09-18
       # (DECISIONS.md D.39). deepseek-v4.1-flash scored 21/21 for $0.023; qwen3.8-27b
       # 21/21 twice, for five times the price, and is here for self-hostability alone.

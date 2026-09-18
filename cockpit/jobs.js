@@ -65,8 +65,15 @@ function jobRow(job, gates) {
   box.onchange = () => save({ job: job.id, enabled: box.checked });
   label.append(box, node("b", null, job.id));
   const status = node("span", "job-status");
+  // `at` is when the runner last *looked* at this job, not when it last ran —
+  // a disabled job is still visited every pass. Only a pass that ran the job
+  // gets the bare timestamp; every other status says "checked", or the line
+  // reads as "disabled, ran 3m ago".
   const when = ago(job.at);
-  status.textContent = job.status ? `${job.status}${when ? " · " + when : ""}` : "no pass recorded yet";
+  status.textContent = job.status
+    ? `${job.status}${when ? (job.status === "ran" ? " · " : " · checked ") + when : ""}`
+    : "no pass recorded yet";
+  status.title = when ? `runner's last pass over this job: ${when}` : "";
   if (job.status === "FAILED") status.classList.add("bad");
   head.append(label, status);
 

@@ -12,9 +12,13 @@ The coder lane launches agents itself — `background/coder.py`, the bench arms 
 `machine/evals/orchestra.py` — and records what each run cost as it ends. An
 `omp` tier's row is real money on the owner's OpenRouter credit; a `claude`
 tier's row is subscription work at list price. Since D.43 an `omp` tier reaches
-its model through hai-context, so that spend is also a fenced ledger row: the
-panel keeps the two on separate lines and adds neither into the other, because
-one is "what the lane cost" and one is "what left the box".
+its model through hai-context, so that spend is also a fenced ledger row, and
+each run says so in a `fenced` field.
+
+The lane's spend is work this box decided to do, so it does count against the
+day: the panel's total is the fenced ledger plus `unfenced_today_usd`, the part
+of the runs no ledger row holds. The full run figure keeps its own line, because
+adding it whole would charge an `omp` run twice.
 
 ## What the owner's own sessions would cost (`AgentSpend`)
 
@@ -232,15 +236,23 @@ class AgentSpend:
 
 
 def run_totals(path: Path = CODER_RUNS) -> dict:
-    """`{spent_today_usd, spent_this_month_usd, runs_today}` for the coder lane.
+    """`{spent_today_usd, spent_this_month_usd, unfenced_today_usd, runs_today}`.
 
     Read whole on every poll rather than incrementally: this file gains one line
     per agent run, which is minutes apart at best, so there is nothing to make
     cheaper. A row whose `at` carries no zone is this box's local time — the
     backfilled bench arms are written that way (`background/backfill_runs.py`).
+
+    `unfenced_*` is the part of that spend the cloud ledger does not already
+    hold: a `claude` tier never crosses the egress fence, and a row written
+    before D.43 called OpenRouter directly, so neither has a ledger row. It is
+    the only part the day's total may add to the fenced figure — a row marked
+    `fenced` is the same money seen from the lane's side. A row with no `fenced`
+    key predates D.43 and counts as unfenced.
     """
     today = datetime.now().astimezone().date().isoformat()
     by_day: dict[str, float] = {}
+    unfenced: dict[str, float] = {}
     runs_today = 0
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -256,13 +268,21 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
         day = _local_day(row.get("at", ""))
         if day is None:
             continue
-        by_day[day] = by_day.get(day, 0.0) + (row.get("cost_usd") or 0.0)
+        cost = row.get("cost_usd") or 0.0
+        by_day[day] = by_day.get(day, 0.0) + cost
+        if not row.get("fenced"):
+            unfenced[day] = unfenced.get(day, 0.0) + cost
         if day == today:
             runs_today += 1
+    month = today[:7]
     return {
         "spent_today_usd": round(by_day.get(today, 0.0), 4),
         "spent_this_month_usd": round(
-            sum(usd for day, usd in by_day.items() if day.startswith(today[:7])), 4
+            sum(usd for day, usd in by_day.items() if day.startswith(month)), 4
+        ),
+        "unfenced_today_usd": round(unfenced.get(today, 0.0), 4),
+        "unfenced_this_month_usd": round(
+            sum(usd for day, usd in unfenced.items() if day.startswith(month)), 4
         ),
         "runs_today": runs_today,
     }
@@ -322,16 +342,18 @@ def demo() -> None:
         assert spend.totals()["spent_today_usd"] == 50.0
         assert spend.totals()["spent_this_month_usd"] == 50.0
 
-        # The coder lane's own record: a row from today, a row from last month,
-        # and one with no zone on it, which is this box's local time.
+        # The coder lane's own record: a fenced row from today, an unfenced one
+        # with no zone on it (this box's local time), a pre-D.43 row with no
+        # `fenced` key at all, and one from another century.
         runs = root / "runs.jsonl"
         runs.write_text(
             "\n".join(
                 json.dumps(row)
                 for row in (
-                    {"at": now.isoformat(), "tier": "opus", "cost_usd": 1.5},
+                    {"at": now.isoformat(), "tier": "opus", "cost_usd": 1.5, "fenced": True},
                     {"at": now.replace(microsecond=0).replace(tzinfo=None).isoformat(),
-                     "tier": "gemma4", "cost_usd": 0.5},
+                     "tier": "gemma4", "cost_usd": 0.5, "fenced": False},
+                    {"at": now.isoformat(), "tier": "before-d43", "cost_usd": 0.25},
                     {"at": "2001-01-02T03:04:05+00:00", "tier": "old", "cost_usd": 9.0},
                 )
             )
@@ -339,9 +361,13 @@ def demo() -> None:
         )
         totals = run_totals(runs)
         assert totals == {
-            "spent_today_usd": 2.0,
-            "spent_this_month_usd": 2.0,
-            "runs_today": 2,
+            "spent_today_usd": 2.25,
+            "spent_this_month_usd": 2.25,
+            # The fenced $1.50 is already a cloud-ledger row; only the other two
+            # may be added into the day's total.
+            "unfenced_today_usd": 0.75,
+            "unfenced_this_month_usd": 0.75,
+            "runs_today": 3,
         }, totals
         assert run_totals(root / "never-written.jsonl")["runs_today"] == 0
     print("OK: agent spend")

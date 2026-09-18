@@ -175,19 +175,24 @@ def budget_frame(
     level's preset, with the owner's own number wherever he set one, and
     `caps_set_here` names which of the three those are so the panel can say so.
     `daily_tokens` is the separate token stop, which Experimental alone does
-    without. `spent_usd` and `spent_month_usd` come from the same ledger
-    hai-context judges an escalation against, and `usd_mode` is graded on them
-    alone: the cap is enforced over fenced calls, so the word the panel prints
-    has to mean the same thing.
+    without. `spent_usd` and `spent_month_usd` are the day's money: the fenced
+    ledger hai-context judges an escalation against, plus the part of the coder
+    lane's runs that ledger does not already hold. `usd_mode` is graded on that
+    sum, and the fenced figure stays readable on its own in `cloud`.
 
     `runs` is what the composition spent driving agents itself — the coder
-    lane's own record of every run it launched (`agent_spend.run_totals`).
-    `agents` is the owner's interactive Claude Code, priced the same way. Both
-    ride in their own blocks and neither is folded into `spent_usd`: nothing
-    refuses a call because of them, and a dial that read "blocked" off a number
-    no cap governs would be crying wolf daily. They are kept apart from each
-    other too — the lane's runs are work this box decided to do, and a session
-    the owner is typing in is not.
+    lane's own record of every run it launched (`agent_spend.run_totals`). Only
+    its `unfenced_today_usd` joins `spent_usd`: since D.43 an `omp` run is a
+    fenced row as well, and adding the whole figure would charge it twice.
+
+    `agents` is the owner's interactive Claude Code, priced the same way, and
+    stays out of `spent_usd` entirely — it is not work this box decided to do,
+    and no cap governs it.
+
+    `spent_usd` is therefore wider than what `Ledger.over_cap` enforces. That is
+    deliberate and one-directional: the panel may show the owner money the fence
+    cannot refuse, but nothing here can refuse a call, because a number derived
+    from a file on disk must never be able to stop the engine's own escalation.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     # A known dial whose entry is None has no daily stop; an unknown dial
@@ -198,7 +203,18 @@ def budget_frame(
     money = caps.caps_for(dial, overrides)
     in_force = money["caps"] or {}
     daily_usd = in_force.get("per_day_usd")
-    spent_usd = ledger.get("spent_today_usd")
+    runs = runs or {}
+    # A ledger hai-context could not answer leaves `spent_today_usd` missing,
+    # and a missing figure must stay missing rather than become the runs alone:
+    # the panel says "stale", never a total that is short by the fenced half.
+    fenced_today = ledger.get("spent_today_usd")
+    fenced_month = ledger.get("spent_this_month_usd")
+    spent_usd = (
+        None if fenced_today is None else fenced_today + (runs.get("unfenced_today_usd") or 0.0)
+    )
+    spent_month_usd = (
+        None if fenced_month is None else fenced_month + (runs.get("unfenced_this_month_usd") or 0.0)
+    )
     return {
         "type": "budget",
         "data": {
@@ -211,13 +227,13 @@ def budget_frame(
             "caps_set_here": money["set_here"],
             "cap_fields": list(caps.FIELDS),
             "daily_usd": daily_usd,
-            "spent_usd": spent_usd,
-            "spent_month_usd": ledger.get("spent_this_month_usd"),
+            "spent_usd": None if spent_usd is None else round(spent_usd, 4),
+            "spent_month_usd": None if spent_month_usd is None else round(spent_month_usd, 4),
             "usd_mode": budget_mode(spent_usd, daily_usd),
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
-            "runs": runs or {},
+            "runs": runs,
             "agents": agents or {},
         },
     }

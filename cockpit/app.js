@@ -415,17 +415,16 @@ function renderTrust() {
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   const usdMode = b.usd_mode;
   el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
-  // The headline is the fenced spend and nothing else: it is the only figure
-  // the cap governs, and the only one this bar can honestly grade. The two
-  // lines below it are the other money, each on its own, never summed into
-  // this one — the lane's runs would be counted twice (since D.43 an omp tier
-  // is a fenced row as well), and the owner's own sessions are not work this
-  // box decided to do.
+  // The headline is the day's money: the fenced spend plus the part of the
+  // lane's runs no ledger row holds (`sources.budget_frame`). The cloud line
+  // below still shows the fenced half on its own, and the agents line stays
+  // out of this figure — the owner's own sessions are not work this box
+  // decided to do.
   // Terse on purpose: this line shares a row with the mode word, and the day
   // it counts is named in the heading, so "today" is repetition the side
   // column has no width for.
   el.trustSpend.textContent = capUsd
-    ? `${usd(spentUsd)}/${usd(capUsd)} fenced`
+    ? `${usd(spentUsd)}/${usd(capUsd)}`
     : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustMode.textContent = usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
@@ -454,9 +453,12 @@ function renderTrust() {
   el.trustRuns.title = r.spent_today_usd === undefined
     ? ""
     : "What the coder lane and the bench arms cost, as their runners reported it"
-      + " (~/.local/state/hai/coder/runs.jsonl). An omp tier spends OpenRouter credit"
-      + " through hai-context and is a fenced ledger row too, so this is the same"
-      + " money seen from the lane's side, never an extra charge on top.";
+      + " (~/.local/state/hai/coder/runs.jsonl). Since D.43 an omp tier spends its"
+      + " OpenRouter credit through hai-context, so that part is a fenced ledger row"
+      + " already; only what the fence never saw is added on top of it above."
+      + (r.unfenced_today_usd
+          ? ` Of today's figure, ${usd(r.unfenced_today_usd)} is in the day's total that way.`
+          : "");
   const a = b.agents || {};
   const agentsUsd = Number(a.spent_today_usd) || 0;
   // An empty block means this build polled a gateway that does not send the

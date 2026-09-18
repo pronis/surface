@@ -157,21 +157,27 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   coder lane's runs cost, what the owner's own sessions would cost, and the day
   it counts (in the panel's heading). The page fetches nothing itself.
 
-  Three figures, because this box pays for AI in three unrelated ways, and the
-  panel adds none of them together. The **cloud** figure is what crossed
-  hai-context's egress fence; it is the headline and the only one the dial's cap
-  governs, so the bar and the `normal`/`terse`/`blocked` word beside it are
-  graded on that number alone — it is the only one a refusal can act on. The
+  Three figures, because this box pays for AI in three unrelated ways, and two
+  of them are the day's budget. The **cloud** figure is what crossed
+  hai-context's egress fence, which is the only money a refusal can act on. The
   **runs** figure is what the composition spent driving agents itself: the coder
   lane and the bench arms, each run recorded by `background/coder.py` as it ends
   and read back by `agent_spend.run_totals`. Since D.43 an `omp` tier reaches its
   model through hai-context, so that money is a fenced row too — the same spend
-  seen from the lane's side, which is why the two are never summed. The
-  **agents** figure is the owner's own interactive Claude Code, which reaches
-  Anthropic directly on his subscription: `agent_spend.py` reads its transcripts
-  and prices the tokens at list API rates. That one is the size of the work,
-  not an invoice, not a cap and not part of the day's budget; the word
+  seen from the lane's side. The headline adds the two without counting that
+  overlap twice: the fenced figure plus only the runs no ledger row holds (a
+  `claude` tier never crosses the fence, and an arm that ran before D.43 called
+  its provider directly). The runs line below still prints what the lane cost in
+  full. The **agents** figure is the owner's own interactive Claude Code, which
+  reaches Anthropic directly on his subscription: `agent_spend.py` reads its
+  transcripts and prices the tokens at list API rates. That one is the size of
+  the work, not an invoice, not a cap and not part of the day's budget; the word
   `uncapped` (with the whole caveat on hover) says so.
+
+  So the headline is wider than what hai-context enforces, and the bar's
+  `normal`/`terse`/`blocked` word with it. That is deliberate and goes one way
+  only: a number read off a file on disk is shown to the owner, never allowed to
+  refuse a call (D.48).
 * **background** — hai-os's background jobs (`jobs.py`): one row per job in
   `background/jobs.toml` with an on/off switch, its gates as chips, its
   cadence floor and its last pass from `jobs_status.json`, plus the dream

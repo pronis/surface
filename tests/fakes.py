@@ -119,9 +119,13 @@ AGENT_SPEND_BODY = {
 }
 #: `agent_spend.run_totals` for a box whose coder lane has run today. Fixed for
 #: the same reason: the real reader walks this box's own run record.
+#: Part fenced, part not, so a caller that adds the whole figure into the day's
+#: total fails here rather than in the panel.
 RUN_SPEND_BODY = {
     "spent_today_usd": 1.53,
     "spent_this_month_usd": 1.53,
+    "unfenced_today_usd": 1.20,
+    "unfenced_this_month_usd": 1.20,
     "runs_today": 6,
 }
 

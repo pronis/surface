@@ -116,8 +116,12 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "caps_set_here": [],
             "cap_fields": list(caps.FIELDS),
             "daily_usd": caps.PRESETS[dial]["per_day_usd"],
-            "spent_usd": CLOUD_LEDGER_BODY["spent_today_usd"],
-            "spent_month_usd": CLOUD_LEDGER_BODY["spent_this_month_usd"],
+            # The fenced ledger plus the runs no ledger row holds — the fenced
+            # part of the runs would be the same money twice.
+            "spent_usd": CLOUD_LEDGER_BODY["spent_today_usd"]
+            + RUN_SPEND_BODY["unfenced_today_usd"],
+            "spent_month_usd": CLOUD_LEDGER_BODY["spent_this_month_usd"]
+            + RUN_SPEND_BODY["unfenced_this_month_usd"],
             "usd_mode": "normal",
             "soft_ratio": sources.SOFT_BUDGET_RATIO,
             "mode": "normal",
@@ -127,8 +131,8 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
                 "configured": CLOUD_LEDGER_BODY["configured"],
                 "allow_auto": CLOUD_LEDGER_BODY["allow_auto"],
             },
-            # Carried through untouched, and deliberately NOT added into
-            # `spent_usd` or graded by `usd_mode`: no cap governs it.
+            # Carried through whole on its own line as well: the headline adds
+            # only the unfenced part of it.
             "runs": RUN_SPEND_BODY,
             "agents": AGENT_SPEND_BODY,
         },

@@ -761,6 +761,25 @@ def main(argv=None):
         card.show_all()
         for label in empty:
             label.set_visible(False)
+        terminal = said.get("terminal")
+        if terminal:
+            # Sent from inside a cockpit terminal: the whole card leads back to
+            # it. A Box has no window to take a click, so it is wrapped, in an
+            # input-only one that paints nothing round the card's corners.
+            wrapped = Gtk.EventBox()
+            wrapped.set_visible_window(False)
+            wrapped.add(card)
+            wrapped.set_tooltip_text("Open this terminal")
+            # On idle: opening the cockpit clears the stack, and this card must
+            # not be destroyed inside its own signal handler.
+            wrapped.connect(
+                "button-release-event",
+                lambda _w, _e, name=terminal: GLib.idle_add(open_terminal, name) and True,
+            )
+            wrapped.connect("realize", lambda w: w.get_window().set_cursor(
+                Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
+            wrapped.show()
+            card = wrapped
         stack.pack_start(card, False, False, 0)
         # Newest on top, but never above a question: that one is what he has to
         # answer, and a toast pushing it down the pile is how it gets missed.
@@ -961,7 +980,7 @@ def main(argv=None):
     # drop the reply you were reading.
     avatar_url = with_token(args.url, read_token(args.token_file))
 
-    def show(level):
+    def show(level, url=None):
         level = max(0, min(LEVELS - 1, level))
         if level == 1 and not cockpit_url:
             return
@@ -977,10 +996,22 @@ def main(argv=None):
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
-            resize_to(args.dashboard_size, cockpit_url)
+            resize_to(args.dashboard_size, url or cockpit_url)
         else:
             ui["orb"] = args.size[1] - DOCK_STRIP
             resize_to(args.size, avatar_url)
+
+    def open_terminal(name):
+        """Open the cockpit on the terminal a notification came from.
+
+        The name is the tmux session the surface traced the sender to
+        (`dbus_daemon.session_of`); `cockpit/terminal.js` reads `?terminal=`,
+        switches to the mode carrying the terminal panel and selects the tab.
+        """
+        if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
+            return
+        sep = "&" if "?" in cockpit_url else "?"
+        show(1, f"{cockpit_url}{sep}{urllib.parse.urlencode({'terminal': name})}")
 
     def grow_dock(wanted):
         """Height the closed window for a dock asking for more than the strip.
@@ -1032,6 +1063,13 @@ def main(argv=None):
                          resize=False)
         elif event.button == 3:
             show_avatar()
+            # Swallowed, not passed on: an open terminal's app has mouse
+            # reporting on (Claude Code sets SGR any-event), so a right click
+            # that reaches the page is forwarded into the pane as a button-2
+            # press — which the agent reads as "paste", and the owner's
+            # clipboard lands in its prompt box. Nothing else here wants a
+            # right click.
+            return True
         return False
 
     def on_motion(_widget, event):
@@ -1057,6 +1095,8 @@ def main(argv=None):
         return True
 
     def on_release(_widget, event):
+        if event.button == 3:
+            return True  # its press was swallowed; the release goes with it
         if event.button == 1 and press["armed"]:
             press["armed"] = False
             if ui["level"] == 0 and on_orb(event):
@@ -1092,6 +1132,8 @@ def main(argv=None):
             show_ask(asked["ask"] if isinstance(asked["ask"], dict) else None)
         elif isinstance(asked.get("toast"), dict):
             show_toast(asked["toast"])
+        elif isinstance(asked.get("terminal"), str):
+            open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
 
     content = view.get_user_content_manager()
     content.register_script_message_handler("hai")

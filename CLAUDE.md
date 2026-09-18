@@ -86,3 +86,4 @@ own rules are in `../CLAUDE.md`.
 - `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.
 - A window check with no window manager grants every move verbatim and grades no placement; `window/selftest.py` starts `kwin_x11` on its virtual display for that reason.
 - The window reloads the avatar page on every close, so a check driving it over a socket must re-send until the current document answers — the live socket may belong to a document already gone (`window/selftest.py`).
+- A cockpit terminal's app turns mouse reporting on (Claude Code: SGR any-event), so any mouse button the window lets through to the page is forwarded into the pane; the window's right-click shrink gesture swallows its own press and release for that reason (`hai_window.on_press`).

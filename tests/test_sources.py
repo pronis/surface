@@ -11,7 +11,14 @@ import pytest
 from hai_surface import caps, sources
 from hai_surface.config import Config
 from hai_surface.sources import parse_sse
-from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, FakeApprovals, FakeContext, dream_toml
+from tests.fakes import (
+    AGENT_SPEND_BODY,
+    CLOUD_LEDGER_BODY,
+    TOKENS_SPENT_BODY,
+    FakeApprovals,
+    FakeContext,
+    dream_toml,
+)
 
 TOKEN = "shared-local-token"
 
@@ -84,7 +91,9 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
     dial = "assistant"
     toml = dream_toml(tmp_path / "dream.toml", dial)
     config = Config(tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=toml)
-    gen = sources.poll_budget(config, transport=fake.transport)
+    gen = sources.poll_budget(
+        config, transport=fake.transport, agent_spend=lambda: AGENT_SPEND_BODY
+    )
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)
     finally:
@@ -114,6 +123,9 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
                 "configured": CLOUD_LEDGER_BODY["configured"],
                 "allow_auto": CLOUD_LEDGER_BODY["allow_auto"],
             },
+            # Carried through untouched, and deliberately NOT added into
+            # `spent_usd` or graded by `usd_mode`: no cap governs it.
+            "agents": AGENT_SPEND_BODY,
         },
     }
     # The shared local token, the same one the sidecar presents upstream.
@@ -124,7 +136,9 @@ async def test_poll_budget_reports_an_unreadable_dial_as_unknown(tmp_path):
     config = Config(
         tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=str(tmp_path / "absent.toml")
     )
-    gen = sources.poll_budget(config, transport=FakeContext().transport)
+    gen = sources.poll_budget(
+        config, transport=FakeContext().transport, agent_spend=lambda: AGENT_SPEND_BODY
+    )
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)
     finally:

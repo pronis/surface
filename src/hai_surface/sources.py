@@ -10,13 +10,14 @@ import asyncio
 import json
 import logging
 import tomllib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import httpx
 import websockets
 
 from hai_surface import caps
+from hai_surface.agent_spend import AgentSpend
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
 
@@ -161,7 +162,11 @@ def budget_mode(
 
 
 def budget_frame(
-    spent: dict, ledger: dict, dial: str | None, overrides: dict | None = None
+    spent: dict,
+    ledger: dict,
+    dial: str | None,
+    overrides: dict | None = None,
+    agents: dict | None = None,
 ) -> dict:
     """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
 
@@ -170,7 +175,15 @@ def budget_frame(
     `caps_set_here` names which of the three those are so the panel can say so.
     `daily_tokens` is the separate token stop, which Experimental alone does
     without. `spent_usd` and `spent_month_usd` come from the same ledger
-    hai-context judges an escalation against.
+    hai-context judges an escalation against, and `usd_mode` is graded on them
+    alone: the cap is enforced over fenced calls, so the word the panel prints
+    has to mean the same thing.
+
+    `agents` is the other spend on this box — the coding agents, which reach
+    Anthropic without crossing the fence (`agent_spend.py`). It rides in its
+    own block, never folded into `spent_usd`: it is a list-price valuation of
+    subscription work, nothing refuses a call because of it, and a dial that
+    read "blocked" off a number no cap governs would be crying wolf daily.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     # A known dial whose entry is None has no daily stop; an unknown dial
@@ -200,12 +213,16 @@ def budget_frame(
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+            "agents": agents or {},
         },
     }
 
 
 async def poll_budget(
-    config: Config, *, transport: httpx.BaseTransport | None = None
+    config: Config,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    agent_spend: Callable[[], dict] | None = None,
 ) -> AsyncIterator[dict]:
     """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
 
@@ -216,9 +233,17 @@ async def poll_budget(
     they come off `dream.toml` and the table copied above, because hai-os is
     not importable from here. A failed poll yields nothing and retries, like
     `poll_approvals`: a budget the surface cannot read is stale, never zero.
+
+    The agents' own spend comes off their transcripts rather than an endpoint,
+    and the first pass reads a whole month of them (2.2s over 46MB on
+    2026-09-18, milliseconds per pass after that) — so it runs in a thread, or
+    the terminals and the avatar stall behind the first budget poll. It is
+    injectable for the same reason the HTTP transport is: the default reads the
+    owner's real `~/.claude`, which no test may depend on.
     """
     bearer = token_for(config.tokens, SURFACE)
     headers = {"Authorization": f"Bearer {bearer}"}
+    read_agents = agent_spend or AgentSpend().totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
             try:
@@ -231,6 +256,7 @@ async def poll_budget(
                     ledger.json(),
                     read_dial(config.dream_toml),
                     caps.read_overrides(config.dream_toml),
+                    await asyncio.to_thread(read_agents),
                 )
             except asyncio.CancelledError:
                 raise

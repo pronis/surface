@@ -110,6 +110,13 @@ CLOUD_LEDGER_BODY = {
     "allow_auto": False,
     "routes": [],
 }
+#: `agent_spend.AgentSpend.totals` for a box with coding agents running. Fixed,
+#: because the real reader walks the owner's own `~/.claude/projects`.
+AGENT_SPEND_BODY = {
+    "spent_today_usd": 114.24,
+    "spent_this_month_usd": 2057.87,
+    "unpriced": [],
+}
 
 
 class FakeContext:

@@ -13,7 +13,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import sources
 from hai_surface.config import GATEWAY, SURFACE, Config, ConfigError, read_tokens, token_for
 from hai_surface.gateway import Gateway
-from tests.fakes import chat_source
+from tests.fakes import AGENT_SPEND_BODY, chat_source
 from tests.test_sources import TOKEN, FakeContext, dream_toml
 
 SURFACE_TOKEN = "surface-only-secret"
@@ -117,7 +117,11 @@ async def test_the_budget_poll_presents_the_surfaces_own_token(tmp_path):
         budget_poll_s=0,
         dream_toml=dream_toml(tmp_path / "dream.toml", "assistant"),
     )
-    gen = sources.poll_budget(config, transport=fake.transport)
+    # Stubbed: the real reader walks the owner's own ~/.claude, which is both
+    # slow and none of this test's business.
+    gen = sources.poll_budget(
+        config, transport=fake.transport, agent_spend=lambda: AGENT_SPEND_BODY
+    )
     try:
         await asyncio.wait_for(gen.__anext__(), 1)
     finally:

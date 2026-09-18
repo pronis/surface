@@ -265,6 +265,38 @@ async def test_the_launcher_starts_in_the_directory_the_row_reached(browsable, t
     await served
 
 
+def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
+    """Claude Code owns its conversation id, so the record follows the pane.
+
+    A resume of a session Claude still considers running comes back as a copy
+    under a new id. Left alone the record keeps pointing at the id the tab was
+    launched with, and the next restore resumes a conversation that no longer
+    exists — which is how three tabs came back empty on 2026-09-17.
+    """
+    name = "hai-cat-1"
+    terminal._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "launched-with"})
+    terminal._tmux(
+        "set-option", "-p", "-t", name, terminal.SESSION_ID_OPTION, "what-it-is-really-in",
+    )
+
+    terminal._sessions_frame(table)
+
+    assert terminal._records()[name]["session_id"] == "what-it-is-really-in"
+
+
+def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):
+    """Only Claude Code's hook writes that option; a launcher without one — omp,
+    a shell, a doctor run — must not have its record blanked by the poll."""
+    name = "hai-cat-1"
+    terminal._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "keep-me"})
+
+    terminal._sessions_frame(table)
+
+    assert terminal._records()[name]["session_id"] == "keep-me"
+
+
 def test_the_tmux_server_runs_outside_this_process_cgroup(table):
     """The one thing that keeps a terminal alive across `systemctl restart`.
 

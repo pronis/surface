@@ -149,6 +149,15 @@ TERM_NAME = "xterm-256color"
 #: default is the host name, which names nothing.
 TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 
+#: The pane option Claude Code's SessionStart hook writes the conversation id
+#: into (`machine/policy/pane_state.sh session`). The id a tab was launched with
+#: goes stale on its own: a resume of a session Claude still considers running
+#: comes back as a copy under a new id, and the record then resumes a
+#: conversation that does not exist — three tabs were unresumable that way on
+#: 2026-09-17. What the pane reports is the truth, so it is written back over
+#: the record every time the two differ.
+SESSION_ID_OPTION = "@hai_session"
+
 #: The pane option an agent's hooks set to say what it is doing, and the only
 #: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
@@ -503,13 +512,17 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     # goes last because it is the one field a program chooses, tabs included.
     listed = _tmux(
         "list-sessions", "-F",
-        f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}\t{TITLE_FORMAT}",
+        f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
+        f"\t#{{{SESSION_ID_OPTION}}}\t{TITLE_FORMAT}",
     )
     sessions = []
+    reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, task = (line.split("\t", 3) + ["", "", ""])[:4]
+        name, cwd, state, session_id, task = (line.split("\t", 4) + ["", "", "", ""])[:5]
         if not (match := SESSION_RE.match(name)):
             continue
+        if session_id:
+            reported[name] = session_id
         key = match.group("key")
         sessions.append({
             "name": name,
@@ -519,7 +532,29 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "state": state if state in STATES else "",
             "cwd": cwd,
         })
+    _record_reported_ids(reported)
     return {"sessions": sessions}
+
+
+def _record_reported_ids(reported: dict[str, str]) -> None:
+    """Write back the conversation id each pane says it is actually in.
+
+    Called from the once-a-second list every open socket makes, and it writes
+    only when a record disagrees with its pane — so the file is touched when an
+    agent starts or resumes, not on every poll. A name with no record of its own
+    is ignored: `stop` and a program that ended have already forgotten it, and
+    this is not the place that decides a tab is worth bringing back.
+    """
+    records = _records()
+    changed = False
+    for name, session_id in reported.items():
+        record = records.get(name)
+        if record is None or record.get("session_id") == session_id:
+            continue
+        record["session_id"] = session_id
+        changed = True
+    if changed:
+        _write_records(records)
 
 
 def _next_name(key: str, live: dict[str, str]) -> str:

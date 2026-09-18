@@ -294,6 +294,17 @@
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
       makeTab(s.name, s.key, s.title, s.task, s.state);
     }
+    // The row reads in the gateway's order — session name — however the tabs
+    // got here. Appending each new one instead put a tab launched into a gap in
+    // the numbering at the end of the row, where it stayed until the next page
+    // load sorted it back into the middle: terminals appearing to move on their
+    // own between visits. A tab still waiting for its `started` has no name to
+    // sort by and trails the row until it gets one.
+    const order = [
+      ...sessions.map((s) => openTabs.find((t) => t.name === s.name)?.btn),
+      ...openTabs.filter((t) => !t.name).map((t) => t.btn),
+    ].filter(Boolean);
+    if (order.some((btn, i) => tabbar.children[i] !== btn)) tabbar.replaceChildren(...order);
     if (!restored && !activeTab) {
       restored = true;
       if (wantedTab && window.openTerminal(wantedTab)) return;

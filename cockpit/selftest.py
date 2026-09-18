@@ -119,8 +119,11 @@ FRAMES = [
                 "spent_month_usd": 4.2,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False},
-                # The coding agents' own spend, which no cap governs: the head
-                # line must add it to the fenced figure without moving the bar.
+                # What the box spent driving agents itself, and what the owner's
+                # own sessions would have cost. Neither is in the headline: it
+                # prints the fenced figure alone, which is what the bar grades.
+                "runs": {"spent_today_usd": 1.53, "spent_this_month_usd": 1.53,
+                         "runs_today": 6},
                 "agents": {"spent_today_usd": 114.24, "spent_this_month_usd": 2057.87,
                            "unpriced": []}}),
 ]
@@ -941,6 +944,7 @@ SUMMARY = """(() => {
       tokens: document.getElementById('trust-tokens').textContent,
       mode: document.getElementById('trust-mode').textContent,
       cloud: document.getElementById('trust-cloud').textContent,
+      runs: document.getElementById('trust-runs').textContent,
       agents: document.getElementById('trust-agents').textContent,
       day: document.getElementById('trust-day').textContent,
       spend: document.getElementById('trust-spend').textContent,
@@ -953,7 +957,12 @@ SUMMARY = """(() => {
       // a passing assertion and an invisible number.
       clipped: (() => {
         const panel = document.querySelector('.trust-panel');
-        const last = document.getElementById('trust-day').getBoundingClientRect();
+        // The last line in the panel, whichever it is: an anchor named here by
+        // id goes stale the moment a line is added or moved (the counted day
+        // was this anchor until it moved into the heading, where it could
+        // never be clipped and the check could never fail).
+        const lines = panel.querySelectorAll('.trust-line');
+        const last = lines[lines.length - 1].getBoundingClientRect();
         return Math.round(last.bottom - panel.getBoundingClientRect().bottom);
       })(),
     },
@@ -2651,12 +2660,14 @@ def check_render(s: dict) -> list[str]:
     # The bar is money now: $0.31 of Assistant's $2.00 cap, not the tokens.
     if trust["pct"] != "15.5" or trust["barClass"] != "bar":
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
-    if trust["spend"] != "$114.55 · $0.31/$2.00 fenced" or trust["mode"] != "normal":
+    if trust["spend"] != "$0.31/$2.00 fenced" or trust["mode"] != "normal":
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
     if trust["tokens"] != "18,422 / 150,000 tokens · normal":
         bad.append(f"trust token line wrong: {trust['tokens']!r}")
     if trust["cloud"] != "cloud $0.31 today, $4.20 this month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
+    if trust["runs"] != "runs $1.53 today, $1.53 this month · 6 today":
+        bad.append(f"trust runs line wrong: {trust['runs']!r}")
     if trust["agents"] != "agents $114.24 · $2057.87 month · uncapped":
         bad.append(f"trust agents line wrong: {trust['agents']!r}")
     if trust["day"] != "· 2026-09-07":

@@ -544,12 +544,16 @@ button[disabled] { cursor: default; opacity: .5; }
 #research-list { flex: 0 0 200px; }
 .research-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 
-/* Five short lines, kept whole however squeezed the column is: Morning, Coding
+/* Six short lines, kept whole however squeezed the column is: Morning, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's
    last row, and flex:none holds the same in a flex column. The feeds beside it
-   are the ones that scroll. */
+   are the ones that scroll.
+   The gap is 4px rather than 7 because the cockpit page's trust item is four
+   rows at the bottom of a twelve-row page and cannot grow: at 7px the sixth
+   line hung 21px below the panel. Measured 2026-09-18 at 1440x900 — 239px of
+   content in 241px, which `cockpit/check.sh` re-measures every run. */
 .panel.trust-panel { flex: none; }
-.trust { display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-2); }
+.trust { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-2); }
 /* The dial is a three-position selector; the lit stop is a live value. */
 .dial { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); }
 /* Four positions, not three, since Experimental joined them: at fs-1 with the

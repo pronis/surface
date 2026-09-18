@@ -1,28 +1,45 @@
-"""What the coding agents cost, read off their own transcripts.
+"""What the agents cost, read off their own records. Two of them, kept apart.
 
-The cloud ledger in hai-context counts one thing: calls that left this box
-through the egress fence. The coding agents never cross it — Claude Code talks
-to Anthropic directly, on the owner's subscription — so the panel read $0.00 on
-days when the box had done nothing but agent work. The number was honest and
-useless.
+`run_totals` is what the composition spent driving agents itself — the coder
+lane's runs, `background/coder.py` recording each one as it ends. `AgentSpend`
+is the other thing: what the owner's interactive Claude Code sessions would have
+cost at list price. They are different questions and the panel never adds them,
+because only the first is work this box decided to do.
 
-This module supplies the other half: the same day's agent spend, priced from
-the token counts the agents write into their own session transcripts. Two
-things it is NOT, and the panel says so:
+## What the composition spent (`run_totals`)
+
+The coder lane launches agents itself — `background/coder.py`, the bench arms in
+`machine/evals/orchestra.py` — and records what each run cost as it ends. An
+`omp` tier's row is real money on the owner's OpenRouter credit; a `claude`
+tier's row is subscription work at list price. Since D.43 an `omp` tier reaches
+its model through hai-context, so that spend is also a fenced ledger row: the
+panel keeps the two on separate lines and adds neither into the other, because
+one is "what the lane cost" and one is "what left the box".
+
+## What the owner's own sessions would cost (`AgentSpend`)
+
+The cloud ledger in hai-context counts calls that left this box through the
+egress fence. Interactive Claude Code never crosses it — it talks to Anthropic
+directly, on the owner's subscription. This half prices the tokens those
+sessions write into their own transcripts. Two things it is NOT, and the panel
+says so:
 
 * It is not money leaving an account. The subscription is flat; this is what
   the same tokens would have cost at list price on the API. Treat it as the
   size of the work, not as an invoice.
-* It is not enforced. `Ledger.over_cap` in hai-context refuses a call before it
-  is sent, and it is charged against fenced rows only — deliberately, because
-  a number this module derives from a file on disk must never be able to
-  refuse the engine's own escalation. A cap this side is a display.
+* It is not work the box decided to do, so it is not what the trust panel's
+  budget is about. It sits on its own line, outside the day's total.
 
-Reads are incremental: a transcript only ever grows, so each file is parsed
-from the offset the last pass stopped at. A record is counted once per
-(requestId, message id) — a resumed or forked session replays earlier
-assistant turns verbatim into the new file, and on 2026-09-18 that was 41% of
-the day's records.
+Neither half is enforced. `Ledger.over_cap` in hai-context refuses a call before
+it is sent and is charged against fenced rows only — deliberately, because a
+number derived from a file on disk must never be able to refuse the engine's own
+escalation. A cap this side is a display.
+
+`AgentSpend`'s reads are incremental: a transcript only ever grows, so each file
+is parsed from the offset the last pass stopped at. A record is counted once per
+(requestId, message id) — a resumed or forked session replays earlier assistant
+turns verbatim into the new file, and on 2026-09-18 that was 41% of the day's
+records.
 """
 
 from __future__ import annotations
@@ -36,6 +53,13 @@ logger = logging.getLogger(__name__)
 
 #: `~/.claude/projects/<slug>/<session>.jsonl`, one line per record.
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
+
+#: What the composition spent driving agents itself: one line per run, appended
+#: by `background/coder.py`'s `run_tier` (its `RUNS`, written out again because
+#: hai-os is not importable from this sidecar). An `omp` tier's row is real money
+#: on the owner's OpenRouter credit, spent through hai-context; a `claude` tier's
+#: row is subscription work at list price, the way the whole of this module is.
+CODER_RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs.jsonl"
 
 #: USD per million tokens, from platform.claude.com/docs/en/about-claude/pricing
 #: (read 2026-09-18). Order: input, 5m cache write, 1h cache write, cache read,
@@ -207,6 +231,43 @@ class AgentSpend:
         }
 
 
+def run_totals(path: Path = CODER_RUNS) -> dict:
+    """`{spent_today_usd, spent_this_month_usd, runs_today}` for the coder lane.
+
+    Read whole on every poll rather than incrementally: this file gains one line
+    per agent run, which is minutes apart at best, so there is nothing to make
+    cheaper. A row whose `at` carries no zone is this box's local time — the
+    backfilled bench arms are written that way (`background/backfill_runs.py`).
+    """
+    today = datetime.now().astimezone().date().isoformat()
+    by_day: dict[str, float] = {}
+    runs_today = 0
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:  # no run has been recorded on this box yet
+        lines = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        day = _local_day(row.get("at", ""))
+        if day is None:
+            continue
+        by_day[day] = by_day.get(day, 0.0) + (row.get("cost_usd") or 0.0)
+        if day == today:
+            runs_today += 1
+    return {
+        "spent_today_usd": round(by_day.get(today, 0.0), 4),
+        "spent_this_month_usd": round(
+            sum(usd for day, usd in by_day.items() if day.startswith(today[:7])), 4
+        ),
+        "runs_today": runs_today,
+    }
+
+
 def demo() -> None:
     """Self-check: pricing, the cache split, dedupe, and the day boundary."""
     assert price_of("claude-opus-5") == PRICES["claude-opus-5"]
@@ -260,6 +321,29 @@ def demo() -> None:
             handle.write(json.dumps({**turn, "requestId": "req_2"}) + "\n")
         assert spend.totals()["spent_today_usd"] == 50.0
         assert spend.totals()["spent_this_month_usd"] == 50.0
+
+        # The coder lane's own record: a row from today, a row from last month,
+        # and one with no zone on it, which is this box's local time.
+        runs = root / "runs.jsonl"
+        runs.write_text(
+            "\n".join(
+                json.dumps(row)
+                for row in (
+                    {"at": now.isoformat(), "tier": "opus", "cost_usd": 1.5},
+                    {"at": now.replace(microsecond=0).replace(tzinfo=None).isoformat(),
+                     "tier": "gemma4", "cost_usd": 0.5},
+                    {"at": "2001-01-02T03:04:05+00:00", "tier": "old", "cost_usd": 9.0},
+                )
+            )
+            + "\n"
+        )
+        totals = run_totals(runs)
+        assert totals == {
+            "spent_today_usd": 2.0,
+            "spent_this_month_usd": 2.0,
+            "runs_today": 2,
+        }, totals
+        assert run_totals(root / "never-written.jsonl")["runs_today"] == 0
     print("OK: agent spend")
 
 

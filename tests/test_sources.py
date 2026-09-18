@@ -13,6 +13,7 @@ from hai_surface.config import Config
 from hai_surface.sources import parse_sse
 from tests.fakes import (
     AGENT_SPEND_BODY,
+    RUN_SPEND_BODY,
     CLOUD_LEDGER_BODY,
     TOKENS_SPENT_BODY,
     FakeApprovals,
@@ -92,7 +93,10 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
     toml = dream_toml(tmp_path / "dream.toml", dial)
     config = Config(tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=toml)
     gen = sources.poll_budget(
-        config, transport=fake.transport, agent_spend=lambda: AGENT_SPEND_BODY
+        config,
+        transport=fake.transport,
+        agent_spend=lambda: AGENT_SPEND_BODY,
+        run_spend=lambda: RUN_SPEND_BODY,
     )
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)
@@ -125,6 +129,7 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             },
             # Carried through untouched, and deliberately NOT added into
             # `spent_usd` or graded by `usd_mode`: no cap governs it.
+            "runs": RUN_SPEND_BODY,
             "agents": AGENT_SPEND_BODY,
         },
     }
@@ -137,7 +142,10 @@ async def test_poll_budget_reports_an_unreadable_dial_as_unknown(tmp_path):
         tokens={"gateway": TOKEN}, budget_poll_s=0, dream_toml=str(tmp_path / "absent.toml")
     )
     gen = sources.poll_budget(
-        config, transport=FakeContext().transport, agent_spend=lambda: AGENT_SPEND_BODY
+        config,
+        transport=FakeContext().transport,
+        agent_spend=lambda: AGENT_SPEND_BODY,
+        run_spend=lambda: RUN_SPEND_BODY,
     )
     try:
         frame = await asyncio.wait_for(gen.__anext__(), 1)

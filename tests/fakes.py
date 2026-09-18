@@ -117,6 +117,13 @@ AGENT_SPEND_BODY = {
     "spent_this_month_usd": 2057.87,
     "unpriced": [],
 }
+#: `agent_spend.run_totals` for a box whose coder lane has run today. Fixed for
+#: the same reason: the real reader walks this box's own run record.
+RUN_SPEND_BODY = {
+    "spent_today_usd": 1.53,
+    "spent_this_month_usd": 1.53,
+    "runs_today": 6,
+}
 
 
 class FakeContext:

@@ -153,20 +153,25 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
 * **trust** — `state.budget`, as the gateway's poll of hai-context puts it
   there: the dial with the current position lit, today's tokens as one bar
   over the dial's allowance with the soft line marked (warn past it, bad at
-  `blocked`), the cloud spend today and this month or "no cloud route", the
-  coding agents' own spend, and the day it counts (in the panel's heading).
-  The page fetches nothing itself.
+  `blocked`), the cloud spend today and this month or "no cloud route", what the
+  coder lane's runs cost, what the owner's own sessions would cost, and the day
+  it counts (in the panel's heading). The page fetches nothing itself.
 
-  Two spends, because this box pays for AI in two unrelated ways. The **cloud**
-  figure is what crossed hai-context's egress fence, and it is the one the
-  dial's cap governs — the bar, and the `normal`/`terse`/`blocked` word beside
-  it, are graded on that number alone, because it is the only one a refusal can
-  act on. The **agents** figure is Claude Code and omp, which reach Anthropic
-  directly on the owner's subscription: `agent_spend.py` reads their session
-  transcripts and prices the tokens at list API rates. It is the size of the
-  work, not an invoice and not a cap — the headline adds the two so the day's
-  total is visible in one place, and the word `uncapped` (with the whole
-  caveat on hover) says which half nothing stops.
+  Three figures, because this box pays for AI in three unrelated ways, and the
+  panel adds none of them together. The **cloud** figure is what crossed
+  hai-context's egress fence; it is the headline and the only one the dial's cap
+  governs, so the bar and the `normal`/`terse`/`blocked` word beside it are
+  graded on that number alone — it is the only one a refusal can act on. The
+  **runs** figure is what the composition spent driving agents itself: the coder
+  lane and the bench arms, each run recorded by `background/coder.py` as it ends
+  and read back by `agent_spend.run_totals`. Since D.43 an `omp` tier reaches its
+  model through hai-context, so that money is a fenced row too — the same spend
+  seen from the lane's side, which is why the two are never summed. The
+  **agents** figure is the owner's own interactive Claude Code, which reaches
+  Anthropic directly on his subscription: `agent_spend.py` reads its transcripts
+  and prices the tokens at list API rates. That one is the size of the work,
+  not an invoice, not a cap and not part of the day's budget; the word
+  `uncapped` (with the whole caveat on hover) says so.
 * **background** — hai-os's background jobs (`jobs.py`): one row per job in
   `background/jobs.toml` with an on/off switch, its gates as chips, its
   cadence floor and its last pass from `jobs_status.json`, plus the dream

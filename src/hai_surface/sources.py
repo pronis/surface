@@ -17,7 +17,7 @@ import httpx
 import websockets
 
 from hai_surface import caps
-from hai_surface.agent_spend import AgentSpend
+from hai_surface.agent_spend import AgentSpend, run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
 
@@ -167,6 +167,7 @@ def budget_frame(
     dial: str | None,
     overrides: dict | None = None,
     agents: dict | None = None,
+    runs: dict | None = None,
 ) -> dict:
     """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
 
@@ -179,11 +180,14 @@ def budget_frame(
     alone: the cap is enforced over fenced calls, so the word the panel prints
     has to mean the same thing.
 
-    `agents` is the other spend on this box — the coding agents, which reach
-    Anthropic without crossing the fence (`agent_spend.py`). It rides in its
-    own block, never folded into `spent_usd`: it is a list-price valuation of
-    subscription work, nothing refuses a call because of it, and a dial that
-    read "blocked" off a number no cap governs would be crying wolf daily.
+    `runs` is what the composition spent driving agents itself — the coder
+    lane's own record of every run it launched (`agent_spend.run_totals`).
+    `agents` is the owner's interactive Claude Code, priced the same way. Both
+    ride in their own blocks and neither is folded into `spent_usd`: nothing
+    refuses a call because of them, and a dial that read "blocked" off a number
+    no cap governs would be crying wolf daily. They are kept apart from each
+    other too — the lane's runs are work this box decided to do, and a session
+    the owner is typing in is not.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     # A known dial whose entry is None has no daily stop; an unknown dial
@@ -213,6 +217,7 @@ def budget_frame(
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+            "runs": runs or {},
             "agents": agents or {},
         },
     }
@@ -223,6 +228,7 @@ async def poll_budget(
     *,
     transport: httpx.BaseTransport | None = None,
     agent_spend: Callable[[], dict] | None = None,
+    run_spend: Callable[[], dict] | None = None,
 ) -> AsyncIterator[dict]:
     """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
 
@@ -244,6 +250,7 @@ async def poll_budget(
     bearer = token_for(config.tokens, SURFACE)
     headers = {"Authorization": f"Bearer {bearer}"}
     read_agents = agent_spend or AgentSpend().totals
+    read_runs = run_spend or run_totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
             try:
@@ -257,6 +264,7 @@ async def poll_budget(
                     read_dial(config.dream_toml),
                     caps.read_overrides(config.dream_toml),
                     await asyncio.to_thread(read_agents),
+                    await asyncio.to_thread(read_runs),
                 )
             except asyncio.CancelledError:
                 raise

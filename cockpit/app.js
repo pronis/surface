@@ -54,7 +54,8 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
-  trustCloud: $("trust-cloud"), trustAgents: $("trust-agents"), trustDay: $("trust-day"),
+  trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
+  trustAgents: $("trust-agents"), trustDay: $("trust-day"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
   trustCapsNote: $("trust-caps-note") };
 
@@ -414,19 +415,18 @@ function renderTrust() {
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   const usdMode = b.usd_mode;
   el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
-  // Two spends, one line: what the day cost in total, and how much of that the
-  // dial's cap actually governs. The agents reach Anthropic without crossing
-  // the egress fence, so their money is real work but nothing refuses a call
-  // over it — folding it into the capped figure would peg the bar red daily.
-  const a = b.agents || {};
-  const agentsUsd = Number(a.spent_today_usd) || 0;
-  const totalUsd = spentUsd + agentsUsd;
+  // The headline is the fenced spend and nothing else: it is the only figure
+  // the cap governs, and the only one this bar can honestly grade. The two
+  // lines below it are the other money, each on its own, never summed into
+  // this one — the lane's runs would be counted twice (since D.43 an omp tier
+  // is a fenced row as well), and the owner's own sessions are not work this
+  // box decided to do.
   // Terse on purpose: this line shares a row with the mode word, and the day
-  // it counts is named at the bottom of the panel, so "today" is repetition
-  // the side column has no width for.
+  // it counts is named in the heading, so "today" is repetition the side
+  // column has no width for.
   el.trustSpend.textContent = capUsd
-    ? `${usd(totalUsd)} · ${usd(spentUsd)}/${usd(capUsd)} fenced`
-    : `${usd(totalUsd)} today, no cap for this dial`;
+    ? `${usd(spentUsd)}/${usd(capUsd)} fenced`
+    : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustMode.textContent = usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
@@ -442,6 +442,23 @@ function renderTrust() {
     ? "no cloud route"
     : `cloud ${usd(c.spent_today_usd)} today, ${usd(c.spent_this_month_usd)} this month · `
       + (c.allow_auto ? "auto allowed" : "asks first");
+  // What this box spent driving agents itself, which is the number the owner
+  // asked the panel for: the bench arms and the coder lane, priced by whatever
+  // ran them. An empty block means a gateway that does not send it yet — say
+  // nothing rather than print a zero that reads as "nothing ran today".
+  const r = b.runs || {};
+  el.trustRuns.textContent = r.spent_today_usd === undefined
+    ? ""
+    : `runs ${usd(r.spent_today_usd)} today, ${usd(r.spent_this_month_usd)} this month · `
+      + `${r.runs_today || 0} today`;
+  el.trustRuns.title = r.spent_today_usd === undefined
+    ? ""
+    : "What the coder lane and the bench arms cost, as their runners reported it"
+      + " (~/.local/state/hai/coder/runs.jsonl). An omp tier spends OpenRouter credit"
+      + " through hai-context and is a fenced ledger row too, so this is the same"
+      + " money seen from the lane's side, never an extra charge on top.";
+  const a = b.agents || {};
+  const agentsUsd = Number(a.spent_today_usd) || 0;
   // An empty block means this build polled a gateway that does not send the
   // agents' spend yet — say nothing rather than print a zero that reads as
   // "the agents did nothing today".
@@ -454,8 +471,9 @@ function renderTrust() {
       + (a.unpriced && a.unpriced.length ? `${a.unpriced.length} unpriced` : "uncapped");
   el.trustAgents.title = a.spent_today_usd === undefined
     ? ""
-    : "Coding agents (Claude Code, omp), valued at list API prices from their own"
-      + " transcripts. Subscription work: no cap refuses it and no invoice bills it."
+    : "The owner's own Claude Code sessions, valued at list API prices from their"
+      + " own transcripts. Subscription work this box did not decide to do: no cap"
+      + " refuses it, no invoice bills it, and it is outside the day's budget."
       + (a.unpriced && a.unpriced.length ? ` Not priced: ${a.unpriced.join(", ")}.` : "");
   el.trustDay.textContent = b.day ? `· ${b.day}` : "";
 }

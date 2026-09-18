@@ -120,6 +120,11 @@ class Translator:
             return "research"
         if self._tool_open():
             return "working"
+        # Another agent's run still open: this one finishing says nothing about
+        # it. A background lane (observe, dream) ending its turn used to drop
+        # the orb to idle with everything else still going.
+        if self._runs:
+            return "thinking"
         # A coding agent in a terminal outlives the engine turn beside it, so a
         # turn ending must not lower the orb under it: `_terminal` only fires on
         # a change and would have nothing left to re-raise with.
@@ -184,19 +189,17 @@ class Translator:
             # rides straight through as-is, undecided — no triage, no
             # suppression of the desktop's own popup. That is sense.message's
             # job once a decision exists; this event has none.
-            return [
-                event(
-                    AG.CUSTOM,
-                    thread,
-                    name="notification",
-                    value={
-                        "app": data.get("app_name") or data.get("app") or "",
-                        "summary": data.get("summary", ""),
-                        "body": data.get("body", ""),
-                        "urgency": data.get("urgency", 1),
-                    },
-                )
-            ]
+            value = {
+                "app": data.get("app_name") or data.get("app") or "",
+                "summary": data.get("summary", ""),
+                "body": data.get("body", ""),
+                "urgency": data.get("urgency", 1),
+            }
+            # The cockpit terminal it came from, when the daemon could tell
+            # (dbus_daemon.py): what a click on the notification opens.
+            if data.get("terminal"):
+                value["terminal"] = data["terminal"]
+            return [event(AG.CUSTOM, thread, name="notification", value=value)]
         if name == "budget":
             # State, not an event: a client that reconnects must see today's
             # spend, and a missed frame would show it none.
@@ -258,7 +261,7 @@ class Translator:
                 + [{"op": "add", "path": f"/{k}", "value": v} for k, v in result.items()],
             )
         )
-        out.extend(self._mode("idle", thread))
+        out.extend(self._mode(self._rest(), thread))
         return out
 
     def _run_error(self, thread: str, data: dict) -> list[dict]:
@@ -282,7 +285,7 @@ class Translator:
                     patch=[{"op": "replace", "path": "/status", "value": "error"}],
                 )
             )
-        out.extend(self._mode("idle", thread))
+        out.extend(self._mode(self._rest(), thread))
         return out
 
     # -- tools --------------------------------------------------------------
@@ -345,7 +348,7 @@ class Translator:
             ),
         ]
         if not self._speaking and not self._tool_open():
-            out.extend(self._mode("thinking" if self._runs else self._rest(), thread))
+            out.extend(self._mode(self._rest(), thread))
         return out
 
     # -- degradation and approvals -----------------------------------------
@@ -422,7 +425,7 @@ class Translator:
                 )
             )
             self._runs.pop(thread, None)
-            out.extend(self._mode("idle", thread))
+            out.extend(self._mode(self._rest(), thread))
         return out
 
     def chat_start(self, message_id: str, thread_id: str | None = None) -> list[dict]:

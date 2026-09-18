@@ -892,3 +892,38 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     ]
 
     assert terminal._resume_args("cat", "hai-cat-1", {}, resuming=True) == []
+
+
+def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():
+    """The hooks are edges: one write when a turn starts, one when it ends. An
+    agent killed, or a Stop swallowed behind a background task, leaves the last
+    edge unwritten and the tab teal for the rest of the day — so `working` is
+    believed only while the pane is still drawing."""
+    assert terminal.effective_state("working", 1000.0, now=1005.0) == "working"
+    assert terminal.effective_state("working", 1000.0, now=1100.0) == "done"
+    # The other two are the agent's own word about itself and expire with it:
+    # a pane waiting on the owner is quiet by definition.
+    assert terminal.effective_state("waiting", 1000.0, now=1100.0) == "waiting"
+    assert terminal.effective_state("done", 1000.0, now=1100.0) == "done"
+    # Unchanged: only what a hook writes is a state, and a pane with no stamp
+    # is taken at its word rather than guessed about.
+    assert terminal.effective_state("<b>pwned</b>", 1000.0, now=1000.0) == ""
+    assert terminal.effective_state("working", None, now=1e9) == "working"
+
+
+def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monkeypatch):
+    """What the orb is built on: output alone lit it, so the owner scrolling a
+    finished agent's screen read as a coding session still going."""
+    listing = (
+        "hai-omp-1\t1000\tworking\n"
+        "hai-omp-2\t1000\tdone\n"
+        "hai-omp-3\t1000\twaiting\n"
+        "hai-omp-4\t1000\t\n"
+        "hai-omp-5\t900\tworking\n"
+    )
+    monkeypatch.setattr(
+        terminal, "_tmux",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
+    )
+    # 4 has no hooks at all — output is all there is to go on, and it counts.
+    assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1", "hai-omp-4"]

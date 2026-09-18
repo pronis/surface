@@ -350,3 +350,36 @@ def test_an_engine_turn_ending_leaves_a_busy_terminal_working():
     t.bus(bus("terminal_activity", busy=True))
     t.bus(bus("inference_start", model="qwen"))
     assert mode_of(t.bus(bus("inference_end", model="qwen"))) == "working"
+
+
+def _modes(events: list[dict]) -> list[str]:
+    return [e["delta"][0]["value"] for e in events if e["type"] == AG.STATE_DELTA]
+
+
+def test_a_background_turn_ending_does_not_lower_the_orb_under_everything_else():
+    """What the owner saw: coding agents running for an hour with the orb at
+    idle. A background lane's turn (observe, dream) ends on its own schedule,
+    and `_run_finished` named "idle" outright instead of asking what else is
+    still going."""
+    t = Translator()
+    t.bus(bus("terminal_activity", busy=True))
+    t.bus(bus("agent_turn_start", agent="observe"))
+    assert mode_of(t.bus(bus("agent_turn_end", agent="observe"))) == "working"
+
+
+def test_one_agent_finishing_leaves_another_agent_thinking():
+    t = Translator()
+    t.bus(bus("agent_turn_start", agent="observe"))
+    t.bus(bus("agent_turn_start", agent="coder"))
+    # The first one ending says nothing about the second, which is still open:
+    # the run closes, the mode does not move.
+    assert not _modes(t.bus(bus("agent_turn_end", agent="observe")))
+    assert mode_of(t.bus(bus("agent_turn_end", agent="coder"))) == "idle"
+
+
+def test_a_research_run_survives_the_turn_that_started_it_ending():
+    t = Translator()
+    t.research(True)
+    # A turn takes the orb for its own while it runs, and hands it back.
+    assert mode_of(t.bus(bus("agent_turn_start", agent="observe"))) == "thinking"
+    assert mode_of(t.bus(bus("agent_turn_end", agent="observe"))) == "research"

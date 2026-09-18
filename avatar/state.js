@@ -24,15 +24,28 @@ export function createAvatarBridge() {
   let speaking = false;
   let listening = false;
   let toolsOpen = 0;
+  // The server's own `/avatar/mode`, once it has sent one: it sees everything
+  // this page cannot — a research run, a coding agent in a terminal, another
+  // agent's turn still open — and it is what the cockpit's badge reads. So it
+  // is the resting mode here too, and the counters below only stand in for it
+  // where there is no server (a scripted check, a fixture).
+  let served = null;
 
   function mode(name) { call("setAvatarState", name); }
 
-  // Priority: speaking > listening > working (an open tool call) > idle.
-  // Thinking is a transient push on RUN_STARTED/STEP_STARTED, not tracked
-  // as a resting state, so it is not re-derived here.
+  // Priority: speaking > listening > the server's mode > an open tool call >
+  // idle. Thinking is a transient push on RUN_STARTED/STEP_STARTED, not
+  // tracked as a resting state, so it is not re-derived here.
+  //
+  // Deriving "working" from the local counter ahead of the server is what left
+  // the cockpit permanently at work: a client that connects mid-session is
+  // handed a bounded replay of the activity feed, so a TOOL_CALL_START whose
+  // result fell off the far end of that ring incremented a counter nothing
+  // would ever decrement again.
   function resolve() {
     if (speaking) return mode("speaking");
     if (listening) return mode("listening");
+    if (served !== null) return mode(served);
     if (toolsOpen > 0) return mode("working");
     mode("idle");
   }
@@ -62,7 +75,8 @@ export function createAvatarBridge() {
       call("fireCue", "uncertainty");
     } else if (name === "notification") {
       if (ev.replay) return;
-      call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency);
+      call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency,
+           value.terminal || "");
       call("fireCue", value.urgency === 2 ? "warning" : "uncertainty");
     }
   }
@@ -103,11 +117,21 @@ export function createAvatarBridge() {
         custom(ev);
         break;
       case "STATE_SNAPSHOT":
-        if (ev.snapshot && ev.snapshot.avatar && ev.snapshot.avatar.mode) mode(ev.snapshot.avatar.mode);
+        // The snapshot is the whole picture as the server has it, and it comes
+        // before the replayed feed: the counters start again from it, or an
+        // unbalanced replayed tool call outlives the run it belonged to.
+        if (ev.snapshot && ev.snapshot.avatar && ev.snapshot.avatar.mode) {
+          toolsOpen = 0;
+          served = ev.snapshot.avatar.mode;
+          resolve();
+        }
         break;
       case "STATE_DELTA":
         for (const op of ev.delta || []) {
-          if (op.path === "/avatar/mode" && op.value) mode(op.value);
+          if (op.path === "/avatar/mode" && op.value) {
+            served = op.value;
+            resolve();
+          }
         }
         break;
       default:

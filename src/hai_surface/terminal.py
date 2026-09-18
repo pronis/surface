@@ -482,30 +482,76 @@ def _list_sessions() -> dict[str, str]:
 #: so this separates "running a turn" from "sitting there waiting for input".
 ACTIVE_WITHIN_S = 8.0
 
+#: How long a pane the hooks marked `working` may stay quiet before the tab
+#: stops believing it. A hook that never ran — an agent killed, a Stop
+#: swallowed behind a background task — left the dot teal for the rest of the
+#: day, and nothing else ever rewrote the option. Longer than ACTIVE_WITHIN_S
+#: because this overrules what an agent said about itself, not just silence.
+STALE_WORKING_S = 20.0
 
-def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = None) -> list[str]:
-    """The names of sessions that wrote to a window in the last `within_s`.
+
+def _stamp(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def effective_state(
+    state: str, activity: float | None, *, now: float | None = None,
+    stale_s: float = STALE_WORKING_S,
+) -> str:
+    """What the pane is really doing: the hooks' word, with `working` expiring.
+
+    The hooks are edges — one write when a turn starts, one when it ends — so a
+    missed end is believed forever. Output is the other half of the reading:
+    a working agent redraws, a dead one does not.
+    """
+    if state not in STATES:
+        return ""
+    if state == "working" and activity is not None:
+        if (time.time() if now is None else now) - activity > stale_s:
+            return "done"
+    return state
+
+
+def _listed_sessions() -> list[tuple[str, str, float | None]]:
+    """`(session name, hook state, last output)` for every session of ours.
 
     tmux's `session_activity` does not move with output — measured 2026-09-12,
     it tracks the session, not the pane — so this reads `window_activity`,
     which does. A session with no live window, or a server that was never
     started, is simply absent.
     """
-    result = _tmux("list-windows", "-a", "-F", "#{session_name}\t#{window_activity}")
+    result = _tmux(
+        "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t#{{{STATE_OPTION}}}"
+    )
     if result.returncode != 0:
         return []
-    cutoff = (time.time() if now is None else now) - within_s
-    active: set[str] = set()
+    out = []
     for line in result.stdout.splitlines():
-        name, _, stamp = line.partition("\t")
+        name, stamp, state = (line.split("\t", 2) + ["", ""])[:3]
         if not SESSION_RE.match(name):
             continue
-        try:
-            if float(stamp) >= cutoff:
-                active.add(name)
-        except ValueError:
-            continue
-    return sorted(active)
+        out.append((name, state, _stamp(stamp)))
+    return out
+
+
+def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = None) -> list[str]:
+    """The names of sessions that are running something right now.
+
+    Output in the last `within_s` is the signal, minus what the pane says about
+    itself: an agent that reported `done` or `waiting` is not working however
+    much its screen moves (the owner scrolling it, a shell prompt redrawing),
+    and this is what the orb's `working` is built on.
+    """
+    cutoff = (time.time() if now is None else now) - within_s
+    return sorted(
+        name
+        for name, state, activity in _listed_sessions()
+        if activity is not None and activity >= cutoff
+        and state not in ("done", "waiting")
+    )
 
 
 def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
@@ -528,12 +574,13 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     listed = _tmux(
         "list-sessions", "-F",
         f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
-        f"\t#{{{SESSION_ID_OPTION}}}\t{TITLE_FORMAT}",
+        f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t{TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, session_id, task = (line.split("\t", 4) + ["", "", "", ""])[:5]
+        name, cwd, state, session_id, stamp, task = (
+            line.split("\t", 5) + ["", "", "", "", ""])[:6]
         if not (match := SESSION_RE.match(name)):
             continue
         if session_id:
@@ -544,7 +591,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "key": key,
             "title": table.get(key, {}).get("title", name),
             "task": task,
-            "state": state if state in STATES else "",
+            "state": effective_state(state, _stamp(stamp)),
             "cwd": cwd,
         })
     _record_reported_ids(reported)

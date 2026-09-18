@@ -5,7 +5,7 @@
 
    Wire shapes (src/hai_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
-     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?}}
+     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|priority?}}
      -> {"type":"jobs.save","change":{dream:{afk_minutes?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
    Nothing paints ahead of the write: every control shows what the gateway
@@ -92,8 +92,14 @@ function jobRow(job, gates) {
   }
   const floor = field(job.min_interval, { type: "text", placeholder: "no floor", size: 6,
     title: "run at most once per: 30m, 12h, 7d" }, (v) => save({ job: job.id, min_interval: v }));
+  // The gateway lists jobs highest-priority first, so raising one here moves
+  // its row up on the next answer: the list is the running order.
+  const rank = field(job.priority, { type: "number", step: 1, className: "job-rank",
+    title: "higher runs first when several jobs come due on the same pass" },
+    (v) => v !== "" && save({ job: job.id, priority: Number(v) }));
   const ran = ago(job.ran_at);
-  chips.append(node("span", "job-floor", "at most every"), floor,
+  chips.append(node("span", "job-floor", "priority"), rank,
+               node("span", "job-floor", "at most every"), floor,
                node("span", "job-ran", ran ? `last ran ${ran}` : "never ran"));
   row.append(head, chips);
   return row;

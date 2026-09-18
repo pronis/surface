@@ -1071,6 +1071,7 @@ body[data-edit] .edit-only { display: flex; }
 .job-dream h3 { width: 100%; margin: 4px 0 0; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 6em; }
+.jobs input.job-rank { width: 3.5em; }
 
 /* The agent gate panel (gate.js): the live bar as a dial, remembered rules as rows. */
 .gate { display: flex; flex-direction: column; gap: 7px; overflow: auto; font-size: var(--fs-2); }

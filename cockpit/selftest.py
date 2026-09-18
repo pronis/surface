@@ -115,14 +115,17 @@ FRAMES = [
                          "per_month_usd": 20.0},
                 "caps_set_here": ["per_day_usd"],
                 "cap_fields": ["per_task_usd", "per_day_usd", "per_month_usd"],
-                "daily_usd": 2.0, "spent_usd": 0.31, "usd_mode": "normal",
-                "spent_month_usd": 4.2,
+                # $0.31 fenced plus the $1.20 of runs the fence never saw.
+                "daily_usd": 2.0, "spent_usd": 1.51, "usd_mode": "normal",
+                "spent_month_usd": 5.4,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False},
                 # What the box spent driving agents itself, and what the owner's
-                # own sessions would have cost. Neither is in the headline: it
-                # prints the fenced figure alone, which is what the bar grades.
+                # own sessions would have cost. The runs line prints the whole
+                # figure; only its unfenced part is in the headline above, and
+                # the agents line is outside the day's budget entirely.
                 "runs": {"spent_today_usd": 1.53, "spent_this_month_usd": 1.53,
+                         "unfenced_today_usd": 1.20, "unfenced_this_month_usd": 1.20,
                          "runs_today": 6},
                 "agents": {"spent_today_usd": 114.24, "spent_this_month_usd": 2057.87,
                            "unpriced": []}}),
@@ -274,9 +277,10 @@ JOBS_VIEW = {
     "gates": ["afk", "change", "battery", "signed-in", "soft-budget"],
     "jobs": [
         {"id": "dream-tick", "trigger": "idle", "enabled": True, "gates": ["afk", "change"],
-         "min_interval": "", "status": "skipped (change)", "at": None, "ran_at": None},
+         "min_interval": "", "priority": 0, "status": "skipped (change)",
+         "at": None, "ran_at": None},
         {"id": "observe", "trigger": "idle", "enabled": True, "gates": [],
-         "min_interval": "", "status": "ran", "at": None, "ran_at": None},
+         "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None},
     ],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
@@ -604,8 +608,15 @@ class Handler(BaseHTTPRequestHandler):
                     jobs_frames.append(message)
                     change = message.get("change") or {}
                     for job in view["jobs"]:
-                        if job["id"] == change.get("job") and "enabled" in change:
+                        if job["id"] != change.get("job"):
+                            continue
+                        if "enabled" in change:
                             job["enabled"] = change["enabled"]
+                        if "priority" in change:
+                            job["priority"] = change["priority"]
+                    # jobs.py answers in running order, so the page must take the
+                    # order it is given rather than the one it drew before.
+                    view["jobs"].sort(key=lambda job: -job["priority"])
                     name = "jobs.saved"
                 reply = {"type": "CUSTOM", "name": name, "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -1750,6 +1761,25 @@ def main() -> int:
             lambda c: "off" in c, 5)
         if "off" not in (jobs_off or ""):
             return fail(f"the saved answer did not repaint dream-tick as off: {jobs_off!r}")
+        # Raising a job's priority: the number commits on change, and the
+        # answer's order is what the list redraws in.
+        cdp.evaluate("""(() => {
+          const rows = [...document.querySelectorAll('#jobs-list .job')];
+          const observe = rows.find(r => r.querySelector('b').textContent === 'observe');
+          const rank = observe.querySelector('input.job-rank');
+          rank.value = '5';
+          rank.dispatchEvent(new Event('change'));
+        })()""")
+        want_rank = {"job": "observe", "priority": 5}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_rank, 5)
+        if jobs_frames[-1].get("change") != want_rank:
+            return fail(f"raising observe's priority sent no jobs.save: {jobs_frames[-1]}")
+        ranked = until(
+            lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
+                                 ".map(b => b.textContent)"),
+            lambda ids: ids == ["observe", "dream-tick"], 5)
+        if ranked != ["observe", "dream-tick"]:
+            return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)
         jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
@@ -2657,10 +2687,10 @@ def check_render(s: dict) -> list[str]:
     trust = s["trust"]
     if trust["dial"] != ["assistant"]:
         bad.append(f"trust dial not lit on assistant: {trust['dial']}")
-    # The bar is money now: $0.31 of Assistant's $2.00 cap, not the tokens.
-    if trust["pct"] != "15.5" or trust["barClass"] != "bar":
+    # The bar is money now: $1.51 of Assistant's $2.00 cap, not the tokens.
+    if trust["pct"] != "75.5" or trust["barClass"] != "bar":
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
-    if trust["spend"] != "$0.31/$2.00 fenced" or trust["mode"] != "normal":
+    if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "normal":
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
     if trust["tokens"] != "18,422 / 150,000 tokens · normal":
         bad.append(f"trust token line wrong: {trust['tokens']!r}")

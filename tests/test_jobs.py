@@ -45,7 +45,7 @@ def files(tmp_path):
     return str(jobs), str(dream)
 
 
-def test_read_lists_jobs_in_manifest_order_with_their_last_pass(files, tmp_path):
+def test_read_lists_jobs_in_running_order_with_their_last_pass(files, tmp_path):
     (tmp_path / "jobs_status.json").write_text(json.dumps(
         {"observe": {"status": "ran", "at": "2026-09-15T07:00:00+00:00",
                      "ran_at": "2026-09-15T07:00:00+00:00"}}
@@ -56,6 +56,7 @@ def test_read_lists_jobs_in_manifest_order_with_their_last_pass(files, tmp_path)
     assert tick["enabled"] is True and tick["status"] is None
     assert tick["gates"] == ["afk", "change", "soft-budget"]
     assert observe["status"] == "ran"
+    assert [j["priority"] for j in view["jobs"]] == [0, 0]
     assert view["dream"] == {"dial": "observer", "afk_minutes": 10.0,
                              "spec_search_every_k": 6, "wrap_timeout_s": 120.0}
 
@@ -70,6 +71,19 @@ def test_switching_a_job_off_adds_one_line_under_its_own_header(files):
     save(jobs, dream, {"job": "observe", "enabled": True})
     assert "enabled = true" in open(jobs).read()
     assert open(jobs).read().count("enabled") == 1
+
+
+def test_a_raised_priority_moves_the_job_to_the_top_of_the_list(files):
+    jobs, dream = files
+    view = save(jobs, dream, {"job": "observe", "priority": 5})
+    assert [j["id"] for j in view["jobs"]] == ["observe", "dream-tick"]
+    assert "priority = 5" in open(jobs).read()
+    assert "# a comment between jobs" in open(jobs).read()
+
+    # Equal ranks fall back to the order the manifest lists them in, which is
+    # `runner.load_jobs`'s own tie-break.
+    view = save(jobs, dream, {"job": "observe", "priority": 0})
+    assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"]
 
 
 def test_gates_and_floor_rewrite_only_their_lines(files):
@@ -101,6 +115,10 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "gates": ["afk", "rm -rf"]},
     {"job": "observe", "gates": "afk"},
     {"job": "observe", "min_interval": "7 days"},
+    {"job": "observe", "priority": "high"},
+    {"job": "observe", "priority": 1.5},
+    {"job": "observe", "priority": True},
+    {"job": "observe", "priority": 100},
     {"job": "observe", "min_interval": '1d"\nrepo = "/tmp'},
     {"job": "observe", "repo": "/tmp/evil"},
     {"dream": {"afk_minutes": 0}},

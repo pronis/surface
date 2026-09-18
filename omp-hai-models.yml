@@ -15,3 +15,26 @@ providers:
         name: local through hai-context
         contextWindow: 32768
         maxTokens: 4096
+
+  # The off-box coding tiers of `background/tiers.toml`. They pass neither the meter
+  # nor the egress fence, which is why they are off the ladder and a plan has to name
+  # one (DECISIONS.md D.26). `apiKey` names an environment variable; the unit supplies
+  # it, as with HAI_TOKEN above. The owner's account requires zero data retention:
+  # check a slug against /api/v1/endpoints/zdr before pinning it, or the call 404s.
+  openrouter:
+    baseUrl: https://openrouter.ai/api/v1
+    api: openai-completions
+    apiKey: OPENROUTER_API_KEY
+    authHeader: true
+    models:
+      # Both measured on machine/evals/orchestra.py's ledger fixture, 2026-09-18
+      # (DECISIONS.md D.39). deepseek-v4.1-flash scored 21/21 for $0.023; qwen3.8-27b
+      # 21/21 twice, for five times the price, and is here for self-hostability alone.
+      - id: deepseek/deepseek-v4.1-flash
+        name: deepseek-v4.1-flash through OpenRouter
+        contextWindow: 262144
+        maxTokens: 8192
+      - id: qwen/qwen3.8-27b
+        name: qwen3.8-27b through OpenRouter
+        contextWindow: 262144
+        maxTokens: 8192

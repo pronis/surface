@@ -574,13 +574,13 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     listed = _tmux(
         "list-sessions", "-F",
         f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
-        f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t{TITLE_FORMAT}",
+        f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t{TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, session_id, stamp, task = (
-            line.split("\t", 5) + ["", "", "", "", ""])[:6]
+        name, cwd, state, session_id, stamp, dead, task = (
+            line.split("\t", 6) + ["", "", "", "", "", ""])[:7]
         if not (match := SESSION_RE.match(name)):
             continue
         if session_id:
@@ -591,7 +591,10 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "key": key,
             "title": table.get(key, {}).get("title", name),
             "task": task,
-            "state": effective_state(state, _stamp(stamp)),
+            # remain-on-exit keeps a finished launcher's output on screen
+            # (terminal.tmux.conf), so the pane outlives its program: the tab
+            # row would read that stillness as an agent still working.
+            "state": "done" if dead == "1" else effective_state(state, _stamp(stamp)),
             "cwd": cwd,
         })
     _record_reported_ids(reported)

@@ -77,7 +77,7 @@ argv = [
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",
-  "--model", "hai/~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
+  "--model", "hai/hai-local",
 ]
 cwd = "~/Documents/GitHub/hai-os"
 # HAI_POLICY_URL is the engine the hook asks, and the only reason it is written

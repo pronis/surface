@@ -11,7 +11,9 @@ providers:
     apiKey: HAI_TOKEN
     authHeader: true
     models:
-      - id: ~/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf
+      # `hai-local` is hai-llama-server.service's LLAMA_ARG_ALIAS, not a path:
+      # the model's own path differs on every box, this name does not.
+      - id: hai-local
         name: local through hai-context
         contextWindow: 32768
         maxTokens: 4096

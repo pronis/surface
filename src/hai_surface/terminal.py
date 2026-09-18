@@ -210,6 +210,21 @@ OMP_KEYS = frozenset({"omp", "omp-hai"})
 CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
+def _expand_home(arg: str) -> str:
+    """`~/x` expanded — in a bare argument, and after a `--flag=` too.
+
+    `--hook=~/…` is one argv entry, so testing only the first character left it
+    unexpanded and the table had to carry an absolute path, which is then the
+    author's home directory on everyone else's box.
+    """
+    if arg.startswith("~"):
+        return str(Path(arg).expanduser())
+    flag, sep, rest = arg.partition("=")
+    if sep and rest.startswith("~"):
+        return f"{flag}={Path(rest).expanduser()}"
+    return arg
+
+
 def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """One file's `[terminals.*]` tables, expanded and checked.
 
@@ -223,9 +238,9 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise TerminalError(f"terminals.{key}.argv must be a non-empty list of strings")
         table[key] = {
-            # `~` expanded here rather than written out, so the table stays the
-            # same file on both of the owner's machines.
-            "argv": [str(Path(a).expanduser()) if a.startswith("~") else a for a in argv],
+            # `~` expanded here rather than written out, so the table is the
+            # same file on every box, not only the one it was written on.
+            "argv": [_expand_home(a) for a in argv],
             "cwd": str(Path(spec.get("cwd", "~")).expanduser()),
             "env": {str(k): str(v) for k, v in (spec.get("env") or {}).items()},
             "title": spec.get("title") or key,

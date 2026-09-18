@@ -591,7 +591,9 @@ class Gateway:
         except Exception as exc:  # noqa: BLE001 - hai-context down is "no cloud", not an error page
             logger.info("cloud routes unreadable (%s); offering local only", exc)
             cloud = {"configured": False, "local_only": False, "routes": []}
-        local = models.local_models(active)
+        # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
+        # by llama-server's alias, which matches no path on disk and would mark nothing.
+        local = models.local_models(await models.loaded_model() or active)
         if self._cloud_purpose:
             selected = models.CLOUD_PREFIX + self._cloud_purpose
         else:

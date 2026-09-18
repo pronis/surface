@@ -88,7 +88,36 @@ async def select_local(choice: str) -> None:
     await _systemctl("restart", UNIT)
 
 
-async def _systemctl(*args: str) -> None:
+def model_in_environment(shown: str) -> str | None:
+    """The GGUF in a `systemctl show -p Environment` line, or None.
+
+    The unit's own `LLAMA_MODEL` and the picker's drop-in are merged by systemd, so one
+    line carries whichever is in force; a path never contains a space, which is what lets
+    the value be read out of the space-separated list. The property name rides on the
+    first word (`Environment=LLAMA_MODEL=...`), so it is dropped before each is read.
+    """
+    for word in shown.removeprefix("Environment=").split():
+        if word.startswith("LLAMA_MODEL="):
+            return word.removeprefix("LLAMA_MODEL=") or None
+    return None
+
+
+async def loaded_model() -> str | None:
+    """Which GGUF the backend is configured to run, or None if systemd will not say.
+
+    Not `/v1/info`: llama-server answers there with its alias (`LLAMA_ARG_ALIAS`, today
+    `hai-local`), so what the engine says about itself cannot be matched against a path on
+    disk. The unit's effective environment is the path, and it is the same thing
+    `select_local` writes.
+    """
+    try:
+        return model_in_environment(await _systemctl("show", "-p", "Environment", UNIT))
+    except Exception as exc:  # noqa: BLE001 - an unreadable unit is "nothing marked", not an error page
+        logger.info("unit environment unreadable (%s); marking no local model", exc)
+        return None
+
+
+async def _systemctl(*args: str) -> str:
     process = await asyncio.create_subprocess_exec(
         "systemctl", "--user", *args,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
@@ -102,3 +131,4 @@ async def _systemctl(*args: str) -> None:
         raise RuntimeError(
             f"systemctl --user {' '.join(args)} failed: {out.decode(errors='replace')[:200]}"
         )
+    return out.decode(errors="replace")

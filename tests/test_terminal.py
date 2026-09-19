@@ -779,6 +779,23 @@ def test_active_sessions_is_empty_with_no_server_running():
     assert terminal.active_sessions() == []
 
 
+def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
+    """A box with no tmux installed at all. `_tmux` promises its callers a
+    `returncode` to read, so the missing binary is answered as 127 — a
+    FileNotFoundError here escaped `poll_terminal_activity` into the pump
+    `__main__.run` gathers and closed the gateway's own :18700 listener."""
+    def no_tmux(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "tmux")
+
+    # Undone inside the test: `subprocess` here is the same module object the
+    # socket fixture's teardown calls, and it would inherit the patch.
+    with monkeypatch.context() as patched:
+        patched.setattr(terminal.subprocess, "run", no_tmux)
+        assert terminal._tmux("list-windows").returncode == 127
+        assert terminal.active_sessions() == []
+        assert terminal._list_sessions() == {}
+
+
 def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
     """Every other launcher, and every other dial, gets its argv back unchanged."""
     dream_toml = tmp_path / "dream.toml"

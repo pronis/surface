@@ -436,13 +436,23 @@ def _tmux(
             )
             if scoped.returncode == 0:
                 return scoped
-    return subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
-        argv,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=timeout,
-    )
+    try:
+        return subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
+            argv,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        # No tmux on this box at all. The docstring's promise is that a caller
+        # reads `returncode`, and every one of them treats non-zero as "no
+        # sessions" — so answer that rather than raising into them. Raising took
+        # the whole surface gateway down: `poll_terminal_activity` is one of the
+        # pumps `__main__.run` gathers, so the FileNotFoundError left the
+        # `async with gateway.serve()` block, closed :18700 and left the process
+        # alive polling, which reads as a crash-loop on a box with no tmux.
+        return subprocess.CompletedProcess(argv, 127, "", "tmux: not installed\n")
 
 
 def _list_sessions() -> dict[str, str]:

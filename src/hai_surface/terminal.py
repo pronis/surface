@@ -210,6 +210,26 @@ OMP_KEYS = frozenset({"omp", "omp-hai"})
 CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
+def _expand_home(arg: str) -> str:
+    """`~` in one argv entry, whether the entry is a path or a flag carrying one.
+
+    `Path.expanduser` only looks at the front of a string, so `--hook=~/x` came
+    back untouched and the three `--hook=` entries in `terminals.toml` had to be
+    written absolute instead — which pinned the table to the home directory of
+    the box that wrote it, and a checkout on any other box launched agents
+    against paths that do not exist there (measured 2026-09-19: the `claude`
+    launcher exited on `Settings file not found` before tmux could draw it).
+    Only the value after the first `=` is expanded, so an argument that merely
+    contains a `~` is left alone.
+    """
+    if arg.startswith("~"):
+        return str(Path(arg).expanduser())
+    flag, sep, value = arg.partition("=")
+    if sep and value.startswith("~"):
+        return f"{flag}={Path(value).expanduser()}"
+    return arg
+
+
 def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """One file's `[terminals.*]` tables, expanded and checked.
 
@@ -225,7 +245,7 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
         table[key] = {
             # `~` expanded here rather than written out, so the table stays the
             # same file on both of the owner's machines.
-            "argv": [str(Path(a).expanduser()) if a.startswith("~") else a for a in argv],
+            "argv": [_expand_home(a) for a in argv],
             "cwd": str(Path(spec.get("cwd", "~")).expanduser()),
             "env": {str(k): str(v) for k, v in (spec.get("env") or {}).items()},
             "title": spec.get("title") or key,

@@ -15,6 +15,7 @@ import sys
 import time
 import types
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -773,6 +774,33 @@ def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatc
         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
     )
     assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1"]
+
+
+def test_the_shipped_table_names_no_home_but_this_ones(tmp_path):
+    """Every path the shipped launchers hand a child resolves under this box's
+    own $HOME. They were written absolute against the box that authored them,
+    so a checkout anywhere else launched `claude --settings <missing>` and the
+    tab died before it drew."""
+    table = terminal.load_table()
+    assert table, "the shipped table parsed to nothing"
+    home = str(Path.home())
+    for key, spec in table.items():
+        for arg in spec["argv"]:
+            _, _, value = arg.partition("=")
+            for candidate in (arg, value):
+                if candidate.startswith("/home/"):
+                    assert candidate.startswith(home + "/"), f"{key}: {arg}"
+
+
+def test_a_flag_carrying_a_tilde_path_is_expanded_too():
+    """`Path.expanduser` only looks at the front of a string, which is why the
+    `--hook=` entries could not use `~` before."""
+    home = str(Path.home())
+    assert terminal._expand_home("~/x") == f"{home}/x"
+    assert terminal._expand_home("--hook=~/x") == f"--hook={home}/x"
+    # Not a path, and a `~` that is not the start of the value: left alone.
+    assert terminal._expand_home("--model") == "--model"
+    assert terminal._expand_home("hai/~/x") == "hai/~/x"
 
 
 def test_active_sessions_is_empty_with_no_server_running():

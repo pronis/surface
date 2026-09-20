@@ -54,7 +54,8 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
-  trustCloud: $("trust-cloud"), trustDay: $("trust-day"),
+  trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
+  trustAgents: $("trust-agents"), trustDay: $("trust-day"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
   trustCapsNote: $("trust-caps-note") };
 
@@ -414,9 +415,17 @@ function renderTrust() {
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   const usdMode = b.usd_mode;
   el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
+  // The headline is the day's money: the fenced spend plus the part of the
+  // lane's runs no ledger row holds (`sources.budget_frame`). The cloud line
+  // below still shows the fenced half on its own, and the agents line stays
+  // out of this figure — the owner's own sessions are not work this box
+  // decided to do.
+  // Terse on purpose: this line shares a row with the mode word, and the day
+  // it counts is named in the heading, so "today" is repetition the side
+  // column has no width for.
   el.trustSpend.textContent = capUsd
-    ? `${usd(spentUsd)} / ${usd(capUsd)} today`
-    : `${usd(b.spent_usd)} today, no cap for this dial`;
+    ? `${usd(spentUsd)}/${usd(capUsd)}`
+    : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustMode.textContent = usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
@@ -432,7 +441,43 @@ function renderTrust() {
     ? "no cloud route"
     : `cloud ${usd(c.spent_today_usd)} today, ${usd(c.spent_this_month_usd)} this month · `
       + (c.allow_auto ? "auto allowed" : "asks first");
-  el.trustDay.textContent = b.day ? `counting ${b.day}` : "";
+  // What this box spent driving agents itself, which is the number the owner
+  // asked the panel for: the bench arms and the coder lane, priced by whatever
+  // ran them. An empty block means a gateway that does not send it yet — say
+  // nothing rather than print a zero that reads as "nothing ran today".
+  const r = b.runs || {};
+  el.trustRuns.textContent = r.spent_today_usd === undefined
+    ? ""
+    : `runs ${usd(r.spent_today_usd)} today, ${usd(r.spent_this_month_usd)} this month · `
+      + `${r.runs_today || 0} today`;
+  el.trustRuns.title = r.spent_today_usd === undefined
+    ? ""
+    : "What the coder lane and the bench arms cost, as their runners reported it"
+      + " (~/.local/state/hai/coder/runs.jsonl). Since D.43 an omp tier spends its"
+      + " OpenRouter credit through hai-context, so that part is a fenced ledger row"
+      + " already; only what the fence never saw is added on top of it above."
+      + (r.unfenced_today_usd
+          ? ` Of today's figure, ${usd(r.unfenced_today_usd)} is in the day's total that way.`
+          : "");
+  const a = b.agents || {};
+  const agentsUsd = Number(a.spent_today_usd) || 0;
+  // An empty block means this build polled a gateway that does not send the
+  // agents' spend yet — say nothing rather than print a zero that reads as
+  // "the agents did nothing today".
+  // Terser than the cloud line above it and for the same reason: the column is
+  // ~47 characters wide and these numbers are the larger ones. "today" is the
+  // date in the heading; the caveat the word "uncapped" compresses is on hover.
+  el.trustAgents.textContent = a.spent_today_usd === undefined
+    ? ""
+    : `agents ${usd(agentsUsd)} · ${usd(a.spent_this_month_usd)} month · `
+      + (a.unpriced && a.unpriced.length ? `${a.unpriced.length} unpriced` : "uncapped");
+  el.trustAgents.title = a.spent_today_usd === undefined
+    ? ""
+    : "The owner's own Claude Code sessions, valued at list API prices from their"
+      + " own transcripts. Subscription work this box did not decide to do: no cap"
+      + " refuses it, no invoice bills it, and it is outside the day's budget."
+      + (a.unpriced && a.unpriced.length ? ` Not priced: ${a.unpriced.join(", ")}.` : "");
+  el.trustDay.textContent = b.day ? `· ${b.day}` : "";
 }
 
 // -- replay (R8: pick a past session, scrub through its logged sequence) ----

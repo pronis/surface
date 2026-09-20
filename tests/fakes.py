@@ -110,6 +110,24 @@ CLOUD_LEDGER_BODY = {
     "allow_auto": False,
     "routes": [],
 }
+#: `agent_spend.AgentSpend.totals` for a box with coding agents running. Fixed,
+#: because the real reader walks the owner's own `~/.claude/projects`.
+AGENT_SPEND_BODY = {
+    "spent_today_usd": 114.24,
+    "spent_this_month_usd": 2057.87,
+    "unpriced": [],
+}
+#: `agent_spend.run_totals` for a box whose coder lane has run today. Fixed for
+#: the same reason: the real reader walks this box's own run record.
+#: Part fenced, part not, so a caller that adds the whole figure into the day's
+#: total fails here rather than in the panel.
+RUN_SPEND_BODY = {
+    "spent_today_usd": 1.53,
+    "spent_this_month_usd": 1.53,
+    "unfenced_today_usd": 1.20,
+    "unfenced_this_month_usd": 1.20,
+    "runs_today": 6,
+}
 
 
 class FakeContext:

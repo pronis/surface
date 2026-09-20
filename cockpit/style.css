@@ -544,12 +544,16 @@ button[disabled] { cursor: default; opacity: .5; }
 #research-list { flex: 0 0 200px; }
 .research-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 
-/* Five short lines, kept whole however squeezed the column is: Morning, Coding
+/* Six short lines, kept whole however squeezed the column is: Morning, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's
    last row, and flex:none holds the same in a flex column. The feeds beside it
-   are the ones that scroll. */
+   are the ones that scroll.
+   The gap is 4px rather than 7 because the cockpit page's trust item is four
+   rows at the bottom of a twelve-row page and cannot grow: at 7px the sixth
+   line hung 21px below the panel. Measured 2026-09-18 at 1440x900 — 239px of
+   content in 241px, which `cockpit/check.sh` re-measures every run. */
 .panel.trust-panel { flex: none; }
-.trust { display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-2); }
+.trust { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-2); }
 /* The dial is a three-position selector; the lit stop is a live value. */
 .dial { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); }
 /* Four positions, not three, since Experimental joined them: at fs-1 with the
@@ -928,14 +932,19 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* What the agent in a tab is doing, from its hooks (hai-os
-   machine/policy/pane_state.sh): working sits in the accent, waiting on
-   the owner glows amber, done sits green. No state, no dot. Only waiting is
-   lit, because it is the only one of the three that wants him. */
+   machine/policy/pane_state.sh): working sits violet, waiting on the owner
+   glows amber, done sits green. No state, no dot. Only waiting is lit,
+   because it is the only one of the three that wants him.
+   Working was the teal accent, which at 7px is the same dot as the green one
+   — a row of finished agents and a row of running ones read alike. Violet is
+   the ring's own thinking hue and the one colour left that neither of the
+   other two states is near; the avatar's amber for working is already spoken
+   for here by waiting. */
 .launchers.tabs button[data-state]::before {
   content: ""; display: inline-block; width: 7px; height: 7px;
   border-radius: 50%; margin-right: 6px; vertical-align: middle;
 }
-.launchers.tabs button[data-state="working"]::before { background: var(--accent); }
+.launchers.tabs button[data-state="working"]::before { background: var(--think); }
 .launchers.tabs button[data-state="waiting"]::before { background: var(--warn); box-shadow: var(--live-warn); }
 .launchers.tabs button[data-state="done"]::before { background: var(--ok); }
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
@@ -1062,6 +1071,7 @@ body[data-edit] .edit-only { display: flex; }
 .job-dream h3 { width: 100%; margin: 4px 0 0; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 6em; }
+.jobs input.job-rank { width: 3.5em; }
 
 /* The agent gate panel (gate.js): the live bar as a dial, remembered rules as rows. */
 .gate { display: flex; flex-direction: column; gap: 7px; overflow: auto; font-size: var(--fs-2); }

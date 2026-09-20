@@ -8,7 +8,8 @@ on every timer pass, so a save takes effect on the next pass with nothing to
 restart.
 
 What the page may change is a fixed list, validated here: whether a job is on,
-which gates it waits for, its cadence floor, and the dream tick's own numbers.
+which gates it waits for, its cadence floor, its priority, and the dream tick's
+own numbers.
 `repo` and `entrypoint` are deliberately not on it: whoever can set those
 chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
 the trust panel (`dial.py`), not to this one.
@@ -28,6 +29,11 @@ GATES = ("afk", "change", "battery", "signed-in", "soft-budget")
 #: `runner.parse_duration`'s shape: one integer, one unit.
 _INTERVAL = re.compile(r"^[1-9]\d*[smhd]$")
 
+#: How far a job's rank may be moved from the default 0. A rank is only ever
+#: compared with another rank, so the range exists to keep a fat-fingered
+#: number readable in the file, not to mean anything by itself.
+PRIORITY_RANGE = (-99, 99)
+
 #: `[operator.gates]` numbers the page may set, with the range that keeps a
 #: typo from parking the loop: name -> (type, low, high).
 DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
@@ -45,7 +51,12 @@ class JobsError(ValueError):
 
 
 def read(jobs_toml: str, dream_toml: str) -> dict:
-    """Every job in manifest order, its last pass, and the dream tick's numbers."""
+    """Every job in running order, its last pass, and the dream tick's numbers.
+
+    Running order is `runner.load_jobs`'s: highest `priority` first, manifest
+    order within a priority. The panel lists jobs in the order the runner
+    offers them a turn, so the list itself is the ranking.
+    """
     jobs_path = Path(jobs_toml).expanduser()
     manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
     gates = _gates_table(tomllib.loads(_text(Path(dream_toml).expanduser())))
@@ -64,10 +75,13 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "enabled": spec.get("enabled", True) is not False,
             "gates": [g for g in spec.get("gates") or [] if isinstance(g, str)],
             "min_interval": spec.get("min_interval") or "",
+            "priority": _priority(spec.get("priority")),
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
         })
+    # Stable, matching runner.load_jobs: manifest order decides between equals.
+    rows.sort(key=lambda row: -row["priority"])
     return {
         "gates": list(GATES),
         "jobs": rows,
@@ -78,7 +92,8 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
 def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
-    `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?}` or
+    `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?,
+    "priority"?}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
     """
@@ -112,6 +127,13 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
                 todo.append((table, "min_interval", floor))
             else:
                 raise JobsError("min_interval is one whole number and a unit: 30m, 12h, 7d")
+        if "priority" in change:
+            rank = change["priority"]
+            low, high = PRIORITY_RANGE
+            # bool is an int to Python; a checkbox value is never a rank.
+            if isinstance(rank, bool) or not isinstance(rank, int) or not low <= rank <= high:
+                raise JobsError(f"priority is a whole number from {low} to {high}")
+            todo.append((table, "priority", rank))
 
     knobs = change.get("dream")
     if knobs is not None:
@@ -196,4 +218,11 @@ def _save(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
-__all__ = ["DREAM_KNOBS", "GATES", "JobsError", "read", "save", "set_key"]
+def _priority(raw: object) -> int:
+    """A rank the manifest may have been hand-edited to anything: read the same
+    way `runner.load_jobs` does, and anything else as the default 0 — the panel
+    reports what the file says, it does not refuse to draw over a typo."""
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+
+
+__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "save", "set_key"]

@@ -1,0 +1,116 @@
+"""The coding agents' spend: pricing, dedupe, and what it refuses to guess."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+
+from hai_surface import agent_spend
+
+
+def test_module_self_check_passes():
+    agent_spend.demo()
+
+
+def _turn(model: str, when: datetime, request_id: str, usage: dict | None = None) -> str:
+    return json.dumps(
+        {
+            "type": "assistant",
+            "timestamp": when.isoformat(),
+            "requestId": request_id,
+            "message": {
+                "id": f"msg_{request_id}",
+                "model": model,
+                "usage": usage or {"output_tokens": 1_000_000},
+            },
+        }
+    )
+
+
+def test_an_unknown_model_is_reported_rather_than_priced_at_zero(tmp_path):
+    """A model with no price row must never be silently free.
+
+    Silence here is the failure mode that matters: the day would read low, the
+    panel would look healthy, and nothing would say a model had been missed.
+    """
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("some-model-shipped-yesterday", datetime.now().astimezone(), "req_1") + "\n"
+    )
+    totals = agent_spend.AgentSpend(tmp_path).totals()
+    assert totals["spent_today_usd"] == 0.0
+    assert totals["unpriced"] == ["some-model-shipped-yesterday"]
+
+
+def test_a_synthetic_turn_is_not_reported_as_unpriced(tmp_path):
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("<synthetic>", datetime.now().astimezone(), "req_1") + "\n"
+    )
+    assert agent_spend.AgentSpend(tmp_path).totals()["unpriced"] == []
+
+
+def test_yesterday_counts_against_the_month_and_not_against_today(tmp_path):
+    (tmp_path / "proj").mkdir()
+    now = datetime.now().astimezone()
+    yesterday = now - timedelta(days=1)
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("claude-opus-5", now, "req_1")
+        + "\n"
+        + _turn("claude-opus-5", yesterday, "req_2")
+        + "\n"
+    )
+    totals = agent_spend.AgentSpend(tmp_path).totals()
+    assert totals["spent_today_usd"] == 25.0
+    # Both turns count toward the month only when they share one: run this on
+    # the 1st and yesterday belongs to the month before.
+    expected_month = 50.0 if yesterday.month == now.month else 25.0
+    assert totals["spent_this_month_usd"] == expected_month
+
+
+def test_a_conflict_copy_is_never_opened(tmp_path):
+    """The filter, not dedupe, is what must keep a Syncthing copy out.
+
+    Dedupe hides the double count (a copy holds the same record ids), so the
+    only way to see the filter work is that the file is never read at all.
+    """
+    (tmp_path / "proj").mkdir()
+    now = datetime.now().astimezone()
+    (tmp_path / "proj" / "a.jsonl").write_text(_turn("claude-opus-5", now, "req_1") + "\n")
+    copy = tmp_path / "proj" / "a.sync-conflict-20260918-144029-DEVICE2.jsonl"
+    copy.write_text(_turn("claude-opus-5", now, "req_1") + "\n")
+    spend = agent_spend.AgentSpend(tmp_path)
+    spend.totals()
+    assert copy not in spend._offsets
+
+
+def test_a_utc_stamp_lands_on_the_local_day(tmp_path):
+    """A turn in the local day's first hours is stamped with yesterday's UTC date."""
+    now = datetime.now().astimezone()
+    offset = now.utcoffset()
+    if offset == timedelta(0):
+        return  # nothing to convert on a box running UTC
+    # An hour of the local day whose UTC date is a different one: the first
+    # half-hour east of Greenwich, the last half-hour west of it.
+    hour, minute = (0, 30) if offset > timedelta(0) else (23, 30)
+    local = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    utc = local.astimezone(UTC)
+    assert utc.date() != local.date(), "fixture must straddle the UTC boundary"
+
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("claude-opus-5", utc, "req_1").replace("+00:00", "Z") + "\n"
+    )
+    assert agent_spend.AgentSpend(tmp_path).totals()["spent_today_usd"] == 25.0
+
+
+def test_a_half_written_record_is_read_on_the_next_pass(tmp_path):
+    """The reader runs against files an agent is appending to right now."""
+    (tmp_path / "proj").mkdir()
+    session = tmp_path / "proj" / "a.jsonl"
+    line = _turn("claude-opus-5", datetime.now().astimezone(), "req_1")
+    session.write_text(line[:40])  # no trailing newline yet
+    spend = agent_spend.AgentSpend(tmp_path)
+    assert spend.totals()["spent_today_usd"] == 0.0
+    session.write_text(line + "\n")
+    assert spend.totals()["spent_today_usd"] == 25.0

@@ -77,12 +77,7 @@ argv = [
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",
-  # The model omp routes by, named the way it fuzzy-matches rather than by the
-  # absolute path `models.yml` carries: that path is whatever `-m` the
-  # llama-server unit expanded on this box, so an entry written out here is
-  # only ever right on the box that wrote it (measured 2026-09-19 — the
-  # filename alone resolves to the same provider and model id).
-  "--model", "hai/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
+  "--model", "hai/hai-local",
 ]
 cwd = "~/Documents/GitHub/hai-os"
 # HAI_POLICY_URL is the engine the hook asks, and the only reason it is written

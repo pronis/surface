@@ -200,8 +200,47 @@ async def test_a_chosen_cloud_route_carries_the_next_turn(models_dir, monkeypatc
 
 
 async def _engine_model(_config, **_kwargs) -> str:
-    return "/models/whatever.gguf"
+    # What `/v1/info` really answers on this composition: llama-server's alias
+    # (`LLAMA_ARG_ALIAS=hai-local`), never a path. A fake that returned a path here is
+    # what let the menu ship marking nothing.
+    return "hai-local"
 
 
 async def _select_local(_choice: str) -> None:
     await asyncio.sleep(0)
+
+
+#: `systemctl --user show -p Environment hai-llama-server.service`, recorded verbatim
+#: from a box running the composition (2026-09-18).
+SHOWN = (
+    "Environment=LLAMA_MODEL=/home/a/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf "
+    "LLAMA_PORT=18703 LLAMA_CTX_SIZE=32768 LLAMA_NGL=99 LLAMA_ARG_REASONING=off "
+    "LLAMA_ARG_ALIAS=hai-local\n"
+)
+
+
+def test_the_loaded_gguf_is_read_out_of_the_units_environment():
+    assert models.model_in_environment(SHOWN) == (
+        "/home/a/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf"
+    )
+    assert models.model_in_environment("Environment=LLAMA_PORT=18703\n") is None
+
+
+async def test_the_menu_marks_the_loaded_model_although_the_engine_answers_an_alias(
+    models_dir, monkeypatch
+):
+    """The regression: `/v1/info` names the alias, so matching `active` against the paths
+    on disk marked nothing and the cockpit's menu drew itself blank."""
+    loaded = models_dir / "Qwen3-0.6B-Q8_0.gguf"
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded(str(loaded)))
+    monkeypatch.setattr(sources, "cloud_options", _options)
+
+    menu = await Gateway(config()).model_menu()
+
+    assert menu["selected"] == models.LOCAL_PREFIX + str(loaded)
+    assert [m["active"] for m in menu["local"]] == [False, True]
+
+
+async def _loaded(path: str) -> str:
+    return path

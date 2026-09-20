@@ -41,6 +41,9 @@ own rules are in `../CLAUDE.md`.
 - `llama-server` ignores the `model` a chat body names and answers with the GGUF it loaded at startup; switching local models is `LLAMA_MODEL` in the unit's drop-in plus a restart (`src/hai_surface/models.py`).
 - A `cloud:<purpose>` model name is not an engine's: `sources.chat_frames` sends that turn down hai-context's escalation lane as the `gateway` principal, with no agent loop, tools or memory tiers behind it.
 - The title's dot is the page's whole health (link, impaired parts, install.sh), not just the socket's; the strip and the setup banner draw only what is wrong, so nothing on a healthy header says "fine".
+- The trust panel shows three spends on three lines: hai-context's fenced ledger, the coder lane's own runs (`~/.local/state/hai/coder/runs.jsonl`), and the owner's interactive Claude Code priced from its transcripts (`src/hai_surface/agent_spend.py`).
+- The headline is the fenced ledger plus the runs' `unfenced_today_usd` and nothing else — an omp run is a fenced row too, so adding the whole runs figure would charge the same money twice; the owner's own sessions stay out of it (D.48).
+- `spent_usd` is therefore wider than what `Ledger.over_cap` refuses, which is the only allowed direction: a figure read off a file on disk may be displayed, never enforced.
 - A dial click and a cap edit both write `dream.toml` and publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
 - Clicking the face opens the library (`src/hai_surface/library.py`): a fixed id-keyed manifest, never a path from the page, split into an Instructions tab and a Documentation tab.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
@@ -57,6 +60,9 @@ own rules are in `../CLAUDE.md`.
 - A panel's size comes from the layout document, never a CSS `min-height`: one on a grid item holds it taller than its rows and it covers the cells below it.
 - A `background` on `<body>` with none on `<html>` is propagated to the canvas and painted square over the whole viewport; give the root its own background or a `border-radius` on `<body>` is never visible.
 - A cockpit tab's dot is the tmux pane option `@hai_state`, written only through `machine/policy/pane_state.sh`; callers are `claude_hooks.json`, `omp_state_hook.js` and the omp-hai gate's parked ask, and the gateway re-sends `sessions` when it changes.
+- Those hooks are edges, so `working` expires: `terminal.effective_state` reads it as `done` once the pane has drawn nothing for `STALE_WORKING_S`, which is what a Stop hook that never ran leaves behind.
+- The orb's resting mode is the server's `/avatar/mode` (`translate.Translator._rest`), and `avatar/state.js` derives one from its own counters only until the first server mode arrives — a replayed `TOOL_CALL_START` whose result fell off the feed's ring pinned the cockpit's face to `working`.
+- Every "and now what" branch of the translator goes through `_rest()`; a branch naming `idle` outright dropped the orb under a coding session, a research run or another agent's turn still going.
 - xterm.js paints from its own `theme`, never the page's CSS; a cockpit colour token reaches the terminal only through `termTheme()` in `cockpit/terminal.js`.
 - xterm.js `convertEol` stays off on a tmux stream: tmux sends a bare LF as "down, same column" (`cud1`), so a text replay such as `capture-pane` output gets its CRs on the gateway instead.
 
@@ -69,6 +75,7 @@ own rules are in `../CLAUDE.md`.
 - The tmux server starts inside its own systemd scope (`SCOPE_RUN`, on the first `new-session` only): forked from the gateway it sits in `hai-surface.service`'s cgroup, and `systemctl restart hai-surface` then kills every live terminal with the unit (`src/hai_surface/terminal.py`).
 - A tmux server hosting an allowlisted launcher must unbind every key table and set both prefixes to `None` — a bound prefix opens a window running a shell, which bypasses `terminals.toml` entirely (`terminal.tmux.conf`).
 - tmux's `session_activity` does not move with pane output; `window_activity` does, and it is what tells a working terminal from one sitting at its prompt (`src/hai_surface/terminal.py`).
+- Output alone is not "working": `active_sessions` drops a pane whose hooks reported `done` or `waiting`, so the owner scrolling a finished agent's screen no longer lights the orb.
 - What arrives on a socket attached to tmux is a screen redraw, not the child's bytes in write order: assert on the accumulated output, never on one frame.
 - A Claude tab's conversation id is whatever the pane reports in `@hai_session` (`machine/policy/pane_state.sh session`, on SessionStart): the id it was launched with goes stale when a resume comes back as a copy, and `_sessions_frame` writes the reported one over the record.
 - The cockpit tab row is ordered by the gateway's session list, not by when a tab appeared (`reconcileTabs`): appending put a tab launched into a gap in the numbering at the end until the next reload.

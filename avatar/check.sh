@@ -20,6 +20,11 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
+# The mapping itself first, in node: it needs no browser, and a body that
+# paints every state perfectly while showing the wrong one is the bug this
+# whole file would otherwise miss.
+node state.check.mjs || { echo "FAIL: state.js mapping"; exit 1; }
+
 B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
 [ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
 PORT=38234

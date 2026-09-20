@@ -10,13 +10,14 @@ import asyncio
 import json
 import logging
 import tomllib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import httpx
 import websockets
 
 from hai_surface import caps
+from hai_surface.agent_spend import AgentSpend, run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
 
@@ -161,7 +162,12 @@ def budget_mode(
 
 
 def budget_frame(
-    spent: dict, ledger: dict, dial: str | None, overrides: dict | None = None
+    spent: dict,
+    ledger: dict,
+    dial: str | None,
+    overrides: dict | None = None,
+    agents: dict | None = None,
+    runs: dict | None = None,
 ) -> dict:
     """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
 
@@ -169,8 +175,24 @@ def budget_frame(
     level's preset, with the owner's own number wherever he set one, and
     `caps_set_here` names which of the three those are so the panel can say so.
     `daily_tokens` is the separate token stop, which Experimental alone does
-    without. `spent_usd` and `spent_month_usd` come from the same ledger
-    hai-context judges an escalation against.
+    without. `spent_usd` and `spent_month_usd` are the day's money: the fenced
+    ledger hai-context judges an escalation against, plus the part of the coder
+    lane's runs that ledger does not already hold. `usd_mode` is graded on that
+    sum, and the fenced figure stays readable on its own in `cloud`.
+
+    `runs` is what the composition spent driving agents itself — the coder
+    lane's own record of every run it launched (`agent_spend.run_totals`). Only
+    its `unfenced_today_usd` joins `spent_usd`: since D.43 an `omp` run is a
+    fenced row as well, and adding the whole figure would charge it twice.
+
+    `agents` is the owner's interactive Claude Code, priced the same way, and
+    stays out of `spent_usd` entirely — it is not work this box decided to do,
+    and no cap governs it.
+
+    `spent_usd` is therefore wider than what `Ledger.over_cap` enforces. That is
+    deliberate and one-directional: the panel may show the owner money the fence
+    cannot refuse, but nothing here can refuse a call, because a number derived
+    from a file on disk must never be able to stop the engine's own escalation.
     """
     daily_tokens = DAILY_TOKENS.get(dial or "")
     # A known dial whose entry is None has no daily stop; an unknown dial
@@ -181,7 +203,18 @@ def budget_frame(
     money = caps.caps_for(dial, overrides)
     in_force = money["caps"] or {}
     daily_usd = in_force.get("per_day_usd")
-    spent_usd = ledger.get("spent_today_usd")
+    runs = runs or {}
+    # A ledger hai-context could not answer leaves `spent_today_usd` missing,
+    # and a missing figure must stay missing rather than become the runs alone:
+    # the panel says "stale", never a total that is short by the fenced half.
+    fenced_today = ledger.get("spent_today_usd")
+    fenced_month = ledger.get("spent_this_month_usd")
+    spent_usd = (
+        None if fenced_today is None else fenced_today + (runs.get("unfenced_today_usd") or 0.0)
+    )
+    spent_month_usd = (
+        None if fenced_month is None else fenced_month + (runs.get("unfenced_this_month_usd") or 0.0)
+    )
     return {
         "type": "budget",
         "data": {
@@ -194,18 +227,24 @@ def budget_frame(
             "caps_set_here": money["set_here"],
             "cap_fields": list(caps.FIELDS),
             "daily_usd": daily_usd,
-            "spent_usd": spent_usd,
-            "spent_month_usd": ledger.get("spent_this_month_usd"),
+            "spent_usd": None if spent_usd is None else round(spent_usd, 4),
+            "spent_month_usd": None if spent_month_usd is None else round(spent_month_usd, 4),
             "usd_mode": budget_mode(spent_usd, daily_usd),
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+            "runs": runs,
+            "agents": agents or {},
         },
     }
 
 
 async def poll_budget(
-    config: Config, *, transport: httpx.BaseTransport | None = None
+    config: Config,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    agent_spend: Callable[[], dict] | None = None,
+    run_spend: Callable[[], dict] | None = None,
 ) -> AsyncIterator[dict]:
     """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
 
@@ -216,9 +255,18 @@ async def poll_budget(
     they come off `dream.toml` and the table copied above, because hai-os is
     not importable from here. A failed poll yields nothing and retries, like
     `poll_approvals`: a budget the surface cannot read is stale, never zero.
+
+    The agents' own spend comes off their transcripts rather than an endpoint,
+    and the first pass reads a whole month of them (2.2s over 46MB on
+    2026-09-18, milliseconds per pass after that) — so it runs in a thread, or
+    the terminals and the avatar stall behind the first budget poll. It is
+    injectable for the same reason the HTTP transport is: the default reads the
+    owner's real `~/.claude`, which no test may depend on.
     """
     bearer = token_for(config.tokens, SURFACE)
     headers = {"Authorization": f"Bearer {bearer}"}
+    read_agents = agent_spend or AgentSpend().totals
+    read_runs = run_spend or run_totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
             try:
@@ -231,6 +279,8 @@ async def poll_budget(
                     ledger.json(),
                     read_dial(config.dream_toml),
                     caps.read_overrides(config.dream_toml),
+                    await asyncio.to_thread(read_agents),
+                    await asyncio.to_thread(read_runs),
                 )
             except asyncio.CancelledError:
                 raise

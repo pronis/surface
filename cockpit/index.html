@@ -222,7 +222,10 @@ try {
        ledger, all read off state.budget: the gateway polls hai-context, the
        page fetches nothing itself. -->
   <section class="panel trust-panel" data-surface="trust">
-    <h2>Trust</h2>
+    <!-- The day counted rides in the heading: it qualifies every figure in the
+         panel, and the side column has no row to spare for a line that says
+         one date. -->
+    <h2>Trust <span id="trust-day"></span></h2>
     <div class="trust">
       <div id="trust-dial" class="dial">
         <span data-dial="observer">observer</span>
@@ -247,7 +250,8 @@ try {
       <div class="trust-line"><em id="trust-spend">—</em> <span id="trust-mode"></span></div>
       <div class="trust-line"><em id="trust-tokens">—</em></div>
       <div id="trust-cloud" class="trust-line">no budget yet</div>
-      <div id="trust-day" class="trust-line"></div>
+      <div id="trust-runs" class="trust-line"></div>
+      <div id="trust-agents" class="trust-line"></div>
     </div>
   </section>
   <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls

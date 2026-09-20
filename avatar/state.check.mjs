@@ -1,0 +1,62 @@
+// The mapping in state.js, checked without a browser: it touches the DOM
+// through `window.setAvatarState` and nothing else, so a fake window is the
+// whole harness. Run by check.sh before it starts a browser.
+import assert from "node:assert/strict";
+
+const seen = [];
+globalThis.window = { setAvatarState: (m) => seen.push(m) };
+const { createAvatarBridge } = await import("./state.js");
+
+const delta = (mode) => ({ type: "STATE_DELTA", delta: [{ path: "/avatar/mode", value: mode }] });
+const last = () => seen[seen.length - 1];
+
+// The server's mode is the resting mode, not the local tool counter: the orb
+// showed "working" through a whole session in the cockpit because a replayed
+// TOOL_CALL_START whose result had fallen off the feed's ring left the counter
+// at one with nothing to decrement it.
+{
+  const b = createAvatarBridge();
+  seen.length = 0;
+  b.feed({ type: "STATE_SNAPSHOT", snapshot: { avatar: { mode: "idle" } } });
+  b.feed({ type: "TOOL_CALL_START", replay: true });      // its result is gone
+  b.feed({ type: "RUN_FINISHED", replay: true });
+  assert.equal(last(), "idle", "a replayed half tool call must not pin the orb to work");
+}
+
+// And the other way: a mode the page cannot derive for itself — a coding agent
+// in a terminal, a research run — survives a tool call opening and closing on
+// top of it. The server counts those calls too and says so itself (it sends
+// "working" while one is open), so the page never has to guess over it.
+{
+  const b = createAvatarBridge();
+  seen.length = 0;
+  b.feed(delta("research"));
+  b.feed({ type: "TOOL_CALL_START" });
+  b.feed({ type: "TOOL_CALL_RESULT" });
+  b.feed({ type: "RUN_FINISHED" });
+  assert.equal(last(), "research", "back to what the server says, never to idle");
+}
+
+// The voice lane still outranks it, and gives the mode back on its way out.
+{
+  const b = createAvatarBridge();
+  seen.length = 0;
+  b.feed(delta("working"));
+  b.feed({ type: "CUSTOM", name: "voice.speaking", value: { on: true } });
+  assert.equal(last(), "speaking");
+  b.feed({ type: "CUSTOM", name: "voice.speaking", value: { on: false } });
+  assert.equal(last(), "working");
+}
+
+// With no server on the other end — a scripted check, a fixture — the local
+// counters are still the whole state machine.
+{
+  const b = createAvatarBridge();
+  seen.length = 0;
+  b.feed({ type: "TOOL_CALL_START" });
+  assert.equal(last(), "working");
+  b.feed({ type: "TOOL_CALL_RESULT" });
+  assert.equal(last(), "idle");
+}
+
+console.log("state.js: ok");

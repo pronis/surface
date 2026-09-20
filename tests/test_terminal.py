@@ -144,16 +144,22 @@ async def test_a_launcher_that_is_not_in_the_table_never_runs(table):
 
 async def test_a_named_launcher_runs_and_its_output_comes_back(table):
     """Once a key is accepted it is a real tmux session, and its output streams
-    back. The child's own exit code lives inside tmux's pane and cannot be
-    recovered once the session is gone, so `exit` reports `None` — the
-    contract types it as `int | None` for exactly this case."""
+    back. The pane outlives the program (remain-on-exit, terminal.tmux.conf),
+    so a one-shot launcher's last lines stay readable instead of the session
+    dying under them — and the row reads that finished pane as `done`."""
     conn = FakeConnection({"launch": "echo", "cols": 100, "rows": 30})
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     await conn.wait_for_text("hello-from-the-pty")
-    exit_frame = await conn.wait_for("exit")
-    assert exit_frame["exit"] is None
-    assert exit_frame["session"] == conn.of_type("started")[0]["session"]
     started = conn.of_type("started")[0]
+    name = started["session"]
+    async with asyncio.timeout(5):
+        while not [
+            s for s in terminal._sessions_frame(table)["sessions"]
+            if s["name"] == name and s["state"] == "done"
+        ]:
+            await asyncio.sleep(0.05)
+    assert name in terminal._list_sessions(), "the session died with its program"
+    assert "hello-from-the-pty" in terminal._tmux("capture-pane", "-p", "-t", name).stdout
     assert started["title"] == "echo"
     assert started["session"].startswith("hai-echo-")
     conn.hang_up()
@@ -540,6 +546,13 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     # answer and not a config that failed to load and took the keys with it.
     assert name in terminal._list_sessions()
 
+    # A one-shot launcher (status, doctor, smoke) is only readable because the
+    # pane outlives it: without remain-on-exit the session dies with the
+    # program and the tab closes on the last line it printed.
+    assert terminal._tmux(
+        "show-options", "-wg", "remain-on-exit"
+    ).stdout.strip() == "remain-on-exit on"
+
     conn.hang_up()
     await served
 
@@ -720,16 +733,19 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
             await ws.send(json.dumps({"launch": "echo", "cols": 80, "rows": 24}))
             seen = []
             async with asyncio.timeout(10):
-                while not any("exit" in f for f in seen):
+                while "hello-from-the-pty" not in "".join(
+                    f.get("output", "") for f in seen
+                ):
                     seen.append(json.loads(await ws.recv()))
         # Across the frames, not at the head of one: what arrives is tmux
         # repainting a screen, and the alt-screen setup comes before the child
         # has written anything at all.
         printed = "".join(f.get("output", "") for f in seen)
         assert "hello-from-the-pty" in printed, seen
-        # tmux, not this process, ran `echo`'s exit; the code it returned is
-        # gone with the session, so `exit` is `None` rather than a guess.
-        assert [f["exit"] for f in seen if "exit" in f] == [None]
+        # The pane outlives the program now (remain-on-exit), so nothing
+        # reports an exit over this socket: a finished launcher is a session
+        # still listed, holding its output until the page closes the tab.
+        assert [f for f in seen if "exit" in f] == []
 
         # The same port with no path is still the AG-UI stream it has always been.
         async with connect(url, additional_headers=headers) as ws:
@@ -937,3 +953,38 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     ]
 
     assert terminal._resume_args("cat", "hai-cat-1", {}, resuming=True) == []
+
+
+def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():
+    """The hooks are edges: one write when a turn starts, one when it ends. An
+    agent killed, or a Stop swallowed behind a background task, leaves the last
+    edge unwritten and the tab teal for the rest of the day — so `working` is
+    believed only while the pane is still drawing."""
+    assert terminal.effective_state("working", 1000.0, now=1005.0) == "working"
+    assert terminal.effective_state("working", 1000.0, now=1100.0) == "done"
+    # The other two are the agent's own word about itself and expire with it:
+    # a pane waiting on the owner is quiet by definition.
+    assert terminal.effective_state("waiting", 1000.0, now=1100.0) == "waiting"
+    assert terminal.effective_state("done", 1000.0, now=1100.0) == "done"
+    # Unchanged: only what a hook writes is a state, and a pane with no stamp
+    # is taken at its word rather than guessed about.
+    assert terminal.effective_state("<b>pwned</b>", 1000.0, now=1000.0) == ""
+    assert terminal.effective_state("working", None, now=1e9) == "working"
+
+
+def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monkeypatch):
+    """What the orb is built on: output alone lit it, so the owner scrolling a
+    finished agent's screen read as a coding session still going."""
+    listing = (
+        "hai-omp-1\t1000\tworking\n"
+        "hai-omp-2\t1000\tdone\n"
+        "hai-omp-3\t1000\twaiting\n"
+        "hai-omp-4\t1000\t\n"
+        "hai-omp-5\t900\tworking\n"
+    )
+    monkeypatch.setattr(
+        terminal, "_tmux",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
+    )
+    # 4 has no hooks at all — output is all there is to go on, and it counts.
+    assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1", "hai-omp-4"]

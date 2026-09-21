@@ -57,6 +57,14 @@ DASHBOARD_SHOT_FLOOR = SHOT_FLOOR
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    #: Every path the window asked for, query included: the only outside view
+    #: of which cockpit URL a click loaded.
+    paths = []
+
+    def do_GET(self):
+        QuietHandler.paths.append(self.path)
+        super().do_GET()
+
     def log_message(self, *_args):
         pass
 
@@ -451,6 +459,55 @@ def main():
             f"{g['WIDTH']}x{g['HEIGHT']}",
         )
         check_anchor(SIZE, "the window it closed back to")
+
+        # A notification sent from inside a cockpit terminal leads back to it:
+        # its card is the way in, and the click opens the cockpit on that
+        # terminal. Re-sent until a card shows, because the close just reloaded
+        # the page and its socket may not be the one the stub is talking to yet.
+        check(gateway.connected(), "the page opened a socket to the stub gateway")
+        from_terminal = {
+            "type": "CUSTOM", "name": "notification",
+            "value": {"app": "Claude Code", "summary": "Claude Code is asking you",
+                      "body": "Which schema?", "urgency": 2, "terminal": "hai-claude-1"},
+        }
+        # The reload's own `?toast=` card is on screen right now and carries no
+        # terminal: wait it out, so the card this clicks can only be this one.
+        time.sleep(hai_window.TOAST_MS / 1000 + 1)
+        toast_ids = []
+        deadline = time.time() + 20
+        while time.time() < deadline and not toast_ids:
+            gateway.send(from_terminal)
+            time.sleep(1)
+            toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
+                            hai_window.TOAST_TITLE).stdout.split()
+        check(bool(toast_ids), "a notification from a terminal opened a card")
+        QuietHandler.paths.clear()
+        t = geometry(toast_ids[0])
+        # The top of the stack: newest first.
+        run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
+            "click", "1")
+        g = wait_for(DASHBOARD_SIZE)
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == DASHBOARD_SIZE,
+            f"clicking the terminal's notification opened the cockpit: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+        deadline = time.time() + 20
+        while time.time() < deadline and not any("terminal=hai-claude-1" in p
+                                                 for p in QuietHandler.paths):
+            time.sleep(0.5)
+        check(
+            any("terminal=hai-claude-1" in p for p in QuietHandler.paths),
+            f"the cockpit was loaded on that terminal: {QuietHandler.paths[:3]}",
+        )
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "Escape")
+        g = wait_for(SIZE)
+        check((g["WIDTH"], g["HEIGHT"]) == SIZE,
+              f"Escape closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
+        # That close reloaded the page, which toasts again on load: the drag
+        # below is a press-move-release on the orb and cannot start while the
+        # page it is dragging is still coming up.
+        time.sleep(hai_window.TOAST_MS / 1000 + 1)
 
         # Dropped somewhere else, it comes back to *there*, not to the corner:
         # the orb is a drag handle, and the anchor is wherever it was let go.

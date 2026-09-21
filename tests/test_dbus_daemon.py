@@ -98,9 +98,16 @@ def _af_unix_available() -> bool:
 _DRIVER = textwrap.dedent("""
     import asyncio, json, sys, threading
     sys.path.insert(0, sys.argv[1])
+    import os
+    import hai_surface.dbus_daemon as daemon
     from hai_surface.dbus_daemon import own_notifications
     from jeepney import DBusAddress, new_method_call
     from jeepney.io.blocking import open_dbus_connection
+
+    # The sender below is this very process, standing in for a program inside
+    # a cockpit terminal: the daemon has to find it by the pid the bus reports
+    # for the caller, never by anything the notification itself says.
+    daemon.pane_sessions = lambda: {os.getpid(): "hai-claude-9"}
 
     # The blocking sender runs in its own thread so its synchronous
     # send_and_get_reply never starves the asyncio daemon that must answer it
@@ -166,8 +173,31 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
             "summary": "Summary text",
             "body": "Body text",
             "urgency": 2,
+            "terminal": "hai-claude-9",
         },
     }
     assert notify_id == 1
     assert caps == ["body"]
     assert info[0] == "hai-surface"
+
+
+def test_a_notification_from_a_hook_is_traced_to_its_terminal():
+    """`notify-send` run by a hook of the program in the pane: two parents up."""
+    from hai_surface.dbus_daemon import session_of
+
+    parents = {900: 800, 800: 700, 700: 1}  # notify-send -> hook shell -> claude
+    assert session_of(900, {700: "hai-claude-1"}, parents.get) == "hai-claude-1"
+
+
+def test_a_notification_from_outside_every_terminal_has_none():
+    from hai_surface.dbus_daemon import session_of
+
+    parents = {900: 800, 800: 1}
+    assert session_of(900, {700: "hai-claude-1"}, parents.get) is None
+    assert session_of(900, {}, lambda _pid: None) is None
+
+
+def test_a_parent_loop_ends_the_walk():
+    from hai_surface.dbus_daemon import session_of
+
+    assert session_of(900, {700: "hai-claude-1"}, {900: 800, 800: 900}.get) is None

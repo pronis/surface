@@ -170,9 +170,12 @@ STATES = frozenset({"working", "waiting", "done"})
 WATCH_S = 1.0
 
 
-#: `[terminals.claude]`'s key: the owner's own Claude Code, as he runs it
-#: everywhere else. The only launcher `_create_session` ever mutates.
-CLAUDE_KEY = "claude"
+#: The Claude Code launchers: `[terminals.claude]`, the owner's own as he runs it
+#: everywhere else, and `[terminals.claude-hai]`, the same binary with this
+#: composition's configuration and none of his. Both mint and resume a session id
+#: and both follow the dial — the difference between them is which settings,
+#: setting sources and MCP servers load, which argv already carries.
+CLAUDE_KEYS = frozenset({"claude", "claude-hai"})
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
 #: `omp`/`omp-hai`'s, which keep their own gate (`--hook`) regardless of dial.
@@ -650,7 +653,7 @@ def _argv_for(
     page starts picks it up without a reconnect.
     """
     argv = [*spec["argv"], *(extra or [])]
-    if key != CLAUDE_KEY or not dream_toml:
+    if key not in CLAUDE_KEYS or not dream_toml:
         return argv
     if read_dial(dream_toml) == "experimental":
         return [*argv, SKIP_PERMISSIONS_FLAG]
@@ -711,7 +714,7 @@ def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool)
     Mutates `record` for Claude Code: the minted id has to be written down, and
     this is the one place that knows it.
     """
-    if key == CLAUDE_KEY:
+    if key in CLAUDE_KEYS:
         record["session_id"] = record.get("session_id") or str(uuid.uuid4())
         return ["--resume" if resuming else "--session-id", record["session_id"]]
     if key in OMP_KEYS:

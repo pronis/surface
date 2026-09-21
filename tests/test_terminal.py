@@ -676,7 +676,9 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     itself dropped, since this run does not opt in to it."""
     monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
     table = terminal.load_table()
-    assert set(table) == {"claude", "omp", "omp-hai", "doctor", "status", "smoke", "install"}
+    assert set(table) == {
+        "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke", "install",
+    }
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
         assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
@@ -695,6 +697,22 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     assert any(a.startswith("--hook=") for a in table["omp-hai"]["argv"]), (
         "omp-hai must carry the policy hook, or its tool calls are ungoverned"
     )
+    # claude-hai is the owner's binary under this composition's configuration alone:
+    # its own settings file, project setting sources only, and no MCP server but the
+    # one this repo declares. Losing any of the three silently makes it a second copy
+    # of `claude` running his setup, which is the entry it exists to be different from.
+    hai_argv = table["claude-hai"]["argv"]
+    assert "claude_hai_settings.json" in " ".join(hai_argv), (
+        "claude-hai must carry its own settings file, or an edit there reaches the owner"
+    )
+    assert hai_argv[hai_argv.index("--setting-sources") + 1] == "project", (
+        "claude-hai must load project settings only, or the owner's user settings load"
+    )
+    assert "--strict-mcp-config" in hai_argv and "--mcp-config" in hai_argv, (
+        "claude-hai must name its MCP config, or the owner's user-scope servers load"
+    )
+    assert table["claude"]["argv"] != hai_argv, "the two Claude launchers start the same way"
+
     assert not table["omp"]["token_env"], "the plain omp launcher must not get the token"
     assert not table["claude"]["token_env"], (
         "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "
@@ -796,22 +814,24 @@ def test_active_sessions_is_empty_with_no_server_running():
 
 
 def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
-    """Every other launcher, and every other dial, gets its argv back unchanged."""
+    """Both Claude launchers follow the dial; every other launcher, and every
+    other dial, gets its argv back unchanged."""
     dream_toml = tmp_path / "dream.toml"
     spec = {"argv": ["~/.local/bin/claude"]}
 
     dream_toml.write_text('dial = "experimental"\n')
-    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, str(dream_toml)) == [
-        "~/.local/bin/claude", terminal.SKIP_PERMISSIONS_FLAG,
-    ]
+    for key in sorted(terminal.CLAUDE_KEYS):
+        assert terminal._argv_for(key, spec, str(dream_toml)) == [
+            "~/.local/bin/claude", terminal.SKIP_PERMISSIONS_FLAG,
+        ], f"{key} does not follow the dial"
     # A different launcher keeps its own gate even at Experimental.
     assert terminal._argv_for("omp-hai", spec, str(dream_toml)) == spec["argv"]
 
     dream_toml.write_text('dial = "partner"\n')
-    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, str(dream_toml)) == spec["argv"]
+    assert terminal._argv_for("claude", spec, str(dream_toml)) == spec["argv"]
 
     # No dream_toml configured: never touch argv rather than guess.
-    assert terminal._argv_for(terminal.CLAUDE_KEY, spec, None) == spec["argv"]
+    assert terminal._argv_for("claude", spec, None) == spec["argv"]
 
 
 async def test_the_pump_keeps_a_character_split_across_two_reads_whole():
@@ -890,10 +910,16 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     newest file in it. Everything else in the table resumes with nothing."""
     monkeypatch.setattr(terminal, "STATE_DIR", tmp_path)
     record: dict = {}
-    first = terminal._resume_args(terminal.CLAUDE_KEY, "hai-claude-1", record, resuming=False)
+    first = terminal._resume_args("claude", "hai-claude-1", record, resuming=False)
     assert first[0] == "--session-id" and first[1] == record["session_id"]
-    again = terminal._resume_args(terminal.CLAUDE_KEY, "hai-claude-1", record, resuming=True)
+    again = terminal._resume_args("claude", "hai-claude-1", record, resuming=True)
     assert again == ["--resume", record["session_id"]], "resumed a different conversation"
+    # The composition's own Claude launcher resumes the same way, or a tab restored
+    # after a reboot comes back empty.
+    other: dict = {}
+    assert terminal._resume_args("claude-hai", "hai-claude-hai-1", other, resuming=False)[0] == (
+        "--session-id"
+    )
 
     session_dir = tmp_path / "omp" / "hai-omp-1"
     fresh = terminal._resume_args("omp", "hai-omp-1", {}, resuming=False)

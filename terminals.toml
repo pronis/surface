@@ -38,6 +38,31 @@ argv = [
 ]
 cwd = "~/Documents/GitHub/hai-os"
 
+# The same agent with only this composition's configuration: the owner's user
+# settings, his plugins' settings and his user-scope MCP servers are left out
+# (`--setting-sources project`, `--strict-mcp-config --mcp-config`), and what
+# remains is what hai-os itself ships to an agent arriving at it — this repo's
+# CLAUDE.md, its .mcp.json (the memoryfield as `hai-memory`), and a settings
+# file of its own, `machine/policy/claude_hai_settings.json`. That file is the
+# one to edit when experimenting with the setup: `[terminals.claude]` above
+# keeps `claude_hooks.json`, so nothing tried here touches how the owner's own
+# Claude Code starts.
+#
+# Not metered, and it cannot be: hai-context speaks the OpenAI shape on /v1 and
+# Claude Code speaks the Anthropic Messages API, so this entry is the same
+# account and the same model traffic as `claude` — the difference is whose
+# configuration is loaded, not where the tokens go.
+[terminals.claude-hai]
+title = "Claude Code — this composition's own setup, nothing of the owner's"
+argv = [
+  "~/.local/bin/claude",
+  "--settings", "~/Documents/GitHub/hai-os/machine/policy/claude_hai_settings.json",
+  "--setting-sources", "project",
+  "--strict-mcp-config",
+  "--mcp-config", "~/Documents/GitHub/hai-os/.mcp.json",
+]
+cwd = "~/Documents/GitHub/hai-os"
+
 # The coding agent as the owner already runs it: his own omp profile, his own
 # models, his own keys. Nothing about that traffic is visible to this system.
 # Its one `--hook` only tells the tab row whether it is working, waiting on

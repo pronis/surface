@@ -751,8 +751,12 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(
                     {"started": key, "session": name, "title": key}
                 ).encode(), mask=False)
+                # The screen a real coding agent draws: SGR any-event mouse
+                # reporting on (Claude Code turns it on at startup), then more
+                # lines than fit, so the pane has scrollback to reach.
+                filler = "".join(f"line {i}\r\n" for i in range(1, 201))
                 send_frame(self.connection, json.dumps(
-                    {"output": f"\x1b[H\x1b[2Jstarted {name}\r\n"}
+                    {"output": f"\x1b[H\x1b[2J\x1b[?1003h\x1b[?1006hstarted {name}\r\n{filler}"}
                 ).encode(), mask=False)
                 _terminal_broadcast()
                 continue
@@ -2208,6 +2212,50 @@ def main() -> int:
                     ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
+
+                # The wheel belongs to the pane's scrollback, not to the
+                # program in it. With mouse reporting on, xterm's default is to
+                # forward the wheel as an SGR button-64/65 report, and a coding
+                # agent then scrolls its own message list while the scrollback
+                # above it stays unreachable — which is what its "use
+                # PageUp/PageDown" hint is about.
+                # The pane writes its filler and settles at the bottom of its
+                # own scrollback first; reading the baseline before that lands
+                # measures a viewport still at 0 and grades the scroll backwards.
+                settled = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const v = document.querySelector('#terminal-screen"
+                        " .term-tab:not([hidden]) .xterm-viewport');"
+                        " return v ? v.scrollTop : 0; })()"
+                    ), lambda v: v and v > 0, 5)
+                if not settled:
+                    return fail("the pane never scrolled to the bottom of its own output")
+                cdp.evaluate(
+                    "(() => {"
+                    " window.__sent = [];"
+                    " const send = WebSocket.prototype.send;"
+                    " WebSocket.prototype.send = function (d) {"
+                    "  window.__sent.push(String(d)); return send.call(this, d); };"
+                    " const el = document.querySelector('#terminal-screen"
+                    " .term-tab:not([hidden]) .xterm');"
+                    " const view = el.querySelector('.xterm-viewport');"
+                    " window.__before = view.scrollTop;"
+                    " el.dispatchEvent(new WheelEvent('wheel',"
+                    "  {deltaY: -240, deltaMode: 0, bubbles: true, cancelable: true}));"
+                    " return window.__before; })()"
+                )
+                scrolled = until(
+                    lambda: cdp.evaluate(
+                        "(() => { const v = document.querySelector('#terminal-screen"
+                        " .term-tab:not([hidden]) .xterm-viewport');"
+                        " return {now: v.scrollTop, before: window.__before,"
+                        "  sent: window.__sent.filter(s => s.includes('[<')).length}; })()"
+                    ), lambda v: v and v["now"] < v["before"], 5)
+                if not scrolled or scrolled["now"] >= scrolled["before"]:
+                    return fail(f"the wheel did not scroll the pane back: {scrolled}")
+                if scrolled["sent"]:
+                    return fail(f"the wheel was forwarded into the pane as a mouse "
+                                f"report: {scrolled}")
 
                 # A terminal outlives its socket now, so the page is a switcher
                 # over several of them. Start a second one and the row must

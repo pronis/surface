@@ -129,6 +129,31 @@
     term.loadAddon(fit);
     term.open(host);
     term.onData((data) => sendOn(tab, { input: data }));
+    // The wheel scrolls this pane's scrollback, never the program inside it.
+    // Claude Code turns on SGR any-event mouse reporting, so xterm forwards
+    // the wheel into the pane and the program scrolls its own message list
+    // instead — which leaves the scrollback above it unreachable and is what
+    // its own hint means by "use PageUp/PageDown". A handler returning false
+    // is consulted before the mouse event is built, so the pane never sees
+    // the wheel; the scroll is done here instead. Every other button still
+    // goes through, so a mouse-driven program keeps its clicks.
+    let carry = 0;
+    term.attachCustomWheelEventHandler((event) => {
+      // A cell's height, from the box xterm actually laid out: deltaMode 0 is
+      // pixels (what a trackpad sends, often a fraction of a row), 1 is lines
+      // and 2 is pages. The remainder is carried rather than floored away, or
+      // a slow trackpad scrolls nothing at all.
+      const cell = host.clientHeight / term.rows || 1;
+      const lines =
+        event.deltaMode === 1 ? event.deltaY
+        : event.deltaMode === 2 ? event.deltaY * term.rows
+        : event.deltaY / cell;
+      carry += lines;
+      const whole = Math.trunc(carry);
+      carry -= whole;
+      if (whole) term.scrollLines(whole);
+      return false;
+    });
     // Fit to the box, then tell the far end how big it now is. The gateway
     // sizes the tmux window from what arrives here, and `sendOn` drops
     // anything handed to a socket that is not open yet — so a fit that

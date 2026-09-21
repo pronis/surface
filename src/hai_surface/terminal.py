@@ -46,6 +46,10 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"attach": "<name>", "cols": n, "rows": n}   attach an existing one
           {"stop": "<name>"}   end a session outright, whoever is attached
           {"input": "<text>"}   {"resize": [cols, rows]}   {"cd": "<path>"}
+          {"paste_image": {"type": "image/png", "data": "<base64>"}}   an
+              image off the page's clipboard, saved under STATE_DIR and typed
+              into the attached pane as a path — refused with an {"error"}
+              and no attachment if this socket has none
           {"add_custom": {"key","title","command"}}   freeze one fixed
               command into the custom table, once; refused if the key exists
           {"remove_custom": "<key>"}   drop one custom entry, never a shipped one
@@ -82,6 +86,8 @@ owner's home, because a path from the page has no business naming `/etc`.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import codecs
 import contextlib
 import fcntl
@@ -91,6 +97,7 @@ import os
 import pty
 import re
 import shlex
+import shutil
 import signal
 import struct
 import subprocess
@@ -201,6 +208,23 @@ STATE_DIR = Path(
 #: tmux server dying. tmux itself is still the truth about what is *live*
 #: (`_list_sessions`); this file only says what should be brought back.
 SESSIONS_FILE = "sessions.json"
+
+#: A pasted image's own directory, one per live session so two tabs' pastes
+#: can never land in, or overwrite, the same place.
+PASTE_DIR = "pastes"
+#: Accepted clipboard media types and the extension each is written with —
+#: chosen here, never taken from the client's own `type` string, so nothing
+#: the page sends can put an arbitrary suffix on a file this process writes.
+PASTE_MEDIA_TYPES = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+#: Refused outright past this, never truncated: a partial image on disk is
+#: worse than none, since Claude Code would read the truncated bytes as a
+#: real, merely-corrupt file rather than nothing at all.
+MAX_PASTE_BYTES = 10 * 1024 * 1024
 #: The launchers that carry a conversation worth resuming. Everything else in
 #: the table is a command that is cheap to simply run again.
 OMP_KEYS = frozenset({"omp", "omp-hai"})
@@ -362,6 +386,32 @@ def remove_custom_terminal(
     del terms[key]
     user_path.write_text(_render_user_table(terms))
     return load_table(default_path)
+
+
+#: What a program in a pane needs to reach the owner's desktop: Claude Code
+#: copies a selection with `xclip` and reads a pasted image with it, and both
+#: find nothing without these. They are read fresh at every spawn, because the
+#: gateway is started by the user manager before the desktop session has
+#: exported them — a value taken from this process's own environment is the one
+#: it booted with, which is none, and a pane started from it said "copied to
+#: tmux buffer" for every copy on 2026-09-21.
+DESKTOP_VARS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY")
+
+
+def _desktop_env() -> dict[str, str]:
+    """The desktop's display variables as the user manager holds them now,
+    over whatever this process started with."""
+    found = {k: os.environ[k] for k in DESKTOP_VARS if os.environ.get(k)}
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        listed = subprocess.run(
+            ["systemctl", "--user", "show-environment"],
+            capture_output=True, text=True, timeout=3, check=False,
+        ).stdout
+        for line in listed.splitlines():
+            name, _, value = line.partition("=")
+            if name in DESKTOP_VARS and value:
+                found[name] = value
+    return found
 
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
@@ -697,10 +747,14 @@ def _remember(name: str, record: dict[str, Any]) -> None:
 
 def _forget(name: str) -> None:
     """Dropped the moment a session ends on purpose or on its own: what stays
-    in the file is only what the owner would expect back."""
+    in the file is only what the owner would expect back. Its pastes go with
+    it — a session that is gone can never be typed into again, so there is
+    nothing left for those files' paths to reach."""
     records = _records()
     if records.pop(name, None) is not None:
         _write_records(records)
+    with contextlib.suppress(OSError):
+        shutil.rmtree(STATE_DIR / PASTE_DIR / name)
 
 
 def _newest_session(directory: Path) -> Path | None:
@@ -806,10 +860,28 @@ def _create_session(
     # client's cgroup for as long as it lives — so the scope goes on the first
     # `new-session` and never on a later one, which only talks to a server that
     # is already placed.
+    # Everything this program's environment adds goes in as `-e`, never
+    # through the client's environment: a server that is already running builds
+    # a pane from its own global environment — the one the *first* session's
+    # client had — and copies only `update-environment` names from any later
+    # client. Measured 2026-09-21: a variable set for the second session never
+    # reached it, and the first session's did reach every later one, so the
+    # token a gated launcher is handed leaked into every pane after it. The
+    # client itself runs with no token and no table environment at all.
+    base = _child_env({"env": {}, "token_env": None}, "")
+    full = _child_env(spec, token)
+    own = {"PATH": full["PATH"], "TERM": TERM_NAME, **spec["env"], **_desktop_env()}
+    if spec["token_env"]:
+        # ponytail: the token rides the short-lived client's argv, which another
+        # local user could read in /proc; a token file the launcher reads is the
+        # upgrade if this box ever has a second user.
+        own[spec["token_env"]] = token
+    pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
+        *pane_env,
         "--", *_argv_for(key, spec, dream_toml, extra),
-        env=_child_env(spec, token),
+        env=base,
         scope=not _list_sessions(),
     )
     if result.returncode != 0:
@@ -1110,6 +1182,47 @@ async def serve(
                     replay = history.stdout.replace("\n", "\r\n")
                     await connection.send(json.dumps({"output": replay}))
                 pump = asyncio.create_task(_pump(connection, attachment, name, table))
+                continue
+
+            if isinstance(msg.get("paste_image"), dict):
+                if attachment is None or attached is None:
+                    # Nothing to type a path into: refuse rather than write a
+                    # file for a paste no pane is there to receive.
+                    await connection.send(json.dumps({"error": "no terminal attached for a paste"}))
+                    continue
+                paste = msg["paste_image"]
+                ext = PASTE_MEDIA_TYPES.get(paste.get("type"))
+                raw_b64 = paste.get("data")
+                if ext is None or not isinstance(raw_b64, str):
+                    await connection.send(json.dumps({"error": "unsupported image type"}))
+                    continue
+                try:
+                    # `validate=True`: without it b64decode silently discards
+                    # non-alphabet characters instead of refusing them.
+                    data = base64.b64decode(raw_b64, validate=True)
+                except binascii.Error:
+                    await connection.send(json.dumps({"error": "malformed paste data"}))
+                    continue
+                if not data or len(data) > MAX_PASTE_BYTES:
+                    await connection.send(json.dumps({"error": "paste too large"}))
+                    continue
+                # `attached` is a tmux session name this function itself
+                # minted (`_next_name`) or already matched against SESSION_RE
+                # and a live `tmux list-sessions` (the `attach` branch above)
+                # — never a path the client names — so it is safe to use as a
+                # directory component with no further check here.
+                paste_dir = STATE_DIR / PASTE_DIR / attached
+                try:
+                    paste_dir.mkdir(parents=True, exist_ok=True)
+                    dest = paste_dir / f"{uuid.uuid4().hex}.{ext}"
+                    dest.write_bytes(data)
+                except OSError as exc:
+                    await connection.send(json.dumps({"error": f"could not save the image: {exc}"}))
+                    continue
+                # Fed the same way a keystroke is, so the pane sees an
+                # ordinary typed path; the trailing space lets the owner keep
+                # typing right after it without an extra press.
+                attachment.write(f"{dest} ")
                 continue
 
             if isinstance(msg.get("input"), str):

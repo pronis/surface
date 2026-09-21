@@ -789,6 +789,13 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(
                     {"output": msg["input"].replace("\n", "\r\n")}
                 ).encode(), mask=False)
+            if isinstance(msg.get("paste_image"), dict):
+                # Real refusal/save logic is terminal.py's, already proven in
+                # tests/test_terminal.py; this fake only has to remember it
+                # arrived, so the coding-mode leg can assert the page actually
+                # sent one rather than silently pasting the image as text.
+                with TERMINAL_LOCK:
+                    TERMINAL_PASTES.append(msg["paste_image"])
 
 
 #: What the fake gateway answers the terminal's first directory question with.
@@ -801,6 +808,10 @@ TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", 
 TERMINAL_STATE: list[dict] = []
 TERMINAL_CLIENTS: list = []
 TERMINAL_LOCK = threading.Lock()
+#: Every `paste_image` this fake has seen, in arrival order — the coding-mode
+#: leg's proof that a synthesised image paste left the page as this message
+#: rather than being swallowed as an ordinary text paste.
+TERMINAL_PASTES: list[dict] = []
 
 
 def _terminal_sessions() -> dict:
@@ -2213,49 +2224,73 @@ def main() -> int:
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
 
-                # The wheel belongs to the pane's scrollback, not to the
-                # program in it. With mouse reporting on, xterm's default is to
-                # forward the wheel as an SGR button-64/65 report, and a coding
-                # agent then scrolls its own message list while the scrollback
-                # above it stays unreachable — which is what its "use
-                # PageUp/PageDown" hint is about.
-                # The pane writes its filler and settles at the bottom of its
-                # own scrollback first; reading the baseline before that lands
-                # measures a viewport still at 0 and grades the scroll backwards.
-                settled = until(
-                    lambda: cdp.evaluate(
-                        "(() => { const v = document.querySelector('#terminal-screen"
-                        " .term-tab:not([hidden]) .xterm-viewport');"
-                        " return v ? v.scrollTop : 0; })()"
-                    ), lambda v: v and v > 0, 5)
-                if not settled:
-                    return fail("the pane never scrolled to the bottom of its own output")
-                cdp.evaluate(
+                # The wheel goes to tmux, never scrolled by the page: tmux has
+                # the mouse (terminal.tmux.conf) and decides — Claude Code
+                # scrolls its own conversation, anything else scrolls tmux's
+                # history. A page-side scroll (322e958) left Claude Code's
+                # panes unscrollable, so the pane's mouse mode on (the fake
+                # launch output sets 1003+1006) must turn a wheel into an SGR
+                # report on the socket. window/termcheck.py grades the rest of
+                # the path — tmux, the program, the clipboard — for real.
+                box = cdp.evaluate(
                     "(() => {"
                     " window.__sent = [];"
                     " const send = WebSocket.prototype.send;"
                     " WebSocket.prototype.send = function (d) {"
                     "  window.__sent.push(String(d)); return send.call(this, d); };"
-                    " const el = document.querySelector('#terminal-screen"
-                    " .term-tab:not([hidden]) .xterm');"
-                    " const view = el.querySelector('.xterm-viewport');"
-                    " window.__before = view.scrollTop;"
-                    " el.dispatchEvent(new WheelEvent('wheel',"
-                    "  {deltaY: -240, deltaMode: 0, bubbles: true, cancelable: true}));"
-                    " return window.__before; })()"
+                    " const r = document.querySelector('#terminal-screen"
+                    " .term-tab:not([hidden]) .xterm-screen').getBoundingClientRect();"
+                    " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()"
                 )
-                scrolled = until(
+                # Chrome's own input path, as a real wheel arrives: a WheelEvent
+                # built in script never produces a mouse report in xterm.
+                cdp.call("Input.dispatchMouseEvent", type="mouseWheel",
+                         x=box["x"], y=box["y"], deltaX=0, deltaY=-240)
+                forwarded = until(
                     lambda: cdp.evaluate(
-                        "(() => { const v = document.querySelector('#terminal-screen"
-                        " .term-tab:not([hidden]) .xterm-viewport');"
-                        " return {now: v.scrollTop, before: window.__before,"
-                        "  sent: window.__sent.filter(s => s.includes('[<')).length}; })()"
-                    ), lambda v: v and v["now"] < v["before"], 5)
-                if not scrolled or scrolled["now"] >= scrolled["before"]:
-                    return fail(f"the wheel did not scroll the pane back: {scrolled}")
-                if scrolled["sent"]:
-                    return fail(f"the wheel was forwarded into the pane as a mouse "
-                                f"report: {scrolled}")
+                        "window.__sent.filter(s => s.includes('[<64;')).length"
+                    ), lambda v: bool(v), 5)
+                if not forwarded:
+                    return fail("the wheel never reached the pane as a mouse report")
+
+                # In a browser whose clipboard the pane's `xclip` cannot reach
+                # (the cockpit opened from another machine), terminal.js reads
+                # a pasted image itself and sends the
+                # bytes down this tab's socket. Dispatched on xterm's own
+                # helper textarea — the same element a real paste keystroke
+                # lands on — so this also proves the page's capture-phase
+                # listener claims the event before xterm's default paste
+                # handler does; a `paste_image` that never arrives here means
+                # either the listener never fired or xterm pasted the image as
+                # text first and this file's own PNG bytes are enough for the
+                # gateway's `type.startswith("image/")` check, never parsed as
+                # a real image beyond that.
+                pastes_before = len(TERMINAL_PASTES)
+                one_pixel_png = (
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lE"
+                    "QVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                )
+                cdp.evaluate(
+                    "(() => {"
+                    f" const bytes = Uint8Array.from(atob('{one_pixel_png}'),"
+                    " c => c.charCodeAt(0));"
+                    " const file = new File([bytes], 'paste.png', { type: 'image/png' });"
+                    " const dt = new DataTransfer();"
+                    " dt.items.add(file);"
+                    " const ta = document.querySelector('#terminal-screen"
+                    " .term-tab:not([hidden]) .xterm-helper-textarea');"
+                    " const ev = new ClipboardEvent('paste',"
+                    "  { clipboardData: dt, bubbles: true, cancelable: true });"
+                    " ta.dispatchEvent(ev); })()"
+                )
+                pasted = until(
+                    lambda: len(TERMINAL_PASTES), lambda v, want=pastes_before: v > want, 5
+                )
+                if not pasted or pasted <= pastes_before:
+                    return fail("pasting an image over the pane never reached the "
+                                f"gateway as paste_image: {TERMINAL_PASTES}")
+                if TERMINAL_PASTES[-1].get("type") != "image/png":
+                    return fail(f"paste_image carried the wrong type: {TERMINAL_PASTES[-1]}")
 
                 # A terminal outlives its socket now, so the page is a switcher
                 # over several of them. Start a second one and the row must
@@ -2452,7 +2487,8 @@ def main() -> int:
                 print("ok setup     banner raised, Run setup started the install "
                       "launcher", flush=True)
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
-                      f"stop armed then ended {first_tab}, "
+                      f"an image paste sent {pasted - pastes_before} paste_image "
+                      f"frame(s), stop armed then ended {first_tab}, "
                       f"{left[0]} still live and reopened after a reload", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened

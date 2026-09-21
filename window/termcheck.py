@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""The cockpit terminal, end to end, as the owner uses it: wheel, copy, paste.
+
+Every layer here is the real one except the program in the pane. The window is
+hai_window.py (WebKitGTK), opened from its orb into the cockpit state exactly as
+a click does; the page runs cockpit/terminal.js on the vendored xterm; the
+socket is `terminal.serve`; the session is tmux with the shipped
+terminal.tmux.conf. The program is tests/tui_fixture.py, in the two shapes the
+cockpit hosts (Claude Code's fullscreen renderer, and a normal-screen program),
+because a real agent cannot be asserted on byte for byte. Input is real X events
+(xdotool) and the clipboard is the virtual display's own (xclip).
+
+Every earlier terminal check drove a fake gateway that wrote bytes straight at
+xterm, with no tmux between them — so the wheel, the copy and the image paste
+all broke on 2026-09-21 on paths no check had ever run. This one asserts on
+what the program received and what the clipboard holds, never on what the page
+believes it sent.
+
+Launched by termcheck.sh under xvfb-run, with this repo's .venv interpreter
+(the socket needs `websockets`); the window runs under the system python3,
+which is the one with GTK.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import functools
+import http.server
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+import websockets  # noqa: E402
+
+from hai_surface import terminal  # noqa: E402
+
+FIXTURE = ROOT / "tests" / "tui_fixture.py"
+TOKEN = "termcheck-" + uuid.uuid4().hex[:8]
+SIZE = (240, 300)
+DASHBOARD = (1000, 640)
+#: A PNG small enough to type as base64 here and still a real image: 1x1, red.
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+)
+
+#: Only the terminal panel, filling the window, so a pane coordinate is known
+#: without a DOM to ask. The ids are the ones terminal.js looks up; the
+#: cockpit's own layout is graded by cockpit/selftest.py, not here.
+PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>html,body{margin:0;height:100%;background:#111}
+#terminal-screen{position:fixed;inset:40px 0 0 0}
+#terminal-screen .term-tab{height:100%}</style></head><body>
+<span id="terminal-status"></span><div id="terminal-launchers"></div>
+<div id="terminal-dirs"></div><div id="terminal-tabs"></div>
+<button id="terminal-stop" hidden>stop</button><div id="terminal-screen"></div>
+<script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
+<script src="terminal.js"></script></body></html>"""
+
+failures: list[str] = []
+
+
+def check(ok: bool, message: str) -> None:
+    print(("ok   " if ok else "FAIL ") + message, flush=True)
+    if not ok:
+        failures.append(message)
+
+
+def run(*cmd: str, stdin: bytes | None = None) -> str:
+    return subprocess.run(cmd, input=stdin, capture_output=True, timeout=10).stdout.decode(
+        errors="replace")
+
+
+def until(fn, seconds: float = 10.0):
+    deadline = time.time() + seconds
+    value = fn()
+    while not value and time.time() < deadline:
+        time.sleep(0.1)
+        value = fn()
+    return value
+
+
+def clipboard(target: str = "UTF8_STRING") -> bytes:
+    return subprocess.run(["xclip", "-selection", "clipboard", "-o", "-t", target],
+                          capture_output=True, timeout=5).stdout
+
+
+def set_clipboard(data: bytes, target: str) -> None:
+    # xclip forks a child that owns the selection until someone else takes it.
+    subprocess.run(["xclip", "-selection", "clipboard", "-t", target, "-i"],
+                   input=data, timeout=5, check=True)
+
+
+class Page(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - the stdlib's name
+        if self.path.startswith("/termcheck.html"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(PAGE)
+            return
+        super().do_GET()
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_socket(table: dict) -> int:
+    """The gateway's `/terminal` path and nothing else: an avatar-page socket
+    is accepted and held open so the orb's page has something to talk to."""
+    ready: dict = {}
+
+    async def handler(connection):
+        if (connection.request.path or "/").rstrip("/") == "/terminal":
+            await terminal.serve(connection, TOKEN, table)
+        else:
+            await connection.wait_closed()
+
+    async def main():
+        async with websockets.serve(handler, "127.0.0.1", 0) as server:
+            ready["port"] = server.sockets[0].getsockname()[1]
+            await asyncio.Future()
+
+    threading.Thread(target=lambda: asyncio.run(main()), daemon=True).start()
+    return until(lambda: ready.get("port"), 10)
+
+
+def table_for(logs: pathlib.Path) -> dict:
+    rows = []
+    for mode in ("fullscreen", "classic"):
+        rows.append(f'[terminals.{mode}]\nargv = ["{sys.executable}", "{FIXTURE}", "{mode}"]\n'
+                    f'cwd = "/tmp"\nenv = {{ TUI_LOG = "{logs / mode}.log" }}\n')
+    path = logs / "terminals.toml"
+    path.write_text("\n".join(rows))
+    return terminal.load_table(path)
+
+
+def pane(name: str, fmt: str) -> str:
+    return terminal._tmux("display", "-p", "-t", name, fmt).stdout.strip()
+
+
+def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path):
+    token_file = state / "token"
+    token_file.write_text(TOKEN)
+    gw = f"ws://127.0.0.1:{ws_port}"
+    base = f"http://127.0.0.1:{http_port}"
+    log = open(state / f"window-{session}.log", "w")  # noqa: SIM115 - outlives this call
+    proc = subprocess.Popen(
+        ["python3", str(HERE / "hai_window.py"),
+         "--url", f"{base}/avatar/index.html?gw={gw}",
+         "--cockpit-url", f"{base}/termcheck.html?gw={gw}&terminal={session}",
+         "--token-file", str(token_file),
+         "--size", f"{SIZE[0]}x{SIZE[1]}", "--margin", "0",
+         "--dashboard-size", f"{DASHBOARD[0]}x{DASHBOARD[1]}",
+         "--exit-after", "300"],
+        stdout=log, stderr=subprocess.STDOUT,
+        env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1",
+                 HAI_WINDOW_STATE=str(state / f"window-{session}.json")),
+    )
+    wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)
+    if not wid:
+        proc.kill()
+        log = (state / f"window-{session}.log").read_text()
+        raise SystemExit(f"FAIL window never mapped: {log[-1500:]}")
+    wid = wid[0]
+
+    def geometry():
+        out = run("xdotool", "getwindowgeometry", "--shell", wid)
+        return {k: int(v) for k, v in (line.split("=") for line in out.split() if "=" in line)
+                if k in ("X", "Y", "WIDTH", "HEIGHT")}
+
+    g = geometry()
+    run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30),
+        "click", "1")
+    until(lambda: geometry()["WIDTH"] == DASHBOARD[0], 30)
+    # The page attached when tmux lists a client on the session.
+    attached = until(lambda: terminal._tmux("list-clients", "-t", session).stdout.strip(), 30)
+    check(bool(attached), f"the cockpit window opened on {session} and attached to it")
+    time.sleep(1.0)  # the first fit and resize round trip
+    return proc, geometry()
+
+
+def real_claude(http_port: int, ws_port: int, state: pathlib.Path, session_id: str) -> None:
+    """Opt-in: the real `claude` binary in place of the fixture, resuming a
+    finished conversation (`--fork-session`, and nothing is sent, so no model
+    call is made). It runs the owner's own install and settings, which is the
+    point — the fixture only models what Claude Code did when it was measured,
+    and this is how a new release is caught behaving differently."""
+    spec = {"argv": [str(pathlib.Path("~/.local/bin/claude").expanduser()),
+                     "--resume", session_id, "--fork-session"],
+            "cwd": str(ROOT.parent), "env": {}, "token_env": None, "title": "claude"}
+    name = "hai-claude-1"
+    terminal._create_session(name, spec, TOKEN, spec["cwd"], 120, 30, key="claude")
+    until(lambda: pane(name, "#{alternate_on}") == "1", 30)
+    proc, g = open_window(http_port, ws_port, name, state)
+    time.sleep(3)
+    screen = lambda: terminal._tmux("capture-pane", "-p", "-t", name).stdout  # noqa: E731
+    before = screen()
+    check("PgUp/PgDn" not in before and "set -g mouse on" not in before,
+          "real Claude Code shows no tmux-mouse hint")
+    cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 3
+    run("xdotool", "mousemove", "--sync", str(cx), str(cy))
+    run("xdotool", "click", "--repeat", "10", "--delay", "60", "4")
+    check(bool(until(lambda: screen() != before, 5)),
+          "the wheel scrolled real Claude Code's conversation")
+    set_clipboard(b"sentinel-before-drag", "UTF8_STRING")
+    left = g["X"] + 40
+    # Focus first, as the owner's pane already is: Claude Code takes the
+    # press that focuses its terminal as a click, not as the start of a drag.
+    run("xdotool", "mousemove", "--sync", str(left), str(g["Y"] + g["HEIGHT"] - 60), "click", "1")
+    time.sleep(0.5)
+    # A row that has text on it: an empty stretch of transcript selects
+    # nothing, and Claude Code copies nothing for it.
+    lines = screen().splitlines()
+    rows = int(pane(name, "#{pane_height}"))
+    target = next(i for i, line in enumerate(lines) if len(line.strip()) > 40)
+    cy = g["Y"] + 40 + int((target + 0.5) * (g["HEIGHT"] - 40) / rows)
+    run("xdotool", "mousemove", "--sync", str(left), str(cy))
+    time.sleep(0.2)
+    run("xdotool", "mousedown", "1")
+    for dx in range(20, 301, 40):
+        time.sleep(0.08)
+        run("xdotool", "mousemove", "--sync", str(left + dx), str(cy))
+    time.sleep(0.1)
+    run("xdotool", "mouseup", "1")
+    got = until(lambda: clipboard() not in (b"", b"sentinel-before-drag") and clipboard(), 5)
+    check(bool(got), f"a drag in real Claude Code landed on the clipboard: {clipboard()[:60]!r}")
+    proc.terminate()
+    proc.wait(10)
+
+
+def main() -> int:
+    for tool in ("xdotool", "xclip", "tmux"):
+        if not shutil.which(tool):
+            print(f"SKIP: {tool} not installed, terminal check not run")
+            return 0
+    state = pathlib.Path(tempfile.mkdtemp(prefix="termcheck-"))
+    terminal.TMUX_SOCKET = f"hai-termcheck-{uuid.uuid4().hex[:8]}"
+    terminal.STATE_DIR = state / "terminal-state"
+    # The pane's display is this run's virtual one, never the owner's: without
+    # this, `_desktop_env` reads the user manager and a fixture's xclip writes
+    # the real desktop clipboard.
+    virtual = {"DISPLAY": os.environ["DISPLAY"]}
+    if os.environ.get("XAUTHORITY"):
+        virtual["XAUTHORITY"] = os.environ["XAUTHORITY"]
+    terminal._desktop_env = lambda: dict(virtual)
+
+    table = table_for(state)
+    httpd = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(Page, directory=str(ROOT / "cockpit")))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    ws_port = start_socket(table)
+    for key in ("fullscreen", "classic"):
+        terminal._create_session(f"hai-{key}-1", table[key], TOKEN, "/tmp", 120, 30, key=key)
+    fs_log, cl_log = state / "fullscreen.log", state / "classic.log"
+
+    try:
+        # --- Claude Code's shape: alternate screen, the program owns the mouse.
+        proc, g = open_window(httpd.server_address[1], ws_port, "hai-fullscreen-1", state)
+        cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
+        env_lines = (state / "fullscreen.log.env").read_text().splitlines()
+        env = dict(line.split("=", 1) for line in env_lines)
+        check(env.get("DISPLAY") == virtual["DISPLAY"],
+              f"the pane has the desktop's DISPLAY, so xclip works in it: {env}")
+        run("xdotool", "mousemove", "--sync", str(cx), str(cy))
+        run("xdotool", "click", "--repeat", "3", "--delay", "80", "4")
+        got = until(lambda: b"\x1b[<64;" in fs_log.read_bytes() and fs_log.read_bytes(), 5) or b""
+        check(b"\x1b[<64;" in got and b"\x1b[A" not in got and b"\x1bOA" not in got,
+              "the wheel reached Claude Code's shape as a scroll, never as arrow keys: "
+              f"{got[-80:]!r}")
+
+        set_clipboard(b"sentinel-before-drag", "UTF8_STRING")
+        run("xdotool", "mousedown", "1")
+        for dx in (10, 40, 80):
+            run("xdotool", "mousemove", "--sync", str(cx + dx), str(cy))
+            time.sleep(0.05)
+        run("xdotool", "mouseup", "1")
+        copied = until(lambda: clipboard() == b"fixture-selection-text" and clipboard(), 5)
+        check(copied == b"fixture-selection-text",
+              f"a drag in Claude Code's shape landed on the clipboard: {clipboard()!r}")
+
+        # Shift+drag is the terminal's own selection past a program that owns
+        # the mouse; Ctrl+Shift+C copies it. The fixture's first row reads
+        # "FULLSCREEN READY", which is where this drag runs.
+        set_clipboard(b"sentinel-before-drag", "UTF8_STRING")
+        row = g["Y"] + 40 + 8
+        run("xdotool", "keydown", "shift", "mousemove", "--sync", str(g["X"] + 2), str(row),
+            "mousedown", "1")
+        for dx in (40, 80, 120):
+            run("xdotool", "mousemove", "--sync", str(g["X"] + 2 + dx), str(row))
+            time.sleep(0.05)
+        run("xdotool", "mouseup", "1", "keyup", "shift")
+        run("xdotool", "key", "--clearmodifiers", "ctrl+shift+c")
+        copied = until(lambda: clipboard().startswith(b"FULL") and clipboard(), 5)
+        check(bool(copied),
+              f"Shift+drag then Ctrl+Shift+C copied the screen's text: {clipboard()!r}")
+
+        set_clipboard(b"pasted text\n", "UTF8_STRING")
+        run("xdotool", "key", "--clearmodifiers", "ctrl+shift+v")
+        got = until(lambda: b"pasted text" in fs_log.read_bytes() and fs_log.read_bytes(), 5) or b""
+        check(b"\x1b[200~pasted text" in got,
+              f"Ctrl+Shift+V pasted the clipboard's text, bracketed: {got[-60:]!r}")
+
+        # Claude Code's image paste is its own Ctrl+V: the page passes ^V and
+        # the program reads the clipboard itself, which needs the pane to have
+        # the desktop's display. WebKitGTK hands a page nothing but text/plain
+        # for a clipboard image (measured here), so there is no page-side path
+        # in this window to fall back on.
+        set_clipboard(PNG, "image/png")
+        before = fs_log.read_bytes()
+        run("xdotool", "key", "--clearmodifiers", "ctrl+v")
+        got = until(lambda: len(fs_log.read_bytes()) > len(before) and fs_log.read_bytes(),
+                    5) or b""
+        typed = got[len(before):]
+        check(typed == b"\x16",
+              f"Ctrl+V reached the program as ^V, Claude Code's image-paste key: {typed!r}")
+        image = state / "fullscreen.log.image"
+        until(lambda: image.exists() and image.read_bytes() == PNG, 5)
+        check(image.exists() and image.read_bytes() == PNG,
+              "Ctrl+V with an image on the clipboard: the program read that exact image")
+
+        # A click never pastes. The owner's clipboard used to land in the
+        # prompt box on a right click (hai_window.py swallows button 3), and a
+        # middle click is X's primary-selection paste — both must leave the
+        # program's input without the text, now that the pane can read the
+        # clipboard itself.
+        for selection in ("clipboard", "primary"):
+            subprocess.run(["xclip", "-selection", selection, "-i"],
+                           input=b"must-not-arrive", timeout=5, check=True)
+        # Middle first: a right click also sends the window back to its orb.
+        for button, what in (("2", "middle"), ("3", "right")):
+            before = fs_log.read_bytes()
+            run("xdotool", "mousemove", str(cx), str(cy), "click", button)
+            time.sleep(1.5)
+            got = fs_log.read_bytes()[len(before):]
+            check(b"must-not-arrive" not in got,
+                  f"a {what} click pasted nothing into the program: {got!r}")
+
+        proc.terminate()
+        proc.wait(10)
+
+        # --- A normal-screen program: its history lives in tmux.
+        proc, g = open_window(httpd.server_address[1], ws_port, "hai-classic-1", state)
+        cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
+        run("xdotool", "mousemove", "--sync", str(cx), str(cy))
+        run("xdotool", "click", "--repeat", "3", "--delay", "80", "4")
+        pos = until(lambda: pane("hai-classic-1", "#{scroll_position}") not in ("", "0")
+                    and pane("hai-classic-1", "#{scroll_position}"), 5)
+        check(bool(pos), f"the wheel scrolled back through the pane's history: position {pos!r}")
+        run("xdotool", "type", "q")
+        left = until(lambda: pane("hai-classic-1", "#{pane_in_mode}") == "0", 5)
+        run("xdotool", "type", "typed")
+        got = until(lambda: b"typed" in cl_log.read_bytes() and cl_log.read_bytes(), 5) or b""
+        check(bool(left) and b"typed" in got and b"\x1b[A" not in got,
+              f"a key left the history and the next ones reached the program: {got[-40:]!r}")
+
+        set_clipboard(b"sentinel-before-drag", "UTF8_STRING")
+        top = g["Y"] + 60
+        run("xdotool", "mousemove", "--sync", str(g["X"] + 4), str(top), "mousedown", "1")
+        for dx in (30, 60, 90):
+            run("xdotool", "mousemove", "--sync", str(g["X"] + 4 + dx), str(top))
+            time.sleep(0.05)
+        run("xdotool", "mouseup", "1")
+        copied = until(lambda: clipboard().startswith(b"history line") and clipboard(), 5)
+        check(bool(copied), f"a drag in a normal pane landed on the clipboard: {clipboard()!r}")
+
+        real = os.environ.get("HAI_TERMCHECK_REAL_CLAUDE")
+        if real:
+            proc.terminate()
+            proc.wait(10)
+            real_claude(httpd.server_address[1], ws_port, state, real)
+            proc, g = None, g
+
+        shot = HERE / "shots" / "termcheck.png"
+        shot.parent.mkdir(exist_ok=True)
+        if shutil.which("import"):
+            run("import", "-window", "root", str(shot))
+        if proc:
+            proc.terminate()
+            proc.wait(10)
+    finally:
+        terminal._tmux("kill-server")
+        tmux_dir = pathlib.Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
+        (tmux_dir / terminal.TMUX_SOCKET).unlink(missing_ok=True)
+    if failures:
+        print(f"FAIL: {len(failures)} terminal check(s) failed")
+        return 1
+    print("OK: wheel, copy and paste all reached the program and the clipboard")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

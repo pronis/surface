@@ -8,6 +8,7 @@ connection — no port, no browser — and the one that matters is the refusal.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -54,6 +55,9 @@ def _tmux_test_socket(monkeypatch):
     monkeypatch.setattr(terminal, "TMUX_SOCKET", name)
     yield
     subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5)
+    # tmux 3.4 leaves the socket file behind a killed server; one per test adds up.
+    tmux_dir = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
+    (tmux_dir / name).unlink(missing_ok=True)
 
 
 class FakeConnection:
@@ -208,6 +212,92 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     await served
 
 
+def _png_b64(size: int = 32) -> str:
+    """Bytes plus a claimed media type — the gateway never parses image
+    content, only the encoding and the size, so a fixture this trivial
+    exercises the same path a real screenshot paste would."""
+    return base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * size).decode()
+
+
+def _paste_dir(name: str) -> Path:
+    return terminal.STATE_DIR / terminal.PASTE_DIR / name
+
+
+def _assert_nothing_written(name: str) -> None:
+    d = _paste_dir(name)
+    assert not d.exists() or not list(d.iterdir()), f"a refused paste wrote into {d}"
+
+
+async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
+    """The happy path: bytes in, a file under STATE_DIR/pastes/<session>, its
+    path typed into the pane the same way a keystroke is — `cat` echoes it."""
+    payload = _png_b64()
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    started = await conn.wait_for("started")
+    conn.push({"paste_image": {"type": "image/png", "data": payload}})
+    echoed = await conn.wait_for_text(".png")
+
+    files = list(_paste_dir(started["session"]).glob("*.png"))
+    assert len(files) == 1, files
+    assert files[0].read_bytes() == base64.b64decode(payload)
+    assert str(files[0]) in echoed, "the typed path must be the file just written"
+    assert conn.of_type("error") == []
+
+    conn.hang_up()
+    await served
+
+
+async def test_a_paste_with_no_terminal_attached_is_refused_and_writes_nothing(table):
+    """"An unknown session": a socket that has never launched or attached has
+    no pane to feed and no session name the gateway can vouch for — the same
+    check `input` gets for free by only ever writing to `attachment`."""
+    conn = FakeConnection({"paste_image": {"type": "image/png", "data": _png_b64()}})
+    conn.hang_up()
+    await terminal.serve(conn, "token", table)
+    assert conn.of_type("error"), "an unattached paste must be refused, not silently dropped"
+    assert not (terminal.STATE_DIR / terminal.PASTE_DIR).exists()
+
+
+async def test_an_oversized_paste_is_refused_and_writes_nothing(table):
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    started = await conn.wait_for("started")
+    too_big = base64.b64encode(b"x" * (terminal.MAX_PASTE_BYTES + 1)).decode()
+    conn.push({"paste_image": {"type": "image/png", "data": too_big}})
+    await conn.wait_for("error")
+    _assert_nothing_written(started["session"])
+    conn.hang_up()
+    await served
+
+
+async def test_a_paste_of_an_unsupported_media_type_is_refused(table):
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    started = await conn.wait_for("started")
+    conn.push({"paste_image": {"type": "image/bmp", "data": _png_b64()}})
+    await conn.wait_for("error")
+    _assert_nothing_written(started["session"])
+    conn.hang_up()
+    await served
+
+
+async def test_a_malformed_base64_paste_is_refused(table):
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    started = await conn.wait_for("started")
+    # Not "not-base64-@@@@": `b64decode` without `validate=True` discards its
+    # invalid characters rather than refusing them, and once "-@@@@" is gone
+    # the rest decodes cleanly — so a mutant that drops `validate=True` would
+    # pass on that string too. This one leaves 4 valid characters either way,
+    # and only `validate=True` objects to the `?`s sitting among them.
+    conn.push({"paste_image": {"type": "image/png", "data": "abcd????"}})
+    await conn.wait_for("error")
+    _assert_nothing_written(started["session"])
+    conn.hang_up()
+    await served
+
+
 PWD_TABLE = """
 [terminals.pwd]
 # Prints and then blocks: a launcher that exits inside the few milliseconds
@@ -358,7 +448,8 @@ async def test_a_resize_after_attaching_reaches_the_tmux_window(table):
     size = ""
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        size = terminal._tmux("list-windows", "-t", name, "-F", "#{window_width}x#{window_height}").stdout.strip()
+        size = terminal._tmux("list-windows", "-t", name, "-F",
+                              "#{window_width}x#{window_height}").stdout.strip()
         if size == "100x40":
             break
         await asyncio.sleep(0.05)
@@ -384,7 +475,8 @@ async def test_a_session_carries_the_title_and_state_its_agent_set(table):
     terminal._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
     terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "waiting")
     async with asyncio.timeout(5):
-        while not any(s["state"] == "waiting" for f in conn.of_type("sessions") for s in f["sessions"]):
+        while not any(s["state"] == "waiting"
+                      for f in conn.of_type("sessions") for s in f["sessions"]):
             await asyncio.sleep(0.05)
     [session] = conn.of_type("sessions")[-1]["sessions"]
     assert session["task"] == "✳ Fix the tab row"
@@ -537,7 +629,20 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     name = (await conn.wait_for("started"))["session"]
 
-    assert terminal._tmux("list-keys").stdout.strip() == "", "a key is still bound"
+    # The mouse is bound back gesture by gesture (terminal.tmux.conf). Each
+    # binding may only scroll, select or forward: every verb that could start
+    # a process — run-shell, a shell `if-shell` without -F, new-window,
+    # split-window, respawn, a pipe out of copy mode, a prompt — is absent.
+    bound = terminal._tmux("list-keys").stdout.splitlines()
+    assert bound, "the mouse bindings did not load"
+    allowed = {"bind-key", "-T", "root", "copy-mode", "if-shell", "-F",
+               "send-keys", "-M", "-X", "-N", "3", "-e", "{", "}", "Up", "Down",
+               "cancel", "scroll-up", "scroll-down-and-cancel", "begin-selection",
+               "copy-selection-and-cancel", ";", "WheelUpPane", "WheelDownPane",
+               "MouseDrag1Pane", "MouseDragEnd1Pane", "Any"}
+    for line in bound:
+        words = [w for w in line.replace(";", " ; ").split() if not w.startswith('"#{')]
+        assert set(words) <= allowed, f"a binding can do more than scroll or select: {line}"
     for option in ("prefix", "prefix2"):
         value = terminal._tmux("show-options", "-g", option).stdout.strip()
         assert value.endswith("None"), f"{option} is set: {value!r}"
@@ -553,6 +658,178 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
         "show-options", "-wg", "remain-on-exit"
     ).stdout.strip() == "remain-on-exit on"
 
+    conn.hang_up()
+    await served
+
+
+FIXTURE = Path(__file__).resolve().parent / "tui_fixture.py"
+
+
+def _fixture_table(tmp_path, **extra) -> dict:
+    """The two program shapes the cockpit hosts (tests/tui_fixture.py), each
+    logging every byte it reads to a file of its own."""
+    rows = []
+    for mode in ("fullscreen", "classic"):
+        log = tmp_path / f"{mode}.log"
+        log.write_bytes(b"")
+        rows.append(
+            f'[terminals.{mode}]\nargv = ["{sys.executable}", "{FIXTURE}", "{mode}"]\n'
+            f'cwd = "/tmp"\nenv = {{ TUI_LOG = "{log}" }}\n'
+        )
+    rows.append('[terminals.plain]\nargv = ["/bin/sh", "-c", "sleep 30"]\ncwd = "/tmp"\n')
+    path = tmp_path / "terminals.toml"
+    path.write_text("\n".join(rows) + "".join(extra.values()))
+    return terminal.load_table(path)
+
+
+async def _launched(table, key, token="the-shared-token"):
+    conn = FakeConnection({"launch": key, "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, token, table))
+    name = (await conn.wait_for("started"))["session"]
+    return conn, served, name
+
+
+def _pane(name, fmt):
+    return terminal._tmux("display", "-p", "-t", name, fmt).stdout.strip()
+
+
+async def _until(fn, timeout=5.0):
+    async with asyncio.timeout(timeout):
+        while not (value := fn()):
+            await asyncio.sleep(0.05)
+        return value
+
+
+def _env_file(tmp_path, mode) -> dict[str, str]:
+    path = tmp_path / f"{mode}.log.env"
+    return dict(line.split("=", 1) for line in path.read_text().splitlines()) \
+        if path.exists() else {}
+
+
+async def test_every_pane_gets_its_own_environment_and_no_other_panes(tmp_path):
+    """tmux builds a pane from the server's environment, which is whatever the
+    first session's client had: a variable meant for a later session never
+    reached it, and the first one's token reached every session after it. A
+    server is started by one launcher here and a second is checked against it."""
+    table = _fixture_table(tmp_path)
+    table["plain"]["token_env"] = "LEAKED_TOKEN"
+    first, first_served, _ = await _launched(table, "plain", token="first-secret")
+    second, second_served, _ = await _launched(table, "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    got = subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "show-environment", "-g"],
+                         capture_output=True, text=True).stdout
+    assert "first-secret" not in got, "a launcher's token is in the server's environment"
+    assert "TUI_LOG" not in got
+    assert env, "the second session's table environment never reached its pane"
+    for conn, served in ((first, first_served), (second, second_served)):
+        conn.hang_up()
+        await served
+
+
+async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch):
+    """Claude Code copies and reads pasted images through `xclip`, which needs
+    the display. The gateway starts before the desktop exports it, so the pane
+    must get what `_desktop_env` reads at spawn, not the gateway's own boot
+    environment — asserted on a server that was started without it."""
+    table = _fixture_table(tmp_path)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setattr(terminal, "_desktop_env", lambda: {})
+    first, first_served, _ = await _launched(table, "plain")
+    monkeypatch.setattr(terminal, "_desktop_env",
+                        lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
+    conn, served, _ = await _launched(table, "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    assert env["DISPLAY"] == ":77" and env["XAUTHORITY"] == "/tmp/xauth-test", env
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
+
+
+def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
+    tmp_path, monkeypatch
+):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "systemctl"
+    fake.write_text("#!/bin/sh\necho HOME=/x\necho DISPLAY=:9\necho XAUTHORITY=/tmp/a\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("DISPLAY", ":0-stale")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert terminal._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}
+
+
+async def test_the_wheel_reaches_a_program_that_asked_for_the_mouse(tmp_path):
+    """Claude Code's fullscreen renderer scrolls its own conversation, so the
+    wheel must arrive as the SGR report the page's xterm sends — and never as
+    arrow keys, which Claude Code reads as prompt history."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "fullscreen")
+    await conn.wait_for_text("FULLSCREEN READY")
+    conn.push({"input": "\x1b[<64;10;10M\x1b[<65;10;10M"})
+    log = tmp_path / "fullscreen.log"
+    got = await _until(lambda: b"\x1b[<65;" in log.read_bytes() and log.read_bytes())
+    assert b"\x1b[<64;" in got and b"\x1b[A" not in got and b"\x1bOA" not in got, got
+    assert _pane(name, "#{pane_in_mode}") == "0", "the wheel put a mouse program in copy mode"
+    conn.hang_up()
+    await served
+
+
+async def test_a_drag_in_a_mouse_program_is_its_copy_and_reaches_the_page(tmp_path):
+    """Claude Code copies its own selection on release and says so with an
+    OSC 52; tmux must pass that up to the page, which is the clipboard."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "fullscreen")
+    await conn.wait_for_text("FULLSCREEN READY")
+    conn.push({"input": "\x1b[<0;3;5M\x1b[<32;9;5M\x1b[<0;9;5m"})
+    seen = await conn.wait_for_text("\x1b]52;")
+    import base64 as b64
+    payload = seen.split("\x1b]52;", 1)[1].split(";", 1)[1].split("\x07", 1)[0].split("\x1b", 1)[0]
+    assert b64.b64decode(payload).decode() == "fixture-selection-text"
+    conn.hang_up()
+    await served
+
+
+async def test_the_wheel_scrolls_history_on_the_normal_screen_and_typing_leaves_it(tmp_path):
+    """A program on the normal screen has its scrollback in tmux: the first
+    notch already scrolls, scrolling back down to the bottom leaves history,
+    a key leaves it too — and the program never sees an arrow key."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "classic")
+    await conn.wait_for_text("CLASSIC READY")
+    conn.push({"input": "\x1b[<64;10;10M"})
+    assert await _until(lambda: _pane(name, "#{scroll_position}") not in ("", "0"))
+    conn.push({"input": "\x1b[<65;10;10M" * 5})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "0")
+    conn.push({"input": "\x1b[<64;10;10M"})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "1")
+    conn.push({"input": "x"})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "0")
+    conn.push({"input": "typed"})
+    log = tmp_path / "classic.log"
+    got = await _until(lambda: b"typed" in log.read_bytes() and log.read_bytes())
+    assert b"\x1b[A" not in got and b"\x1b[<" not in got, got
+    conn.hang_up()
+    await served
+
+
+async def test_a_drag_on_the_normal_screen_copies_to_the_page(tmp_path):
+    """No program owns the mouse there, so tmux selects, and the release hands
+    the text to the page as OSC 52 — the page's only way to the clipboard."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "classic")
+    await conn.wait_for_text("CLASSIC READY")
+    # One event per write, the way the page's xterm sends a drag: tmux drops
+    # the copy's OSC 52 for a client with a redraw still pending, so a whole
+    # drag arriving in one read (no human does that) copies to tmux alone.
+    for event in ("\x1b[<0;1;3M", "\x1b[<32;6;3M", "\x1b[<32;14;3M", "\x1b[<0;14;3m"):
+        conn.push({"input": event})
+        await asyncio.sleep(0.15)
+    seen = await conn.wait_for_text("\x1b]52;")
+    import base64 as b64
+    payload = seen.split("\x1b]52;", 1)[1].split(";", 1)[1].split("\x07", 1)[0].split("\x1b", 1)[0]
+    assert b64.b64decode(payload).decode().startswith("history line"), payload
+    assert _pane(name, "#{pane_in_mode}") == "0", "the copy left the pane in copy mode"
     conn.hang_up()
     await served
 

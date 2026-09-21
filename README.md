@@ -141,7 +141,19 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   task its agent is on, with a dot for what the agent is doing: teal while it
   works, amber while it waits on the owner (a permission or a question), green
   once it is done. Claude Code's hooks and omp's `omp_state_hook.js` write that
-  state (`machine/policy/pane_state.sh`); other launchers show no dot. Stopping
+  state (`machine/policy/pane_state.sh`); other launchers show no dot. The
+  mouse works as in a desktop terminal. The wheel scrolls: a program that asked
+  for the mouse (Claude Code's fullscreen view) gets the wheel itself, and on
+  the normal screen tmux scrolls the history, which any key leaves. A drag
+  copies to the desktop clipboard, not to a tmux buffer: tmux passes the copy
+  up to the page as OSC 52, and `cockpit/terminal.js` writes it to the
+  clipboard. Shift+drag selects in the page itself, Ctrl+Shift+C copies that
+  selection and Ctrl+Shift+V pastes text. Every pane is started with the
+  desktop's `DISPLAY` and `XAUTHORITY`, read from the user manager when the
+  pane starts, so Claude Code's own Ctrl+V finds an image on the clipboard. The
+  pane runs as the owner's user and could already read `~/.Xauthority`, so
+  this adds no reach. A middle or right click never pastes into a pane (the
+  window swallows both). Stopping
   the tab on screen shows the one beside it;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
@@ -593,3 +605,13 @@ outside with `xprop`/`xdotool` — the window exists, carries
 decorations, sits exactly `margin` in from the top-right corner, and grabs a
 non-blank frame of the avatar into `window/shots/` (gitignored). The real
 display is never touched.
+
+The same gate then runs `window/termcheck.sh`, which checks the terminal the
+way the owner uses it: the real window, the real gateway terminal code and a
+real tmux server on a private socket, under Xvfb with its own clipboard. A
+stand-in program (`tests/tui_fixture.py`) behaves like Claude Code's
+fullscreen view and like a classic program, and the check drives both with
+`xdotool`. It asserts that the wheel scrolls, that a drag reaches the X
+clipboard, that text and image paste arrive, and that a middle or right click
+pastes nothing. `HAI_TERMCHECK_REAL_CLAUDE=<session id>` adds legs against the
+real `claude` binary, resuming a copy of that conversation.

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Gate for the cockpit terminal as it is actually used: the real window, page,
+# socket and tmux, a stand-in program, real X input and the virtual display's
+# own clipboard (termcheck.py). Never the real display or clipboard.
+set -eu
+unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+cd "$(dirname "$0")"
+
+for t in xvfb-run xauth xdotool xclip tmux; do
+  command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed, terminal check not run"; exit 0; }
+done
+python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebKit2','4.1')" \
+  2>/dev/null || { echo "SKIP: GTK3/WebKit2 typelib missing, terminal check not run"; exit 0; }
+[ -w /tmp ] || { echo "SKIP: /tmp is read-only, no X server can start here"; exit 0; }
+PY=../.venv/bin/python
+[ -x "$PY" ] || { echo "FAIL: $PY missing — run uv sync in hai-surface"; exit 1; }
+
+exec xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" "$PY" termcheck.py

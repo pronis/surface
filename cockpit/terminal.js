@@ -99,6 +99,25 @@
   // Builds one tab's xterm, once. Its host starts hidden — appended before
   // any fit() — so the very first size measurement happens in activate(),
   // once the tab is actually shown; fitting a hidden box only ever measures 0.
+  // The clipboard write every copy path ends in. An OSC 52 lands a moment
+  // after the mouse-up that caused it, still inside that gesture, which is
+  // what the async API needs (window/termcheck.py proves it in WebKitGTK);
+  // execCommand is only for a browser without the async API.
+  function copyText(text) {
+    if (!text) return;
+    const fallback = () => {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      const had = document.activeElement;
+      document.body.append(area);
+      area.select();
+      try { document.execCommand("copy"); } finally { area.remove(); had?.focus?.(); }
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(fallback);
+    else fallback();
+  }
+
   function screen(tab) {
     const host = document.createElement("div");
     host.className = "term-tab";
@@ -129,30 +148,69 @@
     term.loadAddon(fit);
     term.open(host);
     term.onData((data) => sendOn(tab, { input: data }));
-    // The wheel scrolls this pane's scrollback, never the program inside it.
-    // Claude Code turns on SGR any-event mouse reporting, so xterm forwards
-    // the wheel into the pane and the program scrolls its own message list
-    // instead — which leaves the scrollback above it unreachable and is what
-    // its own hint means by "use PageUp/PageDown". A handler returning false
-    // is consulted before the mouse event is built, so the pane never sees
-    // the wheel; the scroll is done here instead. Every other button still
-    // goes through, so a mouse-driven program keeps its clicks.
-    let carry = 0;
-    term.attachCustomWheelEventHandler((event) => {
-      // A cell's height, from the box xterm actually laid out: deltaMode 0 is
-      // pixels (what a trackpad sends, often a fraction of a row), 1 is lines
-      // and 2 is pages. The remainder is carried rather than floored away, or
-      // a slow trackpad scrolls nothing at all.
-      const cell = host.clientHeight / term.rows || 1;
-      const lines =
-        event.deltaMode === 1 ? event.deltaY
-        : event.deltaMode === 2 ? event.deltaY * term.rows
-        : event.deltaY / cell;
-      carry += lines;
-      const whole = Math.trunc(carry);
-      carry -= whole;
-      if (whole) term.scrollLines(whole);
-      return false;
+    // An image pasted in a browser other than hai-window's (the cockpit
+    // opened from another machine, whose clipboard the pane's `xclip` cannot
+    // reach). In hai-window, Claude Code's own Ctrl+V reads the image through
+    // the pane's DISPLAY instead, and WebKitGTK hands a page only text/plain
+    // for a clipboard image, so this never fires there. The page holds the
+    // bytes the moment the owner pastes, so this reads them
+    // itself and sends them down the tab's own socket for the gateway to
+    // save and type in as a path. Capture phase, on the host rather than the
+    // textarea, so this runs before xterm's own paste listener on its
+    // textarea (a descendant) ever sees the event; stopPropagation keeps that
+    // listener from also pasting the same clipboard as text once this claims
+    // it. Plain text paste is untouched — nothing here fires unless the
+    // clipboard actually carries an image.
+    host.addEventListener("paste", (event) => {
+      const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+      if (!item) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const file = item.getAsFile();
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        // readAsDataURL already base64-encodes the bytes for us — this just
+        // drops the "data:image/png;base64," prefix off the front.
+        const data = String(reader.result).split(",", 2)[1];
+        if (data) sendOn(tab, { paste_image: { type: item.type, data } });
+      };
+      reader.readAsDataURL(file);
+    }, true);
+    // The wheel is not handled here at all. tmux has the mouse
+    // (terminal.tmux.conf), so xterm reports every notch to it and tmux
+    // decides: Claude Code scrolls its own conversation, anything else
+    // scrolls tmux's history. xterm has nothing to scroll locally — it only
+    // ever shows tmux's alternate screen — and a page-side scroll is exactly
+    // what left Claude Code's panes unscrollable (322e958).
+    //
+    // A copy comes back up as OSC 52: tmux sends one when a drag selects in
+    // its history, and Claude Code's own copy-on-release sends one through
+    // tmux. xterm ignores OSC 52 unless told, which is why nothing ever
+    // reached the clipboard. Only a write is honoured; a program asking to
+    // *read* the clipboard ("?") gets nothing.
+    term.parser.registerOscHandler(52, (data) => {
+      const payload = data.slice(data.indexOf(";") + 1);
+      if (!payload || payload === "?") return true;
+      try {
+        const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+        copyText(new TextDecoder().decode(bytes));
+      } catch { /* not base64: nothing to copy */ }
+      return true;
+    });
+    // Shift+drag is xterm's own selection past a program that has the mouse;
+    // Ctrl+Shift+C copies it, the way every Linux terminal does. Ctrl+Shift+V
+    // is left to the browser, whose paste event xterm turns into a bracketed
+    // paste; plain Ctrl+V stays ^V, which is Claude Code's own key for
+    // pasting an image out of the clipboard.
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== "keydown" || !event.ctrlKey || !event.shiftKey) return true;
+      if (event.code === "KeyC") {
+        if (term.hasSelection()) copyText(term.getSelection());
+        event.preventDefault();
+        return false;
+      }
+      return event.code !== "KeyV";
     });
     // Fit to the box, then tell the far end how big it now is. The gateway
     // sizes the tmux window from what arrives here, and `sendOn` drops

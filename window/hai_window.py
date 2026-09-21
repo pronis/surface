@@ -1070,6 +1070,11 @@ def main(argv=None):
             # clipboard lands in its prompt box. Nothing else here wants a
             # right click.
             return True
+        elif event.button == 2:
+            # Swallowed too: WebKit pastes X's primary selection — whatever
+            # was last highlighted anywhere on the desktop — into the focused
+            # terminal on a middle click, unasked (window/termcheck.py).
+            return True
         return False
 
     def on_motion(_widget, event):
@@ -1095,7 +1100,7 @@ def main(argv=None):
         return True
 
     def on_release(_widget, event):
-        if event.button == 3:
+        if event.button in (2, 3):
             return True  # its press was swallowed; the release goes with it
         if event.button == 1 and press["armed"]:
             press["armed"] = False

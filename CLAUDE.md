@@ -84,6 +84,12 @@ own rules are in `../CLAUDE.md`.
 - That state directory (`.hai-shared/terminals/`) sits in the composition root, not `~/.local/state/hai`, because only the repo is a Syncthing folder — the other box needs the record and omp's transcripts to resume the same tab.
 - `terminals.toml` is re-read at every spawn, `terminal.py` is not: a table-only change is live for the next tab, a code change needs `systemctl --user restart hai-surface` — which the tmux server survives, since it sits in its own scope, while an already-open tab keeps the argv it was started with.
 - A PTY read can end inside a UTF-8 character; decode a stream with `codecs.getincrementaldecoder`, never `bytes.decode` per read (`terminal._pump`).
+- A running tmux server builds a pane's environment from its own global one, not the client's; anything a pane needs goes in `new-session -e` (`terminal._create_session`).
+- A pane's `DISPLAY`/`XAUTHORITY` come from `systemctl --user show-environment` at spawn, because the gateway can start before the desktop does (`terminal._desktop_env`).
+- `terminal.tmux.conf` binds the mouse back gesture by gesture, and `tests/test_terminal.py` allows only scroll, select and forward verbs there: a new binding must pass that allowlist.
+- tmux's copy-mode OSC 52 is skipped while the client has a redraw pending, so a test that sends a whole drag in one write sees no copy; pace the events.
+- The terminal's real path (window, gateway, tmux, X clipboard) is graded by `window/termcheck.sh`; a unit test passing says nothing about the clipboard.
+- tmux 3.4 `kill-server` leaves the socket file; a check on its own `-L` socket unlinks it in teardown.
 
 ## Checks
 
@@ -94,4 +100,5 @@ own rules are in `../CLAUDE.md`.
 - `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.
 - A window check with no window manager grants every move verbatim and grades no placement; `window/selftest.py` starts `kwin_x11` on its virtual display for that reason.
 - The window reloads the avatar page on every close, so a check driving it over a socket must re-send until the current document answers — the live socket may belong to a document already gone (`window/selftest.py`).
-- A cockpit terminal's app turns mouse reporting on (Claude Code: SGR any-event), so any mouse button the window lets through to the page is forwarded into the pane; the window's right-click shrink gesture swallows its own press and release for that reason (`hai_window.on_press`).
+- A cockpit terminal's app turns mouse reporting on (Claude Code: SGR any-event), so any mouse button the window lets through to the page is forwarded into the pane; the window's right-click shrink gesture swallows its own press and release for that reason, and the middle button is swallowed so WebKit never pastes the primary selection (`hai_window.on_press`).
+- A synthetic `WheelEvent` never produces a mouse report in xterm.js under Chrome; a check drives the wheel with CDP `Input.dispatchMouseEvent`.

@@ -82,6 +82,7 @@ own rules are in `../CLAUDE.md`.
 - What was open is recorded in `STATE_DIR/sessions.json` and restarted on the first connect that finds an empty tmux server; a name missing from a *live* server is a program that ended and is never brought back (`src/hai_surface/terminal.py`).
 - A resumable tab gets its conversation back through flags, not state: Claude Code by an id the gateway mints (`--session-id`, then `--resume`), omp by its own `--session-dir` plus `--resume <path to the newest .jsonl>`.
 - That state directory (`.hai-shared/terminals/`) sits in the composition root, not `~/.local/state/hai`, because only the repo is a Syncthing folder — the other box needs the record and omp's transcripts to resume the same tab.
+- `terminals.toml` is re-read at every spawn, `terminal.py` is not: a table-only change is live for the next tab, a code change needs `systemctl --user restart hai-surface` — which the tmux server survives, since it sits in its own scope, while an already-open tab keeps the argv it was started with.
 - A PTY read can end inside a UTF-8 character; decode a stream with `codecs.getincrementaldecoder`, never `bytes.decode` per read (`terminal._pump`).
 
 ## Checks

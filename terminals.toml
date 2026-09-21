@@ -38,15 +38,19 @@ argv = [
 ]
 cwd = "~/Documents/GitHub/hai-os"
 
-# The same agent with only this composition's configuration: the owner's user
-# settings, his plugins' settings and his user-scope MCP servers are left out
-# (`--setting-sources project`, `--strict-mcp-config --mcp-config`), and what
-# remains is what hai-os itself ships to an agent arriving at it — this repo's
-# CLAUDE.md, its .mcp.json (the memoryfield as `hai-memory`), and a settings
-# file of its own, `machine/policy/claude_hai_settings.json`. That file is the
-# one to edit when experimenting with the setup: `[terminals.claude]` above
-# keeps `claude_hooks.json`, so nothing tried here touches how the owner's own
-# Claude Code starts.
+# The same agent with only this composition's configuration. Three flags and a
+# file, each doing a different half, because no one of them does the job:
+# `--setting-sources project` drops the owner's user settings (with them, which
+# plugins are enabled); `--strict-mcp-config --mcp-config` leaves his
+# user-scope MCP servers out and loads this repo's `.mcp.json` alone; and
+# `--settings` *adds* a file on top rather than replacing anything, which is
+# what carries `claudeMdExcludes` — his `~/.claude/CLAUDE.md` loads through
+# none of the above and is in the child's context without it (measured
+# 2026-09-21; `~` and `$HOME` are not expanded there, `**/.claude/CLAUDE.md`
+# is). What remains is this repo's own CLAUDE.md, its memoryfield server and
+# that settings file, which is the one to edit when experimenting:
+# `[terminals.claude]` above keeps `claude_hooks.json`, so nothing tried here
+# touches how the owner's own Claude Code starts.
 #
 # Not metered, and it cannot be: hai-context speaks the OpenAI shape on /v1 and
 # Claude Code speaks the Anthropic Messages API, so this entry is the same

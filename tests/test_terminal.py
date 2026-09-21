@@ -15,6 +15,7 @@ import sys
 import time
 import types
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -809,8 +810,52 @@ def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatc
     assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1"]
 
 
+def test_the_shipped_table_names_no_home_but_this_ones():
+    """No launcher hands a child a path under somebody else's home — wherever in
+    the argument it appears. Three were `--hook=<abs>`, one was `--settings
+    <abs>`, and `omp-hai`'s `--model` carried one inside a routing name, which
+    nothing expands at all. On any checkout but the authoring box that is a tab
+    that opens and vanishes: `claude --settings <missing>` exits before tmux
+    draws it."""
+    table = terminal.load_table()
+    assert table, "the shipped table parsed to nothing"
+    home = str(Path.home()) + "/"
+    for key, spec in table.items():
+        for arg in spec["argv"]:
+            at = arg.find("/home/")
+            assert at == -1 or arg[at:].startswith(home), f"{key}: {arg}"
+
+
+def test_a_flag_carrying_a_tilde_path_is_expanded_too():
+    """`Path.expanduser` only looks at the front of a string, which is why the
+    `--hook=` entries could not use `~` before."""
+    home = str(Path.home())
+    assert terminal._expand_home("~/x") == f"{home}/x"
+    assert terminal._expand_home("--hook=~/x") == f"--hook={home}/x"
+    # Not a path, and a `~` that is not the start of the value: left alone.
+    assert terminal._expand_home("--model") == "--model"
+    assert terminal._expand_home("hai/~/x") == "hai/~/x"
+
+
 def test_active_sessions_is_empty_with_no_server_running():
     assert terminal.active_sessions() == []
+
+
+def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
+    """A box with no tmux installed at all. `_tmux` promises its callers a
+    `returncode` to read, so the missing binary is answered as 127 — a
+    FileNotFoundError here escaped `poll_terminal_activity` into the pump
+    `__main__.run` gathers and closed the gateway's own :18700 listener."""
+    def no_tmux(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "tmux")
+
+    # Undone inside the test: `subprocess` here is the same module object the
+    # socket fixture's teardown calls, and it would inherit the patch.
+    with monkeypatch.context() as patched:
+        patched.setattr(terminal.subprocess, "run", no_tmux)
+        assert terminal._tmux("list-windows").returncode == 127
+        assert terminal.active_sessions() == []
+        assert terminal._list_sessions() == {}
 
 
 def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):

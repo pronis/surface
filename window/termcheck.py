@@ -331,22 +331,30 @@ def main() -> int:
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V with an image on the clipboard: the program read that exact image")
 
-        # A click never pastes. The owner's clipboard used to land in the
-        # prompt box on a right click (hai_window.py swallows button 3), and a
-        # middle click is X's primary-selection paste — both must leave the
-        # program's input without the text, now that the pane can read the
-        # clipboard itself.
-        for selection in ("clipboard", "primary"):
-            subprocess.run(["xclip", "-selection", selection, "-i"],
-                           input=b"must-not-arrive", timeout=5, check=True)
-        # Middle first: a right click also sends the window back to its orb.
-        for button, what in (("2", "middle"), ("3", "right")):
-            before = fs_log.read_bytes()
-            run("xdotool", "mousemove", str(cx), str(cy), "click", button)
-            time.sleep(1.5)
-            got = fs_log.read_bytes()[len(before):]
-            check(b"must-not-arrive" not in got,
-                  f"a {what} click pasted nothing into the program: {got!r}")
+        # A middle click pastes, which the owner wants. WebKitGTK pastes the
+        # clipboard there, not X's primary selection (measured 2026-09-21:
+        # primary held other text and the clipboard's arrived). A right click
+        # never pastes: the clipboard used to land in the prompt box on one
+        # (hai_window.py swallows button 3). Middle first, because a right
+        # click also sends the window back to its orb.
+        subprocess.run(["xclip", "-selection", "primary", "-i"],
+                       input=b"from-primary", timeout=5, check=True)
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"],
+                       input=b"from-clipboard", timeout=5, check=True)
+        before = fs_log.read_bytes()
+        # Moved off the spot first: a click where the pointer already sits
+        # never reached the page under Xvfb.
+        run("xdotool", "mousemove", str(cx - 5), str(cy), "click", "2")
+        until(lambda: b"from-clipboard" in fs_log.read_bytes()[len(before):], 5)
+        got = fs_log.read_bytes()[len(before):]
+        check(b"\x1b[200~from-clipboard\x1b[201~" in got,
+              f"a middle click pasted the clipboard into the program: {got!r}")
+        before = fs_log.read_bytes()
+        run("xdotool", "mousemove", str(cx + 5), str(cy), "click", "3")
+        time.sleep(1.5)
+        got = fs_log.read_bytes()[len(before):]
+        check(b"from-clipboard" not in got and b"from-primary" not in got,
+              f"a right click pasted nothing into the program: {got!r}")
 
         proc.terminate()
         proc.wait(10)

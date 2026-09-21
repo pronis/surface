@@ -152,8 +152,9 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   desktop's `DISPLAY` and `XAUTHORITY`, read from the user manager when the
   pane starts, so Claude Code's own Ctrl+V finds an image on the clipboard. The
   pane runs as the owner's user and could already read `~/.Xauthority`, so
-  this adds no reach. A middle or right click never pastes into a pane (the
-  window swallows both). Stopping
+  this adds no reach. A middle click pastes the clipboard (WebKitGTK pastes the
+  clipboard there, not X's primary selection); a right click never pastes
+  into a pane. Stopping
   the tab on screen shows the one beside it;
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
@@ -612,6 +613,7 @@ real tmux server on a private socket, under Xvfb with its own clipboard. A
 stand-in program (`tests/tui_fixture.py`) behaves like Claude Code's
 fullscreen view and like a classic program, and the check drives both with
 `xdotool`. It asserts that the wheel scrolls, that a drag reaches the X
-clipboard, that text and image paste arrive, and that a middle or right click
+clipboard, that text and image paste arrive, that a middle click pastes the
+clipboard, and that a right click
 pastes nothing. `HAI_TERMCHECK_REAL_CLAUDE=<session id>` adds legs against the
 real `claude` binary, resuming a copy of that conversation.

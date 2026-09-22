@@ -44,9 +44,19 @@ try {
        installer's six steps off disk and the gateway relays it (setup.py);
        the button starts the installer in the terminal panel's `install`
        launcher, so the run is watched rather than fired off into a route.
-       Beside the strip, outside <main>, for the same reason it is: no page
-       entry, visible in every layout. -->
-  <section id="setup" class="setup" hidden></section>
+       Was a flex sibling of the strip until it grew wide enough to sit under
+       the absolutely-positioned model picker and dock, with its own Run
+       setup button unreachable underneath them (the strip is never wide
+       enough to do the same, since a healthy box leaves it empty). A
+       notification card instead: absolute like .dock/.head-controls so it
+       costs the row no width, anchored to the header's own bottom edge
+       (top:100%) so it floats clear of every header control regardless of
+       how tall the header is that frame. Outside <main>, so it is never a
+       GridStack item and needs no page entry to stay visible in every
+       layout — the same reason the strip is. -->
+  <div id="notify-stack" class="notify-stack">
+    <section id="setup" class="setup" hidden></section>
+  </div>
   <!-- Two controls the closed always-on window already carries (its own mic,
        BODY-PLAN.md) or is about to (Phase 4's edit mode), pulled forward onto
        the open window too rather than left reachable from only one of them.

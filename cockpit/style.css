@@ -274,33 +274,46 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .chip.bad { color: var(--chip-bad-ink); border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
 .chip i { color: var(--dim); font-style: normal; }
 
-/* The setup banner, beside the impaired strip: the same chips, because it
-   answers the same shape of question one layer down — not "what is impaired"
-   but "was this box ever finished". A finished box draws nothing here at all
-   (app.js hides it): the title's dot already says installed, and a pill
-   repeating it spends header width on a fact nobody is asking about. */
+/* The setup notice: a persistent condition ("was this box ever finished"),
+   not an event, so it lives in its own floating card rather than the strip
+   above (R12's "what is impaired right now"). It used to be a flex sibling of
+   the strip and grew wide enough, on a short box, to sit under the
+   absolutely-positioned model picker and dock with its Run setup button
+   unreachable beneath them. #notify-stack fixes that the way .dock and
+   .head-controls already avoid the same row: absolute, so it costs the
+   header's flex row no width and can never be squeezed by it. */
+.notify-stack {
+  position: absolute; top: 100%; right: 16px; left: 16px; z-index: 3;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  margin-top: 8px; pointer-events: none;
+}
+.notify-stack > * { pointer-events: auto; }
+/* A finished box draws nothing here at all (app.js hides it): the title's dot
+   already says installed, and a card repeating it is a fact nobody asked for. */
 .setup {
-  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
-  flex: 0 1 auto; min-width: fit-content; max-width: 100%;
-  overflow-x: auto; scrollbar-width: none;
-  padding: 2px 4px; border-radius: 999px;
+  display: flex; flex-direction: column; gap: 6px;
+  width: min(360px, 100%); padding: 8px 10px; border-radius: var(--r);
+  background: var(--layer-1); border: 1px solid rgba(var(--amber), .45);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
-/* `display:flex` beats `[hidden]`'s own `display:none`, so an unanswered
-   banner would sit there as a padded empty strip and cost the page its height. */
 .setup[hidden] { display: none; }
-.setup::-webkit-scrollbar { display: none; }
-.setup > * { flex: none; }
-.setup.bad, .setup.warn {
-  padding: 2px 10px; border: 1px solid rgba(var(--amber), .45);
-  background: rgba(var(--amber), .12);
-}
-.setup.bad .chip-label, .setup.warn .chip-label { color: var(--warn); }
+.setup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.setup .chip-label { color: var(--warn); }
+.setup-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-buttons { display: flex; gap: 6px; }
 .setup button {
   padding: 2px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  font-size: var(--fs-2); background: var(--layer-1); color: var(--ink); cursor: pointer;
+  font-size: var(--fs-2); background: var(--layer-2); color: var(--ink); cursor: pointer;
 }
 .setup .setup-run { border-color: rgba(var(--amber), .5); color: var(--warn); }
 .setup .setup-again { color: var(--dim); }
+/* The dismiss "x": same band as the label beside it, no border of its own so
+   it reads as part of the head row rather than a third button. */
+.setup .setup-dismiss {
+  padding: 0 4px; border: 0; background: transparent; color: var(--dim);
+  font-size: var(--fs-3); line-height: 1; cursor: pointer;
+}
+.setup .setup-dismiss:hover { color: var(--ink); }
 
 /* One page per mode, the same panels laid out five different ways; the HUD
    grid sits behind them as a fixed pattern and shows through the gaps and the

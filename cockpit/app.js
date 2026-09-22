@@ -80,6 +80,12 @@ const model = {
   // them without re-deriving what the two renderers above already have.
   impaired: [],
   setupShort: [],
+  // The signature of the short steps last dismissed from the card, or null.
+  // In memory only, never persisted: a reload (or the always-on window
+  // swapping back from the orb) starts undismissed, which is what keeps a
+  // real unfinished install from going quiet forever rather than just for
+  // the rest of this page's life.
+  setupDismissed: null,
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
   replaySessions: [],    // R8: past sessions the gateway's log can replay
@@ -218,13 +224,21 @@ function renderLight() {
   ].filter(Boolean).join(" · ");
 }
 
-// -- the setup banner -------------------------------------------------------
+// -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
-   was ever finished being installed. hai-os grades that off disk
-   (machine/install/setup_state.py) and the gateway relays it, so a box with
-   nothing running still gets a straight answer — and the button re-runs the
-   installer in the terminal panel, where step 4's key prompt and step 6's
-   doctor board are readable while they happen. */
+   was ever finished being installed — a condition, not an event, so it draws
+   as a standing card in #notify-stack rather than a line in the strip. hai-os
+   grades it off disk (machine/install/setup_state.py) and the gateway relays
+   it, so a box with nothing running still gets a straight answer — and the
+   button re-runs the installer in the terminal panel, where step 4's key
+   prompt and step 6's doctor board are readable while they happen. */
+
+/** What the card is showing right now, so a dismiss can be told apart from a
+    genuine change: the label and blocking-ness of every short step, in
+    order. Two states with the same short steps are the same notice. */
+function setupSignature(short) {
+  return short.map((s) => `${s.label}:${s.blocking}`).join("|");
+}
 
 function renderSetup() {
   const state = model.setup;
@@ -233,24 +247,37 @@ function renderSetup() {
   // better than a wrong one, and the strip already says the gateway is down.
   const short = !state || state.error ? [] : (state.steps || []).filter((s) => !s.ok);
   model.setupShort = short;
+  const signature = setupSignature(short);
   // A finished box draws nothing either — the light beside the title is where
   // "installed" is said, and its tooltip is where it is said in words. The
-  // banner exists for the box that is short, which is the box that needs it.
-  el.setup.hidden = !short.length;
-  if (!short.length) { renderLight(); return; }
+  // card exists for the box that is short, which is the box that needs it —
+  // and stays gone for a short box the owner already dismissed, until the
+  // steps that are short actually change (see model.setupDismissed above).
+  el.setup.hidden = !short.length || signature === model.setupDismissed;
+  if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
-  el.setup.append(node("span", "chip-label", "setup"));
+  const head = node("div", "setup-head");
+  head.append(node("span", "chip-label", "setup"));
+  const dismiss = node("button", "setup-dismiss", "×");
+  dismiss.type = "button";
+  dismiss.title = "Dismiss until the setup steps that are short change";
+  dismiss.onclick = () => { model.setupDismissed = signature; renderSetup(); };
+  head.append(dismiss);
+  el.setup.append(head);
+  const chips = node("div", "setup-chips");
   for (const step of short) {
     // A non-blocking step is the model backend: install.sh never spends its
     // 2.9 GB, so it is named with its own command rather than counted against
-    // the banner — `fix` is that command when the check knows one.
+    // the card — `fix` is that command when the check knows one.
     const chip = node("span", "chip " + (step.blocking ? "bad" : ""));
     chip.append(node("b", null, step.label), node("i", null, clip(step.detail)));
     if (step.fix) chip.title = `run: ${step.fix}`;
     else if (step.missing?.length) chip.title = `missing: ${step.missing.join(", ")}`;
-    el.setup.append(chip);
+    chips.append(chip);
   }
+  el.setup.append(chips);
+  const buttons = node("div", "setup-buttons");
   if (blocking.length) {
     const run = node("button", "setup-run", "Run setup");
     run.type = "button";
@@ -258,13 +285,14 @@ function renderSetup() {
     // The terminal panel's own allowlist entry, started the way a launcher
     // button starts one: this page never sends a command line.
     run.onclick = () => window.startTerminal(state.launcher || "install");
-    el.setup.append(run);
+    buttons.append(run);
   }
   const again = node("button", "setup-again", "check again");
   again.type = "button";
   again.title = `last checked ${state.checked || "—"}`;
   again.onclick = () => sendQuiet({ type: "setup" });
-  el.setup.append(again);
+  buttons.append(again);
+  el.setup.append(buttons);
   renderLight();
 }
 

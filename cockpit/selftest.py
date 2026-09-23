@@ -326,13 +326,17 @@ _talk["x"], _activity["x"] = _activity["x"], _talk["x"]
 # A layout arranged before text boxes existed: its bands carry no words at all.
 # Stripping them here is the owner's own stored file, and what the board must
 # still read is the shipped document's words rather than five boxes saying
-# "Text".
+# "Text". Whichever band the shipped board carries words for, never a name
+# written down here: the board's bands are renamed and rearranged as the
+# dashboard changes (`band-running` was dropped from it), and a name in this
+# file turns that into a StopIteration at import that takes the gate with it.
 SHIPPED_BAND = next(
     i for i in next(p for p in json.loads((HERE / "layout-default.json").read_text())["pages"]
                     if p["id"] == "board")["items"]
-    if i["surface"] == "band-running")
+    if i["surface"].startswith("band-") and i.get("title"))
+BAND = SHIPPED_BAND["surface"]
 _band = next(i for i in next(p for p in TEST_LAYOUT["pages"] if p["id"] == "board")["items"]
-             if i["surface"] == "band-running")
+             if i["surface"] == BAND)
 _band.pop("title", None)
 _band.pop("subtitle", None)
 
@@ -1137,6 +1141,27 @@ def save_expr(doc: dict) -> str:
     return f"(() => window.HaiLayout.save({json.dumps(doc)}))()"
 
 
+#: What is actually on top at a point — `getBoundingClientRect` answers where a
+#: control is, never whether anything is stacked over it (the setup card is,
+#: over the approvals panel). Takes the point as %s, %s.
+TOPMOST = """(() => {
+  const e = document.elementFromPoint(%s, %s);
+  if (!e) return null;
+  const s = document.getElementById('setup');
+  const r = s && !s.hidden && s.getBoundingClientRect();
+  return {tag: e.tagName, cls: e.className, id: e.id,
+          setup: r && {x: r.x, y: r.y, right: r.right, bottom: r.bottom}};
+})()"""
+
+#: Click the setup card's own × and wait for it to go. False when the card is
+#: not showing a dismiss button at all; True when it is gone (or was already).
+DISMISS_SETUP = """(() => {
+  const b = document.querySelector('#setup .setup-dismiss');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+})()"""
+
 BUTTON = """(() => {
   const b = document.querySelector('.approval button.approve');
   if (!b) return null;
@@ -1233,14 +1258,14 @@ ADD_BELOW_CELL = """(() => {
 })()"""
 #: A text box's pencil: on screen in edit mode, and standing right of the words
 #: it edits rather than floating over them like the panel "x".
-BAND_PEN = """(() => {
-  const el = document.querySelector('[data-surface="band-running"]');
+BAND_PEN = f"""(() => {{
+  const el = document.querySelector('[data-surface="{BAND}"]');
   const pen = el && el.querySelector('.edit-text');
   if (!pen) return null;
   const r = pen.getBoundingClientRect();
   const words = el.querySelector('span') || el;
-  return {l: r.left, w: r.width, h: r.height, wordsRight: words.getBoundingClientRect().right};
-})()"""
+  return {{l: r.left, w: r.width, h: r.height, wordsRight: words.getBoundingClientRect().right}};
+}})()"""
 PICKER_ITEMS = """(() => {
   const p = document.getElementById('edit-picker');
   if (p.hidden) return null;
@@ -1334,6 +1359,20 @@ def until(fn, want, seconds=20.0):
             return value
         time.sleep(0.25)
     return value
+
+
+def dismiss_setup(cdp) -> bool:
+    """Close the setup card the way the owner does, with its own ×. A box that
+    was never finished raises it on every load and it floats over the page's
+    top-right corner, so anything clicked there is clicked on the card instead.
+    True once the card is gone, False if it offered no × to click."""
+    pos = cdp.evaluate(DISMISS_SETUP)
+    if not pos:
+        return False
+    cdp.click(pos["x"], pos["y"])
+    gone = until(lambda: cdp.evaluate(
+        "(() => document.getElementById('setup').hidden)()"), lambda v: v is True, 5)
+    return gone is True
 
 
 def chrome_binary() -> str:
@@ -1578,7 +1617,11 @@ def main() -> int:
         recording = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
         if not recording or not recording["recording"]:
             return fail(f"clicking #head-mic did not paint it recording: {recording}")
-        got = until(lambda: len(voice_frames), lambda n: n > 0, 5)
+        # A ScriptProcessor block is 4096 frames at 16kHz, so the first chunk is
+        # ~256ms behind the click — when the synthesized device is already
+        # producing. Headless takes its time starting that device under load,
+        # and a 5s ceiling here was the gate's most frequent false red.
+        got = until(lambda: len(voice_frames), lambda n: n > 0, 20)
         if not got:
             return fail("clicking #head-mic sent no voice frame to the fake gateway")
         chunk = voice_frames[0]
@@ -1808,9 +1851,9 @@ def main() -> int:
         # layout item, or — this stored document's case, and every layout
         # arranged before text boxes existed — from the shipped document.
         band = cdp.evaluate(
-            "(() => { const el = document.querySelector('[data-surface=\"band-running\"]');"
+            "(() => { const el = document.querySelector('[data-surface=\"" + BAND + "\"]');"
             " const item = window.HaiLayout.pages.find(p => p.id === 'board')"
-            "   .items.find(i => i.surface === 'band-running');"
+            "   .items.find(i => i.surface === '" + BAND + "');"
             " return {text: el.firstChild.textContent.trim(),"
             "  sentence: el.querySelector('span') && el.querySelector('span').textContent.trim(),"
             "  item}; })()")
@@ -2038,9 +2081,23 @@ def main() -> int:
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])
 
+        # The setup card floats over the top-right of the page (#notify-stack,
+        # absolute under the header) — which is where the approvals panel sits
+        # in the shipped cockpit layout, and the card is opaque to clicks. So
+        # an owner on an unfinished box reaches Approve only after dismissing
+        # it, and this does the same before clicking anything there.
+        if not dismiss_setup(cdp):
+            return fail("the setup card has no × to dismiss it with")
         button = until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
         if not button:
             return fail("no Approve button to click", before)
+        # `getBoundingClientRect` says where a control is, never whether
+        # anything is stacked over it, and a click on a covered button is
+        # swallowed by whatever covers it with nothing to show for it — which
+        # is exactly how the card sat over this button unnoticed.
+        on_top = cdp.evaluate(TOPMOST % (button["x"], button["y"]))
+        if not on_top or "approve" not in (on_top.get("cls") or ""):
+            return fail(f"something covers the Approve button at {button}: {on_top}")
         cdp.click(button["x"], button["y"])
         after = until(lambda: cdp.evaluate(SUMMARY), lambda s: len(s["approvals"]) == 1, 15)
         if len(after["approvals"]) != 1 or after["approvals"][0] != "a-2":
@@ -2244,12 +2301,18 @@ def main() -> int:
                 )
                 # Chrome's own input path, as a real wheel arrives: a WheelEvent
                 # built in script never produces a mouse report in xterm.
-                cdp.call("Input.dispatchMouseEvent", type="mouseWheel",
-                         x=box["x"], y=box["y"], deltaX=0, deltaY=-240)
-                forwarded = until(
-                    lambda: cdp.evaluate(
-                        "window.__sent.filter(s => s.includes('[<64;')).length"
-                    ), lambda v: bool(v), 5)
+                # Scrolled again each poll rather than once: mouse mode is on
+                # only once the fake launch output has reached xterm, and a
+                # single wheel dispatched before that lands on a pane that is
+                # not reporting yet and is simply gone — which is the race this
+                # leg used to fail on intermittently.
+                def wheel_report():
+                    cdp.call("Input.dispatchMouseEvent", type="mouseWheel",
+                             x=box["x"], y=box["y"], deltaX=0, deltaY=-240)
+                    return cdp.evaluate(
+                        "window.__sent.filter(s => s.includes('[<64;')).length")
+
+                forwarded = until(wheel_report, lambda v: bool(v), 5)
                 if not forwarded:
                     return fail("the wheel never reached the pane as a mouse report")
 

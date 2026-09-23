@@ -1614,7 +1614,9 @@ def main() -> int:
 
         mic_pos = cdp.evaluate(HEAD_MIC_CENTER)
         cdp.click(mic_pos["x"], mic_pos["y"])
-        recording = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
+        # "recording" paints only once getUserMedia resolves, the same slow
+        # device start the frame check below waits 20s for.
+        recording = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 20)
         if not recording or not recording["recording"]:
             return fail(f"clicking #head-mic did not paint it recording: {recording}")
         # A ScriptProcessor block is 4096 frames at 16kHz, so the first chunk is
@@ -1662,7 +1664,7 @@ def main() -> int:
         # and stop the same microphone the button drives.
         frames_before_f10 = len(voice_frames)
         cdp.key("F10", "F10")
-        f10_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
+        f10_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 20)
         if not f10_on or not f10_on["recording"]:
             return fail(f"F10 did not start a recording: {f10_on}")
         cdp.key("F10", "F10")

@@ -97,6 +97,8 @@ own rules are in `../CLAUDE.md`.
 - A failing leg of `cockpit/check.sh` leaves its server holding :38700, so the next run dies on "Address already in use" — kill `python3 selftest.py` before re-running.
 - A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
 - A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.
+- A rect proves where a control is, never that it is clickable: `#notify-stack`'s setup card floats over the page's top-right corner and swallows clicks meant for the approvals panel — grade a click target with `elementFromPoint`, and dismiss the card first.
+- `cockpit/selftest.py` derives the surfaces it asserts from the shipped `layout-default.json`; a surface named in the check instead dies as a StopIteration at import and takes the gate with it.
 - `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.
 - A window check with no window manager grants every move verbatim and grades no placement; `window/selftest.py` starts `kwin_x11` on its virtual display for that reason.
 - The window reloads the avatar page on every close, so a check driving it over a socket must re-send until the current document answers — the live socket may belong to a document already gone (`window/selftest.py`).

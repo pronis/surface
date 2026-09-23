@@ -11,6 +11,17 @@
   const nav = $("modes");
   const paletteOpenBtn = $("palette-open");
 
+  // One shape for every small control this file builds by hand — the mode
+  // strip's buttons, a palette row's kind tag — so each is this with
+  // different text and class, not its own little createElement call.
+  function mkEl(tag, { text, className } = {}) {
+    const el = document.createElement(tag);
+    if (tag === "button") el.type = "button";
+    if (text != null) el.textContent = text;
+    if (className) el.className = className;
+    return el;
+  }
+
   document.addEventListener("hai:layout", boot, { once: true });
 
   function boot() {
@@ -18,12 +29,9 @@
     // The strip's buttons, in the layout document's own order — this file
     // carries no list of mode names any more, only how to turn one into UI.
     const buttons = pages.map((p, i) => {
-      const b = document.createElement("button");
-      b.type = "button";
+      const b = mkEl("button");
       b.dataset.mode = p.id;
-      const kbd = document.createElement("kbd");
-      kbd.textContent = String(i + 1);
-      b.append(kbd, p.title);
+      b.append(mkEl("kbd", { text: String(i + 1) }), p.title);
       nav.insertBefore(b, paletteOpenBtn);
       return b;
     });
@@ -84,13 +92,10 @@
       const hits = items.filter((it) => !q || label(it).toLowerCase().includes(q) || it.key.includes(q));
       cursor = Math.min(cursor, Math.max(0, hits.length - 1));
       list.replaceChildren(...hits.map((it, i) => {
-        const li = document.createElement("li");
+        const li = mkEl("li", { className: i === cursor ? "active" : "" });
         li.dataset.kind = it.kind;
         li.dataset.key = it.key;
-        li.className = i === cursor ? "active" : "";
-        const tag = document.createElement("i");
-        tag.textContent = it.kind;
-        li.append(tag, label(it));
+        li.append(mkEl("i", { text: it.kind }), label(it));
         li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(it); });
         return li;
       }));

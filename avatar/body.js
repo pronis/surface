@@ -37,7 +37,10 @@
     listening: { color: "0,229,204",  alpha: [0.55, 1.00], period: 0.8, spin: false },
     thinking:  { color: "139,92,246", alpha: [0.75, 0.85], period: 2.0, spin: true },
     speaking:  { color: "245,158,11", alpha: [0.55, 1.00], period: 0.6, spin: false },
-    working:   { color: "245,158,11", alpha: [0.75, 0.85], period: 0.5, spin: true },
+    // Working is the state the orb sits in longest with nobody watching the
+    // cockpit, so it is the calmest of the spin states: a slow sweep, a short
+    // arc, and a base ring bright enough that the arc barely stands out of it.
+    working:   { color: "245,158,11", alpha: [0.75, 0.85], period: 3.2, spin: true, arc: 0.3, base: 0.5 },
     // Research is minutes of reading, not a turn: its own blue, and the
     // slowest spin on the table, so a glance tells it from thinking.
     research:  { color: "56,189,248", alpha: [0.45, 0.80], period: 3.0, spin: true },
@@ -236,7 +239,7 @@
     } else if (state === "thinking" || state === "working" || state === "research") {
       // Anything but `speaking` has to be named here: the last branch is the
       // viseme bars, and an unnamed state would draw a mouth talking.
-      const period = state === "working" ? 0.8 : state === "research" ? 1.8 : 1.2;
+      const period = state === "working" ? 2.4 : state === "research" ? 1.8 : 1.2;
       for (let i = 0; i < 3; i++) {
         const ph = ((t + i * period / 6) % period) / period;
         // Up and down over the first half of the period, resting the second.
@@ -320,7 +323,7 @@
     // Spin states (thinking/working/research): a faint full ring plus a brighter arc
     // sweeping around it once every `period` seconds.
     ctx.save();
-    ctx.strokeStyle = `rgba(${spec.color},0.18)`;
+    ctx.strokeStyle = `rgba(${spec.color},${spec.base ?? 0.18})`;
     ctx.lineWidth = RING_W;
     ctx.beginPath();
     ctx.arc(CX, CY, RING_R, 0, Math.PI * 2);
@@ -330,7 +333,7 @@
     ctx.shadowBlur = 22;
     ctx.strokeStyle = `rgba(${spec.color},${spec.alpha[0]})`;
     ctx.beginPath();
-    ctx.arc(CX, CY, RING_R, start, start + Math.PI * 0.6);
+    ctx.arc(CX, CY, RING_R, start, start + Math.PI * (spec.arc ?? 0.6));
     ctx.stroke();
     ctx.restore();
   }

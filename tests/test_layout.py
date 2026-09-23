@@ -153,3 +153,22 @@ def test_a_stored_file_that_is_not_json_is_refused(store):
     store.write_text("not json")
     with pytest.raises(layout.LayoutError):
         layout.read()
+
+
+def test_promoting_keeps_band_words_and_every_shipped_surface():
+    """cockpit/promote_layout.py copies the owner's arrangement over the shipped
+    one; a band's words and a surface the owner never placed must survive it."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "promote_layout", Path(__file__).parents[1] / "cockpit" / "promote_layout.py")
+    promote = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(promote)
+    shipped = {"pages": [{"id": "board", "items": [
+        {"surface": "band-x", "title": "Running", "x": 0, "y": 0, "w": 12, "h": 1},
+        {"surface": "page", "x": 4, "y": 1, "w": 4, "h": 5}]}]}
+    stored = {"pages": [{"id": "board", "items": [
+        {"surface": "band-x", "x": 0, "y": 3, "w": 6, "h": 1}]}]}
+    items = promote.promote(stored, shipped)["pages"][0]["items"]
+    assert items[0] == {"surface": "band-x", "title": "Running", "x": 0, "y": 3, "w": 6, "h": 1}
+    assert items[1] == {"surface": "page", "x": 0, "y": 4, "w": 4, "h": 5}

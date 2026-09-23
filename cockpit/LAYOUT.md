@@ -24,6 +24,16 @@ something that actually looks like a document (at least one page) inside
 shipped default, so a box with the gateway down still opens on a shaped
 dashboard rather than a blank grid.
 
+The stored document never reaches the other box or a fresh profile on its
+own: it lives in `~/.config/hai/`, outside the repo. To make the owner's
+arrangement the shipped one, run `python cockpit/promote_layout.py` and then
+the gate. It copies the stored document over `layout-default.json`, keeps the
+shipped words for any text box the stored copy leaves blank, and puts any
+surface the owner never placed at the bottom of the board instead of dropping
+it. A fitted page whose `rows` is deeper than its deepest panel has to be
+fitted again (⤡) before promoting, or the gate refuses it: the editor only
+ever grows `rows`, so empty rows stay at the bottom of that page.
+
 The shape:
 
 ```json

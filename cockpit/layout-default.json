@@ -9,39 +9,30 @@
       "cellHeight": 38,
       "items": [
         {
-          "surface": "band-running",
+          "surface": "day",
           "x": 0,
           "y": 0,
-          "w": 12,
-          "h": 1,
-          "title": "Running",
-          "subtitle": "every part of the composition, and whether it is up"
-        },
-        {
-          "surface": "system",
-          "x": 0,
-          "y": 1,
           "w": 4,
           "h": 5
         },
         {
-          "surface": "day",
+          "surface": "system",
           "x": 4,
-          "y": 1,
+          "y": 0,
           "w": 4,
           "h": 5
         },
         {
           "surface": "composition",
           "x": 0,
-          "y": 6,
+          "y": 5,
           "w": 8,
           "h": 5
         },
         {
           "surface": "band-incoming",
           "x": 0,
-          "y": 11,
+          "y": 10,
           "w": 12,
           "h": 1,
           "title": "Coming in",
@@ -49,59 +40,59 @@
         },
         {
           "surface": "ingest",
-          "x": 0,
-          "y": 12,
+          "x": 8,
+          "y": 0,
           "w": 4,
           "h": 5
         },
         {
           "surface": "gateway",
-          "x": 4,
-          "y": 12,
+          "x": 8,
+          "y": 5,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "model",
+          "x": 0,
+          "y": 11,
           "w": 4,
           "h": 5
         },
         {
           "surface": "band-thinking",
           "x": 0,
-          "y": 17,
+          "y": 16,
           "w": 12,
           "h": 1,
           "title": "Thinking",
           "subtitle": "what answering cost, and against which ceiling"
         },
         {
-          "surface": "model",
-          "x": 0,
-          "y": 18,
-          "w": 4,
-          "h": 5
-        },
-        {
           "surface": "calls",
           "x": 4,
-          "y": 18,
+          "y": 11,
           "w": 4,
           "h": 5
         },
         {
           "surface": "budget",
           "x": 8,
-          "y": 18,
+          "y": 11,
           "w": 4,
           "h": 5
         },
         {
           "surface": "thread",
           "x": 0,
-          "y": 23,
+          "y": 17,
           "w": 4,
           "h": 5
         },
         {
           "surface": "band-remembering",
           "x": 0,
-          "y": 28,
+          "y": 22,
           "w": 12,
           "h": 1,
           "title": "Remembering",
@@ -109,29 +100,29 @@
         },
         {
           "surface": "memory",
-          "x": 0,
-          "y": 29,
+          "x": 4,
+          "y": 17,
           "w": 4,
           "h": 5
         },
         {
           "surface": "knowledge",
-          "x": 4,
-          "y": 29,
+          "x": 8,
+          "y": 17,
           "w": 4,
           "h": 5
         },
         {
           "surface": "vault",
-          "x": 8,
-          "y": 29,
+          "x": 0,
+          "y": 23,
           "w": 4,
           "h": 5
         },
         {
           "surface": "band-acting",
           "x": 0,
-          "y": 34,
+          "y": 28,
           "w": 12,
           "h": 1,
           "title": "Acting",
@@ -139,59 +130,67 @@
         },
         {
           "surface": "operator",
-          "x": 0,
-          "y": 35,
+          "x": 4,
+          "y": 23,
           "w": 4,
           "h": 5
         },
         {
           "surface": "managed",
-          "x": 4,
-          "y": 35,
+          "x": 8,
+          "y": 23,
           "w": 4,
           "h": 5
         },
         {
           "surface": "sessions",
-          "x": 8,
-          "y": 35,
+          "x": 0,
+          "y": 29,
           "w": 4,
           "h": 5
         },
         {
           "surface": "trail",
-          "x": 0,
-          "y": 40,
+          "x": 4,
+          "y": 29,
           "w": 8,
           "h": 5
         },
         {
           "surface": "audit",
-          "x": 8,
-          "y": 40,
+          "x": 0,
+          "y": 34,
           "w": 4,
           "h": 5
         },
         {
-          "surface": "jobs",
-          "x": 0,
-          "y": 45,
-          "w": 8,
-          "h": 8
+          "surface": "page",
+          "x": 4,
+          "y": 34,
+          "w": 4,
+          "h": 5
         }
       ]
     },
     {
       "id": "morning",
       "title": "Morning",
-      "rows": 12,
+      "rows": 11,
+      "cellHeight": 48,
       "items": [
         {
-          "surface": "page",
+          "surface": "jobs",
           "x": 0,
           "y": 0,
-          "w": 9,
-          "h": 12
+          "w": 5,
+          "h": 6
+        },
+        {
+          "surface": "operator",
+          "x": 5,
+          "y": 0,
+          "w": 4,
+          "h": 4
         },
         {
           "surface": "approvals",
@@ -201,16 +200,37 @@
           "h": 5
         },
         {
+          "surface": "gateway",
+          "x": 5,
+          "y": 4,
+          "w": 4,
+          "h": 2
+        },
+        {
           "surface": "senses",
           "x": 9,
           "y": 5,
           "w": 3,
-          "h": 4
+          "h": 3
+        },
+        {
+          "surface": "audit",
+          "x": 0,
+          "y": 6,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "gate",
+          "x": 4,
+          "y": 6,
+          "w": 4,
+          "h": 5
         },
         {
           "surface": "trust",
           "x": 9,
-          "y": 9,
+          "y": 8,
           "w": 3,
           "h": 3
         }
@@ -220,68 +240,63 @@
       "id": "coding",
       "title": "Coding",
       "rows": 12,
+      "cellHeight": 38,
       "items": [
         {
           "surface": "terminal",
           "x": 0,
           "y": 0,
-          "w": 5,
+          "w": 9,
           "h": 12
         },
         {
-          "surface": "talk",
-          "x": 5,
-          "y": 0,
-          "w": 4,
-          "h": 3
-        },
-        {
           "surface": "activity",
-          "x": 5,
-          "y": 3,
-          "w": 4,
+          "x": 9,
+          "y": 0,
+          "w": 3,
           "h": 4
-        },
-        {
-          "surface": "gate",
-          "x": 5,
-          "y": 7,
-          "w": 4,
-          "h": 5
         },
         {
           "surface": "ledger",
           "x": 9,
-          "y": 0,
+          "y": 4,
           "w": 3,
-          "h": 5
+          "h": 2
         },
         {
           "surface": "history",
           "x": 9,
-          "y": 5,
+          "y": 6,
           "w": 3,
           "h": 4
         },
         {
           "surface": "trust",
           "x": 9,
-          "y": 9,
+          "y": 10,
           "w": 3,
-          "h": 3
+          "h": 2
         }
       ]
     },
     {
       "id": "research",
       "title": "Research",
-      "rows": 12,
+      "rows": 0,
+      "cellHeight": 62,
       "items": [
         {
-          "surface": "research",
+          "surface": "panels",
           "x": 0,
           "y": 0,
-          "w": 8,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "research",
+          "x": 3,
+          "y": 0,
+          "w": 5,
           "h": 12
         },
         {
@@ -318,6 +333,7 @@
       "id": "cockpit",
       "title": "Cockpit",
       "rows": 12,
+      "cellHeight": 65,
       "items": [
         {
           "surface": "talk",
@@ -334,23 +350,23 @@
           "h": 12
         },
         {
-          "surface": "page",
+          "surface": "replay",
           "x": 6,
           "y": 0,
           "w": 3,
-          "h": 8
-        },
-        {
-          "surface": "trust",
-          "x": 6,
-          "y": 8,
-          "w": 3,
-          "h": 4
+          "h": 3
         },
         {
           "surface": "approvals",
           "x": 9,
           "y": 0,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "calls",
+          "x": 6,
+          "y": 3,
           "w": 3,
           "h": 3
         },
@@ -369,6 +385,13 @@
           "h": 2
         },
         {
+          "surface": "trail",
+          "x": 6,
+          "y": 6,
+          "w": 3,
+          "h": 2
+        },
+        {
           "surface": "ledger",
           "x": 9,
           "y": 7,
@@ -376,18 +399,18 @@
           "h": 2
         },
         {
+          "surface": "trust",
+          "x": 6,
+          "y": 8,
+          "w": 3,
+          "h": 4
+        },
+        {
           "surface": "history",
           "x": 9,
           "y": 9,
           "w": 3,
           "h": 2
-        },
-        {
-          "surface": "replay",
-          "x": 9,
-          "y": 11,
-          "w": 3,
-          "h": 1
         }
       ]
     }

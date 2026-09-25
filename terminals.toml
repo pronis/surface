@@ -71,10 +71,16 @@ cwd = "~/Documents/GitHub/hai-os"
 # models, his own keys. Nothing about that traffic is visible to this system.
 # Its one `--hook` only tells the tab row whether it is working, waiting on
 # him or done (machine/policy/omp_state_hook.js); it decides and blocks nothing.
+#
+# `omp` is bare in both omp entries, found on the PATH `_child_env` builds,
+# because where it lives differs by box and by month: a bun global
+# (`~/.bun/bin`) on one, a mise shim (`~/.local/bin/omp`) on the other. A
+# pinned path that no longer exists exits 127 before drawing anything, and
+# the tab opens blank.
 [terminals.omp]
 title = "omp — coding agent, as configured"
 argv = [
-  "~/.bun/bin/omp",
+  "omp",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
 ]
 cwd = "~/Documents/GitHub/hai-os"
@@ -102,7 +108,7 @@ cwd = "~/Documents/GitHub/hai-os"
 [terminals.omp-hai]
 title = "omp — through hai-context, metered and gated"
 argv = [
-  "~/.bun/bin/omp",
+  "omp",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",

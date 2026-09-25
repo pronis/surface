@@ -69,6 +69,8 @@ own rules are in `../CLAUDE.md`.
 ## Terminals
 
 - A systemd user service inherits a system-only PATH, so a launcher whose shebang is `#!/usr/bin/env bun` (`~/.bun/bin/omp`) fails until the child's PATH carries `~/.bun/bin` (`src/hai_surface/terminal.py`).
+- tmux 3.7 takes a new pane's PATH from the `new-session` client's environment and ignores `-e PATH=`; a bare argv[0] in `terminals.toml` resolves only because `_spawn` runs that client with `_child_env`'s PATH.
+- A launcher that installs outside the repo (`omp`) stays bare in `terminals.toml`: the install moves between `~/.bun/bin` and a mise shim, and a dead pinned path opens a blank tab.
 - A systemd user service has no `TERM`, and `tmux attach` under one fails with "open terminal failed: terminal does not support clear" before argv matters; a suite run from a shell inherits a working TERM and never sees it (`src/hai_surface/terminal.py`).
 - The gateway's `tmux attach` client has no controlling terminal, so `TIOCSWINSZ` alone never signals it; `Attachment.resize` must send SIGWINCH itself (`src/hai_surface/terminal.py`).
 - A `{resize}` handed to a terminal tab's socket before it is open is dropped silently: refit again on the `started`/`attached` ack.

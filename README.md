@@ -36,7 +36,7 @@ caller presents it, exactly as before the split.
 | `HAI_SURFACE_AGENT_ID` | — | follow one agent instead of all |
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
-| `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `daemon`, `off` on Omarchy | `daemon` (own the name), `monitor` (shadow) or `off` (bus ignored) — see the avatar section |
+| `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `takeover` | `takeover` (the avatar is the only notification surface), `daemon` (own the name), `monitor` (shadow) or `off` (bus ignored) — see the avatar section |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
 | `HAI_VOICE_STREAM` | `../hai-voice/.venv-live/bin/python -m hai_voice --stream` | the long-lived sibling fed PCM live for partial transcripts, resolved the same way |
@@ -384,21 +384,27 @@ avatar to fire an acknowledging cue. HAI OS's own notices arrive as a `notify`
 message on this socket (`{"type":"notify","summary","body","urgency","app_name"}`,
 sent by hai-os's `machine/notify.py` and `machine/policy/omp_hook.js`), whatever
 the route. Every other application's notification reaches the avatar through the
-desktop bus, by one of the routes picked by `HAI_SURFACE_NOTIFICATIONS_ROUTE`:
-`hai_surface.dbus_daemon` (`daemon`) owns `org.freedesktop.Notifications`
-outright, so nothing else pops once dunst is stopped (`dbus/README.md` — a
-manual step, not part of any task); `hai_surface.dbus_notify` (`monitor`) only
-watches the bus, so the desktop's own daemon keeps popping alongside the
-avatar; `off` ignores the bus altogether.
+desktop bus, by the route `HAI_SURFACE_NOTIFICATIONS_ROUTE` picks.
 
-The default is `daemon`, **except on Omarchy, where it is `off`** (the
-`/usr/share/omarchy` check in `config.py`; an explicit value always wins).
-There the name is held by the Omarchy shell — one quickshell process that is
-also the bar, the launcher and the lock screen — so route 1 cannot take it
-without taking the desktop down with it, and `dbus/install.sh` refuses to try.
-Route 2 would show every popup twice, once from Omarchy and once on the avatar,
-so there the desktop keeps other applications' notifications and the avatar
-keeps HAI OS's.
+The default, `takeover`, makes the avatar the only place notifications show,
+on whatever desktop this runs on. `hai_surface.dbus_daemon` asks for
+`org.freedesktop.Notifications`; where nothing holds it (dunst stopped, a bare
+compositor) it wins and answers every `Notify` itself. Where the desktop's own
+shell holds the name and never allows replacement, the bus is watched instead
+(`hai_surface.dbus_notify`) and the holder's popups are switched off without
+taking the name from it. How to switch them off depends on the holder, looked
+up by its process name in `SILENCERS` (`dbus_daemon.py`); the command that
+undoes it is written to `~/.local/state/hai-surface/silenced.json`, and
+`hai-surface.service`'s ExecStopPost (`hai-surface --restore-notifications`)
+runs it on every stop, a crash included, so the desktop pops again whenever
+HAI OS is down. The one entry today is the Omarchy shell (quickshell): it keeps
+the name for its whole lifetime but answers `Notify` headlessly once its
+`omarchy.notifications` plugin is off. A holder with no entry — Plasma's
+plasmashell, for one — is logged and keeps popping beside the avatar; adding
+its pair of commands to `SILENCERS` is the whole port.
+
+`daemon` and `monitor` are the two halves alone; `off` ignores the bus, leaving
+HAI OS's own notices as the avatar's only toasts.
 
 A notification sent from inside a cockpit terminal leads back to that terminal.
 On route 1 the daemon asks the bus which process sent the call

@@ -201,3 +201,92 @@ def test_a_parent_loop_ends_the_walk():
     from hai_surface.dbus_daemon import session_of
 
     assert session_of(900, {700: "hai-claude-1"}, {900: 800, 800: 900}.get) is None
+
+
+# -- takeover: the avatar as the one notification surface, on any desktop ----
+
+from hai_surface.dbus_daemon import (  # noqa: E402
+    restore_holder,
+    silence_holder,
+    takeover_notifications,
+)
+
+
+async def test_silence_waits_for_a_holder_then_records_how_to_undo_it(tmp_path):
+    holders = iter([None, "shell"])
+    ran = []
+
+    async def run(argv):
+        ran.append(argv)
+        return True
+
+    silenced = tmp_path / "silenced.json"
+    await silence_holder(
+        lambda: _value(next(holders)), lambda: False,
+        silencers={"shell": (("true", "off"), ("true", "on"))},
+        silenced_file=silenced, run=run, delay=0,
+    )
+    assert ran == [("true", "off")]
+    assert json.loads(silenced.read_text()) == ["true", "on"]
+
+
+async def test_an_unknown_holder_is_left_alone(tmp_path):
+    ran = []
+    silenced = tmp_path / "silenced.json"
+    await silence_holder(
+        lambda: _value("plasmashell"), lambda: False,
+        silencers={"shell": (("true",), ("true",))}, silenced_file=silenced,
+        run=lambda argv: ran.append(argv), delay=0,
+    )
+    assert ran == [] and not silenced.exists()
+
+
+async def test_owning_the_name_needs_no_silencing(tmp_path):
+    asked = []
+    await silence_holder(lambda: asked.append(1), lambda: True,
+                         silenced_file=tmp_path / "s.json", delay=0)
+    assert asked == []
+
+
+def test_restore_undoes_only_what_was_silenced(tmp_path):
+    silenced = tmp_path / "silenced.json"
+    assert restore_holder(silenced) == 0  # nothing silenced: nothing to do
+    silenced.write_text(json.dumps(["false"]))
+    assert restore_holder(silenced) != 0 and silenced.exists()  # kept for the next stop
+    silenced.write_text(json.dumps(["true"]))
+    assert restore_holder(silenced) == 0 and not silenced.exists()
+
+
+async def test_takeover_drops_the_monitors_copies_once_the_name_is_owned():
+    watched = asyncio.Event()
+    owned_now = asyncio.Event()
+    monitor_may_go_on = asyncio.Event()
+
+    async def own(on_owned):
+        await watched.wait()  # the shell held the name first; then it came free
+        on_owned()
+        owned_now.set()
+        yield {"from": "daemon"}
+
+    async def watch():
+        yield {"from": "monitor-while-held-elsewhere"}
+        watched.set()
+        await owned_now.wait()
+        yield {"from": "monitor-copy-of-a-daemon-call"}
+        monitor_may_go_on.set()
+        await asyncio.Event().wait()
+
+    async def silence(is_owned):
+        return None
+
+    source = takeover_notifications(own=own, watch=watch, silence=silence)
+    got = [await asyncio.wait_for(anext(source), 2) for _ in range(2)]
+    await asyncio.wait_for(monitor_may_go_on.wait(), 2)
+    with pytest.raises(TimeoutError):  # the copy was offered and dropped
+        await asyncio.wait_for(anext(source), 0.2)
+    await source.aclose()
+    assert [f["from"] for f in got] == ["monitor-while-held-elsewhere", "daemon"]
+
+
+async def _value(v):
+    return v

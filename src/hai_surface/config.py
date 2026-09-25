@@ -27,19 +27,13 @@ DEFAULT_APPROVALS_SOURCE = "poll"
 APPROVALS_SOURCES = ("poll", "bus")
 DEFAULT_SESSION_LOG = "~/.local/state/hai-surface/sessions.db"
 DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
-# V2-5c: own org.freedesktop.Notifications outright (route 1) rather than only
-# watching it (route 2, "monitor") — safe to default on, since RequestName is
-# a no-op until dunst is stopped by hand (dbus/README.md).
-DEFAULT_NOTIFICATIONS_ROUTE = "daemon"
-NOTIFICATIONS_ROUTES = ("daemon", "monitor", "off")
-# Except on Omarchy, where the name is held by the Omarchy shell — one
-# quickshell process that is also the bar, the launcher and the lock screen.
-# Taking the name from it means stopping all of that, so route 1 is not an
-# option there. Route 2 would copy every popup onto the avatar, showing each
-# one twice, so the default there is `off`: the desktop's notifications stay
-# the shell's, and HAI OS's own reach the avatar alone through the socket's
-# `notify` message (machine/notify.py). An explicit env value still wins.
-OMARCHY_MARKER = "/usr/share/omarchy"
+# Every desktop notification on the avatar and only there, on any desktop:
+# own the name where it is free, otherwise watch the bus and switch the
+# holder's popups off (dbus_daemon.takeover_notifications). `daemon` and
+# `monitor` are its two halves alone; `off` ignores the bus, leaving HAI OS's
+# own notices (the socket's `notify` message) as the avatar's only toasts.
+DEFAULT_NOTIFICATIONS_ROUTE = "takeover"
+NOTIFICATIONS_ROUTES = ("takeover", "daemon", "monitor", "off")
 DEFAULT_BUDGET_POLL_S = 30.0
 # hai-os owns the trust dial; this sidecar reads it off disk rather than
 # importing hai-os, which is not a dependency of any sidecar.
@@ -112,7 +106,7 @@ class Config:
                 f"{APPROVALS_SOURCES}, got {approvals_source!r}"
             )
         notifications_route = (
-            env.get("HAI_SURFACE_NOTIFICATIONS_ROUTE", default_notifications_route())
+            env.get("HAI_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
             .strip()
             .lower()
         )
@@ -163,11 +157,6 @@ def on_flag(env: Mapping[str, str], name: str, default: bool) -> bool:
     if not raw:
         return default
     return raw in ("1", "true", "yes", "on")
-
-
-def default_notifications_route() -> str:
-    """`daemon` everywhere the name can actually be taken, `off` on Omarchy."""
-    return "off" if Path(OMARCHY_MARKER).is_dir() else DEFAULT_NOTIFICATIONS_ROUTE
 
 
 def read_tokens(token_dir: Path, legacy_file: Path) -> dict[str, str]:

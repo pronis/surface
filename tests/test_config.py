@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface import config
 from hai_surface.config import (
     DEFAULT_BUDGET_POLL_S,
     DEFAULT_DREAM_TOML,
@@ -74,30 +73,10 @@ def test_an_unknown_approvals_source_is_fatal(tmp_path):
         Config.from_env(env)
 
 
-def test_notifications_route_defaults_to_daemon(tmp_path, monkeypatch):
+def test_notifications_route_defaults_to_takeover(tmp_path):
     token_file = tmp_path / "token"
     token_file.write_text("s3cret")
-    monkeypatch.setattr(config, "OMARCHY_MARKER", str(tmp_path / "absent"))
-    assert Config.from_env({"HAI_TOKEN_FILE": str(token_file)}).notifications_route == "daemon"
-
-
-def test_notifications_route_defaults_to_off_on_omarchy(tmp_path, monkeypatch):
-    # Omarchy's shell owns the notifications name and cannot be stopped without
-    # taking the bar with it, and watching the bus would show every popup twice.
-    token_file = tmp_path / "token"
-    token_file.write_text("s3cret")
-    (tmp_path / "omarchy").mkdir()
-    monkeypatch.setattr(config, "OMARCHY_MARKER", str(tmp_path / "omarchy"))
-    assert Config.from_env({"HAI_TOKEN_FILE": str(token_file)}).notifications_route == "off"
-
-
-def test_an_explicit_route_still_wins_on_omarchy(tmp_path, monkeypatch):
-    token_file = tmp_path / "token"
-    token_file.write_text("s3cret")
-    (tmp_path / "omarchy").mkdir()
-    monkeypatch.setattr(config, "OMARCHY_MARKER", str(tmp_path / "omarchy"))
-    env = {"HAI_TOKEN_FILE": str(token_file), "HAI_SURFACE_NOTIFICATIONS_ROUTE": "daemon"}
-    assert Config.from_env(env).notifications_route == "daemon"
+    assert Config.from_env({"HAI_TOKEN_FILE": str(token_file)}).notifications_route == "takeover"
 
 
 def test_notifications_route_accepts_monitor(tmp_path):

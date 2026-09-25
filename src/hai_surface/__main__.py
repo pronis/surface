@@ -16,7 +16,7 @@ import logging
 import sys
 
 from hai_surface.config import GATEWAY, Config, ConfigError, token_for
-from hai_surface.dbus_daemon import own_notifications
+from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
 from hai_surface.sessionlog import SessionLog
@@ -55,18 +55,17 @@ async def run(config: Config) -> None:
             await gateway.ingest_bus(payload)
 
     async def pump_notifications() -> None:
-        # Route 1 (daemon, default): own org.freedesktop.Notifications outright,
-        # so the avatar becomes the sole surface once dunst is stopped by hand.
-        # Route 2 (monitor): shadow mode, dunst keeps popping — opt in for it.
-        # `off`: nothing from the bus; the socket's `notify` message still toasts.
-        if config.notifications_route == "off":
+        # takeover (default): the avatar is the one notification surface on any
+        # desktop; daemon / monitor are its halves alone; off ignores the bus,
+        # and the socket's `notify` message still toasts.
+        routes = {
+            "takeover": takeover_notifications,
+            "daemon": own_notifications,
+            "monitor": dbus_notifications,
+        }
+        if config.notifications_route not in routes:
             return
-        source = (
-            own_notifications()
-            if config.notifications_route == "daemon"
-            else dbus_notifications()
-        )
-        async for payload in source:
+        async for payload in routes[config.notifications_route]():
             await gateway.ingest_bus(payload)
 
     async with gateway.serve():
@@ -95,6 +94,10 @@ async def voice_toggle(config: Config) -> None:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
+    if "--restore-notifications" in sys.argv[1:]:
+        # hai-surface.service's ExecStopPost: the desktop pops again. Before the
+        # config, so a stop caused by a broken config still gives the popups back.
+        return restore_holder()
     try:
         config = Config.from_env()
     except ConfigError as exc:

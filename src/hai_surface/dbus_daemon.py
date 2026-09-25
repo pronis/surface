@@ -23,8 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import json
 import logging
+import os
+import shutil
+import subprocess
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
 from jeepney import (
     DBusAddress,
@@ -232,17 +237,21 @@ async def own_notifications(
     takeover step happens, then start working without a restart.
     """
     next_id = itertools.count(1).__next__
+    last_holder = None
     while True:
         try:
             conn = await open_dbus_connection(bus)
             try:
                 if not await _request_name(conn):
-                    logger.info(
-                        "%s is held by pid %s; retrying in %ss",
-                        NOTIFICATIONS_NAME,
-                        await _owner_pid(conn),
-                        REQUEST_NAME_RETRY_DELAY,
-                    )
+                    holder = await _owner_pid(conn)
+                    # Once per holder, not once per retry: on Omarchy's takeover
+                    # route losing to the shell is the steady state.
+                    if holder != last_holder:
+                        logger.info(
+                            "%s is held by pid %s; retrying every %ss",
+                            NOTIFICATIONS_NAME, holder, REQUEST_NAME_RETRY_DELAY,
+                        )
+                        last_holder = holder
                     await conn.close()
                     await asyncio.sleep(REQUEST_NAME_RETRY_DELAY)
                     continue
@@ -262,3 +271,133 @@ async def own_notifications(
         except Exception as exc:  # noqa: BLE001 - no session bus is normal, not fatal
             logger.info("dbus notification daemon disconnected (%s); retrying", exc)
         await asyncio.sleep(RECONNECT_DELAY)
+
+
+
+#: How to stop the popups of whichever desktop holds the notifications name
+#: without taking the name from it, keyed by the holder's process name. Each
+#: entry is (silence argv, restore argv); it applies only where its command is
+#: installed. An owner not listed here keeps popping beside the avatar.
+#: - quickshell on Omarchy: the shell holds the name for its whole lifetime and
+#:   answers `Notify` headlessly once its plugin is off (measured 2026-09-25).
+SILENCERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "quickshell": (
+        ("omarchy-plugin-disable", "omarchy.notifications"),
+        ("omarchy-plugin-enable", "omarchy.notifications"),
+    ),
+}
+#: Where the restore argv waits for `hai-surface --restore-notifications`, which
+#: `hai-surface.service` runs as ExecStopPost — after a crash too.
+SILENCED_FILE = Path(
+    os.environ.get("HAI_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
+).expanduser()
+SILENCE_RETRY_DELAY = 5.0
+
+
+def _comm(pid: int | None) -> str | None:
+    try:
+        return Path(f"/proc/{pid}/comm").read_text().strip() if pid else None
+    except OSError:
+        return None
+
+
+async def _run(argv) -> bool:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )
+    except OSError:
+        return False
+    return await proc.wait() == 0
+
+
+async def silence_holder(
+    holder, is_owned, *, silencers=SILENCERS, silenced_file=SILENCED_FILE, run=_run,
+    delay: float = SILENCE_RETRY_DELAY,
+) -> None:
+    """Stop the current holder's popups, once, recording how to undo it.
+
+    `holder()` names the process holding the notifications name (None when
+    nobody does yet); retried until there is one, since at login this process
+    can start before the desktop's shell. Returns without doing anything once
+    this process owns the name itself, or for a holder with no known silencer.
+    """
+    while not is_owned():
+        comm = await holder()
+        if comm is not None:
+            entry = silencers.get(comm)
+            if entry is None or shutil.which(entry[0][0]) is None:
+                logger.info("no known way to silence %s's popups; they continue beside "
+                            "the avatar", comm)
+                return
+            silence, restore = entry
+            if await run(silence):
+                silenced_file.parent.mkdir(parents=True, exist_ok=True)
+                silenced_file.write_text(json.dumps(list(restore)))
+                logger.info("%s's popups switched off; the avatar shows notifications", comm)
+                return
+        await asyncio.sleep(delay)
+
+
+def restore_holder(silenced_file: Path = SILENCED_FILE) -> int:
+    """Undo `silence_holder`, if it did anything: the desktop pops again."""
+    try:
+        restore = json.loads(silenced_file.read_text())
+    except (OSError, ValueError):
+        return 0
+    rc = subprocess.run(restore, check=False).returncode
+    if rc == 0:
+        silenced_file.unlink(missing_ok=True)
+    return rc
+
+
+async def takeover_notifications(
+    bus: str = "SESSION", *, own=None, watch=None, silence=None,
+) -> AsyncIterator[dict]:
+    """Every notification on the avatar and only there, whatever the desktop.
+
+    The daemon asks for the name; where nothing holds it (or a holder allows
+    replacement), that is the whole story. Where a desktop's shell holds it and
+    will not let go — Plasma, the Omarchy shell — its popups are switched off
+    (`silence_holder`) and the bus is watched instead, as route 2 does. The
+    monitor's copies are dropped while the daemon owns the name, because the
+    monitor sees the calls the daemon answers too.
+    """
+    from hai_surface.dbus_notify import dbus_notifications
+
+    owned = False
+
+    def mark_owned() -> None:
+        nonlocal owned
+        owned = True
+
+    async def holder() -> str | None:
+        conn = await open_dbus_connection(bus)
+        try:
+            return _comm(await _owner_pid(conn))
+        finally:
+            await conn.close()
+
+    # ponytail: `owned` is never cleared; losing the name to someone else
+    # mid-session would drop the monitor's copies until restart.
+    own = own or (lambda on_owned: own_notifications(bus, on_owned=on_owned))
+    watch = watch or (lambda: dbus_notifications(bus))
+    silence = silence or (lambda is_owned: silence_holder(holder, is_owned))
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump(source, from_monitor: bool) -> None:
+        async for frame in source:
+            if not (from_monitor and owned):
+                await queue.put(frame)
+
+    tasks = [
+        asyncio.create_task(pump(own(mark_owned), False)),
+        asyncio.create_task(pump(watch(), True)),
+        asyncio.create_task(silence(lambda: owned)),
+    ]
+    try:
+        while True:
+            yield await queue.get()
+    finally:
+        for task in tasks:
+            task.cancel()

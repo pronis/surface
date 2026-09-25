@@ -557,6 +557,19 @@ class Gateway:
                                      lambda: research.read(str(message.get("slug") or "")))
         elif kind == "research.run":
             await self.research_run(connection, message)
+        elif kind == "notify":
+            # HAI OS's own notices (machine/notify.py) come in here rather than
+            # through `notify-send`, so on Omarchy — where the shell owns the
+            # desktop name and route `off` leaves it alone — they show on the
+            # avatar once instead of on both. No `terminal` is taken from the
+            # message: only the daemon's process-tree walk may name one.
+            urgency = message.get("urgency")
+            await self._announce(
+                str(message.get("summary") or ""),
+                str(message.get("body") or ""),
+                urgency=urgency if urgency in (0, 1, 2) else 1,
+                app_name=str(message.get("app_name") or "HAI OS"),
+            )
 
     async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
         """One change to the coding agent's gate, answered with the policy as it now stands.
@@ -767,7 +780,9 @@ class Gateway:
         # `Notify` comes through, so it replays on reconnect like any other.
         await self._announce("Research finished", _landed(question, result))
 
-    async def _announce(self, summary: str, body: str, *, urgency: int = 1) -> None:
+    async def _announce(
+        self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS"
+    ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
         outside daemon to hand it to and no second notification system to build."""
@@ -775,7 +790,7 @@ class Gateway:
             {
                 "type": "notification",
                 "data": {
-                    "app_name": "HAI OS",
+                    "app_name": app_name,
                     "summary": summary,
                     "body": body,
                     "urgency": urgency,

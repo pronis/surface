@@ -552,3 +552,25 @@ async def test_an_unknown_dial_is_refused_not_written(tmp_path):
     assert answer["name"] == "dial.saved"
     assert "must be one of" in answer["value"]["error"]
     assert dream_toml.read_text() == original
+
+
+async def test_a_notify_message_reaches_every_surface_once(running):
+    # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
+    # HAI OS's own notices come in here and are drawn by the avatar alone.
+    _, url = running
+    headers = {"x-hai-token": TOKEN}
+    async with connect(url, additional_headers=headers) as watcher:
+        await read_until(watcher, AG.STATE_SNAPSHOT)
+        async with connect(url, additional_headers=headers) as sender:
+            await read_until(sender, AG.STATE_SNAPSHOT)
+            await sender.send(json.dumps({
+                "type": "notify", "summary": "git sync: remote unreachable",
+                "body": "forgejo is asleep", "urgency": 7, "terminal": "hai-claude-1",
+            }))
+            seen = await read_until(watcher, AG.CUSTOM)
+    toast = seen[-1]
+    assert toast["name"] == "notification"
+    assert toast["value"] == {
+        "app": "HAI OS", "summary": "git sync: remote unreachable",
+        "body": "forgejo is asleep", "urgency": 1,
+    }

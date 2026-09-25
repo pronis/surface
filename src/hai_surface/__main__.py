@@ -58,6 +58,9 @@ async def run(config: Config) -> None:
         # Route 1 (daemon, default): own org.freedesktop.Notifications outright,
         # so the avatar becomes the sole surface once dunst is stopped by hand.
         # Route 2 (monitor): shadow mode, dunst keeps popping — opt in for it.
+        # `off`: nothing from the bus; the socket's `notify` message still toasts.
+        if config.notifications_route == "off":
+            return
         source = (
             own_notifications()
             if config.notifications_route == "daemon"

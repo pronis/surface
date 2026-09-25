@@ -11,9 +11,11 @@ avatar, but nothing else changes either.
 **Not on Omarchy.** There the name is owned by the Omarchy shell — one
 quickshell process that is also the bar, the launcher and the lock screen — so
 taking it means stopping the desktop, not just its popups. `install.sh` detects
-`/usr/share/omarchy` and refuses; `hai-surface` already defaults to route 2
-(`monitor`) there, which puts every notification on the avatar while Omarchy
-keeps showing its own. The refusal is overridable with
+`/usr/share/omarchy` and refuses; `hai-surface` defaults to route `off` there:
+the desktop's notifications stay Omarchy's alone, and HAI OS's own notices
+reach the avatar through the socket's `notify` message instead of the bus.
+Route 2 (`monitor`) is still available, but it copies every Omarchy popup
+onto the avatar, so each one shows twice. The refusal is overridable with
 `HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1`, once the shell is stopped by hand.
 
 To actually take over on a dunst desktop (the avatar becomes the sole

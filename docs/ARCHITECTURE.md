@@ -39,7 +39,7 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | gateway WebSocket | out | AG-UI, authenticated, **snapshot-first** — `state.py` is the truth, the stream only an optimization of it, so a client that reconnects is correct without replay from the log. The bounded activity feed the two snapshots cannot express rides with them, marked `replay`. |
 | session log | out | `sessionlog.py` — every model-visible event persisted for replay (PRD R8). |
 | approvals | out | the page POSTs `/v1/approvals/{id}/{decision}` upstream; the surface never grants one. |
-| session D-Bus | out | `dbus_daemon.py` owns `org.freedesktop.Notifications` (route 1); `dbus_notify.py` is the shadow monitor (route 2), never route 1. |
+| session D-Bus | out | `dbus_daemon.py` owns `org.freedesktop.Notifications` (route 1); `dbus_notify.py` is the shadow monitor (route 2), never route 1; route `off` (Omarchy's default) reads neither. HAI OS's own notices come in as the socket's `notify` message instead. |
 
 ## Modules
 

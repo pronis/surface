@@ -31,6 +31,16 @@
   const stopBtn = document.getElementById("terminal-stop");
   if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn) return;
 
+  // Up close: the panel over the whole page, and back on the same button.
+  const maxBtn = document.getElementById("terminal-max");
+  if (maxBtn) {
+    maxBtn.onclick = () => {
+      const on = screenHost.closest(".terminal-panel").classList.toggle("max");
+      maxBtn.setAttribute("aria-pressed", String(on));
+      activeTab?.term?.focus();
+    };
+  }
+
   // Every open tab, whether attached (has a socket and a live xterm) or only
   // listed (built from a `sessions` frame, not yet clicked). A tab keeps its
   // name null from the moment it is launched until `started` names it, so a

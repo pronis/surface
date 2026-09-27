@@ -446,6 +446,25 @@ def main():
             f"the cockpit's size was saved for next time: {saved}",
         )
 
+        # F11 fills the screen with the cockpit and F11 gives the window back,
+        # without the screen's size being saved as the dashboard's.
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "F11")
+        g = wait_for((screen_w, screen_h))
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == (screen_w, screen_h),
+            f"F11 filled the screen with the cockpit: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+        time.sleep(1)  # past the save debounce, which must not have fired
+        saved = hai_window.read_window_size(state_file)
+        check(saved == DASHBOARD_SIZE, f"fullscreen was not saved as the cockpit size: {saved}")
+        run("xdotool", "key", "--clearmodifiers", "F11")
+        g = wait_for(DASHBOARD_SIZE)
+        check(
+            (g["WIDTH"], g["HEIGHT"]) == DASHBOARD_SIZE,
+            f"F11 again gave the cockpit its own size back: {g['WIDTH']}x{g['HEIGHT']}",
+        )
+
         # Escape closes it, and is where the old placement was worst: it
         # re-derived the position from the 1280-wide cockpit and left the small
         # window at mid-screen. One press, one step — WebKitGTK hands the key

@@ -1531,10 +1531,20 @@ def main() -> int:
             return fail("an HTML page was run through the Markdown renderer as well")
         if framed.get("sandbox") != "allow-scripts":
             return fail(f"the page's frame was not sandboxed away from the cockpit: {framed}")
+        # A page fills the window; the index it came from is the overlay again.
+        reader_box = ("(() => { const r = document.getElementById('reader')"
+                      ".getBoundingClientRect(); return {w: r.width, h: r.height,"
+                      " vw: innerWidth, vh: innerHeight}; })()")
+        page_box = cdp.evaluate(reader_box)
+        if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
+            return fail(f"an HTML page did not open full window: {page_box}")
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
         if missed:
             return fail(missed)
         until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
+        index_box = cdp.evaluate(reader_box)
+        if index_box["w"] >= index_box["vw"]:
+            return fail(f"the library index kept the page's full window: {index_box}")
 
         # A read-only file renders as prose and offers no way to write it.
         missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Instructions"))
@@ -2295,6 +2305,32 @@ def main() -> int:
                     ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
+
+                # Up close: the maximise button puts the panel over the whole
+                # page and xterm refits into it; the same button puts it back.
+                max_probe = (
+                    "(() => { const p = document.querySelector('.terminal-panel')"
+                    ".getBoundingClientRect(); const s = document.querySelector("
+                    "'#terminal-screen .term-tab:not([hidden]) .xterm-screen')"
+                    ".getBoundingClientRect(); const b = document.getElementById('terminal-max')"
+                    ".getBoundingClientRect(); return {pw: p.width, ph: p.height,"
+                    " vw: innerWidth, vh: innerHeight, sw: s.width, sh: s.height,"
+                    " bx: b.x + b.width / 2, by: b.y + b.height / 2}; })()")
+                small = cdp.evaluate(max_probe)
+                cdp.click(small["bx"], small["by"])
+                big = until(lambda e=max_probe: cdp.evaluate(e),
+                            lambda v, s=small: v["sh"] > s["sh"] and v["sw"] > s["sw"], 5)
+                if (big["pw"], big["ph"]) != (big["vw"], big["vh"]) \
+                        or big["sh"] <= small["sh"] or big["sw"] <= small["sw"]:
+                    return fail(f"the terminal did not fill the page up close: {small} -> {big}")
+                max_png = base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"])
+                (Path(tempfile.gettempdir()) / "cockpit-terminal-max.png").write_bytes(max_png)
+                cdp.click(big["bx"], big["by"])
+                back = until(lambda e=max_probe: cdp.evaluate(e),
+                             lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
+                if back["pw"] != small["pw"] or back["sh"] != small["sh"]:
+                    return fail(f"the terminal did not go back into its panel: {back} != {small}")
 
                 # The wheel goes to tmux, never scrolled by the page: tmux has
                 # the mouse (terminal.tmux.conf) and decides — Claude Code

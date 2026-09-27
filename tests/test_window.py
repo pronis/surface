@@ -326,3 +326,15 @@ def test_a_card_taller_than_the_strip_grows_the_closed_window():
 
 def test_a_dock_asking_for_the_screen_is_capped():
     assert hai_window.dock_height(280, 4000) == 180 + hai_window.DOCK_MAX
+
+
+def test_fullscreen_zoom_scales_by_the_tighter_axis():
+    # 1280x800 on 1920x1200 is the same shape: exactly 1.5 both ways.
+    assert hai_window.fullscreen_zoom((1280, 800), (1920, 1200)) == 1.5
+    # A wider window is bounded by width, so nothing is cut off the right.
+    assert hai_window.fullscreen_zoom((1600, 800), (1920, 1200)) == 1.2
+
+
+def test_fullscreen_zoom_never_shrinks_and_survives_an_unmapped_window():
+    assert hai_window.fullscreen_zoom((2000, 1300), (1920, 1200)) == 1.0
+    assert hai_window.fullscreen_zoom((0, 0), (1920, 1200)) == 1.0

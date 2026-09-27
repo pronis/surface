@@ -305,6 +305,19 @@ def dock_height(closed_height, wanted):
     )
 
 
+def fullscreen_zoom(window, screen):
+    """Page zoom that fills `screen` with the dashboard laid out at `window`.
+
+    The smaller of the two ratios, so the page's CSS viewport keeps the
+    window's size on that axis and gains only the leftover on the other: the
+    dashboard grows rather than reflowing into more columns.
+    """
+    (ww, wh), (sw, sh) = window, screen
+    if ww <= 0 or wh <= 0:
+        return 1.0
+    return max(1.0, min(sw / ww, sh / wh))
+
+
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
 #: which is the ring plus its glow and no more, and then pulls the dock up over
 #: the 22.5 rows of glow below the ring. The window has to know the ratio that
@@ -547,6 +560,8 @@ def main(argv=None):
         "size": args.size,
         "inset": (args.margin, args.margin),
         "dragged": False,
+        # F11 on the cockpit: the screen filled, the page zoomed to match.
+        "full": False,
     }
 
     # Whether a surface inside the page owns the keyboard right now. Only the
@@ -890,8 +905,9 @@ def main(argv=None):
         # Only the dashboard size is ever worth remembering: the idle orb's
         # size is `--size`'s own business (it is never dragged), and saving
         # it here would overwrite a good saved dashboard size with the orb's
-        # on every ordinary open/close toggle.
-        if ui["level"] == 1:
+        # on every ordinary open/close toggle. Nor the screen's, while F11
+        # holds the cockpit fullscreen.
+        if ui["level"] == 1 and not ui["full"]:
             ui["size"] = (event.width, event.height)
             persist_size_soon(ui["size"])
         # The cards are anchored to the orb, not to the screen: dragging the
@@ -980,12 +996,29 @@ def main(argv=None):
     # drop the reply you were reading.
     avatar_url = with_token(args.url, read_token(args.token_file))
 
+    def set_full(on):
+        """Fill the screen with the cockpit, scaled up rather than reflowed."""
+        if on == ui["full"]:
+            return
+        ui["full"] = on
+        if on:
+            monitor = win.get_display().get_monitor_at_window(win.get_window())
+            geometry = monitor.get_geometry()
+            view.set_zoom_level(
+                fullscreen_zoom(win.get_size(), (geometry.width, geometry.height))
+            )
+            win.fullscreen()
+        else:
+            view.set_zoom_level(1.0)
+            win.unfullscreen()
+
     def show(level, url=None):
         level = max(0, min(LEVELS - 1, level))
         if level == 1 and not cockpit_url:
             return
         if level == ui["level"]:
             return
+        set_full(False)
         ui["level"] = level
         # The stack belongs beside the orb, and the orb is changing size. The
         # question goes with it: the cockpit has its own approval bars, and the
@@ -1167,6 +1200,11 @@ def main(argv=None):
     handled = {"escape": 0}
 
     def on_key(_widget, event):
+        # F11 toggles the cockpit fullscreen, focused terminal or not, and is
+        # consumed so the page never sees it and WebKit never hands it back.
+        if event.keyval == Gdk.KEY_F11 and ui["level"] == 1:
+            set_full(not ui["full"])
+            return True
         # A page that has claimed the keyboard gets Escape untouched. This
         # handler is on the toplevel and runs *before* GTK's default handler
         # propagates the key to the focused child, so the page cannot decline

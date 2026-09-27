@@ -644,6 +644,10 @@ button[disabled] { cursor: default; opacity: .5; }
   box-shadow: 0 0 0 1px var(--edge), 0 0 40px var(--glow), 0 30px 80px rgba(0, 0, 0, .6);
   overflow: hidden;
 }
+.reader.full {
+  width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0;
+  border: 0; border-radius: 0;
+}
 .reader::backdrop { background: rgba(var(--teal), .08); backdrop-filter: blur(2px); }
 .reader-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
@@ -952,6 +956,24 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers.tabs button {
   text-transform: none; letter-spacing: 0; max-width: 28ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* The maximise toggle sits in the panel's label, beside the status. Maximised, the
+   panel leaves the grid and covers the whole page on an opaque ground, so the
+   dashboard under it does not show through the glass; xterm refits from its
+   own ResizeObserver. The panel is itself the grid item, so the size and
+   gutter `.grid-stack-item` forces with !important are overridden here. */
+.term-max {
+  font: inherit; font-size: var(--fs-3); line-height: 1; color: var(--dim);
+  background: transparent; border: 1px solid transparent; border-radius: 3px;
+  padding: 1px 5px; cursor: pointer;
+}
+.term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
+  color: var(--ink); border-color: var(--hair);
+}
+.terminal-panel.max {
+  position: fixed !important; inset: 0 !important; margin: 0 !important;
+  width: auto !important; height: auto !important; padding: 10px 14px !important;
+  z-index: 20; border-radius: 0; background: var(--bg);
 }
 /* What the agent in a tab is doing, from its hooks (hai-os
    machine/policy/pane_state.sh): working sits violet, waiting on the owner

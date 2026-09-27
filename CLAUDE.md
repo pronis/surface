@@ -56,6 +56,8 @@ own rules are in `../CLAUDE.md`.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
+- A cockpit panel is itself the GridStack item, and `.grid-stack-item` forces its size and margin with `!important`; a panel taken out of the grid (`.terminal-panel.max`) overrides all of them.
+- F11 is the window's, at the cockpit level only: fullscreen plus a page zoom (`fullscreen_zoom`), and the screen's size is never persisted as the dashboard's.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
 - A rows:N page's cell height is main's live height over N and is never floored — a whole-pixel cell throws the remainder away once per row, and at 43 rows that is 40px the deepest panel never reaches (`cockpit/layout.js`).
 - Anything added to `<header>` takes that height from main and refits every rows:N page; a browser drops the second ResizeObserver delivery, so grade a fit with `until`, never one read.

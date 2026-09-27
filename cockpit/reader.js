@@ -50,6 +50,9 @@ export function openReader(title, sub, href) {
   d.open.hidden = !href;
   if (href) d.open.href = href;
   d.body.replaceChildren();
+  // Only a page fills the window (renderDocPage); anything opened after it is
+  // back to the overlay.
+  d.root.classList.remove("full");
   if (!d.root.open) d.root.showModal();
   d.body.scrollTop = 0;
   return d.body;
@@ -311,6 +314,8 @@ export function renderDocPage(host, text) {
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.srcdoc = text;
   host.replaceChildren(frame);
+  // A page was laid out for a screen, not for an overlay's box.
+  host.closest("dialog")?.classList.add("full");
 }
 
 export function renderLibrary(host, data, onPick) {

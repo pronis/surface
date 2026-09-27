@@ -202,7 +202,9 @@ try {
        (terminal.py's add_custom_terminal); there is still no field on this
        page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal">
-    <h2>Terminal <span id="terminal-status" class="count">idle</span></h2>
+    <h2>Terminal <span id="terminal-status" class="count">idle</span>
+      <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
+              title="Fill the cockpit with this terminal; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <!-- Where the next launcher starts: the path, the way back, and one button
          per directory below it. The gateway pins all of it under $HOME. -->

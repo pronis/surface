@@ -2935,9 +2935,9 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
     if trust["tokens"] != "18,422 / 150,000 tokens · normal":
         bad.append(f"trust token line wrong: {trust['tokens']!r}")
-    if trust["cloud"] != "cloud $0.31 today, $4.20 this month · asks first":
+    if trust["cloud"] != "cloud $0.31 billed today, $4.20 month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
-    if trust["runs"] != "runs $1.53 today, $1.53 this month · 6 today":
+    if trust["runs"] != "+ coder runs $1.20 today, $1.20 month · 6 runs":
         bad.append(f"trust runs line wrong: {trust['runs']!r}")
     if trust["agents"] != "agents $114.24 · $2057.87 month · uncapped":
         bad.append(f"trust agents line wrong: {trust['agents']!r}")

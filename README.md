@@ -186,8 +186,11 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   seen from the lane's side. The headline adds the two without counting that
   overlap twice: the fenced figure plus only the runs no ledger row holds (a
   `claude` tier never crosses the fence, and an arm that ran before D.43 called
-  its provider directly). The runs line below still prints what the lane cost in
-  full. The **agents** figure is the owner's own interactive Claude Code, which
+  its provider directly). The runs line prints only that part, prefixed `+`, so
+  cloud plus runs is the headline; the lane's full cost is on its hover. Printed
+  in full, the omp runs showed twice at two prices — OpenRouter's bill in the
+  cloud line, omp's own estimate in the runs line (2026-09-27: $1.21 against
+  $1.84 for the same calls). The **agents** figure is the owner's own interactive Claude Code, which
   reaches Anthropic directly on his subscription: `agent_spend.py` reads its
   transcripts and prices the tokens at list API rates. That one is the size of
   the work, not an invoice, not a cap and not part of the day's budget; the word

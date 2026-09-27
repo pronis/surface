@@ -457,6 +457,7 @@ function renderTrust() {
   el.trustSpend.textContent = capUsd
     ? `${usd(spentUsd)}/${usd(capUsd)}`
     : `${usd(spentUsd)} today, no cap for this dial`;
+  el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
   el.trustMode.textContent = usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
@@ -467,29 +468,33 @@ function renderTrust() {
     : b.unlimited
       ? `${tokens.toLocaleString()} tokens, no daily limit`
       : `${tokens.toLocaleString()} tokens, no allowance for this dial`;
+  el.trustTokens.title = "Tokens through hai-context today, local and cloud together."
+    + " A count, not money.";
   const c = b.cloud || {};
   el.trustCloud.textContent = c.configured === false
     ? "no cloud route"
-    : `cloud ${usd(c.spent_today_usd)} today, ${usd(c.spent_this_month_usd)} this month · `
+    : `cloud ${usd(c.spent_today_usd)} billed today, ${usd(c.spent_this_month_usd)} month · `
       + (c.allow_auto ? "auto allowed" : "asks first");
-  // What this box spent driving agents itself, which is the number the owner
-  // asked the panel for: the bench arms and the coder lane, priced by whatever
-  // ran them. An empty block means a gateway that does not send it yet — say
-  // nothing rather than print a zero that reads as "nothing ran today".
+  el.trustCloud.title = "What OpenRouter billed for calls through hai-context's egress fence,"
+    + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on.";
+  // Only the part of the lane's runs the cloud line does not already hold, so
+  // the two lines add up to the headline. Printing the whole run figure here
+  // counted the omp runs twice, once at OpenRouter's bill and once at omp's
+  // own estimate, and no line matched any other. An empty block means a
+  // gateway that does not send it yet — say nothing rather than print a zero
+  // that reads as "nothing ran today".
   const r = b.runs || {};
   el.trustRuns.textContent = r.spent_today_usd === undefined
     ? ""
-    : `runs ${usd(r.spent_today_usd)} today, ${usd(r.spent_this_month_usd)} this month · `
-      + `${r.runs_today || 0} today`;
+    : `+ coder runs ${usd(r.unfenced_today_usd)} today, ${usd(r.unfenced_this_month_usd)} month`
+      + ` · ${r.runs_today || 0} runs`;
   el.trustRuns.title = r.spent_today_usd === undefined
     ? ""
-    : "What the coder lane and the bench arms cost, as their runners reported it"
-      + " (~/.local/state/hai/coder/runs.jsonl). Since D.43 an omp tier spends its"
-      + " OpenRouter credit through hai-context, so that part is a fenced ledger row"
-      + " already; only what the fence never saw is added on top of it above."
-      + (r.unfenced_today_usd
-          ? ` Of today's figure, ${usd(r.unfenced_today_usd)} is in the day's total that way.`
-          : "");
+    : "Coder-lane and bench runs the cloud line does not already hold: claude tiers,"
+      + " valued at API list price (the subscription does not bill them), and runs from"
+      + " before D.43 that called OpenRouter directly."
+      + ` Every run today, omp's own estimate for its Qwen runs included, comes to`
+      + ` ${usd(r.spent_today_usd)} (~/.local/state/hai/coder/runs.jsonl).`;
   const a = b.agents || {};
   const agentsUsd = Number(a.spent_today_usd) || 0;
   // An empty block means this build polled a gateway that does not send the

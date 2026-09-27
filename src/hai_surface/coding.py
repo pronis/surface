@@ -33,7 +33,7 @@ DEFAULT_SCRIPT = "background/coder.py"
 #: Every repository a run may be pointed at sits under here (the owner's choice,
 #: 2026-09-27): his projects, the composition and its sidecars.
 REPOS_ROOT = Path.home() / "Documents" / "GitHub"
-#: `coder.RUNS`, restated: each run's `result.json` is read from here.
+#: `coder.GOAL_RUNS`, restated: each run's `result.json` is read from here.
 RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs"
 MAX_GOAL = 4000
 MAX_CHECK = 300

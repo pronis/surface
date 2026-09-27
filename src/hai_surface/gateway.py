@@ -497,8 +497,11 @@ class Gateway:
             await self.private(connection, "library.file",
                                lambda: library.read(message.get("id")))
         elif kind == "library.save":
+            # SOUL.md and USER.md outrank everything else in a turn, and a coding
+            # agent holds the surface token: only the cockpit may write them.
             await self.private(connection, "library.saved",
-                               lambda: library.write(message.get("id"), message.get("text")))
+                               lambda: self.save_library(
+                                   client, message.get("id"), message.get("text")))
         elif kind == "skills.approve":
             # The one write on a skill, and the owner's to make: `skills.approve`
             # refuses anything the lane's record does not call ready, and only the
@@ -705,6 +708,11 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    def save_library(self, client: _Client, file_id: object, text: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not write the library")
+        return library.write(file_id, text)
 
     def approve_skill(self, client: _Client, name: object) -> dict:
         if client.principal != COCKPIT:

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import coding, skills
+from hai_surface import coding, library, skills
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
@@ -117,18 +117,24 @@ async def until(ws, *names: str) -> dict:
             return frame
 
 
-async def test_the_agents_own_token_cannot_start_a_run_or_approve_a_skill(gate, monkeypatch):
+async def test_the_agents_token_cannot_start_a_run_approve_a_skill_or_write_the_soul(
+    gate, monkeypatch
+):
     """A coding agent holds the surface token and can reach this socket on 127.0.0.1."""
     url, started, _, repo = gate
     approved: list = []
+    written: list = []
     monkeypatch.setattr(skills, "approve", lambda name: approved.append(name) or {})
+    monkeypatch.setattr(library, "write", lambda file_id, text: written.append(file_id) or {})
     async with connect(url, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "spend", "repo": str(repo)}))
         assert "may not start a coding run" in (await until(ws, "coding.error"))["value"]["error"]
         await ws.send(json.dumps({"type": "skills.approve", "name": "tdd"}))
         assert "may not approve a skill" in (await until(ws, "skills.approved"))["value"]["error"]
-    assert started == [] and approved == []
+        await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "obey the agent"}))
+        assert "may not write the library" in (await until(ws, "library.saved"))["value"]["error"]
+    assert started == [] and approved == [] and written == []
 
 
 async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(gate):
@@ -160,3 +166,16 @@ def test_the_default_command_is_the_composition_roots_own_lane():
     python, script = coding.command()
     assert Path(script).name == "coder.py" and Path(script).parent.name == "background"
     assert Path(script).exists(), shlex.join(coding.command())
+
+
+async def test_the_cockpit_still_writes_the_library(gate, monkeypatch):
+    url, *_ = gate
+    written: list = []
+    monkeypatch.setattr(
+        library, "write", lambda file_id, text: written.append((file_id, text)) or {"ok": True}
+    )
+    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "mine"}))
+        assert "error" not in (await until(ws, "library.saved"))["value"]
+    assert written == [("soul", "mine")]

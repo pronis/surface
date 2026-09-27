@@ -47,9 +47,8 @@ own rules are in `../CLAUDE.md`.
 - `spent_usd` is therefore wider than what `Ledger.over_cap` refuses, which is the only allowed direction: a figure read off a file on disk may be displayed, never enforced.
 - A dial click and a cap edit both write `dream.toml` and publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
 - Clicking the face opens the library (`src/hai_surface/library.py`): a fixed id-keyed manifest, never a path from the page, split into an Instructions tab and a Documentation tab.
-- The library's third tab, Skills, is the coder lane's fold read from `~/.local/state/hai/coder/skills.json` (`src/hai_surface/skills.py`); Approve moves `~/.agents/skills/staged/<name>` up one level only when that summary calls it `ready`, then reruns `background/track_record.py`.
 - The Coder panel runs hai-os's `background/coder.py --goal` as a subprocess (`src/hai_surface/coding.py`), never an import; its result is read back from `~/.local/state/hai/coder/runs/<run>/result.json`.
-- `coding.run`, `skills.approve` and `library.save` are refused to every principal but `cockpit`: each omp child, the coder's own executor included, holds the `surface` token and reaches this socket on 127.0.0.1.
+- `coding.run` and `library.save` are refused to every principal but `cockpit`: each omp child, the coder's own executor included, holds the `surface` token and reaches this socket on 127.0.0.1.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
 - Saving `SOUL.md` goes through `soul.py`: a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.

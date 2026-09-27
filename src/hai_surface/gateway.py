@@ -29,7 +29,6 @@ from hai_surface import (
     notes,
     research,
     setup,
-    skills,
     sources,
     terminal,
     transcripts,
@@ -518,10 +517,7 @@ class Gateway:
             # What this box is governed by: the constitution and the user model
             # it runs on, the CLAUDE.md files a coding agent loads, and the
             # documents describing the composition. The index is names only.
-            # The coding lane's skills ride along as a tab of their own: the
-            # record is the lane's own fold, read from this box's summary.
-            await self.private(connection, "library.index",
-                               lambda: {**library.index(), "skills": skills.index()})
+            await self.private(connection, "library.index", library.index)
         elif kind == "library.read":
             # Answered only to the client that asked: the constitution carries
             # the owner's rulebook, and a file that outranks everything else in
@@ -534,12 +530,6 @@ class Gateway:
             await self.private(connection, "library.saved",
                                lambda: self.save_library(
                                    client, message.get("id"), message.get("text")))
-        elif kind == "skills.approve":
-            # The one write on a skill, and the owner's to make: `skills.approve`
-            # refuses anything the lane's record does not call ready, and only the
-            # cockpit may ask, because a coding agent holds the surface token.
-            await self.private(connection, "skills.approved",
-                               lambda: self.approve_skill(client, message.get("name")))
         elif kind == "coding.list":
             await self.private(connection, "coding.list", coding.listing)
         elif kind == "coding.run":
@@ -756,11 +746,6 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not write the library")
         return library.write(file_id, text)
-
-    def approve_skill(self, client: _Client, name: object) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not approve a skill")
-        return skills.approve(name)
 
     async def coding_run(
         self, connection: ServerConnection, client: _Client, message: dict

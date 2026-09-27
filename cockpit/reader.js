@@ -334,7 +334,7 @@ export function renderDocPage(host, text) {
   host.closest("dialog")?.classList.add("full");
 }
 
-export function renderLibrary(host, data, onPick, onApprove, startTab = 0) {
+export function renderLibrary(host, data, onPick) {
   host.replaceChildren();
   const strip = node("div", "reader-tabs");
   const panes = [];
@@ -367,50 +367,8 @@ export function renderLibrary(host, data, onPick, onApprove, startTab = 0) {
     strip.append(label);
     panes.push({ label, pane });
   });
-  if (data.skills) {
-    const label = node("button", "reader-tab", "Skills");
-    label.type = "button";
-    const index = panes.length;
-    label.onclick = () => select(index);
-    strip.append(label);
-    panes.push({ label, pane: renderSkills(data.skills, onApprove) });
-  }
   host.append(strip, ...panes.map((p) => p.pane));
-  select(Math.min(startTab, panes.length - 1));
-}
-
-/* The coding lane's skills: one row per skill, its state and where it came
-   from, then its record in each context it ran in, as the lane's fold wrote it.
-   Approve shows only on a drafted skill the record calls ready; the gateway
-   checks that again before it moves anything. */
-function renderSkills(data, onApprove) {
-  const pane = node("div", "reader-pane");
-  if (data.error) {
-    pane.append(node("p", "empty", data.error));
-    return pane;
-  }
-  const skills = data.skills || [];
-  if (!skills.length) pane.append(node("p", "empty", "The coding lane has not run a skill on this box yet."));
-  for (const skill of skills) {
-    const row = node("div", "reader-row reader-skill");
-    row.append(
-      node("span", "reader-row-title", skill.skill),
-      node("span", "reader-row-blurb", skill.source + (skill.staged ? ", staged" : "")),
-      node("span", `reader-row-tag state-${skill.state}`, skill.state),
-    );
-    if (skill.state === "ready" && skill.staged) {
-      const approve = node("button", "reader-approve", "Approve");
-      approve.type = "button";
-      approve.onclick = () => { approve.disabled = true; onApprove(skill.skill); };
-      row.append(approve);
-    }
-    pane.append(row);
-    const lines = node("ul", "reader-skill-lines");
-    for (const line of skill.lines || []) lines.append(node("li", "", line));
-    if (!(skill.lines || []).length) lines.append(node("li", "", "not run yet"));
-    pane.append(lines);
-  }
-  return pane;
+  select(0);
 }
 
 /** A way back to the index from a file, put above whatever was rendered. */

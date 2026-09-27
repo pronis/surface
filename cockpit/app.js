@@ -685,7 +685,7 @@ const LIBRARY_SUB = "the files every agent here is handed, and the ones that des
 function openLibrary() {
   fileEditor = null;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
-  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning, approveSkill);
+  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning);
   else readerMessage("Reading what this box runs under…");
   send({ type: "library" });
 }
@@ -695,10 +695,6 @@ function openGoverning(entry) {
   openReader(entry.title, entry.blurb || "");
   readerMessage("Reading…");
   send({ type: "library.read", id: entry.id });
-}
-
-function approveSkill(name) {
-  send({ type: "skills.approve", name });
 }
 
 $("avatar-canvas")?.addEventListener("click", openLibrary);
@@ -1531,19 +1527,7 @@ function custom(ev) {
   } else if (ev.name === "library.index") {
     libraryIndex = value.error ? null : value;
     if (value.error) readerMessage(value.error);
-    else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, approveSkill);
-  } else if (ev.name === "skills.approved") {
-    // The answer is the refolded record, or why nothing moved; either way the
-    // owner stays on the Skills tab to read it.
-    if (value.error) {
-      const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
-      readerMessage(value.error);
-      readerBack(host, openLibrary);
-    } else if (libraryIndex) {
-      libraryIndex = { ...libraryIndex, skills: value };
-      const tabs = (libraryIndex.tabs || []).length;
-      renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), libraryIndex, openGoverning, approveSkill, tabs);
-    }
+    else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning);
   } else if (ev.name === "library.file") {
     if (value.error) readerMessage(value.error);
     else {

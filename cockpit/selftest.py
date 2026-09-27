@@ -204,6 +204,8 @@ posted: list[str] = []
 # answers with — the engine's GET /v1/policy shape (gate.js), mutated by a bar
 # write so the page can only move its lit position on the answer.
 policy_frames: list[dict] = []
+# Every {type:"setup.apply"} the page sends: the keys the owner ticked.
+setup_apply_frames: list[dict] = []
 POLICY_VIEW = {
     "context": "autonomous",
     "bars": {"interactive": "write", "autonomous": "write", "headless": "read"},
@@ -302,9 +304,19 @@ SETUP_VIEW = {
     "steps": [
         {"id": "repositories", "label": "checkouts", "ok": True, "missing": [],
          "detail": "8/8 in /home/box/Documents/GitHub/hai-os", "blocking": True, "fix": None},
+        {"id": "tokens", "label": "tokens", "ok": False, "missing": ["cockpit"],
+         "detail": "8/9 principals", "blocking": True, "fix": None},
         {"id": "engine", "label": "engine config", "ok": False,
-         "missing": ["require_auth"], "blocking": True, "fix": None,
-         "detail": "13/14 sections — any local process can answer an approval"},
+         "missing": ["require_auth", "sandboxed"], "blocking": True, "fix": None,
+         "detail": "14/16 keys — any local process can answer an approval",
+         "options": [
+             {"id": "require_auth", "table": "security",
+              "why": "any local process can answer an approval",
+              "lines": {"require_auth": "true"}},
+             {"id": "sandboxed", "table": "security.approval_policy",
+              "why": "the coder lane's sandboxed runs ask you about every call",
+              "lines": {"sandboxed": '"destructive"'}},
+         ]},
         {"id": "model", "label": "model backend", "ok": False, "missing": ["llama-server"],
          "detail": "no model behind the proxy", "blocking": False,
          "fix": "/home/box/Documents/GitHub/hai-os/machine/install/model-backend.sh"},
@@ -637,6 +649,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif message["type"] == "policy.rule":
                     policy_frames.append(message)
                 reply = {"type": "CUSTOM", "name": "policy.read", "value": POLICY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "setup.apply":
+                setup_apply_frames.append(message)
+                applied = {"applied": message.get("keys"), "gateway": "restarting"}
+                reply = {"type": "CUSTOM", "name": "setup.read",
+                         "value": {**SETUP_VIEW, "applied": applied}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
@@ -2123,6 +2142,28 @@ def main() -> int:
         page_problems = check_page_broken(chatted)
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])
+
+        # An existing engine config's missing keys are ticks on the card: the
+        # button stays off until one is ticked, and sends exactly the ticked ids.
+        ticks = cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-option b')].map(b => b.textContent)")
+        if ticks != ["require_auth", "sandboxed"]:
+            return fail(f"the engine config's keys are not offered as ticks: {ticks}")
+        if not cdp.evaluate("document.querySelector('#setup .setup-add').disabled"):
+            return fail("Add ticked is live with nothing ticked")
+        cdp.evaluate("document.querySelectorAll('#setup .setup-option input')[1].click()")
+        cdp.evaluate("document.querySelector('#setup .setup-add').click()")
+        note = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-note')].map(p => p.textContent)"),
+            lambda v: isinstance(v, list) and any(t.startswith("added") for t in v), 5)
+        if [f.get("keys") for f in setup_apply_frames] != [["sandboxed"]]:
+            return fail(f"Add ticked sent the wrong keys: {setup_apply_frames}")
+        if not note or "added sandboxed · gateway restarting" not in note:
+            return fail(f"the card did not say what was added: {note}")
+        if cdp.evaluate("[...document.querySelectorAll('#setup .setup-option input')]"
+                        ".some(i => i.checked)"):
+            return fail("a key that was added is still drawn ticked")
+        print("ok setup     a ticked engine key sent alone, and the card said so", flush=True)
 
         # The setup card floats over the top-right of the page (#notify-stack,
         # absolute under the header) — which is where the approvals panel sits

@@ -316,6 +316,13 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 }
 .setup .setup-run { border-color: rgba(var(--amber), .5); color: var(--warn); }
 .setup .setup-again { color: var(--dim); }
+.setup .setup-add { border-color: rgba(var(--amber), .5); color: var(--warn); }
+.setup button:disabled { opacity: .45; cursor: default; }
+.setup-options { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+.setup-option { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
+.setup-option i { color: var(--dim); font-style: normal; }
+.setup-note { margin: 0; color: var(--dim); font-size: var(--fs-2); }
+.setup-note:empty { display: none; }
 /* The dismiss "x": same band as the label beside it, no border of its own so
    it reads as part of the head row rather than a third button. */
 .setup .setup-dismiss {

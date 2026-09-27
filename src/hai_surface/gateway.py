@@ -571,6 +571,12 @@ class Gateway:
             # private like a layout: nothing happened, and every open client
             # asks for itself on connect anyway.
             await self.private_async(connection, "setup.read", setup.read)
+        elif kind == "setup.apply":
+            # The engine-config keys the owner ticked on the setup card. It edits
+            # the engine's config and restarts it, so only the cockpit's own
+            # socket may ask — the same bar as a change to the agent's gate.
+            await self.private_async(connection, "setup.read",
+                                     lambda: self.apply_setup(client, message.get("keys")))
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":
@@ -611,6 +617,11 @@ class Gateway:
             body = {"context": message.get("context"), "bar": message.get("bar")}
             await sources.write_policy(self.config, "bar", body)
         return await sources.read_policy(self.config)
+
+    async def apply_setup(self, client: _Client, ids: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not edit the engine config")
+        return await setup.apply(ids)
 
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.

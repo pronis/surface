@@ -114,7 +114,11 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   disk (`machine/install/setup_state.py`, spawned by `src/hai_surface/setup.py`
   the way the research tab spawns hai-research) and the banner names each step
   that is short, with a button that re-runs the installer in the terminal's
-  `install` launcher. Hidden while the check has not answered, and the model
+  `install` launcher. An existing engine config is one the installer never
+  edits, so each key it lacks is a tick box instead: **Add ticked** sends
+  `setup.apply` (cockpit principal only), hai-os's
+  `machine/install/engine_config.py` adds exactly those keys and restarts
+  `hai-gateway`, and the card shows what was added. Hidden while the check has not answered, and the model
   backend — the seventh step `install.sh` never spends 2.9 GB on — is named
   with its own command rather than counted against the box;
 * **approvals** (R1) — a card per `approval.requested`, Approve/Deny sending
@@ -184,9 +188,9 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   and read back by `agent_spend.run_totals`. Since D.43 an `omp` tier reaches its
   model through hai-context, so that money is a fenced row too — the same spend
   seen from the lane's side. The headline adds the two without counting that
-  overlap twice: the fenced figure plus only the runs no ledger row holds (a
-  `claude` tier never crosses the fence, and an arm that ran before D.43 called
-  its provider directly). The runs line prints only that part, prefixed `+`, so
+  overlap twice: the fenced figure plus only the runs no ledger row holds (an
+  arm that ran before D.43 called its provider directly). A `claude` tier runs on
+  the subscription and is never money anywhere in the panel (D.55). The runs line prints only that part, prefixed `+`, so
   cloud plus runs is the headline; the lane's full cost is on its hover. Printed
   in full, the omp runs showed twice at two prices — OpenRouter's bill in the
   cloud line, omp's own estimate in the runs line (2026-09-27: $1.21 against

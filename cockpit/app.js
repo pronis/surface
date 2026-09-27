@@ -78,6 +78,8 @@ const model = {
   catalog: {},           // the a2ui component catalog, once loaded
   doctor: null,
   setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
+  setupTicked: new Set(), // engine-config keys ticked on the setup card, not yet sent
+  setupNote: "",      // the last add's outcome, shown on the card
   // The three facts the title's dot is: what the socket is, what is impaired,
   // which installer steps are short. Derived, kept here so renderLight() reads
   // them without re-deriving what the two renderers above already have.
@@ -280,8 +282,58 @@ function renderSetup() {
     chips.append(chip);
   }
   el.setup.append(chips);
+  // An existing engine config is never edited by the installer, so its row
+  // offers each absent key as a tick instead: ticking one is the owner's
+  // consent to that key, and hai-os's engine_config.py adds exactly those,
+  // keeps a backup and restarts hai-gateway (setup.apply, cockpit only).
+  const engine = short.find((s) => s.id === "engine" && s.options?.length);
+  const ticked = model.setupTicked;
+  // The answer to an add, read before the boxes are drawn so they draw cleared.
+  if (state.apply_error) model.setupNote = `not added: ${state.apply_error}`;
+  else if (state.applied) {
+    model.setupNote = `added ${state.applied.applied.join(", ")} · gateway ${state.applied.gateway}`;
+    ticked.clear();
+  }
+  for (const id of [...ticked]) {
+    if (!engine?.options.some((o) => o.id === id)) ticked.delete(id);
+  }
+  let add = null;
+  if (engine) {
+    const box = node("div", "setup-options");
+    box.append(node("p", "setup-note", "Tick what to add to the engine config:"));
+    for (const option of engine.options) {
+      const row = node("label", "setup-option");
+      row.title = Object.entries(option.lines || {})
+        .map(([key, value]) => `[${option.table}] ${key} = ${value}`).join("\n");
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.checked = ticked.has(option.id);
+      tick.onchange = () => {
+        if (tick.checked) ticked.add(option.id); else ticked.delete(option.id);
+        add.disabled = !ticked.size;
+      };
+      row.append(tick, node("b", null, option.id), node("i", null, option.why));
+      box.append(row);
+    }
+    el.setup.append(box);
+    add = node("button", "setup-add", "Add ticked");
+    add.type = "button";
+    add.disabled = !ticked.size;
+    add.title = "adds the ticked keys (the old file is kept beside it), then restarts hai-gateway";
+    add.onclick = () => {
+      if (sendQuiet({ type: "setup.apply", keys: [...ticked] })) {
+        add.disabled = true;
+        model.setupNote = "adding…";
+        noteLine.textContent = model.setupNote;
+      }
+    };
+  }
+  const noteLine = node("p", "setup-note", model.setupNote || "");
+  el.setup.append(noteLine);
   const buttons = node("div", "setup-buttons");
-  if (blocking.length) {
+  if (add) buttons.append(add);
+  // The installer fixes tokens, units and venvs; a config key it only prints.
+  if (blocking.some((s) => s !== engine)) {
     const run = node("button", "setup-run", "Run setup");
     run.type = "button";
     run.title = `re-runs ${state.root}/machine/install/install.sh in a terminal tab`;
@@ -477,7 +529,8 @@ function renderTrust() {
       + (c.allow_auto ? "auto allowed" : "asks first");
   el.trustCloud.title = "What OpenRouter billed for calls through hai-context's egress fence,"
     + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on.";
-  // Only the part of the lane's runs the cloud line does not already hold, so
+  // Only the part of the lane's runs the cloud line does not already hold (claude
+  // tiers are subscription and never money here, `run_totals`), so
   // the two lines add up to the headline. Printing the whole run figure here
   // counted the omp runs twice, once at OpenRouter's bill and once at omp's
   // own estimate, and no line matched any other. An empty block means a
@@ -490,11 +543,11 @@ function renderTrust() {
       + ` · ${r.runs_today || 0} runs`;
   el.trustRuns.title = r.spent_today_usd === undefined
     ? ""
-    : "Coder-lane and bench runs the cloud line does not already hold: claude tiers,"
-      + " valued at API list price (the subscription does not bill them), and runs from"
-      + " before D.43 that called OpenRouter directly."
-      + ` Every run today, omp's own estimate for its Qwen runs included, comes to`
-      + ` ${usd(r.spent_today_usd)} (~/.local/state/hai/coder/runs.jsonl).`;
+    : "Coder-lane and bench runs that paid OpenRouter without going through"
+      + " hai-context (before D.43), so the cloud line does not hold them. Claude"
+      + " tiers run on the subscription and add nothing here; the count includes them."
+      + ` Today's omp runs by omp's own estimate: ${usd(r.spent_today_usd)}`
+      + " (~/.local/state/hai/coder/runs.jsonl).";
   const a = b.agents || {};
   const agentsUsd = Number(a.spent_today_usd) || 0;
   // An empty block means this build polled a gateway that does not send the

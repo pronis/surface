@@ -92,3 +92,70 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
                     break
     assert frame["value"]["steps"][0]["missing"] == ["cockpit"]
     assert frame["value"]["done"] is False
+
+
+# -- the one write: setup.apply ----------------------------------------------
+
+#: A stand-in for engine_config.py: records its argv, answers like the real one.
+APPLIES = [sys.executable, "-c",
+           "import json, sys; print(json.dumps({'applied': sys.argv[4:], 'gateway': 'restarting',"
+           " 'argv': sys.argv[1:]}))"]
+REFUSES = [sys.executable, "-c",
+           "import sys; print('engine_config: sandboxed already set', file=sys.stderr);"
+           " sys.exit(1)"]
+
+
+def test_apply_passes_the_ids_after_a_double_dash_then_rereads_the_check():
+    state = asyncio.run(setup.apply(["sandboxed", "require_auth"], APPLIES, ANSWERS))
+    assert state["applied"]["argv"] == ["apply", "--restart", "--", "sandboxed", "require_auth"]
+    assert state["steps"] == UNFINISHED["steps"]
+
+
+def test_a_refused_apply_still_answers_with_the_check():
+    state = asyncio.run(setup.apply(["sandboxed"], REFUSES, ANSWERS))
+    assert state["apply_error"] == "engine_config: sandboxed already set"
+    assert state["steps"] == UNFINISHED["steps"]
+
+
+@pytest.mark.parametrize("ids", [[], "sandboxed", ["--restart"], ["Sandboxed"], [3], None])
+def test_ids_off_the_socket_are_checked_before_anything_runs(ids):
+    with pytest.raises(setup.SetupError, match="list of key ids"):
+        asyncio.run(setup.apply(ids, ["/nonexistent"], ["/nonexistent"]))
+
+
+async def test_only_the_cockpit_may_apply(tmp_path, monkeypatch):
+    """The metered terminal's child holds the surface token and can open this
+    socket too; an engine-config edit is the cockpit's alone, like the gate's."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from hai_surface.gateway import Gateway
+
+    ran = tmp_path / "ran"
+    stand_in = tmp_path / "engine_config.py"
+    stand_in.write_text(f"import json, pathlib\npathlib.Path({str(ran)!r}).write_text('x')\n"
+                        "print(json.dumps({'applied': [], 'gateway': 'restarting'}))\n")
+    check = tmp_path / "setup_state.py"
+    check.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
+    monkeypatch.setenv("HAI_SETUP_APPLY_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
+    tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+
+    async def ask(token: str) -> dict:
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await ws.send(json.dumps({"type": "setup.apply", "keys": ["sandboxed"]}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") == "setup.read":
+                    return frame["value"]
+
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        refused = await ask("s" * 64)
+        assert "may not edit the engine config" in refused["error"]
+        assert not ran.exists()
+        allowed = await ask("c" * 64)
+    assert ran.exists()
+    assert allowed["applied"]["gateway"] == "restarting"

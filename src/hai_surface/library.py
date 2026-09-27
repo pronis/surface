@@ -104,6 +104,8 @@ MANIFEST: tuple[Entry, ...] = (
           "RULES.md", DOCUMENTATION, _DOCS),
     Entry("decisions", "DECISIONS.md", "Every decision, with what it cost",
           "DECISIONS.md", DOCUMENTATION, _DOCS),
+    Entry("coding-lane", "The coding lane", "Plan, execute on a local model, judge, record",
+          "docs/coding-lane.md", DOCUMENTATION, _DOCS),
     Entry("handbook", "HAI OS — Documentation", "The documentation page, rendered",
           "docs/HAI-OS.html", DOCUMENTATION, _PAGES, kind="html"),
     Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",

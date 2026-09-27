@@ -196,6 +196,23 @@ try {
       </div>
     </div>
   </section>
+  <!-- hai-os's coding lane (background/coder.py --goal), spawned by the gateway
+       (coding.py): opus plans the goal, each task runs on the tier the plan
+       names, and what is kept lands on its own hai-coder/<run> branch, never in
+       the checkout. Only the cockpit's own token may start a run. -->
+  <section class="panel" data-surface="coder">
+    <h2>Coder</h2>
+    <form id="coder-form" class="compose coder-form">
+      <textarea id="coder-goal" rows="3" maxlength="4000" placeholder="A coding goal…"></textarea>
+      <input id="coder-repo" type="text" value="~/Documents/GitHub/hai-os" autocomplete="off"
+             aria-label="Repository under ~/Documents/GitHub">
+      <input id="coder-check" type="text" placeholder="Check, e.g. python -m pytest -q" autocomplete="off"
+             aria-label="Command that must pass after every task">
+      <button id="coder-start" type="submit">Start</button>
+    </form>
+    <p id="coder-status" class="reader-note"></p>
+    <div id="coder-runs" class="history"><p class="empty">Looking for past runs…</p></div>
+  </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
        allowlist, announced by terminals.toml/user_terminals.toml on connect.
        The "+" types a command once and freezes it into the latter file

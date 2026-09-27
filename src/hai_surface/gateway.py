@@ -20,6 +20,7 @@ from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
     caps,
+    coding,
     dial,
     jobs,
     layout,
@@ -245,6 +246,9 @@ class Gateway:
         # or raced against it (both would write into the same wiki slug logic
         # hai-research owns, which this gateway has no business arbitrating).
         self._research_task: asyncio.Task | None = None
+        # The one coding run in flight: a run commits to a branch and spends money
+        # for up to hours, and a second would race the first for the same budget.
+        self._coding_task: asyncio.Task | None = None
         # The cloud purpose the owner picked in the cockpit's model menu, or None for
         # "the local backend answers". Held here rather than per client, because the
         # choice is the box's — a turn spoken at the orb goes to the same model as one
@@ -497,9 +501,14 @@ class Gateway:
                                lambda: library.write(message.get("id"), message.get("text")))
         elif kind == "skills.approve":
             # The one write on a skill, and the owner's to make: `skills.approve`
-            # refuses anything the lane's record does not call ready.
+            # refuses anything the lane's record does not call ready, and only the
+            # cockpit may ask, because a coding agent holds the surface token.
             await self.private(connection, "skills.approved",
-                               lambda: skills.approve(message.get("name")))
+                               lambda: self.approve_skill(client, message.get("name")))
+        elif kind == "coding.list":
+            await self.private(connection, "coding.list", coding.listing)
+        elif kind == "coding.run":
+            await self.coding_run(connection, client, message)
         elif kind == "layout":
             # The owner's own arrangement of the page, answered only to the
             # client that asked for it — `private`, not `emit`, for the same
@@ -696,6 +705,60 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    def approve_skill(self, client: _Client, name: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not approve a skill")
+        return skills.approve(name)
+
+    async def coding_run(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        """Start one `coder.py --goal` run on a branch of its own, broadcast to every body.
+
+        Only the cockpit may start one: the run spends money and commits, and the
+        coding agent inside every run (and the metered terminal's) holds the
+        surface token and can open this socket on 127.0.0.1. Everything else a
+        run could be refused for is checked before a process exists."""
+        async def refuse(error: str) -> None:
+            await self._research_frame(connection, "coding.error", {"error": error})
+
+        if client.principal != COCKPIT:
+            await refuse(f"principal {client.principal!r} may not start a coding run")
+            return
+        if self._coding_task is not None and not self._coding_task.done():
+            await refuse("a coding run is already going")
+            return
+        goal = str(message.get("goal") or "").strip()
+        check = str(message.get("check") or "").strip()
+        try:
+            repo = coding.validate(goal, str(message.get("repo") or ""), check)
+        except coding.CodingError as exc:
+            await refuse(str(exc))
+            return
+        # Claimed before anything awaits, for the reason `research_run` gives.
+        self._coding_task = asyncio.create_task(self._run_coding(goal, repo, check))
+        await self.emit([event(AG.CUSTOM, self.translator.session_id, name="coding.started",
+                               value={"goal": goal, "repo": str(repo)})])
+
+    async def _run_coding(self, goal: str, repo: Path, check: str) -> None:
+        thread = self.translator.session_id
+        try:
+            result = await coding.run(goal, repo, check, token=self.config.openjarvis_key)
+        except Exception as exc:  # noqa: BLE001 - a crashed lane must not kill the socket
+            logger.warning("coding.run failed: %s", exc)
+            await self.emit([event(AG.CUSTOM, thread, name="coding.error",
+                                   value={"error": str(exc)})])
+            await self._announce("Coding run failed", f"{goal[:120]}\n\n{exc}", urgency=2)
+            return
+        summary = coding.summary(result)
+        await self.emit([event(AG.CUSTOM, thread, name="coding.done", value=summary)])
+        where = f"on {summary['branch']}" if summary["branch"] else "and changed nothing"
+        await self._announce(
+            "Coding run finished" if summary["ok"] else "Coding run stopped",
+            f"{goal[:120]}: {summary['kept']} of {summary['tasks']} tasks kept {where}"
+            f" (${summary['cost_usd'] or 0:.2f}).",
+        )
 
     async def research_run(self, connection: ServerConnection, message: dict) -> None:
         """Start one `hai-research ask`, broadcast to every attached body.

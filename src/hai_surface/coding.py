@@ -1,0 +1,149 @@
+"""The coder panel's only door into hai-os's coding lane: a subprocess, never an import.
+
+`background/coder.py --goal` plans a goal with the planner tier (opus), runs each
+task on the tier the plan names, judges it and commits it, all on a branch of its
+own (`hai-coder/<run>`) cut from the repository's HEAD, so the owner's checkout is
+never touched. It prints one JSON object on stdout and exits 1 when the run did
+not finish, 2 when it could not start (`{"error": ...}`). This module runs that
+command the way `research.py` runs hai-research's, and reads past runs straight
+off the disk.
+
+A run spends money (a planner call plus one agent per task) and writes to a
+repository, so the gateway checks everything a run could be refused for before a
+process exists: the goal's length, a repository that is a git checkout under
+`REPOS_ROOT`, and one run at a time.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import shlex
+from pathlib import Path
+
+from .terminal import USER_BIN
+
+#: The interpreter and script, resolved against the composition root (the directory
+#: above `hai-surface/`). `HAI_CODER_CLI` replaces the whole argv, which is how a
+#: test points this at a stand-in.
+DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
+DEFAULT_SCRIPT = "background/coder.py"
+#: Every repository a run may be pointed at sits under here (the owner's choice,
+#: 2026-09-27): his projects, the composition and its sidecars.
+REPOS_ROOT = Path.home() / "Documents" / "GitHub"
+#: `coder.RUNS`, restated: each run's `result.json` is read from here.
+RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs"
+MAX_GOAL = 4000
+MAX_CHECK = 300
+#: A plan holds up to eight tasks of up to fifteen minutes each, plus the clean-up;
+#: past this the run is killed and reported, never left holding the slot.
+TIMEOUT_S = 3 * 3600.0
+#: How many past runs the panel lists.
+LISTED = 10
+
+
+class CodingError(RuntimeError):
+    """The run could not start, or did not answer with something usable."""
+
+
+def command(root: Path | None = None) -> list[str]:
+    override = os.environ.get("HAI_CODER_CLI")
+    if override:
+        return shlex.split(override)
+    base = root or Path(__file__).resolve().parent.parent.parent.parent
+    return [str(base / DEFAULT_PYTHON), str(base / DEFAULT_SCRIPT)]
+
+
+def repository(path: str, root: Path | None = None) -> Path:
+    """The checkout a run may work on, or `CodingError` saying why not."""
+    top = (root or REPOS_ROOT).resolve()
+    here = Path(path).expanduser().resolve()
+    if not here.is_relative_to(top):
+        raise CodingError(f"a coding run works only on a repository under {top}")
+    if not (here / ".git").exists():
+        raise CodingError(f"{here} is not the top of a git repository")
+    return here
+
+
+def validate(goal: str, repo: str, check: str, root: Path | None = None) -> Path:
+    if not goal or len(goal) > MAX_GOAL:
+        raise CodingError(f"a coding goal must be 1-{MAX_GOAL} characters")
+    if len(check) > MAX_CHECK:
+        raise CodingError(f"a check command must be at most {MAX_CHECK} characters")
+    return repository(repo, root)
+
+
+async def run(
+    goal: str,
+    repo: Path,
+    check: str = "",
+    *,
+    token: str = "",
+    argv: list[str] | None = None,
+    timeout: float = TIMEOUT_S,
+) -> dict:
+    """One `coder.py --goal` run; its JSON object back, or `CodingError`.
+
+    `token` is the surface's own credential, handed over as `HAI_TOKEN`: the omp
+    executor reaches its model through hai-context and asks the engine's gate
+    before each tool call, and both authenticate it by that variable, exactly as
+    the `omp-hai` terminal does."""
+    tail = [f"--goal={goal}", "--cwd", str(repo), *([f"--check={check}"] if check else [])]
+    env = {**os.environ, **({"HAI_TOKEN": token} if token else {})}
+    # A service's PATH holds system directories only; omp is found under the owner's
+    # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
+    env["PATH"] = os.pathsep.join([*(str(d) for d in USER_BIN), env.get("PATH") or os.defpath])
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *(argv or command()), *tail,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=env,
+        )
+    except FileNotFoundError as exc:
+        raise CodingError(f"no coding lane at {exc.filename}") from exc
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        with contextlib.suppress(ProcessLookupError):
+            await proc.wait()
+        raise CodingError(f"the coding run was stopped after {timeout / 3600:.0f}h") from None
+    try:
+        parsed = json.loads(out.decode(errors="replace"))
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):
+        raise CodingError(parsed["error"])
+    if not isinstance(parsed, dict):
+        detail = err.decode(errors="replace").strip().splitlines()
+        raise CodingError(detail[-1] if detail else f"the coding lane exited {proc.returncode}")
+    return parsed
+
+
+def summary(result: dict) -> dict:
+    """What the panel shows of one run: never the plan's full text."""
+    tasks = result.get("tasks") or []
+    return {
+        "goal": str(result.get("goal") or "")[:200],
+        "ok": bool(result.get("ok")),
+        "reason": str(result.get("reason") or ""),
+        "cost_usd": result.get("cost_usd"),
+        "repo": result.get("repo"),
+        "branch": result.get("branch"),
+        "run": Path(str(result.get("run_dir") or "")).name,
+        "tasks": len(tasks),
+        "kept": sum(1 for t in tasks if isinstance(t, dict) and t.get("status") == "done"),
+    }
+
+
+def listing(runs: Path | None = None) -> dict:
+    """The newest runs' summaries; a run with no readable `result.json` is still going or died."""
+    found = []
+    for path in sorted((runs or RUNS).glob("*/result.json"), reverse=True)[:LISTED]:
+        with contextlib.suppress(OSError, ValueError):
+            found.append(summary(json.loads(path.read_text(encoding="utf-8"))))
+    return {"runs": found}

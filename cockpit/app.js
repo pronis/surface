@@ -24,6 +24,7 @@ import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents,
   renderLibrary, renderMarkdown, renderTurns } from "./reader.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
+import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
 
@@ -1171,6 +1172,8 @@ function connect() {
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     socket.send(JSON.stringify({ type: "research.list" }));
+    // The coder panel's past runs, read off the disk by the gateway (coding.py).
+    socket.send(JSON.stringify({ type: "coding.list" }));
     // What the metered coding agent is judged against (gate.js), asked on open
     // like the rest: the engine holds it, this socket only relays it.
     socket.send(JSON.stringify({ type: "policy" }));
@@ -1524,6 +1527,14 @@ function custom(ev) {
     researchDone(value);
   } else if (ev.name === "research.error") {
     researchError(value);
+  } else if (ev.name === "coding.list") {
+    codingList(value);
+  } else if (ev.name === "coding.started") {
+    codingStarted(value);
+  } else if (ev.name === "coding.done") {
+    codingDone(value);
+  } else if (ev.name === "coding.error") {
+    codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
   } else if (ev.name === "setup.read") {
@@ -1546,6 +1557,7 @@ renderPage();
 renderReplaySessions();
 renderHistory();
 initResearch(sendQuiet, a2uiNode);
+initCoder(sendQuiet);
 initJobs(sendQuiet);
 initGate(sendQuiet);
 loadDoctor();

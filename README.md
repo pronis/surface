@@ -129,6 +129,12 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   same kind of model authors, rewrites wholesale, and can read back unchanged —
   the panel format scaled from a card to a page. Format, catalog and the
   graceful-degradation contract are `cockpit/PAGE_FORMAT.md`;
+* **coder** — a goal, a repository and a check, handed to hai-os's coding lane
+  (`background/coder.py --goal`, spawned by `src/hai_surface/coding.py`). Opus
+  plans it, each task runs on the tier the plan names, and what is kept lands on
+  a branch of its own, `hai-coder/<run>`, never in the checkout. Only the
+  cockpit's own token may start a run; the panel lists the last ten runs'
+  results. The whole lane is hai-os `docs/coding-lane.md`;
 * **terminal** — a real PTY on the gateway's `/terminal` path, in the coding
   mode. Its buttons are `terminals.toml`, announced on connect; there is no
   field to type a command that is not on the allowlist. The table is Claude

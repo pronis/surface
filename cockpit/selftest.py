@@ -435,6 +435,7 @@ class Handler(BaseHTTPRequestHandler):
         "/research.js": "research.js",
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
+        "/coder.js": "coder.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}

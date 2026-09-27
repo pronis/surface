@@ -13,3 +13,6 @@ cockpit/data/
 # Custom terminals the cockpit's own "+" wrote (terminal.py's
 # add_custom_terminal) — per-machine, not reviewed like terminals.toml.
 user_terminals.toml
+
+# Derived index, rebuilt by `codegraph init .`
+.codegraph/

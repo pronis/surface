@@ -244,7 +244,11 @@ SOUL_VIEW = {
 }
 CLAUDE_VIEW = {
     "id": "claude", "editable": False, "path": "/tmp/CLAUDE.md", "title": "CLAUDE.md",
-    "max_chars": 0, "drift": False, "text": "# hai-os\n\nCompose, never import.\n",
+    "max_chars": 0, "drift": False,
+    # Hard-wrapped the way the real files are: one paragraph over two lines, a
+    # code span broken across them, and a bullet with an indented continuation.
+    "text": ("# hai-os\n\nCompose, never import. The engine's `[memory]\n"
+             "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"),
 }
 LIBRARY_INDEX = {"tabs": [
     {"id": "instructions", "title": "Instructions", "groups": [
@@ -1557,11 +1561,24 @@ def main() -> int:
         read_only = until(
             lambda: cdp.evaluate(
                 "(() => { const r = document.getElementById('reader-body');"
+                " const p = r.querySelectorAll('.md-p');"
                 " return {md: !!r.querySelector('.md-h'), edit: !!r.querySelector('.reader-edit'),"
-                " back: !!r.querySelector('.reader-back')}; })()"),
+                " back: !!r.querySelector('.reader-back'), paras: p.length,"
+                " code: [...r.querySelectorAll('.md-inline')].map((c) => c.textContent),"
+                " items: [...r.querySelectorAll('.md-list li')].map((li) => li.textContent),"
+                " width: p.length ? p[0].getBoundingClientRect().width : 0,"
+                " room: r.clientWidth - 37}; })()"),
             lambda v: bool(v and v.get("md")), 5)
         if not read_only or read_only.get("edit"):
             return fail(f"a read-only file opened in an editor: {read_only}")
+        # A hard-wrapped source line is not a paragraph break, and prose takes
+        # the reader's whole width rather than a column down its left half.
+        if read_only.get("paras") != 1 or read_only.get("code") != ["[memory] default_backend"]:
+            return fail(f"a wrapped paragraph rendered line by line: {read_only}")
+        if read_only.get("items") != ["one bullet wrapped onto two"]:
+            return fail(f"a wrapped bullet split from its continuation: {read_only}")
+        if read_only.get("width", 0) < read_only.get("room", 0):
+            return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))

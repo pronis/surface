@@ -171,6 +171,14 @@ function summarise(ev) {
 export function renderMarkdown(host, text) {
   const lines = String(text || "").split("\n");
   let list = null;
+  // The paragraph or list item a wrapped line continues: its element, what
+  // leads it (a task's checkbox) and its text so far, re-inlined whole so a
+  // code span broken across two source lines still closes.
+  let open = null;
+  const grow = (el, lead, text) => {
+    open = { el, lead, text };
+    el.replaceChildren(...lead, inline(text));
+  };
   let fence = null;
   for (const raw of lines) {
     if (raw.trimStart().startsWith("```")) {
@@ -180,6 +188,14 @@ export function renderMarkdown(host, text) {
     if (fence) { fence.append(document.createTextNode(raw + "\n")); continue; }
 
     const line = raw.trimEnd();
+    // Source is hard-wrapped at ~80 columns: a plain line under a paragraph or
+    // an indented one under a bullet continues it, as Markdown reads it.
+    const plain = line.trim() && !/^\s*([-*+]\s|\d+\.\s|#{1,6}\s|>|(-{3,}|\*{3,})\s*$)/.test(line);
+    if (plain && open && (!list || /^\s/.test(line))) {
+      grow(open.el, open.lead, `${open.text} ${line.trim()}`);
+      continue;
+    }
+    open = null;
     const bullet = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line);
     if (bullet) {
       if (!list) { list = node("ul", "md-list"); host.append(list); }
@@ -192,8 +208,8 @@ export function renderMarkdown(host, text) {
         // Read-only on purpose: this is a view of a file on disk, and a tick
         // that does not write back is a lie the next reload exposes.
         box.disabled = true;
-        item.append(box, inline(task[2]));
-      } else item.append(inline(bullet[2]));
+        grow(item, [box], task[2]);
+      } else grow(item, [], bullet[2]);
       list.append(item);
       continue;
     }
@@ -211,7 +227,7 @@ export function renderMarkdown(host, text) {
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { host.append(node("hr", "md-rule")); continue; }
     if (!line.trim()) continue;
     const p = node("p", "md-p");
-    p.append(inline(line));
+    grow(p, [], line.trim());
     host.append(p);
   }
   if (fence) host.append(fence);

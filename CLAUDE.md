@@ -54,6 +54,7 @@ own rules are in `../CLAUDE.md`.
 - That claim is computed in one place from the whole page, never posted per event — two owners sending their own claim and free race, and the loser's press closes the overlay and the cockpit behind it.
 - A documentation file written as a page (`docs/*.html`, `kind: "html"` in the manifest) opens in an `iframe` with `sandbox="allow-scripts"` and `srcdoc`, never the Markdown renderer.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
+- `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
 - A rows:N page's cell height is main's live height over N and is never floored — a whole-pixel cell throws the remainder away once per row, and at 43 rows that is 40px the deepest panel never reaches (`cockpit/layout.js`).

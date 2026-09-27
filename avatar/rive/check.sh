@@ -24,7 +24,9 @@ shot() { "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platf
 
 # One run, one transcript: the page logs every state, viseme and cue it was
 # given, so a single dump proves the whole sequence without racing the clock.
-SEQ='[{"type":"RUN_STARTED"},{"type":"TOOL_CALL_START"},{"type":"TEXT_MESSAGE_START"},{"type":"TEXT_MESSAGE_CONTENT","viseme":2},{"type":"TEXT_MESSAGE_CONTENT","viseme":5},{"type":"TEXT_MESSAGE_CONTENT","viseme":11},{"type":"TEXT_MESSAGE_END"},{"type":"TOOL_CALL_RESULT"},{"type":"RUN_FINISHED","result":{"status":"ok"}}]'
+# Speaking is the box's own voice (CUSTOM voice.speaking), not the text stream:
+# TEXT_MESSAGE_* only carries the visemes.
+SEQ='[{"type":"RUN_STARTED"},{"type":"TOOL_CALL_START"},{"type":"CUSTOM","name":"voice.speaking","value":{"on":true}},{"type":"TEXT_MESSAGE_START"},{"type":"TEXT_MESSAGE_CONTENT","viseme":2},{"type":"TEXT_MESSAGE_CONTENT","viseme":5},{"type":"TEXT_MESSAGE_CONTENT","viseme":11},{"type":"TEXT_MESSAGE_END"},{"type":"CUSTOM","name":"voice.speaking","value":{"on":false}},{"type":"TOOL_CALL_RESULT"},{"type":"RUN_FINISHED","result":{"status":"ok"}}]'
 SPEAK='[{"type":"TEXT_MESSAGE_START"},{"type":"TEXT_MESSAGE_CONTENT","viseme":2},{"type":"TEXT_MESSAGE_CONTENT","viseme":6},{"type":"TEXT_MESSAGE_CONTENT","viseme":13}]'
 enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 

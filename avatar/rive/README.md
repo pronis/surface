@@ -11,8 +11,9 @@ the blob face: `setAvatarState(idle | listening | thinking | speaking | working)
   feeds its socket into the same bridge — and plays a scripted sequence when the
   URL carries `?events=<json array>&step=<ms>`, which is how the check drives the
   mapping with no gateway. `RUN_STARTED`/`STEP_STARTED` → thinking, an open
-  `TOOL_CALL_*` → working, `TEXT_MESSAGE_*` → speaking (its `viseme` field →
-  `setViseme`), `sense.listening` → listening, run outcome → cue.
+  `TOOL_CALL_*` → working, the voice lane's `voice.speaking` → speaking,
+  `TEXT_MESSAGE_CONTENT`'s `viseme` field → `setViseme`, `sense.listening` →
+  listening, run outcome → cue.
 - Cues are recorded (`__avatar.cue`, cleared after 1.2 s, and `lastCue`) and fire
   the mapped trigger input when the body has one; the stand-in has none, so
   `body.json`'s three cue names stay `null` until the authored body lands.

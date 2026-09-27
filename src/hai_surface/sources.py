@@ -213,7 +213,8 @@ def budget_frame(
         None if fenced_today is None else fenced_today + (runs.get("unfenced_today_usd") or 0.0)
     )
     spent_month_usd = (
-        None if fenced_month is None else fenced_month + (runs.get("unfenced_this_month_usd") or 0.0)
+        None if fenced_month is None
+        else fenced_month + (runs.get("unfenced_this_month_usd") or 0.0)
     )
     return {
         "type": "budget",

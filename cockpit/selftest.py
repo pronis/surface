@@ -1988,7 +1988,8 @@ def main() -> int:
         # Taken back off with its own "x", so the Fit leg below measures the
         # Board it was written against rather than one this leg made deeper.
         text_del = cdp.evaluate(
-            f"(() => {{ const b = document.querySelector('[data-surface=\"{new_text}\"] .edit-del');"
+            f"(() => {{ const b = document.querySelector("
+            f"'[data-surface=\"{new_text}\"] .edit-del');"
             " if (!b) return null; b.scrollIntoView({block: 'nearest'});"
             " const r = b.getBoundingClientRect();"
             " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
@@ -2230,7 +2231,7 @@ def main() -> int:
                 # A fit is one frame behind whatever last changed the header's
                 # height, so this settles rather than reading once: edit mode's
                 # extra buttons and the setup banner both rewrap that row.
-                box = until(lambda: cdp.evaluate(box_expr),
+                box = until(lambda e=box_expr: cdp.evaluate(e),
                             lambda v, r=rows: v["ch"] - v["ch"] / r <= v["gh"] <= v["ch"], 5)
                 if not (box["ch"] - box["ch"] / rows <= box["gh"] <= box["ch"]):
                     return fail(f"{b['mode']} fits {rows} rows but its grid is "
@@ -2320,7 +2321,7 @@ def main() -> int:
                 # single wheel dispatched before that lands on a pane that is
                 # not reporting yet and is simply gone — which is the race this
                 # leg used to fail on intermittently.
-                def wheel_report():
+                def wheel_report(box=box):
                     cdp.call("Input.dispatchMouseEvent", type="mouseWheel",
                              x=box["x"], y=box["y"], deltaX=0, deltaY=-240)
                     return cdp.evaluate(
@@ -2480,8 +2481,9 @@ def main() -> int:
                 # browser's tab row does, rather than leaving the panel empty.
                 neighbour = until(
                     lambda: cdp.evaluate(
-                        "document.querySelector('#terminal-tabs button.active')?.textContent ?? null"
-                    ), lambda v: v == second_tab, 5)
+                        "document.querySelector('#terminal-tabs button.active')"
+                        "?.textContent ?? null"
+                    ), lambda v, t=second_tab: v == t, 5)
                 if neighbour != second_tab:
                     return fail("stopping the tab on screen did not show its neighbour: "
                                 f"{neighbour}")

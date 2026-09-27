@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -128,13 +129,19 @@ class Engine(BaseHTTPRequestHandler):
         if path == "/v1/approvals/pending":
             return self._json({"actions": list(pending) if released.is_set() else []})
         name = STATIC.get(path)
+        # The page's own modules are served from cockpit/ as they stand: a
+        # table row per module went stale every time the page gained one
+        # (keyboard.js, research.js, jobs.js, gate.js at once), and a
+        # missing module stops the ES-module graph before anything renders.
+        page = (ROOT / "cockpit" / path.lstrip("/")).resolve()
+        if name is None and path.endswith((".js", ".css")) \
+                and page.is_relative_to(ROOT / "cockpit") and page.is_file():
+            name = str(page.relative_to(ROOT))
         if name is None:
-            # This table is an allowlist, so a page file added without a row
-            # here 404s, the ES-module graph never finishes, and every later
-            # assertion fails somewhere else entirely. Code is recorded and
-            # checked at the end so the next one names itself; a missing
-            # /data file is not — the page is meant to degrade around those,
-            # and this check exercises exactly that.
+            # Code the page asks for and nothing serves is recorded and
+            # checked at the end so it names itself; a missing /data file is
+            # not — the page is meant to degrade around those, and this check
+            # exercises exactly that.
             if path.endswith((".js", ".css")):
                 missing.append(path)
             return self.send_error(404)
@@ -255,6 +262,13 @@ def main() -> int:
     # refuse this harness's throwaway token.
     empty_tokens = tmp / "tokens"
     empty_tokens.mkdir()
+    # check_render grades the setup banner against the unfinished box in
+    # cockpit.SETUP_VIEW; the real check would answer with this box's own
+    # install, which is finished, so the gateway asks a stand-in instead.
+    setup_cli = tmp / "setup_state"
+    setup_cli.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps(cockpit.SETUP_VIEW)}\nEOF\n")
+    setup_cli.chmod(0o755)
+    os.environ["HAI_SETUP_CLI"] = str(setup_cli)
     config = Config.from_env({
         "HAI_TOKEN_DIR": str(empty_tokens),
         "HAI_TOKEN_FILE": str(token_file),
@@ -272,7 +286,7 @@ def main() -> int:
         [cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
-         "--window-size=1280,900", f"--user-data-dir={profile}",
+         "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={DEBUG_PORT}",
          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -330,10 +344,17 @@ def main() -> int:
             return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
         if not chat_requests or chat_requests[-1]["messages"][-1]["content"] != "hello hai":
             return fail(f"the upstream never saw the compose message: {chat_requests}")
-        chat_face = cdp.evaluate(FACE)
-        if "speaking" not in chat_face["states"]:
-            return fail(f"the chat reply never drove the avatar to speaking: {chat_face['states']}")
+        # Speaking is the box's own voice (voice.speaking), which this harness
+        # has none of: a streamed text reply reads as thinking, never speaking.
+        chat_states = cdp.evaluate(FACE)["states"][len(face["states"]):]
+        if "thinking" not in chat_states or "speaking" in chat_states:
+            return fail(f"a text reply with no voice should read thinking, not speaking: "
+                        f"{chat_states}")
 
+        # The unfinished box's setup card floats over the approvals panel's
+        # corner, as it does for the owner, who dismisses it first.
+        if not cockpit.dismiss_setup(cdp):
+            return fail("the setup card has no × to dismiss it with")
         button = cockpit.until(lambda: cdp.evaluate(BUTTON), lambda b: b["x"] > 0, 5)
         if not button:
             return fail("no Approve button to click", seen)

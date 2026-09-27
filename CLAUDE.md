@@ -47,6 +47,7 @@ own rules are in `../CLAUDE.md`.
 - `spent_usd` is therefore wider than what `Ledger.over_cap` refuses, which is the only allowed direction: a figure read off a file on disk may be displayed, never enforced.
 - A dial click and a cap edit both write `dream.toml` and publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
 - Clicking the face opens the library (`src/hai_surface/library.py`): a fixed id-keyed manifest, never a path from the page, split into an Instructions tab and a Documentation tab.
+- The library's third tab, Skills, is the coder lane's fold read from `~/.local/state/hai/coder/skills.json` (`src/hai_surface/skills.py`); Approve moves `~/.agents/skills/staged/<name>` up one level only when that summary calls it `ready`, then reruns `background/track_record.py`.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
 - Saving `SOUL.md` goes through `soul.py`: a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.
@@ -55,9 +56,9 @@ own rules are in `../CLAUDE.md`.
 - A documentation file written as a page (`docs/*.html`, `kind: "html"` in the manifest) opens in an `iframe` with `sandbox="allow-scripts"` and `srcdoc`, never the Markdown renderer.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).
-- A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - A cockpit panel is itself the GridStack item, and `.grid-stack-item` forces its size and margin with `!important`; a panel taken out of the grid (`.terminal-panel.max`) overrides all of them.
 - F11 is the window's, at the cockpit level only: fullscreen plus a page zoom (`fullscreen_zoom`), and the screen's size is never persisted as the dashboard's.
+- A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
 - A rows:N page's cell height is main's live height over N and is never floored — a whole-pixel cell throws the remainder away once per row, and at 43 rows that is 40px the deepest panel never reaches (`cockpit/layout.js`).
 - Anything added to `<header>` takes that height from main and refits every rows:N page; a browser drops the second ResizeObserver delivery, so grade a fit with `until`, never one read.

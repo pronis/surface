@@ -735,6 +735,12 @@ button[disabled] { cursor: default; opacity: .5; }
 .reader-row-title { color: var(--ink); font-size: var(--fs-3); }
 .reader-row-blurb { flex: 1; color: var(--dim); font-size: var(--fs-2); }
 .reader-row-tag { color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; }
+/* A skill row is read, not opened: no pointer, and its record sits under it. */
+.reader-skill { cursor: default; }
+.reader-skill:hover { border-color: transparent; background: transparent; }
+.reader-row-tag.state-ready { color: var(--accent); }
+.reader-approve { padding: 2px 10px; font-size: var(--fs-2); }
+.reader-skill-lines { margin: 0 0 8px; padding-left: 28px; max-width: 74ch; color: var(--dim); font-size: var(--fs-2); }
 /* A page shown as a page: the frame fills what the reader gives it, minus the
    row the back button sits in, and keeps its own white ground. */
 .reader-frame {
@@ -951,12 +957,6 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    button does not need — same shape as the directory row above it. */
 .term-tabrow { display: flex; gap: 8px; }
 .term-tabrow > .tabs { flex: 1; }
-/* A tab reads as the task its program named, which can run long: one line in
-   its own case, cut short, the whole of it on hover. */
-.launchers.tabs button {
-  text-transform: none; letter-spacing: 0; max-width: 28ch;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 /* The maximise toggle sits in the panel's label, beside the status. Maximised, the
    panel leaves the grid and covers the whole page on an opaque ground, so the
    dashboard under it does not show through the glass; xterm refits from its
@@ -974,6 +974,12 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   position: fixed !important; inset: 0 !important; margin: 0 !important;
   width: auto !important; height: auto !important; padding: 10px 14px !important;
   z-index: 20; border-radius: 0; background: var(--bg);
+}
+/* A tab reads as the task its program named, which can run long: one line in
+   its own case, cut short, the whole of it on hover. */
+.launchers.tabs button {
+  text-transform: none; letter-spacing: 0; max-width: 28ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* What the agent in a tab is doing, from its hooks (hai-os
    machine/policy/pane_state.sh): working sits violet, waiting on the owner

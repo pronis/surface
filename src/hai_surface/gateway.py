@@ -28,6 +28,7 @@ from hai_surface import (
     notes,
     research,
     setup,
+    skills,
     sources,
     terminal,
     transcripts,
@@ -481,7 +482,10 @@ class Gateway:
             # What this box is governed by: the constitution and the user model
             # it runs on, the CLAUDE.md files a coding agent loads, and the
             # documents describing the composition. The index is names only.
-            await self.private(connection, "library.index", library.index)
+            # The coding lane's skills ride along as a tab of their own: the
+            # record is the lane's own fold, read from this box's summary.
+            await self.private(connection, "library.index",
+                               lambda: {**library.index(), "skills": skills.index()})
         elif kind == "library.read":
             # Answered only to the client that asked: the constitution carries
             # the owner's rulebook, and a file that outranks everything else in
@@ -491,6 +495,11 @@ class Gateway:
         elif kind == "library.save":
             await self.private(connection, "library.saved",
                                lambda: library.write(message.get("id"), message.get("text")))
+        elif kind == "skills.approve":
+            # The one write on a skill, and the owner's to make: `skills.approve`
+            # refuses anything the lane's record does not call ready.
+            await self.private(connection, "skills.approved",
+                               lambda: skills.approve(message.get("name")))
         elif kind == "layout":
             # The owner's own arrangement of the page, answered only to the
             # client that asked for it — `private`, not `emit`, for the same

@@ -243,12 +243,14 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
     cheaper. A row whose `at` carries no zone is this box's local time — the
     backfilled bench arms are written that way (`background/backfill_runs.py`).
 
+    Money only: a `claude` tier's row counts as a run but adds no dollars, since
+    the subscription bills none and its figure is list price.
+
     `unfenced_*` is the part of that spend the cloud ledger does not already
-    hold: a `claude` tier never crosses the egress fence, and a row written
-    before D.43 called OpenRouter directly, so neither has a ledger row. It is
-    the only part the day's total may add to the fenced figure — a row marked
-    `fenced` is the same money seen from the lane's side. A row with no `fenced`
-    key predates D.43 and counts as unfenced.
+    hold: a row written before D.43 called OpenRouter directly, so it has no
+    ledger row. It is the only part the day's total may add to the fenced
+    figure — a row marked `fenced` is the same money seen from the lane's side.
+    A row with no `fenced` key predates D.43 and counts as unfenced.
     """
     today = datetime.now().astimezone().date().isoformat()
     by_day: dict[str, float] = {}
@@ -268,12 +270,16 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
         day = _local_day(row.get("at", ""))
         if day is None:
             continue
+        if day == today:
+            runs_today += 1
+        # A claude tier runs on the subscription: its figure is list price
+        # nobody bills, and the owner does not count it (2026-09-27).
+        if row.get("runner") == "claude":
+            continue
         cost = row.get("cost_usd") or 0.0
         by_day[day] = by_day.get(day, 0.0) + cost
         if not row.get("fenced"):
             unfenced[day] = unfenced.get(day, 0.0) + cost
-        if day == today:
-            runs_today += 1
     month = today[:7]
     return {
         "spent_today_usd": round(by_day.get(today, 0.0), 4),
@@ -354,6 +360,8 @@ def demo() -> None:
                     {"at": now.replace(microsecond=0).replace(tzinfo=None).isoformat(),
                      "tier": "gemma4", "cost_usd": 0.5, "fenced": False},
                     {"at": now.isoformat(), "tier": "before-d43", "cost_usd": 0.25},
+                    {"at": now.isoformat(), "tier": "sonnet", "runner": "claude",
+                     "cost_usd": 4.0, "fenced": False},
                     {"at": "2001-01-02T03:04:05+00:00", "tier": "old", "cost_usd": 9.0},
                 )
             )
@@ -364,10 +372,10 @@ def demo() -> None:
             "spent_today_usd": 2.25,
             "spent_this_month_usd": 2.25,
             # The fenced $1.50 is already a cloud-ledger row; only the other two
-            # may be added into the day's total.
+            # may be added into the day's total. The claude row is a run, not money.
             "unfenced_today_usd": 0.75,
             "unfenced_this_month_usd": 0.75,
-            "runs_today": 3,
+            "runs_today": 4,
         }, totals
         assert run_totals(root / "never-written.jsonl")["runs_today"] == 0
     print("OK: agent spend")

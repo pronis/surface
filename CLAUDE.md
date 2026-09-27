@@ -54,6 +54,8 @@ own rules are in `../CLAUDE.md`.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.
 - Escape belongs to the window ("shrink to the orb") and the toplevel decides it before the page is offered the key, so `preventDefault()` never reaches it: an open `<dialog>` or a focused terminal keeps Escape only by claiming the keyboard through `cockpit/keyboard.js`.
 - That claim is computed in one place from the whole page, never posted per event — two owners sending their own claim and free race, and the loser's press closes the overlay and the cockpit behind it.
+- A button whose click removes it (an approval card's) cancels its `mousedown`, so it never takes focus: the focus falls to `<body>` with it, out of the terminal and freeing Escape.
+- `.terminal-panel.max` sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a terminal is maximised (`style.css`).
 - A documentation file written as a page (`docs/*.html`, `kind: "html"` in the manifest) opens in an `iframe` with `sandbox="allow-scripts"` and `srcdoc`, never the Markdown renderer.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).

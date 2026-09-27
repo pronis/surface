@@ -891,6 +891,10 @@ function approvalCard(id, value) {
     const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
     b.dataset.decision = decision;
     b.disabled = answered;
+    // Clicked, never focused: the card goes the moment it is answered, and the
+    // focus it took would fall to <body> with it — out of the terminal the
+    // owner was typing in, and freeing Escape to shrink the window.
+    b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => answer(id, decision);
     buttons.append(b);
   }

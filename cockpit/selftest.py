@@ -1214,6 +1214,19 @@ NOTICES = """(() => ({
   }),
 }))()"""
 
+#: The shown terminal's centre, its maximise button, and whether it holds the
+#: keyboard.
+TERM_FOCUS = """(() => {
+  const s = document.querySelector('#terminal-screen .term-tab:not([hidden]) .xterm-screen');
+  const m = document.getElementById('terminal-max').getBoundingClientRect();
+  const r = s && s.getBoundingClientRect();
+  const a = document.activeElement;
+  return {x: r && r.width && r.x + r.width / 2, y: r && r.y + r.height / 2,
+          mx: m.x + m.width / 2, my: m.y + m.height / 2,
+          focused: document.getElementById('terminal-screen').contains(a),
+          active: a && (a.tagName + '.' + a.className)};
+})()"""
+
 BUTTON = """(() => {
   const b = document.querySelector('.approval button.approve');
   if (!b) return null;
@@ -2844,15 +2857,22 @@ def main() -> int:
         # A parked call reaches the owner on a page with no approvals panel:
         # coding carries none, so both rows float under the header, newest
         # first, and the Approve on the top card answers that row. Every
-        # connection replays FRAMES, so a-1 is pending again on this load.
+        # connection replays FRAMES, so a-1 is pending again on this load. A
+        # terminal is on screen and typed into, which is how the owner meets one.
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
-                     "&token=selftest&mode=coding")
+                     f"&token=selftest&mode=coding&terminal={live[-1]}")
         floated = until(lambda: cdp.evaluate(NOTICES),
                         lambda n: n.get("mode") == "coding" and n.get("ids") == ["a-2", "a-1"], 10)
         if floated.get("panel") or floated.get("ids") != ["a-2", "a-1"]:
             return fail(f"coding did not float both approvals, newest first: {floated}")
-        top = floated["approve"][0]
+        term = until(lambda: cdp.evaluate(TERM_FOCUS), lambda t: bool(t and t.get("x")), 10)
+        if not term:
+            return fail(f"coding never showed the {live[-1]} terminal to type into")
+        cdp.click(term["x"], term["y"])
+        if not until(lambda: cdp.evaluate(TERM_FOCUS), lambda t: t["focused"], 5)["focused"]:
+            return fail("a click on the terminal did not focus it")
+        top = cdp.evaluate(NOTICES)["approve"][0]  # the cards may have settled since
         on_top = cdp.evaluate(TOPMOST % (top["x"], top["y"]))
         if not on_top or "approve" not in (on_top.get("cls") or ""):
             return fail(f"something covers the floated Approve at {top}: {on_top}")
@@ -2862,7 +2882,23 @@ def main() -> int:
             return fail(f"the answered notice did not go: {cleared}")
         if posted[-1:] != ["/v1/approvals/a-2/approve"]:
             return fail(f"the floated Approve did not reach the approvals REST: {posted}")
-        notice_line = f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left"
+        # Answering is not a move out of the terminal: the button that goes away
+        # with its card must not take the keyboard with it to <body>, where the
+        # next keystrokes vanish and Escape is the window's again.
+        after = cdp.evaluate(TERM_FOCUS)
+        if not after["focused"]:
+            return fail(f"Approve left the keyboard on {after['active']}, not the terminal")
+        # Up close, the terminal covers the page, and a parked call must still
+        # float over it: the agent in that terminal is what is waiting on it.
+        cdp.click(term["mx"], term["my"])
+        up_close = until(lambda: cdp.evaluate(NOTICES), lambda n: len(n.get("approve", [])) == 1, 5)
+        left = up_close["approve"][0]
+        covered = cdp.evaluate(TOPMOST % (left["x"], left["y"]))
+        cdp.click(term["mx"], term["my"])
+        if not covered or "approve" not in (covered.get("cls") or ""):
+            return fail(f"the maximised terminal covers the floated Approve: {covered}")
+        notice_line = (f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left, "
+                       "the terminal kept the keyboard, and up close the card stays on top")
 
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those

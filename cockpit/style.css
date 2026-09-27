@@ -288,6 +288,9 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   margin-top: 8px; pointer-events: none;
 }
 .notify-stack > * { pointer-events: auto; }
+/* A maximised terminal (z-index 20) covers the page, and a parked call is most
+   often its own agent waiting: the cards stay over it. */
+body:has(.terminal-panel.max) .notify-stack { z-index: 21; }
 /* A finished box draws nothing here at all (app.js hides it): the title's dot
    already says installed, and a card repeating it is a fact nobody asked for. */
 .setup {

@@ -14,13 +14,13 @@ Two things shape what this module is:
     file-read primitive on the whole disk, which is the mistake `notes.py`
     spends its containment check avoiding — a manifest does not have the
     problem to solve.
-  - **Editable means "this box runs on it".** `SOUL.md` and `USER.md` are the
-    composition's own identity and are saved through the same guard the face
-    already used: refused over the prompt's cap, checked for audience tags,
-    and followed by a rewrite of the per-audience personas. The `CLAUDE.md`
-    files govern coding agents rather than this box, and the documentation
-    describes what was built — both are read-only here, and are edited in the
-    repo through a diff like any other code.
+  - **Every entry is editable; only the prompt's own files are guarded.**
+    `SOUL.md` and `USER.md` are the composition's identity and save through
+    the guard the face already used: refused over the prompt's cap, checked
+    for audience tags, and followed by a rewrite of the per-audience personas.
+    Everything else (the `CLAUDE.md` files, the documentation) is written as
+    typed, bounded only by `MAX_BYTES`. A save lands in the working tree and
+    is not committed: the checkout is dirty until someone commits it.
 
 The two tabs are the same split the owner reads them by: what an agent is
 handed (Instructions) against what a person goes looking for (Documentation).
@@ -59,15 +59,11 @@ class Entry:
     relative: str
     tab: str
     group: str
-    #: 0 for a read-only entry; the prompt's cap for one this box runs on.
+    #: The prompt's cap for a file this box runs on; 0 for one it does not.
     max_chars: int = 0
     #: "markdown" for a file the reader renders as prose, "html" for a page
     #: that was written as a page and is shown as one.
     kind: str = "markdown"
-
-    @property
-    def editable(self) -> bool:
-        return self.max_chars > 0
 
 
 _AGENT = "Coding agents run on"
@@ -147,7 +143,7 @@ def index() -> dict:
                 "id": entry.id,
                 "title": entry.title,
                 "blurb": entry.blurb,
-                "editable": entry.editable,
+                "editable": True,
                 "kind": entry.kind,
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
@@ -180,33 +176,38 @@ def read(entry_id: object) -> dict:
         "text": text,
         "chars": len(text),
         "max_chars": entry.max_chars,
-        "editable": entry.editable,
+        "editable": True,
         "kind": entry.kind,
         "drift": False,
     }
 
 
 def write(entry_id: object, text: object) -> dict:
-    """Save an entry this box runs on, with the constitution's own guard."""
+    """Save one entry; a file the prompt reads gets the constitution's guard."""
     entry = _entry(entry_id)
     if entry.id == "soul":
         return {"id": entry.id, "editable": True, **soul.write(text)}
-    if not entry.editable:
-        raise LibraryError(f"{entry.title} is read-only here — edit it in the repo")
     if not isinstance(text, str) or not text.strip():
         raise LibraryError(f"an empty {entry.title} is not a save")
-    if len(text) > entry.max_chars:
-        raise LibraryError(
-            f"{len(text)} chars is over the prompt's {entry.max_chars} — the "
-            "middle would be truncated out of every turn"
-        )
-    soul.check(text)  # refuses before anything reaches disk
+    if len(text.encode("utf-8")) > MAX_BYTES:
+        raise LibraryError(f"{entry.title} is over {MAX_BYTES} bytes")
+    if entry.max_chars:
+        if len(text) > entry.max_chars:
+            raise LibraryError(
+                f"{len(text)} chars is over the prompt's {entry.max_chars} — the "
+                "middle would be truncated out of every turn"
+            )
+        soul.check(text)  # refuses before anything reaches disk
     target = path_of(entry)
-    tmp = target.with_suffix(".md.tmp")
+    if not target.is_file():
+        # The index leaves a missing file out; a save must not create one.
+        raise LibraryError(f"{entry.title} is not on this box")
+    tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
     result = read(entry.id)
-    result["personas"] = soul.compose()
+    if entry.max_chars:
+        result["personas"] = soul.compose()
     return result
 
 

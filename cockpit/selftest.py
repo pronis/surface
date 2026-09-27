@@ -239,15 +239,15 @@ layout_frames: list[dict] = []
 # Every {type:"library.save"} the face's editor sent, the index the fake answers
 # a {type:"library"} with, and the two files it will hand over. `library.py` and
 # `soul.py` are what really produce these shapes; here the constitution only has
-# to be long enough to edit, and the read-only file only has to be prose.
-soul_frames: list[dict] = []
+# to be long enough to edit, and the CLAUDE.md only has to be prose.
+library_frames: list[dict] = []
 SOUL_VIEW = {
     "id": "soul", "editable": True,
     "path": "/tmp/SOUL.md", "title": "SOUL.md", "max_chars": 12000, "drift": True,
     "text": "# SOUL.md — constitution\n\n## The owner's rulebook\n\nKeep the source.\n",
 }
 CLAUDE_VIEW = {
-    "id": "claude", "editable": False, "path": "/tmp/CLAUDE.md", "title": "CLAUDE.md",
+    "id": "claude", "editable": True, "path": "/tmp/CLAUDE.md", "title": "CLAUDE.md",
     "max_chars": 0, "drift": False,
     # Hard-wrapped the way the real files are: one paragraph over two lines, a
     # code span broken across them, and a bullet with an indented continuation.
@@ -260,21 +260,21 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "soul", "title": "SOUL.md", "blurb": "The constitution", "editable": True},
         ]},
         {"title": "Coding agents run on", "entries": [
-            {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": False},
+            {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
     {"id": "documentation", "title": "Documentation", "groups": [
         {"title": "How it is put together", "entries": [
-            {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": False},
+            {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
         ]},
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
-             "editable": False, "kind": "html"},
+             "editable": True, "kind": "html"},
         ]},
     ]},
 ]}
 PAGE_VIEW = {
-    "id": "blueprint", "editable": False, "path": "/tmp/hai-os-blueprint.html",
+    "id": "blueprint", "editable": True, "path": "/tmp/hai-os-blueprint.html",
     "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "html",
     "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>",
 }
@@ -699,10 +699,12 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "library.save":
                 # Mirrors library.write(): answers with the file as it now
                 # stands, which is what re-baselines the editor's Save button.
-                soul_frames.append(message)
-                reply = {"type": "CUSTOM", "name": "library.saved",
-                         "value": {**SOUL_VIEW, "text": message.get("text"), "drift": False,
-                                   "personas": "owner    SOUL.md, USER.md"}}
+                library_frames.append(message)
+                saved = {**LIBRARY_FILES[message.get("id")], "text": message.get("text"),
+                         "drift": False}
+                if saved.get("max_chars"):
+                    saved["personas"] = "owner    SOUL.md, USER.md"
+                reply = {"type": "CUSTOM", "name": "library.saved", "value": saved}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "layout.save":
@@ -1527,9 +1529,9 @@ def main() -> int:
         # The face is the handle on what the box runs under. `library.py` and
         # `soul.py` are graded against the disk by the unit tests; what only a
         # browser can grade is that a click on the avatar opens the index, that
-        # the two tabs show and hide their own groups, that a read-only file
-        # renders rather than opening a textarea, and that Save puts the typed
-        # text on the wire.
+        # the two tabs show and hide their own groups, that a CLAUDE.md renders
+        # rather than opening a textarea until Edit is pressed, and that Save
+        # puts the typed text on the wire.
         # hai_window.py takes Escape off the toplevel unless the page claims the
         # keyboard, so the claim is what keeps one press inside the overlay
         # instead of collapsing the whole cockpit behind it. There is no
@@ -1599,7 +1601,7 @@ def main() -> int:
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")
 
-        # A read-only file renders as prose and offers no way to write it.
+        # A CLAUDE.md renders as prose first, and Edit is the way to write it.
         missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Instructions"))
         if missed:
             return fail(missed)
@@ -1618,7 +1620,7 @@ def main() -> int:
                 " room: r.clientWidth - 37}; })()"),
             lambda v: bool(v and v.get("md")), 5)
         if not read_only or read_only.get("edit"):
-            return fail(f"a read-only file opened in an editor: {read_only}")
+            return fail(f"a CLAUDE.md opened as source before Edit was pressed: {read_only}")
         # A hard-wrapped source line is not a paragraph break, and prose takes
         # the reader's whole width rather than a column down its left half.
         if read_only.get("paras") != 1 or read_only.get("code") != ["[memory] default_backend"]:
@@ -1629,6 +1631,28 @@ def main() -> int:
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
+        shot.with_name("cockpit-library-file.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        missed = cdp.evaluate(library_click_expr("#reader .reader-bar .reader-back", "Edit"))
+        if missed:
+            return fail(f"a CLAUDE.md rendered with no Edit: {missed}")
+        source = until(lambda: cdp.evaluate(SOUL_OPEN), lambda v: bool(v and v.get("text")), 5)
+        if not source or source.get("text") != CLAUDE_VIEW["text"]:
+            return fail(f"Edit did not open the CLAUDE.md's source: {source}")
+        if "/" in cdp.evaluate("document.querySelector('#reader .reader-count').textContent"):
+            return fail("a file no prompt reads was counted against a cap")
+        edited_claude = CLAUDE_VIEW["text"] + "- a rule typed in the cockpit\n"
+        refused = cdp.evaluate(soul_edit_expr(edited_claude))
+        if refused:
+            return fail(refused)
+        until(lambda: library_frames, lambda f: bool(f), 5)
+        if not library_frames or library_frames[-1] != {
+                "type": "library.save", "id": "claude", "text": edited_claude}:
+            return fail(f"the CLAUDE.md save did not arrive intact: {library_frames}")
+        saved = until(lambda: cdp.evaluate(SOUL_OPEN),
+                      lambda v: bool(v and v.get("status").startswith("Saved")), 5)
+        if not saved or saved.get("status") != "Saved" or not saved.get("disabled"):
+            return fail(f"the CLAUDE.md save did not settle: {saved}")
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
         if missed:
             return fail(missed)
@@ -1650,9 +1674,9 @@ def main() -> int:
         refused = cdp.evaluate(soul_edit_expr(edited))
         if refused:
             return fail(refused)
-        until(lambda: soul_frames, lambda f: bool(f), 5)
-        if not soul_frames or soul_frames[-1].get("text") != edited:
-            return fail(f"library.save did not arrive at the fake gateway intact: {soul_frames}")
+        until(lambda: library_frames, lambda f: bool(f) and f[-1].get("id") == "soul", 5)
+        if library_frames[-1].get("text") != edited:
+            return fail(f"library.save did not arrive at the fake gateway intact: {library_frames}")
         saved = until(lambda: cdp.evaluate(SOUL_OPEN),
                       lambda v: bool(v and v.get("status").startswith("Saved")), 5)
         if not saved or "owner    SOUL.md" not in saved.get("status", ""):

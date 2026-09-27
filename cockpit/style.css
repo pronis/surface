@@ -753,7 +753,6 @@ button[disabled] { cursor: default; opacity: .5; }
 .reader-row:hover { border-color: var(--hair); background: var(--layer-2); }
 .reader-row-title { color: var(--ink); font-size: var(--fs-3); }
 .reader-row-blurb { flex: 1; color: var(--dim); font-size: var(--fs-2); }
-.reader-row-tag { color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; }
 /* A page shown as a page: the frame fills what the reader gives it, minus the
    row the back button sits in, and keeps its own white ground. */
 .reader-frame {
@@ -765,6 +764,9 @@ button[disabled] { cursor: default; opacity: .5; }
   margin: 0 0 12px; padding: 3px 10px; border-radius: var(--r-s);
   color: var(--dim); font-size: var(--fs-2);
 }
+
+.reader-bar { display: flex; gap: 8px; margin: 0 0 12px; }
+.reader-bar .reader-back { margin: 0; }
 
 /* A note, as prose, across the reader's whole width. */
 .md-h { margin: 18px 0 6px; font-size: var(--fs-4); color: var(--ink); letter-spacing: var(--track-tight); text-transform: none; }

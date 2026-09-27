@@ -1536,22 +1536,24 @@ function custom(ev) {
     if (value.error) readerMessage(value.error);
     else {
       const host = openReader(value.title, value.path);
-      if (value.editable) {
+      const edit = () => {
         fileEditor = renderEditor(
           host,
           { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
           (text) => send({ type: "library.save", id: value.id, text }),
         );
-      } else if (value.kind === "html") {
+        readerBack(host, openLibrary);
+      };
+      // A file the prompt reads verbatim opens as its source; everything else
+      // is read far more than written, so it renders and offers an Edit.
+      if (value.max_chars) edit();
+      else {
         // A page keeps its own layout: it was written as one, and the Markdown
         // renderer would only show its tags.
-        renderDocPage(host, value.text);
-      } else {
-        // Read-only means it governs coding agents or describes what was built:
-        // both are prose to read, so they render rather than open in a textarea.
-        renderMarkdown(host, value.text);
+        if (value.kind === "html") renderDocPage(host, value.text);
+        else renderMarkdown(host, value.text);
+        readerBack(host, openLibrary, edit);
       }
-      readerBack(host, openLibrary);
     }
   } else if (ev.name === "library.saved") {
     // The save answers with the file as it now stands, so a refusal leaves the

@@ -74,11 +74,11 @@ def test_a_file_this_box_does_not_have_is_left_out(box):
     assert "claude-voice" not in entries(library.index(), library.INSTRUCTIONS)
 
 
-def test_only_what_the_box_runs_on_is_editable(box):
-    shown = entries(library.index(), library.INSTRUCTIONS)
-    assert shown["soul"]["editable"] is True
-    assert shown["user"]["editable"] is True
-    assert shown["claude"]["editable"] is False
+def test_every_entry_is_editable(box):
+    index = library.index()
+    shown = {**entries(index, library.INSTRUCTIONS), **entries(index, library.DOCUMENTATION)}
+    assert shown, "an empty index proves nothing"
+    assert all(entry["editable"] is True for entry in shown.values())
 
 
 def test_reading_the_constitution_goes_through_soul(box):
@@ -95,10 +95,33 @@ def test_a_page_cannot_name_its_own_file(box):
             library.read(asked)
 
 
-def test_a_read_only_file_is_refused_a_save(box):
-    with pytest.raises(LibraryError, match="read-only"):
-        library.write("claude", "# hai-os\n\nAnything.\n")
-    assert (box / "CLAUDE.md").read_text().startswith("# hai-os")
+def test_a_claude_md_saves_as_typed_without_the_prompts_guard(box, monkeypatch):
+    monkeypatch.setattr(library.soul, "check", lambda text: pytest.fail("not a prompt file"))
+    monkeypatch.setattr(library.soul, "compose", lambda: pytest.fail("no persona reads it"))
+    edited = "# hai-os\n\nNo audience tags here." + "x" * library.USER_MAX_CHARS + "\n"
+
+    out = library.write("claude", edited)
+
+    assert (box / "CLAUDE.md").read_text() == edited
+    assert out["text"] == edited and "personas" not in out
+    assert not list(box.glob("*.tmp")), "the temporary file was left behind"
+
+
+def test_a_page_saves_under_its_own_name(box):
+    library.write("handbook", "<!DOCTYPE html><title>edited</title>")
+    assert (box / "docs/HAI-OS.html").read_text() == "<!DOCTYPE html><title>edited</title>"
+
+
+def test_a_save_never_creates_a_file_the_box_does_not_have(box):
+    with pytest.raises(LibraryError, match="not on this box"):
+        library.write("claude-voice", "# hai-voice\n")
+    assert not (box / "hai-voice").exists()
+
+
+def test_a_save_over_the_size_bound_is_refused(box):
+    with pytest.raises(LibraryError, match="bytes"):
+        library.write("readme", "x" * (library.MAX_BYTES + 1))
+    assert (box / "README.md").read_text() == "# HAI OS\n"
 
 
 def test_a_user_model_over_the_prompts_cap_never_reaches_disk(box):

@@ -267,10 +267,10 @@ function inline(text) {
 export { when as readerWhen };
 
 /* -- an editable file ------------------------------------------------------
-   The one thing in the reader that writes: the constitution, opened from the
-   face. A textarea and a Save, not a Markdown editor — the file is prose the
-   owner wrote and the prompt reads verbatim, so what he edits is what the
-   model gets, with nothing rendering in between to disagree about.
+   The one thing in the reader that writes: any file in the library, opened
+   from the face. A textarea and a Save, not a Markdown editor — the files are
+   prose the owner wrote and an agent reads verbatim, so what he edits is what
+   the model gets, with nothing rendering in between to disagree about.
 
    The counter is not decoration. Past `max`, the engine truncates the middle
    out of the constitution on every turn and nothing downstream can see it, so
@@ -289,8 +289,9 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
   save.type = "button";
   const status = node("span", "reader-note");
   const tally = () => {
-    count.textContent = `${area.value.length} / ${max} characters`;
-    const over = area.value.length > max;
+    // No `max` means no prompt reads the file, so there is no cap to count to.
+    count.textContent = max ? `${area.value.length} / ${max} characters` : `${area.value.length} characters`;
+    const over = max > 0 && area.value.length > max;
     count.classList.toggle("over", over);
     save.disabled = over || !area.value.trim() || area.value === text;
   };
@@ -355,7 +356,6 @@ export function renderLibrary(host, data, onPick) {
         row.append(
           node("span", "reader-row-title", entry.title),
           node("span", "reader-row-blurb", entry.blurb || ""),
-          node("span", "reader-row-tag", entry.editable ? "editable" : "read-only"),
         );
         row.onclick = () => onPick(entry);
         pane.append(row);
@@ -371,10 +371,17 @@ export function renderLibrary(host, data, onPick) {
   select(0);
 }
 
-/** A way back to the index from a file, put above whatever was rendered. */
-export function readerBack(host, onBack) {
+/** A way back to the index from a file, put above whatever was rendered,
+    and an Edit beside it when the file is shown rendered rather than as source. */
+export function readerBack(host, onBack, onEdit) {
   const back = node("button", "reader-back", "‹ All files");
   back.type = "button";
   back.onclick = onBack;
-  host.prepend(back);
+  if (!onEdit) return host.prepend(back);
+  const edit = node("button", "reader-back", "Edit");
+  edit.type = "button";
+  edit.onclick = onEdit;
+  const bar = node("div", "reader-bar");
+  bar.append(back, edit);
+  host.prepend(bar);
 }

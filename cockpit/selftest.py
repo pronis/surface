@@ -1162,6 +1162,18 @@ DISMISS_SETUP = """(() => {
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 })()"""
 
+#: The approvals floated into #notify-stack on a page without the panel, and
+#: where each one's Approve is, newest first as the page draws them.
+NOTICES = """(() => ({
+  mode: document.body.dataset.mode,
+  panel: !document.querySelector('[data-surface="approvals"]').hidden,
+  ids: [...document.querySelectorAll('#approval-notices .approval')].map(a => a.dataset.approval),
+  approve: [...document.querySelectorAll('#approval-notices .approval button.approve')].map(b => {
+    const r = b.getBoundingClientRect();
+    return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+  }),
+}))()"""
+
 BUTTON = """(() => {
   const b = document.querySelector('.approval button.approve');
   if (!b) return null;
@@ -2701,6 +2713,29 @@ def main() -> int:
         # not exist is this leg's own fixture, not the page's normal state.
         cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")
 
+        # A parked call reaches the owner on a page with no approvals panel:
+        # coding carries none, so both rows float under the header, newest
+        # first, and the Approve on the top card answers that row. Every
+        # connection replays FRAMES, so a-1 is pending again on this load.
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=coding")
+        floated = until(lambda: cdp.evaluate(NOTICES),
+                        lambda n: n.get("mode") == "coding" and n.get("ids") == ["a-2", "a-1"], 10)
+        if floated.get("panel") or floated.get("ids") != ["a-2", "a-1"]:
+            return fail(f"coding did not float both approvals, newest first: {floated}")
+        top = floated["approve"][0]
+        on_top = cdp.evaluate(TOPMOST % (top["x"], top["y"]))
+        if not on_top or "approve" not in (on_top.get("cls") or ""):
+            return fail(f"something covers the floated Approve at {top}: {on_top}")
+        cdp.click(top["x"], top["y"])
+        cleared = until(lambda: cdp.evaluate(NOTICES), lambda n: n.get("ids") == ["a-1"], 10)
+        if cleared.get("ids") != ["a-1"]:
+            return fail(f"the answered notice did not go: {cleared}")
+        if posted[-1:] != ["/v1/approvals/a-2/approve"]:
+            return fail(f"the floated Approve did not reach the approvals REST: {posted}")
+        notice_line = f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left"
+
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those
         # two navigations reloaded it in research, and the catalog the panels
@@ -2738,6 +2773,7 @@ def main() -> int:
               f"at x9/y9, gateway document passes layout.py's validate() ({edit_shot})")
         print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
+        print(f"ok notices   {notice_line}")
         print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
         print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "
               f"UNVERIFIED claim flagged")

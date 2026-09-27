@@ -40,6 +40,7 @@ const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 const $ = (id) => document.getElementById(id);
 const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
+  approvalNotices: $("approval-notices"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
   avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
   panels: $("panels"), panelsCount: $("panels-count"),
@@ -69,6 +70,7 @@ const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
   runs: new Map(),       // runId -> ledger row
   approvals: new Map(),  // approvalId -> request payload
+  answering: new Set(),  // approvalIds answered here and not yet resolved: their buttons stay dead
   senses: [],            // Spec 2's ingest contract, triaged, most recent first
   panels: [],            // a2ui.panel values, most recent first
   page: null,            // a2ui.page value, the one authored dashboard page (PAGE_FORMAT.md)
@@ -810,43 +812,71 @@ function approvalWhat(value, fallback) {
     || value.capability || value.summary || value.description || fallback;
 }
 
+/** One pending approval as a card with its Approve and Deny, the same card in
+    the panel and in #notify-stack. */
+function approvalCard(id, value) {
+  const card = node("div", "approval");
+  card.dataset.approval = id;
+  const payload = value.payload || {};
+  card.append(node("h3", null, String(approvalWhat(value, "action"))));
+  const who = payload.agent || value.agent_name || value.agent || value.agent_id;
+  const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
+  card.append(meta);
+  const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
+  if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
+  const buttons = node("div", "buttons");
+  const answered = model.answering.has(id);
+  card.classList.toggle("answered", answered);
+  for (const decision of ["approve", "deny"]) {
+    const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
+    b.dataset.decision = decision;
+    b.disabled = answered;
+    b.onclick = () => answer(id, decision);
+    buttons.append(b);
+  }
+  card.append(buttons);
+  return card;
+}
+
 function renderApprovals() {
   el.approvals.replaceChildren();
   el.approvalsCount.textContent = model.approvals.size;
   el.approvalsCount.classList.toggle("hot", model.approvals.size > 0);
-  if (!model.approvals.size) {
-    el.approvals.append(node("p", "empty", "Nothing waiting."));
-    return;
-  }
-  for (const [id, value] of model.approvals) {
-    const card = node("div", "approval");
-    card.dataset.approval = id;
-    const payload = value.payload || {};
-    card.append(node("h3", null, String(approvalWhat(value, "action"))));
-    const who = payload.agent || value.agent_name || value.agent || value.agent_id;
-    const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
-    card.append(meta);
-    const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
-    if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
-    const buttons = node("div", "buttons");
-    for (const decision of ["approve", "deny"]) {
-      const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
-      b.dataset.decision = decision;
-      b.onclick = () => answer(id, decision, b);
-      buttons.append(b);
-    }
-    card.append(buttons);
-    el.approvals.append(card);
+  if (!model.approvals.size) el.approvals.append(node("p", "empty", "Nothing waiting."));
+  for (const [id, value] of model.approvals) el.approvals.append(approvalCard(id, value));
+  renderApprovalNotices();
+}
+
+/* A parked call is a question an agent is waiting on, so on a page without the
+   approvals panel (coding, research, board) it floats in #notify-stack under
+   the header. The orb's own Approve/Deny card cannot stand in: hai_window.py
+   draws it only at the orb's size, and this page replaces the avatar page that
+   feeds it. Newest first: an older row is usually one its agent already gave up
+   waiting on (omp_hook.js's APPROVAL_WAIT_MS), still answerable for its retry.
+   On a page that carries the panel the panel is the answer, and a second copy
+   would sit over it. */
+const NOTICE_APPROVALS_MAX = 3;
+
+function renderApprovalNotices() {
+  const panel = el.approvals.closest("[data-surface]");
+  const waiting = panel && !panel.hidden ? [] : [...model.approvals].reverse();
+  el.approvalNotices.replaceChildren(
+    ...waiting.slice(0, NOTICE_APPROVALS_MAX).map(([id, value]) => approvalCard(id, value)));
+  if (waiting.length > NOTICE_APPROVALS_MAX) {
+    el.approvalNotices.append(node("p", "more", `${waiting.length - NOTICE_APPROVALS_MAX} more waiting`));
   }
 }
+
+// layout.js announces every page it shows, which is when the panel comes and goes.
+document.addEventListener("hai:layout", renderApprovalNotices);
 
 /** The answer is not an AG-UI event: the gateway POSTs it to
     /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —
     so the page never holds the upstream key. */
-function answer(id, decision, button) {
+function answer(id, decision) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  button.closest(".approval").classList.add("answered");
-  for (const b of button.closest(".buttons").children) b.disabled = true;
+  model.answering.add(id);
+  renderApprovals();
   socket.send(JSON.stringify({ type: "approval", id, decision }));
 }
 
@@ -1301,6 +1331,7 @@ function custom(ev) {
   } else if (ev.name === "approval.resolved") {
     const id = approvalId(value);
     model.approvals.delete(id);
+    model.answering.delete(id);
     renderApprovals();
     pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp);
   } else if (ev.name === "security.event") {
@@ -1343,11 +1374,8 @@ function custom(ev) {
     pushRow("page", (value && value.component) || "page", "", ev.timestamp);
   } else if (ev.name === "approval.failed") {
     const id = approvalId(value);
-    const card = el.approvals.querySelector(`[data-approval="${CSS.escape(id)}"]`);
-    if (card) {
-      card.classList.remove("answered");
-      for (const b of card.querySelectorAll(".buttons button")) b.disabled = false;
-    }
+    model.answering.delete(id);
+    renderApprovals();
     pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
   } else if (ev.name === "voice.toggle") {
     /* The global hotkey, arriving from the compositor by way of the gateway

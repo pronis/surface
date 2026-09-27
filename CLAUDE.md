@@ -28,6 +28,7 @@ own rules are in `../CLAUDE.md`.
 - A Gtk.Box takes no clicks: a card that must be clickable is wrapped in a `Gtk.EventBox` with `set_visible_window(False)`, and the handler defers the work with `GLib.idle_add` because opening the cockpit destroys the card it fired from.
 - A GTK card built and packed with `show()` shows an empty box: `show_all()` on the card, then hide the lines with no text, or the stack draws as padding.
 - `/v1/approvals/pending` nests the tool, the agent and the arguments inside `payload` and leaves the sentence in `description`; a surface reading the top level alone names no tool.
+- With the cockpit open that card is never drawn, so the cockpit floats pending approvals in its own `#notify-stack` — only on a page without the approvals panel, which keeps a page-wide `.approval` count at one card per row (`renderApprovalNotices`).
 
 ## WebKitGTK
 

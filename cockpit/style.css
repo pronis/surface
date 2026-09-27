@@ -297,6 +297,15 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 .setup[hidden] { display: none; }
+/* A parked approval floated here (app.js renderApprovalNotices): the panel's
+   own card, made opaque and lifted, since it sits over whatever panel is below. */
+.approval-notices { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.approval-notices:empty { display: none; }
+.approval-notices .approval {
+  width: min(360px, 100%); background: var(--layer-1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+.approval-notices .more { margin: 0; color: var(--dim); font-size: var(--fs-2); }
 .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .setup .chip-label { color: var(--warn); }
 .setup-chips { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -25,6 +25,22 @@ from pathlib import Path
 #: (CLAUDE.md).
 DIALS = ("observer", "assistant", "partner", "experimental")
 
+#: `trust.py`'s `approval_bars` per dial: the highest command class the engine
+#: approves without asking, per execution context. A dial click sets all four
+#: on the engine (`POST /v1/policy/bar`), so turning the dial moves what the
+#: agents may run as well as what they may spend. Pinned by
+#: `background/test_trust.py`.
+BARS: dict[str, dict[str, str]] = {
+    "observer": {"interactive": "write", "autonomous": "none",
+                 "headless": "none", "sandboxed": "none"},
+    "assistant": {"interactive": "write", "autonomous": "read",
+                  "headless": "none", "sandboxed": "destructive"},
+    "partner": {"interactive": "write", "autonomous": "write",
+                "headless": "read", "sandboxed": "destructive"},
+    "experimental": {"interactive": "write", "autonomous": "write",
+                     "headless": "read", "sandboxed": "destructive"},
+}
+
 _DIAL_LINE = re.compile(r'^dial = "[^"]*"$', re.MULTILINE)
 
 

@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import caps, sources
+from hai_surface import caps, dial, sources
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -30,6 +30,21 @@ async def read_until(ws, type_, limit=40):
         if seen[-1]["type"] == type_:
             return seen
     raise AssertionError(f"never saw {type_}, got {[e['type'] for e in seen]}")
+
+
+@pytest.fixture(autouse=True)
+def engine_bars(monkeypatch):
+    """Every bar a dial click would set on the engine, recorded instead of sent:
+    the default engine URL is the live one on this box."""
+    writes: list[dict] = []
+
+    async def write_policy(_config, what, body):
+        assert what == "bar"
+        writes.append(body)
+        return {}
+
+    monkeypatch.setattr(sources, "write_policy", write_policy)
+    return writes
 
 
 @pytest.fixture
@@ -348,7 +363,7 @@ async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_pa
     assert not target.exists()
 
 
-async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
+async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path, engine_bars):
     """The click writes into the same file `sources.read_dial` polls, and
     leaves the rest of the owner's hand-authored file alone."""
     dream_toml = tmp_path / "dream.toml"
@@ -357,7 +372,7 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
     )
     gateway = Gateway(
         Config(
-            tokens={"gateway": TOKEN},
+            tokens={"cockpit": TOKEN},
             host="127.0.0.1",
             port=0,
             dream_toml=str(dream_toml),
@@ -373,7 +388,11 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path):
             await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert answer["name"] == "dial.saved"
-    assert answer["value"] == {"dial": "experimental"}
+    assert answer["value"] == {"dial": "experimental", "bars": dial.BARS["experimental"]}
+    # All four contexts, sandboxed included: the dial is what the engine asks by.
+    assert engine_bars == [{"context": c, "bar": b} for c, b in dial.BARS["experimental"].items()]
+    assert [w["context"] for w in engine_bars] == [
+        "interactive", "autonomous", "headless", "sandboxed"]
     assert dream_toml.read_text() == (
         '[operator.gates]\n# a comment that must survive\ndial = "experimental"\n'
     )
@@ -418,7 +437,7 @@ async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_po
     dream_toml.write_text('[operator.gates]\ndial = "observer"\n')
     gateway = Gateway(
         Config(
-            tokens={"gateway": TOKEN},
+            tokens={"cockpit": TOKEN},
             host="127.0.0.1",
             port=0,
             dream_toml=str(dream_toml),
@@ -455,7 +474,7 @@ async def test_a_dial_click_moves_the_dollar_cap_the_loop_is_held_to(tmp_path):
     dream_toml.write_text(original)
     gateway = Gateway(
         Config(
-            tokens={"gateway": TOKEN},
+            tokens={"cockpit": TOKEN},
             host="127.0.0.1",
             port=0,
             dream_toml=str(dream_toml),
@@ -494,7 +513,7 @@ async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
     published = tmp_path / "cloud-caps.json"
     gateway = Gateway(
         Config(
-            tokens={"gateway": TOKEN},
+            tokens={"cockpit": TOKEN},
             host="127.0.0.1",
             port=0,
             dream_toml=str(dream_toml),
@@ -534,7 +553,7 @@ async def test_an_unknown_dial_is_refused_not_written(tmp_path):
     dream_toml.write_text(original)
     gateway = Gateway(
         Config(
-            tokens={"gateway": TOKEN},
+            tokens={"cockpit": TOKEN},
             host="127.0.0.1",
             port=0,
             dream_toml=str(dream_toml),
@@ -552,6 +571,74 @@ async def test_an_unknown_dial_is_refused_not_written(tmp_path):
     assert answer["name"] == "dial.saved"
     assert "must be one of" in answer["value"]["error"]
     assert dream_toml.read_text() == original
+
+
+async def dial_answer(tmp_path, token: str, tokens: dict) -> tuple[dict, str]:
+    """One dial click to `partner` from a box on `observer`: the answer and the file."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "observer"\n')
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0,
+                             dream_toml=str(dream_toml),
+                             caps_file=str(tmp_path / "cloud-caps.json")))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": token}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "dial.saved"
+    return answer["value"], dream_toml.read_text()
+
+
+async def test_the_agents_own_token_cannot_turn_the_dial(tmp_path, engine_bars):
+    """The dial loosens the engine's bars now, and the metered terminal's child
+    holds the surface token: it must not be able to loosen its own gate."""
+    value, text = await dial_answer(tmp_path, "surface-secret",
+                                    {"cockpit": TOKEN, "surface": "surface-secret"})
+    assert "may not turn the dial" in value["error"]
+    assert text == '[operator.gates]\ndial = "observer"\n'
+    assert engine_bars == []
+
+
+async def test_a_bar_the_engine_refuses_is_named_and_the_rest_still_move(
+        tmp_path, monkeypatch):
+    """An engine older than the sandboxed context answers 422 for that one."""
+    sent: list[dict] = []
+
+    async def write_policy(_config, _what, body):
+        if body["context"] == "sandboxed":
+            raise RuntimeError("engine answered 422: `context` must be one of ...")
+        sent.append(body)
+        return {}
+
+    monkeypatch.setattr(sources, "write_policy", write_policy)
+    value, text = await dial_answer(tmp_path, TOKEN, {"cockpit": TOKEN})
+    assert value["dial"] == "partner"
+    assert value["error"].startswith("partner set, but the engine kept its bar for sandboxed")
+    assert [b["context"] for b in sent] == ["interactive", "autonomous", "headless"]
+    assert 'dial = "partner"' in text
+
+
+async def test_the_agents_own_token_cannot_set_a_cap(tmp_path):
+    dream_toml = tmp_path / "dream.toml"
+    original = '[operator.gates]\ndial = "partner"\n'
+    dream_toml.write_text(original)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0, dream_toml=str(dream_toml),
+                             caps_file=str(tmp_path / "cloud-caps.json")))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": "surface-secret"}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "cap", "field": "per_day_usd", "usd": 900}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert "may not set a cap" in answer["value"]["error"]
+    assert dream_toml.read_text() == original
+    assert not (tmp_path / "cloud-caps.json").exists()
 
 
 async def test_a_notify_message_reaches_every_surface_once(running):

@@ -282,8 +282,40 @@ class Gateway:
         self._publish_caps(written)
         return written
 
-    def _set_cap(self, field: object, value: object) -> float | None:
-        """Set (or clear) one cap of the lit level, then publish the three."""
+    async def turn_dial(self, client: _Client, value: object) -> dict:
+        """Write the dial and its caps, then set the engine's four bars to its own.
+
+        The cockpit's principal only, the same bar as `policy.bar`: the dial
+        now loosens what the agents may run, and the metered terminal's child
+        holds the surface token and can open this socket too.
+
+        The dial is written first and stays written when a bar is refused: the
+        answer then names each context the engine kept, so the panel says the
+        turn was half done instead of reading as a click that did nothing.
+        An engine older than the `sandboxed` context refuses that one bar.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not turn the dial")
+        written = await asyncio.to_thread(self._set_dial, value)
+        kept = []
+        for context, bar in dial.BARS[written].items():
+            try:
+                await sources.write_policy(self.config, "bar", {"context": context, "bar": bar})
+            except Exception as exc:  # noqa: BLE001 - one refused bar must not hide the others
+                kept.append(f"{context} ({exc})")
+        if kept:
+            return {"dial": written,
+                    "error": f"{written} set, but the engine kept its bar for " + "; ".join(kept)}
+        return {"dial": written, "bars": dial.BARS[written]}
+
+    def _set_cap(self, client: _Client, field: object, value: object) -> float | None:
+        """Set (or clear) one cap of the lit level, then publish the three.
+
+        The cockpit's principal only: a cap raised by the agent's own token is
+        money the agent granted itself.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not set a cap")
         lit = sources.read_dial(self.config.dream_toml)
         if lit is None:
             raise caps.CapError(f"no dial set in {self.config.dream_toml}")
@@ -528,9 +560,9 @@ class Gateway:
             # picks the new value up on its next poll and republishes it as
             # `/budget`'s `dial` field the way every other dial change already
             # reaches the panel; nothing here broadcasts it directly.
-            await self.private(
+            await self.private_async(
                 connection, "dial.saved",
-                lambda: {"dial": self._set_dial(message.get("dial"))},
+                lambda: self.turn_dial(client, message.get("dial")),
             )
             # Unconditional, and off the file rather than off the message: a
             # refused click republishes the dial that is still on disk, which
@@ -546,7 +578,7 @@ class Gateway:
                 connection, "cap.saved",
                 lambda: {
                     "field": message.get("field"),
-                    "usd": self._set_cap(message.get("field"), message.get("usd")),
+                    "usd": self._set_cap(client, message.get("field"), message.get("usd")),
                 },
             )
             await self.republish_budget()

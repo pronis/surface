@@ -206,6 +206,8 @@ posted: list[str] = []
 policy_frames: list[dict] = []
 # Every {type:"setup.apply"} the page sends: the keys the owner ticked.
 setup_apply_frames: list[dict] = []
+# Every {type:"dial"} the page sends.
+dial_frames: list[dict] = []
 POLICY_VIEW = {
     "context": "autonomous",
     "bars": {"interactive": "write", "autonomous": "write", "headless": "read"},
@@ -657,6 +659,20 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "setup.read",
                          "value": {**SETUP_VIEW, "applied": applied}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "dial":
+                # Gateway.turn_dial, then the budget republish behind it. Partner
+                # stands for an engine older than the sandboxed context; any other
+                # click is a clean one.
+                dial_frames.append(message)
+                value = {"dial": message.get("dial")}
+                if message.get("dial") == "partner":
+                    value["error"] = ("partner set, but the engine kept its bar for "
+                                      "sandboxed (engine answered 422)")
+                reply = {"type": "CUSTOM", "name": "dial.saved", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                for ev in translator.named(*next(f for f in FRAMES if f[0] == "budget")):
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
@@ -2164,6 +2180,21 @@ def main() -> int:
                         ".some(i => i.checked)"):
             return fail("a key that was added is still drawn ticked")
         print("ok setup     a ticked engine key sent alone, and the card said so", flush=True)
+
+        # A dial click the engine only half made names the bar it kept, and the
+        # budget repaint right behind the answer must not wipe that; a clean
+        # click after it clears the line back to the mode word.
+        mode = "document.getElementById('trust-mode').textContent"
+        cdp.evaluate("document.querySelector('#trust-dial [data-dial=partner]').click()")
+        half = until(lambda: cdp.evaluate(mode), lambda t: "kept its bar" in (t or ""), 5)
+        time.sleep(0.3)  # the republished budget frame, rendered behind the answer
+        if not half or "kept its bar for sandboxed" not in (cdp.evaluate(mode) or ""):
+            return fail(f"a half-made dial click left no note: {cdp.evaluate(mode)!r}")
+        cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
+        cleared = until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
+        if cleared != "normal" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
+            return fail(f"a clean dial click did not clear the note: {cleared!r} {dial_frames}")
+        print("ok trust     a bar the engine kept stays named until a clean click", flush=True)
 
         # The setup card floats over the top-right of the page (#notify-stack,
         # absolute under the header) — which is where the approvals panel sits

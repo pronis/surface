@@ -179,6 +179,11 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
   `blocked`), the cloud spend today and this month or "no cloud route", what the
   coder lane's runs cost, what the owner's own sessions would cost, and the day
   it counts (in the panel's heading). The page fetches nothing itself.
+  Clicking a position writes the dial and its caps, then sets the engine's four
+  approval bars to that position's values (`dial.BARS`), so the dial moves what
+  the agents may run as well as what they may spend. Only the cockpit principal
+  may turn it or set a cap. A bar the engine refuses is named on the mode line
+  until the next clean click (D.57).
 
   Three figures, because this box pays for AI in three unrelated ways, and two
   of them are the day's budget. The **cloud** figure is what crossed

@@ -80,6 +80,7 @@ const model = {
   setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
   setupTicked: new Set(), // engine-config keys ticked on the setup card, not yet sent
   setupNote: "",      // the last add's outcome, shown on the card
+  dialNote: "",       // a dial click the box refused or only half made
   // The three facts the title's dot is: what the socket is, what is impaired,
   // which installer steps are short. Derived, kept here so renderLight() reads
   // them without re-deriving what the two renderers above already have.
@@ -510,7 +511,7 @@ function renderTrust() {
     ? `${usd(spentUsd)}/${usd(capUsd)}`
     : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
-  el.trustMode.textContent = usdMode || "";
+  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote : usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
   // Three token lines, not two: a dial with an allowance, Experimental with
@@ -1414,9 +1415,11 @@ function custom(ev) {
     // dial's caps, the mode they imply — moves on the budget
     // STATE_DELTA the gateway republishes right behind this, so nothing here
     // paints a half-frame of its own. A rejected click (bad name, unreadable
-    // file) is the one case with nothing else to show it, so it borrows the
-    // mode line.
-    if (value.error) el.trustMode.textContent = "dial: " + value.error;
+    // file, a bar the engine kept) is the one case with nothing else to show
+    // it, so it borrows the mode line — held in the model, because the budget
+    // repaint right behind this answer would otherwise wipe it at once.
+    model.dialNote = value.error || "";
+    if (model.dialNote) el.trustMode.textContent = "dial: " + model.dialNote;
   } else if (ev.name === "cap.saved") {
     // Same shape as a dial click: the budget STATE_DELTA behind it repaints
     // the boxes off disk, so a refused number never sits in one looking saved.

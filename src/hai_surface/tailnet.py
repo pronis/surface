@@ -8,8 +8,9 @@ Read-only; tailscale answers from its local daemon, so a down network is
 
 Beside it, the newest commit by each other author across the composition's
 repos (the root and its `hai-*` sidecars), read off the local refs `git_sync`
-keeps fetched. Another author is anyone whose name and email both lack the
-root's `user.name`; EvolveJarvis is left out, its other authors are upstream.
+keeps fetched, and the newest commit the server holds at all. Another author
+is anyone whose name and email both lack the root's `user.name`; EvolveJarvis
+is left out, its other authors are upstream.
 """
 
 from __future__ import annotations
@@ -78,6 +79,14 @@ def fold_commits(logs: dict[str, str], me: str) -> list[dict]:
     return sorted(newest.values(), key=lambda c: _instant(c["at"]), reverse=True)
 
 
+def newest_commit(logs: dict[str, str]) -> dict | None:
+    """The newest of per repo `git log` lines, same format, or None."""
+    rows = [{"who": name, "repo": repo, "at": at, "subject": subject}
+            for repo, log in logs.items() for line in log.splitlines()
+            for at, name, _, subject in [(line.split("\t", 3) + ["", "", ""])[:4]] if at]
+    return max(rows, key=lambda c: _instant(c["at"]), default=None)
+
+
 def _instant(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
 
@@ -97,14 +106,28 @@ async def _run(argv: list[str]) -> tuple[int | None, bytes]:
 
 
 async def commits(root: Path = ROOT) -> list[dict]:
-    repos = [root, *sorted(p for p in root.glob("hai-*") if (p / ".git").exists())]
     _, me = await _run(["git", "-C", str(root), "config", "user.name"])
     logs = {}
-    for repo in repos:
+    for repo in _repos(root):
         _, out = await _run(["git", "-C", str(repo), "log", "--all",
                              "--format=%aI%x09%an%x09%ae%x09%s"])
         logs[repo.name] = out.decode(errors="replace")
     return fold_commits(logs, me.decode().strip())
+
+
+async def server_commit(root: Path = ROOT) -> dict | None:
+    """The newest commit the server holds: the remote-tracking refs, by commit
+    date — the closest git keeps to when a commit reached it."""
+    logs = {}
+    for repo in _repos(root):
+        _, out = await _run(["git", "-C", str(repo), "log", "--remotes", "-1",
+                             "--format=%cI%x09%an%x09%ae%x09%s"])
+        logs[repo.name] = out.decode(errors="replace")
+    return newest_commit(logs)
+
+
+def _repos(root: Path) -> list[Path]:
+    return [root, *sorted(p for p in root.glob("hai-*") if (p / ".git").exists())]
 
 
 async def read(argv: list[str] | None = None) -> dict:
@@ -116,4 +139,5 @@ async def read(argv: list[str] | None = None) -> dict:
         raise RuntimeError(f"tailscale status exited {code} without JSON") from None
     folded = fold(status, os.environ.get(SERVER_ENV) or DEFAULT_SERVER)
     folded["commits"] = await commits()
+    folded["server"]["commit"] = await server_commit()
     return folded

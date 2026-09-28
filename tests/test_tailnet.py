@@ -57,3 +57,13 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
         {"who": "Eve", "repo": "hai-surface", "at": "2026-09-01T00:00:00+00:00",
          "subject": "old"},
     ]
+
+
+def test_server_commit_is_the_newest_instant_across_repos():
+    from hai_surface.tailnet import newest_commit
+    logs = {"hai-os": "2026-09-28T08:00:00+02:00\tA\ta@x\tlater\n",
+            "hai-surface": "2026-09-28T09:00:00+05:00\tB\tb@x\tearlier\n",
+            "hai-hands": ""}
+    assert newest_commit(logs) == {"who": "A", "repo": "hai-os",
+                                   "at": "2026-09-28T08:00:00+02:00", "subject": "later"}
+    assert newest_commit({"hai-os": ""}) is None

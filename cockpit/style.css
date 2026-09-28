@@ -453,7 +453,8 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
    in app.js), so scrolling the panel right reads a line a narrow panel cuts off. */
 .stream { list-style: none; margin: 0; padding: 0; overflow: auto; }
 .row {
-  display: grid; grid-template-columns: 76px 74px 160px auto; gap: 10px; align-items: baseline;
+  /* time (53px of text) | tag (APPROVAL needs 72px) | label, ellipsized | preview */
+  display: grid; grid-template-columns: 56px 74px 112px auto; gap: 10px; align-items: baseline;
   width: max-content; min-width: 100%;
   padding: 4px 4px; border-bottom: 1px solid var(--hair);
 }

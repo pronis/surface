@@ -1572,7 +1572,10 @@ function custom(ev) {
     /* The engine's push channel: a message the system chose to send, rather
        than a reply to a turn. It reached this page already and matched no
        branch here, so it went nowhere — the dock is where it belongs. */
-    const said = [value.summary, value.body].filter(Boolean).join(" — ");
+    // A summary that only repeats the app name ("Claude Code") says nothing
+    // the label column doesn't already.
+    const summary = value.summary === value.app && value.body ? "" : value.summary;
+    const said = [summary, value.body].filter(Boolean).join(" — ");
     showSaid(`${value.app || "hai"}: ${said}`, true);
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp);
     // Sent from inside a cockpit terminal (the surface traced it there): the

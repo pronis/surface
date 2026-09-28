@@ -366,6 +366,12 @@ main {
    replaced. */
 #grid { position: relative; margin: 6px; }
 #grid > [hidden] { display: none; }
+/* Until GridStack.init claims #grid (layout.js adds .grid-stack there) every
+   panel sits in plain document flow, stacked in source order, for as long as
+   the gateway takes to answer with the stored layout — up to layout.js's
+   ANSWER_TIMEOUT. Invisible rather than display:none, so panels keep a size
+   for anything that measures them before the layout lands. */
+#grid:not(.grid-stack) > * { visibility: hidden; }
 /* GridStack writes an item's left/top/width/height inline from
    layout-default.json's x/y/w/h, sized to the full column/row span with no
    gutter of its own; this asks the browser to render 6px smaller than that on

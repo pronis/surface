@@ -948,7 +948,11 @@ class CDP:
             message = json.loads(data)
             if message.get("method") == "Runtime.exceptionThrown":
                 detail = message["params"]["exceptionDetails"]
-                self.errors.append(detail.get("text", "") + " " + detail.get("url", ""))
+                # `text` is only "Uncaught"; the error itself is in the exception.
+                self.errors.append(" ".join(filter(None, (
+                    detail.get("text", ""),
+                    detail.get("exception", {}).get("description", ""),
+                    detail.get("url", "")))))
             if message.get("id") != self.next_id:
                 continue
             if "error" in message:
@@ -1501,6 +1505,20 @@ def main() -> int:
         cdp = CDP(target)
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
+        # At DOMContentLoaded no layout has resolved yet (layout.js waits on a
+        # fetch and the gateway's answer), so every panel still sits in plain
+        # document flow: any of them visible then is the stacked, unplaced
+        # dashboard the owner saw flash before the real one. It runs in every
+        # later document too, and not every page the run opens has a #grid.
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
+          document.addEventListener("DOMContentLoaded", () => {
+            const grid = document.getElementById("grid");
+            if (!grid) return;
+            window.__preLayoutVisible = [...grid.children]
+              .filter((el) => el.getClientRects().length
+                && getComputedStyle(el).visibility !== "hidden")
+              .map((el) => el.dataset.surface || el.id || el.tagName);
+          });""")
         # `mode=cockpit` explicitly: this run grades the nine socket-fed
         # surfaces, and the page now opens on `board` (the tiles hai-os's
         # observability snapshot fills, which need no gateway). A surface
@@ -1516,6 +1534,9 @@ def main() -> int:
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
+        unplaced = cdp.evaluate("window.__preLayoutVisible")
+        if unplaced is None or unplaced:
+            return fail(f"panels painted before the layout placed them: {unplaced}")
 
         # Phase 3: the page asked the gateway for the owner's layout and
         # rendered that document, not the shipped default — proven by the

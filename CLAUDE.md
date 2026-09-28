@@ -67,6 +67,7 @@ own rules are in `../CLAUDE.md`.
 - GridStack leaves `gs-h` off an item one row tall (its default), so the one-row selector is `:not([gs-h])`, and it hides a resize handle until the item is hovered, so an unhovered handle measures as nothing.
 - A rows:N page's cell height is main's live height over N and is never floored — a whole-pixel cell throws the remainder away once per row, and at 43 rows that is 40px the deepest panel never reaches (`cockpit/layout.js`).
 - Anything added to `<header>` takes that height from main and refits every rows:N page; a browser drops the second ResizeObserver delivery, so grade a fit with `until`, never one read.
+- Until `GridStack.init` adds `.grid-stack` to `#grid`, every panel sits stacked in document flow for up to `ANSWER_TIMEOUT`; `style.css` keeps them `visibility: hidden` until then, so a panel measured before the layout lands still has a size.
 - A panel's size comes from the layout document, never a CSS `min-height`: one on a grid item holds it taller than its rows and it covers the cells below it.
 - A `background` on `<body>` with none on `<html>` is propagated to the canvas and painted square over the whole viewport; give the root its own background or a `border-radius` on `<body>` is never visible.
 - A cockpit tab's dot is the tmux pane option `@hai_state`, written only through `machine/policy/pane_state.sh`; callers are `claude_hooks.json`, `omp_state_hook.js` and the omp-hai gate's parked ask, and the gateway re-sends `sessions` when it changes.

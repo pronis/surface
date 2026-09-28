@@ -48,8 +48,8 @@ if [ -f pyproject.toml ]; then
 fi
 
 python_leg() {
-  "$UV" run --no-sync ruff check . || return 1
-  if [ ! -d tests ]; then echo "ruff(no-tests-dir)" >"$logs/python.ran"; return 0; fi
+  "$UV" run --no-sync ruff check . || exit 1
+  if [ ! -d tests ]; then echo "ruff(no-tests-dir)" >"$logs/python.ran"; exit 0; fi
   set +e
   "$UV" run --no-sync pytest -q -p no:cacheprovider tests
   rc=$?
@@ -60,11 +60,11 @@ python_leg() {
     # that was never written — an empty tests/ (no test files at all)
     # is the only case this gate still calls OK.
     if find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then
-      echo "FAIL: pytest collected zero tests (rc=5) though test files exist under tests/ — collection is broken"; return 1
+      echo "FAIL: pytest collected zero tests (rc=5) though test files exist under tests/ — collection is broken"; exit 1
     fi
-    echo "ruff(no-tests-collected)" >"$logs/python.ran"; return 0
+    echo "ruff(no-tests-collected)" >"$logs/python.ran"; exit 0
   fi
-  [ "$rc" = 0 ] || return "$rc"
+  [ "$rc" = 0 ] || exit "$rc"
   echo "ruff pytest" >"$logs/python.ran"
 }
 
@@ -76,7 +76,8 @@ for leg in $legs; do
   if [ "$leg" = python ]; then set -- python_leg; else set -- "./$leg/check.sh"; fi
   (
     t0=$(date +%s)
-    if "$@"; then rc=0; else rc=$?; fi
+    # Its own subshell, so a leg can `exit` as a gate script does.
+    if ("$@"); then rc=0; else rc=$?; fi
     echo "$rc $(($(date +%s) - t0))" >"$logs/$f.rc"
   ) >"$logs/$f.log" 2>&1 &
 done

@@ -27,9 +27,10 @@ node state.check.mjs || { echo "FAIL: state.js mapping"; exit 1; }
 
 B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
 [ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
-PORT=38234
+. ./checklib.sh
+PORT=$(free_port)
 python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
-trap 'kill $srv 2>/dev/null' EXIT
+trap 'kill $srv 2>/dev/null; rm -rf "$OUT"' EXIT
 sleep 0.5
 
 dump() {
@@ -93,10 +94,6 @@ shoot() {
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
 
-for s in idle listening thinking research working; do shoot "$s" "state=$s"; done
-shoot speaking "state=speaking"
-shoot notification "$NOTIF_Q"
-shoot notification2 "$NOTIF2_Q"
 # At the height the window grows to for a card (hai_window.py's `grow_dock`),
 # so the shot shows what the owner sees: a question with its buttons under it,
 # not the top of one cut off by the closed window's own strip.
@@ -107,28 +104,34 @@ shoot_tall() {
     --virtual-time-budget=1500 --user-data-dir="$(mktemp -d)" \
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
-shoot_tall approval "$ASK_Q"
 
-python3 - \
-  "$(dump 'state=idle' 1200)" \
-  "$(dump 'state=listening' 1200)" \
-  "$(dump 'state=thinking' 1200)" \
-  "$(dump 'state=research' 1200)" \
-  "$(dump 'state=speaking' 1200)" \
-  "$(dump 'state=working' 1200)" \
-  "$(dump 'state=speaking' 300)" \
-  "$(dump 'state=speaking' 900)" \
-  "$(dump 'state=idle&cue=success' 300)" \
-  "$(dump 'state=idle&cue=success' 2500)" \
-  "$(dump "$NOTIF_Q" 700)" \
-  "$(dump "$NOTIF2_Q" 700)" \
-  "$(dumpToast "$NOTIF_Q" 700)" \
-  "$(dumpToast "$NOTIF_Q" 7000)" \
-  "$(dumpAsk "$ASK_Q" 700)" \
-  "$(dumpAsk "$ASK_Q" 9000)" \
-  "$(dumpToast "$ASK_Q" 700)" \
-  "$(dumpAsk "$ASK2_Q" 900)" \
-<<'PY'
+# Dumps first: the 9000ms one is the long pole, the shots fill in beside it.
+run d dump 'state=idle' 1200
+run d dump 'state=listening' 1200
+run d dump 'state=thinking' 1200
+run d dump 'state=research' 1200
+run d dump 'state=speaking' 1200
+run d dump 'state=working' 1200
+run d dump 'state=speaking' 300
+run d dump 'state=speaking' 900
+run d dump 'state=idle&cue=success' 300
+run d dump 'state=idle&cue=success' 2500
+run d dump "$NOTIF_Q" 700
+run d dump "$NOTIF2_Q" 700
+run d dumpToast "$NOTIF_Q" 700
+run d dumpToast "$NOTIF_Q" 7000
+run d dumpAsk "$ASK_Q" 700
+run d dumpAsk "$ASK_Q" 9000
+run d dumpToast "$ASK_Q" 700
+run d dumpAsk "$ASK2_Q" 900
+for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done
+run s shoot notification "$NOTIF_Q"
+run s shoot notification2 "$NOTIF2_Q"
+run s shoot_tall approval "$ASK_Q"
+collect
+set --; for f in "$OUT"/d*; do set -- "$@" "$(cat "$f")"; done
+
+python3 - "$@" <<'PY'
 import json, os, sys
 
 names = ["idle", "listening", "thinking", "research", "speaking", "working"]

@@ -40,11 +40,19 @@ from hai_surface.layout import validate as layout_validate  # noqa: E402
 from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 
-PORT = 38700
-DEBUG_PORT = 39222
-# Nothing listens here, ever: the offline leg below points the page at it to
-# stand in for a box whose gateway is down.
-DEAD_PORT = 38799
+
+def free_port() -> int:
+    """A port nothing holds right now, so two gates on one box never share one."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+PORT = free_port()
+DEBUG_PORT = free_port()
+# Nothing listens here: the offline leg below points the page at it to stand in
+# for a box whose gateway is down.
+DEAD_PORT = free_port()
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LONG_RESULT = "the crawler returned " + "x" * 900
 

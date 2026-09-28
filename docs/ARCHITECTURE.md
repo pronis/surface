@@ -74,10 +74,22 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 
 ## Gate
 
-`./.conductor-check` — `uv sync --locked`, `ruff check .`, `pytest tests`, then
-the browser and window checks that are present. Closes with `OK:` naming what ran.
-Browser checks drive chrome-headless-shell over CDP on an ephemeral port
-(`cockpit/selftest.py` uses `38700`/`39222`), never the real display.
+`./.conductor-check` runs `uv sync --locked`, then every leg at once: each
+directory's `check.sh` (avatar, avatar/rive, cockpit, integration, window) and
+`python` (`ruff check .` plus `pytest tests`). Each leg writes its own log, and
+the gate prints them whole once all have finished, so no two interleave. It
+closes with `OK:` naming what ran, or `FAIL:` naming every leg that failed.
+
+Name legs to run only those while working: `./.conductor-check cockpit
+avatar/rive`. That run closes with `PARTIAL OK:`, never `OK:`; only a run with
+no arguments is the gate.
+
+Browser checks drive chrome-headless-shell over CDP, never the real display,
+and every server and debugging port they open is one the kernel hands out free
+(`free_port` in `cockpit/selftest.py` and `avatar/checklib.sh`). So the legs
+share a box with each other and with a second gate. The avatar checks start
+their browsers side by side too, `HAI_GATE_JOBS` at a time: a third of the
+cores by default, since each swiftshader Chrome is itself multi-threaded.
 
 ## What breaks it
 

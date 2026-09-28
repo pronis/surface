@@ -9,12 +9,13 @@ unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
 B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
 [ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
-PORT=38233
+. ../checklib.sh
+PORT=$(free_port)
 # Served from avatar/, not rive/: the page imports the shared state.js and the
 # blob face from the parent directory, and a static server refuses paths above
 # its root. Page URLs carry the /rive/ prefix; cwd stays here for the asserts.
 python3 -m http.server $PORT --bind 127.0.0.1 --directory .. >/dev/null 2>&1 & srv=$!
-trap 'kill $srv 2>/dev/null' EXIT
+trap 'kill $srv 2>/dev/null; rm -rf "$OUT"' EXIT
 sleep 0.5
 shot() { "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
   --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
@@ -30,9 +31,13 @@ SEQ='[{"type":"RUN_STARTED"},{"type":"TOOL_CALL_START"},{"type":"CUSTOM","name":
 SPEAK='[{"type":"TEXT_MESSAGE_START"},{"type":"TEXT_MESSAGE_CONTENT","viseme":2},{"type":"TEXT_MESSAGE_CONTENT","viseme":6},{"type":"TEXT_MESSAGE_CONTENT","viseme":13}]'
 enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 
-python3 - "$(shot state=idle)" "$(shot state=listening)" "$(shot state=thinking)" \
-  "$(shot state=speaking)" "$(shot state=working)" "$(shot file=missing.riv)" \
-  "$(shot "events=$(enc "$SEQ")&step=120")" "$(shot "events=$(enc "$SPEAK")&step=120")" <<'PY'
+for q in state=idle state=listening state=thinking state=speaking state=working \
+         file=missing.riv "events=$(enc "$SEQ")&step=120" "events=$(enc "$SPEAK")&step=120"; do
+  run d shot "$q"
+done
+collect
+set --; for f in "$OUT"/d*; do set -- "$@" "$(cat "$f")"; done
+python3 - "$@" <<'PY'
 import json, sys
 cfg = json.load(open("body.json"))
 names = list(cfg["states"])

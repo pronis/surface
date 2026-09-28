@@ -1,0 +1,39 @@
+# Sourced by avatar/check.sh and avatar/rive/check.sh.
+#
+# free_port: a port nothing holds right now, so two gates on one box never
+# share a server. The kernel may hand it out again before the caller binds it;
+# that window is milliseconds.
+#
+# run/collect: each headless browser is its own process with its own profile,
+# so the dumps run side by side instead of one after another. `run TAG CMD...`
+# starts one, writing its stdout to $OUT/TAG<n>, at most HAI_GATE_JOBS at
+# once; `collect` waits for all of them. A tag's files sort in the order they
+# were run, one per call even when a dump printed nothing, so the argv a check
+# builds from them never shifts:
+#   collect; set --; for f in "$OUT"/d*; do set -- "$@" "$(cat "$f")"; done
+
+free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
+
+OUT=$(mktemp -d)
+_n=0
+_pids=""
+# A third of the cores: swiftshader Chromes are multi-threaded, and the gate
+# runs this beside the other legs' browsers on the owner's desktop.
+_jobs=$(($(nproc) / 3))
+: "${HAI_GATE_JOBS:=$((_jobs > 0 ? _jobs : 1))}"
+
+run() {
+  _n=$((_n + 1))
+  _tag=$1; shift
+  "$@" >"$OUT/$_tag$(printf %03d $_n)" &
+  _pids="$_pids $!"
+  set -- $_pids
+  if [ $# -ge "$HAI_GATE_JOBS" ]; then wait "$1"; shift; _pids="$*"; fi
+}
+
+collect() {
+  [ -z "$_pids" ] || wait $_pids
+  _pids=""
+}

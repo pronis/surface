@@ -27,12 +27,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 # window/ carries its own selftest.py, so cockpit/'s is imported before
 # window/ is on the path at all: hai_window puts it back at the front.
 sys.path.insert(0, str(HERE))
-from selftest import CDP, chrome_binary  # noqa: E402
+from selftest import CDP, chrome_binary, free_port  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "window"))
 from hai_window import default_token_file, read_token, with_token  # noqa: E402
 
-DEBUG_PORT = 39223  # not selftest.py's 39222, so a gate run beside this never collides
+DEBUG_PORT = free_port()
 
 # Timestamps (ms since navigation start) for each stage the page reports.
 RECORDER = """

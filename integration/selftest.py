@@ -41,9 +41,9 @@ import selftest as cockpit  # noqa: E402 - the WebSocket wire, the CDP client an
 from hai_surface.__main__ import run as run_gateway  # noqa: E402
 from hai_surface.config import Config  # noqa: E402
 
-FAKE_PORT = 38720
-GW_PORT = 38721
-DEBUG_PORT = 39224
+FAKE_PORT = cockpit.free_port()
+GW_PORT = cockpit.free_port()
+DEBUG_PORT = cockpit.free_port()
 TOKEN = "integration-token"
 
 # The bus half of the fixture cockpit/selftest.py already grades the page with —

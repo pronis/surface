@@ -11,49 +11,87 @@ UV="$HOME/.local/bin/uv"
 : "${UV_CACHE_DIR:=${TMPDIR:-$HOME/.cache}/uv}"
 export UV_CACHE_DIR
 ran=""
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
 
-# Browser selftests run first and unconditionally. This repo's deliverables are
-# pages; a python-only gate grades them on reading alone, and this repo had no
+# Browser selftests always run. This repo's deliverables are pages; a
+# python-only gate grades them on reading alone, and this repo had no
 # pyproject.toml at all, so the gate was returning OK without running anything.
 # Each check.sh starts its own server and browser inside one process, because a
-# sandboxed Bash call gets its own network namespace. Each must leave the tree
-# clean — the dirty check below is what catches one that does not.
-for c in $(find . -name check.sh -type f -perm -u+x \
-                  -not -path './.git/*' -not -path './node_modules/*' \
-                  -not -path './.venv/*' -not -path './.claude/*' | sort); do
-  echo "--- $c"
-  "$c" || { echo "FAIL: $c"; exit 1; }
-  ran="$ran $c"
+# sandboxed Bash call gets its own network namespace. Every port it opens is one
+# it picks free, so the legs run side by side and two gates on one box never
+# meet. Each must leave the tree clean — the dirty check below is what catches
+# one that does not.
+checks=$(find . -name check.sh -type f -perm -u+x \
+              -not -path './.git/*' -not -path './node_modules/*' \
+              -not -path './.venv/*' -not -path './.claude/*' | sort)
+legs=""
+for c in $checks; do c=${c#./}; legs="$legs ${c%/check.sh}"; done
+[ ! -f pyproject.toml ] || legs="$legs python"
+
+# `./.conductor-check cockpit avatar/rive` runs only the legs named, for a quick
+# look while working. Only a run with no arguments is the gate: a partial run
+# ends in PARTIAL, never OK, so it cannot be quoted as a pass.
+for a in "$@"; do
+  case " $legs " in *" $a "*) ;; *) echo "FAIL: no leg named $a — legs:$legs"; exit 1 ;; esac
 done
+partial=$#
+if [ "$partial" -gt 0 ]; then legs=" $*"; fi
 
 if [ -f pyproject.toml ]; then
   if [ ! -f uv.lock ]; then
     echo "FAIL: pyproject.toml without a committed uv.lock — run uv lock and commit it"; exit 1
   fi
+  # Before any leg starts: pytest and integration both run on this venv, and
+  # two syncs at once race on it.
   "$UV" sync --locked --all-extras -q
-  "$UV" run --no-sync ruff check .
-  if [ -d tests ]; then
-    set +e
-    "$UV" run --no-sync pytest -q -p no:cacheprovider tests
-    rc=$?
-    set -e
-    if [ "$rc" = 5 ]; then
-      # rc 5 means pytest collected zero tests. With test files already
-      # committed under tests/, that is collection broken, not a suite
-      # that was never written — an empty tests/ (no test files at all)
-      # is the only case this gate still calls OK.
-      if find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then
-        echo "FAIL: pytest collected zero tests (rc=5) though test files exist under tests/ — collection is broken"; exit 1
-      fi
-      ran="$ran ruff(no-tests-collected)"
-    else
-      [ "$rc" = 0 ] || exit "$rc"
-      ran="$ran ruff pytest"
-    fi
-  else
-    ran="$ran ruff(no-tests-dir)"
-  fi
 fi
+
+python_leg() {
+  "$UV" run --no-sync ruff check . || return 1
+  if [ ! -d tests ]; then echo "ruff(no-tests-dir)" >"$logs/python.ran"; return 0; fi
+  set +e
+  "$UV" run --no-sync pytest -q -p no:cacheprovider tests
+  rc=$?
+  set -e
+  if [ "$rc" = 5 ]; then
+    # rc 5 means pytest collected zero tests. With test files already
+    # committed under tests/, that is collection broken, not a suite
+    # that was never written — an empty tests/ (no test files at all)
+    # is the only case this gate still calls OK.
+    if find tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) 2>/dev/null | grep -q .; then
+      echo "FAIL: pytest collected zero tests (rc=5) though test files exist under tests/ — collection is broken"; return 1
+    fi
+    echo "ruff(no-tests-collected)" >"$logs/python.ran"; return 0
+  fi
+  [ "$rc" = 0 ] || return "$rc"
+  echo "ruff pytest" >"$logs/python.ran"
+}
+
+# Every leg at once, each into its own log, printed whole once all are done so
+# no two legs' output interleaves; every failure is reported, not the first.
+echo "--- running at once:$legs"
+for leg in $legs; do
+  f=$(echo "$leg" | tr / _)
+  if [ "$leg" = python ]; then set -- python_leg; else set -- "./$leg/check.sh"; fi
+  (
+    t0=$(date +%s)
+    if "$@"; then rc=0; else rc=$?; fi
+    echo "$rc $(($(date +%s) - t0))" >"$logs/$f.rc"
+  ) >"$logs/$f.log" 2>&1 &
+done
+wait
+failed=""
+for leg in $legs; do
+  f=$(echo "$leg" | tr / _)
+  rc=died secs=?
+  [ ! -f "$logs/$f.rc" ] || read -r rc secs <"$logs/$f.rc"
+  echo "--- $leg (${secs}s)"
+  cat "$logs/$f.log"
+  if [ "$rc" != 0 ]; then echo "FAIL: $leg (rc=$rc)"; failed="$failed $leg"; continue; fi
+  if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi
+done
+[ -z "$failed" ] || { echo "FAIL:$failed"; exit 1; }
 
 # A task's sandbox bind-mounts /dev/null over denied dotfiles, so `git status`
 # inside one reports untracked entries the runner never sees. Drop char devices,
@@ -66,4 +104,5 @@ if [ -n "$dirty" ]; then
   echo "FAIL: the gate left the tree dirty — $(printf '%s\n' "$dirty" | head -3 | tr '\n' ' ')"; exit 1
 fi
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
+if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi
 echo "OK:$ran"

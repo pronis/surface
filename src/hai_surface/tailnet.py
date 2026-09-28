@@ -81,7 +81,8 @@ def fold_commits(logs: dict[str, str], me: str) -> tuple[list[dict], dict | None
             row = {"who": name, "repo": repo, "at": at, "subject": subject}
             # %aI carries its own offset, so compare instants, not strings.
             if me and (me in name.lower() or me in email.lower()):
-                if repo not in MACHINE_REPOS and (mine is None or _instant(at) > _instant(mine["at"])):
+                if repo not in MACHINE_REPOS and (
+                        mine is None or _instant(at) > _instant(mine["at"])):
                     mine = row
                 continue
             seen = newest.get(name)

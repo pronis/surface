@@ -138,6 +138,13 @@ function render(view) {
 
   const dream = node("div", "job-dream");
   dream.append(node("h3", null, "Dream tick"));
+  // The explanation opens in the same reader the face's library uses, by the
+  // library's own id (src/hai_surface/library.py), so the page lives in one place.
+  const how = node("button", "chip", "How dreaming works");
+  how.type = "button";
+  how.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+    { detail: { id: "dreaming", title: "Dreaming" } }));
+  dream.append(how);
   for (const [key, text, hint] of KNOBS) {
     const label = node("label", "job-knob");
     label.append(node("span", null, text),

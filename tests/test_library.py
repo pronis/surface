@@ -34,6 +34,7 @@ def box(tmp_path, monkeypatch):
     docs.mkdir()
     (docs / "HAI-OS.html").write_text("<!DOCTYPE html><title>HAI OS</title>")
     (docs / "coding-lane.md").write_text("# The coding lane\n")
+    (docs / "dreaming.md").write_text("# Dreaming\n")
     vault = tmp_path / "vault"
     (vault / library.soul.RULEBOOK_NOTE).parent.mkdir(parents=True)
     monkeypatch.setenv("HAI_SOUL_MD", str(proposals / "SOUL.md"))
@@ -55,7 +56,8 @@ def test_the_index_is_two_tabs_and_names_only(box):
 
     assert [tab["title"] for tab in index["tabs"]] == ["Instructions", "Documentation"]
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "claude"}
-    assert set(entries(index, library.DOCUMENTATION)) == {"readme", "handbook", "coding-lane"}
+    assert set(entries(index, library.DOCUMENTATION)) == {
+        "readme", "handbook", "coding-lane", "dreaming"}
     assert not any(
         "text" in entry for entry in entries(index, library.INSTRUCTIONS).values()
     ), "the index carries names, never the files themselves"

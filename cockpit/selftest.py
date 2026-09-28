@@ -283,8 +283,13 @@ PROSPECT_VIEW = {
     "title": "prospect.toml", "max_chars": 0, "drift": False, "kind": "text",
     "text": 'interests = ["ransomware this week", "CVE exploit"]\n',
 }
+DREAMING_VIEW = {
+    "id": "dreaming", "editable": True, "path": "/tmp/dreaming.md",
+    "title": "Dreaming", "max_chars": 0, "drift": False, "kind": "markdown",
+    "text": "# Dreaming\n\nWhile the owner is away from the machine, HAI OS can do quiet work.\n",
+}
 LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
-                 "prospect": PROSPECT_VIEW}
+                 "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -1975,6 +1980,17 @@ def main() -> int:
             lambda v: v is not None, 5)
         if opened != PROSPECT_VIEW["text"]:
             return fail(f"Edit focus did not open prospect.toml in the editor: {opened!r}")
+        cdp.evaluate("document.querySelector('#reader').close()")
+        # The Dream tick block opens its explanation in the same reader.
+        cdp.evaluate("[...document.querySelectorAll('#jobs-list button')]"
+                     ".find(b => b.textContent === 'How dreaming works').click()")
+        explained = until(
+            lambda: cdp.evaluate("(() => { const r = document.querySelector('#reader');"
+                                 " return r.open ? document.getElementById('reader-body')"
+                                 ".textContent : null; })()"),
+            lambda t: bool(t) and "quiet work" in t, 5)
+        if not explained or "quiet work" not in explained:
+            return fail(f"How dreaming works did not open the dreaming page: {explained!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)

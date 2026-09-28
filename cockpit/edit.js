@@ -490,11 +490,27 @@
     }
   }
 
+  // What throws away the owner's work takes two clicks: the first arms the
+  // control, the second acts. confirm() would freeze WebKitGTK, and a page's
+  // × or Restore is small enough to hit by accident. Left alone, the arming
+  // lapses, so a stray click much later is not read as the answer.
+  function armed(el, action) {
+    if (el.classList.contains("armed")) {
+      clearTimeout(el._disarm);
+      el.classList.remove("armed");
+      action();
+      return;
+    }
+    el.classList.add("armed");
+    clearTimeout(el._disarm);
+    el._disarm = setTimeout(() => el.classList.remove("armed"), 3000);
+  }
+
   function decorateModeButton(b) {
     if (b.querySelector(":scope > .edit-del-page")) return;
     const x = mkEl("span", {
-      className: "edit-del edit-del-page", title: "Delete this page", text: "×",
-      onclick: (e) => { e.stopPropagation(); deletePage(b.dataset.mode); },
+      className: "edit-del edit-del-page", title: "Delete this page (click twice)", text: "×",
+      onclick: (e) => { e.stopPropagation(); armed(x, () => deletePage(b.dataset.mode)); },
     });
     b.appendChild(x);
     b.addEventListener("dblclick", (e) => { e.stopPropagation(); renamePage(b.dataset.mode); });
@@ -595,8 +611,9 @@
   headControls.appendChild(fitBtn);
 
   const restoreBtn = mkEl("button", {
-    id: "edit-restore", className: "head-btn edit-only", title: "Restore the shipped layout",
-    text: "↺", onclick: restoreDefaults,
+    id: "edit-restore", className: "head-btn edit-only",
+    title: "Restore the shipped layout (click twice)",
+    text: "↺", onclick: () => armed(restoreBtn, restoreDefaults),
   });
   headControls.appendChild(restoreBtn);
 })();

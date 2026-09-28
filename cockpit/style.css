@@ -1112,6 +1112,10 @@ body[data-edit] .doc-btn { margin-right: 0; }
 }
 body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 .modes button .edit-del-page:hover { color: var(--bad); }
+/* Armed by a first click (edit.js armed()): it must read as waiting for a
+   second one, the same shape as the terminal stop button. */
+.modes button .edit-del-page.armed,
+#edit-restore.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
 /* A text box's own pencil, inline after the words it edits and before the
    rule that closes the band, so it reads as part of the heading rather than
    as a badge floating over it. */

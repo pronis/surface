@@ -2205,6 +2205,49 @@ def main() -> int:
         if not saved_history or (saved_history["x"], saved_history["y"]) != (9, 9):
             return fail(f"history did not round-trip to the gateway at x9/y9: {saved_history}")
 
+        # What throws away the owner's work asks first: one click arms it, a
+        # second does it. A page's own × is a few pixels wide beside its name,
+        # and Restore is an icon beside Fit that replaces every page there is.
+        def center_of(selector):
+            return cdp.evaluate(
+                f"(() => {{ const r = document.querySelector({json.dumps(selector)})"
+                ".getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+
+        page_ids = "window.HaiLayout.pages.map(p => p.id)"
+        pages_before = cdp.evaluate(page_ids)
+        plus = center_of("#modes .edit-page-add")
+        cdp.click(plus["x"], plus["y"])
+        added = until(lambda: cdp.evaluate(page_ids), lambda ids: len(ids) == len(pages_before) + 1, 5)
+        if not added or len(added) != len(pages_before) + 1:
+            return fail(f"the strip's + added no page: {added}")
+        new_page = added[-1]
+        page_x = f'#modes button[data-mode="{new_page}"] .edit-del-page'
+        x_at = center_of(page_x)
+        cdp.click(x_at["x"], x_at["y"])
+        armed_x = cdp.evaluate(f"({{ids: {page_ids}, armed: document.querySelector("
+                               f"{json.dumps(page_x)})?.classList.contains('armed')}})")
+        if new_page not in armed_x["ids"] or not armed_x["armed"]:
+            return fail(f"one click on a page's × deleted it rather than asking: {armed_x}")
+        cdp.click(x_at["x"], x_at["y"])
+        left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
+        if left != pages_before:
+            return fail(f"a second click on the armed × did not delete the page: {left}")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
+
+        frames_before_restore = len(layout_frames)
+        restore = center_of("#edit-restore")
+        cdp.click(restore["x"], restore["y"])
+        time.sleep(0.5)
+        if len(layout_frames) != frames_before_restore:
+            return fail("one click on Restore sent the shipped layout rather than asking first")
+        if not cdp.evaluate("document.getElementById('edit-restore').classList.contains('armed')"):
+            return fail("one click on Restore did not arm it")
+        disarmed = until(lambda: cdp.evaluate(
+            "document.getElementById('edit-restore').classList.contains('armed')"),
+            lambda a: a is False, 6)
+        if disarmed is not False:
+            return fail("an armed Restore never disarmed on its own")
+
         # The edit-mode screenshot is the only way to know the × and the
         # frame it sits on are actually reachable rather than drawn under
         # something else — a text assertion cannot see z-order or overlap.

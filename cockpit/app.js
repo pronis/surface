@@ -734,9 +734,12 @@ function renderTailnet(v) {
   server.classList.toggle("on", v.server.online);
   others.classList.toggle("on", v.others.some((n) => n.online));
   server.title = `${v.server.name}: ${v.server.known ? state(v.server) : "not on the tailnet"}`;
-  others.title = v.others.length
-    ? v.others.map((n) => `${n.who} · ${n.host}: ${state(n)}`).join("\n")
-    : "nobody else on the tailnet";
+  const nodes = v.others.length
+    ? v.others.map((n) => `${n.who} · ${n.host}: ${state(n)}`)
+    : ["nobody else on the tailnet"];
+  const commits = (v.commits || []).map((c) =>
+    `${c.who} committed ${sinceEpoch(Date.parse(c.at) / 1000)} in ${c.repo}: ${c.subject}`);
+  others.title = [...nodes, ...commits].join("\n");
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
 

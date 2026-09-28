@@ -39,3 +39,21 @@ def test_offline_or_unknown_server():
 
 def test_server_can_be_this_box():
     assert fold(STATUS, "box")["server"]["online"] is True
+
+
+def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
+    from hai_surface.tailnet import fold_commits
+    logs = {
+        "hai-os": "2026-09-21T21:15:12+02:00\tDan\td@x\tnewer by instant\n"
+                  "2026-09-28T08:00:00+02:00\tHurleveur\tme@x\tmine\n"
+                  "2026-09-28T08:00:00+02:00\tAlexandre\t1+hurleveur@users\talso mine\n",
+        "hai-surface": "2026-09-21T22:00:00+05:00\tDan\td@x\tolder by instant\n"
+                       "2026-09-27T00:00:00+00:00\tbot[bot]\tb@x\tbump\n"
+                       "2026-09-01T00:00:00+00:00\tEve\te@x\told\n",
+    }
+    assert fold_commits(logs, "Hurleveur") == [
+        {"who": "a friend", "repo": "hai-os", "at": "2026-09-21T21:15:12+02:00",
+         "subject": "newer by instant"},
+        {"who": "Eve", "repo": "hai-surface", "at": "2026-09-01T00:00:00+00:00",
+         "subject": "old"},
+    ]

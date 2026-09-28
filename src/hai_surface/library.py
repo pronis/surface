@@ -122,7 +122,7 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/dreaming.md", DOCUMENTATION, _DOCS, panels=("jobs", "operator")),
     Entry("research", "Research", "Web questions into cited pages, and what leaves the box",
           "docs/research.md", DOCUMENTATION, _DOCS, panels=("research",)),
-    Entry("trust", "Trust, approvals and spending", "What the dial allows, what asks you, what costs",
+    Entry("trust", "Trust, approvals and spending", "What the dial allows, what asks, what costs",
           "docs/trust.md", DOCUMENTATION, _DOCS,
           panels=("trust", "gate", "approvals", "budget")),
     Entry("memory", "Memory", "What the box remembers, where, and how to correct it",

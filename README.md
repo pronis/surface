@@ -45,7 +45,7 @@ caller presents it, exactly as before the split.
 | `HAI_CLAUDE_PROJECTS` | `~/.claude/projects` | where Claude Code's session logs are read from |
 | `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
 | `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
-| `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | where the owner's trust dial is read from |
+| `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | the tracked defaults; the owner's dial and caps are read from and written to `dream.local.toml` beside it |
 | `HAI_SURFACE_JOBS_TOML` | `~/Documents/GitHub/hai-os/background/jobs.toml` | the background runner's manifest the Background panel edits |
 
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds

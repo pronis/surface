@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -102,9 +103,10 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     jobs, dream = files
     view = save(jobs, dream, {"dream": {"afk_minutes": 15, "spec_search_every_k": 3}})
     assert view["dream"]["afk_minutes"] == 15.0
-    assert open(dream).read() == DREAM.replace(
-        "afk_minutes = 10.0", "afk_minutes = 15.0").replace(
-        "spec_search_every_k = 6", "spec_search_every_k = 3")
+    assert view["dream"]["spec_search_every_k"] == 3
+    assert open(dream).read() == DREAM, "the tracked file is never the owner's to dirty"
+    assert Path(dream).with_name("dream.local.toml").read_text() == (
+        "[operator.gates]\nspec_search_every_k = 3\nafk_minutes = 15.0\n")
 
 
 @pytest.mark.parametrize("change", [
@@ -134,6 +136,7 @@ def test_a_refused_change_writes_nothing(files, change):
         save(jobs, dream, change)
     assert open(jobs).read() == JOBS
     assert open(dream).read() == DREAM
+    assert not Path(dream).with_name("dream.local.toml").exists()
 
 
 def test_a_value_spread_over_lines_is_refused_rather_than_half_edited():

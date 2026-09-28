@@ -1,9 +1,10 @@
 """The background jobs, read for the cockpit and edited in place.
 
 hai-os's `background/jobs.toml` is the runner's manifest and `dream.toml`'s
-`[operator.gates]` holds the gates every job shares. Both are hand-authored and
-mostly comments, so — like `dial.py` — a save rewrites only the key the owner
-changed and leaves every other line on disk alone. `runner.py` reads both fresh
+`[operator.gates]` holds the gates every job shares. A save rewrites only the
+key the owner changed and leaves every other line on disk alone; a dream knob
+lands in the owner's `dream.local.toml` overlay, never the tracked file
+(`dreamfile.py`). `runner.py` reads both fresh
 on every timer pass, so a save takes effect on the next pass with nothing to
 restart.
 
@@ -21,6 +22,9 @@ import json
 import re
 import tomllib
 from pathlib import Path
+
+from . import dreamfile, library
+from .dreamfile import set_key
 
 #: Must match `background/runner.py`'s `check_job_gates` names. Restated rather
 #: than imported, for the reason `dial.py` gives for its own copy.
@@ -46,8 +50,9 @@ DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
 STATUS_STORE = "jobs_status.json"
 
 
-class JobsError(ValueError):
-    """A change the manifest cannot take, or a file that cannot be edited."""
+#: A change the manifest cannot take, or a file that cannot be edited. One
+#: class with `dreamfile`'s, because `set_key` raises it for both files.
+JobsError = dreamfile.DreamFileError
 
 
 def read(jobs_toml: str, dream_toml: str) -> dict:
@@ -59,7 +64,10 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
     """
     jobs_path = Path(jobs_toml).expanduser()
     manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
-    gates = _gates_table(tomllib.loads(_text(Path(dream_toml).expanduser())))
+    try:
+        gates = _gates_table(dreamfile.load(dream_toml))
+    except OSError as exc:
+        raise JobsError(f"can't read {dream_toml}: {exc}") from exc
     try:
         status = json.loads(jobs_path.with_name(STATUS_STORE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -79,6 +87,8 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
+            # The file this job is steered by, if the library carries one.
+            "config": library.job_config(job_id),
         })
     # Stable, matching runner.load_jobs: manifest order decides between equals.
     rows.sort(key=lambda row: -row["priority"])
@@ -100,8 +110,8 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     if not isinstance(change, dict):
         raise JobsError("a change is an object")
     jobs_path = Path(jobs_toml).expanduser()
-    dream_path = Path(dream_toml).expanduser()
     edits: dict[Path, list[tuple[str, str, object]]] = {}
+    knob_edits: list[tuple[str, object]] = []
 
     job = change.get("job")
     if job is not None:
@@ -139,7 +149,6 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     if knobs is not None:
         if not isinstance(knobs, dict) or any(k not in DREAM_KNOBS for k in knobs):
             raise JobsError(f"dream settings are drawn from {tuple(DREAM_KNOBS)}")
-        todo = edits.setdefault(dream_path, [])
         for key, raw in knobs.items():
             kind, low, high = DREAM_KNOBS[key]
             # bool is an int to Python; a checkbox value is never a number here.
@@ -147,57 +156,18 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
                 raise JobsError(f"{key} is a number from {low:g} to {high:g}")
             if kind is int and raw != int(raw):
                 raise JobsError(f"{key} is a whole number")
-            todo.append(("operator.gates", key, kind(raw)))
+            knob_edits.append((key, kind(raw)))
 
-    if not any(edits.values()):
+    if not any(edits.values()) and not knob_edits:
         raise JobsError("nothing to change")
     for path, todo in edits.items():
         text = _text(path)
         for table, key, value in todo:
             text = set_key(text, table, key, value)
         _save(path, text)
+    for key, value in knob_edits:
+        dreamfile.write(dream_toml, "operator.gates", key, value)
     return read(jobs_toml, dream_toml)
-
-
-def set_key(text: str, table: str, key: str, value: object) -> str:
-    """Set (or with None, remove) one `key = value` line inside `[table]`.
-
-    Only that line changes; a key the table lacks is written straight under
-    its header. The result is parsed back and compared, so a file whose shape
-    this cannot edit safely — a value spread over several lines — is refused
-    rather than written half-changed.
-    """
-    header = re.search(rf"^\[{re.escape(table)}\][ \t]*$", text, re.MULTILINE)
-    if header is None:
-        raise JobsError(f"no [{table}] table to edit")
-    start = header.end() + 1
-    following = re.compile(r"^\[", re.MULTILINE).search(text, start)
-    end = following.start() if following else len(text)
-    body = text[start:end]
-    line = re.compile(rf"^{re.escape(key)}[ \t]*=.*(?:\n|$)", re.MULTILINE)
-    rendered = "" if value is None else f"{key} = {_toml(value)}\n"
-    if line.search(body):
-        body = line.sub(lambda _: rendered, body, count=1)
-    elif value is not None:
-        body = rendered + body
-    edited = text[:start] + body + text[end:]
-
-    try:
-        node = tomllib.loads(edited)
-        for part in table.split("."):
-            node = node[part]
-    except (tomllib.TOMLDecodeError, KeyError) as exc:
-        raise JobsError(f"[{table}] {key} could not be edited in place: {exc}") from exc
-    if node.get(key) != value:
-        raise JobsError(f"[{table}] {key} could not be edited in place")
-    return edited
-
-
-def _toml(value: object) -> str:
-    # Every value reaching here passed validation: a bool, a number, a string
-    # matching _INTERVAL, or a list of GATES names. None of them need escaping,
-    # and JSON's spelling of each is TOML's.
-    return json.dumps(value)
 
 
 def _gates_table(doc: dict) -> dict:

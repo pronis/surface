@@ -9,14 +9,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import tomllib
 from collections.abc import AsyncIterator, Callable
-from pathlib import Path
 
 import httpx
 import websockets
 
-from hai_surface import caps
+from hai_surface import caps, dreamfile
 from hai_surface.agent_spend import AgentSpend, run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
@@ -120,14 +118,13 @@ async def poll_approvals(
 
 
 def read_dial(path: str) -> str | None:
-    """The owner's trust dial out of hai-os's `dream.toml`, or None if it cannot be read.
+    """The owner's trust dial out of hai-os's `dream.toml` and his overlay, or None.
 
     The dial is the owner's, so the surface reports what it finds and never
     substitutes a default: an unreadable file means "unknown", not "observer".
     """
     try:
-        with open(Path(path).expanduser(), "rb") as handle:
-            document = tomllib.load(handle)
+        document = dreamfile.load(path)
     except (OSError, ValueError):
         return None
     for keys in (("operator", "gates", "dial"), ("operator", "dial"), ("dial",)):

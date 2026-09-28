@@ -363,9 +363,9 @@ async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_pa
     assert not target.exists()
 
 
-async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path, engine_bars):
-    """The click writes into the same file `sources.read_dial` polls, and
-    leaves the rest of the owner's hand-authored file alone."""
+async def test_a_dial_click_lands_in_the_overlay_not_dream_toml(tmp_path, engine_bars):
+    """The click writes the owner's overlay, which `sources.read_dial` merges,
+    and leaves the tracked file exactly as it was (D.59)."""
     dream_toml = tmp_path / "dream.toml"
     dream_toml.write_text(
         '[operator.gates]\n# a comment that must survive\ndial = "assistant"\n'
@@ -394,8 +394,9 @@ async def test_a_dial_click_rewrites_only_the_dial_line_in_dream_toml(tmp_path, 
     assert [w["context"] for w in engine_bars] == [
         "interactive", "autonomous", "headless", "sandboxed"]
     assert dream_toml.read_text() == (
-        '[operator.gates]\n# a comment that must survive\ndial = "experimental"\n'
+        '[operator.gates]\n# a comment that must survive\ndial = "assistant"\n'
     )
+    assert 'dial = "experimental"' in (tmp_path / "dream.local.toml").read_text()
 
 
 async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
@@ -589,7 +590,8 @@ async def dial_answer(tmp_path, token: str, tokens: dict) -> tuple[dict, str]:
             await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert answer["name"] == "dial.saved"
-    return answer["value"], dream_toml.read_text()
+    local = tmp_path / "dream.local.toml"
+    return answer["value"], local.read_text() if local.exists() else ""
 
 
 async def test_the_agents_own_token_cannot_turn_the_dial(tmp_path, engine_bars):
@@ -598,7 +600,7 @@ async def test_the_agents_own_token_cannot_turn_the_dial(tmp_path, engine_bars):
     value, text = await dial_answer(tmp_path, "surface-secret",
                                     {"cockpit": TOKEN, "surface": "surface-secret"})
     assert "may not turn the dial" in value["error"]
-    assert text == '[operator.gates]\ndial = "observer"\n'
+    assert text == "", "a refused click wrote the owner's overlay"
     assert engine_bars == []
 
 

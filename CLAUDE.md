@@ -45,7 +45,8 @@ own rules are in `../CLAUDE.md`.
 - The trust panel shows three spends on three lines: hai-context's fenced ledger, the coder lane's own runs (`~/.local/state/hai/coder/runs.jsonl`), and the owner's interactive Claude Code priced from its transcripts (`src/hai_surface/agent_spend.py`).
 - The headline is the fenced ledger plus the runs' `unfenced_today_usd` and nothing else — an omp run is a fenced row too, so adding the whole runs figure would charge the same money twice; the owner's own sessions stay out of it (D.48).
 - `spent_usd` is therefore wider than what `Ledger.over_cap` refuses, which is the only allowed direction: a figure read off a file on disk may be displayed, never enforced.
-- A dial click and a cap edit both write `dream.toml` and publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
+- A dial click, a cap edit and a dream knob write only `dream.local.toml`, the owner's gitignored overlay (`dreamfile.py`), never the tracked `dream.toml`; every read goes through `dreamfile.load`, which merges the two.
+- A dial click and a cap edit both publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
 - Clicking the face opens the library (`src/hai_surface/library.py`): a fixed id-keyed manifest, never a path from the page, split into an Instructions tab and a Documentation tab.
 - Every library entry saves from the cockpit; only an entry with `max_chars` (SOUL.md, USER.md) gets the prompt cap, the audience check and the persona rewrite, and no save is committed.
 - The Coder panel runs hai-os's `background/coder.py --goal` as a subprocess (`src/hai_surface/coding.py`), never an import; its result is read back from `~/.local/state/hai/coder/runs/<run>/result.json`.

@@ -1,21 +1,24 @@
-"""Writing the owner's trust dial into dream.toml, one line at a time."""
+"""Writing the owner's trust dial into his overlay, never the tracked dream.toml."""
 
 from __future__ import annotations
 
 import pytest
 
 from hai_surface.dial import DialError, write
+from hai_surface.sources import read_dial
 
 
-def test_write_replaces_only_the_dial_line(tmp_path):
+def test_write_lands_in_the_overlay_and_leaves_the_tracked_file_alone(tmp_path):
     target = tmp_path / "dream.toml"
-    target.write_text('[operator.gates]\n# keep me\ndial = "assistant"\ntrigger = "cron"\n')
+    tracked = '[operator.gates]\n# keep me\ndial = "assistant"\ntrigger = "cron"\n'
+    target.write_text(tracked)
 
     assert write(str(target), "experimental") == "experimental"
+    assert write(str(target), "partner") == "partner"
 
-    assert target.read_text() == (
-        '[operator.gates]\n# keep me\ndial = "experimental"\ntrigger = "cron"\n'
-    )
+    assert target.read_text() == tracked
+    assert (tmp_path / "dream.local.toml").read_text() == '[operator.gates]\ndial = "partner"\n'
+    assert read_dial(str(target)) == "partner"
 
 
 @pytest.mark.parametrize("bad", ["root", "", 3, None])
@@ -27,11 +30,7 @@ def test_write_refuses_a_dial_trust_py_does_not_know(tmp_path, bad):
     with pytest.raises(DialError):
         write(str(target), bad)
     assert target.read_text() == original
-
-
-def test_write_refuses_a_missing_file():
-    with pytest.raises(DialError):
-        write("/no/such/dream.toml", "partner")
+    assert not (tmp_path / "dream.local.toml").exists()
 
 
 GATES = '[operator.gates]\n# keep me\ndial = "assistant"\ntrigger = "cron"\n'

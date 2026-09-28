@@ -1,0 +1,222 @@
+"""Time how long the cockpit takes to open against the live services.
+
+Loads the served cockpit (hai-cockpit.service, :18704) in a headless browser
+with a throwaway profile, the same URL the window builds, and prints when each
+stage landed: the page's scripts, the socket going live, the stored layout
+arriving, GridStack placing the panels, and the page's {placed} post the window
+waits on before it shows itself (window/hai_window.py's `unblank`). One cold load, then
+warm reloads in the same profile, since the window keeps its cache between
+opens.
+
+    python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
+
+Reads the cockpit's token file itself (window/hai_window.py's default) and
+hands the URL over devtools, so the token never reaches a command line.
+"""
+import argparse
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+HERE = pathlib.Path(__file__).resolve().parent
+# window/ carries its own selftest.py, so cockpit/ goes first on the path.
+sys.path.insert(0, str(HERE.parent / "window"))
+sys.path.insert(0, str(HERE))
+from hai_window import default_token_file, read_token, with_token  # noqa: E402
+from selftest import CDP, chrome_binary  # noqa: E402
+
+DEBUG_PORT = 39223  # not selftest.py's 39222, so a gate run beside this never collides
+
+# Timestamps (ms since navigation start) for each stage the page reports.
+RECORDER = """
+(() => {
+  const t = (window.__lt = {});
+  const at = (k) => { if (!(k in t)) t[k] = Math.round(performance.now()); };
+  // Summed time spent inside a function, as t["<name>-ms"] and a call count.
+  const spent = (owner, name, key) => {
+    const fn = owner && owner[name];
+    if (typeof fn !== "function") return;
+    owner[name] = function (...a) {
+      const s = performance.now();
+      try { return fn.apply(this, a); } finally {
+        const d = performance.now() - s;
+        t[key + "-ms"] = Math.round((t[key + "-ms"] || 0) + d);
+        // Per element, when the first argument is one: which panel cost what.
+        const who = a[0] && a[0].dataset && a[0].dataset.surface;
+        if (who && d >= 5) t[key + ":" + who] = Math.round(d);
+        t[key + "-n"] = (t[key + "-n"] || 0) + 1;
+      }
+    };
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    at("domcontentloaded");
+    // Classic scripts have run by now; the render path calls these through
+    // their owners, so wrapping them here times every call.
+    if (window.GridStack) {
+      spent(window.GridStack, "init", "gs-init");
+      spent(window.GridStack.prototype, "makeWidget", "gs-makeWidget");
+      spent(window.GridStack.prototype, "removeWidget", "gs-removeWidget");
+    }
+    if (window.HaiLayout) spent(window.HaiLayout, "showPage", "showPage");
+    // Registered after every script's own listener, so it runs last.
+    document.addEventListener("hai:layout", () => at("layout-listeners-done"), { once: true });
+    const grid = document.getElementById("grid");
+    if (!grid) return;
+    new MutationObserver(() => { if (grid.classList.contains("grid-stack")) at("grid-placed"); })
+      .observe(grid, { attributes: true, attributeFilter: ["class"] });
+  });
+  window.addEventListener("load", () => at("load"));
+  // Chrome has no window to post to; stand one in so layout.js's {placed}
+  // (what the window now un-hides on) is timed too. WebKit's is timed in Python.
+  if (!window.webkit) window.webkit = { messageHandlers: { hai: { postMessage: (m) => {
+    if (m && m.placed) at("placed");
+  } } } };
+  document.addEventListener("hai:link", (e) => at("link-" + e.detail.status));
+  document.addEventListener("hai:layout-answer", (e) => at("answer-" + e.detail.name));
+  document.addEventListener("hai:layout", () => at("layout-rendered"));
+})();
+"""
+
+COLLECT = """
+(() => ({
+  marks: window.__lt,
+  resources: performance.getEntriesByType("resource").map((r) => ({
+    name: r.name.replace(location.origin, "").split("?")[0],
+    start: Math.round(r.startTime), end: Math.round(r.responseEnd),
+    kb: Math.round(r.transferSize / 1024), body: Math.round(r.decodedBodySize / 1024),
+  })),
+}))()
+"""
+
+
+def target(port):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
+        return next(t["webSocketDebuggerUrl"] for t in json.load(r) if t["type"] == "page")
+
+
+def measure(cdp, url):
+    cdp.call("Page.navigate", url=url)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        got = cdp.evaluate("window.__lt && window.__lt.load && window.__lt['layout-rendered']"
+                           " ? 1 : 0")
+        if got:
+            break
+        time.sleep(0.1)
+    time.sleep(0.3)  # let late marks (a slow socket) land
+    return cdp.evaluate(COLLECT)
+
+
+def webkit(url, runs):
+    """The same stages in WebKitGTK, the engine the real window runs.
+
+    `finished` is the load-changed FINISHED the window un-hides itself on,
+    timed from load_uri; the page's own marks are from its navigation start.
+    Needs a display: run it under `xvfb-run -a`, never on the desktop.
+    """
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import GLib, Gtk, WebKit2
+
+    content = WebKit2.UserContentManager()
+    content.add_script(WebKit2.UserScript(
+        RECORDER, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+        WebKit2.UserScriptInjectionTime.START, None, None))
+    view = WebKit2.WebView.new_with_user_content_manager(content)
+    win = Gtk.Window()
+    win.set_default_size(1440, 900)
+    win.add(view)
+    win.show_all()
+    state = {"run": 0, "t0": 0.0, "finished": None, "placed": None}
+
+    # The page's {placed} post, which the real window un-hides the cockpit on.
+    def on_message(_manager, message):
+        if '"placed"' in message.get_js_value().to_json(0) and state["placed"] is None:
+            state["placed"] = round((time.monotonic() - state["t0"]) * 1000)
+
+    content.register_script_message_handler("hai")
+    content.connect("script-message-received::hai", on_message)
+
+    def start():
+        state["t0"] = time.monotonic()
+        state["placed"] = None
+        view.load_uri(url)
+        return False
+
+    def on_load(_view, ev):
+        if ev == WebKit2.LoadEvent.FINISHED:
+            state["finished"] = round((time.monotonic() - state["t0"]) * 1000)
+            GLib.timeout_add(2500, collect)
+
+    def collect():
+        view.evaluate_javascript("JSON.stringify(window.__lt || {})", -1, None, None, None, done)
+        return False
+
+    def done(_view, result):
+        marks = json.loads(view.evaluate_javascript_finish(result).to_string())
+        marks = sorted(marks.items(), key=lambda kv: kv[1])
+        label = "cold" if state["run"] == 0 else f"warm {state['run']}"
+        print(f"== webkit {label}: finished={state['finished']}  placed={state['placed']}  "
+              + "  ".join(f"{k}={v}" for k, v in marks), flush=True)
+        state["run"] += 1
+        if state["run"] > runs:
+            Gtk.main_quit()
+        else:
+            GLib.idle_add(start)
+
+    view.connect("load-changed", on_load)
+    GLib.idle_add(start)
+    GLib.timeout_add(60_000, Gtk.main_quit)
+    Gtk.main()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--url", default="http://127.0.0.1:18704/index.html")
+    p.add_argument("--runs", type=int, default=3, help="warm reloads after the cold one")
+    p.add_argument("--webkit", action="store_true",
+                   help="time WebKitGTK instead of headless Chrome (run under xvfb-run -a)")
+    args = p.parse_args()
+    url = with_token(args.url, read_token(default_token_file()))
+    if args.webkit:
+        return webkit(url, args.runs)
+
+    profile = tempfile.mkdtemp(prefix="cockpit-loadtime-")
+    browser = subprocess.Popen(
+        [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+         "--ozone-platform=headless", "--window-size=1440,900", f"--user-data-dir={profile}",
+         f"--remote-debugging-port={DEBUG_PORT}", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                cdp = CDP(target(DEBUG_PORT))
+                break
+            except (OSError, StopIteration):
+                time.sleep(0.1)
+        cdp.call("Page.enable")
+        cdp.call("Runtime.enable")
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=RECORDER)
+        for run in range(args.runs + 1):
+            result = measure(cdp, url)
+            label = "cold" if run == 0 else f"warm {run}"
+            marks = sorted((result["marks"] or {}).items(), key=lambda kv: kv[1])
+            print(f"== {label}: " + "  ".join(f"{k}={v}" for k, v in marks))
+            if run == 0:
+                for r in sorted(result["resources"], key=lambda r: -(r["end"] - r["start"]))[:12]:
+                    print(f"   {r['end'] - r['start']:5d}ms  {r['start']:5d}->{r['end']:5d}"
+                          f"  {r['kb']:5d}KB sent {r['body']:5d}KB  {r['name']}")
+    finally:
+        browser.kill()
+        browser.wait()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

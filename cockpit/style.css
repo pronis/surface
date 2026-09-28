@@ -1074,7 +1074,7 @@ body[data-edit] .edit-del { display: flex; }
   order: 1; width: 16px; height: 16px; padding: 0; display: inline-flex;
   align-items: center; justify-content: center; border: 1px solid var(--hair);
   border-radius: 50%; background: none; color: var(--dim); font-size: var(--fs-0);
-  line-height: 1; cursor: pointer;
+  line-height: 1; cursor: pointer; margin-block: -4px; /* overhangs the line, never grows the heading */
 }
 .doc-btn:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
 body[data-edit] .doc-btn { margin-right: 22px; }

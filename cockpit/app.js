@@ -994,6 +994,8 @@ function renderApprovals() {
    On a page that carries the panel the panel is the answer, and a second copy
    would sit over it. */
 const NOTICE_APPROVALS_MAX = 3;
+// What Claude Code's `permission_prompt` notification says for a held peer message.
+const HELD_NOTICE = "A message from another session needs your approval";
 
 function renderApprovalNotices() {
   const panel = el.approvals.closest("[data-surface]");
@@ -1015,7 +1017,9 @@ function answer(id, decision) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   model.answering.add(id);
   renderApprovals();
-  socket.send(JSON.stringify({ type: "approval", id, decision }));
+  const held = model.approvals.get(id)?.held;
+  socket.send(JSON.stringify(held ? { type: "held.answer", terminal: held, decision }
+                                  : { type: "approval", id, decision }));
 }
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
@@ -1520,6 +1524,21 @@ function custom(ev) {
     model.page = value;
     renderPage();
     pushRow("page", (value && value.component) || "page", "", ev.timestamp);
+  } else if (ev.name === "held.answered") {
+    if (value.error) {
+      model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));
+      renderApprovals();
+      pushRow("error", "held message", value.error, ev.timestamp);
+      return;
+    }
+    const id = `held:${value.terminal}`;
+    model.approvals.delete(id);
+    model.answering.delete(id);
+    renderApprovals();
+    // Not answered here: the dialog had already gone (answered in the pane,
+    // or a newer one replaced it), so the terminal is where to look.
+    if (!value.ok) window.openTerminal?.(value.terminal);
+    pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp);
   } else if (ev.name === "approval.failed") {
     const id = approvalId(value);
     model.answering.delete(id);
@@ -1578,6 +1597,19 @@ function custom(ev) {
     const said = [summary, value.body].filter(Boolean).join(" — ");
     showSaid(`${value.app || "hai"}: ${said}`, true);
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp);
+    /* Claude Code holding a peer session's message: a question with no hook
+       behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
+       terminal, and the gateway answers it with keys into that pane. Only a
+       traced terminal gets one — anywhere else there is no pane to answer. */
+    if (value.terminal && value.app === "Claude Code" && String(value.body).includes(HELD_NOTICE)) {
+      model.approvals.set(`held:${value.terminal}`, {
+        action: "Held message from another session",
+        payload: { agent: `Claude Code · ${value.terminal}` },
+        detail: "Deliver it to that session's Claude?",
+        held: value.terminal,
+      });
+      renderApprovals();
+    }
     // Sent from inside a cockpit terminal (the surface traced it there): the
     // row is a way back to that terminal, as the toast beside the orb is.
     if (value.terminal) {

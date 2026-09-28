@@ -487,6 +487,9 @@ class Gateway:
             await self.run_chat(message)
         elif kind == "approval":
             await self.resolve_approval(message)
+        elif kind == "held.answer":
+            await self.private(connection, "held.answered",
+                               lambda: self.answer_held(client, message))
         elif kind == "models":
             await self.private_async(connection, "models.list", self.model_menu)
         elif kind == "model.select":
@@ -1099,6 +1102,20 @@ class Gateway:
         events = self.log.replay(session_id) if session_id else []
         return event(AG.CUSTOM, self.translator.session_id, name="session.replay",
                      value={"sessionId": session_id, "events": events})
+
+    def answer_held(self, client: _Client, message: dict) -> dict:
+        """Answer a Claude Code held-message dialog by typing into its pane.
+
+        Keys into a pane are the owner's hands, so only the cockpit's socket
+        may send them: a terminal's child holds the surface token and must never
+        let a peer's message in on its own say-so.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not answer a terminal")
+        name = str(message.get("terminal") or "")
+        decision = str(message.get("decision") or "")
+        return {"terminal": name, "decision": decision,
+                "ok": terminal.answer_held_message(name, decision)}
 
     async def resolve_approval(self, message: dict) -> None:
         """One approval answer: POST to the existing REST, no event on success.

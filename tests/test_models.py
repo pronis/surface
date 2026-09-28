@@ -244,3 +244,16 @@ async def test_the_menu_marks_the_loaded_model_although_the_engine_answers_an_al
 
 async def _loaded(path: str) -> str:
     return path
+
+
+def test_only_the_cockpit_may_answer_a_held_message_in_a_terminal(monkeypatch):
+    from hai_surface import terminal
+
+    asked = []
+    monkeypatch.setattr(terminal, "answer_held_message", lambda *a: asked.append(a) or True)
+    gateway = Gateway(config())
+    ask = {"terminal": "hai-claude-1", "decision": "approve"}
+    with pytest.raises(PermissionError):
+        gateway.answer_held(_Client(SURFACE), ask)
+    assert asked == []
+    assert gateway.answer_held(_Client(COCKPIT), ask) == {**ask, "ok": True}

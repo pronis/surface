@@ -450,8 +450,10 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .count.hot { color: #12181c; background: var(--warn); border-color: var(--warn); box-shadow: var(--live-warn); }
 
 /* The list scrolls sideways, not each line: a row is as wide as its text (capped
-   in app.js), so scrolling the panel right reads a line a narrow panel cuts off. */
-.stream { list-style: none; margin: 0; padding: 0; overflow: auto; }
+   in app.js), so scrolling the panel right reads a line a narrow panel cuts off.
+   WebKitGTK draws that sideways scrollbar over the list's own bottom edge, so
+   the padding is where it lands instead of on the last row's text. */
+.stream { list-style: none; margin: 0; padding: 0 0 24px; overflow: auto; }
 .row {
   /* time (53px of text) | tag (APPROVAL needs 72px) | label, ellipsized | preview */
   display: grid; grid-template-columns: 56px 74px 112px auto; gap: 10px; align-items: baseline;

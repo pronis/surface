@@ -1293,3 +1293,62 @@ def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monke
     )
     # 4 has no hooks at all — output is all there is to go on, and it counts.
     assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1", "hai-omp-4"]
+
+
+# The held-message dialog as Claude Code 2.1.283 drew it in a real pane
+# (captured 2026-09-28), focus on its first option.
+HELD_SCREEN = """\
+ Held message from another session
+  Another Claude session sent a message: from uds:/run/user/1000/cc-socks/1.sock
+  Message body (this is what will be delivered):
+  «Test message»
+  ❯ Deny — drop it and tell the sender it was declined
+    Deliver this message to Claude
+"""
+
+
+def test_held_message_keys_walk_the_focus_to_the_asked_option():
+    assert terminal.held_message_keys(HELD_SCREEN, "approve") == ["Down", "Enter"]
+    assert terminal.held_message_keys(HELD_SCREEN, "deny") == ["Enter"]
+    moved = HELD_SCREEN.replace("  ❯ Deny", "    Deny").replace("    Deliver", "  ❯ Deliver")
+    assert terminal.held_message_keys(moved, "approve") == ["Enter"]
+    assert terminal.held_message_keys(moved, "deny") == ["Up", "Enter"]
+    # Gone from the screen, or no focus to read: nothing is typed.
+    assert terminal.held_message_keys("❯ some prompt", "approve") is None
+    assert terminal.held_message_keys(HELD_SCREEN.replace("❯", " "), "approve") is None
+    assert terminal.held_message_keys(HELD_SCREEN, "always") is None
+
+
+def _held_pane(tmp_path, screen: str) -> tuple[str, Path]:
+    """A real pane showing `screen`, whose keys land in the returned file."""
+    name, typed, shown = "hai-claude-1", tmp_path / "typed", tmp_path / "screen"
+    shown.write_text(screen)
+    terminal._tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "20",
+                   f"cat {shown}; cat > {typed}")
+    until = time.monotonic() + 5
+    while "Deliver" not in terminal._tmux("capture-pane", "-p", "-t", name).stdout:
+        assert time.monotonic() < until, "the pane never drew the dialog"
+        time.sleep(0.05)
+    return name, typed
+
+
+def _wait_for(path: Path) -> str:
+    until = time.monotonic() + 5
+    while not (path.exists() and path.read_text()):
+        assert time.monotonic() < until, "nothing reached the pane"
+        time.sleep(0.05)
+    return path.read_text()
+
+
+def test_approving_a_held_message_types_down_then_enter_into_its_pane(tmp_path):
+    name, typed = _held_pane(tmp_path, HELD_SCREEN)
+    assert terminal.answer_held_message(name, "approve") is True
+    assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_no_key_reaches_a_pane_the_dialog_has_left(tmp_path):
+    name, typed = _held_pane(tmp_path, "Deliver? no, just a prompt\n")
+    assert terminal.answer_held_message(name, "approve") is False
+    assert terminal.answer_held_message("not-a-cockpit-session", "approve") is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == ""

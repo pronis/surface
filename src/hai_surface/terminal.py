@@ -617,6 +617,46 @@ def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = No
     )
 
 
+#: Claude Code's dialog for a message a peer session sent it (2.1.283): its
+#: title, and its two options in the order the dialog lists them, top first.
+#: No hook can answer it — `PermissionRequest` never fires for it — so the
+#: cockpit answers it the way the owner would, with keys into the pane.
+HELD_TITLE = "Held message from another session"
+HELD_OPTIONS = ("Deny — drop it", "Deliver this message to Claude")
+
+
+def held_message_keys(screen: str, decision: str) -> list[str] | None:
+    """The keys that pick `decision` on the held-message dialog in `screen`.
+
+    None unless the dialog is on screen with its focus marker on one of its
+    options: a key sent into a pane that has moved on would land in the
+    owner's prompt instead.
+    """
+    if HELD_TITLE not in screen or decision not in ("approve", "deny"):
+        return None
+    focused = next(
+        (i for line in screen.splitlines() if "❯" in line
+         for i, option in enumerate(HELD_OPTIONS) if option in line),
+        None,
+    )
+    if focused is None:
+        return None
+    wanted = 1 if decision == "approve" else 0
+    move = {-1: ["Up"], 0: [], 1: ["Down"]}[wanted - focused]
+    return [*move, "Enter"]
+
+
+def answer_held_message(name: str, decision: str) -> bool:
+    """Answer the held-message dialog in cockpit terminal `name`; False if it is not up."""
+    if not SESSION_RE.match(name):
+        return False
+    shown = _tmux("capture-pane", "-p", "-t", name)
+    keys = held_message_keys(shown.stdout, decision) if shown.returncode == 0 else None
+    if keys is None:
+        return False
+    return _tmux("send-keys", "-t", name, *keys).returncode == 0
+
+
 def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
     """The `{"launchers": [...]}` frame, `custom` marking the ones the
     cockpit's own "×" is allowed to remove — everything else is

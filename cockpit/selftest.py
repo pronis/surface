@@ -1018,15 +1018,22 @@ class CDP:
 
 #: The tool row carrying LONG_RESULT, scrolled into view: where to click it (its
 #: label — the line itself can be a few pixels wide in a narrow panel),
-#: what that line shows, and whether it scrolls sideways.
+#: what that line shows, and whether the list scrolls sideways onto the whole
+#: of it: the line itself is never clipped, and scrolled fully right its end is
+#: inside the list's box.
 TOOL_ROW = """(() => {
   const li = [...document.querySelectorAll('#stream .row.kind-tool')]
     .find(r => r.querySelector('.preview').textContent.startsWith('the crawler'));
   if (!li) return null;
   li.scrollIntoView({block: 'center'});
   const p = li.querySelector('.preview'), b = li.querySelector('.label').getBoundingClientRect();
+  const s = li.parentElement, at = s.scrollLeft;
+  s.scrollLeft = s.scrollWidth;
+  const reach = p.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1;
+  s.scrollLeft = at;
   return {x: b.x + 20, y: b.y + b.height / 2, text: p.textContent,
-          open: li.classList.contains('open'), sideways: p.scrollWidth > p.clientWidth};
+          open: li.classList.contains('open'),
+          sideways: s.scrollWidth > s.clientWidth && p.scrollWidth <= p.clientWidth + 1 && reach};
 })()"""
 
 
@@ -1768,8 +1775,8 @@ def main() -> int:
         # onto the whole text, and a second click closes it again.
         row = cdp.evaluate(TOOL_ROW)
         if not row or not row["sideways"] or len(row["text"]) != 301:
-            return fail("the tool row does not scroll to a 300-char cap: "
-                        f"{row and len(row['text'])}")
+            return fail("scrolling the list right does not reach the tool row's 300-char "
+                        f"line: {row and {**row, 'text': len(row['text'])}}")
         cdp.click(row["x"], row["y"])
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and v["open"], 5)
         # Whole as the gateway sent it: translate.py caps a tool result at 512.

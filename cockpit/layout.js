@@ -31,7 +31,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // positioned items, so its own height is whatever GridStack last wrote from
   // this very cellHeight — reading it here would divide the answer by itself
   // and collapse every row to a pixel.
-  function fitPage(page, tail = true) {
+  function fitPage(page) {
     const cellHeight = page.rows
       ? (() => {
           const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
@@ -60,7 +60,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // saved the repacked page.
     grid.updateOptions({
       cellHeight,
-      minRow: tail ? Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS : 0,
+      minRow: Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS,
     });
   }
 
@@ -85,9 +85,23 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     el.style.left = el.style.top = el.style.width = el.style.height = "";
   }
 
+  // WebKitGTK draws its overlay scrollbar only over a panel that overflows,
+  // and style.css keeps the corner controls clear of it only while
+  // data-scrolls says there is one. A panel's children grow with its content,
+  // so watching them catches new rows as well as a resize. ponytail: a child
+  // appended after placement is not watched until the next put().
+  const overflow = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const el = target.closest("#grid > *");
+      if (el) el.toggleAttribute("data-scrolls", el.scrollHeight > el.clientHeight);
+    }
+  });
+
   function put(el, item) {
     if (grid) grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
     else place(el, item);
+    overflow.observe(el);
+    for (const child of el.children) overflow.observe(child);
   }
 
   function surfaceEl(name) {
@@ -225,10 +239,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     }
     // Placed again where they stand, not through showPage: re-showing a
     // panel replays its surface-in animation, and the page would flicker on
-    // every toggle. Entering grows only a long page's tail, as it always has:
-    // a fitted page gets its tail at its next refit, and growing it here
-    // gives main a scrollbar that narrows every column under the pointer.
-    fitPage(current, !current.rows);
+    // every toggle. Entering grows the tail on a fitted page too: without it
+    // main has nothing to scroll until a page switch refits. WebKitGTK's
+    // scrollbar is an overlay, so growing it narrows no column.
+    fitPage(current);
     for (const item of current.items) {
       const el = surfaceEl(item.surface);
       if (el && !el.hidden) put(el, item);

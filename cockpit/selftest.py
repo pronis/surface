@@ -1185,8 +1185,9 @@ SHORT_ITEM_CORNERS = """(() => {
 #: Every panel on screen carrying a documentation button, with that button, its
 #: remove "x" (null outside edit mode) and the panel itself as rectangles.
 #: WebKitGTK lays a 21px overlay scrollbar over a panel's right edge that takes
-#: every click under it; the headless browser draws none, so this measures
-#: against the strip instead of clicking through it.
+#: every click under it, but only on a panel that overflows; the headless
+#: browser draws none, so this measures against the strip instead of clicking
+#: through it, and reads whether the panel overflows alongside layout.js's mark.
 CORNER_CONTROLS = """(() => {
   const box = (el) => {
     if (!el) return null;
@@ -1199,6 +1200,7 @@ CORNER_CONTROLS = """(() => {
       surface: e.dataset.surface, panel: box(e), editing: 'edit' in document.body.dataset,
       doc: box(e.querySelector(':scope > h2 > .doc-btn')),
       del: box(e.querySelector(':scope > .edit-del')),
+      scrolls: e.hasAttribute('data-scrolls'), overflows: e.scrollHeight > e.clientHeight,
     }));
 })()"""
 
@@ -1214,7 +1216,10 @@ def corner_trouble(panels: list[dict], editing: bool) -> str | None:
     for p in panels:
         if p["editing"] != editing:
             return f"measured with edit mode {'off' if editing else 'on'}: {p}"
-        edge = p["panel"]["r"] - SCROLLBAR_STRIP
+        if p["scrolls"] != p["overflows"]:
+            return (f"{p['surface']}'s data-scrolls says {p['scrolls']} but it "
+                    f"{'overflows' if p['overflows'] else 'fits'}: {p}")
+        edge = p["panel"]["r"] - (SCROLLBAR_STRIP if p["overflows"] else 0)
         named = [("?", p["doc"])] + ([("×", p["del"])] if editing else [])
         for name, r in named:
             if not r:
@@ -1734,6 +1739,13 @@ def main() -> int:
               {...m, grid: !!document.querySelector("#grid.grid-stack [data-surface][gs-x]")})}}};
           }
           document.addEventListener("DOMContentLoaded", () => {
+            // swiftshader redraws a backdrop-filter over the whole window on
+            // the CPU for every screenshot: with the reader open one took
+            // over 20s and the next devtools call timed out. The blur is
+            // decoration nothing here grades.
+            const calm = document.createElement("style");
+            calm.textContent = "*, *::backdrop { backdrop-filter: none !important; }";
+            document.head.append(calm);
             const grid = document.getElementById("grid");
             if (!grid) return;
             window.__preLayoutVisible = [...grid.children]
@@ -2646,6 +2658,20 @@ def main() -> int:
             lambda r: r["sh"] > r["ch"], 5)
         if not scrolls or scrolls["sh"] <= scrolls["ch"]:
             return fail(f"a fitted Board's tail room does not scroll: {scrolls}")
+        # Entering edit mode on a page already fitted, with no refit of its
+        # own to follow, has to bring the tail too: without it the owner
+        # could not scroll until a page switch refit the grid.
+        for _ in range(2):
+            pencil = cdp.evaluate(HEAD_EDIT_CENTER)
+            cdp.click(pencil["x"], pencil["y"])
+        reentered = until(
+            lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
+                                 " return {edit: document.body.dataset.edit || null,"
+                                 "  sh: m.scrollHeight, ch: m.clientHeight}; })()"),
+            lambda r: r["edit"] and r["sh"] > r["ch"], 5)
+        if not reentered or not reentered["edit"] or reentered["sh"] <= reentered["ch"]:
+            return fail(f"re-entering edit mode on a fitted Board left nothing to scroll: "
+                        f"{reentered}")
         cdp.key("5", "Digit5", text="5")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
 

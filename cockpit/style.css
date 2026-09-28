@@ -1069,10 +1069,13 @@ body[data-edit] .grid-stack-item:active { cursor: grabbing; }
 /* Controls sit on the frame they act on, not in a toolbar elsewhere: one "x"
    per panel, top-right, over the outline above. Hidden outside edit mode
    rather than built and torn down on every toggle (edit.js's own comment on
-   why). --del-right keeps it off the panel's right-hand 21px, where
-   WebKitGTK's overlay scrollbar takes every click (the .doc-btn note below),
-   and .doc-btn reads the same variable to stand left of it. */
-.grid-stack-item { --del-right: 24px; }
+   why). --edge is its inset from the panel's right border: 24px on a panel
+   that overflows (data-scrolls, layout.js), where WebKitGTK's overlay
+   scrollbar takes every click in the right-hand 21px (the .doc-btn note
+   below), and 4px on one that does not, since no scrollbar is drawn there.
+   .doc-btn reads the same variables to stand left of it. */
+.grid-stack-item { --edge: 4px; --del-right: var(--edge); }
+.grid-stack-item[data-scrolls] { --edge: 24px; }
 /* 16px at top 0: the "?" beside it's own size, centred on the heading's line
    (a grid panel has no padding, so its heading starts at the panel's top). */
 .edit-del {
@@ -1091,7 +1094,7 @@ body[data-edit] .edit-del { display: flex; }
    the absence is the selector. ponytail: rows, not pixels — a two-row panel on
    a very short cell could still crowd; tighten only if that shows up. */
 .grid-stack-item:not([gs-h]),
-.grid-stack-item[gs-h="1"] { --del-right: 46px; }
+.grid-stack-item[gs-h="1"] { --del-right: 38px; } /* clears the handle and the strip alike */
 /* A text box is its own heading, as tall as its row: the line is its middle. */
 h2.band > .edit-del { top: calc(50% - 8px); }
 .edit-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
@@ -1100,11 +1103,12 @@ h2.band > .edit-del { top: calc(50% - 8px); }
    margin-right: the panel is its own scroller, and WebKitGTK's overlay
    scrollbar is a 21px strip (AdwaitaScrollbarPainter's scrollbarSize, deaf to
    scrollbar-width) over its right edge, taking every click there; nothing
-   inside the panel can sit above it, so the button stands left of it. The
+   inside the panel can sit above it, so the button stands left of it while
+   the panel overflows (--edge above; 24px outside the grid). The
    margins assume no padding, which is what a grid panel has
    (GridStack's `.grid-stack > .grid-stack-item` outranks `.panel`). */
 .doc-btn {
-  order: 1; width: 16px; height: 16px; padding: 0; margin-right: 24px; display: inline-flex;
+  order: 1; width: 16px; height: 16px; padding: 0; margin-right: var(--edge, 24px); display: inline-flex;
   align-items: center; justify-content: center; border: 1px solid var(--hair);
   border-radius: 50%; background: none; color: var(--dim); font-size: var(--fs-0);
   line-height: 1; cursor: pointer; margin-block: -4px; /* overhangs the line, never grows the heading */

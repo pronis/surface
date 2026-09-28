@@ -114,6 +114,8 @@ own rules are in `../CLAUDE.md`.
 
 - A failing leg also leaks `chrome-headless-shell` on :39222; the next run then drives the stale browser and dies with "devtools never answered Page.captureScreenshot in 20s" — kill both ports.
 - A failing leg of `cockpit/check.sh` leaves its server holding :38700, so the next run dies on "Address already in use" — kill `python3 selftest.py` before re-running.
+- Every `cockpit/check.sh` on the box shares :38700 and :39222, a peer's `.conductor-check` included: wait until none runs (match `^python3 selftest\.py` anchored, since `pgrep -f` matches its own shell), never kill the holder.
+- swiftshader redraws a `backdrop-filter` on the CPU for every screenshot, past the 20s devtools timeout with the reader open; `cockpit/selftest.py` turns it off in every document, so the blur is never graded.
 - A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
 - A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.
 - A rect proves where a control is, never that it is clickable: `#notify-stack`'s setup card floats over the page's top-right corner and swallows clicks meant for the approvals panel — grade a click target with `elementFromPoint`, and dismiss the card first.

@@ -1219,7 +1219,46 @@ def corner_trouble(panels: list[dict], editing: bool) -> str | None:
             a, b = p["doc"], p["del"]
             if a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"]:
                 return f"{p['surface']}'s ? and × overlap: ? {a}, × {b}"
+            # One row of controls on the heading's own line, one size: a ×
+            # hanging a few pixels under the ? beside it reads as a stray mark.
+            mid = lambda r: (r["t"] + r["b"]) / 2  # noqa: E731
+            if abs(mid(a) - mid(b)) > 1 or (a["r"] - a["l"]) != (b["r"] - b["l"]):
+                return f"{p['surface']}'s ? and × are not one row of one size: ? {a}, × {b}"
     return None
+
+
+#: Every panel whose heading runs under its own × or ? in edit mode, as
+#: [surface, right edge of the heading's words and chips, left edge of the
+#: first control]. A heading's contents are flex items the absolutely placed
+#: × knows nothing about, so a narrow panel slides its count or chip beneath it.
+HEADING_UNDER_CONTROLS = """(() => {
+  const out = [];
+  for (const el of document.querySelectorAll('#grid > .grid-stack-item')) {
+    if (el.hidden) continue;
+    const del = el.querySelector(':scope > .edit-del');
+    const h2 = el.matches('h2') ? el : el.querySelector(':scope > h2');
+    const d = del && del.getBoundingClientRect();
+    if (!h2 || !d || !d.width) continue;
+    let right = 0;
+    for (const n of h2.childNodes) {
+      if (n === del || n.classList?.contains('doc-btn')) continue;
+      let r = null;
+      if (n.nodeType === 3 && n.textContent.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        r = range.getBoundingClientRect();
+      } else if (n.nodeType === 1) {
+        r = n.getBoundingClientRect();
+      }
+      if (!r || !r.width || r.bottom <= d.top || r.top >= d.bottom) continue;
+      right = Math.max(right, r.right);
+    }
+    const doc = h2.querySelector(':scope > .doc-btn')?.getBoundingClientRect();
+    const limit = doc && doc.width ? doc.left : d.left;
+    if (right > limit) out.push([el.dataset.surface, Math.round(right), Math.round(limit)]);
+  }
+  return out;
+})()"""
 
 
 def send_expr(text: str) -> str:
@@ -2293,6 +2332,15 @@ def main() -> int:
         trouble = corner_trouble(cdp.evaluate(CORNER_CONTROLS), editing=True)
         if trouble:
             return fail(f"in edit mode, {trouble}")
+        # The window is resizable down to 480px, and a panel a third of a
+        # 1000px window is narrower than the System heading and its chip: the
+        # heading has to make room for the controls rather than run beneath.
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1000, height=700,
+                 deviceScaleFactor=1, mobile=False)
+        under = until(lambda: cdp.evaluate(HEADING_UNDER_CONTROLS), lambda u: u == [], 3)
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        if under != []:
+            return fail(f"at 1000px a heading runs under its × or ?: {under}")
 
         # A text box is written from a control the page shows, not from a
         # double-click nothing advertises: the pencil has to be on screen in

@@ -1,0 +1,113 @@
+"""The run ledger's reader: every lane's own record, read into one kind of row."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from hai_surface import runs
+from hai_surface.translate import Translator
+
+
+def _write(path: Path, *rows: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row) + "\n")
+
+
+def _sources(tmp_path: Path) -> dict[str, Path]:
+    return {lane: tmp_path / lane / "runs.jsonl" for lane in ("coder", "job", "research")}
+
+
+def test_every_lane_reads_into_one_row_shape_and_the_last_line_per_id_wins(tmp_path):
+    src = _sources(tmp_path)
+    _write(src["job"],
+           {"id": "dream-tick-1", "job": "dream-tick", "at": "2026-09-28T10:00:00+00:00",
+            "status": "running"},
+           {"id": "dream-tick-1", "job": "dream-tick", "at": "2026-09-28T10:00:00+00:00",
+            "status": "done", "seconds": 42.0})
+    _write(src["coder"],
+           {"id": "s1", "at": "2026-09-28T10:00:30+00:00", "status": "done", "tier": "sonnet",
+            "cost_usd": 0.12, "seconds": 20.0, "parent": "dream-tick-1"},
+           # A row written before the record had an id: its timestamp stands in.
+           {"at": "2026-09-27T09:00:00+00:00", "tier": "haiku", "cost_usd": 0.01, "seconds": 3})
+    _write(src["research"],
+           {"id": "r1", "at": "2026-09-28T11:00:00+00:00", "status": "running",
+            "question": "what is AG-UI"})
+
+    rows = runs.read(src)
+
+    assert rows, "the reader found no rows"
+    assert [r["id"] for r in rows] == [
+        "coder:2026-09-27T09:00:00+00:00", "job:dream-tick", "coder:s1", "research:r1",
+    ]
+    by_id = {r["id"]: r for r in rows}
+    assert by_id["job:dream-tick"]["status"] == "done"
+    assert by_id["job:dream-tick"]["seconds"] == 42.0
+    coder = by_id["coder:s1"]
+    assert coder["cost_usd"] == 0.12 and coder["label"] == "coder · sonnet (via dream-tick)"
+    assert by_id["research:r1"]["label"] == "research · what is AG-UI"
+    assert by_id["coder:2026-09-27T09:00:00+00:00"]["status"] == "done"
+
+
+def test_a_missing_or_torn_record_costs_only_its_own_rows(tmp_path):
+    src = _sources(tmp_path)
+    src["job"].parent.mkdir(parents=True)
+    src["job"].write_text('{"id": "a", "job": "x", "at": "2026-09-28T10:00:00+00:00", "sta')
+    _write(src["research"], {"id": "r1", "at": "2026-09-28T11:00:00+00:00", "status": "done"})
+    assert [r["id"] for r in runs.read(src)] == ["research:r1"]
+
+
+def test_the_poll_yields_a_row_once_and_again_only_when_it_changes(tmp_path):
+    src = _sources(tmp_path)
+    _write(src["research"], {"id": "r1", "at": "2026-09-28T11:00:00+00:00", "status": "running"})
+
+    async def take(gen, n):
+        return [await anext(gen) for _ in range(n)]
+
+    async def scenario():
+        gen = runs.poll_runs(src, interval=0.01)
+        first = await take(gen, 1)
+        _write(src["research"],
+               {"id": "r1", "at": "2026-09-28T11:00:00+00:00", "status": "done", "seconds": 9})
+        second = await take(gen, 1)
+        await gen.aclose()
+        return first + second
+
+    first, second = asyncio.run(scenario())
+    assert first == {"type": "run_record", "data": {**first["data"], "status": "running"}}
+    assert second["data"]["status"] == "done" and second["data"]["seconds"] == 9
+
+
+def test_a_run_record_becomes_the_activity_row_the_ledger_draws():
+    row = {"id": "coder:s1", "lane": "coder", "label": "coder · sonnet", "status": "done",
+           "at": "2026-09-28T10:00:30+00:00", "seconds": 20.0, "cost_usd": 0.12,
+           "parent": None}
+    events = Translator().bus({"type": "run_record", "data": row})
+    assert [e["type"] for e in events] == ["ACTIVITY_SNAPSHOT"]
+    (ev,) = events
+    assert ev["messageId"] == "coder:s1" and ev["activityType"] == "run"
+    assert ev["content"] == {"agent": "coder · sonnet", "status": "done", "duration": 20.0,
+                             "cost": 0.12, "lane": "coder", "at": "2026-09-28T10:00:30+00:00"}
+
+
+def test_a_recurring_job_is_one_row_its_latest_run_replaces(tmp_path):
+    """`stores` runs on every idle pass; three hundred of its rows a day would push
+    every coder and research run out of the ledger's window. One row per job, keyed
+    by the job, so the live ledger updates it in place instead of growing."""
+    src = _sources(tmp_path)
+    _write(src["job"], *[
+        {"id": f"stores-{i}", "job": "stores", "at": f"2026-09-28T10:0{i}:00+00:00",
+         "status": "done", "seconds": 0.1}
+        for i in range(5)
+    ])
+    _write(src["coder"], {"id": "s1", "at": "2026-09-28T10:01:30+00:00", "tier": "haiku",
+                          "status": "done", "parent": "stores-1"})
+
+    rows = runs.read(src)
+
+    assert [r["id"] for r in rows] == ["coder:s1", "job:stores"]
+    assert rows[1]["at"] == "2026-09-28T10:04:00+00:00"
+    assert rows[0]["label"] == "coder · haiku (via stores)"

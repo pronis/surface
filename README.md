@@ -105,7 +105,9 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
 * **activity** — runs, steps and tool calls, each tool row growing in place from
   its arguments to its truncated result;
 * **run ledger** — one row per run, with the duration, tokens and cost that
-  arrive on `RUN_FINISHED.result`, and a total;
+  arrive on `RUN_FINISHED.result`, and a total. Runs the engine never sees are
+  read off each lane's own record by `runs.py`: coding-lane agent runs, research
+  questions and background jobs, a run a job started named "(via <job>)";
 * **impaired strip** (R12) — every `impaired.*` key of the state, plus every
   part of D5's `machine/doctor/last.json` that is `wired:false` or not ok, in one
   strip. Nothing degrades silently: a dropped socket is a chip on it too;

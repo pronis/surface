@@ -50,6 +50,7 @@ own rules are in `../CLAUDE.md`.
 - A dial click and a cap edit both publish the lit level's three caps to `config.caps_file`, which hai-context reads per escalation (`caps.py`); a test passing one but not the other writes the owner's real file.
 - Clicking the face opens the library (`src/hai_surface/library.py`): a fixed id-keyed manifest, never a path from the page, split into an Instructions tab and a Documentation tab.
 - Every library entry saves from the cockpit; only an entry with `max_chars` (SOUL.md, USER.md) gets the prompt cap, the audience check and the persona rewrite, and no save is committed.
+- A lane joins the run ledger by appending `{id, at, status, seconds, cost_usd?, parent?}` lines to its own `runs.jsonl` and getting a line in `runs.SOURCES`; `parent` is the `HAI_RUN_PARENT` that `background/runner.py` hands a job's child.
 - The Coder panel runs hai-os's `background/coder.py --goal` as a subprocess (`src/hai_surface/coding.py`), never an import; its result is read back from `~/.local/state/hai/coder/runs/<run>/result.json`.
 - `coding.run` and `library.save` are refused to every principal but `cockpit`: each omp child, the coder's own executor included, holds the `surface` token and reaches this socket on 127.0.0.1.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.

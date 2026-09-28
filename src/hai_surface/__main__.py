@@ -19,6 +19,7 @@ from hai_surface.config import GATEWAY, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
+from hai_surface.runs import poll_runs
 from hai_surface.sessionlog import SessionLog
 from hai_surface.sources import (
     bus_events,
@@ -54,6 +55,10 @@ async def run(config: Config) -> None:
         async for payload in poll_terminal_activity():
             await gateway.ingest_bus(payload)
 
+    async def pump_runs() -> None:
+        async for payload in poll_runs():
+            await gateway.ingest_bus(payload)
+
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
         # desktop; daemon / monitor are its halves alone; off ignores the bus,
@@ -76,7 +81,7 @@ async def run(config: Config) -> None:
             config.approvals_source,
             config.notifications_route,
         )
-        pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal()]
+        pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

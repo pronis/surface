@@ -200,6 +200,25 @@ class Translator:
             if data.get("terminal"):
                 value["terminal"] = data["terminal"]
             return [event(AG.CUSTOM, thread, name="notification", value=value)]
+        if name == "run_record":
+            # A run the engine never saw (`runs.py`): a ledger row, not a run on
+            # this thread, so no RUN_STARTED and no change to the avatar's mode.
+            return [
+                event(
+                    AG.ACTIVITY_SNAPSHOT,
+                    thread,
+                    messageId=data.get("id"),
+                    activityType="run",
+                    content={
+                        "agent": data.get("label"),
+                        "status": data.get("status"),
+                        "duration": data.get("seconds"),
+                        "cost": data.get("cost_usd"),
+                        "lane": data.get("lane"),
+                        "at": data.get("at"),
+                    },
+                )
+            ]
         if name == "budget":
             # State, not an event: a client that reconnects must see today's
             # spend, and a missed frame would show it none.

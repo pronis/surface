@@ -1,0 +1,128 @@
+"""The run ledger's other half: runs the engine never hears about.
+
+The ledger's own rows come off the AG-UI stream, which only knows the engine's
+turns and ticks. The coding lane, the research lane and the background jobs run
+beside the engine, and each already writes down its own runs, one JSON line per
+run (or a `running` line, then a finished one under the same id):
+
+* coder — `background/coder.py`'s `record_run`, one line per agent run;
+* job — `background/runner.py`'s `run_job`, one pair per job run, shown as one
+  row per job that its latest run replaces;
+* research — hai-research's `cli.cmd_ask`, one pair per question.
+
+This module is the one place that knows where those records live and turns each
+into the same row. The shape is restated in every writer rather than imported
+(RULES.md keeps a lane out of another lane's imports): `id`, `at`, `status`,
+`seconds`, optional `cost_usd` and `parent`, where `parent` is the job run that
+launched it (`HAI_RUN_PARENT`), so a coder run a dream tick started says so.
+
+A new lane joins by writing that shape and getting a line in `SOURCES`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Mapping
+from pathlib import Path
+
+STATE = Path.home() / ".local" / "state" / "hai"
+SOURCES: dict[str, Path] = {
+    "coder": STATE / "coder" / "runs.jsonl",
+    "job": STATE / "jobs" / "runs.jsonl",
+    "research": STATE / "research" / "runs.jsonl",
+}
+#: What a fresh surface hands the ledger: the newest runs, not the whole history.
+LIMIT = 50
+POLL_INTERVAL = 5.0
+
+
+def _lines(path: Path) -> list[dict]:
+    """One record's rows. A missing file is no runs; a torn line (a writer caught
+    mid-append) is skipped, and the rest of the record still reads."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _label(lane: str, raw: dict) -> str:
+    what = {"coder": raw.get("tier"), "job": raw.get("job"),
+            "research": raw.get("question")}.get(lane)
+    return f"{lane} · {what}" if what else lane
+
+
+def read(sources: Mapping[str, Path] | None = None, limit: int = LIMIT) -> list[dict]:
+    """Every lane's runs as ledger rows, oldest first, the newest `limit` of them.
+
+    A run's id is prefixed with its lane so two lanes can never collide, and the
+    last line written for an id is the run's current state. A coder row written
+    before the record carried an id or a status has finished (the record is only
+    written after a run) and is keyed by its timestamp.
+    """
+    rows: dict[str, dict] = {}
+    job_of: dict[str, str] = {}
+    for lane, path in (SOURCES if sources is None else sources).items():
+        for raw in _lines(path):
+            run_id = str(raw.get("id") or raw.get("at") or "")
+            if not run_id:
+                continue
+            if lane == "job":
+                # A job recurs (`stores` on every idle pass): one row per job, which
+                # its latest run replaces, rather than hundreds a day.
+                job_of[run_id] = str(raw.get("job") or run_id)
+                run_id = job_of[run_id]
+            rows[f"{lane}:{run_id}"] = {
+                "id": f"{lane}:{run_id}",
+                "lane": lane,
+                "label": _label(lane, raw),
+                "status": raw.get("status") or "done",
+                "at": str(raw.get("at") or ""),
+                "seconds": raw.get("seconds"),
+                "cost_usd": raw.get("cost_usd"),
+                "parent": raw.get("parent"),
+            }
+    for row in rows.values():
+        # Parents are job runs (`HAI_RUN_PARENT` is set by the runner alone), named
+        # by the job so the ledger reads "(via dream-tick)", not a timestamped id.
+        job = job_of.get(row["parent"] or "")
+        if job:
+            row["label"] += f" (via {job})"
+    return sorted(rows.values(), key=lambda r: r["at"])[-limit:]
+
+
+async def poll_runs(
+    sources: Mapping[str, Path] | None = None, *, interval: float = POLL_INTERVAL
+) -> AsyncIterator[dict]:
+    """`run_record` frames: every row once, then again only when it changes.
+
+    Re-reads only when a record's size or mtime moved, so an idle box costs a
+    few `stat` calls per pass, not a parse of every record.
+    """
+    seen: dict[str, dict] = {}
+    stamps: dict[Path, tuple[int, int] | None] = {}
+    while True:
+        paths = list((SOURCES if sources is None else sources).values())
+        current = {}
+        for path in paths:
+            try:
+                stat = path.stat()
+                current[path] = (stat.st_size, stat.st_mtime_ns)
+            except OSError:
+                current[path] = None
+        if current != stamps:
+            stamps = current
+            for row in await asyncio.to_thread(read, sources):
+                if seen.get(row["id"]) != row:
+                    seen[row["id"]] = row
+                    yield {"type": "run_record", "data": row}
+        await asyncio.sleep(interval)

@@ -116,6 +116,9 @@ try {
     <div class="dock-face">
       <canvas id="avatar-canvas" width="320" height="320"></canvas>
       <span id="avatar-mode">idle</span>
+      <!-- Tailscale, asked by the gateway (tailnet.py): the server node, then
+           anyone else on the tailnet. The tooltip names who. -->
+      <span id="tailnet" class="tailnet" hidden><i id="tailnet-server"></i><i id="tailnet-others"></i></span>
     </div>
   </div>
   <!-- Two lines under the strip, and they answer different questions: what the

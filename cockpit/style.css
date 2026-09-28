@@ -215,6 +215,15 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   cursor: pointer;
 }
 .dock-face canvas:hover { box-shadow: 0 0 0 1px var(--ink); }
+/* Two tailnet dots tucked under the face's bottom-left: server, then others.
+   Dim is off; the server lights green, someone else lights blue. */
+.dock-face { position: relative; }
+.dock-face .tailnet[hidden] { display: none; }
+.dock-face .tailnet { position: absolute; top: 42px; left: -14px; display: flex; gap: 3px;
+  padding: 0; border: 0; background: none; }
+.tailnet i { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); box-shadow: 0 0 0 1.5px var(--bg); }
+.tailnet i.on#tailnet-server { background: var(--ok); }
+.tailnet i.on#tailnet-others { background: var(--note); }
 .dock-face span {
   padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);

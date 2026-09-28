@@ -723,6 +723,19 @@ function send(message) {
   return false;
 }
 
+// The two dots under the face (index.html #tailnet), re-asked every minute.
+function renderTailnet(v) {
+  const box = $("tailnet");
+  box.hidden = !v || !!v.error;
+  if (box.hidden) return;
+  const server = $("tailnet-server"), others = $("tailnet-others");
+  server.classList.toggle("on", v.server.online);
+  others.classList.toggle("on", v.others.length > 0);
+  server.title = `${v.server.name}: ${v.server.known ? (v.server.online ? "online" : "offline") : "not on the tailnet"}`;
+  others.title = v.others.length ? `online: ${v.others.join(", ")}` : "nobody else online";
+}
+setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
+
 /* `send` answers a dead socket by opening the reader, which is the right answer
    only for the three things the reader is the destination for — a transcript, a
    logged run, a note. A press on the research page's own button is not one of
@@ -1245,6 +1258,7 @@ function connect() {
     socket.send(JSON.stringify({ type: "setup" }));
     // Which model answers, for the header's menu.
     socket.send(JSON.stringify({ type: "models" }));
+    socket.send(JSON.stringify({ type: "tailnet" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -1590,6 +1604,8 @@ function custom(ev) {
     codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
+  } else if (ev.name === "tailnet.read") {
+    renderTailnet(value);
   } else if (ev.name === "setup.read") {
     model.setup = value;
     renderSetup();

@@ -30,6 +30,7 @@ from hai_surface import (
     research,
     setup,
     sources,
+    tailnet,
     terminal,
     transcripts,
     voice,
@@ -593,6 +594,9 @@ class Gateway:
             # private like a layout: nothing happened, and every open client
             # asks for itself on connect anyway.
             await self.private_async(connection, "setup.read", setup.read)
+        elif kind == "tailnet":
+            # The dots under the face: the server node and anyone else online.
+            await self.private_async(connection, "tailnet.read", tailnet.read)
         elif kind == "setup.apply":
             # The engine-config keys the owner ticked on the setup card. It edits
             # the engine's config and restarts it, so only the cockpit's own

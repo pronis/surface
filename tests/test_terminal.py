@@ -1059,8 +1059,10 @@ def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
     2026-09-12) — `window_activity` does, and that difference is the whole
     reason the avatar can tell a coding turn from a prompt waiting for input.
 
-    tmux reports that stamp in whole seconds, so the window here is a second
-    wider than the wait: a tighter one fails on the truncation alone.
+    tmux reports that stamp in whole seconds, so up to a second of the window
+    is lost to truncation alone: the window here is two seconds, which still
+    leaves the quiet session (2.5s old) outside it. A one-second window failed
+    whenever the read fell late in a second, and more often on a loaded box.
     """
     terminal._tmux(
         "new-session", "-d", "-s", "hai-omp-1",
@@ -1069,7 +1071,7 @@ def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
     terminal._tmux("new-session", "-d", "-s", "hai-omp-2", "sleep", "30")
     time.sleep(2.5)
 
-    active = terminal.active_sessions(within_s=1.0)
+    active = terminal.active_sessions(within_s=2.0)
 
     assert "hai-omp-1" in active, "a window writing output is the busy signal"
     assert "hai-omp-2" not in active, "a quiet session must not pin the orb to working"

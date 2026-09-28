@@ -16,7 +16,7 @@ body{position:relative;display:flex;flex-direction:column}
    resolves against the width — the same width the canvas scales off — so the
    overlap stays exactly that glow at any window size. 22.5/320 = 7.031%. */
 /* The window's whole width: hai_window.py sizes the closed window to the orb
-   (idle_size, ORB_SCALE), so the compose row under the face is no longer than
+   (idle_size), so the compose row under the face is no longer than
    the face itself. A window wider than the face left the ring in a band of
    empty width, and a notification beside the window far from the ring. */
 #face{position:relative;flex:none;margin:0 0 -7.031%}
@@ -33,6 +33,9 @@ body{position:relative;display:flex;flex-direction:column}
    above and the compose row below. */
 #status{position:relative;flex:none;display:flex;align-items:center;justify-content:center;
   min-height:24px}
+/* With the microphone on its right, the label starts at the left edge: centred,
+   it ran under the button once the window shrank to a 120px orb. */
+#status:has(#mic:not([hidden])){justify-content:flex-start}
 /* On a pill of the ring's current colour (body.js sets --ring each time it
    changes), dark text on it in either theme, so the state is readable against
    whatever desktop shows through the window. */

@@ -31,9 +31,6 @@ import argparse
 import json
 import os
 import pathlib
-import re
-import shutil
-import subprocess
 import sys
 import urllib.parse
 
@@ -275,12 +272,12 @@ def default_dashboard_size(env, path=WINDOW_STATE_FILE):
     return f"{saved[0]}x{saved[1]}" if saved else "1280x800"
 
 
-#: The idle orb reads as the same size object on any panel: 150px on a 1920
-#: screen, 300px on a 4K one, which is the ratio the owner asked for and the
-#: divisor below is exactly. Clamped at both ends — smaller than 150 is a dot,
-#: bigger than 300 is furniture.
+#: The idle orb is the same share of every screen: its width is the monitor's
+#: width over this divisor, in the logical pixels the window itself is laid out
+#: in, so a 1536-wide desktop (1920 at 1.25) gets 120 and a 1920 one 150.
+#: Clamped at both ends — smaller than 100 is a dot, bigger than 300 furniture.
 IDLE_DIVISOR = 12.8
-IDLE_MIN = 150
+IDLE_MIN = 100
 IDLE_MAX = 300
 #: Height added below the orb for the dock: the line saying what is running,
 #: the last thing said, and the compose row with its microphone. A fixed number
@@ -328,81 +325,20 @@ FACE_RATIO = (256 - 22.5) / 320
 #: canvas is as wide as the window and 256/320 of that tall, and body.js draws
 #: the ring in its middle. A notification is levelled on this line.
 ORB_CENTRE = 128 / 320
-#: The share of the panel's budget (`IDLE_DIVISOR` and its clamps) the orb is
-#: drawn at, and the closed window is exactly that wide: avatar/index.html gives
-#: `#face` the window's whole width. A window wider than the face left the ring
-#: in a band of empty width, the compose row under it far longer than the orb,
-#: and a notification beside the window a long way from the ring.
-ORB_SCALE = 0.75
-#: xrandr answers immediately or it is not going to.
-XRANDR_TIMEOUT_S = 2.0
-#: A mode as xrandr writes it, interlaced ones included: "2880x1800", "1920x1080i".
-MODE = re.compile(r"^(\d+)x(\d+)i?$")
+def idle_size(width):
+    """Closed size on a monitor `width` logical pixels wide: the orb + its dock.
 
+    Logical, the unit the window is sized in, so the orb keeps its proportion of
+    the screen at any scale. Real pixels are not: GTK rounds a fractional scale
+    up to a whole one (1.25 reads as 2), and a size computed in them comes out
+    too big once the compositor scales the window again.
 
-def idle_size(pixels):
-    """Closed size for a panel `pixels` wide, in real pixels: the orb + its dock.
-
-    Real, not logical: a 4K panel at 2x reports 1920 logical pixels, and sizing
-    off that would give it the same orb as a 1080p screen while drawing it at
-    twice the density — the window would come out half the physical size the
-    owner asked for.
-
-    The width is the orb; the height is the face at its own ratio plus the dock
-    under it, because the closed window is not a bare orb — it is the thing that
-    shows a notification and takes a sentence typed or spoken.
+    The width is the orb (avatar/index.html's `#face` fills it); the height is
+    the face at its own ratio plus the dock under it, because the closed window
+    is not a bare orb — it shows a notification and takes a sentence.
     """
-    side = int(round(max(pixels, 0) / IDLE_DIVISOR))
-    side = max(IDLE_MIN, min(IDLE_MAX, side))
-    width = int(round(side * ORB_SCALE))
-    return width, int(round(width * FACE_RATIO)) + DOCK_STRIP
-
-
-def preferred_width(xrandr_query, output):
-    """Native pixel width of `output` in `xrandr --query` text, or None.
-
-    The mode marked `+` is the connector's preferred one, which on a laptop
-    panel is its native resolution. An output that marks none falls back to the
-    widest mode it lists — a display never offers a mode above its own panel.
-    """
-    widths, preferred, inside = [], None, False
-    for line in xrandr_query.splitlines():
-        if line[:1].strip():  # column 0 is an output header; modes are indented
-            if inside:
-                break
-            inside = line.split()[:1] == [output]
-            continue
-        parts = line.split() if inside else []
-        mode = MODE.match(parts[0]) if parts else None
-        if mode is None:
-            continue
-        widths.append(int(mode.group(1)))
-        if preferred is None and "+" in "".join(parts[1:]):
-            preferred = int(mode.group(1))
-    return preferred or (max(widths) if widths else None)
-
-
-def panel_width(output, run=None):
-    """`output`'s own pixel width, asked of xrandr, or None where it cannot say.
-
-    The framebuffer is not the panel. KDE on X11 drives this 2880x1800 laptop
-    screen at a 1920x1200 framebuffer, and every toolkit answer — Gdk's monitor
-    geometry, its scale factor, even the millimetres it reports — describes the
-    framebuffer, so the orb came out sized for an HD screen on a dense one.
-    Only the connector's mode list says how many pixels the panel really has.
-
-    None is the ordinary answer on a Wayland session, which has no xrandr, and
-    on an X server that never scales — there the framebuffer *is* the panel.
-    """
-    if not output or not shutil.which("xrandr"):
-        return None
-    try:
-        done = (run or subprocess.run)(
-            ["xrandr", "--query"], capture_output=True, text=True, timeout=XRANDR_TIMEOUT_S
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return preferred_width(done.stdout, output) if done.returncode == 0 else None
+    orb = max(IDLE_MIN, min(IDLE_MAX, int(round(max(width, 0) / IDLE_DIVISOR))))
+    return orb, int(round(orb * FACE_RATIO)) + DOCK_STRIP
 
 
 def parse_args(argv=None):
@@ -466,15 +402,7 @@ def main(argv=None):
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
         monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
-        geometry = monitor.get_geometry()
-        # Never below the framebuffer: whatever is being displayed is at least
-        # that many pixels wide, whether or not xrandr had anything to add.
-        args.size = idle_size(
-            max(
-                panel_width(monitor.get_model()) or 0,
-                geometry.width * monitor.get_scale_factor(),
-            )
-        )
+        args.size = idle_size(monitor.get_geometry().width)
     width, height = args.size
 
     win = Gtk.Window(title=TITLE)

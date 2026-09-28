@@ -11,7 +11,7 @@ own rules are in `../CLAUDE.md`.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
 - `action = 'set'` toggles rather than sets in Hyprland 0.56.2's `hl.dsp.window.float`: guard every layout dispatch on the state it asks for, or the second placement undoes the first.
 - A transparent window on Omarchy is a grey slab until its class is opted out of `decoration.blur` — judge any desktop surface from a `grim` capture, never from the page in a browser.
-- The framebuffer is not the panel — KDE/X11 drives this 2880x1800 screen at 1920x1200, and Gdk's geometry, scale factor and millimetres all describe the framebuffer; the connector's preferred `xrandr` mode is the panel.
+- Size a window in the monitor's logical pixels (`get_geometry()`), never times `get_scale_factor()`: GTK rounds a fractional scale up (1.25 reads as 2).
 - A window manager clamps a move against the size and minimum-size hint it currently knows: place with one `Gdk.Window.move_resize` (hints published first), never `win.move()` after `win.resize()`.
 - A GTK window placement reads the size its caller passes: `win.get_size()` answers with the size the window just left until the resize has been through the compositor.
 - GTK's `set_size_request` doubles as the window manager's minimum-size hint; a window left with a request equal to its current size can be grown but never shrunk.

@@ -174,20 +174,57 @@
     }
   }
 
-  // Native prompts, synchronous, on the owner's own double-click — the same
-  // trade renamePage() makes: two fields do not earn an inline editor.
+  // Words are taken in fields on the page itself, never through prompt():
+  // WebKitGTK runs a prompt on the renderer's main thread and the whole
+  // cockpit freezes behind it. Enter or leaving the fields keeps what was
+  // typed; Escape puts the old words back, and the fields hold the keyboard
+  // while open (keyboard.js), or the window would read that Escape as "shrink
+  // to the orb". `done` gets the trimmed values, or null for Escape.
+  function inlineEdit(fields, place, done) {
+    const box = mkEl("div", { className: "edit-inline", stopMousedown: true });
+    const inputs = fields.map(({ label, value, max }) => {
+      const input = document.createElement("input");
+      Object.assign(input, { value, maxLength: max, placeholder: label, title: label });
+      return input;
+    });
+    box.append(...inputs);
+    let open = true;
+    const finish = (keep) => {
+      if (!open) return;
+      open = false;
+      box.remove();
+      window.haiKeyboard?.refresh();
+      done(keep ? inputs.map((i) => i.value.trim()) : null);
+    };
+    box.addEventListener("keydown", (e) => {
+      // Stopped here so edit mode's own Escape (leave edit mode) and the
+      // mode strip's digit keys never see a key meant for the field.
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    box.addEventListener("focusout", (e) => { if (!box.contains(e.relatedTarget)) finish(true); });
+    // A click in a field must not reach the button or box it sits over.
+    for (const type of ["click", "dblclick"]) box.addEventListener(type, (e) => e.stopPropagation());
+    place(box);
+    inputs[0].focus();
+    inputs[0].select();
+    window.haiKeyboard?.refresh();
+  }
+
   function retitle(el) {
-    if (!currentPage) return;
+    if (!currentPage || el.querySelector(":scope > .edit-inline")) return;
     const item = currentPage.items.find((it) => it.surface === el.dataset.surface);
     if (!item) return;
-    const title = prompt("Title", el.dataset.title || "");
-    if (title === null) return;
-    const subtitle = prompt("Sentence under it", el.dataset.subtitle || "");
-    if (subtitle === null) return;
-    item.title = title.trim().slice(0, TEXT_TITLE);
-    item.subtitle = subtitle.trim().slice(0, TEXT_SUBTITLE);
-    window.HaiLayout.bandText(el, item);
-    persistNow();
+    inlineEdit([
+      { label: "Title", value: el.dataset.title || "", max: TEXT_TITLE },
+      { label: "Sentence under it", value: el.dataset.subtitle || "", max: TEXT_SUBTITLE },
+    ], (box) => el.appendChild(box), (words) => {
+      if (!words) return;
+      [item.title, item.subtitle] = words;
+      window.HaiLayout.bandText(el, item);
+      persistNow();
+    });
   }
 
   function deleteItem(el) {
@@ -496,19 +533,23 @@
 
   function renamePage(id) {
     const page = window.HaiLayout.pages.find((p) => p.id === id);
-    if (!page) return;
-    // Native and synchronous, for one field on the owner's own click — a
-    // custom inline editor buys nothing here a browser doesn't give for free.
-    const next = prompt("Rename page", page.title);
-    if (!next || !next.trim()) return;
-    page.title = next.trim().slice(0, 64); // layout.py's own title length ceiling.
     const btn = nav.querySelector(`button[data-mode="${id}"]`);
-    if (!btn) return;
-    for (const node of [...btn.childNodes]) {
-      if (node.nodeType === Node.TEXT_NODE) node.remove();
-    }
-    btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-del-page"));
-    persistNow();
+    if (!page || !btn || btn.hidden) return;
+    // The field stands in the button's place rather than inside it: a field
+    // inside a <button> hands its clicks to the button.
+    btn.hidden = true;
+    inlineEdit([{ label: "Page name", value: page.title, max: 64 }], // layout.py's title ceiling
+      (box) => btn.before(box), (words) => {
+        btn.hidden = false;
+        const next = words && words[0];
+        if (!next) return;
+        page.title = next;
+        for (const node of [...btn.childNodes]) {
+          if (node.nodeType === Node.TEXT_NODE) node.remove();
+        }
+        btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-del-page"));
+        persistNow();
+      });
   }
 
   // Fitting hands the refit back to showPage(), the same call every mode

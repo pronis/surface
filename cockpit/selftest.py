@@ -1463,6 +1463,16 @@ COMPOSE_VALUE = "(() => document.getElementById('compose-input').value)()"
 CLEAR_COMPOSE = ("(() => { const b = document.getElementById('compose-input');"
                  " b.value = ''; b.blur(); return document.activeElement.tagName; })()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
+#: The inline fields edit mode opened for a rename or a text box, their
+#: values, and whether one of them holds the keyboard; null when none is open.
+INLINE_FIELDS = """(() => {
+  const f = [...document.querySelectorAll('.edit-inline input')];
+  return f.length ? {n: f.length, values: f.map((i) => i.value),
+                     focused: f.includes(document.activeElement)} : null;
+})()"""
+#: prompt() blocks WebKitGTK's renderer main thread and freezes the cockpit
+#: window; the headless browser would survive one, so the stub counts calls.
+STUB_PROMPT = "window.__prompted = 0; window.prompt = () => { window.__prompted++; return null; }; null"
 
 # Text is the right tool here too: gs-x/gs-y are plain attributes GridStack
 # writes on the item itself, and this is the owner's own hard requirement —
@@ -2062,6 +2072,47 @@ def main() -> int:
         if edit_on != "on":
             return fail(f"clicking #head-edit did not set body[data-edit]: {edit_on!r}")
 
+        # A page is renamed in a field of its own, in the strip, never through
+        # prompt(): Escape puts the name back, Enter keeps and saves it.
+        cdp.evaluate(STUB_PROMPT)
+
+        def rename_morning(title: str, key: str) -> str | None:
+            cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]')"
+                         ".dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); null")
+            field = until(lambda: cdp.evaluate(INLINE_FIELDS), lambda f: f["focused"], 3)
+            if not field or not field["focused"]:
+                return (f"double-clicking a page opened no field to rename it in: {field}, "
+                        f"prompt() called {cdp.evaluate('window.__prompted')}x")
+            cdp.evaluate(f"document.activeElement.value = {json.dumps(title)}; null")
+            cdp.key(key, key)
+            if until(lambda: cdp.evaluate(INLINE_FIELDS) or False, lambda f: f is False, 3):
+                return f"{key} left the rename field open"
+            return None
+
+        page_title = ("(() => ({title: window.HaiLayout.pages.find(p => p.id === 'morning').title,"
+                      " button: document.querySelector('#modes button[data-mode=\"morning\"]')"
+                      ".textContent}))()")
+        missed = rename_morning("Mornings", "Escape")
+        named = cdp.evaluate(page_title)
+        if missed or named["title"] != "Morning":
+            return fail(missed or f"Escape did not put the page's name back: {named}")
+        if not cdp.evaluate(EDIT_STATE):
+            return fail("Escape in the rename field left edit mode as well")
+        missed = rename_morning("Mornings", "Enter")
+        named = cdp.evaluate(page_title)
+        if missed or named["title"] != "Mornings" or "Mornings" not in named["button"]:
+            return fail(missed or f"Enter did not rename the page: {named}")
+
+        def _saved_title(frames):
+            doc = frames[-1]["layout"] if frames else {}
+            return any(p.get("title") == "Mornings" for p in doc.get("pages", []))
+
+        if not _saved_title(until(lambda: layout_frames, _saved_title, 5) or []):
+            return fail("the renamed page never reached the gateway")
+        missed = rename_morning("Morning", "Enter")
+        if missed or cdp.evaluate(page_title)["title"] != "Morning":
+            return fail(missed or "renaming the page back did not take")
+
         # Phase 4: deleting a panel must leave every other one exactly where
         # it was (float:true) — the owner's hard requirement, checked against
         # every other item's own gs-x/gs-y rather than trusted by eye.
@@ -2397,6 +2448,30 @@ def main() -> int:
             layout_validate(layout_frames[-1]["layout"])
         except Exception as exc:
             return fail(f"adding a text box produced a layout validate() refuses: {exc}")
+        # Its pencil opens its two lines as fields in the box itself, never
+        # through prompt(); Enter writes both into the item and saves.
+        cdp.evaluate(STUB_PROMPT)
+        cdp.evaluate(f"document.querySelector('[data-surface=\"{new_text}\"] .edit-text')"
+                     ".click(); null")
+        field = until(lambda: cdp.evaluate(INLINE_FIELDS), lambda f: f["focused"], 3)
+        if not field or field["n"] != 2 or not field["focused"]:
+            return fail(f"the text box's pencil opened no title and sentence fields: {field}, "
+                        f"prompt() called {cdp.evaluate('window.__prompted')}x")
+        cdp.evaluate("(() => { const [t, s] = document.querySelectorAll('.edit-inline input');"
+                     " t.value = 'Queued'; s.value = 'what waits on the owner'; })()")
+        cdp.key("Enter", "Enter")
+        written = until(
+            lambda: cdp.evaluate(
+                "(() => { const it = window.HaiLayout.pages.find(p => p.id === 'board')"
+                f".items.find(i => i.surface === '{new_text}');"
+                f" const el = document.querySelector('[data-surface=\"{new_text}\"]');"
+                " return {title: it.title, subtitle: it.subtitle, text: el.textContent,"
+                "  open: !!document.querySelector('.edit-inline')}; })()"),
+            lambda w: w["title"] == "Queued" and not w["open"], 3)
+        if (not written or written["open"] or written["subtitle"] != "what waits on the owner"
+                or "Queued" not in written["text"]):
+            return fail(f"Enter in the text box's fields did not write it: {written}")
+
         # Taken back off with its own "x", so the Fit leg below measures the
         # Board it was written against rather than one this leg made deeper.
         text_del = cdp.evaluate(

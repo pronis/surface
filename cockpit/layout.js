@@ -112,10 +112,14 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       span.textContent = subtitle;
       nodes.push(span);
     }
-    // edit.js decorates every surface with its own controls once per session
-    // (the "x", and a text box's own pencil); a rewrite here must not eat
-    // them, or the box can never be removed or retitled again.
-    el.replaceChildren(...nodes, ...el.querySelectorAll(":scope > button"));
+    // Only the words and the sentence are this function's: edit.js decorates
+    // every surface with its own controls (the "x", a text box's pencil) and
+    // GridStack puts its resize handles in the item itself. A rewrite that ate
+    // the handles left the box unresizable, and its "x" no longer removed it.
+    for (const n of [...el.childNodes]) {
+      if (n.nodeType === Node.TEXT_NODE || n.nodeName === "SPAN") n.remove();
+    }
+    el.prepend(...nodes);
   }
 
   window.HaiLayout.bandText = bandText;

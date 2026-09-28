@@ -440,12 +440,12 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 
 .stream { list-style: none; margin: 0; padding: 0; overflow: auto; }
 .row {
-  display: grid; grid-template-columns: 76px 74px 160px 1fr; gap: 10px; align-items: baseline;
+  /* The label gives way before the line does: a narrow panel still shows text to scroll. */
+  display: grid; grid-template-columns: 76px 74px minmax(60px, 160px) minmax(100px, 1fr);
+  gap: 10px; align-items: baseline;
   padding: 4px 4px; border-bottom: 1px solid var(--hair);
 }
 .row:hover { background: var(--layer-2); }
-/* A notice traced back to the terminal it came from: clicking it goes there. */
-.row.to-terminal { cursor: pointer; }
 .row time { color: var(--dim); opacity: .7; font-size: var(--fs-1); }
 .tag {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; color: var(--dim);
@@ -458,6 +458,11 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .kind-step .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
 .label { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview { color: var(--dim); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An activity row's line scrolls sideways (capped in app.js); an open row wraps it whole. */
+.row { cursor: pointer; }
+.row .preview { overflow-x: auto; scrollbar-width: none; }
+.row .preview::-webkit-scrollbar { display: none; }
+.row.open .preview { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 
 .approvals { display: flex; flex-direction: column; gap: 8px; }
 .approval {

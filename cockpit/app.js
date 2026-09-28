@@ -33,6 +33,9 @@ const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 const DOCTOR = qs.get("doctor") || "doctor/last.json";
 const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
 const PREVIEW = 140;
+// An activity row's line scrolls sideways this far before it ends in "…";
+// clicking the row shows the rest, wrapped.
+const ROW_CAP = 300;
 const MAX_ROWS = 300;
 const MAX_SENSES = 50;
 const MAX_PANELS = 20;
@@ -118,7 +121,7 @@ function readToken() {
 }
 
 const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
-const clip = (v) => { const s = text(v); return s.length > PREVIEW ? s.slice(0, PREVIEW) + "…" : s; };
+const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
 const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000).toLocaleTimeString([], { hour12: false });
 
 function node(tag, cls, txt) {
@@ -383,9 +386,10 @@ const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in
 function pushRow(kind, label, preview, ts, key) {
   const li = node("li", "row kind-" + kind);
   li.append(node("time", null, clock(ts)), node("span", "tag", kind), node("span", "label", label));
-  const code = node("code", "preview", preview === undefined ? "" : clip(preview));
+  const code = node("code", "preview");
   li.append(code);
   li._preview = code;
+  setPreview(li, preview);
   el.stream.prepend(li);
   while (el.stream.children.length > MAX_ROWS) el.stream.lastElementChild.remove();
   if (key) rows.set(key, li);
@@ -393,10 +397,27 @@ function pushRow(kind, label, preview, ts, key) {
   return li;
 }
 
+/** The row keeps the whole text; the line shows it capped, an open row in full. */
+function setPreview(li, v) {
+  li._full = text(v);
+  li._preview.textContent = li.classList.contains("open") ? li._full : clip(li._full, ROW_CAP);
+}
+
+// A click opens the row onto its whole text and closes it again. A click that
+// ends a text selection is a copy, not a toggle; on a row that leads to its
+// terminal, only the text cell toggles and the rest of the row still goes there.
+el.stream.addEventListener("click", (e) => {
+  const li = e.target.closest(".row");
+  if (!li || String(getSelection())) return;
+  if (li.classList.contains("to-terminal") && !e.target.closest(".preview")) return;
+  li.classList.toggle("open");
+  setPreview(li, li._full);
+});
+
 function amend(key, extra, cls) {
   const li = rows.get(key);
   if (!li) return null;
-  if (extra !== undefined) li._preview.textContent = clip(extra);
+  if (extra !== undefined) setPreview(li, extra);
   if (cls) li.classList.add(cls);
   return li;
 }
@@ -1418,7 +1439,7 @@ function handle(ev) {
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const li = rows.get(ev.messageId);
-      if (li) li._preview.textContent = clip((li._preview.dataset.full = (li._preview.dataset.full || "") + ev.delta));
+      if (li) setPreview(li, li._full + (ev.delta || ""));
       appendBubble(ev.messageId, ev.delta || "");
       showSaid(msgNodes.get(ev.messageId)?.textContent);
       break;
@@ -1457,7 +1478,7 @@ function custom(ev) {
     renderApprovals();
     pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp);
   } else if (ev.name === "security.event") {
-    pushRow("security", value.event || "security", clip(value), ev.timestamp);
+    pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
     pushRow("sense", value.source || value.channel || "channel", value.reason ?? value.text ?? value.body ?? value, ev.timestamp);
     model.senses.unshift({
@@ -1556,7 +1577,9 @@ function custom(ev) {
     if (value.terminal) {
       row.classList.add("to-terminal");
       row.title = `Open ${value.terminal}`;
-      row.addEventListener("click", () => window.openTerminal?.(value.terminal));
+      row.addEventListener("click", (e) => {
+        if (!e.target.closest(".preview")) window.openTerminal?.(value.terminal);
+      });
     }
   } else if (ev.name === "models.list") {
     // A refused pick answers on this same name with an error and no menu (private_async);

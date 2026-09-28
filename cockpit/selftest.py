@@ -996,6 +996,20 @@ class CDP:
                       button="left", clickCount=1)
 
 
+#: The tool row carrying LONG_RESULT, scrolled into view: where to click it (its
+#: label — the line itself can be a few pixels wide in a narrow panel),
+#: what that line shows, and whether it scrolls sideways.
+TOOL_ROW = """(() => {
+  const li = [...document.querySelectorAll('#stream .row.kind-tool')]
+    .find(r => r.querySelector('.preview').textContent.startsWith('the crawler'));
+  if (!li) return null;
+  li.scrollIntoView({block: 'center'});
+  const p = li.querySelector('.preview'), b = li.querySelector('.label').getBoundingClientRect();
+  return {x: b.x + 20, y: b.y + b.height / 2, text: p.textContent,
+          open: li.classList.contains('open'), sideways: p.scrollWidth > p.clientWidth};
+})()"""
+
+
 SUMMARY = """(() => {
   const rows = [...document.querySelectorAll('#stream .row')].map(r => ({
     kind: r.querySelector('.tag').textContent,
@@ -1568,6 +1582,22 @@ def main() -> int:
         if rects != want:
             return fail(f"page rendered the default layout, not the stored one: "
                         f"got {rects}, wanted {want}")
+
+        # An activity row's line scrolls sideways to its cap; a click opens it
+        # onto the whole text, and a second click closes it again.
+        row = cdp.evaluate(TOOL_ROW)
+        if not row or not row["sideways"] or len(row["text"]) != 301:
+            return fail("the tool row does not scroll to a 300-char cap: "
+                        f"{row and len(row['text'])}")
+        cdp.click(row["x"], row["y"])
+        row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and v["open"], 5)
+        # Whole as the gateway sent it: translate.py caps a tool result at 512.
+        if not row or row["text"] != LONG_RESULT[:512] + "…":
+            return fail(f"clicking the tool row did not show its whole result: {row}")
+        cdp.click(row["x"], row["y"])
+        row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and not v["open"], 5)
+        if not row or len(row["text"]) != 301:
+            return fail(f"a second click did not close the tool row: {row}")
 
         # window.HaiLayout.save() sends {type:"layout.save"} and the document
         # must arrive at the gateway intact — nothing here calls save() yet
@@ -3063,7 +3093,7 @@ def main() -> int:
             return fail(f"screenshot is {len(png)}B — the page painted blank ({shot})")
 
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
-        print(f"ok activity  {len(before['rows'])} rows, tool preview truncated")
+        print(f"ok activity  {len(before['rows'])} rows, tool line capped, a click opens it whole")
         print(f"ok layout    rendered the stored document (talk/activity swapped), "
               f"save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway intact")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
@@ -3142,7 +3172,7 @@ def check_render(s: dict) -> list[str]:
     tool = [r for r in s["rows"] if r["kind"] == "tool"]
     if not tool:
         bad.append("no tool call in the activity stream")
-    elif not tool[0]["preview"].endswith("…") or len(tool[0]["preview"]) > 141:
+    elif not tool[0]["preview"].endswith("…") or len(tool[0]["preview"]) > 301:
         bad.append(f"tool preview not truncated: {tool[0]['preview'][:60]!r}")
     if not any(r["kind"] == "step" for r in s["rows"]):
         bad.append("no step in the activity stream")

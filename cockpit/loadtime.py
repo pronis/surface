@@ -3,10 +3,10 @@
 Loads the served cockpit (hai-cockpit.service, :18704) in a headless browser
 with a throwaway profile, the same URL the window builds, and prints when each
 stage landed: the page's scripts, the socket going live, the stored layout
-arriving, GridStack placing the panels, and the page's {placed} post the window
-waits on before it shows itself (window/hai_window.py's `unblank`). One cold load, then
-warm reloads in the same profile, since the window keeps its cache between
-opens.
+arriving, the panels being placed, and the page's {placed} post the window
+waits on before it shows itself (window/hai_window.py's `unblank`), then what
+entering and leaving edit mode costs. One cold load, then warm reloads in the
+same profile, since the window keeps its cache between opens.
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
@@ -24,11 +24,13 @@ import time
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-# window/ carries its own selftest.py, so cockpit/ goes first on the path.
-sys.path.insert(0, str(HERE.parent / "window"))
+# window/ carries its own selftest.py, so cockpit/'s is imported before
+# window/ is on the path at all: hai_window puts it back at the front.
 sys.path.insert(0, str(HERE))
-from hai_window import default_token_file, read_token, with_token  # noqa: E402
 from selftest import CDP, chrome_binary  # noqa: E402
+
+sys.path.insert(0, str(HERE.parent / "window"))
+from hai_window import default_token_file, read_token, with_token  # noqa: E402
 
 DEBUG_PORT = 39223  # not selftest.py's 39222, so a gate run beside this never collides
 
@@ -82,6 +84,30 @@ RECORDER = """
 })();
 """
 
+# Entering and leaving edit mode on the page as it opened, timed from the
+# attribute write through edit.js's reaction and the layout it dirtied. The
+# layout's save is stubbed: leaving edit mode saves, and this runs against the
+# live gateway.
+EDIT_TIMING = """
+(() => {
+  const t = window.__lt, body = document.body;
+  window.HaiLayout.save = () => false;
+  let s = performance.now();
+  body.dataset.edit = "on";
+  // Queued after the attribute write, so after every MutationObserver on it.
+  queueMicrotask(() => {
+    void body.offsetHeight;
+    t["edit-enter-ms"] = Math.round(performance.now() - s);
+    s = performance.now();
+    delete body.dataset.edit;
+    queueMicrotask(() => {
+      void body.offsetHeight;
+      t["edit-leave-ms"] = Math.round(performance.now() - s);
+    });
+  });
+})()
+"""
+
 COLLECT = """
 (() => ({
   marks: window.__lt,
@@ -109,6 +135,7 @@ def measure(cdp, url):
             break
         time.sleep(0.1)
     time.sleep(0.3)  # let late marks (a slow socket) land
+    cdp.evaluate(EDIT_TIMING)
     return cdp.evaluate(COLLECT)
 
 
@@ -155,6 +182,11 @@ def webkit(url, runs):
             GLib.timeout_add(2500, collect)
 
     def collect():
+        view.evaluate_javascript(EDIT_TIMING, -1, None, None, None, None)
+        GLib.timeout_add(300, read)
+        return False
+
+    def read():
         view.evaluate_javascript("JSON.stringify(window.__lt || {})", -1, None, None, None, done)
         return False
 

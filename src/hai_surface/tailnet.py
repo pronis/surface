@@ -8,9 +8,9 @@ Read-only; tailscale answers from its local daemon, so a down network is
 
 Beside it, the newest commit by each other author across the composition's
 repos (the root and its `hai-*` sidecars), read off the local refs `git_sync`
-keeps fetched, and the newest commit the server holds at all. Another author
-is anyone whose name and email both lack the root's `user.name`; EvolveJarvis
-is left out, its other authors are upstream.
+keeps fetched, and the owner's own newest as the server's last commit. Another
+author is anyone whose name and email both lack the root's `user.name`;
+EvolveJarvis is left out, its other authors are upstream.
 """
 
 from __future__ import annotations
@@ -62,29 +62,32 @@ def fold(status: dict, server: str) -> dict:
             "others": others}
 
 
-def fold_commits(logs: dict[str, str], me: str) -> list[dict]:
+#: Written by `memory_write` under the owner's name, never by the owner's hand.
+MACHINE_REPOS = {"hai-memoryfield"}
+
+
+def fold_commits(logs: dict[str, str], me: str) -> tuple[list[dict], dict | None]:
     """Per repo `git log` lines (`%aI\t%an\t%ae\t%s`) down to each other
-    author's newest commit, newest first."""
+    author's newest commit, newest first, and the owner's own newest — the
+    server's last commit, since the owner is the one who commits there."""
     newest: dict[str, dict] = {}
+    mine = None
     me = me.lower()
     for repo, log in logs.items():
         for line in log.splitlines():
             at, name, email, subject = (line.split("\t", 3) + ["", "", ""])[:4]
-            if not at or "[bot]" in name or (me and (me in name.lower() or me in email.lower())):
+            if not at or "[bot]" in name:
                 continue
+            row = {"who": name, "repo": repo, "at": at, "subject": subject}
             # %aI carries its own offset, so compare instants, not strings.
+            if me and (me in name.lower() or me in email.lower()):
+                if repo not in MACHINE_REPOS and (mine is None or _instant(at) > _instant(mine["at"])):
+                    mine = row
+                continue
             seen = newest.get(name)
             if seen is None or _instant(at) > _instant(seen["at"]):
-                newest[name] = {"who": name, "repo": repo, "at": at, "subject": subject}
-    return sorted(newest.values(), key=lambda c: _instant(c["at"]), reverse=True)
-
-
-def newest_commit(logs: dict[str, str]) -> dict | None:
-    """The newest of per repo `git log` lines, same format, or None."""
-    rows = [{"who": name, "repo": repo, "at": at, "subject": subject}
-            for repo, log in logs.items() for line in log.splitlines()
-            for at, name, _, subject in [(line.split("\t", 3) + ["", "", ""])[:4]] if at]
-    return max(rows, key=lambda c: _instant(c["at"]), default=None)
+                newest[name] = row
+    return sorted(newest.values(), key=lambda c: _instant(c["at"]), reverse=True), mine
 
 
 def _instant(iso: str) -> float:
@@ -105,7 +108,7 @@ async def _run(argv: list[str]) -> tuple[int | None, bytes]:
     return proc.returncode, out
 
 
-async def commits(root: Path = ROOT) -> list[dict]:
+async def commits(root: Path = ROOT) -> tuple[list[dict], dict | None]:
     _, me = await _run(["git", "-C", str(root), "config", "user.name"])
     logs = {}
     for repo in _repos(root):
@@ -113,17 +116,6 @@ async def commits(root: Path = ROOT) -> list[dict]:
                              "--format=%aI%x09%an%x09%ae%x09%s"])
         logs[repo.name] = out.decode(errors="replace")
     return fold_commits(logs, me.decode().strip())
-
-
-async def server_commit(root: Path = ROOT) -> dict | None:
-    """The newest commit the server holds: the remote-tracking refs, by commit
-    date — the closest git keeps to when a commit reached it."""
-    logs = {}
-    for repo in _repos(root):
-        _, out = await _run(["git", "-C", str(repo), "log", "--remotes", "-1",
-                             "--format=%cI%x09%an%x09%ae%x09%s"])
-        logs[repo.name] = out.decode(errors="replace")
-    return newest_commit(logs)
 
 
 def _repos(root: Path) -> list[Path]:
@@ -138,6 +130,5 @@ async def read(argv: list[str] | None = None) -> dict:
     except ValueError:
         raise RuntimeError(f"tailscale status exited {code} without JSON") from None
     folded = fold(status, os.environ.get(SERVER_ENV) or DEFAULT_SERVER)
-    folded["commits"] = await commits()
-    folded["server"]["commit"] = await server_commit()
+    folded["commits"], folded["server"]["commit"] = await commits()
     return folded

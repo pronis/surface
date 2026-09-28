@@ -735,7 +735,7 @@ function renderTailnet(v) {
   others.classList.toggle("on", v.others.some((n) => n.online));
   const sc = v.server.commit;
   server.title = `${v.server.name}: ${v.server.known ? state(v.server) : "not on the tailnet"}`
-    + (sc ? `\nlast commit ${sinceEpoch(Date.parse(sc.at) / 1000)} in ${sc.repo} by ${sc.who}: ${sc.subject}` : "");
+    + (sc ? `\nlast commit ${sinceEpoch(Date.parse(sc.at) / 1000)} in ${sc.repo}: ${sc.subject}` : "");
   const nodes = v.others.length
     ? v.others.map((n) => `${n.who} · ${n.host}: ${state(n)}`)
     : ["nobody else on the tailnet"];

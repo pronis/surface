@@ -44,26 +44,21 @@ def test_server_can_be_this_box():
 def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
     from hai_surface.tailnet import fold_commits
     logs = {
+        "hai-memoryfield": "2026-09-29T00:00:00+00:00\tHurleveur\tme@x\tpage\n",
         "hai-os": "2026-09-21T21:15:12+02:00\tDan\td@x\tnewer by instant\n"
-                  "2026-09-28T08:00:00+02:00\tHurleveur\tme@x\tmine\n"
+                  "2026-09-28T09:00:00+05:00\tHurleveur\tme@x\tmine, earlier by instant\n"
                   "2026-09-28T08:00:00+02:00\tAlexandre\t1+hurleveur@users\talso mine\n",
         "hai-surface": "2026-09-21T22:00:00+05:00\tDan\td@x\tolder by instant\n"
                        "2026-09-27T00:00:00+00:00\tbot[bot]\tb@x\tbump\n"
                        "2026-09-01T00:00:00+00:00\tEve\te@x\told\n",
     }
-    assert fold_commits(logs, "Hurleveur") == [
+    others, mine = fold_commits(logs, "Hurleveur")
+    assert mine == {"who": "the owner", "repo": "hai-os", "at": "2026-09-28T08:00:00+02:00",
+                    "subject": "also mine"}
+    assert others == [
         {"who": "a friend", "repo": "hai-os", "at": "2026-09-21T21:15:12+02:00",
          "subject": "newer by instant"},
         {"who": "Eve", "repo": "hai-surface", "at": "2026-09-01T00:00:00+00:00",
          "subject": "old"},
     ]
 
-
-def test_server_commit_is_the_newest_instant_across_repos():
-    from hai_surface.tailnet import newest_commit
-    logs = {"hai-os": "2026-09-28T08:00:00+02:00\tA\ta@x\tlater\n",
-            "hai-surface": "2026-09-28T09:00:00+05:00\tB\tb@x\tearlier\n",
-            "hai-hands": ""}
-    assert newest_commit(logs) == {"who": "A", "repo": "hai-os",
-                                   "at": "2026-09-28T08:00:00+02:00", "subject": "later"}
-    assert newest_commit({"hai-os": ""}) is None

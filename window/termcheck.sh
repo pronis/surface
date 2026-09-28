@@ -4,6 +4,11 @@
 # own clipboard (termcheck.py). Never the real display or clipboard.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+# A run started from the owner's shell inherits the desktop session: with
+# Hyprland's signature set the window places itself through hyprctl on the
+# real desktop, and GDK_SCALE=2 doubles every size the check measures.
+unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
+export GDK_BACKEND=x11
 cd "$(dirname "$0")"
 
 for t in xvfb-run xauth xdotool xclip tmux; do

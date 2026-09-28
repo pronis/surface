@@ -4,6 +4,11 @@
 # feels is review day's job, that it holds its properties is this script's.
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
+# A run started from the owner's shell inherits the desktop session: with
+# Hyprland's signature set the window places itself through hyprctl on the
+# real desktop, and GDK_SCALE=2 doubles every size the check measures.
+unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
+export GDK_BACKEND=x11
 cd "$(dirname "$0")"
 
 for t in xvfb-run xauth xprop xdotool; do

@@ -74,6 +74,7 @@ class Entry:
 _AGENT = "Coding agents run on"
 _SELF = "This box runs on"
 _DOCS = "How it is put together"
+_GUIDES = "Step by step"
 _PAGES = "Written as pages"
 _JOBS = "Background jobs read"
 
@@ -116,6 +117,18 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/coding-lane.md", DOCUMENTATION, _DOCS),
     Entry("dreaming", "Dreaming", "What the box does while you are away, and where it puts it",
           "docs/dreaming.md", DOCUMENTATION, _DOCS),
+    Entry("research", "Research", "Web questions into cited pages, and what leaves the box",
+          "docs/research.md", DOCUMENTATION, _DOCS),
+    Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
+          "docs/tutorials/first-box.md", DOCUMENTATION, _GUIDES),
+    Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
+          "docs/how-to/find-out-what-is-broken.md", DOCUMENTATION, _GUIDES),
+    Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
+          "docs/how-to/back-up-and-restore.md", DOCUMENTATION, _GUIDES),
+    Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
+          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", DOCUMENTATION, _GUIDES),
+    Entry("tailscale", "Share it over Tailscale", "The repos on a private git server",
+          "docs/how-to/share-hai-os-over-tailscale.md", DOCUMENTATION, _GUIDES),
     Entry("handbook", "HAI OS — Documentation", "The documentation page, rendered",
           "docs/HAI-OS.html", DOCUMENTATION, _PAGES, kind="html"),
     Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",

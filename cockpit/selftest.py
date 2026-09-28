@@ -268,6 +268,10 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
             {"id": "research", "title": "Research", "blurb": "Web questions into cited pages",
              "editable": True, "panels": ["research"]},
+            {"id": "memory", "title": "Memory", "blurb": "What the box remembers",
+             "editable": True, "panels": ["memory", "knowledge", "vault"]},
+            {"id": "trust", "title": "Trust", "blurb": "What asks, what costs",
+             "editable": True, "panels": ["trust", "approvals"]},
         ]},
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
@@ -1155,6 +1159,52 @@ SHORT_ITEM_CORNERS = """(() => {
   };
 })()"""
 
+#: Every panel on screen carrying a documentation button, with that button, its
+#: remove "x" (null outside edit mode) and the panel itself as rectangles.
+#: WebKitGTK lays a 21px overlay scrollbar over a panel's right edge that takes
+#: every click under it; the headless browser draws none, so this measures
+#: against the strip instead of clicking through it.
+CORNER_CONTROLS = """(() => {
+  const box = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 ? {l: r.left, r: r.right, t: r.top, b: r.bottom} : null;
+  };
+  return [...document.querySelectorAll('section[data-surface]')]
+    .filter((e) => box(e) && box(e.querySelector(':scope > h2 > .doc-btn')))
+    .map((e) => ({
+      surface: e.dataset.surface, panel: box(e), editing: 'edit' in document.body.dataset,
+      doc: box(e.querySelector(':scope > h2 > .doc-btn')),
+      del: box(e.querySelector(':scope > .edit-del')),
+    }));
+})()"""
+
+#: WebKitGTK's overlay scrollbar (AdwaitaScrollbarPainter's scrollbarSize) plus
+#: the panel's 1px border.
+SCROLLBAR_STRIP = 22
+
+
+def corner_trouble(panels: list[dict], editing: bool) -> str | None:
+    """What keeps a panel's corner controls from being clicked, or None."""
+    if not panels:
+        return "no panel on screen carries a documentation button"
+    for p in panels:
+        if p["editing"] != editing:
+            return f"measured with edit mode {'off' if editing else 'on'}: {p}"
+        edge = p["panel"]["r"] - SCROLLBAR_STRIP
+        named = [("?", p["doc"])] + ([("×", p["del"])] if editing else [])
+        for name, r in named:
+            if not r:
+                return f"{p['surface']}'s {name} is not on screen: {p}"
+            if r["r"] > edge:
+                return (f"{p['surface']}'s {name} reaches into the scrollbar's strip: "
+                        f"right {r['r']:.0f}, strip from {edge:.0f}")
+        if editing:
+            a, b = p["doc"], p["del"]
+            if a["l"] < b["r"] and b["l"] < a["r"] and a["t"] < b["b"] and b["t"] < a["b"]:
+                return f"{p['surface']}'s ? and × overlap: ? {a}, × {b}"
+    return None
+
 
 def send_expr(text: str) -> str:
     return f"""(() => {{
@@ -1650,7 +1700,8 @@ def main() -> int:
         docs = cdp.evaluate(LIBRARY_OPEN)
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
-        if docs.get("rows") != ["README.md", "Research", "HAI OS — Blueprint"]:
+        if docs.get("rows") != ["README.md", "Research", "Memory", "Trust",
+                                "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
         # A document written as a page keeps its own layout: it goes in a frame
@@ -2158,6 +2209,9 @@ def main() -> int:
         if overlaps:
             return fail(f"{corners['surface']} is one row tall and its × sits on its "
                         f"resize handle: × {del_r}, handle {grip}")
+        trouble = corner_trouble(cdp.evaluate(CORNER_CONTROLS), editing=True)
+        if trouble:
+            return fail(f"in edit mode, {trouble}")
 
         # A text box is written from a control the page shows, not from a
         # double-click nothing advertises: the pencil has to be on screen in
@@ -2303,6 +2357,9 @@ def main() -> int:
         edit_off = cdp.evaluate(EDIT_STATE)
         if edit_off is not None:
             return fail(f"clicking #head-edit again did not clear body[data-edit]: {edit_off!r}")
+        trouble = corner_trouble(cdp.evaluate(CORNER_CONTROLS), editing=False)
+        if trouble:
+            return fail(trouble)
 
         # Compose box: send a turn, the streamed reply renders as it arrives.
         # The fake gateway piggybacks the broken-page rewrite on this same

@@ -1291,16 +1291,19 @@ function connect() {
     // The browser cannot set a header on a WebSocket, so the token goes as the
     // first frame — the form the gateway accepts for exactly this reason.
     socket.send(JSON.stringify({ token: readToken() }));
-    setLink("live");
-    backoff = 500;
-    socket.send(JSON.stringify({ type: "sessions" }));
-    socket.send(JSON.stringify({ type: "transcripts" }));
     // The owner's own arrangement of the panels, if he has ever rearranged
     // them: a private answer on this connection alone, never broadcast and
     // never logged (layout.py). layout.js renders whichever of it and the
     // shipped default arrives, so this is asked for here rather than there —
-    // one socket for the page, opened in one place.
+    // one socket for the page, opened in one place. First, because the
+    // gateway answers one connection's frames in order and the dashboard
+    // waits on this one: behind `transcripts` (a scan of every session log)
+    // it came back 130-180 ms later.
     socket.send(JSON.stringify({ type: "layout" }));
+    setLink("live");
+    backoff = 500;
+    socket.send(JSON.stringify({ type: "sessions" }));
+    socket.send(JSON.stringify({ type: "transcripts" }));
     // The research page's past pages, the same "ask on open, resend on
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.

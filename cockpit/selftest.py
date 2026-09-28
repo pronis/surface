@@ -383,6 +383,10 @@ _band = next(i for i in next(p for p in TEST_LAYOUT["pages"] if p["id"] == "boar
 _band.pop("title", None)
 _band.pop("subtitle", None)
 
+# Every typed frame each page connection sent, in order, one list per
+# connection — the proof the layout is asked for before anything slower.
+page_frames: list[list[str]] = []
+
 # What the save leg sends, and the exact document `layout_frames` must show
 # arrived: its own single page proves nothing along the way silently dropped
 # or reshaped it.
@@ -571,6 +575,8 @@ class Handler(BaseHTTPRequestHandler):
         # R8: a fake stand-in for the gateway's session log — one session, the
         # exact sequence just sent, so the replay panel has something real to load.
         session_log = {translator.session_id: out}
+        seen: list[str] = []
+        page_frames.append(seen)
         while True:
             frame = recv_frame(self.rfile)
             if frame is None or frame[0] == 0x8:
@@ -582,6 +588,8 @@ class Handler(BaseHTTPRequestHandler):
                 message = json.loads(frame[1])
             except ValueError:
                 continue
+            if message.get("type"):
+                seen.append(message["type"])
             if message.get("type") == "chat":
                 chat_frames.append(message)
                 # Mirrors Gateway.run_chat: the user's own turn goes out first,
@@ -1632,6 +1640,11 @@ def main() -> int:
         if rects != want:
             return fail(f"page rendered the default layout, not the stored one: "
                         f"got {rects}, wanted {want}")
+        # And asked for it first: the gateway answers one connection's frames
+        # in order, so anything asked before it delays the whole dashboard.
+        typed = until(lambda: list(page_frames[-1]), lambda f: "transcripts" in f, 5)
+        if not typed or typed[0] != "layout":
+            return fail(f"the layout was not the first thing the page asked the gateway: {typed}")
 
         # An activity row's line scrolls sideways to its cap; a click opens it
         # onto the whole text, and a second click closes it again.
@@ -3151,8 +3164,9 @@ def main() -> int:
 
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
         print(f"ok activity  {len(before['rows'])} rows, tool line capped, a click opens it whole")
-        print(f"ok layout    rendered the stored document (talk/activity swapped), "
-              f"save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway intact")
+        print(f"ok layout    asked for first, rendered the stored document (talk/activity "
+              f"swapped), save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway "
+              f"intact")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, F10 and a relayed voice.toggle both drive "

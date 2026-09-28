@@ -1472,7 +1472,8 @@ INLINE_FIELDS = """(() => {
 })()"""
 #: prompt() blocks WebKitGTK's renderer main thread and freezes the cockpit
 #: window; the headless browser would survive one, so the stub counts calls.
-STUB_PROMPT = "window.__prompted = 0; window.prompt = () => { window.__prompted++; return null; }; null"
+STUB_PROMPT = ("window.__prompted = 0;"
+               " window.prompt = () => { window.__prompted++; return null; }; null")
 
 # Text is the right tool here too: gs-x/gs-y are plain attributes GridStack
 # writes on the item itself, and this is the owner's own hard requirement —
@@ -2211,13 +2212,15 @@ def main() -> int:
         def center_of(selector):
             return cdp.evaluate(
                 f"(() => {{ const r = document.querySelector({json.dumps(selector)})"
-                ".getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                ".getBoundingClientRect();"
+                " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
 
         page_ids = "window.HaiLayout.pages.map(p => p.id)"
         pages_before = cdp.evaluate(page_ids)
         plus = center_of("#modes .edit-page-add")
         cdp.click(plus["x"], plus["y"])
-        added = until(lambda: cdp.evaluate(page_ids), lambda ids: len(ids) == len(pages_before) + 1, 5)
+        added = until(lambda: cdp.evaluate(page_ids),
+                      lambda ids: len(ids) == len(pages_before) + 1, 5)
         if not added or len(added) != len(pages_before) + 1:
             return fail(f"the strip's + added no page: {added}")
         new_page = added[-1]

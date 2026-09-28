@@ -147,3 +147,37 @@ def test_saving_the_user_model_writes_it_and_reports_the_personas(box, monkeypat
     assert composed == [edited], "the check runs on the candidate, before disk"
     assert out["personas"] == "owner    SOUL.md, USER.md"
     assert out["editable"] is True
+
+
+PROSPECT = 'interests = ["ransomware this week", "CVE exploit"]\nthreshold = 0.6\n'
+
+
+@pytest.fixture
+def prospect(box):
+    config = box / "hai-research" / "config"
+    config.mkdir(parents=True)
+    (config / "prospect.toml").write_text(PROSPECT)
+    return config / "prospect.toml"
+
+
+def test_a_config_file_opens_as_its_source(box, prospect):
+    assert library.read("prospect")["kind"] == "text"
+
+
+def test_a_config_save_that_is_not_toml_never_reaches_disk(box, prospect):
+    with pytest.raises(LibraryError, match="not valid TOML"):
+        library.write("prospect", 'interests = ["unclosed\n')
+    assert prospect.read_text() == PROSPECT
+
+
+def test_a_job_names_its_config_and_what_it_looks_for(box, prospect):
+    assert library.job_config("prospect") == {
+        "id": "prospect",
+        "title": "prospect.toml",
+        "focus": ["ransomware this week", "CVE exploit"],
+    }
+    assert library.job_config("stores") is None
+
+
+def test_a_job_whose_config_is_not_on_this_box_names_none(box):
+    assert library.job_config("prospect") is None

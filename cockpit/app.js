@@ -698,6 +698,8 @@ function openGoverning(entry) {
 }
 
 $("avatar-canvas")?.addEventListener("click", openLibrary);
+// The jobs panel opens a job's config file here, where the library's answers land.
+document.addEventListener("hai:library", (e) => openGoverning(e.detail));
 
 // Phase 4's editor saves through layout.js, which has no socket of its own.
 // Silent when the gateway is down, deliberately: a save is a background write
@@ -1544,9 +1546,9 @@ function custom(ev) {
         );
         readerBack(host, openLibrary);
       };
-      // A file the prompt reads verbatim opens as its source; everything else
-      // is read far more than written, so it renders and offers an Edit.
-      if (value.max_chars) edit();
+      // A file the prompt reads verbatim, or a config file, opens as its source;
+      // everything else is read far more than written, so it renders and offers an Edit.
+      if (value.max_chars || value.kind === "text") edit();
       else {
         // A page keeps its own layout: it was written as one, and the Markdown
         // renderer would only show its tags.

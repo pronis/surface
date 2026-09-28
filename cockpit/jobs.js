@@ -5,6 +5,7 @@
 
    Wire shapes (src/hai_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
+        a job's `config` ({id, title, focus}) opens through the library editor, not this panel
      -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|priority?}}
      -> {"type":"jobs.save","change":{dream:{afk_minutes?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
@@ -102,7 +103,24 @@ function jobRow(job, gates) {
                node("span", "job-floor", "at most every"), floor,
                node("span", "job-ran", ran ? `last ran ${ran}` : "never ran"));
   row.append(head, chips);
+  if (job.config) row.append(focusLine(job.config));
   return row;
+}
+
+// What a job's own config file steers it toward, and the way into that file:
+// the same library editor the face opens, asked for by event because the
+// socket's answers land in app.js.
+function focusLine(config) {
+  const line = node("div", "job-gates");
+  line.append(node("span", "job-floor", "looks for"),
+    node("span", null, config.focus.length ? config.focus.join(" · ") : "nothing set"));
+  const edit = node("button", "chip", "Edit focus");
+  edit.type = "button";
+  edit.title = `open ${config.title}`;
+  edit.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+    { detail: { id: config.id, title: config.title } }));
+  line.append(edit);
+  return line;
 }
 
 function render(view) {

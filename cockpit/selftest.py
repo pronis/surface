@@ -278,7 +278,13 @@ PAGE_VIEW = {
     "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "html",
     "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>",
 }
-LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW}
+PROSPECT_VIEW = {
+    "id": "prospect", "editable": True, "path": "/tmp/prospect.toml",
+    "title": "prospect.toml", "max_chars": 0, "drift": False, "kind": "text",
+    "text": 'interests = ["ransomware this week", "CVE exploit"]\n',
+}
+LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
+                 "prospect": PROSPECT_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -288,7 +294,9 @@ JOBS_VIEW = {
          "min_interval": "", "priority": 0, "status": "skipped (change)",
          "at": None, "ran_at": None},
         {"id": "observe", "trigger": "idle", "enabled": True, "gates": [],
-         "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None},
+         "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None,
+         "config": {"id": "prospect", "title": "prospect.toml",
+                    "focus": ["ransomware this week", "CVE exploit"]}},
     ],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
@@ -1952,6 +1960,22 @@ def main() -> int:
             lambda ids: ids == ["observe", "dream-tick"], 5)
         if ranked != ["observe", "dream-tick"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
+        # A job steered by a config file says what it looks for, and its Edit
+        # opens that file as source in the library's own editor.
+        focus = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
+                             ".map(r => r.textContent).find(t => t.includes('looks for'))")
+        if not focus or "ransomware this week · CVE exploit" not in focus:
+            return fail(f"the jobs panel did not show observe's focus: {focus!r}")
+        cdp.evaluate("[...document.querySelectorAll('#jobs-list button')]"
+                     ".find(b => b.textContent === 'Edit focus').click()")
+        opened = until(
+            lambda: cdp.evaluate("(() => { const r = document.querySelector('#reader');"
+                                 " const a = r.querySelector('.reader-edit');"
+                                 " return a && r.open ? a.value : null; })()"),
+            lambda v: v is not None, 5)
+        if opened != PROSPECT_VIEW["text"]:
+            return fail(f"Edit focus did not open prospect.toml in the editor: {opened!r}")
+        cdp.evaluate("document.querySelector('#reader').close()")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)
         jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])

@@ -29,6 +29,7 @@ handed (Instructions) against what a person goes looking for (Documentation).
 from __future__ import annotations
 
 import os
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,14 +63,19 @@ class Entry:
     #: The prompt's cap for a file this box runs on; 0 for one it does not.
     max_chars: int = 0
     #: "markdown" for a file the reader renders as prose, "html" for a page
-    #: that was written as a page and is shown as one.
+    #: that was written as a page and is shown as one, "text" for a config file
+    #: that opens straight into the editor as its source.
     kind: str = "markdown"
+    #: The background job (`background/jobs.toml` id) this file configures, so
+    #: the jobs panel can open it from that job's row.
+    job: str = ""
 
 
 _AGENT = "Coding agents run on"
 _SELF = "This box runs on"
 _DOCS = "How it is put together"
 _PAGES = "Written as pages"
+_JOBS = "Background jobs read"
 
 MANIFEST: tuple[Entry, ...] = (
     Entry("soul", "SOUL.md", "The constitution — every prompt starts here",
@@ -94,6 +100,8 @@ MANIFEST: tuple[Entry, ...] = (
           "background/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-engine", "EvolveJarvis", "The engine fork",
           "EvolveJarvis/CLAUDE.md", INSTRUCTIONS, _AGENT),
+    Entry("prospect", "prospect.toml", "What prospecting looks for, and how sure it must be",
+          "hai-research/config/prospect.toml", INSTRUCTIONS, _JOBS, kind="text", job="prospect"),
     Entry("readme", "README.md", "What HAI OS is",
           "README.md", DOCUMENTATION, _DOCS),
     Entry("system", "SYSTEM.md", "The processes and what each one owns",
@@ -198,6 +206,13 @@ def write(entry_id: object, text: object) -> dict:
                 "middle would be truncated out of every turn"
             )
         soul.check(text)  # refuses before anything reaches disk
+    if entry.relative.endswith(".toml"):
+        # Its job parses this file on every run; a typo would stop that job,
+        # not this save, so the save is where it gets refused.
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise LibraryError(f"{entry.title} is not valid TOML: {exc}") from exc
     target = path_of(entry)
     if not target.is_file():
         # The index leaves a missing file out; a save must not create one.
@@ -211,4 +226,24 @@ def write(entry_id: object, text: object) -> dict:
     return result
 
 
-__all__ = ["MANIFEST", "Entry", "LibraryError", "index", "read", "root", "write"]
+def job_config(job_id: str) -> dict | None:
+    """The file a background job is configured by, for that job's row: its
+    library id to open it with, and its `interests` list if it keeps one.
+
+    None when no entry names the job or its file is not on this box. A file
+    that does not parse still names itself, with no focus, so the row keeps
+    its way to the file that needs fixing.
+    """
+    entry = next((e for e in MANIFEST if e.job == job_id), None)
+    if entry is None or not path_of(entry).is_file():
+        return None
+    try:
+        focus = tomllib.loads(path_of(entry).read_text(encoding="utf-8")).get("interests")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        focus = None
+    if not isinstance(focus, list):
+        focus = []
+    return {"id": entry.id, "title": entry.title, "focus": [str(f) for f in focus]}
+
+
+__all__ = ["MANIFEST", "Entry", "LibraryError", "index", "job_config", "read", "root", "write"]

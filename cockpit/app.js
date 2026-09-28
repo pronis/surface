@@ -729,10 +729,14 @@ function renderTailnet(v) {
   box.hidden = !v || !!v.error;
   if (box.hidden) return;
   const server = $("tailnet-server"), others = $("tailnet-others");
+  const state = (n) => n.online ? "online"
+    : n.last_seen ? `last seen ${sinceEpoch(Date.parse(n.last_seen) / 1000)}` : "offline";
   server.classList.toggle("on", v.server.online);
-  others.classList.toggle("on", v.others.length > 0);
-  server.title = `${v.server.name}: ${v.server.known ? (v.server.online ? "online" : "offline") : "not on the tailnet"}`;
-  others.title = v.others.length ? `online: ${v.others.join(", ")}` : "nobody else online";
+  others.classList.toggle("on", v.others.some((n) => n.online));
+  server.title = `${v.server.name}: ${v.server.known ? state(v.server) : "not on the tailnet"}`;
+  others.title = v.others.length
+    ? v.others.map((n) => `${n.who} · ${n.host}: ${state(n)}`).join("\n")
+    : "nobody else on the tailnet";
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
 

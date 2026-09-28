@@ -900,6 +900,19 @@ def _terminal_broadcast() -> None:
             pass
 
 
+def _terminal_drop_all() -> None:
+    """What a gateway restart does to the page: every `/terminal` socket closes
+    at once, while the sessions behind them live on."""
+    with TERMINAL_LOCK:
+        watching = list(TERMINAL_CLIENTS)
+    for conn in watching:
+        try:
+            send_frame(conn, struct.pack("!H", 1012), mask=False, opcode=0x8)
+            conn.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 def hotkey_press() -> None:
     """Press the global hotkey: the gateway is asked from outside the page.
 
@@ -2758,6 +2771,22 @@ def main() -> int:
                     ), lambda v, want=left[0]: v == want, 5)
                 if on_screen != left[0]:
                     return fail(f"could not put the surviving tab on screen: {on_screen}")
+
+                # The gateway restarting under an open page (git_sync restarts
+                # hai-surface whenever its code changes): the tab must attach
+                # again on its own, and the replay must replace the frozen
+                # screen rather than land on top of it.
+                rows_js = ("document.querySelector('#terminal-screen"
+                           " .term-tab:not([hidden]) .xterm-rows')?.textContent ?? ''")
+                # "line 200" is the last row of the launch output, still on screen.
+                if "line 200" not in cdp.evaluate(rows_js):
+                    return fail("the surviving tab never showed its launch output")
+                _terminal_drop_all()
+                reattached = until(lambda js=rows_js: cdp.evaluate(js),
+                                   lambda v: "replayed hai-" in v and "line 200" not in v, 10)
+                if "replayed hai-" not in reattached or "line 200" in reattached:
+                    return fail("a dropped terminal socket left the tab frozen instead of "
+                                f"re-attaching: {reattached[:200]!r}")
 
                 # Reloading is the whole point of remembering the tab: the tmux
                 # sessions outlive the page, but which one was on screen is page

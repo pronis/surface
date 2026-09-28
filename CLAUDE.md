@@ -85,6 +85,7 @@ own rules are in `../CLAUDE.md`.
 - A systemd user service has no `TERM`, and `tmux attach` under one fails with "open terminal failed: terminal does not support clear" before argv matters; a suite run from a shell inherits a working TERM and never sees it (`src/hai_surface/terminal.py`).
 - The gateway's `tmux attach` client has no controlling terminal, so `TIOCSWINSZ` alone never signals it; `Attachment.resize` must send SIGWINCH itself (`src/hai_surface/terminal.py`).
 - A `{resize}` handed to a terminal tab's socket before it is open is dropped silently: refit again on the `started`/`attached` ack.
+- `git_sync` restarts `hai-surface` whenever its code changes, closing every open page's sockets: each cockpit socket reconnects on close, and a terminal tab re-attaches and resets its xterm before the replay (`cockpit/terminal.js`).
 - The tmux server starts inside its own systemd scope (`SCOPE_RUN`, on the first `new-session` only): forked from the gateway it sits in `hai-surface.service`'s cgroup, and `systemctl restart hai-surface` then kills every live terminal with the unit (`src/hai_surface/terminal.py`).
 - A tmux server hosting an allowlisted launcher must unbind every key table and set both prefixes to `None` — a bound prefix opens a window running a shell, which bypasses `terminals.toml` entirely (`terminal.tmux.conf`).
 - tmux's `session_activity` does not move with pane output; `window_activity` does, and it is what tells a working terminal from one sitting at its prompt (`src/hai_surface/terminal.py`).

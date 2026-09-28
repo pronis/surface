@@ -317,6 +317,10 @@
     if (tab.term) { activate(tab, take); return; }
     screen(tab);
     activate(tab, take);
+    attach(tab);
+  }
+
+  function attach(tab) {
     connectTab(tab, (s) => s.send(JSON.stringify({
       attach: tab.name, cols: tab.term.cols, rows: tab.term.rows,
     })));
@@ -585,6 +589,11 @@
         return;
       }
       if (msg.attached) {
+        tab.retry = 0;
+        // A re-attach after the socket dropped: the gateway replays the whole
+        // pane next, so the screen the old socket left behind goes first or
+        // the replay lands on top of it.
+        tab.term.reset();
         tab.name = msg.attached;
         if (tab === activeTab) stopBtn.disabled = false;
         remember(tab);
@@ -613,8 +622,23 @@
         if (tab === activeTab) say(msg.error, true);
       }
     };
-    s.onclose = () => {
-      if (tab === activeTab) say("the gateway closed this terminal", true);
+    // The gateway restarts under an open page — git_sync restarts
+    // hai-surface whenever its code changes — and the tmux session behind the
+    // tab lives through that. Unanswered, the xterm froze on its last frame
+    // until the cockpit was reopened, so a named tab still on the row
+    // re-attaches instead. A removed tab (stopped, or gone from `sessions`)
+    // closed its own socket and is off the row by the time this runs.
+    s.onclose = (e) => {
+      if (tab.socket !== s || !openTabs.includes(tab)) return;
+      if (e.code === 1008 || !tab.name) {
+        if (tab === activeTab) say("the gateway closed this terminal", true);
+        return;
+      }
+      if (tab === activeTab) say("gateway gone — reattaching", true);
+      tab.retry = Math.min((tab.retry || 500) * 2, 10000);
+      setTimeout(() => {
+        if (tab.socket === s && openTabs.includes(tab)) attach(tab);
+      }, tab.retry);
     };
     s.onerror = () => {
       if (tab === activeTab) say("cannot reach the gateway on /terminal", true);
@@ -634,6 +658,11 @@
       if (msg.error) say(msg.error, true);
     };
     controlSocket.onerror = () => say("cannot reach the gateway on /terminal", true);
+    // Same restart as a tab's: without it the launchers, the directory row and
+    // add/remove custom all went dead until the page was reloaded.
+    controlSocket.onclose = (e) => {
+      if (e.code !== 1008) setTimeout(connectControl, 2000);
+    };
   }
 
   // The only thing that kills a terminal now, so a stray click may not: the

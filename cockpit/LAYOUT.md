@@ -78,6 +78,15 @@ the cell rectangle (`x`, `y`, `w`, `h`) it sits in. `columns` is always 12 and
 `version` is always 1; both are written by the server on every save
 regardless of what came in, so neither is worth setting by hand.
 
+Outside edit mode no grid library runs: `layout.js` writes each item's cell
+onto its panel as the same `--gs-x/y/w/h` properties and `gs-*` attributes
+GridStack would, and `style.css` turns them into a position. GridStack is
+started only on entering edit mode, where its drag and resize are needed, and
+dropped again on leaving; placing a page through it cost 100–160 ms
+in WebKitGTK on every open, for gestures nobody can use outside edit mode.
+Both paths put a panel on the same pixels, which `cockpit/selftest.py` checks
+against the document on the way in and out of edit mode.
+
 ## Two page kinds, not a Board special case
 
 Every page is one of two shapes, and a page picks which by its `rows` value.
@@ -214,7 +223,8 @@ on and off; `cockpit/edit.js` reacts to that attribute rather than the click
 itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open,
 in which case Escape closes that first.
 
-Entering edit mode turns on GridStack's drag and resize, decorates every
+Entering edit mode starts GridStack on the current page with its drag and
+resize turned on, decorates every
 panel — on or off the current page — with a small "×" in its corner, and
 decorates the page strip with a "×" on each page button and a "+" to add
 another.

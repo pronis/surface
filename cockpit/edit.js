@@ -5,10 +5,10 @@
 // so it never has to race app.js's own handler to see the attribute it just
 // flipped.
 //
-// GridStack.init (layout.js) leaves its instance on the grid element itself —
-// GridStack's own convention (`el.gridstack`), not something layout.js has to
-// export on purpose — so this file adds no hook there at all: reading
-// gridEl.gridstack is the smallest possible one.
+// GridStack runs only while editing: layout.js's setEditing starts a fresh one
+// on the way in and destroys it on the way out. It leaves its instance on the
+// grid element itself — GridStack's own convention (`el.gridstack`) — so G()
+// reads it there, and is only ever called in edit mode.
 (() => {
   const body = document.body;
   const gridEl = document.getElementById("grid");
@@ -28,26 +28,11 @@
   // dispatches on every page switch (Phase 2), not just on load — nothing new
   // to wire for that.
   let currentPage = null;
-  let wired = false;
   let dragging = false;
   let saveTimer = null;
 
   document.addEventListener("hai:layout", (e) => {
     if (e.detail.current) currentPage = e.detail.current;
-    if (wired) return;
-    wired = true;
-    const g = G();
-    // Persisting here, not just on exit, is what makes a crash or a closed
-    // tab mid-drag lose at most the last debounce window rather than the
-    // whole edit; both guards are needed since showPage() itself calls
-    // removeWidget/makeWidget on every ordinary mode switch, edit mode or not.
-    g.on("change", () => {
-      if (!body.dataset.edit || !currentPage || preview) return;
-      syncItems(currentPage);
-      persistSoon();
-    });
-    g.on("dragstart resizestart", () => { dragging = true; hideAdd(); });
-    g.on("dragstop resizestop", () => { dragging = false; });
   });
 
   // -- persistence --------------------------------------------------------
@@ -98,18 +83,31 @@
   // -- enter / leave --------------------------------------------------------
 
   function enterEdit() {
-    G().enableMove(true);
-    G().enableResize(true);
+    const g = window.HaiLayout.setEditing(true);
+    if (!g) return; // no page placed yet, so nothing to edit
+    // A new grid every time, so its listeners are wired every time. Persisting
+    // here, not just on exit, is what makes a crash or a closed tab mid-drag
+    // lose at most the last debounce window rather than the whole edit; the
+    // guard is needed since showPage() calls removeWidget/makeWidget on every
+    // page switch made in edit mode.
+    g.on("change", () => {
+      if (!body.dataset.edit || !currentPage || preview) return;
+      syncItems(currentPage);
+      persistSoon();
+    });
+    g.on("dragstart resizestart", () => { dragging = true; hideAdd(); });
+    g.on("dragstop resizestop", () => { dragging = false; });
+    g.enableMove(true);
+    g.enableResize(true);
     decorateItems();
     decorateModeStrip();
   }
 
   function leaveEdit() {
-    G().enableMove(false);
-    G().enableResize(false);
     hideAdd();
     closePicker();
     persistNow();
+    window.HaiLayout.setEditing(false);
   }
 
   new MutationObserver(() => {

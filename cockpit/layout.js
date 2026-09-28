@@ -1,5 +1,5 @@
 // Phase 2: a panel's rectangle is data now, not a grid-template-areas rule.
-// This file owns every placement decision GridStack makes; style.css keeps
+// This file owns every placement decision; style.css keeps
 // only what makes a panel look like a panel (LAYOUT.md's split). modes.js
 // reads the page list off window.HaiLayout rather than carrying its own copy.
 //
@@ -15,6 +15,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // on #grid in index.html for why an absolutely positioned item can't be
   // inset by main's own padding, and why a plain in-flow div is needed.
   const gridEl = document.getElementById("grid");
+  // GridStack, only while edit mode is on (setEditing below).
   let grid = null;
   let doc = null;
   let current = null;
@@ -30,7 +31,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // positioned items, so its own height is whatever GridStack last wrote from
   // this very cellHeight — reading it here would divide the answer by itself
   // and collapse every row to a pixel.
-  function fitPage(page) {
+  function fitPage(page, tail = true) {
     const cellHeight = page.rows
       ? (() => {
           const gap = parseFloat(getComputedStyle(gridEl).marginTop) || 0;
@@ -44,6 +45,14 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // edit mode keeps a tail of empty rows past it: room to add downwards,
     // the way there is always room to add to the right.
     const deep = page.items.reduce((n, it) => Math.max(n, it.y + it.h), 0);
+    // Outside edit mode, the two things GridStack would write on #grid: the
+    // row height every item's top and height are computed from (style.css),
+    // and the grid's own height, which is what a long page scrolls.
+    if (!grid) {
+      gridEl.style.setProperty("--gs-cell-height", `${cellHeight}px`);
+      gridEl.style.height = deep ? `${deep * cellHeight}px` : "";
+      return;
+    }
     // No maxRow here, not even the 0 it always is: GridStack's updateOptions
     // compacts the whole grid whenever it is handed a maxRow the placed rows
     // exceed, and 0 is exceeded by any panel at all, so every refit after the
@@ -51,7 +60,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // saved the repacked page.
     grid.updateOptions({
       cellHeight,
-      minRow: document.body.dataset.edit ? Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS : 0,
+      minRow: tail ? Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS : 0,
     });
   }
 
@@ -59,6 +68,27 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // something below what is already there, shallow enough not to read as a
   // second empty screen.
   const EDIT_SPARE_ROWS = 6;
+
+  // Outside edit mode an item is placed the way GridStack's _writePosAttr
+  // would place it, minus GridStack: its class, its --gs-* properties (read by
+  // gridstack.min.css, style.css's `.grid-stack-item` size rule and its view
+  // placement rule) and its gs-* attributes (`[gs-h]` is the one-row
+  // selector, and the checks read gs-x/gs-y). The inline left/top an edit
+  // session's GridStack leaves behind would win over the CSS, so they go.
+  function place(el, item) {
+    el.classList.add("grid-stack-item");
+    for (const k of ["x", "y", "w", "h"]) {
+      el.style.setProperty(`--gs-${k}`, item[k]);
+      if (k === "x" || k === "y" || item[k] > 1) el.setAttribute(`gs-${k}`, item[k]);
+      else el.removeAttribute(`gs-${k}`);
+    }
+    el.style.left = el.style.top = el.style.width = el.style.height = "";
+  }
+
+  function put(el, item) {
+    if (grid) grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
+    else place(el, item);
+  }
 
   function surfaceEl(name) {
     return document.querySelector(`[data-surface="${name}"]`);
@@ -131,7 +161,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // it by id), and float:true means the drop leaves no compaction behind
     // it for whatever this page still carries.
     for (const el of gridEl.children) {
-      if (el.classList.contains("grid-stack-item")) grid.removeWidget(el, false);
+      if (grid && el.classList.contains("grid-stack-item")) grid.removeWidget(el, false);
       el.hidden = true;
     }
     fitPage(page);
@@ -151,8 +181,12 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       if (!el) continue; // a stale surface name in the JSON must not blank the rest of the page
       el.hidden = false;
       if (el.classList.contains("band")) bandText(el, item);
-      grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
+      put(el, item);
     }
+    // GridStack's own class, kept as the mark that a page is placed: it is
+    // what gridstack.min.css positions items under, and style.css keeps every
+    // panel invisible until it is there.
+    gridEl.classList.add("grid-stack");
     // The window keeps its view hidden across the swap to this page until now
     // (hai_window.py's `on_page_message`): a finished load is still an empty
     // grid, and this is the first moment there is something worth showing.
@@ -164,6 +198,43 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   }
 
   window.HaiLayout.showPage = showPage;
+
+  // GridStack runs only while the layout is being edited: placing a page's
+  // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every
+  // open, for drag and resize nobody can use outside edit mode. edit.js calls
+  // this on entering and leaving; the page is placed again either way, so
+  // leaving is the same CSS placement every page switch gets. Returns the grid.
+  window.HaiLayout.setEditing = (on) => {
+    if (!current || !!grid === on) return grid;
+    if (on) {
+      grid = GridStack.init({
+        float: true, column: doc.columns || 12,
+        // Not the panels already carrying .grid-stack-item: every page's are,
+        // hidden or not, and showPage adds exactly this page's.
+        auto: false,
+        // GridStack's own margin option only styles a `.grid-stack-item-content`
+        // wrapper div, and makeWidget is deliberately called on the surface
+        // element itself rather than wrapping it in one (nothing else here
+        // expects that extra layer) — so every gutter, edge and between-item
+        // alike, is style.css's `.grid-stack-item` margin/width rule instead.
+        disableDrag: true, disableResize: true,
+      }, gridEl);
+    } else {
+      grid.destroy(false);
+      grid = null;
+    }
+    // Placed again where they stand, not through showPage: re-showing a
+    // panel replays its surface-in animation, and the page would flicker on
+    // every toggle. Entering grows only a long page's tail, as it always has:
+    // a fitted page gets its tail at its next refit, and growing it here
+    // gives main a scrollbar that narrows every column under the pointer.
+    fitPage(current, !current.rows);
+    for (const item of current.items) {
+      const el = surfaceEl(item.surface);
+      if (el && !el.hidden) put(el, item);
+    }
+    return grid;
+  };
 
   // {} (no file on disk yet) and anything that fails to parse as a layout
   // both mean "there is no stored document to prefer" — the one place that
@@ -212,27 +283,11 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     doc = document_;
     window.HaiLayout.doc = doc;
     window.HaiLayout.pages = doc.pages;
-    grid = GridStack.init({
-      float: true, column: doc.columns || 12,
-      // GridStack's own margin option only styles a `.grid-stack-item-content`
-      // wrapper div, and makeWidget below is deliberately called on the
-      // surface element itself rather than wrapping it in one (nothing else
-      // here expects that extra layer) — so every gutter, edge and
-      // between-item alike, is style.css's `.grid-stack-item` margin/width
-      // rule instead, not this option.
-      disableDrag: true, disableResize: true,
-      // Phase 2 renders the layout; Phase 4 makes it editable. Until then
-      // every placement comes from the JSON, never from a drag.
-    }, gridEl);
     // A fitting page's cellHeight depends on the container's live height,
     // so a window resize (not just a page switch) has to recompute it; a
     // content page's cellHeight is fixed and the container scrolls instead,
     // so a resize never touches it.
     new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
-    // Entering or leaving edit mode is what grows or drops a long page's tail
-    // of empty rows, so it refits for the same reason a window resize does.
-    new MutationObserver(() => { if (current && !current.rows) fitPage(current); })
-      .observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
     // Built here for every page, not only in showPage(): modes.js lists its
     // jump targets off the DOM once, on the event below.
     for (const page of doc.pages) {

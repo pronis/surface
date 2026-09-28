@@ -366,12 +366,23 @@ main {
    replaced. */
 #grid { position: relative; margin: 6px; }
 #grid > [hidden] { display: none; }
-/* Until GridStack.init claims #grid (layout.js adds .grid-stack there) every
+/* Until layout.js places the first page (it adds .grid-stack to #grid) every
    panel sits in plain document flow, stacked in source order, for as long as
    the gateway takes to answer with the stored layout — up to layout.js's
    ANSWER_TIMEOUT. Invisible rather than display:none, so panels keep a size
    for anything that measures them before the layout lands. */
 #grid:not(.grid-stack) > * { visibility: hidden; }
+/* Outside edit mode no GridStack runs (layout.js setEditing): a panel's
+   corner is its --gs-x/--gs-y cell on the same --gs-column-width and
+   --gs-cell-height GridStack itself would use — GridStack's own
+   `calc(n * var(...))` — and gridstack.min.css still makes it absolute with no
+   padding. In edit mode GridStack's inline left/top win over this, and match
+   it. */
+#grid { --gs-column-width: calc(100% / 12); }
+#grid > .grid-stack-item {
+  left: calc(var(--gs-x) * var(--gs-column-width));
+  top: calc(var(--gs-y) * var(--gs-cell-height));
+}
 /* GridStack writes an item's left/top/width/height inline from
    layout-default.json's x/y/w/h, sized to the full column/row span with no
    gutter of its own; this asks the browser to render 6px smaller than that on

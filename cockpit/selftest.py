@@ -1287,20 +1287,33 @@ LAYOUT_RECTS = """(() => {
   return { talk: rect('talk'), activity: rect('activity') };
 })()"""
 
-#: Every panel on screen whose cell is not the one the page's document gives
-#: it, as [surface, document's x/y/w/h, screen's x/y/w/h]; empty when they all
-#: agree, null before a page has rendered at all.
-MISPLACED = """(() => {
+#: Every panel on screen whose painted rectangle is not the one its cell in
+#: the page's document works out to, as [surface, wanted, painted] (left, top,
+#: width, height), computed here from the document and the page's box rather
+#: than read off anything layout.js wrote; `gs` is whether a GridStack is live
+#: on the grid, `rects` every panel's painted rectangle from the grid's corner,
+#: for comparing two moments. Null before a page has rendered at all.
+PLACEMENT = """(() => {
   const page = window.HaiLayout.pages.find((p) => p.id === document.body.dataset.mode);
   if (!page) return null;
-  const off = [];
+  const g = document.getElementById('grid'), box = g.getBoundingClientRect();
+  const gap = parseFloat(getComputedStyle(g).marginTop);
+  const col = box.width / 12;
+  const cell = page.rows
+    ? (document.querySelector('main').clientHeight - 2 * gap) / page.rows
+    : page.cellHeight || window.HaiLayout.doc.cellHeight || 38;
+  const off = [], rects = {};
   for (const it of page.items) {
-    const n = document.querySelector(`[data-surface="${it.surface}"]`)?.gridstackNode;
-    const screen = n ? [n.x, n.y, n.w, n.h] : null;
-    const want = [it.x, it.y, it.w, it.h];
-    if (JSON.stringify(screen) !== JSON.stringify(want)) off.push([it.surface, want, screen]);
+    const el = document.querySelector(`[data-surface="${it.surface}"]`);
+    const r = el.getBoundingClientRect(), m = parseFloat(getComputedStyle(el).marginLeft);
+    const got = [r.left, r.top, r.width, r.height];
+    const want = [box.left + it.x * col + m, box.top + it.y * cell + m,
+                  it.w * col - 2 * m, it.h * cell - 2 * m];
+    // From the grid's corner: the header above it can rewrap between reads.
+    rects[it.surface] = [got[0] - box.left, got[1] - box.top, got[2], got[3]];
+    if (want.some((v, i) => Math.abs(v - got[i]) > 1)) off.push([it.surface, want, got]);
   }
-  return off;
+  return {gs: !!g.gridstack, off, rects};
 })()"""
 
 
@@ -1515,6 +1528,10 @@ HOLE_CENTER = """(() => {
   const r = document.getElementById('grid').getBoundingClientRect();
   const cw = g.cellWidth(), ch = g.getCellHeight();
   return {x: r.left + 9 * cw + cw / 2, y: r.top + 9 * ch + ch / 2};
+})()"""
+GRID_SETTLED = """(() => {
+  const g = document.getElementById('grid');
+  return Math.abs(g.getBoundingClientRect().height - parseFloat(g.style.height)) < 1;
 })()"""
 ADD_BTN_CENTER = """(() => {
   const b = document.getElementById('edit-add');
@@ -1765,9 +1782,33 @@ def main() -> int:
         # mode that repacked page is what gets saved.
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
         time.sleep(0.5)  # past the two animation frames showPage waits to refit
-        misplaced = until(lambda: cdp.evaluate(MISPLACED), lambda m: m == [], 3)
-        if misplaced != []:
-            return fail(f"Morning's panels are not where its document puts them: {misplaced}")
+        placed = until(lambda: cdp.evaluate(PLACEMENT), lambda p: p and p["off"] == [], 3)
+        if not placed or placed["off"] != []:
+            return fail(f"Morning's panels are not where its document puts them: "
+                        f"{placed and placed['off']}")
+        # GridStack's layout cost is paid only in edit mode (layout.js
+        # setEditing): outside it, CSS places the page. Entering starts one and
+        # leaving drops it, and the panels land back exactly where they were.
+        if placed["gs"]:
+            return fail("GridStack is running outside edit mode")
+        cdp.evaluate("document.getElementById('head-edit').click()")
+        # Settled, not first read: edit mode's header buttons rewrap the
+        # header and the page refits a frame later.
+        editing = until(lambda: cdp.evaluate(PLACEMENT),
+                        lambda p: p["gs"] and p["off"] == [], 3)
+        if not editing["gs"] or editing["off"] != []:
+            return fail(f"entering edit mode did not hand Morning to GridStack in place: {editing}")
+        cdp.evaluate("document.getElementById('head-edit').click()")
+        left = until(lambda: cdp.evaluate(PLACEMENT), lambda p: not p["gs"], 3)
+        if left["gs"]:
+            return fail("GridStack is still running after leaving edit mode")
+        if left["rects"] != placed["rects"]:
+            return fail(f"leaving edit mode moved Morning's panels: "
+                        f"{placed['rects']} -> {left['rects']}")
+        # Leaving edit mode saves the document (edit.js persistNow); drained
+        # here so the save leg below reads only the frame it sends itself.
+        until(lambda: layout_frames, lambda f: bool(f), 5)
+        layout_frames.clear()
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
 
@@ -2142,6 +2183,10 @@ def main() -> int:
         # hovering the exact hole history left is what proves that, then a
         # real click opens the picker and a real click on it places history
         # back, the same two clicks the owner would make.
+        # A refit that grows the edit tail animates the grid's height for .3s,
+        # and GridStack's getCellFromPixel divides that live height by its
+        # row count: a hover mid-transition lands rows below the hole.
+        until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
         hole = cdp.evaluate(HOLE_CENTER)
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=hole["x"], y=hole["y"])
         add_btn = until(lambda: cdp.evaluate(ADD_BTN_CENTER), lambda r: r, 5)
@@ -2794,7 +2839,11 @@ def main() -> int:
             box_expr = (
                 "(() => { const m = document.querySelector('main'),"
                 " g = document.getElementById('grid');"
-                " const gs = g.gridstack;"
+                # No GridStack outside edit mode: the cell is the height
+                # layout.js wrote, the rows the page's deepest panel.
+                " const cell = parseFloat(g.style.getPropertyValue('--gs-cell-height'));"
+                " const rows = Math.max(...window.HaiLayout.pages"
+                "  .find((p) => p.id === document.body.dataset.mode).items.map((i) => i.y + i.h));"
                 " return {sh: m.scrollHeight, ch: m.clientHeight,"
                 " gh: g.getBoundingClientRect().height,"
                 # The header is what takes height away from main, and it grows
@@ -2802,9 +2851,9 @@ def main() -> int:
                 # measured after would read as a page that does not fit.
                 " hh: document.querySelector('header').getBoundingClientRect().height,"
                 " su: document.getElementById('setup').getBoundingClientRect().height,"
-                " cell: gs.getCellHeight(), rows: gs.getRow(),"
+                " cell, rows,"
                 " gap: parseFloat(getComputedStyle(g).marginTop),"
-                " long: gs.getRow() * gs.getCellHeight()}; })()")
+                " long: rows * cell}; })()")
             box = cdp.evaluate(box_expr)
             rows = next(p["rows"] for p in layout_doc["pages"] if p["id"] == b["mode"])
             if rows:

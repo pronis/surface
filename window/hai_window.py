@@ -939,7 +939,8 @@ def main(argv=None):
     # a beat, and shrinking drew the cockpit into the orb's window. Neither is
     # a better thing to show than nothing — the window is transparent, so a
     # hidden view is simply not there — so the view goes away for the swap and
-    # comes back when the new page has loaded.
+    # comes back when the new page has loaded (the cockpit: placed its panels
+    # — see `on_load`).
     swap = {"timer": None}
 
     def unblank():
@@ -1139,9 +1140,10 @@ def main(argv=None):
     # The page asks for the cockpit; the window is what can grow to hold it.
     # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
     # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
-    # grip, and `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
-    # terminal takes and gives up focus — a page-to-window seam narrow enough
-    # to name in one line each.
+    # grip, `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
+    # terminal takes and gives up focus, and `cockpit/layout.js` posts
+    # {"placed": true} once its first page is laid out — a page-to-window seam
+    # narrow enough to name in one line each.
     def on_page_message(_manager, message):
         try:
             asked = json.loads(message.get_js_value().to_json(0))
@@ -1167,6 +1169,8 @@ def main(argv=None):
             show_toast(asked["toast"])
         elif isinstance(asked.get("terminal"), str):
             open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
+        elif asked.get("placed") is True:
+            unblank()  # the cockpit's panels are laid out: see `on_load`
 
     content = view.get_user_content_manager()
     content.register_script_message_handler("hai")
@@ -1261,7 +1265,12 @@ def main(argv=None):
         # page and not a slow one.
         if event != WebKit2.LoadEvent.FINISHED:
             return
-        unblank()  # the new page is on screen; the swap's blank is over
+        # The cockpit finishes loading as an empty grid and places its panels
+        # only once its layout is in (up to 0.8s later, measured); `layout.js`
+        # posts {"placed": true} then, and that is what ends its blank. The
+        # avatar never posts it, so its blank ends here as before.
+        if ui["level"] != 1:
+            unblank()  # the new page is on screen; the swap's blank is over
         if args.screenshot:
             GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 

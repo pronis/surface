@@ -34,7 +34,7 @@ own rules are in `../CLAUDE.md`.
 
 - WebKitGTK hands a key the page did not use back to the toplevel, so one press arrives twice; guard a window-level key handler on `event.time`.
 - WebKitGTK keeps media capture off: set `enable-media-stream` and answer `permission-request`, or `getUserMedia` rejects with no visible error.
-- WebKit keeps painting the old document while the window resizes under it: hide the view across a page swap and show it on `LoadEvent.FINISHED`, under a timeout that shows it anyway.
+- WebKit keeps painting the old document while the window resizes under it: hide the view across a page swap and show it on `LoadEvent.FINISHED` (the cockpit: on its `{placed}` post from `layout.js`, since it finishes loading as an empty grid), under a timeout that shows it anyway.
 - WebKitGTK's overlay scrollbar is a 21px strip over a scroller's right edge that ignores `scrollbar-width` and takes every click under it: a control inside a scrolling panel sits at least 21px in from its border.
 - `confirm()`, `alert()` and `prompt()` block WebKitGTK's renderer main thread in the cockpit window, freezing the page; an undecorated always-on-top window may never show the modal at all, so arm a button in two clicks or take the text in an inline form instead.
 

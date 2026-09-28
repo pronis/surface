@@ -56,7 +56,9 @@ PNG = base64.b64decode(
 
 #: Only the terminal panel, filling the window, so a pane coordinate is known
 #: without a DOM to ask. The ids are the ones terminal.js looks up; the
-#: cockpit's own layout is graded by cockpit/selftest.py, not here.
+#: cockpit's own layout is graded by cockpit/selftest.py, not here. It stands in
+#: for the cockpit, so it posts the cockpit's {placed} too: the window keeps
+#: its view hidden until then, and a wheel on a hidden view reaches nothing.
 PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="vendor/xterm.css">
 <style>html,body{margin:0;height:100%;background:#111}
@@ -66,7 +68,9 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
 <button id="terminal-stop" hidden>stop</button><div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
-<script src="terminal.js"></script></body></html>"""
+<script src="terminal.js"></script>
+<script>window.webkit?.messageHandlers?.hai?.postMessage({ placed: true })</script>
+</body></html>"""
 
 failures: list[str] = []
 

@@ -1243,8 +1243,8 @@ LAYOUT_RECTS = """(() => {
 
 
 # The cached-layout leg's read: where talk sits on screen and in layout.js's
-# copy (the shipped default has it at x:0, TEST_LAYOUT at x:3), and how many
-# mode buttons the strip holds.
+# copy (the shipped default has it at x:0, TEST_LAYOUT at x:3), what the page
+# posted to the window, and how many mode buttons the strip holds.
 CACHE_STATE = """(() => {
   let copy = null;
   try { copy = JSON.parse(localStorage.getItem('hai.layout')); } catch {}
@@ -1255,6 +1255,7 @@ CACHE_STATE = """(() => {
     search: location.search,
     talk: el && el.getAttribute('gs-x'),
     cachedTalk: item ? item.x : null,
+    posted: window.__posted || [],
     modes: document.querySelectorAll('#modes button[data-mode]').length,
   };
 })()"""
@@ -1632,10 +1633,15 @@ def main() -> int:
         # layout.js keeps the last layout the gateway confirmed and paints it
         # before the next answer; every leg but the cached-layout one grades a
         # load without that copy, since the fake's saves and reads never agree
-        # (a real gateway answers what it saved).
+        # (a real gateway answers what it saved). That leg also records what the
+        # page posts to the window, and whether the grid was placed by then.
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
           if (!location.search.includes("keep-layout")) {
             try { localStorage.removeItem("hai.layout"); } catch {}
+          } else {
+            window.__posted = [];
+            window.webkit = {messageHandlers: {hai: {postMessage: (m) => window.__posted.push(
+              {...m, grid: !!document.querySelector("#grid.grid-stack [data-surface][gs-x]")})}}};
           }
           document.addEventListener("DOMContentLoaded", () => {
             const grid = document.getElementById("grid");
@@ -3064,7 +3070,7 @@ def main() -> int:
         # confirmed straight from the browser's copy, before the gateway has
         # answered at all; and when the answer differs (an edit made in another
         # window) the answer replaces it — through a reload, so the mode strip
-        # is still built once.
+        # is still built once and the window still told once.
         keep = (f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                 "&token=selftest&mode=cockpit&keep-layout=")
         n_modes = len(TEST_LAYOUT["pages"])
@@ -3091,6 +3097,10 @@ def main() -> int:
                             f"its cached layout: {early}")
             if held != ["layout"]:
                 return fail(f"the cached layout was graded with the answer not held: {held}")
+            placed = [m for m in early["posted"] if m.get("placed")]
+            if len(placed) != 1 or not placed[0]["grid"]:
+                return fail(f"the page did not tell the window once, after placing the panels: "
+                            f"{early['posted']}")
             if early["modes"] != n_modes:
                 return fail(f"the cached render built {early['modes']} mode buttons, not {n_modes}")
         finally:
@@ -3101,8 +3111,10 @@ def main() -> int:
         if not (replaced and replaced["talk"] == "0" and replaced["cachedTalk"] == 0):
             return fail(f"the gateway's differing layout did not replace the cached one: "
                         f"{replaced}")
-        if replaced["modes"] != n_modes:
-            return fail(f"the replacing render duplicated the mode strip: {replaced}")
+        placed = [m for m in replaced["posted"] if m.get("placed")]
+        if replaced["modes"] != n_modes or len(placed) != 1:
+            return fail(f"the replacing render duplicated the mode strip or the placed message: "
+                        f"{replaced}")
 
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never
@@ -3245,7 +3257,7 @@ def main() -> int:
               f"swapped), save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway "
               f"intact")
         print("ok cached    a second open painted the kept layout before the gateway answered, "
-              "and the differing answer replaced it")
+              "told the window once, and the differing answer replaced it")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, F10 and a relayed voice.toggle both drive "

@@ -145,6 +145,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       if (el.classList.contains("band")) bandText(el, item);
       grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
     }
+    // The window keeps its view hidden across the swap to this page until now
+    // (hai_window.py's `on_page_message`): a finished load is still an empty
+    // grid, and this is the first moment there is something worth showing.
+    if (!current) window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });
     current = page;
     document.dispatchEvent(new CustomEvent("hai:layout", {
       detail: { doc, pages: doc.pages, current: page },

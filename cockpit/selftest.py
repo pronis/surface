@@ -2958,14 +2958,25 @@ def main() -> int:
                     ".getBoundingClientRect(); const s = document.querySelector("
                     "'#terminal-screen .term-tab:not([hidden]) .xterm-screen')"
                     ".getBoundingClientRect(); const b = document.getElementById('terminal-max')"
-                    ".getBoundingClientRect(); return {pw: p.width, ph: p.height,"
-                    " vw: innerWidth, vh: innerHeight, sw: s.width, sh: s.height,"
-                    " bx: b.x + b.width / 2, by: b.y + b.height / 2}; })()")
+                    ".getBoundingClientRect(); const bx = b.x + b.width / 2,"
+                    " by = b.y + b.height / 2; return {pw: p.width, ph: p.height,"
+                    " vw: innerWidth, vh: innerHeight, sw: s.width, sh: s.height, bx, by,"
+                    " hit: !!document.elementFromPoint(bx, by)?.closest('#terminal-max')};"
+                    " })()")
                 small = cdp.evaluate(max_probe)
                 cdp.click(small["bx"], small["by"])
-                big = until(lambda e=max_probe: cdp.evaluate(e),
-                            lambda v, s=small: v["sh"] > s["sh"] and v["sw"] > s["sw"], 5)
-                if (big["pw"], big["ph"]) != (big["vw"], big["vh"]) \
+                # The button moves after the panel has grown, so its first place
+                # up close can sit on the panel's title: click it once it holds
+                # still across two polls and is what that point hits.
+                last = {}
+
+                def grown_and_settled(v, s=small, last=last):
+                    held = last.get("at") == (v["bx"], v["by"])
+                    last["at"] = (v["bx"], v["by"])
+                    return v["sh"] > s["sh"] and v["sw"] > s["sw"] and v["hit"] and held
+
+                big = until(lambda e=max_probe: cdp.evaluate(e), grown_and_settled, 5)
+                if (big["pw"], big["ph"]) != (big["vw"], big["vh"]) or not big["hit"] \
                         or big["sh"] <= small["sh"] or big["sw"] <= small["sw"]:
                     return fail(f"the terminal did not fill the page up close: {small} -> {big}")
                 max_png = base64.b64decode(

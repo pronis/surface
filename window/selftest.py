@@ -23,6 +23,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import socketserver
@@ -516,7 +517,8 @@ def main():
             time.sleep(0.5)
         check(
             any("terminal=hai-claude-1" in p for p in QuietHandler.paths),
-            f"the cockpit was loaded on that terminal: {QuietHandler.paths[:3]}",
+            "the cockpit was loaded on that terminal: "
+            f"{[re.sub(r'token=[^&]*', 'token=…', p) for p in QuietHandler.paths[:3]]}",
         )
         run("xdotool", "windowfocus", wid)
         run("xdotool", "key", "--clearmodifiers", "Escape")

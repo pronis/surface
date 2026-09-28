@@ -1241,6 +1241,22 @@ LAYOUT_RECTS = """(() => {
   return { talk: rect('talk'), activity: rect('activity') };
 })()"""
 
+#: Every panel on screen whose cell is not the one the page's document gives
+#: it, as [surface, document's x/y/w/h, screen's x/y/w/h]; empty when they all
+#: agree, null before a page has rendered at all.
+MISPLACED = """(() => {
+  const page = window.HaiLayout.pages.find((p) => p.id === document.body.dataset.mode);
+  if (!page) return null;
+  const off = [];
+  for (const it of page.items) {
+    const n = document.querySelector(`[data-surface="${it.surface}"]`)?.gridstackNode;
+    const screen = n ? [n.x, n.y, n.w, n.h] : null;
+    const want = [it.x, it.y, it.w, it.h];
+    if (JSON.stringify(screen) !== JSON.stringify(want)) off.push([it.surface, want, screen]);
+  }
+  return off;
+})()"""
+
 
 # The cached-layout leg's read: where talk sits on screen and in layout.js's
 # copy (the shipped default has it at x:0, TEST_LAYOUT at x:3), what the page
@@ -1684,6 +1700,19 @@ def main() -> int:
         typed = until(lambda: list(page_frames[-1]), lambda f: "transcripts" in f, 5)
         if not typed or typed[0] != "layout":
             return fail(f"the layout was not the first thing the page asked the gateway: {typed}")
+
+        # A page is drawn where its document says, and stays there through the
+        # refit that follows a page switch a frame later: Morning leaves a
+        # hole left of Trust, and a refit that repacks the grid (GridStack
+        # compacts on any maxRow it is handed) slides Trust into it. In edit
+        # mode that repacked page is what gets saved.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        time.sleep(0.5)  # past the two animation frames showPage waits to refit
+        misplaced = until(lambda: cdp.evaluate(MISPLACED), lambda m: m == [], 3)
+        if misplaced != []:
+            return fail(f"Morning's panels are not where its document puts them: {misplaced}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
 
         # An activity row's line scrolls sideways to its cap; a click opens it
         # onto the whole text, and a second click closes it again.

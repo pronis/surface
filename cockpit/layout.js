@@ -44,8 +44,12 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // edit mode keeps a tail of empty rows past it: room to add downwards,
     // the way there is always room to add to the right.
     const deep = page.items.reduce((n, it) => Math.max(n, it.y + it.h), 0);
+    // No maxRow here, not even the 0 it always is: GridStack's updateOptions
+    // compacts the whole grid whenever it is handed a maxRow the placed rows
+    // exceed, and 0 is exceeded by any panel at all, so every refit after the
+    // first slid panels into whatever holes the page left, and edit mode then
+    // saved the repacked page.
     grid.updateOptions({
-      maxRow: 0,
       cellHeight,
       minRow: document.body.dataset.edit ? Math.max(page.rows || 0, deep) + EDIT_SPARE_ROWS : 0,
     });

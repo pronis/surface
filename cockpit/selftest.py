@@ -383,6 +383,13 @@ _band = next(i for i in next(p for p in TEST_LAYOUT["pages"] if p["id"] == "boar
 _band.pop("title", None)
 _band.pop("subtitle", None)
 
+# The cached-layout leg: what the fake answers {type:"layout"} with, and a gate
+# it waits on first, so that leg can hold the answer back and grade what the
+# page paints from its own copy in the meantime. Every other leg leaves both as
+# they are here: TEST_LAYOUT, answered at once.
+LAYOUT_ANSWER = [TEST_LAYOUT]
+LAYOUT_GATE = threading.Event()
+LAYOUT_GATE.set()
 # Every typed frame each page connection sent, in order, one list per
 # connection — the proof the layout is asked for before anything slower.
 page_frames: list[list[str]] = []
@@ -653,8 +660,9 @@ class Handler(BaseHTTPRequestHandler):
                            mask=False)
                 continue
             if message.get("type") == "layout":
+                LAYOUT_GATE.wait(20)
                 reply = {"type": "CUSTOM", "name": "layout.read",
-                         "value": {"layout": TEST_LAYOUT}}
+                         "value": {"layout": LAYOUT_ANSWER[0]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("jobs", "jobs.save"):
@@ -1234,6 +1242,24 @@ LAYOUT_RECTS = """(() => {
 })()"""
 
 
+# The cached-layout leg's read: where talk sits on screen and in layout.js's
+# copy (the shipped default has it at x:0, TEST_LAYOUT at x:3), and how many
+# mode buttons the strip holds.
+CACHE_STATE = """(() => {
+  let copy = null;
+  try { copy = JSON.parse(localStorage.getItem('hai.layout')); } catch {}
+  const page = copy && copy.pages && copy.pages.find((p) => p.id === 'cockpit');
+  const item = page && page.items.find((i) => i.surface === 'talk');
+  const el = document.querySelector('[data-surface="talk"]');
+  return {
+    search: location.search,
+    talk: el && el.getAttribute('gs-x'),
+    cachedTalk: item ? item.x : null,
+    modes: document.querySelectorAll('#modes button[data-mode]').length,
+  };
+})()"""
+
+
 #: What the face's editor looks like once it is open: the constitution's text,
 #: whether the vault-drift line was drawn, and whether Save is armed. The drift
 #: line is a direct child of the body; the status line lives in the foot.
@@ -1603,7 +1629,14 @@ def main() -> int:
         # document flow: any of them visible then is the stacked, unplaced
         # dashboard the owner saw flash before the real one. It runs in every
         # later document too, and not every page the run opens has a #grid.
+        # layout.js keeps the last layout the gateway confirmed and paints it
+        # before the next answer; every leg but the cached-layout one grades a
+        # load without that copy, since the fake's saves and reads never agree
+        # (a real gateway answers what it saved).
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
+          if (!location.search.includes("keep-layout")) {
+            try { localStorage.removeItem("hai.layout"); } catch {}
+          }
           document.addEventListener("DOMContentLoaded", () => {
             const grid = document.getElementById("grid");
             if (!grid) return;
@@ -3027,6 +3060,50 @@ def main() -> int:
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
 
+        # The second open of the cockpit paints the layout the gateway last
+        # confirmed straight from the browser's copy, before the gateway has
+        # answered at all; and when the answer differs (an edit made in another
+        # window) the answer replaces it — through a reload, so the mode strip
+        # is still built once.
+        keep = (f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                "&token=selftest&mode=cockpit&keep-layout=")
+        n_modes = len(TEST_LAYOUT["pages"])
+        cdp.call("Page.navigate", url=keep + "1")
+        first = until(lambda: cdp.evaluate(CACHE_STATE),
+                      lambda v: v["search"].endswith("keep-layout=1") and v["talk"] == "3"
+                      and v["cachedTalk"] == 3, 10)
+        if not (first and first["search"].endswith("keep-layout=1") and first["talk"] == "3"
+                and first["cachedTalk"] == 3):
+            return fail(f"the stored layout was not rendered and kept for the next load: {first}")
+        LAYOUT_GATE.clear()
+        LAYOUT_ANSWER[0] = json.loads((HERE / "layout-default.json").read_text())
+        try:
+            known = len(page_frames)
+            cdp.call("Page.navigate", url=keep + "2")
+            early = until(lambda: cdp.evaluate(CACHE_STATE),
+                          lambda v: v["search"].endswith("keep-layout=2") and v["talk"] == "3", 5)
+            # This document's own connection, not the last load's.
+            held = until(lambda: [list(f) for f in page_frames[known:]],
+                         lambda c: c == [["layout"]], 5)
+            held = held[0] if held and len(held) == 1 else held
+            if not (early and early["search"].endswith("keep-layout=2") and early["talk"] == "3"):
+                return fail(f"with the gateway's answer held back the page did not paint "
+                            f"its cached layout: {early}")
+            if held != ["layout"]:
+                return fail(f"the cached layout was graded with the answer not held: {held}")
+            if early["modes"] != n_modes:
+                return fail(f"the cached render built {early['modes']} mode buttons, not {n_modes}")
+        finally:
+            LAYOUT_GATE.set()
+        replaced = until(lambda: cdp.evaluate(CACHE_STATE),
+                         lambda v: v["talk"] == "0" and v["cachedTalk"] == 0, 10)
+        LAYOUT_ANSWER[0] = TEST_LAYOUT
+        if not (replaced and replaced["talk"] == "0" and replaced["cachedTalk"] == 0):
+            return fail(f"the gateway's differing layout did not replace the cached one: "
+                        f"{replaced}")
+        if replaced["modes"] != n_modes:
+            return fail(f"the replacing render duplicated the mode strip: {replaced}")
+
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never
         # arrive would hold the whole dashboard blank for the ceiling. A dead
@@ -3167,6 +3244,8 @@ def main() -> int:
         print(f"ok layout    asked for first, rendered the stored document (talk/activity "
               f"swapped), save() delivered {SAVE_TEST_DOC['pages'][0]['id']!r} to the gateway "
               f"intact")
+        print("ok cached    a second open painted the kept layout before the gateway answered, "
+              "and the differing answer replaced it")
         print(f"ok ledger    {len(before['ledger'])} runs, {before['totals'][0]} tokens, "
               f"{before['totals'][1]}")
         print(f"ok headbtn   edit+mic left of #dock, F10 and a relayed voice.toggle both drive "

@@ -171,7 +171,9 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // several seconds to admit a connection failed.
   const ANSWER_TIMEOUT = 1500;
 
-  function storedLayout() {
+  // `ceiling` false: a cached copy is already on screen, so nothing is blank
+  // and a late answer is still worth having — it may replace a stale copy.
+  function storedLayout(ceiling) {
     return new Promise((resolve) => {
       const done = (value) => {
         clearTimeout(timer);
@@ -179,7 +181,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
         document.removeEventListener("hai:link", onLink);
         resolve(value);
       };
-      const timer = setTimeout(() => done(null), ANSWER_TIMEOUT);
+      const timer = ceiling ? setTimeout(() => done(null), ANSWER_TIMEOUT) : null;
       function onAnswer(e) {
         if (e.detail.name === "layout.read") done(e.detail.value && e.detail.value.layout);
       }
@@ -235,22 +237,67 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     }));
   }
 
+  // The last document the gateway confirmed, kept in this browser so the next
+  // open paints it at once instead of an empty window for the socket's round
+  // trip. Only a copy: the gateway's answer is still what the page ends up
+  // showing. Storage can throw (private mode, a full quota), and then the page
+  // simply waits the way it does with no copy at all.
+  const CACHE_KEY = "hai.layout";
+
+  function cachedDoc() {
+    try {
+      const v = JSON.parse(localStorage.getItem(CACHE_KEY));
+      return isDoc(v) ? v : null;
+    } catch { return null; }
+  }
+
+  function remember(d) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); return true; } catch { return false; }
+  }
+
   // The owner's own rearrangement wins over the shipped default when there is
   // one; waiting for the gateway's answer and fetching the shipped file run
   // together, so a slow or absent gateway costs nothing beyond the ceiling
-  // above. Exactly one render follows, from
-  // this one place, so modes.js's `{ once: true }` listener never sees a
-  // second "hai:layout" and builds its mode strip twice.
-  Promise.all([
-    fetch("layout-default.json").then((r) => r.json()),
-    storedLayout(),
-  ]).then(([defaultDoc, stored]) => {
+  // above. Exactly one render per document, from this one place, so modes.js's
+  // `{ once: true }` listener never sees a second "hai:layout" and builds its
+  // mode strip twice. A cached copy only moves that render earlier; when the
+  // gateway then answers with something else, the page reloads and renders the
+  // answer (now the cached copy) through this same single path, rather than
+  // teaching every "hai:layout" listener to be torn down and rebuilt for a
+  // case that only follows an edit made in another window.
+  const early = cachedDoc();
+  // Called now, not after the fetch: the listener has to be in place before
+  // app.js's socket can deliver the answer.
+  const answered = storedLayout(!early);
+  // Every "hai:layout" listener lives in a script after this one (edit.js
+  // wires its change handler on the first event, app.js is a module). The
+  // gateway's answer can only come after app.js has run, but a cached render
+  // could otherwise fire while the parser still waits on one of them.
+  const parsed = document.readyState === "loading"
+    ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }))
+    : null;
+  Promise.all([fetch("layout-default.json").then((r) => r.json()), parsed]).then(([defaultDoc]) => {
+    // Before any render, the cached one included: the shipped words are what a
+    // text box with none of its own falls back to.
     for (const page of defaultDoc.pages || []) {
       for (const item of page.items || []) {
         if (item.title !== undefined || item.subtitle !== undefined) shipped.set(item.surface, item);
       }
     }
-    renderDoc(isDoc(stored) ? stored : defaultDoc);
+    if (early) renderDoc(early);
+    return answered.then((stored) => {
+      // null/undefined: no answer (gateway down, timed out, or a read error),
+      // which says nothing about the layout, so a cached copy stays up.
+      const truth = stored == null ? null : isDoc(stored) ? stored : defaultDoc;
+      if (!early) {
+        renderDoc(truth || defaultDoc);
+        if (truth) remember(truth);
+      } else if (truth && JSON.stringify(truth) !== JSON.stringify(early)) {
+        // Only when the copy was written: otherwise the reload would render
+        // the same stale copy and find it stale again, forever.
+        if (remember(truth)) location.reload();
+      }
+    });
   });
 
   // Phase 4's write side. The document stays exactly as the editor left it
@@ -266,9 +313,14 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   };
 
   document.addEventListener("hai:layout-answer", (e) => {
-    if (e.detail.name === "layout.saved" && e.detail.value && e.detail.value.error) {
+    if (e.detail.name !== "layout.saved" || !e.detail.value) return;
+    if (e.detail.value.error) {
       console.error("the gateway refused the layout; the page keeps the one on screen:",
         e.detail.value.error);
+    } else if (isDoc(e.detail.value.layout)) {
+      // What the gateway wrote is what it will answer next load, so the copy
+      // follows it and that load has nothing to replace.
+      remember(e.detail.value.layout);
     }
   });
 

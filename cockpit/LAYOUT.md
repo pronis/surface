@@ -24,6 +24,22 @@ something that actually looks like a document (at least one page) inside
 shipped default, so a box with the gateway down still opens on a shaped
 dashboard rather than a blank grid.
 
+The gateway stays the source of truth, but the page no longer waits on it
+when it has been answered before. Whatever the gateway last confirmed — the
+document `layout.read` answered (the shipped default when that was `{}`), or
+the one `layout.saved` echoed — is kept in the browser's `localStorage` under
+`hai.layout`, and the next load renders that copy as soon as
+`layout-default.json` has arrived, instead of an empty window for the
+socket's round trip. When the gateway's answer then arrives, an equal
+document changes nothing; a different one (an edit made in another window or
+on the other box) is written over the copy and the page reloads, so it is
+drawn through the same single render every other load takes — the same
+reason ↺ reloads (below). With a copy on screen nothing is blank, so the
+1.5-second ceiling does not apply and a late answer still counts; no answer
+at all (the socket failing) leaves the copy on screen. Without
+a copy (first open, private mode, storage that throws) the page waits exactly
+as described above.
+
 The stored document never reaches the other box or a fresh profile on its
 own: it lives in `~/.config/hai/`, outside the repo. To make the owner's
 arrangement the shipped one, run `python cockpit/promote_layout.py` and then

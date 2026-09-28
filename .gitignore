@@ -16,3 +16,7 @@ user_terminals.toml
 
 # Derived index, rebuilt by `codegraph init .`
 .codegraph/
+
+# Agent worktrees (Claude Code's `isolation: worktree`): whole copies of this
+# repo, never graded or linted as part of it.
+.claude/worktrees/

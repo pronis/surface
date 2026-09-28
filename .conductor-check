@@ -20,7 +20,7 @@ ran=""
 # clean — the dirty check below is what catches one that does not.
 for c in $(find . -name check.sh -type f -perm -u+x \
                   -not -path './.git/*' -not -path './node_modules/*' \
-                  -not -path './.venv/*' | sort); do
+                  -not -path './.venv/*' -not -path './.claude/*' | sort); do
   echo "--- $c"
   "$c" || { echo "FAIL: $c"; exit 1; }
   ran="$ran $c"

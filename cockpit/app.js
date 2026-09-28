@@ -679,11 +679,15 @@ document.addEventListener("hai:note", (e) => {
 // index of them rather than one file, so nothing else has to know a path.
 let fileEditor = null;
 let libraryIndex = null;
+// The index is asked for on every socket open (for the panels' doc buttons),
+// so its answer draws the reader only when the face asked for it.
+let libraryWanted = false;
 const LIBRARY_TITLE = "What this box runs under";
 const LIBRARY_SUB = "the files every agent here is handed, and the ones that describe them";
 
 function openLibrary() {
   fileEditor = null;
+  libraryWanted = true;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
   if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning);
   else readerMessage("Reading what this box runs under…");
@@ -692,6 +696,7 @@ function openLibrary() {
 
 function openGoverning(entry) {
   fileEditor = null;
+  libraryWanted = false;
   openReader(entry.title, entry.blurb || "");
   readerMessage("Reading…");
   send({ type: "library.read", id: entry.id });
@@ -700,6 +705,30 @@ function openGoverning(entry) {
 $("avatar-canvas")?.addEventListener("click", openLibrary);
 // The jobs panel opens a job's config file here, where the library's answers land.
 document.addEventListener("hai:library", (e) => openGoverning(e.detail));
+
+// A library entry names the panels it explains (`panels` in library.py), and
+// each such panel on this page gets a button on its heading that opens it, so
+// a document added to the manifest lights its panels with no change here.
+function docButtons(index) {
+  for (const entry of index.tabs.flatMap((t) => t.groups.flatMap((g) => g.entries))) {
+    for (const surface of entry.panels || []) {
+      const h2 = document.querySelector(`section[data-surface="${CSS.escape(surface)}"] > h2`);
+      if (!h2 || h2.querySelector(":scope > .doc-btn")) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "doc-btn";
+      btn.textContent = "?";
+      btn.title = `${entry.title} — ${entry.blurb}`;
+      btn.setAttribute("aria-label", `Documentation: ${entry.title}`);
+      // GridStack arms a drag on mousedown anywhere on the item in edit mode
+      // (edit.js's "x" does the same).
+      btn.addEventListener("mousedown", (e) => e.stopPropagation());
+      btn.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+        { detail: { id: entry.id, title: entry.title, blurb: entry.blurb } }));
+      h2.append(btn);
+    }
+  }
+}
 
 // Phase 4's editor saves through layout.js, which has no socket of its own.
 // Silent when the gateway is down, deliberately: a save is a background write
@@ -1268,6 +1297,8 @@ function connect() {
     // Which model answers, for the header's menu.
     socket.send(JSON.stringify({ type: "models" }));
     socket.send(JSON.stringify({ type: "tailnet" }));
+    // The library's index, for the doc buttons on the panels it names.
+    socket.send(JSON.stringify({ type: "library" }));
   };
   socket.onmessage = (m) => {
     let ev;
@@ -1555,8 +1586,12 @@ function custom(ev) {
     }
   } else if (ev.name === "library.index") {
     libraryIndex = value.error ? null : value;
-    if (value.error) readerMessage(value.error);
-    else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning);
+    if (!value.error) docButtons(value);
+    if (libraryWanted) {
+      libraryWanted = false;
+      if (value.error) readerMessage(value.error);
+      else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning);
+    }
   } else if (ev.name === "library.file") {
     if (value.error) readerMessage(value.error);
     else {

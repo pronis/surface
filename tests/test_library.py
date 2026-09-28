@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from hai_surface import library
@@ -71,6 +73,18 @@ def test_a_page_says_it_is_one_so_the_reader_does_not_render_its_tags(box):
     assert shown["handbook"]["kind"] == "html"
     assert library.read("handbook")["kind"] == "html"
     assert library.read("handbook")["text"].startswith("<!DOCTYPE html>")
+
+
+def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
+    shown = entries(library.index(), library.DOCUMENTATION)
+
+    assert shown["research"]["panels"] == ["research"]
+    assert shown["readme"]["panels"] == []
+    html = (Path(__file__).parents[1] / "cockpit" / "index.html").read_text()
+    named = [p for e in library.MANIFEST for p in e.panels]
+    assert named, "no entry names a panel"
+    for surface in named:
+        assert f'data-surface="{surface}"' in html, f"{surface} is not a cockpit panel"
 
 
 def test_a_file_this_box_does_not_have_is_left_out(box):

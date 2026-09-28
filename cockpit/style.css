@@ -1068,6 +1068,16 @@ body[data-edit] .edit-del { display: flex; }
 .grid-stack-item:not([gs-h]) > .edit-del,
 .grid-stack-item[gs-h="1"] > .edit-del { right: 38px; }
 .edit-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
+/* A panel's documentation (app.js docButtons): the heading's last item, after
+   its rule, and clear of the "x" above while editing. */
+.doc-btn {
+  order: 1; width: 16px; height: 16px; padding: 0; display: inline-flex;
+  align-items: center; justify-content: center; border: 1px solid var(--hair);
+  border-radius: 50%; background: none; color: var(--dim); font-size: var(--fs-0);
+  line-height: 1; cursor: pointer;
+}
+.doc-btn:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
+body[data-edit] .doc-btn { margin-right: 22px; }
 /* The page's own "x", inline in its mode button rather than absolutely
    positioned like the panel one above — the button is too small a frame for
    a corner badge to read as anything but a stray mark. */

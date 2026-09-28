@@ -266,6 +266,8 @@ LIBRARY_INDEX = {"tabs": [
     {"id": "documentation", "title": "Documentation", "groups": [
         {"title": "How it is put together", "entries": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
+            {"id": "research", "title": "Research", "blurb": "Web questions into cited pages",
+             "editable": True, "panels": ["research"]},
         ]},
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
@@ -288,8 +290,14 @@ DREAMING_VIEW = {
     "title": "Dreaming", "max_chars": 0, "drift": False, "kind": "markdown",
     "text": "# Dreaming\n\nWhile the owner is away from the machine, HAI OS can do quiet work.\n",
 }
+RESEARCH_DOC_VIEW = {
+    "id": "research", "editable": True, "path": "/tmp/research.md",
+    "title": "Research", "max_chars": 0, "drift": False, "kind": "markdown",
+    "text": "# Research\n\nA web question becomes a page of cited claims.\n",
+}
 LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
-                 "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW}
+                 "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
+                 "research": RESEARCH_DOC_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 JOBS_VIEW = {
@@ -1599,7 +1607,7 @@ def main() -> int:
         docs = cdp.evaluate(LIBRARY_OPEN)
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
-        if docs.get("rows") != ["README.md", "HAI OS — Blueprint"]:
+        if docs.get("rows") != ["README.md", "Research", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
         # A document written as a page keeps its own layout: it goes in a frame
@@ -2012,6 +2020,23 @@ def main() -> int:
             lambda t: bool(t) and "quiet work" in t, 5)
         if not explained or "quiet work" not in explained:
             return fail(f"How dreaming works did not open the dreaming page: {explained!r}")
+        cdp.evaluate("document.querySelector('#reader').close()")
+        # A panel the library names (`panels` in library.py) carries a button on
+        # its heading that opens that document in the same reader.
+        doc_btn = until(lambda: cdp.evaluate(
+            "document.querySelector('[data-surface=\"research\"] > h2 > .doc-btn')"
+            "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Research", 5)
+        if doc_btn != "Documentation: Research":
+            return fail(f"the research panel carries no documentation button: {doc_btn!r}")
+        cdp.evaluate("document.querySelector('[data-surface=\"research\"] > h2 > .doc-btn')"
+                     ".click()")
+        documented = until(
+            lambda: cdp.evaluate("(() => { const r = document.querySelector('#reader');"
+                                 " return r.open ? document.getElementById('reader-body')"
+                                 ".textContent : null; })()"),
+            lambda t: bool(t) and "cited claims" in t, 5)
+        if not documented or "cited claims" not in documented:
+            return fail(f"the research doc button did not open the research doc: {documented!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)

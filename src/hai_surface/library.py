@@ -69,6 +69,9 @@ class Entry:
     #: The background job (`background/jobs.toml` id) this file configures, so
     #: the jobs panel can open it from that job's row.
     job: str = ""
+    #: The cockpit panels (`data-surface` names) this document explains; each
+    #: one gets a button on its heading that opens it (cockpit/app.js).
+    panels: tuple[str, ...] = ()
 
 
 _AGENT = "Coding agents run on"
@@ -114,15 +117,16 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("decisions", "DECISIONS.md", "Every decision, with what it cost",
           "DECISIONS.md", DOCUMENTATION, _DOCS),
     Entry("coding-lane", "The coding lane", "Plan, execute on a local model, judge, record",
-          "docs/coding-lane.md", DOCUMENTATION, _DOCS),
+          "docs/coding-lane.md", DOCUMENTATION, _DOCS, panels=("coder", "ledger")),
     Entry("dreaming", "Dreaming", "What the box does while you are away, and where it puts it",
-          "docs/dreaming.md", DOCUMENTATION, _DOCS),
+          "docs/dreaming.md", DOCUMENTATION, _DOCS, panels=("jobs", "operator")),
     Entry("research", "Research", "Web questions into cited pages, and what leaves the box",
-          "docs/research.md", DOCUMENTATION, _DOCS),
+          "docs/research.md", DOCUMENTATION, _DOCS, panels=("research",)),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
           "docs/tutorials/first-box.md", DOCUMENTATION, _GUIDES),
     Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
-          "docs/how-to/find-out-what-is-broken.md", DOCUMENTATION, _GUIDES),
+          "docs/how-to/find-out-what-is-broken.md", DOCUMENTATION, _GUIDES,
+          panels=("system",)),
     Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
           "docs/how-to/back-up-and-restore.md", DOCUMENTATION, _GUIDES),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
@@ -168,6 +172,7 @@ def index() -> dict:
                 "blurb": entry.blurb,
                 "editable": True,
                 "kind": entry.kind,
+                "panels": list(entry.panels),
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
     return {"tabs": tabs}

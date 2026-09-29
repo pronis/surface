@@ -694,7 +694,8 @@ class Gateway:
             selected = models.NONE
         else:
             selected = next((m["id"] for m in local if m["active"]), "")
-        return {"local": local, "cloud": cloud, "selected": selected, "active": active}
+        return {"local": local, "cloud": cloud, "selected": selected, "active": active,
+                "on_demand": models.on_demand()}
 
     async def select_model(self, client: _Client, message: dict) -> dict:
         """Point the box at one model, answered with the menu as it now stands.
@@ -717,6 +718,9 @@ class Gateway:
                     + ("" if options["configured"] else " (the cloud lane is not configured)")
                 )
             self._cloud_purpose = purpose
+        elif choice == models.ON_DEMAND:
+            # A toggle, not a pick: which model answers stays what it was.
+            await models.set_on_demand(not models.on_demand())
         elif choice == models.NONE:
             await models.select_none()
             sources.forget_engine_model()

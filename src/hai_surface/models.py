@@ -40,6 +40,14 @@ LOCAL_PREFIX = "local:"
 #: next boot (or `hai.target` start) loads the unit's model again and "none" is never
 #: what the box comes up on. Only `Wants=` point at the unit, so nothing stops with it.
 NONE = "none"
+#: The pick that toggles "load when needed": llama-server's `--sleep-idle-seconds`
+#: unloads the model after that long idle and reloads it on the next request (measured
+#: 2026-09-29: VRAM 864 -> 8 MiB asleep, `/health` answers without waking it). The
+#: embedder sleeps with it: its ~220 MiB alone sits over the NVIDIA driver's default
+#: 200 MB threshold for powering the GPU down.
+ON_DEMAND = "on-demand"
+SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
+SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "300"))
 
 
 def local_models(active: str | None = None) -> list[dict]:
@@ -75,6 +83,34 @@ def resolve_local(choice: str) -> Path:
 async def select_none() -> None:
     """Stop the backend; picking any local model afterwards restarts it."""
     await _systemctl("stop", UNIT)
+
+
+def _sleep_conf(unit: str) -> Path:
+    # Beside the picker's own drop-in, one per unit: the model choice and this toggle
+    # are written independently and neither rewrites the other.
+    return DROP_IN.parent.parent / f"{unit}.d" / "sleep.conf"
+
+
+def on_demand() -> bool:
+    return _sleep_conf(UNIT).exists()
+
+
+async def set_on_demand(on: bool) -> None:
+    """Turn idle sleep on or off for both backends, and restart the ones running."""
+    for unit in SLEEPING_UNITS:
+        conf = _sleep_conf(unit)
+        if on:
+            conf.parent.mkdir(parents=True, exist_ok=True)
+            conf.write_text(
+                "[Service]\n"
+                "# Written by the cockpit's \"load when needed\" (hai-surface/models.py).\n"
+                f"Environment=\"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {SLEEP_IDLE_S}\"\n",
+                encoding="utf-8",
+            )
+        else:
+            conf.unlink(missing_ok=True)
+    await _systemctl("daemon-reload")
+    await _systemctl("try-restart", *SLEEPING_UNITS)
 
 
 async def select_local(choice: str) -> None:

@@ -1101,7 +1101,10 @@ function renderModels() {
     // true of every entry in the group and the quant rides behind a middot, so
     // the name that identifies it is not pushed off the menu's width cap by a
     // file extension. The whole filename stays, in the option's own tooltip.
+    // ✓ marks the model "load when needed" applies to: it answers, but only
+    // holds its memory while it is being asked.
     const option = node("option", null,
+      (value.on_demand && m.active ? "✓ " : "") +
       m.name.replace(/\.gguf$/i, "").replace(/-((?:I?Q\d|F16|BF16)[\w_]*)$/i, " · $1"));
     option.value = m.id;
     option.title = m.name;
@@ -1132,6 +1135,12 @@ function renderModels() {
   const none = node("option", null, "no model");
   none.value = "none";
   menu.append(none);
+  // A toggle, not a pick: the gateway flips idle sleep on both llama units and
+  // answers with the same selection, so the menu snaps back to the model.
+  const onDemand = node("option", null, (value.on_demand ? "✓ " : "") + "load when needed");
+  onDemand.value = "on-demand";
+  onDemand.title = "Unload the local models after a few idle minutes; the next request loads them again";
+  menu.append(onDemand);
   menu.value = value.selected || "";
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";

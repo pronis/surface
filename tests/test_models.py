@@ -265,6 +265,40 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
     assert not any(m["active"] for m in menu["local"])
 
 
+BACKENDS = ("hai-llama-server.service", "hai-llama-embed.service")
+
+
+async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
+    models_dir, tmp_path, monkeypatch
+):
+    """"Load when needed" lets llama-server unload after idle and reload on the next
+    request (`--sleep-idle-seconds`); the embedder sleeps too, or its VRAM alone keeps
+    the GPU awake. `try-restart`, so a backend stopped by "no model" stays stopped."""
+    ran: list[tuple[str, ...]] = []
+    units = tmp_path / "units"
+    monkeypatch.setattr(models, "DROP_IN", units / f"{models.UNIT}.d" / "override.conf")
+    monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded("/m/a.gguf"))
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(sources, "cloud_options", _options)
+    gateway = Gateway(config())
+
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
+
+    assert menu["on_demand"] is True
+    for unit in BACKENDS:
+        conf = tmp_path / "units" / f"{unit}.d" / "sleep.conf"
+        assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S}"' in conf.read_text()
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS)]
+
+    ran.clear()
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
+
+    assert menu["on_demand"] is False
+    assert not list((tmp_path / "units").glob("*/sleep.conf"))
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS)]
+
+
 async def test_a_stopped_unit_reads_as_no_model(monkeypatch):
     async def show(*_args):
         return "ActiveState=inactive\n" + SHOWN

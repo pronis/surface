@@ -183,3 +183,29 @@ def test_the_popup_rule_floats_pins_and_never_focuses_by_exact_title():
     assert "title = '^(' .. 'HAI OS toast' .. '|' .. 'HAI OS asks' .. ')$'" in code
     for field in ("float = true", "pin = true", "no_initial_focus = true"):
         assert field in code
+
+
+def _client(pid, title, monitor, workspace, fullscreen=0):
+    return {"pid": pid, "title": title, "monitor": monitor,
+            "workspace": {"id": workspace}, "fullscreen": fullscreen}
+
+
+def test_another_window_fullscreen_on_the_visible_workspace_covers_that_monitor():
+    monitors = [{"id": 0, "activeWorkspace": {"id": 2}}, {"id": 1, "activeWorkspace": {"id": 5}}]
+    clients = [_client(42, "HAI OS avatar", 0, 2), _client(7, "mpv", 0, 2, fullscreen=2)]
+    assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, {0})
+
+
+def test_maximize_a_hidden_workspace_and_our_own_f11_cover_nothing():
+    monitors = [{"id": 0, "activeWorkspace": {"id": 2}}]
+    clients = [
+        _client(42, "HAI OS avatar", 0, 2, fullscreen=2),  # the cockpit's own F11
+        _client(7, "browser", 0, 2, fullscreen=1),  # maximized, not fullscreen
+        _client(8, "mpv", 0, 3, fullscreen=2),  # fullscreen, but off screen
+    ]
+    assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, set())
+
+
+def test_an_unmapped_avatar_has_no_monitor_of_its_own():
+    assert hypr.covering([], [{"id": 0, "activeWorkspace": {"id": 1}}], 42, "HAI OS avatar") == (
+        None, set())

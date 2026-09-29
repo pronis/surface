@@ -32,6 +32,7 @@ import json
 import os
 import pathlib
 import sys
+import threading
 import urllib.parse
 
 # Run as a script, `window/` is already sys.path[0]; loaded any other way
@@ -592,6 +593,40 @@ def main(argv=None):
     if not on_hyprland:
         anchor()  # a position asked for before the map, so there is no jump
     win.connect("map-event", anchor)  # a WM that ignored the initial position
+
+    # Hyprland draws a pinned window over a fullscreen one, where KWin lowers a
+    # keep-above window beneath it; so the avatar hides itself while another
+    # window is fullscreen on its monitor, and the map-event above re-anchors
+    # it when it comes back. `monitor` is remembered: a hidden window is not in
+    # the client list, and forgetting it would show the avatar straight back.
+    cover = {"monitor": None, "hidden": False}
+
+    def follow_fullscreen():
+        try:
+            mine, covered = hypr.fullscreen_state(os.getpid(), TITLE)
+        except hypr.HyprError as exc:
+            print(f"hai-window: fullscreen check failed: {exc}", file=sys.stderr)
+            return False
+        if mine is not None:
+            cover["monitor"] = mine
+        if cover["monitor"] in covered and not cover["hidden"]:
+            cover["hidden"] = True
+            win.hide()
+        elif cover["monitor"] not in covered and cover["hidden"]:
+            cover["hidden"] = False
+            win.show()
+        return False
+
+    def watch_fullscreen():
+        try:
+            for name in hypr.events():
+                if name in hypr.FULLSCREEN_EVENTS:
+                    GLib.idle_add(follow_fullscreen)
+        except OSError as exc:
+            print(f"hai-window: hyprland event socket lost: {exc}", file=sys.stderr)
+
+    if on_hyprland:
+        threading.Thread(target=watch_fullscreen, daemon=True).start()
 
     # Notifications sit beside the orb, never over it. Their own window rather
     # than a wider one: a transparent strip next to the orb would still swallow

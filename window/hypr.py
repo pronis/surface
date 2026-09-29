@@ -25,8 +25,10 @@ without a display.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import socket
 import subprocess
 
 HYPRCTL = "hyprctl"
@@ -208,6 +210,65 @@ def geometry(pid: int, title: str, run=None) -> tuple[int, int, int, int] | None
     if answer == "none":
         return None
     return parse_workarea(answer)  # the same four integers
+
+
+def _json(what: str, run=None):
+    """`hyprctl -j <what>` parsed: the stable JSON surface, not the Lua one."""
+    run = run or DEFAULT_RUN
+    try:
+        done = run([HYPRCTL, "-j", what], capture_output=True, text=True, timeout=TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HyprError(str(exc)) from exc
+    if done.returncode != 0:
+        raise HyprError((done.stderr or "").strip() or f"hyprctl exited {done.returncode}")
+    try:
+        return json.loads(done.stdout)
+    except ValueError as exc:
+        raise HyprError(f"unreadable hyprctl -j {what}: {exc}") from exc
+
+
+def covering(clients: list, monitors: list, pid: int, title: str) -> tuple[int | None, set[int]]:
+    """(the monitor `pid`'s `title` window is on, or None while it is unmapped;
+    the monitors whose visible workspace another process holds fullscreen).
+
+    A pinned window is drawn above everything, fullscreen included — KWin
+    lowers a keep-above window under a fullscreen one, Hyprland does not — so
+    the avatar has to step aside itself. Bit 2 of `fullscreen` is real
+    fullscreen; bit 1 is maximize, which the avatar stays above. The window's
+    own process is never counted: the cockpit's F11 is the avatar itself.
+    """
+    mine = next((c["monitor"] for c in clients if c["pid"] == pid and c["title"] == title), None)
+    held = {
+        c["workspace"]["id"] for c in clients if c["pid"] != pid and c.get("fullscreen", 0) & 2
+    }
+    return mine, {m["id"] for m in monitors if m["activeWorkspace"]["id"] in held}
+
+
+def fullscreen_state(pid: int, title: str, run=None) -> tuple[int | None, set[int]]:
+    """`covering`, read live from the compositor."""
+    return covering(_json("clients", run), _json("monitors", run), pid, title)
+
+
+# The events after which what is fullscreen on a monitor's visible workspace
+# can have changed. `fullscreen` alone misses a switch onto a workspace that
+# was fullscreen all along, and a fullscreen window closing or moving away.
+FULLSCREEN_EVENTS = frozenset({
+    "fullscreen", "workspace", "workspacev2", "focusedmon", "focusedmonv2",
+    "closewindow", "movewindow", "movewindowv2", "openwindow",
+})
+
+
+def events(env: dict[str, str] | None = None):
+    """Yield each event name from Hyprland's event socket, blocking; ends
+    when the compositor closes it."""
+    env = os.environ if env is None else env
+    path = os.path.join(
+        env.get("XDG_RUNTIME_DIR", ""), "hypr", env["HYPRLAND_INSTANCE_SIGNATURE"], ".socket2.sock"
+    )
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.connect(path)
+        for line in sock.makefile("r", encoding="utf-8", errors="replace"):
+            yield line.split(">>", 1)[0]
 
 
 def _popup_rule_lua(*titles: str) -> str:

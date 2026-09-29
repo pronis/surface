@@ -61,9 +61,13 @@ body{position:relative;display:flex;flex-direction:column}
 #compose{flex:none;display:flex;gap:6px;align-items:flex-end}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
-#compose-input{flex:1;min-width:0;box-sizing:border-box;padding:3px 7px;border-radius:6px;color:#d9e1e8;
+#compose-input{flex:1;min-width:0;box-sizing:border-box;padding:3px 5px;border-radius:6px;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;font:inherit;
-  resize:none;overflow-y:auto;max-height:96px;line-height:1.2}
+  resize:none;overflow-x:hidden;overflow-y:auto;max-height:96px;line-height:1.2}
+/* One line on a narrow orb (a 1080-wide screen): WebKitGTK wrapped the
+   placeholder to "Say / something" with room to spare. overflow-x above keeps a
+   box too narrow for it from growing a horizontal scrollbar instead. */
+#compose-input::placeholder{white-space:nowrap}
 #compose-input:focus{outline:1px solid rgba(0,229,204,.5)}
 /* Out of the compose row and onto the label's line: in the row it took width
    the sentence needed. Still inside the dock and not over the canvas, because
@@ -72,9 +76,10 @@ body{position:relative;display:flex;flex-direction:column}
 #mic{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:1;
   display:flex;align-items:center;
   padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
-  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07)}
-#mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);
-  background:rgba(248,113,113,.14)}
+  border:1px solid rgba(255,255,255,.14);background:#0d1117}
+/* Solid, like #compose-input: the window is transparent, so a translucent fill
+   took the desktop's colour and a dark-theme mic vanished on a light wallpaper. */
+#mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);background:#2e1e24}
 #mic.thinking{opacity:.5}
 /* On the orb's own top-right, sat on the ring at 45 degrees: the link is a
    property of the face, not of the compose row it used to sit in. Percentages
@@ -117,8 +122,8 @@ html[data-theme="light-blue"] #say{color:#16324a}
 html[data-theme="light-blue"] #compose-input{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
 html[data-theme="light-blue"] #mic{color:#16324a;border-color:rgba(22,50,74,.18);
-  background:rgba(22,50,74,.06)}
-html[data-theme="light-blue"] #mic.recording{color:#b91c1c}
+  background:#eaf3fb}
+html[data-theme="light-blue"] #mic.recording{color:#b91c1c;background:#fde8e8}
 html[data-theme="light-blue"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
 html[data-theme="light-blue"] #toast .app{color:#0f766e}

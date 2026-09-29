@@ -1094,6 +1094,18 @@ function renderModels() {
     menu.append(node("option", null, "model…"));
     return;
   }
+  // First, where they are seen: the two power choices, then the models.
+  // Stops the local backend to free its memory; never the default, since the
+  // next boot loads the unit's model again (models.NONE).
+  const none = node("option", null, "no model");
+  none.value = "none";
+  menu.append(none);
+  // A toggle, not a pick: the gateway flips idle sleep on both llama units and
+  // answers with the same selection, so the menu snaps back to the model.
+  const onDemand = node("option", null, (value.on_demand ? "✓ " : "") + "load when needed");
+  onDemand.value = "on-demand";
+  onDemand.title = "Unload the local models after a few idle minutes; the next request loads them again";
+  menu.append(onDemand);
   const local = node("optgroup");
   local.label = "local";
   for (const m of value.local || []) {
@@ -1130,17 +1142,6 @@ function renderModels() {
     }
     menu.append(cloud);
   }
-  // Stops the local backend to free its memory; never the default, since the
-  // next boot loads the unit's model again (models.NONE).
-  const none = node("option", null, "no model");
-  none.value = "none";
-  menu.append(none);
-  // A toggle, not a pick: the gateway flips idle sleep on both llama units and
-  // answers with the same selection, so the menu snaps back to the model.
-  const onDemand = node("option", null, (value.on_demand ? "✓ " : "") + "load when needed");
-  onDemand.value = "on-demand";
-  onDemand.title = "Unload the local models after a few idle minutes; the next request loads them again";
-  menu.append(onDemand);
   menu.value = value.selected || "";
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";

@@ -295,7 +295,9 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
 
     assert menu["on_demand"] is False
-    assert not list((tmp_path / "units").glob("*/sleep.conf"))
+    for unit in BACKENDS:
+        # An explicit "off", so machine/boot/install.sh's default never turns it back on.
+        assert '"LLAMA_SLEEP_ARGS="' in (units / f"{unit}.d" / "sleep.conf").read_text()
     assert ran == [("daemon-reload",), ("try-restart", *BACKENDS)]
 
 

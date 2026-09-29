@@ -92,23 +92,26 @@ def _sleep_conf(unit: str) -> Path:
 
 
 def on_demand() -> bool:
-    return _sleep_conf(UNIT).exists()
+    # On by default: machine/boot/install.sh writes the "on" drop-in where the build
+    # knows the flag. "Off" is a drop-in too, so a re-install keeps the owner's choice.
+    try:
+        return "--sleep-idle-seconds" in _sleep_conf(UNIT).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
 
 
 async def set_on_demand(on: bool) -> None:
     """Turn idle sleep on or off for both backends, and restart the ones running."""
     for unit in SLEEPING_UNITS:
         conf = _sleep_conf(unit)
-        if on:
-            conf.parent.mkdir(parents=True, exist_ok=True)
-            conf.write_text(
-                "[Service]\n"
-                "# Written by the cockpit's \"load when needed\" (hai-surface/models.py).\n"
-                f"Environment=\"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {SLEEP_IDLE_S}\"\n",
-                encoding="utf-8",
-            )
-        else:
-            conf.unlink(missing_ok=True)
+        args = f"--sleep-idle-seconds {SLEEP_IDLE_S}" if on else ""
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(
+            "[Service]\n"
+            "# Written by the cockpit's \"load when needed\" (hai-surface/models.py).\n"
+            f"Environment=\"LLAMA_SLEEP_ARGS={args}\"\n",
+            encoding="utf-8",
+        )
     await _systemctl("daemon-reload")
     await _systemctl("try-restart", *SLEEPING_UNITS)
 

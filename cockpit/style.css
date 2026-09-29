@@ -168,13 +168,15 @@ h1 span { color: var(--dim); }
 .head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and
-   capped so a long GGUF filename cannot push the mode strip out of the row.
+   capped so a long GGUF filename cannot push the mode strip out of the row:
+   the strip grows leftwards from the face, so the cap is the room left
+   between it and the mode tabs (~980px of header), never under the old 190.
    The chevron is the wrapper's, not the platform's: the native arrow is drawn
    by the OS in the OS's own grey and is the one thing in this header that does
    not belong to the theme. */
 .model-pick {
   position: relative; display: inline-flex; align-items: center;
-  height: 28px; max-width: 190px;
+  height: 28px; max-width: clamp(190px, calc(100vw - 980px), 340px);
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1);
 }
 .model-pick::after {

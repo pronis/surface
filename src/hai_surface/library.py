@@ -120,6 +120,8 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/coding-lane.md", DOCUMENTATION, _DOCS, panels=("coder",)),
     Entry("run-ledger", "The run ledger", "What ran, whether it finished, and what it cost",
           "docs/run-ledger.md", DOCUMENTATION, _DOCS, panels=("ledger",)),
+    Entry("terminal", "The terminal", "Launchers, tabs that outlive restarts, own commands",
+          "docs/terminal.md", DOCUMENTATION, _DOCS, panels=("terminal",)),
     Entry("dreaming", "Dreaming", "What the box does while you are away, and where it puts it",
           "docs/dreaming.md", DOCUMENTATION, _DOCS, panels=("jobs", "operator")),
     Entry("research", "Research", "Web questions into cited pages, and what leaves the box",

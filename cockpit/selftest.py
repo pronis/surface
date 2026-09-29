@@ -284,6 +284,9 @@ LIBRARY_INDEX = {"tabs": [
              "editable": True, "panels": ["memory", "knowledge", "vault"]},
             {"id": "trust", "title": "Trust", "blurb": "What asks, what costs",
              "editable": True, "panels": ["trust", "approvals"]},
+            # Beside the terminal's own maximise button, graded by HEADING_UNDER_CONTROLS.
+            {"id": "terminal", "title": "The terminal", "blurb": "Launchers and tabs",
+             "editable": True, "panels": ["terminal"]},
         ]},
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
@@ -1926,7 +1929,7 @@ def main() -> int:
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
         if docs.get("rows") != ["README.md", "Research", "Memory", "Trust",
-                                "HAI OS — Blueprint"]:
+                                "The terminal", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
         # A document written as a page keeps its own layout: it goes in a frame

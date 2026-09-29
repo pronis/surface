@@ -175,9 +175,11 @@ def test_geometry_reads_the_window_or_none_before_it_maps():
 
 
 def test_the_popup_rule_floats_pins_and_never_focuses_by_exact_title():
+    # Both titles: the stack maps as "HAI OS asks" when a question is the
+    # first thing in it, and a static rule only sees the title it maps with.
     run = FakeRun(stdout="ok")
-    hypr.popup_rule("HAI OS toast", run=run)
+    hypr.popup_rule("HAI OS toast", "HAI OS asks", run=run)
     code = run.calls[0][-1]
-    assert "title = '^' .. 'HAI OS toast' .. '$'" in code
+    assert "title = '^(' .. 'HAI OS toast' .. '|' .. 'HAI OS asks' .. ')$'" in code
     for field in ("float = true", "pin = true", "no_initial_focus = true"):
         assert field in code

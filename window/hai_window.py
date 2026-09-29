@@ -472,7 +472,7 @@ def main(argv=None):
         except hypr.HyprError as exc:
             print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
         try:
-            hypr.popup_rule(TOAST_TITLE)
+            hypr.popup_rule(TOAST_TITLE, ASK_TITLE)
         except hypr.HyprError as exc:
             print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)
 
@@ -801,7 +801,7 @@ def main(argv=None):
 
     def show_ask(asked):
         """`{ask: {...}}` from the page: the question it is showing, or None."""
-        if not asked or ui["level"] != 0 or on_hyprland or win.get_window() is None:
+        if not asked or ui["level"] != 0 or win.get_window() is None:
             hide_ask()
             return
         hide_ask()  # the previous question, answered or superseded

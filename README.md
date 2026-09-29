@@ -628,9 +628,9 @@ Two details Hyprland forces, both handled in `hypr.py`:
   subtracts `reserved` — the exclusive zone a bar takes, zero for an overlay
   bar like the Omarchy shell's.
 
-The notification stack beside the orb gets the same treatment. It maps under a
-window rule (`hypr.popup_rule`: `float`, `pin`, `no_initial_focus`, matched on
-its exact title), so it is never tiled for a frame and never takes the keyboard
+The notification stack beside the orb, questions included, gets the same
+treatment. It maps under a window rule (`hypr.popup_rule`: `float`, `pin`,
+`no_initial_focus`, matched on both titles the stack can map with), so it is never tiled for a frame and never takes the keyboard
 from the window the owner is typing in. It is then moved beside the orb by the
 same `place` call. The orb's position comes from the compositor
 (`hypr.geometry`), because a Wayland client is never told where its own window

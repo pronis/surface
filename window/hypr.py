@@ -210,23 +210,24 @@ def geometry(pid: int, title: str, run=None) -> tuple[int, int, int, int] | None
     return parse_workarea(answer)  # the same four integers
 
 
-def _popup_rule_lua(title: str) -> str:
+def _popup_rule_lua(*titles: str) -> str:
+    either = " .. '|' .. ".join(_lua_title(t) for t in titles)
     return (
         "hl.window_rule({name = 'hai-popup', "
-        f"match = {{title = '^' .. {_lua_title(title)} .. '$'}}, "
+        f"match = {{title = '^(' .. {either} .. ')$'}}, "
         "float = true, pin = true, no_initial_focus = true}) return 'ok'"
     )
 
 
-def popup_rule(title: str, run=None) -> None:
-    """Map every window titled `title` floating, pinned and unfocused.
+def popup_rule(*titles: str, run=None) -> None:
+    """Map every window titled one of `titles` floating, pinned and unfocused.
 
     A rule, so it holds from the first frame: a window floated by dispatch
     after it maps spends that frame tiled, and every notification would shove
     the owner's tiled windows aside and back. Static rules only see the title
-    the window maps with, which is why the stack keeps one title on Hyprland.
+    the window maps with, so every title the window can map with is named.
     """
-    lua(_popup_rule_lua(title), run=run)
+    lua(_popup_rule_lua(*titles), run=run)
 
 
 def _no_blur_lua(window_class: str) -> str:

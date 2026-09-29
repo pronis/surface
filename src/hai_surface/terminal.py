@@ -56,13 +56,14 @@ Wire protocol, several live terminals, one socket attached to at most one:
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
-          {"sessions": [{"name","key","title","task","state","shells","cwd"}]}   on
-              connect, on change, pushed to every open socket, not only the
+          {"sessions": [{"name","key","title","task","state","shells","since","cwd"}]}
+              on connect, on change, pushed to every open socket, not only the
               one that caused it, and again whenever a `task` or `state`
               changes; `task` is the title the program set, "" until it does;
               `state` is "working"|"waiting"|"done" from the agent's hooks, or "";
               `shells` is true while a done agent still runs a command it
-              left in the background
+              left in the background; `since` is the hooks' stamp of the
+              last state change, "" before the first
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}
           {"output": "<text>"}   history replay, then the live stream
@@ -171,6 +172,11 @@ SESSION_ID_OPTION = "@hai_session"
 #: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
 STATE_OPTION = "@hai_state"
+
+#: When `STATE_OPTION` last changed value (same writer), handed to the page as
+#: `since`: a finished tab's "seen" is keyed to it, so it survives a reload and
+#: resets on the next finish (`cockpit/terminal.js` paint).
+STATE_AT_OPTION = "@hai_state_at"
 STATES = frozenset({"working", "waiting", "done"})
 
 #: How often an open socket re-reads the session list. Titles and states are
@@ -710,13 +716,13 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "list-sessions", "-F",
         f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
         f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_pid}}"
-        f"\t{TITLE_FORMAT}",
+        f"\t#{{{STATE_AT_OPTION}}}\t{TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, session_id, stamp, dead, pid, task = (
-            line.split("\t", 7) + [""] * 7)[:8]
+        name, cwd, state, session_id, stamp, dead, pid, since, task = (
+            line.split("\t", 8) + [""] * 8)[:9]
         if not (match := SESSION_RE.match(name)):
             continue
         if session_id:
@@ -733,6 +739,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "task": task,
             "state": state,
             "shells": state == "done" and dead != "1" and runs_shell(pid),
+            "since": since,
             "cwd": cwd,
         })
     _record_reported_ids(reported)

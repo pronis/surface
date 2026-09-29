@@ -3330,6 +3330,18 @@ def main() -> int:
                 #
                 # A read straight after a reload answers from the document being
                 # torn down, so mark this one first and wait for the mark to go.
+                # Two finished sessions this page never showed, one whose finish
+                # was already seen before the reload and one that finished again
+                # since: the window reloads the cockpit on every close, and only
+                # the first may come back dim.
+                seen_key = TERMINAL_STATE[0]["key"]
+                with TERMINAL_LOCK:
+                    for n, since in ((91, "s1"), (92, "s2")):
+                        TERMINAL_STATE.append({"name": f"hai-{seen_key}-{n}", "key": seen_key,
+                                               "title": seen_key, "state": "done",
+                                               "since": since, "cwd": TERMINAL_DIRS["cwd"]})
+                cdp.evaluate("localStorage.setItem('hai.terminal.seen', JSON.stringify("
+                             f"{{'hai-{seen_key}-91': 's1', 'hai-{seen_key}-92': 's1'}}))")
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),
@@ -3359,6 +3371,20 @@ def main() -> int:
                     )
                     return fail(f"a reload did not come back to the tab that was "
                                 f"showing: {state}")
+                marks = {f"hai-{seen_key}-91": "rgba(74, 222, 128, 0.35)",
+                        f"hai-{seen_key}-92": "rgb(74, 222, 128)"}
+                dots = until(
+                    lambda: cdp.evaluate(
+                        "Object.fromEntries([...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => [b.title.split(' — ')[0],"
+                        " getComputedStyle(b, '::before').backgroundColor]))"
+                    ), lambda v, m=marks: isinstance(v, dict)
+                    and all(v.get(k) == c for k, c in m.items()), 5)
+                if not isinstance(dots, dict) or any(dots.get(k) != c for k, c in marks.items()):
+                    return fail(f"a reload must keep a seen finish dim, a newer one bright: {dots}")
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [t for t in TERMINAL_STATE if t["name"] not in marks]
+                _terminal_broadcast()
                 # The setup banner's button, clicked where a terminal socket is
                 # already up: it starts the installer through the same allowlist
                 # a launcher button uses, so what is asserted is a new tab for

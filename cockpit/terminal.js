@@ -50,6 +50,9 @@
   //: Where `activate` records the terminal on screen, so the next load of this
   //: page can go back to it. Per browser profile, which is per window here.
   const LAST_TAB = "hai.terminal.tab";
+  // Session name -> the `since` stamp of the finish last seen on screen.
+  const SEEN = "hai.terminal.seen";
+  const seenMap = () => { try { return JSON.parse(localStorage.getItem(SEEN)) || {}; } catch { return {}; } };
   // Once per load: a restore must never pull a tab out from under someone who
   // has already picked one, and `reconcileTabs` runs on every broadcast.
   let restored = false;
@@ -293,8 +296,8 @@
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
-  function makeTab(name, key, title, task = "", state = "", shells = false) {
-    const tab = { name, key, title, task, state, shells, term: null, refit: null, host: null, socket: null };
+  function makeTab(name, key, title, task = "", state = "", shells = false, since = "") {
+    const tab = { name, key, title, task, state, shells, since, term: null, refit: null, host: null, socket: null };
     tab.btn = mkEl("button", "", "", () => select(tab));
     paint(tab);
     tabbar.append(tab.btn);
@@ -315,13 +318,21 @@
     // A finished tab stays bright until it has been on screen, then dims: an
     // unread mark, cleared by looking rather than by a click. On screen means
     // the shown tab, in a visible panel (hidden measures zero, as in refit),
-    // on a page the owner is on. Memory only, so a reload reads every finished
-    // tab as unread once more. A done agent that left a command running in
-    // the background (`shells`, terminal.py) is not finished with, so it
-    // stays bright until the command ends.
-    if (tab.state !== "done") tab.seen = false;
-    else if (tab === activeTab && tab.host?.clientHeight && !document.hidden) tab.seen = true;
-    tab.btn.toggleAttribute("data-seen", !!tab.seen && !tab.shells);
+    // on a page the owner is on. Kept against the hooks' stamp of that finish
+    // (`since`, terminal.py) in localStorage, because the window reloads this
+    // page on every close and the next finish must read as unread again. A
+    // done agent that left a command running in the background (`shells`) is
+    // not finished with, so it stays bright until the command ends.
+    let seen = false;
+    if (tab.state === "done" && tab.name) {
+      const map = seenMap();
+      if (tab === activeTab && tab.host?.clientHeight && !document.hidden && map[tab.name] !== tab.since) {
+        map[tab.name] = tab.since;
+        localStorage.setItem(SEEN, JSON.stringify(map));
+      }
+      seen = map[tab.name] === tab.since;
+    }
+    tab.btn.toggleAttribute("data-seen", seen && !tab.shells);
   }
   document.addEventListener("visibilitychange", () => { if (activeTab) paint(activeTab); });
 
@@ -386,6 +397,12 @@
   // refresh only its title and state, which the gateway re-sends as they move.
   function reconcileTabs(sessions) {
     const names = new Set(sessions.map((s) => s.name));
+    // A session gone from the list takes its seen mark with it.
+    const map = seenMap();
+    if (Object.keys(map).some((n) => !names.has(n))) {
+      for (const n of Object.keys(map)) if (!names.has(n)) delete map[n];
+      localStorage.setItem(SEEN, JSON.stringify(map));
+    }
     for (const tab of [...openTabs]) {
       if (tab.name && !names.has(tab.name)) removeTab(tab);
     }
@@ -395,6 +412,7 @@
         known.task = s.task ?? known.task;
         known.state = s.state ?? known.state;
         known.shells = !!s.shells;
+        known.since = s.since ?? "";
         paint(known);
         continue;
       }
@@ -405,7 +423,7 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells);
+      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "");
     }
     // The row reads in the gateway's order — session name — however the tabs
     // got here. Appending each new one instead put a tab launched into a gap in

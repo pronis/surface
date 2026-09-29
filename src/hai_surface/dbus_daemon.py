@@ -277,12 +277,16 @@ async def own_notifications(
 #: How to stop the popups of whichever desktop holds the notifications name
 #: without taking the name from it, keyed by the holder's process name. Each
 #: entry is (silence argv, restore argv); it applies only where its command is
-#: installed. An owner not listed here keeps popping beside the avatar.
-#: - quickshell on Omarchy: the shell holds the name for its whole lifetime and
-#:   answers `Notify` headlessly once its plugin is off (measured 2026-09-25).
-SILENCERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+#: installed. Each entry is (the commands that silence it, run in order; the
+#: command that restores it). An owner not listed here keeps popping beside the
+#: avatar.
+#: - quickshell on Omarchy: once registered, the shell holds the name for its
+#:   whole lifetime, even with its plugin off (measured 2026-09-25). A shell
+#:   restarted with the plugin off never registers it, so the daemon takes the
+#:   name and can trace each sender to its terminal (measured 2026-09-29).
+SILENCERS: dict[str, tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]] = {
     "quickshell": (
-        ("omarchy-plugin-disable", "omarchy.notifications"),
+        (("omarchy-plugin-disable", "omarchy.notifications"), ("omarchy-restart-shell",)),
         ("omarchy-plugin-enable", "omarchy.notifications"),
     ),
 }
@@ -326,12 +330,15 @@ async def silence_holder(
         comm = await holder()
         if comm is not None:
             entry = silencers.get(comm)
-            if entry is None or shutil.which(entry[0][0]) is None:
+            if entry is None or shutil.which(entry[0][0][0]) is None:
                 logger.info("no known way to silence %s's popups; they continue beside "
                             "the avatar", comm)
                 return
-            silence, restore = entry
-            if await run(silence):
+            steps, restore = entry
+            for step in steps:
+                if not await run(step):
+                    break
+            else:
                 silenced_file.parent.mkdir(parents=True, exist_ok=True)
                 silenced_file.write_text(json.dumps(list(restore)))
                 logger.info("%s's popups switched off; the avatar shows notifications", comm)

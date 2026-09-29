@@ -223,11 +223,49 @@ async def test_silence_waits_for_a_holder_then_records_how_to_undo_it(tmp_path):
     silenced = tmp_path / "silenced.json"
     await silence_holder(
         lambda: _value(next(holders)), lambda: False,
-        silencers={"shell": (("true", "off"), ("true", "on"))},
+        silencers={"shell": ((("true", "off"),), ("true", "on"))},
         silenced_file=silenced, run=run, delay=0,
     )
     assert ran == [("true", "off")]
     assert json.loads(silenced.read_text()) == ["true", "on"]
+
+
+async def test_omarchy_restarts_its_shell_so_the_name_comes_free(tmp_path, monkeypatch):
+    """quickshell keeps the name for its whole life once it registered it, so
+    switching the plugin off alone leaves every notification untraceable."""
+    from hai_surface import dbus_daemon
+
+    monkeypatch.setattr(dbus_daemon.shutil, "which", lambda name: "/usr/bin/" + name)
+    ran = []
+
+    async def run(argv):
+        ran.append(argv)
+        return True
+
+    await silence_holder(lambda: _value("quickshell"), lambda: False,
+                         silenced_file=tmp_path / "s.json", run=run, delay=0)
+    assert ran == [("omarchy-plugin-disable", "omarchy.notifications"),
+                   ("omarchy-restart-shell",)]
+
+
+async def test_a_failed_step_stops_the_rest_and_is_retried(tmp_path, monkeypatch):
+    from hai_surface import dbus_daemon
+
+    monkeypatch.setattr(dbus_daemon.shutil, "which", lambda name: "/usr/bin/" + name)
+    ran = []
+
+    async def run(argv):
+        ran.append(argv)
+        return argv != ("fails-once",) or len(ran) > 1
+
+    silenced = tmp_path / "silenced.json"
+    await silence_holder(
+        lambda: _value("shell"), lambda: False,
+        silencers={"shell": ((("fails-once",), ("true",)), ("true", "on"))},
+        silenced_file=silenced, run=run, delay=0,
+    )
+    assert ran == [("fails-once",), ("fails-once",), ("true",)]  # no step after a failure
+    assert silenced.exists()
 
 
 async def test_an_unknown_holder_is_left_alone(tmp_path):
@@ -235,7 +273,7 @@ async def test_an_unknown_holder_is_left_alone(tmp_path):
     silenced = tmp_path / "silenced.json"
     await silence_holder(
         lambda: _value("plasmashell"), lambda: False,
-        silencers={"shell": (("true",), ("true",))}, silenced_file=silenced,
+        silencers={"shell": ((("true",),), ("true",))}, silenced_file=silenced,
         run=lambda argv: ran.append(argv), delay=0,
     )
     assert ran == [] and not silenced.exists()

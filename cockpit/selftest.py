@@ -236,6 +236,10 @@ VOICE_FINAL = "the quick brown fox"
 # spot `posted` fills for the approvals REST, so the header mic's click leg can
 # assert it produced the same wire shape avatar/mic.js's compose-box caller does.
 voice_frames: list[dict] = []
+# Every shutdown.* frame the fake gateway receives, and whether it is armed:
+# the power button's leg asserts the first click asks and sends nothing.
+shutdown_frames: list[dict] = []
+SHUTDOWN_BUSY = "hai-claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
 #: seen from the page. One page per run, hence one slot.
@@ -722,6 +726,16 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 for ev in translator.named(*next(f for f in FRAMES if f[0] == "budget")):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
+            if message.get("type") in ("shutdown", "shutdown.arm", "shutdown.cancel"):
+                # Mirrors shutdown.Watch.status: armed, one tab still working.
+                if message["type"] != "shutdown":
+                    shutdown_frames.append(message)
+                armed = bool(shutdown_frames) and shutdown_frames[-1]["type"] == "shutdown.arm"
+                value = ({"armed": True, "minutes": 5, "busy": [SHUTDOWN_BUSY],
+                          "seconds_left": None} if armed else {"armed": False, "minutes": 5})
+                reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
@@ -1484,6 +1498,18 @@ HEAD_EDIT_CENTER = """(() => {
   const r = document.getElementById('head-edit').getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 })()"""
+POWER_STATE = """(() => {
+  const b = document.getElementById('head-power'), l = document.getElementById('head-power-label');
+  const br = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
+  const hit = l.hidden ? null
+    : document.elementFromPoint(lr.x + lr.width / 2, lr.y + lr.height / 2);
+  return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom},
+          label: {top: lr.top, left: lr.left, right: lr.right},
+          viewport: document.documentElement.clientWidth,
+          text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
+          clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
+          color: getComputedStyle(l).color};
+})()"""
 HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
                    ".classList.contains('recording')}))()")
 #: The line under the face, which is where a recording is read from across the
@@ -2134,6 +2160,42 @@ def main() -> int:
         if not hot_off or hot_off["recording"]:
             return fail(f"a second relayed voice.toggle did not stop it: {hot_off}")
         cdp.evaluate(CLEAR_COMPOSE)
+
+        # Shut down after last activity: the first click only asks, and the
+        # question is read in full, orange, under the controls; the second arms,
+        # a third cancels. The question was once cut off beside the button.
+        def power_state() -> dict:
+            return cdp.evaluate(POWER_STATE)
+        power = power_state()
+        cdp.click(power["button"]["cx"], power["button"]["cy"])
+        asked = until(power_state, lambda p: "Click again" in p["text"], 5)
+        problems = []
+        if "Click again" not in asked["text"] or asked["hidden"]:
+            problems.append(f"the first click drew no question: {asked}")
+        if asked["clipped"]:
+            problems.append(f"the question is cut off: {asked['text']!r}")
+        if asked["label"]["top"] < asked["button"]["bottom"]:
+            problems.append(f"the question is not under the button: {asked}")
+        if asked["label"]["left"] < 0 or asked["label"]["right"] > asked["viewport"]:
+            problems.append(f"the question runs off the page: {asked['label']}")
+        if not asked["onTop"]:
+            problems.append("something covers the question")
+        if asked["color"] != "rgb(217, 119, 87)":
+            problems.append(f"the question is not orange: {asked['color']}")
+        if shutdown_frames:
+            problems.append(f"the first click armed without asking: {shutdown_frames}")
+        if problems:
+            return fail("; ".join(problems), asked)
+        cdp.click(power["button"]["cx"], power["button"]["cy"])
+        armed = until(power_state, lambda p: p["armed"] and SHUTDOWN_BUSY in p["text"], 5)
+        if [f["type"] for f in shutdown_frames] != ["shutdown.arm"] or not armed["armed"]:
+            return fail(f"the second click did not arm: {shutdown_frames} {armed}")
+        if SHUTDOWN_BUSY not in armed["text"]:
+            return fail(f"armed, the label does not name the tab it waits on: {armed['text']!r}")
+        cdp.click(power["button"]["cx"], power["button"]["cy"])
+        off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
+        if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:
+            return fail(f"a click while armed did not cancel: {shutdown_frames} {off}")
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])

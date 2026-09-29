@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 import pytest
 
 from hai_surface import shutdown
@@ -15,6 +18,8 @@ def _own_files(tmp_path, monkeypatch):
     """Never the owner's real local.env or armed record."""
     monkeypatch.setattr(shutdown, "ENV_FILE", tmp_path / "local.env")
     monkeypatch.setattr(shutdown, "ARMED_FILE", tmp_path / "state" / "shutdown.json")
+    monkeypatch.setattr(shutdown, "POWEROFF", ("sh", "-c", f"echo off >> {tmp_path}/poweroff"))
+    monkeypatch.setattr(shutdown, "POLL_S", 0.01)
 
 
 def test_the_minutes_come_from_local_env_and_fall_back_to_five(tmp_path):
@@ -76,3 +81,36 @@ def test_only_the_cockpit_may_arm_or_cancel():
         gateway.set_shutdown(_Client(SURFACE), False)
     assert gateway.set_shutdown(_Client(COCKPIT), True)["armed"] is True
     assert gateway.set_shutdown(_Client(COCKPIT), False)["armed"] is False
+
+
+async def test_the_loop_powers_off_once_and_only_after_the_quiet(tmp_path, monkeypatch):
+    """The real `run`: held while a tab works, one poweroff once all are quiet."""
+    tabs = [("hai-claude-1", "working", None)]
+
+    def listed():
+        return [(n, st, time.time()) for n, st, _ in tabs]
+
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions", listed)
+    watch = shutdown.Watch()
+    announced = []
+
+    async def announce():
+        announced.append(True)
+
+    task = asyncio.create_task(shutdown.run(watch, on_poweroff=announce))
+    await asyncio.sleep(0.05)
+    watch.arm(time.time(), 0.2 / 60)  # 0.2s of quiet
+    await asyncio.sleep(0.5)
+    assert not (tmp_path / "poweroff").exists(), "powered off under a working tab"
+    assert watch.busy == ["hai-claude-1"]
+
+    tabs[:] = [("hai-claude-1", "done", None)]
+    for _ in range(100):
+        if (tmp_path / "poweroff").exists():
+            break
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert (tmp_path / "poweroff").read_text() == "off\n", "not exactly one poweroff"
+    assert announced == [True]
+    assert watch.armed_at is None and not shutdown.ARMED_FILE.exists()

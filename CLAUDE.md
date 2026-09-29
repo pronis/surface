@@ -77,6 +77,7 @@ own rules are in `../CLAUDE.md`.
 - A panel's size comes from the layout document, never a CSS `min-height`: one on a grid item holds it taller than its rows and it covers the cells below it.
 - A `background` on `<body>` with none on `<html>` is propagated to the canvas and painted square over the whole viewport; give the root its own background or a `border-radius` on `<body>` is never visible.
 - A cockpit tab's dot is the tmux pane option `@hai_state`, written only through `machine/policy/pane_state.sh`; callers are `claude_hooks.json`, `omp_state_hook.js` and the omp-hai gate's parked ask, and the gateway re-sends `sessions` when it changes.
+- "Shut down after last activity" is watched by the gateway (`shutdown.py`), never the page, which reloads on every window close; a tab `waiting` on the owner holds the poweroff however long it has waited.
 - Those hooks are edges, so `working` expires: `terminal.effective_state` reads it as `done` once the pane has drawn nothing for `STALE_WORKING_S`, which is what a Stop hook that never ran leaves behind.
 - The orb's resting mode is the server's `/avatar/mode` (`translate.Translator._rest`), and `avatar/state.js` derives one from its own counters only until the first server mode arrives — a replayed `TOOL_CALL_START` whose result fell off the feed's ring pinned the cockpit's face to `working`.
 - Every "and now what" branch of the translator goes through `_rest()`; a branch naming `idle` outright dropped the orb under a coding session, a research run or another agent's turn still going.

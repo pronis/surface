@@ -55,6 +55,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"),
+  headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
@@ -1267,6 +1268,45 @@ el.headTheme.onclick = () => {
   try { localStorage.setItem("hai-theme", on ? "dark" : "light-blue"); } catch (_) { /* no-op */ }
 };
 
+// "Shut down after last activity" (index.html #head-power). The gateway keeps
+// the watch; the page only arms it, cancels it and draws what it answers.
+let shutdown = { armed: false, minutes: 5 };
+let powerAsking = null;
+function renderShutdown(v) {
+  if (!v || v.error) return;
+  shutdown = v;
+  const label = el.headPowerLabel;
+  el.headPower.classList.toggle("armed", !!v.armed);
+  el.headPower.classList.toggle("asking", !!powerAsking);
+  if (powerAsking) {
+    label.textContent = `Shut down once every tab is quiet for ${v.minutes} min? Click again`;
+  } else if (!v.armed) {
+    label.textContent = "";
+  } else if (v.busy && v.busy.length) {
+    label.textContent = `shutdown waits on ${v.busy.join(", ")}`;
+  } else if (v.seconds_left != null) {
+    const s = Math.ceil(v.seconds_left);
+    label.textContent = `shutdown in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  } else {
+    label.textContent = "shutdown armed";
+  }
+  label.hidden = !label.textContent;
+  el.headPower.title = v.armed ? "Cancel the shutdown" : "Shut down after last activity";
+}
+el.headPower.onclick = () => {
+  if (shutdown.armed) {
+    sendQuiet({ type: "shutdown.cancel" });
+  } else if (powerAsking) {
+    clearTimeout(powerAsking);
+    powerAsking = null;
+    sendQuiet({ type: "shutdown.arm" });
+  } else {
+    powerAsking = setTimeout(() => { powerAsking = null; renderShutdown(shutdown); }, 5000);
+  }
+  renderShutdown(shutdown);
+};
+setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;
@@ -1325,6 +1365,7 @@ function connect() {
     // Which model answers, for the header's menu.
     socket.send(JSON.stringify({ type: "models" }));
     socket.send(JSON.stringify({ type: "tailnet" }));
+    socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
   };
@@ -1709,6 +1750,8 @@ function custom(ev) {
     codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
+  } else if (ev.name === "shutdown.read") {
+    renderShutdown(value);
   } else if (ev.name === "tailnet.read") {
     renderTailnet(value);
   } else if (ev.name === "setup.read") {

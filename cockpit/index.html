@@ -83,6 +83,29 @@ try {
         <option value="">model…</option>
       </select>
     </span>
+    <!-- "Shut down after last activity": the first click asks, inline (a
+         confirm() freezes WebKitGTK's renderer); the second arms the gateway's
+         watch (src/hai_surface/shutdown.py), which powers the box off once
+         every terminal tab has been quiet for the minutes local.env sets. The
+         label says what it is waiting on; a click while armed cancels. -->
+    <span id="head-power-label" class="head-power-label" hidden></span>
+    <button type="button" id="head-power" class="head-btn power" title="Shut down after last activity"
+            aria-label="Shut down after last activity">
+      <!-- Cut on the diagonal: Claude's spark in the top-left half (the tabs
+           it waits on), the power glyph in the bottom-right half. -->
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke-linecap="round">
+        <defs>
+          <clipPath id="power-tl"><path d="M0 0H15.4L0 15.4z"/></clipPath>
+          <clipPath id="power-br"><path d="M16 0.6V16H0.6z"/></clipPath>
+        </defs>
+        <g clip-path="url(#power-tl)" stroke="#d97757" stroke-width="1.5">
+          <path d="M8 8V1.5M8 8L3.4 3.4M8 8H1.5M8 8L2.4 10.3M8 8L10.3 2.4M8 8L4.6 2.2M8 8L2.2 5.4M8 8L12.6 3.4"/>
+        </g>
+        <g clip-path="url(#power-br)" stroke="currentColor" stroke-width="1.4">
+          <path d="M8 1.8v5.4M4.6 4.2a5 5 0 1 0 6.8 0"/>
+        </g>
+      </svg>
+    </button>
     <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">

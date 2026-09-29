@@ -1,0 +1,164 @@
+"""Power the box off once every cockpit terminal has been quiet for a while.
+
+The owner arms it from the cockpit's header and walks away. The gateway, not
+the page, keeps the watch: the window reloads its page on every close, and a
+timer that lived there would die with it.
+
+A terminal is busy when its agent says it is `working`, when it is `waiting`
+on the owner (a permission prompt, a question: the owner would come back to
+that, not to a dark screen), or when its pane drew something in the last
+`terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
+restarts on every busy reading, and the box powers off once it has run for the
+armed number of minutes.
+
+The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` in the composition root's
+`local.env`, re-read at every arm so an edit needs no restart. That one line is
+parsed out of the file rather than the file handed to the unit as an
+`EnvironmentFile`: the unit's environment is every terminal's, and the file
+also holds cloud keys.
+
+Being armed is written to `ARMED_FILE`, under `~/.local/state/hai` — this box's
+own, never Syncthing's, so arming one box never powers off the other — because
+`git_sync` restarts this gateway whenever its code changes, and an evening of
+agents committing here would otherwise disarm it silently.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Callable, Iterable
+from pathlib import Path
+
+from hai_surface import terminal
+
+logger = logging.getLogger(__name__)
+
+ENV_KEY = "HAI_SHUTDOWN_IDLE_MINUTES"
+DEFAULT_MINUTES = 5.0
+ENV_FILE = Path(__file__).resolve().parents[3] / "local.env"
+ARMED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown.json"
+POLL_S = 5.0
+POWEROFF = ("systemctl", "poweroff")
+
+
+def idle_minutes(path: Path | None = None) -> float:
+    """`HAI_SHUTDOWN_IDLE_MINUTES` from `local.env`; the default when absent or not positive."""
+    try:
+        lines = (path or ENV_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return DEFAULT_MINUTES
+    for line in lines:
+        key, _, value = line.strip().removeprefix("export ").partition("=")
+        if key.strip() == ENV_KEY:
+            try:
+                minutes = float(value.strip().strip("'\""))
+            except ValueError:
+                return DEFAULT_MINUTES
+            return minutes if minutes > 0 else DEFAULT_MINUTES
+    return DEFAULT_MINUTES
+
+
+def busy(listed: Iterable[tuple[str, str, float | None]], now: float) -> list[str]:
+    """The sessions that keep the box up, from `terminal._listed_sessions()` rows."""
+    out = []
+    for name, state, activity in listed:
+        effective = terminal.effective_state(state, activity, now=now)
+        drawing = activity is not None and now - activity <= terminal.ACTIVE_WITHIN_S
+        if effective in ("working", "waiting") or (drawing and effective != "done"):
+            out.append(name)
+    return sorted(out)
+
+
+class Watch:
+    """The armed state and the quiet clock. `tick` is the only thing that decides."""
+
+    def __init__(self) -> None:
+        self.armed_at: float | None = None
+        self.minutes = DEFAULT_MINUTES
+        self.quiet_since: float | None = None
+        self.busy: list[str] = []
+
+    def arm(self, now: float, minutes: float) -> None:
+        self.armed_at, self.minutes, self.quiet_since, self.busy = now, minutes, None, []
+
+    def cancel(self) -> None:
+        self.armed_at, self.quiet_since, self.busy = None, None, []
+
+    def tick(self, now: float, busy_now: list[str]) -> bool:
+        """Record one reading; True once the box has been quiet for the armed minutes."""
+        if self.armed_at is None:
+            return False
+        self.busy = busy_now
+        if busy_now:
+            self.quiet_since = None
+            return False
+        if self.quiet_since is None:
+            self.quiet_since = now
+        return now - self.quiet_since >= self.minutes * 60
+
+    def status(self, now: float) -> dict:
+        if self.armed_at is None:
+            return {"armed": False, "minutes": idle_minutes()}
+        left = None
+        if self.quiet_since is not None:
+            left = max(0.0, self.minutes * 60 - (now - self.quiet_since))
+        return {"armed": True, "minutes": self.minutes, "busy": self.busy, "seconds_left": left}
+
+
+def _save(watch: Watch) -> None:
+    try:
+        if watch.armed_at is None:
+            ARMED_FILE.unlink(missing_ok=True)
+        else:
+            ARMED_FILE.parent.mkdir(parents=True, exist_ok=True)
+            saved = {"armed_at": watch.armed_at, "minutes": watch.minutes}
+            ARMED_FILE.write_text(json.dumps(saved))
+    except OSError as exc:
+        logger.warning("shutdown: could not record the armed state: %s", exc)
+
+
+def restore(watch: Watch) -> None:
+    """Re-arm from `ARMED_FILE` after a restart. The quiet clock starts over."""
+    try:
+        saved = json.loads(ARMED_FILE.read_text())
+        watch.arm(float(saved["armed_at"]), float(saved["minutes"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+
+
+def arm(watch: Watch) -> dict:
+    now = time.time()
+    watch.arm(now, idle_minutes())
+    _save(watch)
+    return watch.status(now)
+
+
+def cancel(watch: Watch) -> dict:
+    watch.cancel()
+    _save(watch)
+    return watch.status(time.time())
+
+
+async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> None:
+    """Read the terminals every `POLL_S` while armed; power off when `tick` says so."""
+    restore(watch)
+    while True:
+        await asyncio.sleep(POLL_S)
+        if watch.armed_at is None:
+            continue
+        now = time.time()
+        listed = await asyncio.to_thread(terminal._listed_sessions)
+        if not watch.tick(now, busy(listed, now)):
+            continue
+        logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)
+        # Disarmed first, so a refused poweroff does not retry every five seconds
+        # and a box that comes back up does not shut itself down again.
+        cancel(watch)
+        if on_poweroff is not None:
+            await on_poweroff()
+        proc = await asyncio.create_subprocess_exec(*POWEROFF)
+        if await proc.wait() != 0:
+            logger.warning("shutdown: %s exited %s", " ".join(POWEROFF), proc.returncode)

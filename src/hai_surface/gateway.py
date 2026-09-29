@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import re
+import time
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -29,6 +30,7 @@ from hai_surface import (
     notes,
     research,
     setup,
+    shutdown,
     sources,
     tailnet,
     terminal,
@@ -249,6 +251,9 @@ class Gateway:
         # The one coding run in flight: a run commits to a branch and spends money
         # for up to hours, and a second would race the first for the same budget.
         self._coding_task: asyncio.Task | None = None
+        # "Shut down after last activity": armed from the cockpit's header,
+        # watched by `shutdown.run`, which __main__ starts beside the pumps.
+        self.shutdown = shutdown.Watch()
         # The cloud purpose the owner picked in the cockpit's model menu, or None for
         # "the local backend answers". Held here rather than per client, because the
         # choice is the box's — a turn spoken at the orb goes to the same model as one
@@ -606,6 +611,12 @@ class Gateway:
             # socket may ask — the same bar as a change to the agent's gate.
             await self.private_async(connection, "setup.read",
                                      lambda: self.apply_setup(client, message.get("keys")))
+        elif kind == "shutdown":
+            await self.private(connection, "shutdown.read",
+                               lambda: self.shutdown.status(time.time()))
+        elif kind in ("shutdown.arm", "shutdown.cancel"):
+            await self.private(connection, "shutdown.read",
+                               lambda: self.set_shutdown(client, kind == "shutdown.arm"))
         elif kind == "research.list":
             await self.private_async(connection, "research.list", research.listing)
         elif kind == "research.read":
@@ -646,6 +657,14 @@ class Gateway:
             body = {"context": message.get("context"), "bar": message.get("bar")}
             await sources.write_policy(self.config, "bar", body)
         return await sources.read_policy(self.config)
+
+    def set_shutdown(self, client: _Client, armed: bool) -> dict:
+        """Arm or cancel the poweroff. The cockpit's principal only: every agent in a
+        tab holds the surface token and reaches this socket, and must not be able to
+        power the box off, or keep it from being powered off, on its own say."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not arm the shutdown")
+        return shutdown.arm(self.shutdown) if armed else shutdown.cancel(self.shutdown)
 
     async def apply_setup(self, client: _Client, ids: object) -> dict:
         if client.principal != COCKPIT:

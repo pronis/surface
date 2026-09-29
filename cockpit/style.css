@@ -157,6 +157,12 @@ h1 span { color: var(--dim); }
 .head-btn:hover { color: var(--ink); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
+/* Armed or asking: the power button lit, and the line beside it saying what
+   the shutdown is waiting for. */
+.head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }
+.head-power-label { font-size: 12px; color: var(--dim); white-space: nowrap; max-width: 260px;
+  overflow: hidden; text-overflow: ellipsis; }
+.head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and
    capped so a long GGUF filename cannot push the mode strip out of the row.

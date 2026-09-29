@@ -48,6 +48,15 @@ caller presents it, exactly as before the split.
 | `HAI_SURFACE_DREAM_TOML` | `~/Documents/GitHub/hai-os/background/dream.toml` | the tracked defaults; the owner's dial and caps are read from and written to `dream.local.toml` beside it |
 | `HAI_SURFACE_JOBS_TOML` | `~/Documents/GitHub/hai-os/background/jobs.toml` | the background runner's manifest the Background panel edits |
 
+**Shut down after last activity.** The power button in the cockpit's header asks
+once, inline, then arms a watch in the gateway (`shutdown.py`) that runs
+`systemctl poweroff` once every terminal tab has been quiet for
+`HAI_SHUTDOWN_IDLE_MINUTES` (default 5). That one key is read from hai-os's
+`local.env` at every arm, not from this process's environment. A tab counts as
+busy while its agent is working, while it waits on a question or a permission
+prompt, and while its pane is drawing; any busy tab restarts the clock. A click
+while armed cancels it, and an armed watch survives a gateway restart.
+
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
 the sidecar GETs hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger` on
 `:18701`, with the same shared local token, and folds both into `/budget` in the

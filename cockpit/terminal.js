@@ -238,7 +238,9 @@
       fit.fit();
       sendOn(tab, { resize: [term.cols, term.rows] });
     };
-    new ResizeObserver(() => tab.refit()).observe(host);
+    // A mode switch back to this panel resizes the host from zero, which is
+    // also the moment a finished tab on it gets looked at.
+    new ResizeObserver(() => { tab.refit(); paint(tab); }).observe(host);
     tab.host = host;
     tab.term = term;
   }
@@ -278,6 +280,7 @@
     stopBtn.disabled = !tab.name;
     remember(tab);
     tab.host.hidden = false;
+    paint(tab);
     tab.refit();
     // Picking a tab by hand means "I am about to type here", so it takes
     // focus: without this the terminal gets no keystrokes until an extra click
@@ -290,8 +293,8 @@
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
-  function makeTab(name, key, title, task = "", state = "") {
-    const tab = { name, key, title, task, state, term: null, refit: null, host: null, socket: null };
+  function makeTab(name, key, title, task = "", state = "", shells = false) {
+    const tab = { name, key, title, task, state, shells, term: null, refit: null, host: null, socket: null };
     tab.btn = mkEl("button", "", "", () => select(tab));
     paint(tab);
     tabbar.append(tab.btn);
@@ -304,11 +307,23 @@
   // tooltip, not on a tab.
   function paint(tab) {
     tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
-    tab.btn.title = [tab.name, tab.title, tab.task, tab.state].filter(Boolean).join(" — ");
+    tab.btn.title = [tab.name, tab.title, tab.task, tab.state, tab.shells && "command running"]
+      .filter(Boolean).join(" — ");
     // The dot before the name (style.css): working, waiting on the owner, done.
     if (tab.state) tab.btn.dataset.state = tab.state;
     else delete tab.btn.dataset.state;
+    // A finished tab stays bright until it has been on screen, then dims: an
+    // unread mark, cleared by looking rather than by a click. On screen means
+    // the shown tab, in a visible panel (hidden measures zero, as in refit),
+    // on a page the owner is on. Memory only, so a reload reads every finished
+    // tab as unread once more. A done agent that left a command running in
+    // the background (`shells`, terminal.py) is not finished with, so it
+    // stays bright until the command ends.
+    if (tab.state !== "done") tab.seen = false;
+    else if (tab === activeTab && tab.host?.clientHeight && !document.hidden) tab.seen = true;
+    tab.btn.toggleAttribute("data-seen", !!tab.seen && !tab.shells);
   }
+  document.addEventListener("visibilitychange", () => { if (activeTab) paint(activeTab); });
 
   // Click on a tab row entry: attach lazily the first time (a session from
   // yesterday, listed but never opened this load), just show it after that
@@ -379,6 +394,7 @@
       if (known) {
         known.task = s.task ?? known.task;
         known.state = s.state ?? known.state;
+        known.shells = !!s.shells;
         paint(known);
         continue;
       }
@@ -389,7 +405,7 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title, s.task, s.state);
+      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells);
     }
     // The row reads in the gateway's order — session name — however the tabs
     // got here. Appending each new one instead put a tab launched into a gap in

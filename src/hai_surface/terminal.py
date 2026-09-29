@@ -56,11 +56,13 @@ Wire protocol, several live terminals, one socket attached to at most one:
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
-          {"sessions": [{"name","key","title","task","state","cwd"}]}   on
+          {"sessions": [{"name","key","title","task","state","shells","cwd"}]}   on
               connect, on change, pushed to every open socket, not only the
               one that caused it, and again whenever a `task` or `state`
               changes; `task` is the title the program set, "" until it does;
-              `state` is "working"|"waiting"|"done" from the agent's hooks, or ""
+              `state` is "working"|"waiting"|"done" from the agent's hooks, or "";
+              `shells` is true while a done agent still runs a command it
+              left in the background
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}
           {"output": "<text>"}   history replay, then the live stream
@@ -560,6 +562,36 @@ def _stamp(text: str) -> float | None:
         return None
 
 
+#: What a command an agent runs looks like from its pane: Claude Code's Bash
+#: tool runs each one as `$SHELL -c`, a sandboxed one under `bwrap`. The agent's
+#: other children, its MCP servers (npm, uv, node, socat, python), never match.
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "bwrap"})
+
+
+def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
+    """Whether the pane's program `pid` has a command running under it.
+
+    Only a direct child counts, and only while the agent is done: then it is a
+    command left in the background (a watch loop, a dev server), and the tab
+    keeps its unread green until it ends (`cockpit/terminal.js` paint).
+    """
+    try:
+        children = " ".join(
+            f.read_text() for f in (proc / pid / "task").glob("*/children")
+        ).split()
+    except OSError:
+        return False
+    for child in children:
+        try:
+            # `comm (state` — a zombie has ended and only waits to be reaped.
+            comm, _, rest = (proc / child / "stat").read_text().partition("(")[2].rpartition(")")
+        except OSError:
+            continue
+        if comm in SHELLS and rest.split()[:1] != ["Z"]:
+            return True
+    return False
+
+
 def effective_state(
     state: str, activity: float | None, *, now: float | None = None,
     stale_s: float = STALE_WORKING_S,
@@ -677,27 +709,30 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     listed = _tmux(
         "list-sessions", "-F",
         f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
-        f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t{TITLE_FORMAT}",
+        f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_pid}}"
+        f"\t{TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, session_id, stamp, dead, task = (
-            line.split("\t", 6) + ["", "", "", "", "", ""])[:7]
+        name, cwd, state, session_id, stamp, dead, pid, task = (
+            line.split("\t", 7) + [""] * 7)[:8]
         if not (match := SESSION_RE.match(name)):
             continue
         if session_id:
             reported[name] = session_id
         key = match.group("key")
+        # remain-on-exit keeps a finished launcher's output on screen
+        # (terminal.tmux.conf), so the pane outlives its program: the tab
+        # row would read that stillness as an agent still working.
+        state = "done" if dead == "1" else effective_state(state, _stamp(stamp))
         sessions.append({
             "name": name,
             "key": key,
             "title": table.get(key, {}).get("title", name),
             "task": task,
-            # remain-on-exit keeps a finished launcher's output on screen
-            # (terminal.tmux.conf), so the pane outlives its program: the tab
-            # row would read that stillness as an agent still working.
-            "state": "done" if dead == "1" else effective_state(state, _stamp(stamp)),
+            "state": state,
+            "shells": state == "done" and dead != "1" and runs_shell(pid),
             "cwd": cwd,
         })
     _record_reported_ids(reported)

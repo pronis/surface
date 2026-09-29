@@ -3172,6 +3172,35 @@ def main() -> int:
                     return fail(f"a tab waiting on the owner has no amber dot: {dot}")
                 shot.with_name("cockpit-tabs.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # Both agents finish: the one on screen has been looked at and
+                # dims, the one behind it stays bright until it is shown.
+                with TERMINAL_LOCK:
+                    for sess in TERMINAL_STATE:
+                        sess["state"] = "done"
+                _terminal_broadcast()
+                done = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => getComputedStyle(b, '::before').backgroundColor)"
+                    ), lambda v: v == ["rgb(74, 222, 128)", "rgba(74, 222, 128, 0.35)"], 5)
+                if done != ["rgb(74, 222, 128)", "rgba(74, 222, 128, 0.35)"]:
+                    return fail(f"finished tabs: unshown must be bright, shown dim: {done}")
+                # A command it left running keeps even the shown one bright.
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[1]["shells"] = True
+                _terminal_broadcast()
+                done = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => getComputedStyle(b, '::before').backgroundColor)"
+                    ), lambda v: v == ["rgb(74, 222, 128)"] * 2, 5)
+                if done != ["rgb(74, 222, 128)"] * 2:
+                    return fail(f"a finished tab running a command must stay bright: {done}")
+                with TERMINAL_LOCK:
+                    for sess in TERMINAL_STATE:
+                        sess["state"] = "waiting"
+                        sess.pop("shells", None)
+                _terminal_broadcast()
 
                 # Switching back shows the first one's own screen, and the one
                 # it left keeps running: the page must not reconnect or reset.

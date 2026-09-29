@@ -1057,6 +1057,9 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers.tabs button[data-state="working"]::before { background: var(--think); }
 .launchers.tabs button[data-state="waiting"]::before { background: var(--warn); box-shadow: var(--live-warn); }
 .launchers.tabs button[data-state="done"]::before { background: var(--ok); }
+/* Done and already looked at (terminal.js paint): the same green, dimmed, so
+   the bright ones left on the row are the finished agents not yet read. */
+.launchers.tabs button[data-state="done"][data-seen]::before { background: rgba(var(--green), .35); }
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
 /* Quiet until hovered, like edit mode's own delete button — a stop is the
    only way to end a session now, so it should not read as routine. */

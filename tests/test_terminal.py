@@ -490,6 +490,47 @@ async def test_a_session_carries_the_title_and_state_its_agent_set(table):
     await served
 
 
+def test_a_done_agent_with_a_command_still_running_is_flagged(tmp_path):
+    """A finished agent that left a command in the background (a watch loop, a
+    dev server) keeps its tab's unread green. The pane program here stands in
+    for the agent: a shell child is such a command, a plain `sleep` child is
+    the shape of an MCP server and must not count."""
+    table_path = tmp_path / "terminals.toml"
+    table_path.write_text(
+        '[terminals.bg]\nargv = ["/bin/sh", "-c", '
+        '"sh -c \'sleep 31.5; true\' & sleep 32.5 & exec sleep 60"]\ncwd = "/tmp"\n'
+    )
+    table = terminal.load_table(table_path)
+    name = "hai-bg-1"
+    terminal._create_session(name, table["bg"], "token", "/tmp", 80, 24, key="bg")
+
+    def session():
+        [s] = terminal._sessions_frame(table)["sessions"]
+        return s
+
+    pane = terminal._tmux("display-message", "-p", "-t", name, "#{pane_pid}").stdout.strip()
+    deadline = time.time() + 5
+    while not terminal.runs_shell(pane):
+        assert time.time() < deadline, "the pane's shell child never appeared"
+        time.sleep(0.05)
+    # Only a done agent is flagged: a working one runs commands as its job.
+    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "working")
+    assert session()["shells"] is False
+    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "done")
+    assert session()["shells"] is True
+
+    # By pid, never `pkill -f`: that pattern matches whatever shell ran pytest.
+    [shell] = subprocess.run(["pgrep", "-P", pane, "-x", "sh"], capture_output=True,
+                             text=True).stdout.split()
+    subprocess.run(["pkill", "-P", shell])
+    os.kill(int(shell), 15)
+    deadline = time.time() + 5
+    while session()["shells"]:
+        assert time.time() < deadline, "a finished command still reads as running"
+        time.sleep(0.05)
+    subprocess.run(["pkill", "-P", pane])
+
+
 async def test_attaching_to_a_live_session_replays_history_then_streams(table):
     """A second socket sees what happened before it connected, then keeps up
     with what happens after — the two `output` frames the contract promises."""

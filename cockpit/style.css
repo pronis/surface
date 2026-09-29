@@ -160,8 +160,11 @@ h1 span { color: var(--dim); }
 /* Armed or asking: the power button lit, and the line beside it saying what
    the shutdown is waiting for. */
 .head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }
-.head-power-label { font-size: 12px; color: var(--dim); white-space: nowrap; max-width: 260px;
-  overflow: hidden; text-overflow: ellipsis; }
+/* Under the controls, not beside them: beside, the question was cut off by the
+   strip's own width. Absolute, so it costs the header no height (a taller
+   header refits every rows:N page). */
+.head-power-label { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  font-size: 12px; color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and

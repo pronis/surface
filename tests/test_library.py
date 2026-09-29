@@ -38,6 +38,7 @@ def box(tmp_path, monkeypatch):
     (docs / "coding-lane.md").write_text("# The coding lane\n")
     (docs / "dreaming.md").write_text("# Dreaming\n")
     (docs / "research.md").write_text("# Research\n")
+    (docs / "run-ledger.md").write_text("# The run ledger\n")
     vault = tmp_path / "vault"
     (vault / library.soul.RULEBOOK_NOTE).parent.mkdir(parents=True)
     monkeypatch.setenv("HAI_SOUL_MD", str(proposals / "SOUL.md"))
@@ -60,7 +61,7 @@ def test_the_index_is_two_tabs_and_names_only(box):
     assert [tab["title"] for tab in index["tabs"]] == ["Instructions", "Documentation"]
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "claude"}
     assert set(entries(index, library.DOCUMENTATION)) == {
-        "readme", "handbook", "coding-lane", "dreaming", "research"}
+        "readme", "handbook", "coding-lane", "dreaming", "research", "run-ledger"}
     assert not any(
         "text" in entry for entry in entries(index, library.INSTRUCTIONS).values()
     ), "the index carries names, never the files themselves"
@@ -79,6 +80,9 @@ def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
     shown = entries(library.index(), library.DOCUMENTATION)
 
     assert shown["research"]["panels"] == ["research"]
+    # The ledger has its own page; the coding lane's explains only the coder.
+    assert shown["run-ledger"]["panels"] == ["ledger"]
+    assert shown["coding-lane"]["panels"] == ["coder"]
     assert shown["readme"]["panels"] == []
     html = (Path(__file__).parents[1] / "cockpit" / "index.html").read_text()
     named = [p for e in library.MANIFEST for p in e.panels]

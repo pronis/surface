@@ -628,6 +628,15 @@ Two details Hyprland forces, both handled in `hypr.py`:
   subtracts `reserved` — the exclusive zone a bar takes, zero for an overlay
   bar like the Omarchy shell's.
 
+The notification stack beside the orb gets the same treatment. It maps under a
+window rule (`hypr.popup_rule`: `float`, `pin`, `no_initial_focus`, matched on
+its exact title), so it is never tiled for a frame and never takes the keyboard
+from the window the owner is typing in. It is then moved beside the orb by the
+same `place` call. The orb's position comes from the compositor
+(`hypr.geometry`), because a Wayland client is never told where its own window
+is. The avatar and the stack share one process, so every lookup names a window
+by pid **and** title.
+
 Any other Wayland compositor gets the GTK defaults: the window opens and works,
 it just lands wherever that compositor puts it. `gtk-layer-shell` is the
 portable answer for those — the same window as an `overlay`-layer surface

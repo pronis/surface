@@ -107,7 +107,30 @@ def workarea(index: int = -1, run=None) -> tuple[int, int, int, int]:
     return parse_workarea(lua(_workarea_lua(index), run=run))
 
 
-def _place_lua(pid: int, x: int, y: int, size: tuple[int, int] | None) -> str:
+def _lua_title(title: str) -> str:
+    """`title` as a Lua string literal, refusing anything that could escape it."""
+    if not title.replace(" ", "").replace("-", "").isalnum():
+        raise HyprError(f"refusing to match on the title {title!r}")
+    return f"'{title}'"
+
+
+def _find_lua(pid: int, title: str | None) -> str:
+    # A local `find()` naming the window by pid and, when given, its exact
+    # title. The pid alone stopped being enough once the notification stack
+    # became a window of its own on Hyprland: the avatar and the stack share a
+    # process, and `hl.get_window('pid:...')` answers with whichever it meets
+    # first. The title is what tells them apart — never the title alone, or a
+    # second avatar process would be matched.
+    same_title = f" and c.title == {_lua_title(title)}" if title is not None else ""
+    return (
+        "local function find() for _, c in ipairs(hl.get_windows()) do "
+        f"if c.pid == {pid}{same_title} then return c end end end "
+    )
+
+
+def _place_lua(
+    pid: int, x: int, y: int, size: tuple[int, int] | None, title: str | None = None
+) -> str:
     # One call carries the whole placement, so there is no half-placed window
     # to recover from — either the compositor has not mapped it yet ("pending")
     # or it comes back floating and pinned.
@@ -125,37 +148,85 @@ def _place_lua(pid: int, x: int, y: int, size: tuple[int, int] | None) -> str:
         else ""
     )
     return (
-        f"local w = hl.get_window('pid:{pid}') "
+        _find_lua(pid, title)
+        + "local w = find() "
         "if not w then return 'pending' end "
         "if not w.floating then "
         "hl.dispatch(hl.dsp.window.float({action = 'set', window = w})) "
-        f"w = hl.get_window('pid:{pid}') end "
+        "w = find() end "
         "if not w.pinned then "
         "hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) "
-        f"w = hl.get_window('pid:{pid}') end "
+        "w = find() end "
         "hl.dispatch(hl.dsp.window.set_prop({prop = 'noborder', value = true, window = w})) "
         "hl.dispatch(hl.dsp.window.set_prop({prop = 'norounding', value = true, window = w})) "
         f"{resize}"
         f"hl.dispatch(hl.dsp.window.move({{x = {x}, y = {y}, window = w}})) "
-        f"local a = hl.get_window('pid:{pid}') "
+        "local a = find() "
         "return (a.floating and 'floating' or 'tiled') .. ' ' .. "
         "(a.pinned and 'pinned' or 'unpinned')"
     )
 
 
-def place(pid: int, x: int, y: int, size: tuple[int, int] | None = None, run=None) -> bool:
-    """Float, pin and move `pid`'s window to (x, y); grow it to `size` first.
+def place(
+    pid: int,
+    x: int,
+    y: int,
+    size: tuple[int, int] | None = None,
+    title: str | None = None,
+    run=None,
+) -> bool:
+    """Float, pin and move `pid`'s window titled `title` to (x, y); size it first.
 
     False means the compositor has not mapped the window yet — the normal
     answer for the first frames after the client shows it, and the caller's cue
     to try again rather than to give up.
     """
-    answer = lua(_place_lua(pid, x, y, size), run=run)
+    answer = lua(_place_lua(pid, x, y, size, title), run=run)
     if answer == "pending":
         return False
     if answer != "floating pinned":
         raise HyprError(f"window placed but not as asked: {answer}")
     return True
+
+
+def _geometry_lua(pid: int, title: str) -> str:
+    return (
+        _find_lua(pid, title)
+        + "local w = find() if not w then return 'none' end "
+        "return string.format('%d %d %d %d', math.floor(w.at.x), math.floor(w.at.y), "
+        "math.floor(w.size.x), math.floor(w.size.y))"
+    )
+
+
+def geometry(pid: int, title: str, run=None) -> tuple[int, int, int, int] | None:
+    """(x, y, w, h) of `pid`'s window titled `title`, or None before it maps.
+
+    Asked of the compositor because a Wayland client is never told where its
+    own window is; the same logical pixels `workarea` answers in.
+    """
+    answer = lua(_geometry_lua(pid, title), run=run)
+    if answer == "none":
+        return None
+    return parse_workarea(answer)  # the same four integers
+
+
+def _popup_rule_lua(title: str) -> str:
+    return (
+        "hl.window_rule({name = 'hai-popup', "
+        f"match = {{title = '^' .. {_lua_title(title)} .. '$'}}, "
+        "float = true, pin = true, no_initial_focus = true}) return 'ok'"
+    )
+
+
+def popup_rule(title: str, run=None) -> None:
+    """Map every window titled `title` floating, pinned and unfocused.
+
+    A rule, so it holds from the first frame: a window floated by dispatch
+    after it maps spends that frame tiled, and every notification would shove
+    the owner's tiled windows aside and back. Static rules only see the title
+    the window maps with, which is why the stack keeps one title on Hyprland.
+    """
+    lua(_popup_rule_lua(title), run=run)
 
 
 def _no_blur_lua(window_class: str) -> str:
@@ -195,7 +266,9 @@ def _self_check() -> None:
             raise AssertionError(f"parse_workarea accepted {bad!r}")
     # The generated Lua must name the window by pid, never by title: two
     # avatar windows would otherwise fight over one placement.
-    assert "pid:4242" in _place_lua(4242, 10, 20, None)
+    assert "c.pid == 4242 then" in _place_lua(4242, 10, 20, None)
+    toast = _place_lua(4242, 10, 20, None, "HAI OS toast")
+    assert "c.pid == 4242 and c.title == 'HAI OS toast'" in toast
     assert "resize" not in _place_lua(4242, 10, 20, None)
     # Both layout dispatches are guarded on the state they mean to reach —
     # unguarded, each one toggles, and the second placement undoes the first.

@@ -471,6 +471,10 @@ def main(argv=None):
             hypr.no_blur("hai-window")
         except hypr.HyprError as exc:
             print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
+        try:
+            hypr.popup_rule(TOAST_TITLE)
+        except hypr.HyprError as exc:
+            print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)
 
     # Everything about where this window sits, in one place. `inset` is the
     # distance from the work area's top-right corner and is the only thing a
@@ -564,7 +568,7 @@ def main(argv=None):
             tries[0] -= 1
             try:
                 x, y = anchored(hypr.workarea(args.monitor), size, ui["inset"])
-                if hypr.place(os.getpid(), x, y, size):
+                if hypr.place(os.getpid(), x, y, size, title=TITLE):
                     return False
             except hypr.HyprError as exc:
                 print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
@@ -624,26 +628,63 @@ def main(argv=None):
     notif_win.add(stack)
     stack.show()
 
-    def place_beside(popup):
-        """Put `popup` on the orb's free side, its middle on the ring's centre.
+    def spot_beside(popup, area, frame):
+        """(x, y, height) putting `popup` on the orb's free side, its middle on
+        the ring's centre, for the orb's window at `frame` = (x, y, w, h).
 
-        The frame's own position, not `ui["inset"]`: a dragged window only
-        becomes the new anchor at the next resize (`adopt_drag`). The height is
-        asked for after the caller has filled the card, so it is this card's.
+        The height is asked for after the caller has filled the card, so it is
+        this card's.
         """
-        frame = win.get_window().get_frame_extents()
-        area = workarea_x11()
-        x = beside(area, (frame.x, frame.y, frame.width, frame.height),
-                   TOAST_WIDTH, TOAST_GAP)
+        x = beside(area, frame, TOAST_WIDTH, TOAST_GAP)
         _minimum, natural = popup.get_preferred_size()
-        y = max(area[1], frame.y + round(frame.width * ORB_CENTRE) - natural.height // 2)
+        y = max(area[1], frame[1] + round(frame[2] * ORB_CENTRE) - natural.height // 2)
+        return x, y, natural.height
+
+    def place_beside(popup):
+        """X11: the frame's own position, not `ui["inset"]` — a dragged window
+        only becomes the new anchor at the next resize (`adopt_drag`)."""
+        frame = win.get_window().get_frame_extents()
+        x, y, _height = spot_beside(
+            popup, workarea_x11(), (frame.x, frame.y, frame.width, frame.height))
         popup.resize(1, 1)  # down to the cards' own height
         popup.move(x, y)
+
+    def place_beside_hyprland(popup):
+        """Hyprland: the same spot, asked of the compositor, which alone knows
+        where the orb is. The popup maps floating and pinned by `popup_rule`;
+        this moves it, retrying like `anchor_hyprland` until it has mapped.
+        """
+        tries = [PLACEMENT_TRIES]
+
+        def attempt():
+            if not popup.get_visible():
+                return False  # emptied and hidden before it ever mapped
+            tries[0] -= 1
+            try:
+                frame = hypr.geometry(os.getpid(), TITLE)
+                if frame is not None:
+                    x, y, height = spot_beside(popup, hypr.workarea(args.monitor), frame)
+                    if hypr.place(os.getpid(), x, y, (TOAST_WIDTH, height),
+                                  title=popup.get_title()):
+                        return False
+            except hypr.HyprError as exc:
+                print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
+                return False
+            if tries[0] <= 0:
+                print("hai-window: hyprland never mapped the notification stack", file=sys.stderr)
+                return False
+            return True
+
+        GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
 
     def restack():
         """Re-place the window around what the stack now holds, or hide it."""
         if not stack.get_children():
             notif_win.hide()
+            return False
+        if on_hyprland:
+            notif_win.show()  # a Wayland window is placed once it has mapped
+            place_beside_hyprland(notif_win)
             return False
         place_beside(notif_win)
         notif_win.show()
@@ -681,12 +722,6 @@ def main(argv=None):
 
     def show_toast(said):
         if ui["level"] != 0:
-            return
-        if on_hyprland:
-            # ponytail: a Wayland popup cannot place itself beside another
-            # window; the page draws it over the orb there until this gets a
-            # layer-shell or hyprctl route of its own.
-            view.run_javascript(f"showToastHere({json.dumps(said)})", None, None, None)
             return
         if win.get_window() is None:
             return

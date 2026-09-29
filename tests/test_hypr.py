@@ -107,7 +107,8 @@ def test_the_placement_names_the_window_by_pid_and_carries_the_size():
     # The *targeted* window, not just some mention of the pid later on: a title
     # selector would match a second avatar window, and there is no other way to
     # tell two of them apart.
-    assert code.startswith("local w = hl.get_window('pid:4242')")
+    assert "if c.pid == 4242 then return c end" in code
+    assert "local w = find() " in code
     assert "x = 1192, y = 24" in code
     assert "hl.dsp.window.resize({x = 320, y = 320" in code
     assert "'noborder'" in code
@@ -131,7 +132,7 @@ def test_the_layout_dispatches_are_guarded_on_the_state_they_ask_for():
     assert "if not w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
     # The handle is re-read after each one: the window that just changed
     # layout is not the object the dispatch was handed.
-    assert code.count("hl.get_window('pid:1')") == 4
+    assert code.count("find()") == 5  # the definition, then four reads
 
 
 def test_the_blur_opt_out_is_a_rule_and_names_the_class():
@@ -155,3 +156,28 @@ def test_a_class_that_could_carry_lua_is_refused():
     with pytest.raises(hypr.HyprError):
         hypr.no_blur("x'} ) os.execute('rm -rf /", run=run)
     assert run.calls == []
+
+
+def test_the_title_tells_the_avatar_from_the_notification_stack():
+    # Both windows belong to one process on Hyprland, so the pid alone matched
+    # whichever the compositor listed first — and the avatar's placement could
+    # have moved the stack instead of itself.
+    code = hypr._place_lua(4242, 0, 0, None, "HAI OS toast")
+    assert "if c.pid == 4242 and c.title == 'HAI OS toast' then return c end" in code
+    with pytest.raises(hypr.HyprError):
+        hypr._place_lua(4242, 0, 0, None, "x' end os.exit() --")
+
+
+def test_geometry_reads_the_window_or_none_before_it_maps():
+    assert hypr.geometry(42, "HAI OS avatar", run=FakeRun(stdout="1392 24 120 188")) == (
+        1392, 24, 120, 188)
+    assert hypr.geometry(42, "HAI OS avatar", run=FakeRun(stdout="none")) is None
+
+
+def test_the_popup_rule_floats_pins_and_never_focuses_by_exact_title():
+    run = FakeRun(stdout="ok")
+    hypr.popup_rule("HAI OS toast", run=run)
+    code = run.calls[0][-1]
+    assert "title = '^' .. 'HAI OS toast' .. '$'" in code
+    for field in ("float = true", "pin = true", "no_initial_focus = true"):
+        assert field in code

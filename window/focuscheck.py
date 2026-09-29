@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The cockpit terminal's keyboard around a floated approval, in the real window.
 
-hai_window.py (WebKitGTK) under kwin_x11 on a virtual display, serving the real
+hai_window.py (WebKitGTK) under openbox (kwin_x11 fallback) on a virtual display, serving the real
 cockpit page from cockpit/selftest.py's fake gateway with one probe script
 added. The probe reports where focus is, whether the page holds the keyboard
 claim, what is topmost over the Approve button, and every keystroke the page
@@ -132,11 +132,21 @@ def until(fn, seconds=15.0):
 
 
 def start_wm():
-    wm = subprocess.Popen(
-        ["dbus-run-session", "--", "kwin_x11"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
+    """openbox preferred (no KDE deps to pull in), kwin_x11 as a fallback."""
+    if shutil.which("openbox"):
+        home = tempfile.mkdtemp(prefix="hai-openbox-")
+        env = dict(os.environ, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home)
+        wm = subprocess.Popen(
+            ["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
+        )
+        name = "openbox"
+    else:
+        wm = subprocess.Popen(
+            ["dbus-run-session", "--", "kwin_x11"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        name = "kwin_x11"
     until(lambda: "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), 20)
-    return wm
+    return wm, name
 
 
 def inject_approval(n):
@@ -169,8 +179,8 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    wm = start_wm()
-    print("wm:", "kwin" if wm.poll() is None else "none")
+    wm, wm_name = start_wm()
+    print("wm:", wm_name if wm.poll() is None else "none")
     tmp = Path(tempfile.mkdtemp())
     (tmp / "token").write_text("selftest")
     base = f"http://127.0.0.1:{PORT}"

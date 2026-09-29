@@ -534,7 +534,8 @@ def main(argv=None):
         # asking a 1280-wide cockpit to move to the orb's own x put its left
         # edge at screen width minus 1280 — and the shrink that followed left
         # the orb sitting at that clamped position instead of the top right
-        # corner. Measured under KWin, which is what this box runs.
+        # corner. Measured under KWin originally; the check now runs openbox,
+        # which clamps the same way.
         gdk_win = win.get_window()
         if gdk_win is None:
             win.move(*where)

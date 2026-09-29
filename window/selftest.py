@@ -107,30 +107,44 @@ def check(ok, message):
 
 
 def start_window_manager():
-    """Run KWin on this virtual display, or None where it cannot.
+    """Run a window manager on this virtual display, or (None, None) where none is installed.
 
     Without a window manager the X server grants every move and resize
     verbatim, and the placement bugs that matter here are all a window
     manager's clamping: a move is clamped against the size and the minimum-size
     hint the manager currently knows, which is what left the orb at screen
-    width minus the cockpit's width after a close. KWin is what this box runs,
-    so it is what grades the anchor.
+    width minus the cockpit's width after a close. openbox is what this box
+    runs — the owner chose it over kwin_x11, which drags in ~25 KDE packages
+    for a WM that is otherwise unused here; kwin_x11 stays as a fallback for a
+    box that has it instead.
     """
-    if not (shutil.which("kwin_x11") and shutil.which("dbus-run-session")):
-        return None
-    wm = subprocess.Popen(
-        ["dbus-run-session", "--", "kwin_x11"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    if shutil.which("openbox"):
+        # openbox writes its session state under XDG_CONFIG_HOME/XDG_CACHE_HOME
+        # (mkdir on first run) — a throwaway dir keeps that off the real home.
+        home = tempfile.mkdtemp(prefix="hai-openbox-")
+        env = dict(os.environ, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home)
+        wm = subprocess.Popen(
+            ["openbox", "--sm-disable"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+        )
+        name = "openbox"
+    elif shutil.which("kwin_x11") and shutil.which("dbus-run-session"):
+        wm = subprocess.Popen(
+            ["dbus-run-session", "--", "kwin_x11"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        name = "kwin_x11"
+    else:
+        return None, None
     deadline = time.time() + 20
     while time.time() < deadline and wm.poll() is None:
         # _NET_SUPPORTING_WM_CHECK on the root window is the manager saying it
         # has taken the screen; sleeping a fixed few seconds instead raced it.
         if "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK").stdout:
-            return wm
+            return wm, name
         time.sleep(0.5)
     wm.terminate()
-    return None
+    return None, None
 
 
 class StubGateway:
@@ -266,8 +280,8 @@ def main():
         if f.exists():
             f.unlink()
 
-    wm = start_window_manager()
-    print(f"ok window manager: {'kwin_x11' if wm else 'none (moves are granted verbatim)'}")
+    wm, wm_name = start_window_manager()
+    print(f"ok window manager: {wm_name or 'none (moves are granted verbatim)'}")
 
     socketserver.TCPServer.allow_reuse_address = True
     # `cockpit/` as the document root, which is what `hai-cockpit.service`
@@ -345,8 +359,9 @@ def main():
             Asserted after every transition, not only at startup: the anchor
             held on the first frame and then walked across the screen on each
             resize, because the placement re-derived it from the size GTK
-            reported — which is the size the window just *left*. There is no
-            window manager here, so the work area is the whole screen.
+            reported — which is the size the window just *left*. No panel or
+            dock runs on this display, WM or none, so the work area is the
+            whole screen.
             """
             g = geometry(wid)
             want = hai_window.anchored((0, 0, screen_w, screen_h), size, inset)

@@ -36,6 +36,10 @@ RESTART_TIMEOUT_S = 180.0
 
 CLOUD_PREFIX = "cloud:"
 LOCAL_PREFIX = "local:"
+#: The pick that frees the backend's memory: the unit is stopped, not rewritten, so the
+#: next boot (or `hai.target` start) loads the unit's model again and "none" is never
+#: what the box comes up on. Only `Wants=` point at the unit, so nothing stops with it.
+NONE = "none"
 
 
 def local_models(active: str | None = None) -> list[dict]:
@@ -68,6 +72,11 @@ def resolve_local(choice: str) -> Path:
     raise ValueError(f"no such local model: {choice!r} (looked in {MODELS_DIR})")
 
 
+async def select_none() -> None:
+    """Stop the backend; picking any local model afterwards restarts it."""
+    await _systemctl("stop", UNIT)
+
+
 async def select_local(choice: str) -> None:
     """Point the backend at that GGUF and restart it.
 
@@ -96,14 +105,16 @@ def model_in_environment(shown: str) -> str | None:
     the value be read out of the space-separated list. The property name rides on the
     first word (`Environment=LLAMA_MODEL=...`), so it is dropped before each is read.
     """
-    for word in shown.removeprefix("Environment=").split():
+    line = next((line for line in shown.splitlines() if line.startswith("Environment=")), "")
+    for word in line.removeprefix("Environment=").split():
         if word.startswith("LLAMA_MODEL="):
             return word.removeprefix("LLAMA_MODEL=") or None
     return None
 
 
 async def loaded_model() -> str | None:
-    """Which GGUF the backend is configured to run, or None if systemd will not say.
+    """Which GGUF the backend is running, `NONE` when it is stopped, or None if systemd
+    will not say.
 
     Not `/v1/info`: llama-server answers there with its alias (`LLAMA_ARG_ALIAS`, today
     `hai-local`), so what the engine says about itself cannot be matched against a path on
@@ -111,7 +122,10 @@ async def loaded_model() -> str | None:
     `select_local` writes.
     """
     try:
-        return model_in_environment(await _systemctl("show", "-p", "Environment", UNIT))
+        shown = await _systemctl("show", "-p", "ActiveState", "-p", "Environment", UNIT)
+        if "ActiveState=inactive" in shown or "ActiveState=failed" in shown:
+            return NONE
+        return model_in_environment(shown)
     except Exception as exc:  # noqa: BLE001 - an unreadable unit is "nothing marked", not an error page
         logger.info("unit environment unreadable (%s); marking no local model", exc)
         return None

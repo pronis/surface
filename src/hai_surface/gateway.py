@@ -686,9 +686,12 @@ class Gateway:
             cloud = {"configured": False, "local_only": False, "routes": []}
         # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
         # by llama-server's alias, which matches no path on disk and would mark nothing.
-        local = models.local_models(await models.loaded_model() or active)
+        loaded = await models.loaded_model()
+        local = models.local_models(loaded or active)
         if self._cloud_purpose:
             selected = models.CLOUD_PREFIX + self._cloud_purpose
+        elif loaded == models.NONE:
+            selected = models.NONE
         else:
             selected = next((m["id"] for m in local if m["active"]), "")
         return {"local": local, "cloud": cloud, "selected": selected, "active": active}
@@ -714,6 +717,10 @@ class Gateway:
                     + ("" if options["configured"] else " (the cloud lane is not configured)")
                 )
             self._cloud_purpose = purpose
+        elif choice == models.NONE:
+            await models.select_none()
+            sources.forget_engine_model()
+            self._cloud_purpose = None
         else:
             await models.select_local(choice)
             # The backend is a different process on a different GGUF now, and what the

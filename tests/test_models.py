@@ -246,6 +246,34 @@ async def _loaded(path: str) -> str:
     return path
 
 
+async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monkeypatch):
+    """"No model" frees what llama-server holds: a stop, not a drop-in, so the next boot
+    brings the default model back and "none" is never what the box starts on."""
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(sources, "cloud_options", _options)
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded(models.NONE))
+    gateway = Gateway(config())
+    gateway._cloud_purpose = "reason"
+
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": models.NONE})
+
+    assert ran == [("stop", models.UNIT)]
+    assert gateway._cloud_purpose is None
+    assert menu["selected"] == models.NONE
+    assert not any(m["active"] for m in menu["local"])
+
+
+async def test_a_stopped_unit_reads_as_no_model(monkeypatch):
+    async def show(*_args):
+        return "ActiveState=inactive\n" + SHOWN
+
+    monkeypatch.setattr(models, "_systemctl", show)
+
+    assert await models.loaded_model() == models.NONE
+
+
 def test_only_the_cockpit_may_answer_a_held_message_in_a_terminal(monkeypatch):
     from hai_surface import terminal
 

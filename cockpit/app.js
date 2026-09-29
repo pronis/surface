@@ -1127,7 +1127,11 @@ function renderModels() {
     }
     menu.append(cloud);
   }
-  if (!menu.children.length) menu.append(node("option", null, "no model"));
+  // Stops the local backend to free its memory; never the default, since the
+  // next boot loads the unit's model again (models.NONE).
+  const none = node("option", null, "no model");
+  none.value = "none";
+  menu.append(none);
   menu.value = value.selected || "";
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";

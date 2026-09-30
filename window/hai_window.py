@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import sys
 import threading
 import urllib.parse
@@ -675,8 +676,15 @@ def main(argv=None):
     # every click meant for the desktop under it. The page posts them
     # (avatar/index.html's `showToast`) because only this side knows where the
     # orb is on screen.
+    # Under XWayland (KDE) GTK lengths are device pixels and CSS `px` is not
+    # dpi-scaled, so the cards draw at 1/scale of the desktop: grow them by
+    # Xft.dpi/96. Hyprland is native Wayland, where GTK scales for us.
+    k = 1.0
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and "X11" in type(screen.get_display()).__name__:
+        k = max(1.0, Gtk.Settings.get_default().props.gtk_xft_dpi / 1024 / 96)
+    toast_width = round(TOAST_WIDTH * k)
     style_css = Gtk.CssProvider()
-    style_css.load_from_data(TOAST_CSS)
+    style_css.load_from_data(re.sub(rb"(\d+)px", lambda m: b"%dpx" % round(int(m[1]) * k), TOAST_CSS))
     Gtk.StyleContext.add_provider_for_screen(
         screen, style_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
@@ -701,7 +709,7 @@ def main(argv=None):
     if visual is not None:
         notif_win.set_visual(visual)
     stack = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    stack.set_size_request(TOAST_WIDTH, -1)
+    stack.set_size_request(toast_width, -1)
     notif_win.add(stack)
     stack.show()
 
@@ -712,7 +720,7 @@ def main(argv=None):
         The height is asked for after the caller has filled the card, so it is
         this card's.
         """
-        x = beside(area, frame, TOAST_WIDTH, TOAST_GAP)
+        x = beside(area, frame, toast_width, round(TOAST_GAP * k))
         _minimum, natural = popup.get_preferred_size()
         y = max(area[1], frame[1] + round(frame[2] * ORB_CENTRE) - natural.height // 2)
         return x, y, natural.height
@@ -741,7 +749,7 @@ def main(argv=None):
                 frame = hypr.geometry(os.getpid(), TITLE)
                 if frame is not None:
                     x, y, height = spot_beside(popup, hypr.workarea(args.monitor), frame)
-                    if hypr.place(os.getpid(), x, y, (TOAST_WIDTH, height),
+                    if hypr.place(os.getpid(), x, y, (toast_width, height),
                                   title=popup.get_title()):
                         return False
             except hypr.HyprError as exc:
@@ -771,7 +779,7 @@ def main(argv=None):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for name in ("hai-toast", *classes):
             card.get_style_context().add_class(name)
-        card.set_size_request(TOAST_WIDTH, -1)
+        card.set_size_request(toast_width, -1)
         return card
 
     def add_line(card, name, lines):

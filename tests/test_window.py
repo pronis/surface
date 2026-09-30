@@ -289,3 +289,21 @@ def test_fullscreen_zoom_scales_by_the_tighter_axis():
 def test_fullscreen_zoom_never_shrinks_and_survives_an_unmapped_window():
     assert hai_window.fullscreen_zoom((2000, 1300), (1920, 1200)) == 1.0
     assert hai_window.fullscreen_zoom((0, 0), (1920, 1200)) == 1.0
+
+
+def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():
+    """KDE on Wayland: a native window cannot place itself or stay on top.
+
+    Reported 2026-09-30, after the Plasma 6 upgrade took the X11 session away:
+    other windows covered the orb and the cockpit opened off the right edge.
+    """
+    kde = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
+    assert hai_window.gdk_backend(kde) == "x11,wayland"
+    # An X11 session and an explicit choice are both left alone.
+    assert hai_window.gdk_backend({"DISPLAY": ":0"}) is None
+    assert hai_window.gdk_backend({**kde, "GDK_BACKEND": "wayland"}) is None
+
+
+def test_hyprland_keeps_its_native_wayland_window(monkeypatch):
+    monkeypatch.setattr(hai_window.hypr, "active", lambda env=None: True)
+    assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-1"}) is None

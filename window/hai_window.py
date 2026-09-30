@@ -16,11 +16,12 @@ Two placement backends, picked from the session rather than from a flag:
   equivalent instead, `float` + `pin` + a move dispatch. Every X11 call below
   is left in place and is simply inert there.
 
-Another Wayland compositor gets the GTK defaults: the window opens and works,
-it just lands wherever that compositor puts it. `gtk-layer-shell` is the
-portable answer for those and is a package to install (`extra/gtk-layer-shell`
-on Arch); the hyprctl route needs nothing that is not already on an Omarchy
-box, which is why it came first.
+Another Wayland compositor (KDE's, the only session Plasma 6 installs) is given
+the X11 backend through XWayland, where the window manager honours the same
+calls as on a real X server (`gdk_backend`). As a native Wayland window it
+opened wherever the compositor put it, under other windows, and grew off the
+right edge. `gtk-layer-shell` is the native answer and is a package to install
+(`extra/gtk-layer-shell` on Arch); neither route here needs one.
 
     python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
 """
@@ -385,8 +386,25 @@ def parse_args(argv=None):
     return p.parse_args(argv)  # argparse runs `type` over a string default too
 
 
+def gdk_backend(env):
+    """The GDK backend to ask for, or None to leave GTK's own choice alone.
+
+    A Wayland session that is not Hyprland goes through XWayland: a native
+    Wayland client cannot position itself or stay on top, and only Hyprland has
+    `hypr.py` to ask the compositor instead. `wayland` stays as the fallback for
+    a session with no XWayland; an explicit `GDK_BACKEND` always wins.
+    """
+    if env.get("GDK_BACKEND") or not env.get("WAYLAND_DISPLAY") or hypr.active(env):
+        return None
+    return "x11,wayland"
+
+
 def main(argv=None):
     args = parse_args(argv)
+
+    backend = gdk_backend(os.environ)
+    if backend:  # before gi opens the display
+        os.environ["GDK_BACKEND"] = backend
 
     import gi
 
@@ -1182,10 +1200,12 @@ def main(argv=None):
             press["resize"] = True
         elif asked.get("keyboard") in ("claim", "free"):
             keyboard["claimed"] = asked["keyboard"] == "claim"
+        # Both arrive in device pixels; GTK's are those divided by its own
+        # whole-number scale (1 on X11, 2 on a scaled Wayland output).
         elif isinstance(asked.get("orb"), (int, float)):
-            ui["orb"] = float(asked["orb"])
+            ui["orb"] = asked["orb"] / win.get_scale_factor()
         elif isinstance(asked.get("dock"), (int, float)):
-            grow_dock(float(asked["dock"]))
+            grow_dock(asked["dock"] / win.get_scale_factor())
         elif "ask" in asked:
             show_ask(asked["ask"] if isinstance(asked["ask"], dict) else None)
         elif isinstance(asked.get("toast"), dict):

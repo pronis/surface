@@ -7,6 +7,8 @@ own rules are in `../CLAUDE.md`.
 ## Compositor and window
 
 - Desktop-facing code detects the compositor, never the distro: `HYPRLAND_INSTANCE_SIGNATURE` for the Hyprland/Omarchy path, `/usr/share/omarchy` only for Omarchy-specific policy (`window/hypr.py`).
+- A Wayland session that is not Hyprland (KDE) runs the window through XWayland (`hai_window.gdk_backend`); there every window size, `window.json` included, is in device pixels and the page's `devicePixelRatio` is `Xft.dpi`/96.
+- A length the page posts to the window (`orb`, `dock`) is CSS pixels times `devicePixelRatio`; the window divides it by `get_scale_factor()`. `window/selftest.py` runs at `Xft.dpi` 144 so the two units differ.
 - Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
 - A binding made at runtime (`hypr.bind`) is dropped by every config reload, and Hyprland reloads whenever a config file is saved: re-ask on the `configreloaded` event, and `hl.unbind` first or the key runs its command twice.
@@ -68,6 +70,7 @@ own rules are in `../CLAUDE.md`.
 - A documentation file written as a page (`docs/*.html`, `kind: "html"` in the manifest) opens in an `iframe` with `sandbox="allow-scripts"` and `srcdoc`, never the Markdown renderer.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).
+- `integration/selftest.py` points `HOME` at an empty directory before importing `hai_surface`; anything the gateway needs from the real home (the Playwright browser) is linked into it there.
 - A cockpit panel is itself the grid item, and `.grid-stack-item` forces its size and margin with `!important`; a panel taken out of the grid (`.terminal-panel.max`) overrides all of them.
 - GridStack runs only in edit mode (`HaiLayout.setEditing`, a fresh `auto:false` instance each entry); outside it `layout.js` writes the `--gs-*` properties and `gs-*` attributes itself and `style.css` places them, so `el.gridstack` and `gridstackNode` exist only while editing.
 - F11 is the window's, at the cockpit level only: fullscreen plus a page zoom (`fullscreen_zoom`), and the screen's size is never persisted as the dashboard's.

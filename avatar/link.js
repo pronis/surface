@@ -96,7 +96,11 @@ function reportDock() {
   const dock = $("dock");
   // `scrollHeight` rather than the box's own height: the dock clips its
   // overflow, so its height is what it was given, never what it needs.
-  window.webkit?.messageHandlers?.hai?.postMessage({ dock: Math.ceil(dock?.scrollHeight || 0) });
+  // In device pixels, as every number sent to the window is: see `reportOrb`.
+  // Rounded down: `scrollHeight` is already a whole CSS pixel, and rounding its
+  // half up again asks a dock that fits for one more pixel of window.
+  window.webkit?.messageHandlers?.hai?.postMessage(
+    { dock: Math.floor((dock?.scrollHeight || 0) * devicePixelRatio) });
 }
 
 /* Approvals waiting on the owner, oldest first: the whole point of showing them
@@ -430,16 +434,19 @@ export function attachLink() {
       microphone.toggle();
     });
   }
-  /* Where the orb ends, in CSS pixels, so the window knows which clicks are
-     "grow me" and which belong to the form underneath. Reported rather than
-     duplicated: the height is a CSS rule in this file's own page, and a copy
-     of it in the window would go stale the first time the layout moves.
+  /* Where the orb ends, so the window knows which clicks are "grow me" and
+     which belong to the form underneath. In device pixels: the window
+     measures in its own, and only this side knows how many of those a CSS
+     pixel is (1.875 on an X screen at 180 dpi, where the window's is 1).
+     Reported rather than duplicated: the height is a CSS rule in this file's
+     own page, and a copy of it in the window would go stale the first time the
+     layout moves.
      The dock's own top, not the canvas's bottom: the label's line is pulled up
      over the ring's glow, so the canvas ends below it, and reporting that would
      hand the window every click on the microphone sitting there. */
   const orb = document.getElementById("status");
   const reportOrb = () => window.webkit?.messageHandlers?.hai?.postMessage(
-    { orb: Math.round(orb.getBoundingClientRect().top) });
+    { orb: Math.round(orb.getBoundingClientRect().top * devicePixelRatio) });
   if (orb && window.webkit?.messageHandlers?.hai) {
     reportOrb();
     window.addEventListener("resize", reportOrb);

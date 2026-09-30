@@ -228,7 +228,10 @@ class StubGateway:
                     message = json.loads(frame)
                 except ValueError:
                     continue
-                if message.get("type"):  # the token frame carries no type
+                # Answers only: the page also sends its token and a `setup`
+                # query on connect, and a wait for "an answer" that counted
+                # those returned before the popup's own had arrived.
+                if message.get("type") == "approval":
                     self.answers.append(message)
 
     @staticmethod
@@ -304,6 +307,12 @@ def main():
     # this run's own file so the check proves the write without touching
     # ~/.local/state/hai/window.json.
     state_file = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-")) / "window.json"
+    # A scaled page, as on a HiDPI X screen: WebKit takes its devicePixelRatio
+    # from Xft.dpi there, so a CSS pixel is no longer a window pixel. At 96 the
+    # two agree, and a number passed between page and window in the wrong unit
+    # goes unnoticed.
+    run("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s",
+        "-set", "RESOURCE_MANAGER", "Xft.dpi:\t144\n")
     log = tempfile.TemporaryFile("w+")
     proc = subprocess.Popen(
         [
@@ -432,8 +441,10 @@ def main():
             "a click in the dock did not load the cockpit",
         )
 
-        # On the orb: straight to the cockpit, with no size in between.
-        click(30)
+        # On the orb: straight to the cockpit, with no size in between. Its
+        # lowest part, which a boundary read in CSS pixels hands to the dock:
+        # reported 2026-09-30, the orb opening only on some clicks.
+        click(ORB_BOTTOM - 20)
         g = wait_for(DASHBOARD_SIZE)
         check(
             (g["WIDTH"], g["HEIGHT"]) == DASHBOARD_SIZE,

@@ -997,6 +997,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     table = terminal.load_table()
     assert set(table) == {
         "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke", "install",
+        "openjarvis",
     }
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"

@@ -163,3 +163,11 @@ cwd = "~"
 title = "install.sh — finish or re-run the setup"
 argv = ["~/Documents/GitHub/hai-os/machine/install/install.sh"]
 cwd = "~/Documents/GitHub/hai-os"
+
+# Start the engine if it is down and open OpenJarvis's own web UI in the
+# browser (building that UI the first time, since a checkout ships without it).
+# Run in a terminal so the wait and a first build are visible while they happen.
+[terminals.openjarvis]
+title = "OpenJarvis — start the engine and open its page"
+argv = ["~/Documents/GitHub/hai-os/machine/boot/openjarvis-open.sh"]
+cwd = "~/Documents/GitHub/hai-os"

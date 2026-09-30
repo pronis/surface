@@ -3389,7 +3389,10 @@ def main() -> int:
                 # already up: it starts the installer through the same allowlist
                 # a launcher button uses, so what is asserted is a new tab for
                 # the `install` key — never a command line from the page.
-                if cdp.evaluate("!document.querySelector('#setup .setup-run')"):
+                # Waited for: the page was reloaded above, and the banner is drawn
+                # from the gateway's answer to a query sent once the socket is up.
+                if not until(lambda: cdp.evaluate(
+                        "!!document.querySelector('#setup .setup-run')"), bool, 10):
                     return fail("the setup banner has no Run setup button to click")
                 cdp.evaluate("document.querySelector('#setup .setup-run').click()")
                 started = until(

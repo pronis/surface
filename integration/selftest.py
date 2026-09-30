@@ -33,6 +33,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+
+# The gateway run here is the shipped one, and its modules take the owner's home
+# when imported: run records, agent spend, notes, the armed shutdown. Against the
+# real one the ledger drew every coding run this box ever paid for beside the
+# fixture's two. An empty home, set before anything of hai_surface is imported,
+# with only the browser the check drives linked into it.
+_home = Path(tempfile.mkdtemp(prefix="hai-integration-home-"))
+(_home / ".cache").mkdir()
+(_home / ".cache" / "ms-playwright").symlink_to(Path.home() / ".cache" / "ms-playwright")
+os.environ["HOME"] = str(_home)
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 

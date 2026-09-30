@@ -317,6 +317,34 @@ def no_blur(window_class: str, run=None) -> None:
     lua(_no_blur_lua(window_class), run=run)
 
 
+def _bind_lua(keys: str, command: str, description: str) -> str:
+    return (
+        f"hl.unbind('{keys}') "
+        f"hl.bind('{keys}', hl.dsp.exec_cmd('{command}'), {{description = '{description}'}}) "
+        "return 'ok'"
+    )
+
+
+def bind(keys: str, command: str, description: str, run=None) -> None:
+    """Make `keys` run `command` from anywhere on the desktop.
+
+    A page hears a key only while its window has focus, so a key meant to work
+    with something else in front has to be the compositor's. Unbound first:
+    this is asked on every start of the window, and the same key bound twice
+    runs the command twice on one press.
+
+    `command` is one path and nothing else. `exec_cmd` hands it to a shell, so
+    a path with a space in it would need quoting this does not do, and is
+    refused rather than run as two words.
+    """
+    plain = keys.replace(" ", "").replace("+", "").replace("_", "")
+    path = command.replace("/", "").replace("-", "").replace("_", "").replace(".", "")
+    words = description.replace(" ", "")
+    if not (plain.isalnum() and path.isalnum() and words.isalnum()):
+        raise HyprError(f"refusing to build a binding from {keys!r} and {command!r}")
+    lua(_bind_lua(keys, command, description), run=run)
+
+
 def _self_check() -> None:
     assert parse_workarea("0 40 1536 824") == (0, 40, 1536, 824)
     for bad in ("none", "", "0 0 1536", "0 0 0 864", "a b c d"):

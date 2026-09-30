@@ -158,6 +158,32 @@ def test_a_class_that_could_carry_lua_is_refused():
     assert run.calls == []
 
 
+def test_the_voice_key_is_bound_in_the_compositor_and_only_once():
+    # The page's own F10 handler only hears the key while a hai window has
+    # focus. On Hyprland nothing else ever bound it, so the key did nothing
+    # from anywhere else — which is where it is wanted.
+    run = FakeRun(stdout="ok")
+    hypr.bind("F10", "/opt/hai/window/hai-voice-toggle", "HAI voice", run=run)
+    code = run.calls[0][-1]
+    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/hai/window/hai-voice-toggle')" in code
+    assert "description = 'HAI voice'" in code
+    # Unbound first: the window binds on every start, and a key bound twice
+    # runs the toggle twice — a recording that starts and stops on one press.
+    assert code.index("hl.unbind('F10')") < code.index("hl.bind(")
+
+
+@pytest.mark.parametrize("keys, command", [
+    ("F10') os.execute('x", "/opt/hai/window/hai-voice-toggle"),
+    ("F10", "true') os.execute('x"),
+    ("", "/opt/hai/window/hai-voice-toggle"),
+])
+def test_a_binding_that_could_carry_lua_or_names_no_key_is_refused(keys, command):
+    run = FakeRun(stdout="ok")
+    with pytest.raises(hypr.HyprError):
+        hypr.bind(keys, command, "HAI voice", run=run)
+    assert run.calls == []
+
+
 def test_the_title_tells_the_avatar_from_the_notification_stack():
     # Both windows belong to one process on Hyprland, so the pid alone matched
     # whichever the compositor listed first — and the avatar's placement could

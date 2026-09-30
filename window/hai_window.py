@@ -377,6 +377,11 @@ def parse_args(argv=None):
         default=default_dashboard_size(env),
         help="window size grown to on click, before loading the cockpit",
     )
+    p.add_argument(
+        "--voice-key",
+        default=env("HAI_VOICE_KEY", "F10"),
+        help="bound in Hyprland to toggle the microphone from anywhere; empty binds nothing",
+    )
     return p.parse_args(argv)  # argparse runs `type` over a string default too
 
 
@@ -476,6 +481,20 @@ def main(argv=None):
             hypr.popup_rule(TOAST_TITLE, ASK_TITLE)
         except hypr.HyprError as exc:
             print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)
+
+    def bind_voice():
+        """The page's own keydown only hears the key while this window has
+        focus; the compositor's binding is what makes it work from anywhere."""
+        if not args.voice_key:
+            return
+        toggle = str(pathlib.Path(__file__).resolve().parent / "hai-voice-toggle")
+        try:
+            hypr.bind(args.voice_key, toggle, "Toggle HAI voice")
+        except hypr.HyprError as exc:
+            print(f"hai-window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
+
+    if on_hyprland:
+        bind_voice()
 
     # Everything about where this window sits, in one place. `inset` is the
     # distance from the work area's top-right corner and is the only thing a
@@ -622,6 +641,11 @@ def main(argv=None):
             for name in hypr.events():
                 if name in hypr.FULLSCREEN_EVENTS:
                     GLib.idle_add(follow_fullscreen)
+                elif name == "configreloaded":
+                    # A reload rebuilds the bindings from the config files and
+                    # drops every one asked for at runtime — and Hyprland
+                    # reloads on its own whenever one of those files is saved.
+                    bind_voice()
         except OSError as exc:
             print(f"hai-window: hyprland event socket lost: {exc}", file=sys.stderr)
 

@@ -324,11 +324,13 @@ gateway relays the press to every attached page, and a page answers it only
 while it is visible, so a cockpit forgotten in a background tab does not start
 recording the room alongside the window in front.
 
-On Hyprland that binding is one line of `hyprland.conf`:
-
-```
-bind = , F10, exec, cd ~/Documents/GitHub/hai-os/hai-surface && .venv/bin/python -m hai_surface --voice-toggle
-```
+On Hyprland the always-on window makes that binding itself when it starts, so
+there is nothing to install: it asks the compositor to run
+`window/hai-voice-toggle` on the key, and asks again after every configuration
+reload, because a reload drops each binding that is not written in a config
+file. The key is `HAI_VOICE_KEY` (or `--voice-key`), `F10` unless set, in
+Hyprland's own spelling (`SUPER + F10`); set it empty and the window binds
+nothing.
 
 On KDE it is `window/hai-voice-toggle.desktop`, which carries the key in its
 own `X-KDE-Shortcuts` field:
@@ -339,8 +341,9 @@ kbuildsycoca5   # kbuildsycoca6 on Plasma 6
 ```
 
 Note what a *global* F10 costs: the compositor takes that key from every other
-application, and in a GTK app F10 opens the menubar. Change the field to
-`Meta+F10` in either binding if that trade is the wrong way round.
+application, and in a GTK app F10 opens the menubar. Change it to `Meta+F10`
+(the KDE field) or `SUPER + F10` (`HAI_VOICE_KEY`) if that trade is the wrong
+way round.
 
 **Modes.** The same sections, five CSS-grid layouts: *Board* (the snapshot
 tiles, and the default — it is the one mode that shows something with every

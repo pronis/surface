@@ -401,7 +401,8 @@ def main():
         check(bool(toast_ids), "the notification opened a popup of its own")
         t, g = geometry(toast_ids[0]), geometry(wid)
         check(
-            t["X"] + t["WIDTH"] + hai_window.TOAST_GAP == g["X"]
+            t["WIDTH"] == round(hai_window.TOAST_WIDTH * 1.5)  # Xft.dpi 144 / 96
+            and t["X"] + t["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"]
             and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * hai_window.ORB_CENTRE)) <= 1,
             f"the toast sits on the orb's left, level with its centre: "
             f"{t['WIDTH']}x{t['HEIGHT']}+{t['X']}+{t['Y']} beside +{g['X']}+{g['Y']}",
@@ -647,7 +648,7 @@ def main():
         a, g = geometry(ask_ids[0]), geometry(wid)
         check(
             (a["X"], a["Y"]) != moved_from
-            and a["X"] + a["WIDTH"] + hai_window.TOAST_GAP == g["X"],
+            and a["X"] + a["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"],
             f"the question followed the orb it is beside: {a['X']}+{a['Y']} "
             f"(was {moved_from[0]}+{moved_from[1]}) beside +{g['X']}+{g['Y']}",
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -205,3 +206,75 @@ def test_a_job_names_its_config_and_what_it_looks_for(box, prospect):
 
 def test_a_job_whose_config_is_not_on_this_box_names_none(box):
     assert library.job_config("prospect") is None
+
+
+# --- a save commits what it wrote -------------------------------------------
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", str(top), *args], capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(box, tmp_path_factory, monkeypatch):
+    home = tmp_path_factory.mktemp("home")
+    cfg = home / "gitconfig"
+    cfg.write_text("[user]\n\tname = t\n\temail = t@example.com\n"
+                   "[commit]\n\tgpgsign = false\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(box.parent))
+    git(box, "init", "-q", "-b", "main")
+    git(box, "add", "-A")
+    git(box, "commit", "-q", "-m", "seed")
+    return box
+
+
+def test_a_save_commits_exactly_that_file(repo):
+    out = library.write("readme", "# HAI OS\n\nedited\n")
+
+    assert out["commit"] == git(repo, "rev-parse", "HEAD")
+    assert out["not_committed"] == ""
+    assert git(repo, "rev-list", "--count", "HEAD") == "2"
+    assert git(repo, "show", "--name-only", "--format=%s", "HEAD").splitlines() == [
+        "library: save README.md from the cockpit", "", "README.md"]
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_an_unchanged_save_makes_no_commit(repo):
+    out = library.write("readme", "# HAI OS\n")
+
+    assert out["commit"] is None
+    assert out["not_committed"] == "unchanged"
+    assert git(repo, "rev-list", "--count", "HEAD") == "1"
+
+
+def test_a_peers_modified_file_is_not_swept_in(repo):
+    (repo / "CLAUDE.md").write_text("# peer's unfinished work\n")
+
+    library.write("readme", "# HAI OS\n\nedited\n")
+
+    assert git(repo, "show", "--name-only", "--format=", "HEAD") == "README.md"
+    assert git(repo, "status", "--porcelain") == "M CLAUDE.md"
+    assert (repo / "CLAUDE.md").read_text() == "# peer's unfinished work\n"
+
+
+def test_a_file_in_no_repo_saves_and_reports_it(box, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(box.parent))
+    out = library.write("readme", "# HAI OS\n\nedited\n")
+
+    assert (box / "README.md").read_text() == "# HAI OS\n\nedited\n"
+    assert out["commit"] is None
+    assert "no git repo" in out["not_committed"]
+
+
+def test_a_detached_head_keeps_the_save_and_says_why(repo):
+    git(repo, "checkout", "-q", "--detach")
+
+    out = library.write("readme", "# HAI OS\n\nedited\n")
+
+    assert (repo / "README.md").read_text() == "# HAI OS\n\nedited\n"
+    assert out["commit"] is None
+    assert "detached" in out["not_committed"]

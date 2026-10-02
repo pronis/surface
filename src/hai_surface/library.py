@@ -19,8 +19,13 @@ Two things shape what this module is:
     the guard the face already used: refused over the prompt's cap, checked
     for audience tags, and followed by a rewrite of the per-audience personas.
     Everything else (the `CLAUDE.md` files, the documentation) is written as
-    typed, bounded only by `MAX_BYTES`. A save lands in the working tree and
-    is not committed: the checkout is dirty until someone commits it.
+    typed, bounded only by `MAX_BYTES`. A save is committed on the checkout's
+    current branch with a pathspec, so a peer's unstaged work is never swept in
+    and `machine/sync/git_sync.py`, which skips any dirty checkout, carries it
+    to the owner's other laptop. A failed commit never undoes the save: the
+    result says why it was not committed. Nothing here pushes. `SOUL.md` and
+    `USER.md` are gitignored on purpose (they describe one person) and so stay
+    on the box, reported as not committed.
 
 The two tabs are the same split the owner reads them by: what an agent is
 handed (Instructions) against what a person goes looking for (Documentation).
@@ -29,6 +34,7 @@ handed (Instructions) against what a person goes looking for (Documentation).
 from __future__ import annotations
 
 import os
+import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -219,11 +225,61 @@ def read(entry_id: object) -> dict:
     }
 
 
+GIT_TIMEOUT_S = 30.0
+
+
+def _git(top: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+        ["git", "-C", str(top), *args],
+        capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False,
+    )
+
+
+def _commit_one(file: Path, title: str) -> tuple[str | None, str]:
+    """Commit `file` alone in its repo: (sha, "") or (None, why not)."""
+    top = _git(file.parent, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return None, f"{file.name} is in no git repo"
+    top_dir = Path(top.stdout.strip())
+    if _git(top_dir, "ls-files", "--error-unmatch", "--", str(file)).returncode != 0:
+        return None, f"{file.name} is not tracked by git"
+    if _git(top_dir, "symbolic-ref", "-q", "HEAD").returncode != 0:
+        return None, f"{top_dir.name} is on a detached HEAD"
+    if not _git(top_dir, "status", "--porcelain", "--", str(file)).stdout.strip():
+        return None, "unchanged"
+    done = _git(top_dir, "commit", "-m", f"library: save {title} from the cockpit",
+                "--", str(file))
+    if done.returncode != 0:
+        return None, (done.stderr.strip() or done.stdout.strip() or "git commit failed")
+    return _git(top_dir, "rev-parse", "HEAD").stdout.strip(), ""
+
+
+def commit_saved(files: list[Path], title: str) -> dict:
+    """Commit what a save wrote; the save already stands whatever this says."""
+    shas: list[str] = []
+    reasons: list[str] = []
+    for file in files:
+        try:
+            sha, why = _commit_one(file, title)
+        except (OSError, subprocess.SubprocessError) as exc:
+            sha, why = None, f"git could not run: {exc}"
+        if sha:
+            shas.append(sha)
+        elif why and why not in reasons:
+            reasons.append(why)
+    return {"commit": shas[0] if shas else None,
+            "not_committed": "; ".join(reasons)}
+
+
 def write(entry_id: object, text: object) -> dict:
-    """Save one entry; a file the prompt reads gets the constitution's guard."""
+    """Save one entry and commit it; a file the prompt reads gets the
+    constitution's guard."""
     entry = _entry(entry_id)
     if entry.id == "soul":
-        return {"id": entry.id, "editable": True, **soul.write(text)}
+        saved = {"id": entry.id, "editable": True, **soul.write(text)}
+        # `soul.write` also mirrors the rulebook into the vault note.
+        mirror = soul.notes.root() / soul.RULEBOOK_NOTE
+        return {**saved, **commit_saved([soul.path(), mirror], entry.title)}
     if not isinstance(text, str) or not text.strip():
         raise LibraryError(f"an empty {entry.title} is not a save")
     if len(text.encode("utf-8")) > MAX_BYTES:
@@ -251,8 +307,8 @@ def write(entry_id: object, text: object) -> dict:
     tmp.replace(target)
     result = read(entry.id)
     if entry.max_chars:
-        result["personas"] = soul.compose()
-    return result
+        result["personas"] = soul.compose()  # lands in ~/.openjarvis, outside any repo
+    return {**result, **commit_saved([target], entry.title)}
 
 
 def job_config(job_id: str) -> dict | None:

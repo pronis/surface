@@ -1740,7 +1740,9 @@ function custom(ev) {
     fileEditor.done(value.error
       ? value.error
       : `Saved${value.id === "soul" ? " · rulebook mirrored to the vault" : ""}`
-        + (value.personas ? ` · ${value.personas}` : ""));
+        + (value.personas ? ` · ${value.personas}` : "")
+        + (value.commit ? " · committed"
+          : value.not_committed ? ` · not committed: ${value.not_committed}` : ""));
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);

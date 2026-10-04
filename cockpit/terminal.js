@@ -22,6 +22,10 @@
   //: The terminal a clicked notification came from: the window loads this page
   //: with `?terminal=<session>` (hai_window.py's `open_terminal`).
   const wantedTab = qs.get("terminal");
+  //: Below this the box is mid-layout, not a terminal anyone types in (see
+  //: `tab.refit`). ponytail: a panel dragged this small keeps its last size.
+  const MIN_COLS = 20;
+  const MIN_ROWS = 5;
 
   const screenHost = document.getElementById("terminal-screen");
   const bar = document.getElementById("terminal-launchers");
@@ -236,8 +240,18 @@
     // host.clientHeight is 0 both when this tab is the hidden one among
     // several and when the whole panel is hidden by a mode switch — one
     // guard covers both, the same idiom the single-terminal version used.
+    //
+    // A box too small to be a terminal is a layout still settling, not a
+    // size: opening the cockpit measured 9x24, then 154x3, then 154x30 within
+    // 70 ms (logged from tmux's window-resized hook, 2026-10-04). Handed on,
+    // the 9-column moment made Claude Code wrap every line and keep those row
+    // heights once the window widened again — blank rows under each line of
+    // its history, for good. So it is never fitted, never sent; the next
+    // real size is.
     tab.refit = () => {
       if (!host.clientHeight) return;
+      const dims = fit.proposeDimensions();
+      if (!dims || dims.cols < MIN_COLS || dims.rows < MIN_ROWS) return;
       fit.fit();
       sendOn(tab, { resize: [term.cols, term.rows] });
     };

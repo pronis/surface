@@ -843,6 +843,13 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if not isinstance(msg, dict):
                 continue
+            # Every size the page tells the far end, in arrival order: the
+            # reopen leg's proof that no half-laid-out panel ever reaches tmux.
+            size = msg.get("resize") or (
+                [msg["cols"], msg["rows"]] if "cols" in msg and "rows" in msg else None)
+            if size:
+                with TERMINAL_LOCK:
+                    TERMINAL_SIZES.append(list(size))
             if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
                     "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
@@ -924,6 +931,8 @@ TERMINAL_LOCK = threading.Lock()
 #: leg's proof that a synthesised image paste left the page as this message
 #: rather than being swallowed as an ordinary text paste.
 TERMINAL_PASTES: list[dict] = []
+#: Every [cols, rows] a launch, attach or resize carried, in arrival order.
+TERMINAL_SIZES: list[list[int]] = []
 
 
 def _terminal_sessions() -> dict:
@@ -3319,6 +3328,33 @@ def main() -> int:
                 if "replayed hai-" not in reattached or "line 200" in reattached:
                     return fail("a dropped terminal socket left the tab frozen instead of "
                                 f"re-attaching: {reattached[:200]!r}")
+
+                # A box squeezed mid-layout must never reach tmux as a size:
+                # opening the real window sent 9x24 for one frame, and Claude
+                # Code kept the row heights it wrapped to at 9 columns for good.
+                # Squeezed here by hand, two frames waited so the observer has
+                # fired, then released — the release's size proves it was
+                # listening at all.
+                with TERMINAL_LOCK:
+                    sent_before = len(TERMINAL_SIZES)
+                squeeze = (
+                    "new Promise(r => { const t = document.querySelector("
+                    "'#terminal-screen .term-tab:not([hidden])');"
+                    " t.style.setProperty('width', %s, 'important');"
+                    " requestAnimationFrame(() => requestAnimationFrame("
+                    "() => r(t.clientWidth))); })")
+                narrow = cdp.evaluate(squeeze % "'70px'")
+                if not isinstance(narrow, (int, float)) or not 0 < narrow <= 100:
+                    return fail(f"could not squeeze the terminal box to test it: {narrow!r}")
+                cdp.evaluate(squeeze % "''")
+                grown = until(lambda b=sent_before: TERMINAL_SIZES[b:],
+                              lambda v: any(c >= 20 for c, _ in v), 5)
+                if not grown or not any(c >= 20 for c, _ in grown):
+                    return fail(f"releasing a squeezed terminal sent no size: {grown!r}")
+                tiny = [s for s in grown if s[0] < 20 or s[1] < 5]
+                if tiny:
+                    return fail(f"a terminal box mid-layout reached tmux as {tiny}: "
+                                "Claude Code keeps the rows it wrapped to")
 
                 # Reloading is the whole point of remembering the tab: the tmux
                 # sessions outlive the page, but which one was on screen is page

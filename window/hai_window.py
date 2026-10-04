@@ -689,12 +689,14 @@ def main(argv=None):
 
     def rescale():
         k = 1.0
-        if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and "X11" in type(screen.get_display()).__name__:
+        if (not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+                and "X11" in type(screen.get_display()).__name__):
             k = max(1.0, Gtk.Settings.get_default().props.gtk_xft_dpi / 1024 / 96)
         if k == cards["k"]:
             return
         cards.update(k=k, width=round(TOAST_WIDTH * k), gap=round(TOAST_GAP * k))
-        style_css.load_from_data(re.sub(rb"(\d+)px", lambda m: b"%dpx" % round(int(m[1]) * k), TOAST_CSS))
+        style_css.load_from_data(
+            re.sub(rb"(\d+)px", lambda m: b"%dpx" % round(int(m[1]) * k), TOAST_CSS))
         stack.set_size_request(cards["width"], -1)
 
     # One window holding a stack of cards, newest at the top: a notification

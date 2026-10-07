@@ -349,16 +349,20 @@
   // A timer, not requestAnimationFrame: chrome-headless-shell's --dump-dom
   // (used offline by check.sh, under --virtual-time-budget) never pumps rAF
   // with no compositor consumer, so a rAF-driven loop reports frames:0 and
-  // never advances there. setInterval runs under virtual time the same as
+  // never advances there. setTimeout runs under virtual time the same as
   // in a real foregrounded tab, just not vsync-aligned.
-  const TICK_MS = 16;
+  // Idle is a slow pulse and a blink: 20 fps reads the same as 60 and costs a
+  // third (the canvas is software-drawn with a 22px shadow blur, and the window
+  // is always on screen). Hidden draws nothing at all.
+  const TICK_MS = 16, IDLE_TICK_MS = 50, HIDDEN_TICK_MS = 250;
 
   function loop() {
     const ts = performance.now();
     if (lastTs === null) lastTs = ts;
     const dt = (ts - lastTs) / 1000;
     lastTs = ts;
-    if (!document.hidden) visibleT += dt;
+    if (document.hidden) return;
+    visibleT += dt;
 
     if (cueName && ts >= cueEndsAt) cueName = null;
 
@@ -375,6 +379,11 @@
     report();
   }
 
+  function tick() {
+    loop();
+    setTimeout(tick, document.hidden ? HIDDEN_TICK_MS : state === "idle" && !cueName ? IDLE_TICK_MS : TICK_MS);
+  }
+
   function init() {
     canvas = document.getElementById(CANVAS_ID);
     if (!canvas) { diag.error = "no #" + CANVAS_ID + " element"; return; }
@@ -383,7 +392,7 @@
     W = canvas.width; H = canvas.height; CX = W / 2; CY = H / 2;
 
     diag.ready = true;
-    setInterval(loop, TICK_MS);
+    tick();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

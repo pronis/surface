@@ -17,6 +17,10 @@ free_port() {
 }
 
 OUT=$(mktemp -d)
+# Every browser's throwaway profile goes under here, so the caller's EXIT trap
+# removes them all; a bare `mktemp -d` per launch left ~3 MB in /tmp each time
+# and filled the tmpfs (1393 profiles, 4.5 GB, 2026-10-07).
+PROFILES=$(mktemp -d)
 _n=0
 _pids=""
 # A third of the cores: swiftshader Chromes are multi-threaded, and the gate

@@ -15,12 +15,12 @@ PORT=$(free_port)
 # blob face from the parent directory, and a static server refuses paths above
 # its root. Page URLs carry the /rive/ prefix; cwd stays here for the asserts.
 python3 -m http.server $PORT --bind 127.0.0.1 --directory .. >/dev/null 2>&1 & srv=$!
-trap 'kill $srv 2>/dev/null; rm -rf "$OUT"' EXIT
+trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
 shot() { "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
   --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget=6000 \
-  --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/rive/index.html?$1" 2>/dev/null \
+  --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/rive/index.html?$1" 2>/dev/null \
   | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'; }
 
 # One run, one transcript: the page logs every state, viseme and cue it was

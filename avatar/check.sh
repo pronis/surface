@@ -30,7 +30,7 @@ B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless
 . ./checklib.sh
 PORT=$(free_port)
 python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
-trap 'kill $srv 2>/dev/null; rm -rf "$OUT"' EXIT
+trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
 
 dump() {
@@ -38,7 +38,7 @@ dump() {
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -47,7 +47,7 @@ dumpAsk() {
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="ask-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -56,7 +56,7 @@ dumpToast() {
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d)" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="toast-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -90,7 +90,7 @@ shoot() {
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,320 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
-    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d)" \
+    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
 
@@ -101,7 +101,7 @@ shoot_tall() {
   "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,460 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
-    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d)" \
+    --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
 

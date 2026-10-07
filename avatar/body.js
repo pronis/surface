@@ -99,12 +99,15 @@
   window.fireCue = function fireCue(name) {
     if (CUES.indexOf(name) === -1) { diag.error = "unknown cue " + name; return; }
     cueName = name;
-    cueEndsAt = (lastTs || performance.now()) + CUE_MS;
+    // The clock now, not lastTs: the last frame can be hundreds of ms old (a
+    // script load, a hidden window ticking every 250 ms), and anchoring there
+    // cut the cue short by that much.
+    cueEndsAt = performance.now() + CUE_MS;
   };
 
   window.setViseme = function setViseme(n) {
     viseme = clamp(Math.round(n), 0, 14);
-    lastVisemeAt = lastTs || performance.now();
+    lastVisemeAt = performance.now();
   };
 
   window.setGaze = function setGaze(x, y) {

@@ -160,6 +160,16 @@ h1 span { color: var(--dim); }
 .head-btn.music .glyph-pause, .head-btn.music.playing .glyph-play { display: none; }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* The track and its volume, one line under the strip's buttons, right-aligned
+   to the strip: absolute, so the strip keeps its width and the header its height. */
+.head-deck { position: absolute; top: calc(100% + 6px); right: 0; display: flex; align-items: center; gap: 8px; }
+.deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
+.deck-track b { font-weight: 500; color: var(--ink); }
+.deck-track span { color: var(--dim); }
+.deck-volume { width: 72px; height: 12px; margin: 0; accent-color: rgb(var(--teal)); }
+/* The browser held the music back until a click: the button says so. */
+.head-controls:has(.head-deck.ask) .head-btn.music { animation: ask 1.6s ease-in-out infinite; }
+@keyframes ask { 50% { box-shadow: 0 0 0 4px rgba(var(--teal), .15), 0 0 14px var(--glow); } }
 /* Armed or asking: the power button lit, and the line beside it saying what
    the shutdown is waiting for. */
 .head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }

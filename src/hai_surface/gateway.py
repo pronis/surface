@@ -610,11 +610,14 @@ class Gateway:
             await self.private_async(connection, "setup.read", setup.read)
         elif kind == "morning":
             # The Morning page's greeting and mail (morning.py), read off
-            # Thunderbird's offline store for the cockpit alone.
-            await self.private(connection, "morning.read", lambda: self.read_morning(client))
+            # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
+            # parsing, so beside the socket's other messages, not ahead of them.
+            self._background(self.private(
+                connection, "morning.read", lambda: self.read_morning(client)))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
-            await self.private(connection, "day.read", lambda: self.read_day(client))
+            # ~2 s of git subprocesses: in the background like the morning's.
+            self._background(self.private(connection, "day.read", lambda: self.read_day(client)))
         elif kind == "memory.review":
             # The evening's look at what the fact store adds to every prompt.
             await self.private(connection, "memory.reviewed", lambda: self.review_memory(client))

@@ -1,5 +1,5 @@
 /* The Morning page: the dawn panel — the clock inside a ring that draws the
-   music, the greeting, one line about the night's mail, the music deck — and
+   music, the greeting, one line about the night's mail — and
    the mail and agenda panels beside it. This module owns the DOM inside
    `[data-surface="dawn"]`, `[data-surface="mail"]` and
    `[data-surface="agenda"]`; app.js holds the socket and hands in `send`.
@@ -181,10 +181,6 @@ function showTrack() {
   const t = TRACKS[trackId];
   $("deck-title").textContent = t.title;
   $("deck-artist").textContent = t.artist;
-  const button = $("deck-play");
-  button.textContent = playing ? "❚❚" : "▶";
-  button.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
-  button.title = playing ? "Pause" : "Play";
   $("dawn").classList.toggle("playing", playing);
   const head = $("head-music");
   head.classList.toggle("playing", playing);
@@ -734,8 +730,7 @@ export function initMorning(sendFn) {
     store(VOLUME_KEY, slider.value);
     if (playing) fade(Number(slider.value), 0.08);
   };
-  $("deck-play").onclick = () => (playing ? pause() : play());
-  $("head-music").onclick = $("deck-play").onclick;
+  $("head-music").onclick = () => (playing ? pause() : play());
   $("direction-again").onclick = () => askBrief(true);
   $("reflection-again").onclick = () => askBrief(true);
   $("dawn-clock").onclick = wake;
@@ -807,9 +802,12 @@ export function briefRead(value) {
   renderGenerated();
 }
 
-// The socket opened (again): ask for the text that has not come yet.
+// The socket opened (again): ask for the text that has not come yet, and in
+// the evening for the day and memory — applyPhase() ran before the socket was
+// up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
+  if (phase() === "dusk") { send({ type: "day" }); send({ type: "memory.review" }); }
   askBrief();
 }
 

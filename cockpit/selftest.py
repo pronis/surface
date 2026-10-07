@@ -3080,8 +3080,9 @@ def main() -> int:
             "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
             " ring: document.getElementById('dawn-ring').width,"
             " head_music: document.getElementById('head-music').title,"
-            " head_wired: document.getElementById('head-music').onclick"
-            "  === document.getElementById('deck-play').onclick,"
+            " head_wired: typeof document.getElementById('head-music').onclick === 'function'"
+            "  && document.getElementById('head-music').closest('#head-controls') !== null"
+            "  && !document.querySelector('#dawn #deck'),"
             " track: document.getElementById('deck-title').textContent}))()"),
             lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"]
             and d["sections"][:1] == ["Important"], 5)
@@ -3091,7 +3092,7 @@ def main() -> int:
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
-            return fail(f"the header's music button is not the deck's: {dawn}")
+            return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] != "2 new since last night, across 2 inboxes.":
             return fail(f"the brief did not count the night's mail: {dawn['brief']!r}")
         if (dawn["direction"] != BRIEF["dawn"]["text"] or dawn["injected_brief"]
@@ -3199,6 +3200,15 @@ def main() -> int:
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # A page opened in the evening (every right click reloads it) asks for
+        # the day and the memory as soon as its socket opens, not on the 5 min
+        # refresh: drop the socket and read what the new connection asks for.
+        connections = len(page_frames)
+        PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
+        reopened = until(lambda: list(page_frames[-1]) if len(page_frames) > connections else [],
+                         lambda f: "day" in f and "memory.review" in f, 10)
+        if "day" not in reopened or "memory.review" not in reopened:
+            return fail(f"an evening page did not ask for the day and memory on open: {reopened}")
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.

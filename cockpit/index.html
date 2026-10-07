@@ -89,14 +89,19 @@ try {
          watch (src/hai_surface/shutdown.py), which powers the box off once
          every terminal tab has been quiet for the minutes local.env sets. The
          label says what it is waiting on; a click while armed cancels. -->
-    <!-- The Morning page's music, reachable from every page: the deck's own
-         button lives in the clock panel, which only that page shows. -->
+    <!-- The music, on every page: play/pause in this row, the track and its
+         volume on a line under it. The window plays it (window/music.py), so
+         it outlives the page. -->
     <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
         <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
         <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
       </svg>
     </button>
+    <span id="deck" class="head-deck">
+      <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
+      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
+    </span>
     <span id="head-power-label" class="head-power-label" hidden></span>
     <button type="button" id="head-power" class="head-btn power" title="Shut down after last activity"
             aria-label="Shut down after last activity">
@@ -452,7 +457,7 @@ try {
     <div id="board-security"></div>
   </section>
   <!-- The Morning page (morning.js): the clock inside a ring that draws the
-       music, the greeting, one line about the night's mail, the music deck. -->
+       music, the greeting, one line about the night's mail. -->
   <section id="dawn" class="panel dawn" data-surface="dawn">
     <h2>Today</h2>
     <div class="dawn-stage">
@@ -488,11 +493,6 @@ try {
         <button type="submit" class="journal-save">Save to journal</button>
       </div>
     </form>
-    <div id="deck" class="deck">
-      <button id="deck-play" class="deck-play" type="button">▶</button>
-      <div class="deck-track"><b id="deck-title"></b><span id="deck-artist"></span></div>
-      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
-    </div>
   </section>
   <!-- What arrived, read off Thunderbird's offline store (morning.py). -->
   <section class="panel mail" data-surface="mail">

@@ -30,6 +30,8 @@ from email.policy import default as policy
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from hai_surface import agenda, weather
+
 #: Who the greeting names. Unset, it greets nobody by name.
 OWNER_ENV = "HAI_OWNER_NAME"
 #: One Thunderbird profile directory, when the newest-prefs guess is wrong.
@@ -55,7 +57,8 @@ def read() -> dict:
     owner = os.environ.get(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
     mail = read_mail(profile) if profile else {"profile": False, "accounts": []}
-    return {"owner": owner, "mail": mail}
+    return {"owner": owner, "mail": mail, "today": agenda.read(profile),
+            "weather": weather.read()}
 
 
 def find_profile(root: Path) -> Path | None:

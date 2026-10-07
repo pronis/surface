@@ -388,6 +388,20 @@ systemctl --user daemon-reload && systemctl --user restart hai-surface
 Only the cockpit's own socket may read the mail: a coding agent holds the
 `surface` token and is refused.
 
+**Agenda and weather.** The panel under the mail lists today's events from
+Thunderbird's calendar cache (`src/hai_surface/agenda.py`; recurring events
+included), then the open `- [ ]` lines of a task note dated `@YYYY-MM-DD`
+today or earlier. The note is `HAI_TASKS_FILE`. A weather line sits under the
+date, from Open-Meteo (`src/hai_surface/weather.py`, no key, refreshed every
+half hour). It is sent only the coordinates in `HAI_WEATHER_LAT` and
+`HAI_WEATHER_LON`; leave them unset and nothing is fetched. All three go in
+`~/.config/hai/surface.env`, followed by a restart of `hai-surface`:
+
+```sh
+printf '%s\n' 'HAI_TASKS_FILE=~/notes/Tasks.md' 'HAI_WEATHER_LAT=50.85' 'HAI_WEATHER_LON=4.35' \
+  >> ~/.config/hai/surface.env
+```
+
 **The briefing.** Under the greeting the local model writes two to four
 sentences of direction for the day, and the page shows a quote beneath it
 (`src/hai_surface/brief.py`). The model is the local one (`hai-local`, Nemotron

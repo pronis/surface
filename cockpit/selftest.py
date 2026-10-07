@@ -360,6 +360,12 @@ MORNING_VIEW = {
         ]},
         {"name": "ada@three.example", "offline": False, "synced": None, "messages": []},
     ]},
+    "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
+                         {"title": "<i>Standup</i>", "all_day": False,
+                          "start": "09:00", "end": "09:15"}],
+              "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}]},
+    "weather": {"temp": 18, "sky": "drizzle", "high": 23, "low": 15, "rain": 100,
+                "sunset": "19:07"},
 }
 
 
@@ -1951,7 +1957,11 @@ def main() -> int:
         left = until(lambda: cdp.evaluate(PLACEMENT), lambda p: not p["gs"], 3)
         if left["gs"]:
             return fail("GridStack is still running after leaving edit mode")
-        if left["rects"] != placed["rects"]:
+        # Within a pixel: GridStack's teardown leaves sub-pixel drift (6 ->
+        # 6.0019) that no eye sees and an exact compare fails on.
+        if left["rects"].keys() != placed["rects"].keys() or any(
+                abs(x - y) > 1 for k in placed["rects"]
+                for x, y in zip(left["rects"][k], placed["rects"][k], strict=True)):
             return fail(f"leaving edit mode moved Setup's panels: "
                         f"{placed['rects']} -> {left['rects']}")
         # Leaving edit mode saves the document (edit.js persistNow); drained
@@ -3028,6 +3038,12 @@ def main() -> int:
             " injected_brief: document.querySelectorAll('#direction b, #direction i,"
             "  #direction u, #direction s').length,"
             " clock: document.getElementById('dawn-clock').textContent,"
+            " agenda: [...document.querySelectorAll('#agenda-list .mail-top')]"
+            "  .map((r) => r.textContent),"
+            " weather: document.getElementById('dawn-weather').textContent,"
+            " quote_shown: (() => { const q = document.getElementById('direction-quote')"
+            "  .getBoundingClientRect(), p = document.getElementById('dawn')"
+            "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
             " ring: document.getElementById('dawn-ring').width,"
             " track: document.getElementById('deck-title').textContent}))()"),
             lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"], 5)
@@ -3044,6 +3060,13 @@ def main() -> int:
             return fail(f"the direction or the quote did not render as plain text: {dawn}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
+        if not dawn["quote_shown"]:
+            return fail(f"the quote is not on screen inside the clock panel: {dawn}")
+        if dawn["agenda"] != ["Birthdayall day", "<i>Standup</i>09:00–09:15",
+                              "renew passportsince 10-01"]:
+            return fail(f"the agenda did not list the day's events and due tasks: {dawn}")
+        if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
+            return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
             return fail(f"the clock or its ring did not draw: {dawn}")
         tracks = dict(re.findall(r'src: "(music/[a-z]+\.mp3)", title: "([^"]+)"',
@@ -3101,9 +3124,12 @@ def main() -> int:
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.
-        until(lambda: cdp.evaluate(
-            "[document.body.dataset.phase, document.getElementById('direction-text').textContent]"),
-            lambda v: v[0] == "dawn" and v[1] == BRIEF["dawn"]["text"], 5)
+        back = until(lambda: cdp.evaluate(
+            "[document.body.dataset.phase, document.getElementById('direction-text').textContent,"
+            " document.getElementById('direction-quote').hidden]"),
+            lambda v: v[0] == "dawn" and v[1] == BRIEF["dawn"]["text"] and not v[2], 5)
+        if back[2]:
+            return fail(f"back in the morning, the quote stayed hidden: {back}")
         print(f"ok evening   {len(dusk['rows'])} day rows, brief {dusk['brief']!r}, "
               f"journal saved, deck {dusk['track']!r}", flush=True)
         mode_shots: dict[str, int] = {}

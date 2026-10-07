@@ -103,7 +103,10 @@ def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
     monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
     monkeypatch.setenv(morning.OWNER_ENV, "Ada")
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
-    assert morning.read() == {"owner": "Ada", "mail": {"profile": False, "accounts": []}}
+    monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
+    monkeypatch.delenv("HAI_WEATHER_LAT", raising=False)
+    assert morning.read() == {"owner": "Ada", "mail": {"profile": False, "accounts": []},
+                              "today": {"events": [], "tasks": []}, "weather": None}
 
 
 def test_an_inbox_renamed_to_a_free_name_is_still_read(tmp_path):

@@ -1,13 +1,16 @@
 /* The Morning page: the dawn panel — the clock inside a ring that draws the
    music, the greeting, one line about the night's mail, the music deck — and
-   the mail panel beside it. This module owns the DOM inside
-   `[data-surface="dawn"]` and `[data-surface="mail"]`; app.js holds the
-   socket and hands in `send`.
+   the mail and agenda panels beside it. This module owns the DOM inside
+   `[data-surface="dawn"]`, `[data-surface="mail"]` and
+   `[data-surface="agenda"]`; app.js holds the socket and hands in `send`.
 
    Wire shape (src/hai_surface/morning.py):
      -> {"type":"morning"}
      <- CUSTOM morning.read {owner, mail:{profile, accounts:[{name, offline, synced,
-                                          messages:[{from, subject, date, read}]}]}}
+                                          messages:[{from, subject, date, read}]}]},
+                               today:{events:[{title, all_day, start, end}],
+                                      tasks:[{text, due, overdue}]},
+                               weather:{temp, sky, high, low, rain, sunset}|null}
    Mail is strangers' text: textContent only, never innerHTML.
 
    The first time the dawn panel is on screen each day it runs the wake
@@ -437,6 +440,37 @@ function renderMail(mail) {
     : "";
 }
 
+// One line under the date; absent when HAI_WEATHER_LAT/LON are unset or
+// Open-Meteo did not answer.
+function renderWeather(w) {
+  const el = $("dawn-weather");
+  el.hidden = !w;
+  if (w) el.textContent = `${w.temp}° ${w.sky}, ${w.low}–${w.high}°`
+    + (w.rain >= 30 ? `, rain ${w.rain}%` : "");
+}
+
+// Today's events, then the dated tasks whose day has come, in the mail rows'
+// shape: the title where the sender is, the time where the date is.
+function renderAgenda(today) {
+  const items = [];
+  const row = (title, right, cls = "") => {
+    const li = node("li", `mail-row${cls}`);
+    li.style.setProperty("--i", String(items.length));
+    const top = node("div", "mail-top");
+    top.append(node("b", "mail-from", title), node("span", "mail-when", right));
+    li.append(top);
+    items.push(li);
+  };
+  const events = today?.events || [];
+  const tasks = today?.tasks || [];
+  if (events.length) items.push(node("li", "mail-section", "Calendar"));
+  for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`);
+  if (tasks.length) items.push(node("li", "mail-section", "Due"));
+  for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
+  if (!items.length) items.push(node("li", "empty", "Nothing on the calendar and nothing due today."));
+  $("agenda-list").replaceChildren(...items);
+}
+
 // -- the evening ---------------------------------------------------------------
 
 function applyPhase() {
@@ -456,6 +490,9 @@ function applyPhase() {
   if (dusk && send) send({ type: "day" });
   follow(document.body.dataset.mode);
   renderBrief();
+  // Drawn for the new phase even when the text is cached and askBrief() sends
+  // nothing: the quote is the morning's only.
+  renderGenerated();
   askBrief();
 }
 
@@ -618,6 +655,8 @@ export function morningRead(value) {
   last = value;
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
   renderMail(value.mail);
+  renderAgenda(value.today);
+  renderWeather(value.weather);
   renderBrief();
   if (lastDay) renderDay(lastDay);
 }

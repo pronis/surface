@@ -452,6 +452,7 @@ try {
       <div class="dawn-core">
         <button id="dawn-clock" class="dawn-clock" type="button">--:--</button>
         <p id="dawn-date" class="dawn-date"></p>
+        <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
     </div>
     <p id="dawn-hello" class="dawn-hello"></p>
@@ -491,6 +492,12 @@ try {
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
     <ol id="day-list" class="mail-list day-list" hidden></ol>
     <p id="mail-note" class="mail-note"></p>
+  </section>
+  <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
+       come (agenda.py); it rides in the same morning.read as the mail. -->
+  <section class="panel mail agenda" data-surface="agenda">
+    <h2>Agenda</h2>
+    <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
   </section>
 </div>
 </main>

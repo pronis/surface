@@ -271,6 +271,7 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
 
 BACKENDS = ("hai-llama-server.service", "hai-llama-embed.service")
 PROXY = "hai-llama-proxy.service"
+EMBED_PROXY = "hai-llama-embed-proxy.service"
 
 
 async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
@@ -298,7 +299,10 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     # 2026-10-07), so the proxy exits after the same idle time and the server stops with it.
     proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()
     assert f'"LLAMA_PROXY_ARGS=--exit-idle-time={models.SLEEP_IDLE_S}"' in proxy
-    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY)]
+    # The embedder stops when idle too (D.67): its proxy follows the same toggle.
+    embed_proxy = (units / f"{EMBED_PROXY}.d" / "sleep.conf").read_text()
+    assert f'"LLAMA_PROXY_ARGS=--exit-idle-time={models.SLEEP_IDLE_S}"' in embed_proxy
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY, EMBED_PROXY)]
 
     ran.clear()
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
@@ -308,7 +312,8 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
         # An explicit "off", so machine/boot/install.sh's default never turns it back on.
         assert '"LLAMA_SLEEP_ARGS="' in (units / f"{unit}.d" / "sleep.conf").read_text()
     assert '"LLAMA_PROXY_ARGS="' in (units / f"{PROXY}.d" / "sleep.conf").read_text()
-    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY)]
+    assert '"LLAMA_PROXY_ARGS="' in (units / f"{EMBED_PROXY}.d" / "sleep.conf").read_text()
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY, EMBED_PROXY)]
 
 
 def _show(server: str, socket: str):

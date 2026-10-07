@@ -27,6 +27,8 @@ UNIT = "hai-llama-server.service"
 #: requires the server. The proxy exits after idle and the server stops with it (D.65).
 SOCKET = "hai-llama-proxy.socket"
 PROXY = "hai-llama-proxy.service"
+#: The embedder has the same pair (D.67); its proxy follows the same "load when needed".
+EMBED_PROXY = "hai-llama-embed-proxy.service"
 #: A drop-in rather than an edit of the unit: the unit is a file in this repo, symlinked
 #: into place by the installer, and a picker that rewrote it would put a runtime choice in
 #: a tracked file.
@@ -110,7 +112,8 @@ async def set_on_demand(on: bool) -> None:
     running."""
     settings = {unit: ("LLAMA_SLEEP_ARGS", f"--sleep-idle-seconds {SLEEP_IDLE_S}")
                 for unit in SLEEPING_UNITS}
-    settings[PROXY] = ("LLAMA_PROXY_ARGS", f"--exit-idle-time={SLEEP_IDLE_S}")
+    for proxy in (PROXY, EMBED_PROXY):
+        settings[proxy] = ("LLAMA_PROXY_ARGS", f"--exit-idle-time={SLEEP_IDLE_S}")
     for unit, (name, args) in settings.items():
         conf = _sleep_conf(unit)
         conf.parent.mkdir(parents=True, exist_ok=True)

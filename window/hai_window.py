@@ -483,6 +483,9 @@ def main(argv=None):
     # no chrome here to answer a permission prompt with, so this window answers
     # for the one page it ever loads: its own.
     view.get_settings().set_property("enable-media-stream", True)
+    # This window has no inspector, so the page's console (a failed play(),
+    # a script error) goes to stdout and from there to the unit's journal.
+    view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
     view.connect("permission-request", on_permission)
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
     win.add(view)

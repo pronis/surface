@@ -373,9 +373,12 @@ MORNING_VIEW = {
 #: What the fake gateway answers {type:"day"} with (day.py's shape), and the
 #: texts the page asked it to save as journal entries.
 DAY_VIEW = {
-    "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"]},
-                {"repo": "loci", "subjects": ["docs: three"]}],
-    "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]]},
+    "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"],
+                 "notes": ["why one", ""], "changed": {"files": 3, "added": 40, "removed": 2}},
+                {"repo": "loci", "subjects": ["docs: three"], "notes": [""],
+                 "changed": {"files": 1, "added": 5, "removed": 0}}],
+    "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]],
+                 "titles": [["konsole: hai-os", 5400]]},
     "runs": {"count": 1, "cost_usd": 0.25},
     "journal": {"on": True, "written": False},
 }
@@ -3120,6 +3123,9 @@ def main() -> int:
         dusk = until(lambda: cdp.evaluate(
             "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"
             "  .map((r) => r.textContent),"
+            " repos: [...document.querySelectorAll('#day-list .day-repo')]"
+            "  .map((r) => r.textContent),"
+            " note: document.querySelector('#day-list .mail-row .mail-subject')?.textContent,"
             " mail: !document.getElementById('mail-list').hidden,"
             " journal: !document.getElementById('journal').hidden,"
             " reflection: document.getElementById('reflection-text').textContent,"
@@ -3128,9 +3134,12 @@ def main() -> int:
             " injected_brief: document.querySelectorAll('#reflection img').length,"
             " brief: document.getElementById('dawn-brief').textContent,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: d["journal"] and len(d["rows"]) >= 5 and d["reflection"], 5)
-        want_day = ["hai-os", "loci", "konsole", "brave", "1 coding and research run"]
-        if dusk["rows"][:5] != want_day or dusk["mail"] or not dusk["journal"]:
+            lambda d: d["journal"] and len(d["rows"]) >= 7 and d["reflection"], 5)
+        want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
+                    "1 coding and research run"]
+        want_repos = ["hai-os: 2 commits, 3 files +40 −2", "loci: 1 commit, 1 file +5 −0"]
+        if (dusk["rows"][:7] != want_day or dusk["repos"] != want_repos
+                or dusk["note"] != "why one" or dusk["mail"] or not dusk["journal"]):
             return fail(f"the evening did not show the day in the mail's place: {dusk}")
         if dusk["brief"] != "3 h 05 at the desk, 3 commits across 2 repositories.":
             return fail(f"the evening brief did not sum the day: {dusk['brief']!r}")

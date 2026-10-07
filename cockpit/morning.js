@@ -73,6 +73,8 @@ const REFRESH_MS = 5 * 60 * 1000;
 // Older than this, the brief says Thunderbird has not fetched in a while.
 const STALE_MS = 3 * 3600 * 1000;
 const MAIL_ROWS = 14;
+// Commits listed per repository in the evening; the rest are counted.
+const DAY_COMMITS = 6;
 const BARS = 128;
 const TEAL = [0, 229, 204];
 const AMBER = [245, 158, 11];
@@ -683,11 +685,26 @@ function renderDay(d) {
   };
   if (d.commits.length) {
     items.push(node("li", "mail-section", "Work"));
-    for (const r of d.commits) row(r.repo, `${r.subjects.length}`, r.subjects.slice(0, 3).join("; "));
+    // Each repository, how much it moved, then its commits newest first, each
+    // with the first line of its body under the subject.
+    for (const r of d.commits) {
+      const c = r.changed;
+      const n = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
+      const size = c ? `, ${n(c.files, "file")} +${c.added} −${c.removed}` : "";
+      items.push(node("li", "mail-section day-repo", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`));
+      r.subjects.slice(0, DAY_COMMITS).forEach((subject, i) => row(subject, "", r.notes?.[i] || ""));
+      if (r.subjects.length > DAY_COMMITS) {
+        items.push(node("li", "day-more", `and ${r.subjects.length - DAY_COMMITS} more`));
+      }
+    }
   }
   if (d.activity) {
     items.push(node("li", "mail-section", `At the desk, ${hours(d.activity.active_s)}`));
     for (const [app, s] of d.activity.apps) row(app, hours(s));
+    if (d.activity.titles?.length) {
+      items.push(node("li", "mail-section", "On screen"));
+      for (const [title, s] of d.activity.titles) row(title, hours(s));
+    }
   }
   if (d.runs.count) {
     items.push(node("li", "mail-section", "Agents"));

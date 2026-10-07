@@ -778,3 +778,26 @@ async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
     else:
         assert "may not read the brief" in answer["value"]["error"]
         assert asked == []
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
+    """Ranking hands the owner's inbox to the model: no coding agent may ask."""
+    asked = []
+    monkeypatch.setattr(brief, "important", lambda *args: asked.append(args) or {"keys": []})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "mail.rank"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "mail.ranked"
+    if allowed:
+        assert answer["value"] == {"keys": []}
+        assert asked == [("surface-secret",)]
+    else:
+        assert "may not rank the mail" in answer["value"]["error"]
+        assert asked == []

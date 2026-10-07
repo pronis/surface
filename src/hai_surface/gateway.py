@@ -627,6 +627,10 @@ class Gateway:
             self._background(self.private(
                 connection, "brief.read",
                 lambda: self.read_brief(client, message.get("part"), message.get("force"))))
+        elif kind == "mail.rank":
+            # Which mail the local model would show first (brief.important).
+            self._background(self.private(
+                connection, "mail.ranked", lambda: self.rank_mail(client)))
         elif kind == "journal.save":
             # Writes into the owner's vault, so the cockpit's alone too.
             await self.private(connection, "journal.saved",
@@ -840,6 +844,12 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the brief")
         return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
+
+    def rank_mail(self, client):
+        # Mail is the owner's and strangers' text: the cockpit alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not rank the mail")
+        return brief.important(token_for(self.config.tokens, SURFACE))
 
     def _background(self, coro) -> None:
         async def quietly() -> None:

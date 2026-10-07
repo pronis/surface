@@ -157,6 +157,9 @@ h1 span { color: var(--dim); }
 .head-btn:hover { color: var(--ink); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
+.head-btn.music .glyph-pause, .head-btn.music.playing .glyph-play { display: none; }
+.head-btn.music.playing .glyph-pause { display: inline; }
+.head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* Armed or asking: the power button lit, and the line beside it saying what
    the shutdown is waiting for. */
 .head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }

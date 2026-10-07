@@ -829,6 +829,13 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "mail.rank":
+                # The model's pick: the old thread, so ranking visibly reorders.
+                linus = MORNING_VIEW["mail"]["accounts"][0]["messages"][1]
+                keys = [f"{linus['date']}|{linus['from']}|{linus['subject']}"]
+                reply = {"type": "CUSTOM", "name": "mail.ranked", "value": {"keys": keys}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "day":
                 reply = {"type": "CUSTOM", "name": "day.read", "value": DAY_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -3069,13 +3076,19 @@ def main() -> int:
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
             "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
             " ring: document.getElementById('dawn-ring').width,"
+            " head_music: document.getElementById('head-music').title,"
+            " head_wired: document.getElementById('head-music').onclick"
+            "  === document.getElementById('deck-play').onclick,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"], 5)
-        want_rows = [["Grace", True], ["<b>Mallory</b>", True], ["Linus", False]]
-        if dawn["rows"] != want_rows or dawn["sections"] != ["Since last night", "Earlier"]:
+            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"]
+            and d["sections"][:1] == ["Important"], 5)
+        want_rows = [["Linus", False], ["Grace", True], ["<b>Mallory</b>", True]]
+        if dawn["rows"] != want_rows or dawn["sections"] != ["Important", "Since last night"]:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
+            return fail(f"the header's music button is not the deck's: {dawn}")
         if dawn["brief"] != "2 new since last night, across 2 inboxes.":
             return fail(f"the brief did not count the night's mail: {dawn['brief']!r}")
         if (dawn["direction"] != BRIEF["dawn"]["text"] or dawn["injected_brief"]

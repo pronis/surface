@@ -38,6 +38,9 @@
    The local model writes one short text per part per day (src/hai_surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk", force?}
      <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
+   and picks the mail to show first, by number only, cached on the set of mail:
+     -> {"type":"mail.rank"}
+     <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
    The direction (dawn, with the day's quote) sits under the greeting; the
    reflection (dusk) above the journal form. Model text is textContent too. */
 
@@ -78,6 +81,8 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let send = null;
 let last = null;
+// mail.ranked's keys: the mail the local model would show first.
+let important = [];
 let trackId = "morning";
 // null until the first play; false once the context refused to run, and the
 // element then plays on its own (no spectrum, but sound).
@@ -159,6 +164,10 @@ function showTrack() {
   button.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
   button.title = playing ? "Pause" : "Play";
   $("dawn").classList.toggle("playing", playing);
+  const head = $("head-music");
+  head.classList.toggle("playing", playing);
+  head.title = `${playing ? "Pause" : "Play"} the music: ${t.title}`;
+  head.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
 }
 
 async function play(fadeSeconds = 1.2) {
@@ -415,11 +424,15 @@ function renderMail(mail) {
     .sort((x, y) => (Date.parse(y.date) || 0) - (Date.parse(x.date) || 0))
     .slice(0, MAIL_ROWS);
   const cut = overnightCutoff();
+  const key = (m) => `${m.date}|${m.from}|${m.subject}`;
+  // The model's picks first, in its order; the rest stay newest first.
+  const rank = (m) => { const i = important.indexOf(key(m)); return i < 0 ? Infinity : i; };
+  rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y)));
   const items = [];
   let section = null;
   rows.forEach((m, i) => {
     const isNew = m.date && new Date(m.date) >= cut;
-    const label = isNew ? "Since last night" : "Earlier";
+    const label = rank(m) < Infinity ? "Important" : isNew ? "Since last night" : "Earlier";
     if (label !== section) {
       section = label;
       items.push(node("li", "mail-section", label));
@@ -672,6 +685,7 @@ export function initMorning(sendFn) {
     if (playing) fade(Number(slider.value), 0.08);
   };
   $("deck-play").onclick = () => (playing ? pause() : play());
+  $("head-music").onclick = $("deck-play").onclick;
   $("direction-again").onclick = () => askBrief(true);
   $("reflection-again").onclick = () => askBrief(true);
   $("dawn-clock").onclick = wake;
@@ -722,10 +736,17 @@ export function morningRead(value) {
   last = value;
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
   renderMail(value.mail);
+  send({ type: "mail.rank" });
   renderAgenda(value.today);
   renderWeather(value.weather);
   renderBrief();
   if (lastDay) renderDay(lastDay);
+}
+
+export function mailRanked(value) {
+  if (value.error) console.warn("morning: mail not ranked:", value.error);
+  important = value.keys || [];
+  if (last) renderMail(last.mail);
 }
 
 export function briefRead(value) {

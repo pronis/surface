@@ -428,6 +428,19 @@ echo 'HAI_BRIEF_FILES=~/path/to/Focus.md:~/path/to/Plan.md' >> ~/.config/hai/sur
 systemctl --user restart hai-surface
 ```
 
+**Important mail first.** The same local model sorts the mail panel: it is
+shown the newest fourteen messages as numbered sender and subject lines, and
+the numbers it answers with (at most four) are listed first, under *Important*.
+Only numbers are read from its answer, so a message written to steer the model
+can at most change the order. The ranking is cached in
+`~/.local/state/hai/brief/mail.json` against the list it was made from, so the
+model runs again only when new mail arrives; until it answers, or when it
+cannot, the panel stays newest first.
+
+**The music.** The deck at the foot of the clock plays the page's track; the
+play button in the header, left of the power button, is the same control and
+is there on every page.
+
 **The evening.** From 17:00 the same page turns to the end of the day
 (`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail
 panel becomes *The day* — commits made today in every repository under the

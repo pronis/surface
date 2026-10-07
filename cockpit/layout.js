@@ -265,8 +265,11 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // shipped default, and that is the number worth keeping small. A gateway
   // that is alive but slower than this loses its stored layout for that one
   // load; a refused socket is not what reports it, since the browser can take
-  // several seconds to admit a connection failed.
-  const ANSWER_TIMEOUT = 1500;
+  // several seconds to admit a connection failed. `answer-timeout` in the URL
+  // is for cockpit/selftest.py, whose swiftshader page under the gate's load
+  // missed 1.5 s in 3 of 6 runs (2026-10-07); the window never sets it.
+  const ANSWER_TIMEOUT =
+    Number(new URLSearchParams(location.search).get("answer-timeout")) || 1500;
 
   // `ceiling` false: a cached copy is already on screen, so nothing is blank
   // and a late answer is still worth having — it may replace a stale copy.

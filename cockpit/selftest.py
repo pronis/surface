@@ -1814,7 +1814,7 @@ def main() -> int:
         # the test's to ask for rather than the page's default to supply.
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws"
-                     "&token=selftest&mode=cockpit")
+                     "&token=selftest&mode=cockpit&answer-timeout=10000")
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
                        and len(s["senses"]) >= 1 and len(s["panels"]) >= 1

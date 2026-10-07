@@ -3212,10 +3212,12 @@ def main() -> int:
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.
+        # 10 s: the page is still replaying the reconnect above, and under a
+        # loaded box the flip was seen landing just past 5 s.
         back = until(lambda: cdp.evaluate(
             "[document.body.dataset.phase, document.getElementById('direction-text').textContent,"
             " document.getElementById('direction-quote').hidden]"),
-            lambda v: v[0] == "dawn" and v[1] == BRIEF["dawn"]["text"] and not v[2], 5)
+            lambda v: v[0] == "dawn" and v[1] == BRIEF["dawn"]["text"] and not v[2], 10)
         if back[2]:
             return fail(f"back in the morning, the quote stayed hidden: {back}")
         print(f"ok evening   {len(dusk['rows'])} day rows, brief {dusk['brief']!r}, "

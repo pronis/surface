@@ -60,6 +60,8 @@ own rules are in `../CLAUDE.md`.
 - A lane joins the run ledger by appending `{id, at, status, seconds, cost_usd?, parent?}` lines to its own `runs.jsonl` and getting a line in `runs.SOURCES`; `parent` is the `HAI_RUN_PARENT` that `background/runner.py` hands a job's child.
 - The Coder panel runs hai-os's `background/coder.py --goal` as a subprocess (`src/hai_surface/coding.py`), never an import; its result is read back from `~/.local/state/hai/coder/runs/<run>/result.json`.
 - `coding.run` and `library.save` are refused to every principal but `cockpit`: each omp child, the coder's own executor included, holds the `surface` token and reaches this socket on 127.0.0.1.
+- `morning` (the owner's mail) is refused to every principal but `cockpit` too; its `X-Mozilla-Status` read flags are not kept current by Thunderbird, so the page never shows an unread count (`src/hai_surface/morning.py`, D.70).
+- The Morning page's first-open-of-the-day redirect and wake sequence key on `hai.dawn` in localStorage; `cockpit/selftest.py` seeds it on every document so no leg depends on the time of day.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
 - Saving `SOUL.md` goes through `soul.py`: a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.

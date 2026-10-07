@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 #: Where the GGUFs live. The unit's `LLAMA_MODEL` points into the same directory.
 MODELS_DIR = Path(os.environ.get("HAI_MODELS_DIR", "~/Documents/models")).expanduser()
 UNIT = "hai-llama-server.service"
+#: The endpoint in front of it (D.63): the socket owns :18703 and starts the proxy, which
+#: requires the server. The proxy exits after idle and the server stops with it (D.65).
+SOCKET = "hai-llama-proxy.socket"
+PROXY = "hai-llama-proxy.service"
 #: A drop-in rather than an edit of the unit: the unit is a file in this repo, symlinked
 #: into place by the installer, and a picker that rewrote it would put a runtime choice in
 #: a tracked file.
@@ -36,15 +40,16 @@ RESTART_TIMEOUT_S = 180.0
 
 CLOUD_PREFIX = "cloud:"
 LOCAL_PREFIX = "local:"
-#: The pick that frees the backend's memory: the unit is stopped, not rewritten, so the
-#: next boot (or `hai.target` start) loads the unit's model again and "none" is never
-#: what the box comes up on. Only `Wants=` point at the unit, so nothing stops with it.
+#: The pick that frees the backend's memory: the endpoint is stopped, not rewritten, so
+#: the next boot (or `hai.target` start) brings it back and "none" is never what the box
+#: comes up on. The socket stops too, or the next request would load the model again.
 NONE = "none"
 #: The pick that toggles "load when needed": llama-server's `--sleep-idle-seconds`
-#: unloads the model after that long idle and reloads it on the next request (measured
-#: 2026-09-29: VRAM 864 -> 8 MiB asleep, `/health` answers without waking it). The
-#: embedder sleeps with it: its ~220 MiB alone sits over the NVIDIA driver's default
-#: 200 MB threshold for powering the GPU down.
+#: unloads the model after that long idle (measured 2026-09-29: VRAM 864 -> 8 MiB
+#: asleep), and the proxy's `--exit-idle-time` stops the server process after the same
+#: time, which is what lets the NVIDIA card suspend: a sleeping llama-server still kept
+#: it out of runtime D3 (measured 2026-10-07, D.65). The next request on the socket
+#: starts both again.
 ON_DEMAND = "on-demand"
 SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
 SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "300"))
@@ -81,8 +86,8 @@ def resolve_local(choice: str) -> Path:
 
 
 async def select_none() -> None:
-    """Stop the backend; picking any local model afterwards restarts it."""
-    await _systemctl("stop", UNIT)
+    """Stop the endpoint and the backend; picking any local model afterwards opens it."""
+    await _systemctl("stop", SOCKET, PROXY, UNIT)
 
 
 def _sleep_conf(unit: str) -> Path:
@@ -101,27 +106,31 @@ def on_demand() -> bool:
 
 
 async def set_on_demand(on: bool) -> None:
-    """Turn idle sleep on or off for both backends, and restart the ones running."""
-    for unit in SLEEPING_UNITS:
+    """Turn idle sleep on or off for both backends and the proxy, and restart the ones
+    running."""
+    settings = {unit: ("LLAMA_SLEEP_ARGS", f"--sleep-idle-seconds {SLEEP_IDLE_S}")
+                for unit in SLEEPING_UNITS}
+    settings[PROXY] = ("LLAMA_PROXY_ARGS", f"--exit-idle-time={SLEEP_IDLE_S}")
+    for unit, (name, args) in settings.items():
         conf = _sleep_conf(unit)
-        args = f"--sleep-idle-seconds {SLEEP_IDLE_S}" if on else ""
         conf.parent.mkdir(parents=True, exist_ok=True)
         conf.write_text(
             "[Service]\n"
             "# Written by the cockpit's \"load when needed\" (hai-surface/models.py).\n"
-            f"Environment=\"LLAMA_SLEEP_ARGS={args}\"\n",
+            f"Environment=\"{name}={args if on else ''}\"\n",
             encoding="utf-8",
         )
     await _systemctl("daemon-reload")
-    await _systemctl("try-restart", *SLEEPING_UNITS)
+    await _systemctl("try-restart", *settings)
 
 
 async def select_local(choice: str) -> None:
-    """Point the backend at that GGUF and restart it.
+    """Point the backend at that GGUF, and restart it if it is running.
 
-    Returns when the unit is back — `systemctl restart` waits on the unit's own health
-    check, so the caller can answer with the model that is now live rather than one that
-    is still loading.
+    A running server is back on the new GGUF when this returns — `try-restart` waits on
+    the unit's own health check. A stopped one is left stopped and loads the new GGUF on
+    the next request: the server stops itself when unneeded (D.65), so starting it here
+    would load the model only for systemd to stop it again.
     """
     path = resolve_local(choice)
     DROP_IN.parent.mkdir(parents=True, exist_ok=True)
@@ -133,7 +142,8 @@ async def select_local(choice: str) -> None:
         encoding="utf-8",
     )
     await _systemctl("daemon-reload")
-    await _systemctl("restart", UNIT)
+    await _systemctl("start", SOCKET)
+    await _systemctl("try-restart", UNIT)
 
 
 def model_in_environment(shown: str) -> str | None:
@@ -152,8 +162,11 @@ def model_in_environment(shown: str) -> str | None:
 
 
 async def loaded_model() -> str | None:
-    """Which GGUF the backend is running, `NONE` when it is stopped, or None if systemd
-    will not say.
+    """Which GGUF answers the next request, `NONE` when the endpoint is off or the server
+    failed, or None if systemd will not say.
+
+    A server stopped while its socket listens is the idle stop (D.65), not "none": the
+    next request loads the GGUF the unit names.
 
     Not `/v1/info`: llama-server answers there with its alias (`LLAMA_ARG_ALIAS`, today
     `hai-local`), so what the engine says about itself cannot be matched against a path on
@@ -162,8 +175,12 @@ async def loaded_model() -> str | None:
     """
     try:
         shown = await _systemctl("show", "-p", "ActiveState", "-p", "Environment", UNIT)
-        if "ActiveState=inactive" in shown or "ActiveState=failed" in shown:
+        if "ActiveState=failed" in shown:
             return NONE
+        if "ActiveState=inactive" in shown:
+            socket = await _systemctl("show", "-p", "ActiveState", SOCKET)
+            if "ActiveState=active" not in socket:
+                return NONE
         return model_in_environment(shown)
     except Exception as exc:  # noqa: BLE001 - an unreadable unit is "nothing marked", not an error page
         logger.info("unit environment unreadable (%s); marking no local model", exc)

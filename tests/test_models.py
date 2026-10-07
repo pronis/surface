@@ -55,7 +55,7 @@ def test_a_model_the_directory_does_not_hold_is_refused(models_dir, tmp_path):
         models.resolve_local(models.LOCAL_PREFIX + str(outsider))
 
 
-async def test_picking_a_local_model_points_the_unit_at_it_and_restarts(
+async def test_picking_a_local_model_points_the_unit_at_it_and_restarts_it_if_loaded(
     models_dir, tmp_path, monkeypatch
 ):
     ran: list[tuple[str, ...]] = []
@@ -66,7 +66,10 @@ async def test_picking_a_local_model_points_the_unit_at_it_and_restarts(
     await models.select_local(models.LOCAL_PREFIX + str(models_dir / "Qwen3-0.6B-Q8_0.gguf"))
 
     assert f"Environment=LLAMA_MODEL={models_dir / 'Qwen3-0.6B-Q8_0.gguf'}" in drop_in.read_text()
-    assert ran == [("daemon-reload",), ("restart", models.UNIT)]
+    # `try-restart`: the server stops itself when idle (StopWhenUnneeded), so a plain
+    # restart of a stopped one would load the model only for systemd to stop it again.
+    # The socket is started because "no model" stops it.
+    assert ran == [("daemon-reload",), ("start", models.SOCKET), ("try-restart", models.UNIT)]
 
 
 async def _noop(ran: list, args: tuple) -> None:
@@ -248,7 +251,8 @@ async def _loaded(path: str) -> str:
 
 async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monkeypatch):
     """"No model" frees what llama-server holds: a stop, not a drop-in, so the next boot
-    brings the default model back and "none" is never what the box starts on."""
+    brings the default model back and "none" is never what the box starts on. The socket
+    stops with it, or the next request would load the model straight back."""
     ran: list[tuple[str, ...]] = []
     monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
     monkeypatch.setattr(sources, "engine_model", _engine_model)
@@ -259,13 +263,14 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
 
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.NONE})
 
-    assert ran == [("stop", models.UNIT)]
+    assert ran == [("stop", models.SOCKET, models.PROXY, models.UNIT)]
     assert gateway._cloud_purpose is None
     assert menu["selected"] == models.NONE
     assert not any(m["active"] for m in menu["local"])
 
 
 BACKENDS = ("hai-llama-server.service", "hai-llama-embed.service")
+PROXY = "hai-llama-proxy.service"
 
 
 async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
@@ -289,7 +294,11 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     for unit in BACKENDS:
         conf = tmp_path / "units" / f"{unit}.d" / "sleep.conf"
         assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S}"' in conf.read_text()
-    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS)]
+    # A sleeping llama-server still keeps the NVIDIA card out of runtime D3 (measured
+    # 2026-10-07), so the proxy exits after the same idle time and the server stops with it.
+    proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()
+    assert f'"LLAMA_PROXY_ARGS=--exit-idle-time={models.SLEEP_IDLE_S}"' in proxy
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY)]
 
     ran.clear()
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
@@ -298,14 +307,36 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     for unit in BACKENDS:
         # An explicit "off", so machine/boot/install.sh's default never turns it back on.
         assert '"LLAMA_SLEEP_ARGS="' in (units / f"{unit}.d" / "sleep.conf").read_text()
-    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS)]
+    assert '"LLAMA_PROXY_ARGS="' in (units / f"{PROXY}.d" / "sleep.conf").read_text()
+    assert ran == [("daemon-reload",), ("try-restart", *BACKENDS, PROXY)]
 
 
-async def test_a_stopped_unit_reads_as_no_model(monkeypatch):
-    async def show(*_args):
-        return "ActiveState=inactive\n" + SHOWN
+def _show(server: str, socket: str):
+    async def show(*args):
+        if models.SOCKET in args:
+            return f"ActiveState={socket}\n"
+        return f"ActiveState={server}\n" + SHOWN
+    return show
 
-    monkeypatch.setattr(models, "_systemctl", show)
+
+async def test_a_stopped_endpoint_reads_as_no_model(monkeypatch):
+    monkeypatch.setattr(models, "_systemctl", _show("inactive", "inactive"))
+
+    assert await models.loaded_model() == models.NONE
+
+
+async def test_a_server_stopped_for_idle_still_reads_as_its_model(monkeypatch):
+    """The socket still listens, so the next request loads this model: the menu keeps it
+    marked rather than flipping to "none" every time the server idles out."""
+    monkeypatch.setattr(models, "_systemctl", _show("inactive", "active"))
+
+    assert await models.loaded_model() == (
+        "/home/a/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf"
+    )
+
+
+async def test_a_failed_server_reads_as_no_model(monkeypatch):
+    monkeypatch.setattr(models, "_systemctl", _show("failed", "active"))
 
     assert await models.loaded_model() == models.NONE
 

@@ -51,8 +51,12 @@ def free_port() -> int:
 PORT = free_port()
 DEBUG_PORT = free_port()
 # Nothing listens here: the offline leg below points the page at it to stand in
-# for a box whose gateway is down.
-DEAD_PORT = free_port()
+# for a box whose gateway is down. Held bound, never listening, for the whole
+# run: released, the kernel handed it to the window leg's stub gateway running
+# beside this one, and the page found a live socket there (2026-10-07).
+_DEAD = socket.socket()
+_DEAD.bind(("127.0.0.1", 0))
+DEAD_PORT = _DEAD.getsockname()[1]
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LONG_RESULT = "the crawler returned " + "x" * 900
 

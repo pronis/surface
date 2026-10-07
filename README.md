@@ -439,7 +439,14 @@ cannot, the panel stays newest first.
 
 **The music.** The deck at the foot of the clock plays the page's track; the
 play button in the header, left of the power button, is the same control and
-is there on every page.
+is there on every page. Inside the window the window process plays it, not the
+page (`window/music.py`, a GStreamer playbin): closing the cockpit to the orb
+with a right click or Escape loads another page, which would end any sound the
+cockpit page owned. It keeps playing through that, follows PipeWire to whatever
+output is current when headphones leave for another device, and restarts the
+track where it was if the output fails mid-play. The ring under the clock is
+drawn from the player's spectrum. In a plain browser the page plays the track
+itself.
 
 **The evening.** From 17:00 the same page turns to the end of the day
 (`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail

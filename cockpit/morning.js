@@ -122,6 +122,25 @@ function newAudio() {
 }
 let audio = newAudio();
 
+// Inside the window the window plays the music (window/music.py), because a
+// right click or Escape swaps this document for the orb's and would end any
+// <audio> it owns. The page only asks, and draws what the window reports:
+// {playing, src, volume} on each change and {bands} twenty times a second.
+// In a plain browser (the checks) the page plays it itself, as below.
+const host = window.webkit?.messageHandlers?.hai;
+let hostBands = null;
+const tell = (music) => host.postMessage({ music });
+
+window.haiMusic = (state) => {
+  if (state.bands) { hostBands = state.bands; return; }
+  playing = !!state.playing;
+  if (!playing) hostBands = null;
+  const id = TRACKS[trackId].src === state.src ? trackId
+    : Object.keys(TRACKS).find((k) => TRACKS[k].src === state.src);
+  if (id) trackId = id;
+  showTrack();
+};
+
 function volume() {
   const v = Number(stored(VOLUME_KEY));
   return Number.isFinite(v) && stored(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, v)) : 1;
@@ -147,6 +166,7 @@ function ensureGraph() {
 }
 
 function fade(to, seconds) {
+  if (host) { tell({ volume: to }); return; }
   if (!graph) { audio.volume = to; return; }
   const g = graph.gain.gain;
   const now = graph.ctx.currentTime;
@@ -171,6 +191,12 @@ function showTrack() {
 }
 
 async function play(fadeSeconds = 1.2) {
+  if (host) {
+    tell({ play: TRACKS[trackId].src, volume: volume() });
+    playing = true;
+    showTrack();
+    return;
+  }
   const g = ensureGraph();
   const src = new URL(TRACKS[trackId].src, location.href).href;
   if (audio.src !== src) audio.src = src;
@@ -207,6 +233,12 @@ function unroute() {
 }
 
 function pause() {
+  if (host) {
+    tell({ pause: true });
+    playing = false;
+    showTrack();
+    return;
+  }
   playing = false;
   fade(0, 0.35);
   setTimeout(() => { if (!playing) audio.pause(); }, 380);
@@ -219,7 +251,7 @@ function follow(mode) {
   const want = trackFor(mode);
   if (!TRACKS[want] || want === trackId) return;
   trackId = want;
-  if (!playing) { showTrack(); return; }
+  if (!playing || host) { (playing ? play : showTrack)(); return; }
   fade(0, 0.6);
   setTimeout(() => {
     audio.src = new URL(TRACKS[trackId].src, location.href).href;
@@ -311,11 +343,12 @@ function draw(now) {
   // mirrored so the ring is symmetric about the vertical. Silence: a slow
   // breath, so a quiet ring still reads as alive rather than broken.
   const half = BARS / 2;
-  const live = graph && playing;
-  if (live) graph.analyser.getByteFrequencyData(graph.bins);
+  const bins = !playing ? null : host ? hostBands : graph && graph.bins;
+  if (bins && !host) graph.analyser.getByteFrequencyData(bins);
+  const scale = host ? 1 : 255;
   for (let i = 0; i < half; i++) {
-    const target = live
-      ? graph.bins[Math.floor(Math.pow(i / half, 1.6) * graph.bins.length * 0.66)] / 255
+    const target = bins
+      ? bins[Math.floor(Math.pow(i / half, 1.6) * bins.length * 0.66)] / scale
       : 0.06 + 0.04 * Math.sin(now / 1400 + i / 5);
     levels[i] += (target - levels[i]) * 0.25;
   }
@@ -711,6 +744,8 @@ export function initMorning(sendFn) {
   applyPhase();
   trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
   showTrack();
+  // A page opened while the window plays: show it playing, not stopped.
+  if (host) tell({ state: true });
   tick();
   setInterval(tick, 1000);
   setInterval(() => {

@@ -21,6 +21,13 @@ python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebK
 # the runner's gate is unsandboxed and does run this.
 [ -w /tmp ] || { echo "SKIP: /tmp is read-only, no X server can start here"; exit 0; }
 
+# The music player, on a silent sink (musiccheck.py): needs no display.
+if command -v ffmpeg >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gst','1.0')" 2>/dev/null; then
+  python3 musiccheck.py
+else
+  echo "SKIP: ffmpeg or the GStreamer typelib missing, music check not run"
+fi
+
 # GLX off: Xvfb segfaults in this box's EGL stack while initialising it, and
 # nothing here needs it — the page renders in software.
 xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py

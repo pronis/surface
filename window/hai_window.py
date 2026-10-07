@@ -1237,6 +1237,25 @@ def main(argv=None):
             open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
         elif asked.get("placed") is True:
             unblank()  # the cockpit's panels are laid out: see `on_load`
+        elif isinstance(asked.get("music"), dict) and music is not None:
+            music.handle(asked["music"])
+
+    # The music outlives the page that started it (`music.py`): a right click
+    # or Escape loads the avatar page and would end an <audio> element with it.
+    def to_page(state):
+        # The ring's spectrum is drawn only by the cockpit; the orb has no use for it.
+        if "bands" in state and ui["level"] == 0:
+            return
+        view.run_javascript(f"window.haiMusic && window.haiMusic({json.dumps(state)})",
+                            None, None, None)
+
+    try:
+        import music as music_module
+        music = music_module.Music(pathlib.Path(__file__).resolve().parent.parent / "cockpit",
+                                   to_page)
+    except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
+        print(f"hai-window: no music player: {exc}", file=sys.stderr)
+        music = None
 
     content = view.get_user_content_manager()
     content.register_script_message_handler("hai")

@@ -179,7 +179,10 @@ h1 span { color: var(--dim); }
    not belong to the theme. */
 .model-pick {
   position: relative; display: inline-flex; align-items: center;
-  height: 28px; max-width: clamp(190px, calc(100vw - 980px), 340px);
+  /* A fixed width, not the widest option's: a cloud route's "purpose · model"
+     sized the closed picker to 340px. The name is cut with an ellipsis and
+     the full one is in the open menu. */
+  height: 28px; width: 136px;
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1);
 }
 .model-pick::after {
@@ -198,7 +201,7 @@ h1 span { color: var(--dim); }
   height: 100%; width: 100%; padding: 0 22px 0 9px;
   border: 0; border-radius: var(--r-s); background: transparent;
   color: var(--ink); font: inherit; font-size: 12px;
-  text-overflow: ellipsis; cursor: pointer;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
 }
 .model-select:focus-visible { outline: 0; }
 /* The open menu is the platform's, and it inherits nothing: give the options

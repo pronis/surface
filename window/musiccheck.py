@@ -1,0 +1,73 @@
+"""The window's music player (music.py) on a silent sink: it loops, feeds the
+ring, refuses a path outside `music/`, comes back from a sink error where it
+was, and pauses. Never the real output: a check plays nothing on the desktop.
+"""
+
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+from music import GLib, Gst, Music
+
+
+def main() -> int:
+    root = pathlib.Path(tempfile.mkdtemp(prefix="hai-music-"))
+    (root / "music").mkdir()
+    # One second, so a few seconds of playing must have looped.
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1",
+                    "-q:a", "5", str(root / "music" / "tone.mp3")], check=True)
+    Gst.init(None)
+    sink = Gst.ElementFactory.make("fakesink")
+    sink.set_property("sync", True)
+    states = []
+    music = Music(root, states.append, sink=sink)
+    failed = []
+
+    def check(ok, message):
+        print(("ok " if ok else "FAIL ") + message)
+        if not ok:
+            failed.append(message)
+
+    music.handle({"play": "music/tone.mp3", "volume": 0.7})
+    music.handle({"play": "../music/tone.mp3"})
+    music.handle({"play": "music/missing.mp3"})
+    loop = GLib.MainLoop()
+    seen = {}
+
+    def playing():
+        frames = [s["bands"] for s in states if "bands" in s]
+        check(len(frames) > 40, f"spectrum frames past the first second: {len(frames)}")
+        check(frames and len(frames[-1]) == 64 and max(frames[-1]) > 0.2,
+              "the ring gets 64 bands with the tone in them")
+        check(music.src == "music/tone.mp3", f"only the shipped track was played: {music.src}")
+        check(abs(music.bin.get_property("volume") - 0.7) < 0.01, "faded up to the page's volume")
+        seen["frames"] = len(frames)
+        # The output going away mid-buffer, as a headset leaving does.
+        sink.post_message(Gst.Message.new_error(sink, GLib.Error("sink gone"), "check"))
+        GLib.timeout_add(3500, recovered)
+        return False
+
+    def recovered():
+        frames = len([s for s in states if "bands" in s])
+        _, state, _ = music.bin.get_state(0)
+        check(state == Gst.State.PLAYING and frames > seen["frames"] + 20,
+              f"playing again after a sink error ({state.value_nick}, {frames} frames)")
+        music.handle({"pause": True})
+        GLib.timeout_add(800, paused)
+        return False
+
+    def paused():
+        _, state, _ = music.bin.get_state(0)
+        check(state == Gst.State.PAUSED and states[-1]["playing"] is False, "pauses when asked")
+        loop.quit()
+        return False
+
+    GLib.timeout_add(2600, playing)
+    GLib.timeout_add(15000, loop.quit)
+    loop.run()
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

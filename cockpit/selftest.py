@@ -364,6 +364,17 @@ MORNING_VIEW = {
 
 
 #: What the fake gateway answers {type:"setup"} with: a box whose installer
+#: What the fake gateway answers {type:"day"} with (day.py's shape), and the
+#: texts the page asked it to save as journal entries.
+DAY_VIEW = {
+    "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"]},
+                {"repo": "loci", "subjects": ["docs: three"]}],
+    "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]]},
+    "runs": {"count": 1, "cost_usd": 0.25},
+    "journal": {"on": True, "written": False},
+}
+JOURNAL_SAVES: list[str] = []
+
 #: never finished (machine/install/setup_state.py's own shape). One blocking
 #: step and one that is not, so the banner's two different treatments — a red
 #: chip that raises it, and the model backend named with its own command —
@@ -786,6 +797,16 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "morning":
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "day":
+                reply = {"type": "CUSTOM", "name": "day.read", "value": DAY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "journal.save":
+                JOURNAL_SAVES.append(message.get("text"))
+                reply = {"type": "CUSTOM", "name": "journal.saved",
+                         "value": {"note": "2026-10-07.md", "appended": False}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -1824,6 +1845,8 @@ def main() -> int:
           // Morning's first-open-of-the-day redirect depends on the clock;
           // every leg here grades the page as if today had already begun.
           try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
+          // ...and as the morning, whatever the hour: the evening is graded on its own.
+          try { localStorage.setItem("hai.phase", "dawn"); } catch {}
           if (!location.search.includes("keep-layout")) {
             try { localStorage.removeItem("hai.layout"); } catch {}
           } else {
@@ -3002,6 +3025,40 @@ def main() -> int:
             return fail(f"the deck names a track with no file beside the page: {tracks} {dawn}")
         print(f"ok morning   {len(dawn['rows'])} mail rows, brief {dawn['brief']!r}, "
               f"deck {dawn['track']!r}", flush=True)
+        # The evening: pinning the phase turns the same page over within a
+        # tick — the day in the mail panel's place, the brief summing it, and a
+        # journal entry reaching the gateway as typed.
+        cdp.evaluate("localStorage.setItem('hai.phase', 'dusk')")
+        dusk = until(lambda: cdp.evaluate(
+            "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"
+            "  .map((r) => r.textContent),"
+            " mail: !document.getElementById('mail-list').hidden,"
+            " journal: !document.getElementById('journal').hidden,"
+            " brief: document.getElementById('dawn-brief').textContent,"
+            " track: document.getElementById('deck-title').textContent}))()"),
+            lambda d: d["journal"] and len(d["rows"]) >= 5, 5)
+        want_day = ["hai-os", "loci", "konsole", "brave", "1 coding and research run"]
+        if dusk["rows"][:5] != want_day or dusk["mail"] or not dusk["journal"]:
+            return fail(f"the evening did not show the day in the mail's place: {dusk}")
+        if dusk["brief"] != "3 h 05 at the desk, 3 commits across 2 repositories.":
+            return fail(f"the evening brief did not sum the day: {dusk['brief']!r}")
+        entry = "A <b>good</b> day.\nTwo lines."
+        cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
+                     f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input'));"
+                     f" document.querySelector('.journal-save').click(); }})()")
+        saved = until(lambda: cdp.evaluate(
+            "[document.getElementById('journal-status').textContent,"
+            " document.getElementById('journal-entry').value]"),
+            lambda st: st[0].startswith("Saved as"), 5)
+        if JOURNAL_SAVES != [entry] or saved[1] != "":
+            return fail(f"the journal entry did not reach the gateway as typed: "
+                        f"{JOURNAL_SAVES} {saved}")
+        time.sleep(0.3)
+        (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
+        print(f"ok evening   {len(dusk['rows'])} day rows, brief {dusk['brief']!r}, "
+              f"journal saved, deck {dusk['track']!r}", flush=True)
         mode_shots: dict[str, int] = {}
         for b in modes["buttons"]:
             cdp.click(b["x"], b["y"])

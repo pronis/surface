@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import caps, dial, morning, sources
+from hai_surface import caps, day, dial, morning, sources
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -683,3 +683,28 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
         assert answer["value"] == {"owner": "Ada", "mail": {}}
     else:
         assert "may not read the mail" in answer["value"]["error"]
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+@pytest.mark.parametrize(("message", "answer_name", "stub"), [
+    ({"type": "day"}, "day.read", "read"),
+    ({"type": "journal.save", "text": "a good day"}, "journal.saved", "save"),
+])
+async def test_only_the_cockpit_reads_the_day_and_writes_the_journal(
+        monkeypatch, token, allowed, message, answer_name, stub):
+    """The journal lands in the owner's vault: no coding agent may write it."""
+    monkeypatch.setattr(day, stub, lambda *args: {"stub": stub})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps(message))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == answer_name
+    if allowed:
+        assert answer["value"] == {"stub": stub}
+    else:
+        assert "may not" in answer["value"]["error"]

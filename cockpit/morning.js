@@ -15,7 +15,13 @@
    line by line and the music fades up. `hai.dawn` holds the day it last ran;
    modes.js reads the same key to open the page on Morning the first time the
    cockpit is opened before noon. The music follows the page: Coding and
-   Research each have their own track (the three from the nexus prototype). */
+   Research each have their own track (the three from the nexus prototype).
+
+   From 17:00 the same page turns to the evening (`phase()`): the ring goes
+   violet, the mail panel shows what the day held, and a journal box saves
+   into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
+     -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs, journal}
+     -> {"type":"journal.save", text}  <- CUSTOM journal.saved {note, appended} | {error} */
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,9 +36,15 @@ const TRACKS = {
   morning: { src: "music/morning.mp3", title: "Morning Coffee", artist: "Lofi Music Library" },
   coding: { src: "music/coding.mp3", title: "Hypnotic Synth Arpeggios", artist: "Pixabay" },
   research: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
+  evening: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
 };
 const DAWN_KEY = "hai.dawn";
 const VOLUME_KEY = "hai.volume";
+// "dawn" or "dusk" pins the phase instead of the clock: the selftest's handle.
+const PHASE_KEY = "hai.phase";
+// An unsaved journal entry survives a reload.
+const DRAFT_KEY = "hai.journal.draft";
+const DUSK_HOUR = 17;
 const REFRESH_MS = 5 * 60 * 1000;
 // Older than this, the brief says Thunderbird has not fetched in a while.
 const STALE_MS = 3 * 3600 * 1000;
@@ -40,14 +52,18 @@ const MAIL_ROWS = 14;
 const BARS = 128;
 const TEAL = [0, 229, 204];
 const AMBER = [245, 158, 11];
+const VIOLET = [139, 92, 246];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let send = null;
 let last = null;
 let trackId = "morning";
+// null until the first play; false once the context refused to run, and the
+// element then plays on its own (no spectrum, but sound).
 let graph = null;
 let playing = false;
 let bootAt = 0;
+let lastDay = null;
 
 function stored(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -56,13 +72,27 @@ function store(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode: this load only */ }
 }
 const today = () => new Date().toDateString();
+
+// Time-based for now: the evening runs from DUSK_HOUR until 04:00.
+function phase() {
+  const pinned = stored(PHASE_KEY);
+  if (pinned === "dawn" || pinned === "dusk") return pinned;
+  const h = new Date().getHours();
+  return h >= DUSK_HOUR || h < 4 ? "dusk" : "dawn";
+}
+// The Morning page plays the evening's track once the day is over.
+const trackFor = (mode) => (mode === "morning" && phase() === "dusk" ? "evening" : mode);
 const visible = (el) => !!el && (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null);
 
 // -- music -----------------------------------------------------------------
 
-const audio = new Audio();
-audio.loop = true;
-audio.preload = "none";
+function newAudio() {
+  const a = new Audio();
+  a.loop = true;
+  a.preload = "none";
+  return a;
+}
+let audio = newAudio();
 
 function volume() {
   const v = Number(stored(VOLUME_KEY));
@@ -73,7 +103,7 @@ function volume() {
 // every fade), so the ring keeps drawing the music at any volume. Built on
 // the first play: an AudioContext made before a gesture starts suspended.
 function ensureGraph() {
-  if (graph) return graph;
+  if (graph !== null) return graph || null;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
   const ctx = new Ctx();
@@ -112,8 +142,15 @@ async function play(fadeSeconds = 1.2) {
   const g = ensureGraph();
   const src = new URL(TRACKS[trackId].src, location.href).href;
   if (audio.src !== src) audio.src = src;
+  const gesture = navigator.userActivation?.isActive !== false;
   try {
-    if (g) await g.ctx.resume();
+    if (g) {
+      // WebKit can hold a context "interrupted", its resume() never settling,
+      // and the element routed through it is then silent. Under a click that
+      // is not autoplay policy: give up the spectrum and keep the sound.
+      await Promise.race([g.ctx.resume(), new Promise((r) => setTimeout(r, 1500))]);
+      if (g.ctx.state !== "running" && gesture) unroute();
+    }
     await audio.play();
   } catch {
     // A browser that wants a gesture first: the button asks for the click.
@@ -126,6 +163,16 @@ async function play(fadeSeconds = 1.2) {
   showTrack();
 }
 
+function unroute() {
+  console.warn("morning: audio context stuck in", graph.ctx.state, "- playing without the spectrum");
+  graph.ctx.close().catch(() => {});
+  graph = false;
+  const src = audio.src;
+  audio.pause();
+  audio = newAudio();
+  audio.src = src;
+}
+
 function pause() {
   playing = false;
   fade(0, 0.35);
@@ -136,8 +183,9 @@ function pause() {
 // The music follows the page: switching to Coding crossfades to its track.
 // A page with no track of its own keeps whatever is playing.
 function follow(mode) {
-  if (!TRACKS[mode] || mode === trackId) return;
-  trackId = mode;
+  const want = trackFor(mode);
+  if (!TRACKS[want] || want === trackId) return;
+  trackId = want;
   if (!playing) { showTrack(); return; }
   fade(0, 0.6);
   setTimeout(() => {
@@ -160,6 +208,7 @@ function tick() {
   $("dawn-clock").dateTime = now.toISOString();
   $("dawn-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(last?.owner);
+  if (document.body.dataset.phase !== phase()) applyPhase();
 }
 
 function typeGreeting() {
@@ -191,7 +240,7 @@ function wake() {
 }
 
 function maybeWake() {
-  if (stored(DAWN_KEY) !== today() && visible($("dawn"))) wake();
+  if (phase() === "dawn" && stored(DAWN_KEY) !== today() && visible($("dawn"))) wake();
 }
 
 // -- the ring ------------------------------------------------------------------
@@ -245,7 +294,7 @@ function draw(now) {
     if (i / BARS > sweep) break;
     const len = 4 + levels[k] * r * 0.42;
     // Teal at the top, warming to amber at the bottom: sunrise under the clock.
-    const [R, G, B] = mix(TEAL, AMBER, (1 - Math.cos(a + Math.PI / 2)) / 2);
+    const [R, G, B] = mix(TEAL, document.body.dataset.phase === "dusk" ? VIOLET : AMBER, (1 - Math.cos(a + Math.PI / 2)) / 2);
     ctx.strokeStyle = `rgba(${R},${G},${B},${0.35 + levels[k] * 0.65})`;
     ctx.lineWidth = Math.max(1.5, (Math.PI * 2 * r) / BARS * 0.42);
     ctx.beginPath();
@@ -279,7 +328,7 @@ function draw(now) {
     ctx.arc(cx, cy, r * 1.46, spin + offset, spin + offset + 0.7 * sweep);
     ctx.stroke();
   }
-  ctx.strokeStyle = "rgba(245,158,11,.25)";
+  ctx.strokeStyle = document.body.dataset.phase === "dusk" ? "rgba(139,92,246,.3)" : "rgba(245,158,11,.25)";
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.9, -spin * 1.6, -spin * 1.6 + 1.1 * sweep);
   ctx.stroke();
@@ -379,6 +428,89 @@ function renderMail(mail) {
     : "";
 }
 
+// -- the evening ---------------------------------------------------------------
+
+function applyPhase() {
+  const p = phase();
+  document.body.dataset.phase = p;
+  const dusk = p === "dusk";
+  $("journal").hidden = !dusk;
+  $("mail-list").hidden = dusk;
+  $("day-list").hidden = !dusk;
+  $("mail-note").hidden = dusk;
+  // The heading's own text node: edit.js appends its buttons into the same h2.
+  const h2 = document.querySelector('[data-surface="mail"] h2');
+  const label = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+  if (label) label.textContent = dusk ? "The day " : "Mail ";
+  if (dusk && send) send({ type: "day" });
+  follow(document.body.dataset.mode);
+  renderBrief();
+}
+
+function hours(seconds) {
+  const m = Math.round(seconds / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`;
+}
+
+function mailToday(mail) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  return (mail?.accounts || []).flatMap((a) => a.messages)
+    .filter((m) => m.date && new Date(m.date) >= start).length;
+}
+
+function renderBrief() {
+  if (phase() === "dawn") {
+    if (last) $("dawn-brief").textContent = brief(last.mail);
+    return;
+  }
+  if (!lastDay) { $("dawn-brief").textContent = "Gathering the day…"; return; }
+  const parts = [];
+  if (lastDay.activity) parts.push(`${hours(lastDay.activity.active_s)} at the desk`);
+  const commits = lastDay.commits.reduce((n, r) => n + r.subjects.length, 0);
+  if (commits) parts.push(`${commits} commits across ${lastDay.commits.length} repositories`);
+  $("dawn-brief").textContent = parts.length ? `${parts.join(", ")}.` : "A quiet day, by what the box saw.";
+  if (!lastDay.journal.on) {
+    $("journal-status").textContent = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
+  }
+}
+
+// The day in the mail panel's place, in the mail rows' own shape.
+function renderDay(d) {
+  const items = [];
+  const row = (title, right, sub) => {
+    const li = node("li", "mail-row");
+    li.style.setProperty("--i", String(items.length));
+    const top = node("div", "mail-top");
+    top.append(node("b", "mail-from", title), node("span", "mail-when", right));
+    li.append(top);
+    if (sub) {
+      const bottom = node("div", "mail-bottom");
+      bottom.append(node("span", "mail-subject", sub));
+      li.append(bottom);
+    }
+    items.push(li);
+  };
+  if (d.commits.length) {
+    items.push(node("li", "mail-section", "Work"));
+    for (const r of d.commits) row(r.repo, `${r.subjects.length}`, r.subjects.slice(0, 3).join("; "));
+  }
+  if (d.activity) {
+    items.push(node("li", "mail-section", `At the desk, ${hours(d.activity.active_s)}`));
+    for (const [app, s] of d.activity.apps) row(app, hours(s));
+  }
+  if (d.runs.count) {
+    items.push(node("li", "mail-section", "Agents"));
+    row(`${d.runs.count} coding and research run${d.runs.count === 1 ? "" : "s"}`, `$${d.runs.cost_usd.toFixed(2)}`);
+  }
+  if (last?.mail) {
+    items.push(node("li", "mail-section", "Mail"));
+    row(`${mailToday(last.mail)} arrived today`, "");
+  }
+  if (!items.length) items.push(node("li", "empty", "Nothing recorded today."));
+  $("day-list").replaceChildren(...items);
+}
+
 // -- wiring ------------------------------------------------------------------
 
 export function initMorning(sendFn) {
@@ -399,11 +531,22 @@ export function initMorning(sendFn) {
   $("dawn-clock").onclick = wake;
   $("dawn-clock").title = "Run the morning sequence again";
 
-  trackId = TRACKS[document.body.dataset.mode] ? document.body.dataset.mode : "morning";
+  const entry = $("journal-entry");
+  entry.value = stored(DRAFT_KEY) || "";
+  entry.oninput = () => store(DRAFT_KEY, entry.value);
+  $("journal").onsubmit = (e) => {
+    e.preventDefault();
+    if (!entry.value.trim()) { $("journal-status").textContent = "Write something first."; return; }
+    const sent = send({ type: "journal.save", text: entry.value });
+    $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
+  };
+
+  applyPhase();
+  trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
   showTrack();
   tick();
   setInterval(tick, 1000);
-  setInterval(() => send({ type: "morning" }), REFRESH_MS);
+  setInterval(() => send({ type: phase() === "dusk" ? "day" : "morning" }), REFRESH_MS);
 
   new MutationObserver(() => {
     follow(document.body.dataset.mode);
@@ -420,6 +563,30 @@ export function morningRead(value) {
   }
   last = value;
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
-  $("dawn-brief").textContent = brief(value.mail);
   renderMail(value.mail);
+  renderBrief();
+  if (lastDay) renderDay(lastDay);
+}
+
+export function dayRead(value) {
+  if (value.error) {
+    $("dawn-brief").textContent = value.error;
+    return;
+  }
+  lastDay = value;
+  renderBrief();
+  renderDay(value);
+}
+
+export function journalSaved(value) {
+  const status = $("journal-status");
+  if (value.error) {
+    status.textContent = value.error;
+    return;
+  }
+  status.textContent = value.appended
+    ? `Added to ${value.note} in the Daily Journal.`
+    : `Saved as ${value.note} in the Daily Journal.`;
+  $("journal-entry").value = "";
+  store(DRAFT_KEY, "");
 }

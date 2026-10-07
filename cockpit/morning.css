@@ -68,6 +68,31 @@
 .deck-track span { font-size: var(--fs-1); color: var(--dim); }
 .deck-volume { flex: none; width: 96px; accent-color: rgb(var(--teal)); }
 
+/* -- the evening (from 17:00, morning.js phase) ------------------------------
+   The horizon turns violet; the journal box takes the space under the brief. */
+body[data-phase="dusk"] .dawn {
+  background:
+    radial-gradient(70% 38% at 50% 108%, rgba(var(--violet), .18), transparent 70%),
+    radial-gradient(60% 50% at 50% 42%, rgba(var(--teal), .04), transparent 70%),
+    var(--layer-1);
+}
+.journal { align-self: stretch; display: flex; flex-direction: column; gap: 6px; margin: 0 12px 10px; text-align: left; }
+.journal[hidden] { display: none; }
+.journal-ask { font: 300 var(--fs-4) var(--sans); color: var(--ink); }
+.journal textarea {
+  resize: vertical; min-height: 84px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-2); color: var(--ink); font: 400 var(--fs-3)/1.5 var(--sans);
+}
+.journal textarea:focus-visible { outline: 1px solid rgba(var(--violet), .7); outline-offset: 1px; }
+.journal-foot { display: flex; align-items: center; gap: 10px; }
+.journal-status { flex: 1; min-width: 0; font-size: var(--fs-1); color: var(--dim); }
+.journal-save {
+  flex: none; padding: 6px 14px; border-radius: var(--r-s); cursor: pointer; font: 500 var(--fs-2) var(--sans);
+  border: 1px solid rgba(var(--violet), .55); background: rgba(var(--violet), .14); color: var(--ink);
+}
+.journal-save:hover, .journal-save:focus-visible { background: rgba(var(--violet), .26); }
+.day-list[hidden], .mail-list[hidden] { display: none; }
+
 /* -- mail ------------------------------------------------------------------- */
 
 .mail h2 .mail-synced {
@@ -97,7 +122,7 @@
 }
 .mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
 .mail-note { margin: 8px 12px 10px; font-size: var(--fs-1); color: var(--dim); line-height: 1.5; }
-.mail-note:empty { display: none; }
+.mail-note:empty, .mail-note[hidden] { display: none; }
 
 /* -- the wake sequence (morning.js wake) -------------------------------------
    Classes on body for four seconds; the global reduced-motion rule in

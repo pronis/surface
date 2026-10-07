@@ -388,6 +388,26 @@ systemctl --user daemon-reload && systemctl --user restart hai-surface
 Only the cockpit's own socket may read the mail: a coding agent holds the
 `surface` token and is refused.
 
+**The evening.** From 17:00 the same page turns to the end of the day
+(`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail
+panel becomes *The day* — commits made today in every repository under the
+code root, time at the desk and the applications it went to (from
+ActivityWatch, when it runs), and the coding and research runs — and a box asks
+how the day was. *Save to journal* writes `YYYY-MM-DD.md` into
+`HAI_JOURNAL_DIR`: the first save of a day writes the day's summary and the
+entry, later saves add under their own time heading, and nothing already in the
+note is replaced. Without `HAI_JOURNAL_DIR` the journal is off and the page says
+so. The code root is the directory hai-os is checked out in; `HAI_CODE_ROOT`
+names another.
+
+```sh
+echo 'HAI_JOURNAL_DIR=~/Documents/Notes/Daily Journal' >> ~/.config/hai/surface.env
+systemctl --user restart hai-surface
+```
+
+`localStorage` key `hai.phase` set to `dawn` or `dusk` pins the page to one
+half whatever the hour.
+
 **Design system.** `cockpit/style.css` opens with one `:root` token block and
 every rule below it draws from that block, so the page's look is set in one
 place. The palette is the avatar ring's own state hues (`avatar/body.js`):

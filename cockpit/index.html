@@ -456,6 +456,15 @@ try {
     </div>
     <p id="dawn-hello" class="dawn-hello"></p>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
+    <!-- The evening's journal (morning.js, day.py): shown from 17:00. -->
+    <form id="journal" class="journal" hidden>
+      <label for="journal-entry" class="journal-ask">How was today?</label>
+      <textarea id="journal-entry" rows="4" maxlength="20000" placeholder="A few lines for the Daily Journal"></textarea>
+      <div class="journal-foot">
+        <span id="journal-status" class="journal-status" aria-live="polite"></span>
+        <button type="submit" class="journal-save">Save to journal</button>
+      </div>
+    </form>
     <div id="deck" class="deck">
       <button id="deck-play" class="deck-play" type="button">▶</button>
       <div class="deck-track"><b id="deck-title"></b><span id="deck-artist"></span></div>
@@ -466,6 +475,7 @@ try {
   <section class="panel mail" data-surface="mail">
     <h2>Mail <span id="mail-synced" class="mail-synced"></span></h2>
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
+    <ol id="day-list" class="mail-list day-list" hidden></ol>
     <p id="mail-note" class="mail-note"></p>
   </section>
 </div>

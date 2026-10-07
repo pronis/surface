@@ -27,7 +27,7 @@ import { initResearch, researchList, researchRead, researchStarted, researchDone
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
-import { initMorning, morningRead } from "./morning.js";
+import { dayRead, initMorning, journalSaved, morningRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -1825,6 +1825,10 @@ function custom(ev) {
     jobsSaved(value);
   } else if (ev.name === "morning.read") {
     morningRead(value);
+  } else if (ev.name === "day.read") {
+    dayRead(value);
+  } else if (ev.name === "journal.saved") {
+    journalSaved(value);
   }
 }
 

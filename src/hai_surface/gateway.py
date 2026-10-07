@@ -22,6 +22,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import (
     caps,
     coding,
+    day,
     dial,
     jobs,
     layout,
@@ -608,6 +609,13 @@ class Gateway:
             # The Morning page's greeting and mail (morning.py), read off
             # Thunderbird's offline store for the cockpit alone.
             await self.private(connection, "morning.read", lambda: self.read_morning(client))
+        elif kind == "day":
+            # The evening half of that page (day.py): commits, desk time, runs.
+            await self.private(connection, "day.read", lambda: self.read_day(client))
+        elif kind == "journal.save":
+            # Writes into the owner's vault, so the cockpit's alone too.
+            await self.private(connection, "journal.saved",
+                               lambda: self.save_journal(client, message.get("text")))
         elif kind == "tailnet":
             # The dots under the face: the server node and anyone else online.
             await self.private_async(connection, "tailnet.read", tailnet.read)
@@ -791,6 +799,18 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the mail")
         return morning.read()
+
+    def read_day(self, client):
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not read the day")
+        return day.read()
+
+    def save_journal(self, client, text):
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not write the journal")
+        if not isinstance(text, str):
+            raise ValueError("journal.save needs a text")
+        return day.save(text)
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None

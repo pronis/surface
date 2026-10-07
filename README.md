@@ -388,6 +388,32 @@ systemctl --user daemon-reload && systemctl --user restart hai-surface
 Only the cockpit's own socket may read the mail: a coding agent holds the
 `surface` token and is refused.
 
+**The briefing.** Under the greeting the local model writes two to four
+sentences of direction for the day, and the page shows a quote beneath it
+(`src/hai_surface/brief.py`). The model is the local one (`hai-local`, Nemotron
+Nano behind llama-server), reached through hai-context as the `surface`
+principal and never with an escalation header, so it cannot reach a paid model
+or cost anything. It is grounded in the Markdown files named in
+`HAI_BRIEF_FILES` (paths separated by `:`, `~` expanded, each cut to 6000
+characters, a missing one skipped and named), yesterday's commits and desk time
+and the night's mail count; that text is sent as delimited data, never as
+instructions, and never logged. The quote is not the model's: it is picked by
+date from `src/hai_surface/quotes.json`, public-domain wording only (Long's
+Marcus Aurelius and Epictetus, Gummere's Seneca, Thoreau, Emerson). In the
+evening the same model writes a short reflection on the day above the journal
+box; saving the journal writes it into a new note as its own section, `##
+Reflection #llmwritten`, between *The day* and *Journal*. Each text is written
+once per day and cached in `~/.local/state/hai/brief/YYYY-MM-DD.json`
+(`XDG_STATE_HOME` respected); the page shows "Thinking about today…" meanwhile
+(about ten seconds on this box once the model is loaded), one plain line when
+the model could not answer, and a small ↻ to write it again. Only the cockpit's
+socket may ask for it, since the files are private.
+
+```sh
+echo 'HAI_BRIEF_FILES=~/path/to/Focus.md:~/path/to/Plan.md' >> ~/.config/hai/surface.env
+systemctl --user restart hai-surface
+```
+
 **The evening.** From 17:00 the same page turns to the end of the day
 (`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail
 panel becomes *The day* — commits made today in every repository under the

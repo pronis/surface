@@ -61,6 +61,7 @@ own rules are in `../CLAUDE.md`.
 - The Coder panel runs hai-os's `background/coder.py --goal` as a subprocess (`src/hai_surface/coding.py`), never an import; its result is read back from `~/.local/state/hai/coder/runs/<run>/result.json`.
 - `coding.run` and `library.save` are refused to every principal but `cockpit`: each omp child, the coder's own executor included, holds the `surface` token and reaches this socket on 127.0.0.1.
 - `morning` (the owner's mail) is refused to every principal but `cockpit` too; its `X-Mozilla-Status` read flags are not kept current by Thunderbird, so the page never shows an unread count (`src/hai_surface/morning.py`, D.70).
+- The Morning briefing (`brief.py`) reaches the local model only through hai-context as `surface` with no `x-hai-escalate` header, takes the owner's files as delimited user-message data, and is refused to every principal but `cockpit`; its quotes come from `quotes.json`, never the model.
 - The Morning page's first-open-of-the-day redirect and wake sequence key on `hai.dawn` in localStorage; `cockpit/selftest.py` seeds it on every document so no leg depends on the time of day.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
 - `Remembered facts` is the engine's `memory_facts.jsonl`, outside every repo (`facts.py`): a save sends the text the editor opened with as `base` and is merged against the store under the engine's flock, never written over it.

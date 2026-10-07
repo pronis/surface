@@ -27,7 +27,7 @@ import { initResearch, researchList, researchRead, researchStarted, researchDone
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
-import { dayRead, initMorning, journalSaved, morningRead } from "./morning.js";
+import { briefAsk, briefRead, dayRead, initMorning, journalSaved, morningRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -129,6 +129,12 @@ function readToken() {
 const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
 const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
 const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000).toLocaleTimeString([], { hour12: false });
+/** A GGUF filename as the model's name: no extension, quant, build tag or
+ *  all-caps publisher prefix ("NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf" →
+ *  "Nemotron 3 Nano 4B"). */
+const shortModel = (file) => file.replace(/\.gguf$/i, "")
+  .replace(/[-.](?:I?Q\d|F16|BF16|F32)[\w]*$/i, "").replace(/-UD$/i, "")
+  .replace(/^[A-Z]{4,}-(?=.)/, "").replace(/[-_]/g, " ");
 
 function node(tag, cls, txt) {
   const n = document.createElement(tag);
@@ -1151,15 +1157,16 @@ function renderModels() {
   const local = node("optgroup");
   local.label = "local";
   for (const m of value.local || []) {
-    // The filename is what is on disk; the menu shows the model. `.gguf` is
-    // true of every entry in the group and the quant rides behind a middot, so
-    // the name that identifies it is not pushed off the menu's width cap by a
-    // file extension. The whole filename stays, in the option's own tooltip.
+    // The filename is what is on disk; the menu shows the model. The header
+    // has room for a name, not a filename: the extension, the quant, the
+    // publisher's all-caps prefix and the "UD" build tag are dropped, so
+    // "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf" reads "Nemotron 3 Nano 4B".
+    // The whole filename stays, in the option's own tooltip.
     // ✓ marks the model "load when needed" applies to: it answers, but only
     // holds its memory while it is being asked.
     const option = node("option", null,
       (value.on_demand && m.active ? "✓ " : "") +
-      m.name.replace(/\.gguf$/i, "").replace(/-((?:I?Q\d|F16|BF16)[\w_]*)$/i, " · $1"));
+      shortModel(m.name));
     option.value = m.id;
     option.title = m.name;
     local.append(option);
@@ -1423,6 +1430,8 @@ function connect() {
     socket.send(JSON.stringify({ type: "tailnet" }));
     // The Morning page's greeting and mail; morning.js asks again on its own timer.
     socket.send(JSON.stringify({ type: "morning" }));
+    // The local model's text for the Morning page, written once a day and cached.
+    briefAsk();
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
@@ -1825,6 +1834,8 @@ function custom(ev) {
     jobsSaved(value);
   } else if (ev.name === "morning.read") {
     morningRead(value);
+  } else if (ev.name === "brief.read") {
+    briefRead(value);
   } else if (ev.name === "day.read") {
     dayRead(value);
   } else if (ev.name === "journal.saved") {

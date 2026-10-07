@@ -71,3 +71,16 @@ def test_summary_names_desk_time_commits_and_runs():
                     "- 7 commits in 1 repositories:\n"
                     "  - hai-os: c0; c1; c2; c3; c4 (+2 more)\n"
                     "- 2 agent runs (coding and research), $0.40.")
+
+
+def test_a_past_day_stops_at_its_own_midnight(tmp_path):
+    repo = tmp_path / "code" / "proj"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "me@example.com")
+    git(repo, "config", "user.name", "Me")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "yesterday's", when="2026-10-06T12:00:00")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "today's", when="2026-10-07T09:00:00")
+    today = day.midnight(NOW)
+    found = day.commits(tmp_path / "code", day.midnight(today.replace(day=6)), today)
+    assert found == [{"repo": "proj", "subjects": ["yesterday's"]}]

@@ -20,6 +20,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
+    brief,
     caps,
     coding,
     day,
@@ -213,6 +214,7 @@ class Gateway:
         log: SessionLog | None = None,
     ) -> None:
         self.config = config
+        self._brief_tasks: set[asyncio.Task] = set()
         self.translator = translator or Translator(raw=config.raw)
         self.state = SurfaceState()
         self._chat = chat
@@ -612,6 +614,12 @@ class Gateway:
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             await self.private(connection, "day.read", lambda: self.read_day(client))
+        elif kind == "brief":
+            # The local model's start-of-day direction or evening reflection
+            # (brief.py). Slow, so it runs beside the socket's other messages.
+            self._background(self.private(
+                connection, "brief.read",
+                lambda: self.read_brief(client, message.get("part"), message.get("force"))))
         elif kind == "journal.save":
             # Writes into the owner's vault, so the cockpit's alone too.
             await self.private(connection, "journal.saved",
@@ -805,12 +813,28 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not read the day")
         return day.read()
 
+    def read_brief(self, client, part, force):
+        # The model reads the owner's private files and mail: the cockpit alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not read the brief")
+        return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
+
+    def _background(self, coro) -> None:
+        async def quietly() -> None:
+            # The page may have closed while the model was thinking.
+            with contextlib.suppress(ConnectionClosed):
+                await coro
+
+        task = asyncio.create_task(quietly())
+        self._brief_tasks.add(task)
+        task.add_done_callback(self._brief_tasks.discard)
+
     def save_journal(self, client, text):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not write the journal")
         if not isinstance(text, str):
             raise ValueError("journal.save needs a text")
-        return day.save(text)
+        return day.save(text, reflection=brief.reflection())
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None

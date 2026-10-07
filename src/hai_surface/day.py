@@ -69,9 +69,10 @@ def repositories(root: Path) -> list[Path]:
     return sorted(set(found))
 
 
-def commits(root: Path, since: datetime) -> list[dict]:
-    """Today's commits per repository, newest first, by whoever this checkout
-    commits as. Repositories with none are left out."""
+def commits(root: Path, since: datetime, until: datetime | None = None) -> list[dict]:
+    """Commits since `since` (and before `until`, for a past day) per repository,
+    newest first, by whoever this checkout commits as. Repositories with none
+    are left out."""
     out = []
     for repo in repositories(root):
         try:
@@ -80,6 +81,7 @@ def commits(root: Path, since: datetime) -> list[dict]:
             log = subprocess.run(
                 ["git", "-C", str(repo), "log", "--all", "--no-merges",
                  f"--since={since.isoformat()}", "--format=%s",
+                 *([f"--until={until.isoformat()}"] if until else []),
                  *([f"--author={me}"] if me else [])],
                 capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired):
@@ -90,19 +92,20 @@ def commits(root: Path, since: datetime) -> list[dict]:
     return sorted(out, key=lambda r: -len(r["subjects"]))
 
 
-def _events(bucket: str, start: datetime) -> list[dict]:
-    url = f"{AW_URL}/buckets/{bucket}/events?start={start.isoformat()}&limit=-1"
+def _events(bucket: str, start: datetime, end: datetime | None = None) -> list[dict]:
+    span = f"start={start.isoformat()}" + (f"&end={end.isoformat()}" if end else "")
+    url = f"{AW_URL}/buckets/{bucket}/events?{span}&limit=-1"
     with urllib.request.urlopen(url.replace("+", "%2B"), timeout=5) as response:
         return json.load(response)
 
 
-def activity(start: datetime) -> dict | None:
+def activity(start: datetime, end: datetime | None = None) -> dict | None:
     """Seconds at the desk (ActivityWatch's not-afk time) and the applications
     with the most focused time. None when ActivityWatch is not running."""
     host = socket.gethostname()
     try:
-        afk = _events(f"aw-watcher-afk_{host}", start)
-        windows = _events(f"aw-watcher-window_{host}", start)
+        afk = _events(f"aw-watcher-afk_{host}", start, end)
+        windows = _events(f"aw-watcher-window_{host}", start, end)
     except (OSError, ValueError):
         return None
     active = sum(e["duration"] for e in afk if e.get("data", {}).get("status") == "not-afk")
@@ -144,7 +147,7 @@ def summary(day: dict) -> str:
     return "\n".join(lines) or "- Nothing recorded."
 
 
-def save(text: str, now: datetime | None = None) -> dict:
+def save(text: str, now: datetime | None = None, reflection: str | None = None) -> dict:
     folder = journal_dir()
     if folder is None:
         raise ValueError("no journal folder: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env")
@@ -160,9 +163,13 @@ def save(text: str, now: datetime | None = None) -> dict:
         with note.open("a", encoding="utf-8") as f:
             f.write(f"\n### {now:%H:%M}\n\n{text}\n")
         return {"note": note.name, "appended": True}
+    # The reflection is the local model's: its own section, tagged as the
+    # vault tags a machine-written part, between the day's facts and the owner's words.
+    machine = f"## Reflection #llmwritten\n\n{reflection}\n\n" if reflection else ""
     body = (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
             f'categories: ["[[{folder.name}]]"]\n---\n\n'
-            f"## The day\n\n{summary(read(now))}\n\n## Journal\n\n### {now:%H:%M}\n\n{text}\n")
+            f"## The day\n\n{summary(read(now))}\n\n{machine}"
+            f"## Journal\n\n### {now:%H:%M}\n\n{text}\n")
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
         f.write(body)

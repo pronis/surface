@@ -21,7 +21,13 @@
    violet, the mail panel shows what the day held, and a journal box saves
    into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
      -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs, journal}
-     -> {"type":"journal.save", text}  <- CUSTOM journal.saved {note, appended} | {error} */
+     -> {"type":"journal.save", text}  <- CUSTOM journal.saved {note, appended} | {error}
+
+   The local model writes one short text per part per day (src/hai_surface/brief.py):
+     -> {"type":"brief", part:"dawn"|"dusk", force?}
+     <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
+   The direction (dawn, with the day's quote) sits under the greeting; the
+   reflection (dusk) above the journal form. Model text is textContent too. */
 
 const $ = (id) => document.getElementById(id);
 
@@ -64,6 +70,8 @@ let graph = null;
 let playing = false;
 let bootAt = 0;
 let lastDay = null;
+// The latest brief.read per part; a part not yet answered is "pending".
+const briefs = { dawn: null, dusk: null };
 
 function stored(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -152,8 +160,9 @@ async function play(fadeSeconds = 1.2) {
       if (g.ctx.state !== "running" && gesture) unroute();
     }
     await audio.play();
-  } catch {
+  } catch (e) {
     // A browser that wants a gesture first: the button asks for the click.
+    console.warn("morning: play refused:", e.name, e.message, "context", g ? g.ctx.state : "none");
     $("deck").classList.add("ask");
     return;
   }
@@ -442,9 +451,52 @@ function applyPhase() {
   const h2 = document.querySelector('[data-surface="mail"] h2');
   const label = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (label) label.textContent = dusk ? "The day " : "Mail ";
+  $("direction").hidden = dusk;
+  $("reflection").hidden = !dusk;
   if (dusk && send) send({ type: "day" });
   follow(document.body.dataset.mode);
   renderBrief();
+  askBrief();
+}
+
+// -- the local model's texts -----------------------------------------------------
+
+// Asks for the current phase's text once; the gateway caches it per day, so
+// asking again is cheap. `force` writes it again.
+function askBrief(force = false) {
+  const part = phase();
+  const have = briefs[part];
+  // A page left open past midnight holds yesterday's text: ask again.
+  const fresh = have === "pending" || (have && have.date === localDate());
+  if (!send || (fresh && !force)) return;
+  if (!send({ type: "brief", part, force })) return;
+  briefs[part] = "pending";
+  renderGenerated();
+}
+
+const localDate = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+function renderGenerated() {
+  const dusk = phase() === "dusk";
+  const part = dusk ? "dusk" : "dawn";
+  const value = briefs[part];
+  const pending = value === "pending";
+  const label = dusk ? "reflection" : "direction";
+  const text = !value ? "" : pending ? (dusk ? "Thinking about the day…" : "Thinking about today…")
+    : value.error ? `The ${dusk ? "evening reflection" : "morning direction"} could not be written: ${value.error}.`
+      : value.text;
+  $(`${label}-text`).textContent = text;
+  $(`${label}-again`).hidden = !value || pending;
+  $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error);
+  const quote = !dusk && value && value.quote;
+  $("direction-quote").hidden = !quote;
+  if (quote) {
+    $("quote-text").textContent = quote.text;
+    $("quote-by").textContent = `${quote.author}, ${quote.work}`;
+  }
 }
 
 function hours(seconds) {
@@ -528,6 +580,8 @@ export function initMorning(sendFn) {
     if (playing) fade(Number(slider.value), 0.08);
   };
   $("deck-play").onclick = () => (playing ? pause() : play());
+  $("direction-again").onclick = () => askBrief(true);
+  $("reflection-again").onclick = () => askBrief(true);
   $("dawn-clock").onclick = wake;
   $("dawn-clock").title = "Run the morning sequence again";
 
@@ -546,7 +600,7 @@ export function initMorning(sendFn) {
   showTrack();
   tick();
   setInterval(tick, 1000);
-  setInterval(() => send({ type: phase() === "dusk" ? "day" : "morning" }), REFRESH_MS);
+  setInterval(() => { send({ type: phase() === "dusk" ? "day" : "morning" }); askBrief(); }, REFRESH_MS);
 
   new MutationObserver(() => {
     follow(document.body.dataset.mode);
@@ -566,6 +620,18 @@ export function morningRead(value) {
   renderMail(value.mail);
   renderBrief();
   if (lastDay) renderDay(lastDay);
+}
+
+export function briefRead(value) {
+  // Whichever part came back is kept; only the current phase's is drawn.
+  if (value.part in briefs) briefs[value.part] = value;
+  renderGenerated();
+}
+
+// The socket opened (again): ask for the text that has not come yet.
+export function briefAsk() {
+  for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
+  askBrief();
 }
 
 export function dayRead(value) {

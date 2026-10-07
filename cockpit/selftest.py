@@ -374,6 +374,17 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False},
 }
 JOURNAL_SAVES: list[str] = []
+#: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
+#: part, and the asks it saw. Markup in every text proves they render as text.
+BRIEF = {
+    "dawn": {"part": "dawn", "date": "2000-01-01",
+             "text": "Begin with <b>the gate</b>, then the mail.",
+             "quote": {"text": "Dig <i>within</i>.", "author": "Ada <u>L.</u>",
+                       "work": "Notes <s>1</s>"}},
+    "dusk": {"part": "dusk", "date": "2000-01-01",
+             "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
+}
+BRIEF_ASKS: list[dict] = []
 
 #: never finished (machine/install/setup_state.py's own shape). One blocking
 #: step and one that is not, so the banner's two different treatments — a red
@@ -801,6 +812,14 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "day":
                 reply = {"type": "CUSTOM", "name": "day.read", "value": DAY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "brief":
+                BRIEF_ASKS.append(message)
+                # The date is today's, as the page compares it to its own clock.
+                today = time.strftime("%Y-%m-%d")
+                reply = {"type": "CUSTOM", "name": "brief.read",
+                         "value": {**BRIEF[message.get("part")], "date": today}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "journal.save":
@@ -3003,10 +3022,15 @@ def main() -> int:
             " brief: document.getElementById('dawn-brief').textContent,"
             " hello: document.getElementById('dawn-hello').textContent,"
             " note: document.getElementById('mail-note').textContent,"
+            " direction: document.getElementById('direction-text').textContent,"
+            " quote: document.getElementById('quote-text').textContent,"
+            " by: document.getElementById('quote-by').textContent,"
+            " injected_brief: document.querySelectorAll('#direction b, #direction i,"
+            "  #direction u, #direction s').length,"
             " clock: document.getElementById('dawn-clock').textContent,"
             " ring: document.getElementById('dawn-ring').width,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100, 5)
+            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"], 5)
         want_rows = [["Grace", True], ["<b>Mallory</b>", True], ["Linus", False]]
         if dawn["rows"] != want_rows or dawn["sections"] != ["Since last night", "Earlier"]:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
@@ -3014,6 +3038,10 @@ def main() -> int:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
         if dawn["brief"] != "2 new since last night, across 2 inboxes.":
             return fail(f"the brief did not count the night's mail: {dawn['brief']!r}")
+        if (dawn["direction"] != BRIEF["dawn"]["text"] or dawn["injected_brief"]
+                or dawn["quote"] != BRIEF["dawn"]["quote"]["text"]
+                or dawn["by"] != "Ada <u>L.</u>, Notes <s>1</s>"):
+            return fail(f"the direction or the quote did not render as plain text: {dawn}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
@@ -3034,14 +3062,28 @@ def main() -> int:
             "  .map((r) => r.textContent),"
             " mail: !document.getElementById('mail-list').hidden,"
             " journal: !document.getElementById('journal').hidden,"
+            " reflection: document.getElementById('reflection-text').textContent,"
+            " reflection_shown: !document.getElementById('reflection').hidden,"
+            " direction_shown: !document.getElementById('direction').hidden,"
+            " injected_brief: document.querySelectorAll('#reflection img').length,"
             " brief: document.getElementById('dawn-brief').textContent,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: d["journal"] and len(d["rows"]) >= 5, 5)
+            lambda d: d["journal"] and len(d["rows"]) >= 5 and d["reflection"], 5)
         want_day = ["hai-os", "loci", "konsole", "brave", "1 coding and research run"]
         if dusk["rows"][:5] != want_day or dusk["mail"] or not dusk["journal"]:
             return fail(f"the evening did not show the day in the mail's place: {dusk}")
         if dusk["brief"] != "3 h 05 at the desk, 3 commits across 2 repositories.":
             return fail(f"the evening brief did not sum the day: {dusk['brief']!r}")
+        if (dusk["reflection"] != BRIEF["dusk"]["text"] or dusk["injected_brief"]
+                or not dusk["reflection_shown"] or dusk["direction_shown"]):
+            return fail(f"the reflection did not render as plain text above the journal: {dusk}")
+        asks = [(a["part"], a.get("force")) for a in BRIEF_ASKS]
+        if ("dawn", False) not in asks or ("dusk", False) not in asks:
+            return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
+        cdp.evaluate("document.getElementById('reflection-again').click()")
+        until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
+        if True not in [a.get("force") for a in BRIEF_ASKS]:
+            return fail(f"the regenerate button did not ask for a new text: {BRIEF_ASKS}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
                      f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input'));"
@@ -3057,6 +3099,11 @@ def main() -> int:
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
+        # Back to the morning within a tick, so the shots after this one are the
+        # dawn page and not the evening still waiting for the clock to turn it.
+        until(lambda: cdp.evaluate(
+            "[document.body.dataset.phase, document.getElementById('direction-text').textContent]"),
+            lambda v: v[0] == "dawn" and v[1] == BRIEF["dawn"]["text"], 5)
         print(f"ok evening   {len(dusk['rows'])} day rows, brief {dusk['brief']!r}, "
               f"journal saved, deck {dusk['track']!r}", flush=True)
         mode_shots: dict[str, int] = {}

@@ -1822,7 +1822,9 @@ def main() -> int:
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
                        and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
-                       and len(s["page"]["stats"]) >= 2)
+                       and len(s["page"]["stats"]) >= 2
+                       # Graded after the side column's refit: see integration/selftest.py.
+                       and s["trust"]["clipped"] <= 0)
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)

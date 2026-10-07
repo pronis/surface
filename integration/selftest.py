@@ -326,7 +326,10 @@ def main() -> int:
         seen = cockpit.until(
             lambda: cdp.evaluate(SUMMARY),
             lambda s: len(s["rows"]) >= 8 and len(s["approvals"]) == 2
-            and len(s["senses"]) >= 1 and len(s["panels"]) >= 1, 30)
+            and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
+            # The side column refits after the rows land; one read under load
+            # caught the trust panel 9px short before it had (2026-10-07).
+            and s["trust"]["clipped"] <= 0, 30)
         problems = cockpit.check_render(seen) + cdp.errors
         if problems:
             return fail("; ".join(problems), seen)

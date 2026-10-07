@@ -48,7 +48,10 @@ const TRACKS = {
   evening: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
 };
 const DAWN_KEY = "hai.dawn";
-const VOLUME_KEY = "hai.volume";
+// v2: the first default (55%) sat far too low on headphones, and a level
+// kept under the old key would carry that over; a new key starts everyone
+// at full again.
+const VOLUME_KEY = "hai.volume.v2";
 // "dawn" or "dusk" pins the phase instead of the clock: the selftest's handle.
 const PHASE_KEY = "hai.phase";
 // An unsaved journal entry survives a reload.
@@ -107,7 +110,7 @@ let audio = newAudio();
 
 function volume() {
   const v = Number(stored(VOLUME_KEY));
-  return Number.isFinite(v) && stored(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, v)) : 0.55;
+  return Number.isFinite(v) && stored(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, v)) : 1;
 }
 
 // The element feeds an analyser (the ring) and then a gain (the volume and

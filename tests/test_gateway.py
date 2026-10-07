@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import brief, caps, day, dial, morning, sources
+from hai_surface import brief, caps, day, dial, facts, morning, sources
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -709,6 +709,51 @@ async def test_only_the_cockpit_reads_the_day_and_writes_the_journal(
         assert answer["value"] == {"stub": stub}
     else:
         assert "may not" in answer["value"]["error"]
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+@pytest.mark.parametrize(("message", "answer_name"), [
+    ({"type": "memory.review"}, "memory.reviewed"),
+    ({"type": "memory.archive", "texts": ["likes tea"]}, "memory.archived"),
+    ({"type": "memory.archive", "texts": ["likes tea"], "restore": True}, "memory.archived"),
+])
+async def test_only_the_cockpit_reviews_and_archives_facts(
+        monkeypatch, tmp_path, token, allowed, message, answer_name):
+    """Archiving takes a fact out of every prompt: no coding agent may do it."""
+    store = tmp_path / "memory_facts.jsonl"
+    line = json.dumps({"text": "likes tea", "created_at": 1.0, "trust": "auto"}) + "\n"
+    store.write_text(line)
+    monkeypatch.setenv("HAI_FACTS_PATH", str(store))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps(message))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == answer_name
+    if allowed:
+        assert "error" not in answer["value"]
+    else:
+        assert "may not" in answer["value"]["error"]
+        assert store.read_text() == line
+        assert not facts.archive_path().exists()
+
+
+@pytest.mark.parametrize("texts", [None, "likes tea", [], [1], ["x"] * (facts.MAX_PICK + 1)])
+async def test_memory_archive_refuses_a_bad_list(monkeypatch, tmp_path, texts):
+    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "memory.archive", "texts": texts}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert "needs 1 to" in answer["value"]["error"]
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])

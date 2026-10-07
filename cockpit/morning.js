@@ -26,6 +26,15 @@
      -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs, journal}
      -> {"type":"journal.save", text}  <- CUSTOM journal.saved {note, appended} | {error}
 
+   The agenda panel turns to the facts the engine remembered today (src/hai_surface/facts.py),
+   so the owner decides what stays in every prompt; nothing moves without the button:
+     -> {"type":"memory.review"}
+     <- CUSTOM memory.reviewed {today:[{text, chars, source, trust, action:"keep"|"archive", why}],
+                                  total, chars}      (total/chars: facts recalled per prompt)
+     -> {"type":"memory.archive", texts:[...1..200], restore?:true}
+     <- CUSTOM memory.archived {moved, restored, ...memory.reviewed} | {error}
+   Fact text is untrusted: textContent only.
+
    The local model writes one short text per part per day (src/hai_surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk", force?}
      <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
@@ -490,13 +499,56 @@ function applyPhase() {
   if (label) label.textContent = dusk ? "The day " : "Mail ";
   $("direction").hidden = dusk;
   $("reflection").hidden = !dusk;
-  if (dusk && send) send({ type: "day" });
+  const agenda = document.querySelector('[data-surface="agenda"] h2');
+  const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+  if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
+  $("agenda-list").hidden = dusk;
+  $("memory").hidden = !dusk;
+  if (dusk && send) { send({ type: "day" }); send({ type: "memory.review" }); }
   follow(document.body.dataset.mode);
   renderBrief();
   // Drawn for the new phase even when the text is cached and askBrief() sends
   // nothing: the quote is the morning's only.
   renderGenerated();
   askBrief();
+}
+
+// -- the day's remembered facts -------------------------------------------------
+
+// What the owner ticked, by fact text, so a refresh does not undo a choice.
+const picks = new Map();
+let memoryToday = [];
+
+function renderMemory(value) {
+  memoryToday = value.today || [];
+  $("memory-load").textContent = `${value.total} facts, ${value.chars} characters in every prompt.`;
+  const rows = memoryToday.map((f, i) => {
+    const li = node("li", "mail-row");
+    li.style.setProperty("--i", String(i));
+    const box = node("input");
+    box.type = "checkbox";
+    box.checked = picks.has(f.text) ? picks.get(f.text) : f.action === "archive";
+    box.onchange = () => picks.set(f.text, box.checked);
+    const label = node("label", "memory-pick");
+    label.append(box, node("span", "memory-text", f.text));
+    const note = node("div", "mail-bottom");
+    note.append(node("span", "mail-subject", f.action === "archive" ? `archive: ${f.why}` : "keep"),
+      node("span", "mail-acct", `${f.chars} chars`));
+    li.append(label, note);
+    return li;
+  });
+  if (!rows.length) rows.push(node("li", "empty", "Nothing was remembered today."));
+  $("memory-list").replaceChildren(...rows);
+  $("memory-archive").disabled = !memoryToday.length;
+}
+
+export function memoryRead(value, archived = false) {
+  if (value.error) {
+    $("memory-status").textContent = value.error;
+    return;
+  }
+  renderMemory(value);
+  $("memory-status").textContent = archived ? `Archived ${value.moved}.` : "";
 }
 
 // -- the local model's texts -----------------------------------------------------
@@ -635,12 +687,24 @@ export function initMorning(sendFn) {
     $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
   };
 
+  $("memory-archive").onclick = () => {
+    const texts = [...$("memory-list").querySelectorAll("input")]
+      .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);
+    if (!texts.length) { $("memory-status").textContent = "Tick a fact first."; return; }
+    $("memory-status").textContent = send({ type: "memory.archive", texts }) ? "Archiving…" : "Not connected to hai-surface.";
+  };
+
   applyPhase();
   trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
   showTrack();
   tick();
   setInterval(tick, 1000);
-  setInterval(() => { send({ type: phase() === "dusk" ? "day" : "morning" }); askBrief(); }, REFRESH_MS);
+  setInterval(() => {
+    const dusk = phase() === "dusk";
+    send({ type: dusk ? "day" : "morning" });
+    if (dusk) send({ type: "memory.review" });
+    askBrief();
+  }, REFRESH_MS);
 
   new MutationObserver(() => {
     follow(document.body.dataset.mode);

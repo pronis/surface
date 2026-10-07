@@ -173,3 +173,14 @@ body.dawn-boot .mail-row, body.dawn-boot .mail-section {
   from { opacity: 0; transform: translateX(-10px); box-shadow: inset 2px 0 0 rgb(var(--teal)); }
   to { opacity: 1; transform: none; }
 }
+
+/* The evening's memory review, in the agenda panel's place. */
+.memory { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 10px; }
+.memory[hidden] { display: none; }
+.memory-load { margin: 0; font-size: var(--fs-1); color: var(--dim); }
+.memory-pick { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.memory-pick input { margin-top: 3px; accent-color: rgb(var(--violet)); }
+.memory-text { min-width: 0; overflow-wrap: anywhere; }
+.memory-foot { display: flex; align-items: center; gap: 10px; }
+.memory-foot button:disabled { opacity: .4; }
+#agenda-list[hidden] { display: none; }

@@ -25,6 +25,7 @@ from hai_surface import (
     coding,
     day,
     dial,
+    facts,
     jobs,
     layout,
     library,
@@ -614,6 +615,12 @@ class Gateway:
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             await self.private(connection, "day.read", lambda: self.read_day(client))
+        elif kind == "memory.review":
+            # The evening's look at what the fact store adds to every prompt.
+            await self.private(connection, "memory.reviewed", lambda: self.review_memory(client))
+        elif kind == "memory.archive":
+            await self.private(connection, "memory.archived", lambda: self.archive_memory(
+                client, message.get("texts"), message.get("restore") is True))
         elif kind == "brief":
             # The local model's start-of-day direction or evening reflection
             # (brief.py). Slow, so it runs beside the socket's other messages.
@@ -812,6 +819,21 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the day")
         return day.read()
+
+    def review_memory(self, client):
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not review the facts")
+        return facts.review()
+
+    def archive_memory(self, client, texts, restore):
+        # Moves the owner's remembered facts out of every prompt: the cockpit's alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not archive facts")
+        if (not isinstance(texts, list) or not 0 < len(texts) <= facts.MAX_PICK
+                or not all(isinstance(t, str) for t in texts)):
+            raise ValueError(f"memory.archive needs 1 to {facts.MAX_PICK} fact texts")
+        moved = (facts.restore if restore else facts.archive)(texts)
+        return {"moved": moved, "restored": restore, **facts.review()}
 
     def read_brief(self, client, part, force):
         # The model reads the owner's private files and mail: the cockpit alone.

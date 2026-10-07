@@ -498,6 +498,16 @@ try {
   <section class="panel mail agenda" data-surface="agenda">
     <h2>Agenda</h2>
     <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
+    <!-- Evening only, in the agenda's place: today's remembered facts, each
+         with a suggestion, for the owner to archive or keep (facts.py). -->
+    <div id="memory" class="memory" hidden>
+      <p id="memory-load" class="memory-load"></p>
+      <ol id="memory-list" class="mail-list"></ol>
+      <div class="memory-foot">
+        <span id="memory-status" class="journal-status"></span>
+        <button id="memory-archive" class="journal-save" type="button">Archive selected</button>
+      </div>
+    </div>
   </section>
 </div>
 </main>

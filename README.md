@@ -440,6 +440,19 @@ note is replaced. Without `HAI_JOURNAL_DIR` the journal is off and the page says
 so. The code root is the directory hai-os is checked out in; `HAI_CODE_ROOT`
 names another.
 
+**Memory today.** In the evening the agenda panel becomes a review of the
+engine's fact store (`src/hai_surface/facts.py`), because every fact is recalled
+into every prompt and a 4B local model pays for each one. It lists the facts
+remembered since local midnight, the size each adds, and the store's total
+facts and characters. Each fact carries a suggestion, preticked, from plain
+rules: a near-duplicate of an older fact, longer than 280 characters, wording
+that reads as transient (today, tomorrow, a date), or an automatic fact of
+under four words. *Archive selected* moves the ticked facts, as they came plus
+`archived_at`, to `memory_facts.archive.jsonl` beside the store, which the
+engine never recalls; nothing moves without that click. Gateway kinds
+`memory.review` and `memory.archive` (`restore: true` moves them back) are the
+cockpit's alone and take the engine's lock. The page has no restore button yet.
+
 ```sh
 echo 'HAI_JOURNAL_DIR=~/Documents/Notes/Daily Journal' >> ~/.config/hai/surface.env
 systemctl --user restart hai-surface

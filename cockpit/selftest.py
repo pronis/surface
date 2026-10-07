@@ -380,6 +380,19 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False},
 }
 JOURNAL_SAVES: list[str] = []
+#: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
+#: and the lists the page asked it to archive. One fact is markup, to prove it
+#: renders as text.
+MEMORY_VIEW = {
+    "today": [
+        {"text": "Prefers <b>dark</b> roast <img src=x onerror=alert(1)>", "chars": 52,
+         "source": "auto", "trust": "auto", "action": "keep", "why": ""},
+        {"text": "Dentist is tomorrow at nine", "chars": 27, "source": "auto",
+         "trust": "auto", "action": "archive", "why": "reads as transient"},
+    ],
+    "total": 8, "chars": 412,
+}
+MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
 #: part, and the asks it saw. Markup in every text proves they render as text.
 BRIEF = {
@@ -818,6 +831,17 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "day":
                 reply = {"type": "CUSTOM", "name": "day.read", "value": DAY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "memory.review":
+                reply = {"type": "CUSTOM", "name": "memory.reviewed", "value": MEMORY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "memory.archive":
+                MEMORY_ARCHIVES.append(message.get("texts"))
+                left = [f for f in MEMORY_VIEW["today"] if f["text"] not in message["texts"]]
+                reply = {"type": "CUSTOM", "name": "memory.archived", "restored": False,
+                         "value": {**MEMORY_VIEW, "today": left, "moved": 1}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "brief":
@@ -3118,6 +3142,38 @@ def main() -> int:
         if JOURNAL_SAVES != [entry] or saved[1] != "":
             return fail(f"the journal entry did not reach the gateway as typed: "
                         f"{JOURNAL_SAVES} {saved}")
+        # The memory review: the agenda's place shows today's facts, markup as
+        # text, the suggestion preselected, and one click sends the ticked texts.
+        memory = until(lambda: cdp.evaluate(
+            "(() => ({shown: !document.getElementById('memory').hidden,"
+            " agenda: !document.getElementById('agenda-list').hidden,"
+            " heading: document.querySelector('[data-surface=\"agenda\"] h2').textContent.trim(),"
+            " load: document.getElementById('memory-load').textContent,"
+            " texts: [...document.querySelectorAll('#memory-list .memory-text')]"
+            "  .map((e) => e.textContent),"
+            " ticked: [...document.querySelectorAll('#memory-list input')].map((b) => b.checked),"
+            " injected: document.querySelectorAll('#memory-list img, #memory-list b').length}))()"),
+            lambda m: len(m["texts"]) == 2, 5)
+        if (memory["texts"] != [f["text"] for f in MEMORY_VIEW["today"]] or memory["injected"]
+                or memory["ticked"] != [False, True] or not memory["shown"] or memory["agenda"]
+                or memory["heading"] != "Memory today"
+                or memory["load"] != "8 facts, 412 characters in every prompt."):
+            return fail("the memory review did not render as plain text with the "
+                        f"suggestion preselected: {memory}")
+        if MEMORY_ARCHIVES:
+            return fail(f"facts were archived before the owner clicked: {MEMORY_ARCHIVES}")
+        (shot.with_name("cockpit-selftest-dusk-memory.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.getElementById('memory-archive').click()")
+        until(lambda: MEMORY_ARCHIVES, bool, 5)
+        if MEMORY_ARCHIVES != [["Dentist is tomorrow at nine"]]:
+            return fail(f"Archive selected did not send the ticked facts: {MEMORY_ARCHIVES}")
+        archived = until(lambda: cdp.evaluate(
+            "[document.getElementById('memory-status').textContent,"
+            " document.querySelectorAll('#memory-list input').length]"),
+            lambda st: st[0] == "Archived 1.", 5)
+        if archived != ["Archived 1.", 1]:
+            return fail(f"the archived fact stayed on the page: {archived}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

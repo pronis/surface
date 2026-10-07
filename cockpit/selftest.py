@@ -365,6 +365,10 @@ SETUP_VIEW = {
     ],
 }
 
+#: Set once the setup leg's installer tab has finished: the re-check the page
+#: sends off that answers with a box whose every step is ok.
+SETUP_FINISHED = threading.Event()
+
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
 # leg reads to prove stopping the microphone sent the transcript as a turn
 # rather than leaving it in the compose box.
@@ -741,7 +745,11 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
-                reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
+                view = SETUP_VIEW
+                if SETUP_FINISHED.is_set():
+                    view = {**SETUP_VIEW, "done": True,
+                            "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -3440,6 +3448,30 @@ def main() -> int:
                     return fail(f"Run setup did not start the installer tab: {started}")
                 print("ok setup     banner raised, Run setup started the install "
                       "launcher", flush=True)
+                # That tab finishing re-grades the box by itself, and a box with
+                # nothing short left says so rather than hiding the card silently.
+                # The page draws the tab before the fake has recorded the session.
+                if not until(lambda: any(t["key"] == "install" for t in TERMINAL_STATE),
+                             bool, 5):
+                    return fail("the fake never recorded the installer's session")
+                SETUP_FINISHED.set()
+                with TERMINAL_LOCK:
+                    for sess in TERMINAL_STATE:
+                        if sess["key"] == "install":
+                            sess["state"] = "done"
+                _terminal_broadcast()
+                card = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('setup');"
+                    " return {hidden: s.hidden, cls: s.className, text: s.textContent}; })()"),
+                    lambda v: v["cls"] == "setup ok", 5)
+                SETUP_FINISHED.clear()
+                shot.with_name("cockpit-setup-ok.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if not card or card["hidden"] or card["cls"] != "setup ok" \
+                        or "install.sh finished — every step checks out" not in card["text"]:
+                    return fail(f"a finished install run was not confirmed on the card: {card}")
+                print("ok setup     the installer's tab finishing re-checks and confirms",
+                      flush=True)
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
                       f"an image paste sent {pasted - pastes_before} paste_image "
                       f"frame(s), stop armed then ended {first_tab}, "

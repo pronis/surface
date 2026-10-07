@@ -84,6 +84,10 @@ const model = {
   setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
   setupTicked: new Set(), // engine-config keys ticked on the setup card, not yet sent
   setupNote: "",      // the last add's outcome, shown on the card
+  // A finished install run or add, said on the card even when nothing is short
+  // any more — the card otherwise hides itself at the very moment it worked.
+  // "pending" while the re-check the install tab's end triggered is in flight.
+  setupDone: null,
   dialNote: "",       // a dial click the box refused or only half made
   // The three facts the title's dot is: what the socket is, what is impaired,
   // which installer steps are short. Derived, kept here so renderLight() reads
@@ -258,6 +262,36 @@ function renderSetup() {
   const short = !state || state.error ? [] : (state.steps || []).filter((s) => !s.ok);
   model.setupShort = short;
   const signature = setupSignature(short);
+  // An error answer has no steps at all, which must not read as "all fine".
+  if (model.setupDone === "pending" && state && !state.error) {
+    model.setupDone = short.length ? "install.sh finished — the steps above are still short"
+      : "install.sh finished — every step checks out";
+  } else if (state?.applied && !short.length) {
+    model.setupDone = `added ${state.applied.applied.join(", ")} · gateway ${state.applied.gateway} — every step checks out`;
+    delete state.applied; // said once: a dismiss must not bring it back
+  }
+  const done = model.setupDone === "pending" ? null : model.setupDone;
+  if (!short.length && done) {
+    // Nothing left to fix: the card says so once, and goes when dismissed.
+    el.setup.hidden = false;
+    el.setup.className = "setup ok";
+    const head = node("div", "setup-head");
+    head.append(node("span", "chip-label", "setup"));
+    const close = node("button", "setup-dismiss", "×");
+    close.type = "button";
+    close.onclick = () => { model.setupDone = null; renderSetup(); };
+    head.append(close);
+    el.setup.append(head, node("p", "setup-note", done));
+    renderLight();
+    return;
+  }
+  if (done) {
+    // A run that left steps short still answers the owner who started it,
+    // dismissed card or not.
+    model.setupNote = done;
+    model.setupDismissed = null;
+    model.setupDone = null;
+  }
   // A finished box draws nothing either — the light beside the title is where
   // "installed" is said, and its tooltip is where it is said in words. The
   // card exists for the box that is short, which is the box that needs it —
@@ -355,6 +389,13 @@ function renderSetup() {
   el.setup.append(buttons);
   renderLight();
 }
+
+// The installer's tab finishing is the moment to grade the box again — the
+// owner should not have to press "check again" to learn whether it worked.
+document.addEventListener("hai:terminal-done", (e) => {
+  if (e.detail.key !== "install") return;
+  if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
+});
 
 async function loadDoctor() {
   // "When present": D5 writes machine/doctor/last.json, and nothing breaks without it.

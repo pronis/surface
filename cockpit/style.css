@@ -312,7 +312,8 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
    often its own agent waiting: the cards stay over it. */
 body:has(.terminal-panel.max) .notify-stack { z-index: 21; }
 /* A finished box draws nothing here at all (app.js hides it): the title's dot
-   already says installed, and a card repeating it is a fact nobody asked for. */
+   already says installed, and a card repeating it is a fact nobody asked for —
+   unless the owner just asked, below (.setup.ok). */
 .setup {
   display: flex; flex-direction: column; gap: 6px;
   width: min(360px, 100%); padding: 8px 10px; border-radius: var(--r);
@@ -331,6 +332,10 @@ body:has(.terminal-panel.max) .notify-stack { z-index: 21; }
 .approval-notices .more { margin: 0; color: var(--dim); font-size: var(--fs-2); }
 .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .setup .chip-label { color: var(--warn); }
+/* The one exception to "draws nothing when finished": the confirmation that a
+   run or an add the owner just started worked, gone on its ×. */
+.setup.ok { border-color: rgba(var(--green), .45); }
+.setup.ok .chip-label, .setup.ok .setup-note { color: var(--ok); }
 .setup-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .setup-buttons { display: flex; gap: 6px; }
 .setup button {

@@ -120,6 +120,7 @@ own rules are in `../CLAUDE.md`.
 - tmux's copy-mode OSC 52 is skipped while the client has a redraw pending, so a test that sends a whole drag in one write sees no copy; pace the events.
 - The terminal's real path (window, gateway, tmux, X clipboard) is graded by `window/termcheck.sh`; a unit test passing says nothing about the clipboard.
 - tmux 3.4 `kill-server` leaves the socket file; a check on its own `-L` socket unlinks it in teardown.
+- A launcher's program ending sends no `{exit}` frame (`remain-on-exit` keeps the pane); the page learns it from `sessions` flipping to `done`, which `reconcileTabs` re-announces as `hai:terminal-done`.
 
 ## Checks
 

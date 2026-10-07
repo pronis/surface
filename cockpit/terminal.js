@@ -423,6 +423,13 @@
     for (const s of sessions) {
       const known = openTabs.find((t) => t.name === s.name);
       if (known) {
+        // A one-shot launcher finishing, seen live on this page: the pane
+        // stays (remain-on-exit), so the flip to `done` is the only sign.
+        // app.js re-runs the setup check off it when the key is `install`.
+        if (s.state === "done" && known.state !== "done") {
+          document.dispatchEvent(new CustomEvent("hai:terminal-done", {
+            detail: { name: s.name, key: s.key } }));
+        }
         known.task = s.task ?? known.task;
         known.state = s.state ?? known.state;
         known.shells = !!s.shells;

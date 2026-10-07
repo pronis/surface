@@ -36,7 +36,40 @@ def test_todays_commits_by_this_checkout_only(tmp_path):
         "-m", "a teammate's", when="2026-10-07T10:00:00")
     (tmp_path / "code" / "not-a-repo").mkdir()
     found = day.commits(tmp_path / "code", day.midnight(NOW))
-    assert found == [{"repo": "proj", "subjects": ["today's"]}]
+    assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["today's"])]
+
+
+def test_commits_carry_their_body_line_their_size_and_never_the_stash(tmp_path):
+    repo = tmp_path / "code" / "proj"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "me@example.com")
+    git(repo, "config", "user.name", "Me")
+    (repo / "a.txt").write_text("one\ntwo\nthree\n")
+    git(repo, "add", "a.txt")
+    git(repo, "commit", "-q", "-m", "add a", "-m", "Why: the first line.\nSecond.",
+        when="2026-10-07T09:00:00")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "bare", when="2026-10-07T10:00:00")
+    (repo / "a.txt").write_text("one\nTWO\nthree\n")
+    git(repo, "stash", "-q")
+    found = day.commits(tmp_path / "code", day.midnight(NOW))
+    assert len(found) == 1
+    r = found[0]
+    assert r["subjects"] == ["bare", "add a"]
+    assert r["notes"] == ["", "Why: the first line."]
+    assert r["changed"] == {"files": 1, "added": 3, "removed": 0}
+
+
+def test_activity_names_the_windows_the_time_went_to(monkeypatch):
+    def events(bucket, start, end=None):
+        if "afk" in bucket:
+            return [{"duration": 600, "data": {"status": "not-afk"}}]
+        return [{"duration": 500, "data": {"app": "brave", "title": "Docs page"}},
+                {"duration": 10, "data": {"app": "brave", "title": "blip"}}]
+
+    monkeypatch.setattr(day, "_events", events)
+    found = day.activity(NOW)
+    assert found["titles"] == [["brave: Docs page", 500]]
 
 
 def test_the_first_save_writes_the_note_and_later_ones_append(quiet_day):
@@ -83,4 +116,4 @@ def test_a_past_day_stops_at_its_own_midnight(tmp_path):
     git(repo, "commit", "-q", "--allow-empty", "-m", "today's", when="2026-10-07T09:00:00")
     today = day.midnight(NOW)
     found = day.commits(tmp_path / "code", day.midnight(today.replace(day=6)), today)
-    assert found == [{"repo": "proj", "subjects": ["yesterday's"]}]
+    assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["yesterday's"])]

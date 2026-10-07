@@ -421,7 +421,7 @@ main {
 body[data-mode="board"] .board-panel { overflow-y: auto; }
 body[data-mode="board"] .hero { max-height: none; }
 
-/* Morning on a laptop: the side column gives first, then the gutters,
+/* Setup on a laptop: the side column gives first, then the gutters,
    mirroring the 6px-per-side split above at 4px instead of 6px (8px total). */
 @media (max-width: 1100px) {
   #grid { margin: 4px; }
@@ -637,7 +637,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .coder-run-line { font-size: var(--fs-4); color: var(--dim); font-family: var(--mono); }
 .coder-run-stopped .coder-run-line { color: var(--bad); }
 
-/* Six short lines, kept whole however squeezed the column is: Morning, Coding
+/* Six short lines, kept whole however squeezed the column is: Setup, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's
    last row, and flex:none holds the same in a flex column. The feeds beside it
    are the ones that scroll.

@@ -3,6 +3,28 @@
   "columns": 12,
   "pages": [
     {
+      "id": "morning",
+      "title": "Morning",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "dawn",
+          "x": 0,
+          "y": 0,
+          "w": 7,
+          "h": 12
+        },
+        {
+          "surface": "mail",
+          "x": 7,
+          "y": 0,
+          "w": 5,
+          "h": 12
+        }
+      ]
+    },
+    {
       "id": "board",
       "title": "Board",
       "rows": 0,
@@ -173,8 +195,8 @@
       ]
     },
     {
-      "id": "morning",
-      "title": "Morning",
+      "id": "setup",
+      "title": "Setup",
       "rows": 11,
       "cellHeight": 48,
       "items": [

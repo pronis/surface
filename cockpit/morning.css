@@ -1,0 +1,127 @@
+/* The Morning page (morning.js). One loud thing — the ring around the clock,
+   drawn from the music — and everything around it quiet. Warmth comes from a
+   horizon of amber under the ring, the one place on the cockpit where amber
+   means dawn rather than "working". */
+
+.dawn, .mail {
+  --display: "IBM Plex Mono", var(--mono);
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+}
+.dawn {
+  position: relative; overflow: hidden; align-items: center; text-align: center;
+  background:
+    radial-gradient(70% 38% at 50% 108%, rgba(var(--amber), .16), transparent 70%),
+    radial-gradient(60% 50% at 50% 42%, rgba(var(--teal), .05), transparent 70%),
+    var(--layer-1);
+}
+.dawn > h2 { align-self: stretch; text-align: left; }
+.dawn.playing { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 -40px 60px -40px rgba(var(--amber), .18); }
+
+.dawn-stage { position: relative; flex: 1; align-self: stretch; min-height: 0; }
+.dawn-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dawn-core {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px; pointer-events: none;
+}
+/* The clock is the button that replays the sequence, so it is dressed as type,
+   not as a control, until it is focused. */
+.dawn-clock {
+  pointer-events: auto; background: none; border: 0; padding: 0 .1em; color: var(--ink); cursor: pointer;
+  font: 100 calc(var(--ring-r, 120px) * .62)/1 var(--display); letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums; text-shadow: 0 0 28px rgba(var(--teal), .25);
+}
+.dawn-clock:focus-visible { outline: 1px solid var(--accent); outline-offset: 6px; border-radius: var(--r-s); }
+.dawn-date {
+  margin: 0; color: var(--dim); font: 300 calc(var(--ring-r, 120px) * .11)/1.3 var(--sans);
+  letter-spacing: var(--track-tight);
+}
+
+.dawn-hello {
+  margin: 4px 0 0; min-height: 1.3em; font: 300 clamp(18px, 2.2vw, 30px)/1.3 var(--sans);
+  color: var(--ink); letter-spacing: .01em;
+}
+/* The caret, while the greeting types itself. */
+.dawn.typing .dawn-hello::after {
+  content: ""; display: inline-block; width: .5em; height: 1em; margin-left: 2px; vertical-align: -.12em;
+  background: var(--accent); animation: caret .8s steps(1) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+.dawn-brief { margin: 6px 0 10px; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
+
+/* The deck: one row along the panel's foot, the play button the only thing
+   with a fill. */
+.deck {
+  align-self: stretch; display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 8px 12px 10px; border-top: 1px solid var(--hair);
+}
+.deck-play {
+  flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(var(--teal), .5);
+  background: rgba(var(--teal), .1); color: var(--accent); font-size: 12px; cursor: pointer;
+  transition: background var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+.deck-play:hover, .deck-play:focus-visible { background: rgba(var(--teal), .2); box-shadow: 0 0 14px var(--glow); }
+/* The browser held the music back until a click: the button says so. */
+.deck.ask .deck-play { animation: ask 1.6s ease-in-out infinite; }
+@keyframes ask { 50% { box-shadow: 0 0 0 6px rgba(var(--teal), .15), 0 0 18px var(--glow); } }
+.deck-track { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.deck-track b { font: 500 var(--fs-3) var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deck-track span { font-size: var(--fs-1); color: var(--dim); }
+.deck-volume { flex: none; width: 96px; accent-color: rgb(var(--teal)); }
+
+/* -- mail ------------------------------------------------------------------- */
+
+.mail h2 .mail-synced {
+  order: 3; letter-spacing: 0; text-transform: none; font-size: var(--fs-0); color: var(--dim);
+}
+/* A grid item has no padding of its own (gridstack.min.css outranks .panel),
+   so the list and the note carry the inset. */
+.mail-list { list-style: none; margin: 0; padding: 0 0 0 10px; overflow: auto; flex: 1; min-height: 0; }
+.mail-section {
+  margin: 10px 0 4px; font-size: var(--fs-1); color: var(--dim); letter-spacing: var(--track-tight);
+}
+.mail-section:first-child { margin-top: 0; }
+.mail-row {
+  padding: 7px 8px; margin: 0 21px 2px 0; border-left: 2px solid transparent; border-radius: var(--r-s);
+}
+.mail-row.new { border-left-color: rgba(var(--amber), .7); background: var(--layer-2); }
+.mail-row.read .mail-from, .mail-row.read .mail-subject { opacity: .62; }
+.mail-top, .mail-bottom { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mail-from {
+  flex: 1; min-width: 0; font: 500 var(--fs-3) var(--sans); color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mail-when { flex: none; font-size: var(--fs-1); color: var(--dim); }
+.mail-subject {
+  flex: 1; min-width: 0; font: 400 var(--fs-2) var(--sans); color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
+.mail-note { margin: 8px 12px 10px; font-size: var(--fs-1); color: var(--dim); line-height: 1.5; }
+.mail-note:empty { display: none; }
+
+/* -- the wake sequence (morning.js wake) -------------------------------------
+   Classes on body for four seconds; the global reduced-motion rule in
+   style.css turns every one of these off. */
+body.dawn-boot .dawn { animation: dawn-light 2.4s var(--ease) both; }
+body.dawn-boot .dawn-clock { animation: flicker 1.1s steps(1) .25s both; }
+body.dawn-boot .dawn-date, body.dawn-boot .dawn-brief, body.dawn-boot .deck {
+  animation: rise .7s var(--ease) both; animation-delay: 1.6s;
+}
+body.dawn-boot .deck { animation-delay: 2s; }
+body.dawn-boot [data-surface="mail"] { animation: rise .6s var(--ease) .5s both; }
+body.dawn-boot .mail-row, body.dawn-boot .mail-section {
+  animation: scan .45s var(--ease) both; animation-delay: calc(1.1s + var(--i, 0) * 70ms);
+}
+@keyframes dawn-light {
+  0% { filter: brightness(.2); }
+  100% { filter: none; }
+}
+@keyframes flicker {
+  0% { opacity: 0; } 10% { opacity: .8; } 18% { opacity: .1; } 30% { opacity: 1; }
+  38% { opacity: .4; } 46%, 100% { opacity: 1; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes scan {
+  from { opacity: 0; transform: translateX(-10px); box-shadow: inset 2px 0 0 rgb(var(--teal)); }
+  to { opacity: 1; transform: none; }
+}

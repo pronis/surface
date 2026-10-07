@@ -1,0 +1,106 @@
+import os
+import time
+from pathlib import Path
+
+from hai_surface import morning
+
+PREFS = """\
+user_pref("mail.accountmanager.accounts", "account2,account1,account3");
+user_pref("mail.account.account1.server", "server1");
+user_pref("mail.account.account2.server", "server2");
+user_pref("mail.account.account3.server", "server3");
+user_pref("mail.server.server1.type", "imap");
+user_pref("mail.server.server1.name", "work@example.org");
+user_pref("mail.server.server1.directory-rel", "[ProfD]ImapMail/imap.work.org");
+user_pref("mail.server.server2.type", "imap");
+user_pref("mail.server.server2.userName", "me@example.com");
+user_pref("mail.server.server2.directory-rel", "[ProfD]../p/ImapMail/imap.me.com");
+user_pref("mail.server.server3.type", "none");
+user_pref("mail.server.server3.name", "Local Folders");
+"""
+
+
+def mbox(*messages: tuple[str, str, str, str]) -> bytes:
+    out = []
+    for sender, subject, date, status in messages:
+        out.append(
+            f"From - Tue Oct  6 08:00:00 2026\nX-Mozilla-Status: {status}\n"
+            f"From: {sender}\nSubject: {subject}\nDate: {date}\n\n"
+            "body line\n>From the archive, an escaped line\n\n"
+        )
+    return "".join(out).encode()
+
+
+def make_profile(root: Path, prefs_age_s: float = 0, name: str = "p") -> Path:
+    profile = root / name
+    (profile / "ImapMail" / "imap.me.com").mkdir(parents=True)
+    (profile / "ImapMail" / "imap.work.org").mkdir(parents=True)
+    (profile / "prefs.js").write_text(PREFS)
+    stamp = time.time() - prefs_age_s
+    os.utime(profile / "prefs.js", (stamp, stamp))
+    return profile
+
+
+def test_accounts_in_manager_order_with_newest_message_first(tmp_path):
+    profile = make_profile(tmp_path)
+    (profile / "ImapMail" / "imap.me.com" / "INBOX").write_bytes(mbox(
+        ("Ada <ada@x.org>", "older", "Mon, 05 Oct 2026 21:00:00 +0200", "0001"),
+        ("=?utf-8?q?Jos=C3=A9?= <j@x.org>", "=?utf-8?q?caf=C3=A9?=",
+         "Tue, 06 Oct 2026 07:30:00 +0200", "0000"),
+    ))
+    accounts = morning.read_mail(profile)["accounts"]
+    assert [a["name"] for a in accounts] == ["me@example.com", "work@example.org"]
+    me, work = accounts
+    assert me["offline"] is True and me["synced"]
+    assert me["messages"] == [
+        {"from": "José", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False},
+        {"from": "Ada", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True},
+    ]
+    # A `directory-rel` that climbs past the root falls back to `directory`.
+    prefs = profile / "prefs.js"
+    prefs.write_text(PREFS.replace("[ProfD]../p/", "[ProfD]../../../../../../../../../p/")
+                     + 'user_pref("mail.server.server2.directory", '
+                     + f'"{profile}/ImapMail/imap.me.com");\n')
+    assert morning.read_mail(profile)["accounts"][0]["messages"] == me["messages"]
+    # No offline store: listed, so the panel can say why it is empty.
+    assert work == {"name": "work@example.org", "offline": False, "synced": None, "messages": []}
+
+
+def test_only_the_newest_messages_are_kept_and_the_tail_is_enough(tmp_path, monkeypatch):
+    profile = make_profile(tmp_path)
+    many = [(f"S{i} <s@x>", f"n{i}", f"Tue, 06 Oct 2026 07:{i:02d}:00 +0000", "0000")
+            for i in range(40)]
+    (profile / "ImapMail" / "imap.me.com" / "INBOX").write_bytes(mbox(*many))
+    # A window smaller than the file: the first message in it is cut and dropped.
+    monkeypatch.setattr(morning, "FIRST_WINDOW", 600)
+    got = morning.read_mail(profile)["accounts"][0]["messages"]
+    assert len(got) == morning.PER_ACCOUNT
+    assert [m["subject"] for m in got[:2]] == ["n39", "n38"]
+
+
+def test_a_broken_message_never_sinks_the_inbox(tmp_path):
+    profile = make_profile(tmp_path)
+    (profile / "ImapMail" / "imap.me.com" / "INBOX").write_bytes(
+        mbox(("", "", "not a date", "zzzz"),
+             ("B <b@x>", "fine", "Tue, 06 Oct 2026 07:00:00 +0000", "0001")))
+    got = morning.read_mail(profile)["accounts"][0]["messages"]
+    assert [m["subject"] for m in got] == ["fine", ""]
+    assert got[1] == {"from": "", "subject": "", "date": None, "read": False}
+
+
+def test_profile_is_the_one_thunderbird_wrote_last(tmp_path, monkeypatch):
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+    old = make_profile(tmp_path, prefs_age_s=86400, name="a")
+    new = make_profile(tmp_path, name="b")
+    assert old != new
+    assert morning.find_profile(tmp_path) == new
+    monkeypatch.setenv(morning.PROFILE_ENV, str(old))
+    assert morning.find_profile(tmp_path) == old
+    assert morning.find_profile(tmp_path / "nothing-here") == old
+
+
+def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+    monkeypatch.setenv(morning.OWNER_ENV, "Ada")
+    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
+    assert morning.read() == {"owner": "Ada", "mail": {"profile": False, "accounts": []}}

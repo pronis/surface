@@ -1,0 +1,425 @@
+/* The Morning page: the dawn panel — the clock inside a ring that draws the
+   music, the greeting, one line about the night's mail, the music deck — and
+   the mail panel beside it. This module owns the DOM inside
+   `[data-surface="dawn"]` and `[data-surface="mail"]`; app.js holds the
+   socket and hands in `send`.
+
+   Wire shape (src/hai_surface/morning.py):
+     -> {"type":"morning"}
+     <- CUSTOM morning.read {owner, mail:{profile, accounts:[{name, offline, synced,
+                                          messages:[{from, subject, date, read}]}]}}
+   Mail is strangers' text: textContent only, never innerHTML.
+
+   The first time the dawn panel is on screen each day it runs the wake
+   sequence — the ring sweeps in, the greeting types itself, the mail lands
+   line by line and the music fades up. `hai.dawn` holds the day it last ran;
+   modes.js reads the same key to open the page on Morning the first time the
+   cockpit is opened before noon. The music follows the page: Coding and
+   Research each have their own track (the three from the nexus prototype). */
+
+const $ = (id) => document.getElementById(id);
+
+const node = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+};
+
+const TRACKS = {
+  morning: { src: "music/morning.mp3", title: "Morning Coffee", artist: "Lofi Music Library" },
+  coding: { src: "music/coding.mp3", title: "Hypnotic Synth Arpeggios", artist: "Pixabay" },
+  research: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
+};
+const DAWN_KEY = "hai.dawn";
+const VOLUME_KEY = "hai.volume";
+const REFRESH_MS = 5 * 60 * 1000;
+// Older than this, the brief says Thunderbird has not fetched in a while.
+const STALE_MS = 3 * 3600 * 1000;
+const MAIL_ROWS = 14;
+const BARS = 128;
+const TEAL = [0, 229, 204];
+const AMBER = [245, 158, 11];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let send = null;
+let last = null;
+let trackId = "morning";
+let graph = null;
+let playing = false;
+let bootAt = 0;
+
+function stored(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* private mode: this load only */ }
+}
+const today = () => new Date().toDateString();
+const visible = (el) => !!el && (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null);
+
+// -- music -----------------------------------------------------------------
+
+const audio = new Audio();
+audio.loop = true;
+audio.preload = "none";
+
+function volume() {
+  const v = Number(stored(VOLUME_KEY));
+  return Number.isFinite(v) && stored(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, v)) : 0.55;
+}
+
+// The element feeds an analyser (the ring) and then a gain (the volume and
+// every fade), so the ring keeps drawing the music at any volume. Built on
+// the first play: an AudioContext made before a gesture starts suspended.
+function ensureGraph() {
+  if (graph) return graph;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  const ctx = new Ctx();
+  const source = ctx.createMediaElementSource(audio);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.82;
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  source.connect(analyser).connect(gain).connect(ctx.destination);
+  graph = { ctx, analyser, gain, bins: new Uint8Array(analyser.frequencyBinCount) };
+  return graph;
+}
+
+function fade(to, seconds) {
+  if (!graph) { audio.volume = to; return; }
+  const g = graph.gain.gain;
+  const now = graph.ctx.currentTime;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(g.value, now);
+  g.linearRampToValueAtTime(to, now + seconds);
+}
+
+function showTrack() {
+  const t = TRACKS[trackId];
+  $("deck-title").textContent = t.title;
+  $("deck-artist").textContent = t.artist;
+  const button = $("deck-play");
+  button.textContent = playing ? "❚❚" : "▶";
+  button.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
+  button.title = playing ? "Pause" : "Play";
+  $("dawn").classList.toggle("playing", playing);
+}
+
+async function play(fadeSeconds = 1.2) {
+  const g = ensureGraph();
+  const src = new URL(TRACKS[trackId].src, location.href).href;
+  if (audio.src !== src) audio.src = src;
+  try {
+    if (g) await g.ctx.resume();
+    await audio.play();
+  } catch {
+    // A browser that wants a gesture first: the button asks for the click.
+    $("deck").classList.add("ask");
+    return;
+  }
+  $("deck").classList.remove("ask");
+  playing = true;
+  fade(volume(), fadeSeconds);
+  showTrack();
+}
+
+function pause() {
+  playing = false;
+  fade(0, 0.35);
+  setTimeout(() => { if (!playing) audio.pause(); }, 380);
+  showTrack();
+}
+
+// The music follows the page: switching to Coding crossfades to its track.
+// A page with no track of its own keeps whatever is playing.
+function follow(mode) {
+  if (!TRACKS[mode] || mode === trackId) return;
+  trackId = mode;
+  if (!playing) { showTrack(); return; }
+  fade(0, 0.6);
+  setTimeout(() => {
+    audio.src = new URL(TRACKS[trackId].src, location.href).href;
+    play(1.5);
+  }, 620);
+}
+
+// -- the dawn panel ----------------------------------------------------------
+
+function greeting(owner) {
+  const h = new Date().getHours();
+  const part = h < 5 ? "Still up" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return owner ? `${part}, ${owner}.` : `${part}.`;
+}
+
+function tick() {
+  const now = new Date();
+  $("dawn-clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  $("dawn-clock").dateTime = now.toISOString();
+  $("dawn-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(last?.owner);
+}
+
+function typeGreeting() {
+  const el = $("dawn-hello");
+  const text = greeting(last?.owner);
+  if (reduced) { el.textContent = text; return; }
+  $("dawn").classList.add("typing");
+  el.textContent = "";
+  let i = 0;
+  const step = () => {
+    el.textContent = text.slice(0, ++i);
+    if (i < text.length) setTimeout(step, 34 + Math.random() * 30);
+    else $("dawn").classList.remove("typing");
+  };
+  setTimeout(step, 650);
+}
+
+// The wake sequence. Everything it animates is CSS keyed on body.dawn-boot,
+// except the ring's sweep (drawn below from `bootAt`) and the typing.
+function wake() {
+  store(DAWN_KEY, today());
+  bootAt = performance.now();
+  document.body.classList.remove("dawn-boot");
+  void document.body.offsetWidth;
+  document.body.classList.add("dawn-boot");
+  setTimeout(() => document.body.classList.remove("dawn-boot"), 4200);
+  typeGreeting();
+  play(4);
+}
+
+function maybeWake() {
+  if (stored(DAWN_KEY) !== today() && visible($("dawn"))) wake();
+}
+
+// -- the ring ------------------------------------------------------------------
+
+const ring = { canvas: null, ctx: null, w: 0, h: 0, levels: new Float32Array(BARS) };
+
+function sizeRing() {
+  const c = ring.canvas;
+  const box = c.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  ring.w = box.width;
+  ring.h = box.height;
+  c.width = Math.max(1, Math.round(box.width * dpr));
+  c.height = Math.max(1, Math.round(box.height * dpr));
+  ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // The clock sits inside the ring, sized from the same radius.
+  c.parentElement.style.setProperty("--ring-r", `${radius()}px`);
+}
+
+const radius = () => Math.max(40, Math.min(ring.w, ring.h) * 0.32);
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+function draw(now) {
+  requestAnimationFrame(draw);
+  if (!ring.ctx || !visible(ring.canvas) || document.hidden) return;
+  const { ctx, w, h, levels } = ring;
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = radius();
+  const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
+  ctx.clearRect(0, 0, w, h);
+
+  // Music in: the low two thirds of the spectrum, where a lofi track lives,
+  // mirrored so the ring is symmetric about the vertical. Silence: a slow
+  // breath, so a quiet ring still reads as alive rather than broken.
+  const half = BARS / 2;
+  const live = graph && playing;
+  if (live) graph.analyser.getByteFrequencyData(graph.bins);
+  for (let i = 0; i < half; i++) {
+    const target = live
+      ? graph.bins[Math.floor(Math.pow(i / half, 1.6) * graph.bins.length * 0.66)] / 255
+      : 0.06 + 0.04 * Math.sin(now / 1400 + i / 5);
+    levels[i] += (target - levels[i]) * 0.25;
+  }
+
+  ctx.lineCap = "round";
+  for (let i = 0; i < BARS; i++) {
+    const k = i < half ? i : BARS - 1 - i;
+    const a = (i / BARS) * Math.PI * 2 - Math.PI / 2;
+    if (i / BARS > sweep) break;
+    const len = 4 + levels[k] * r * 0.42;
+    // Teal at the top, warming to amber at the bottom: sunrise under the clock.
+    const [R, G, B] = mix(TEAL, AMBER, (1 - Math.cos(a + Math.PI / 2)) / 2);
+    ctx.strokeStyle = `rgba(${R},${G},${B},${0.35 + levels[k] * 0.65})`;
+    ctx.lineWidth = Math.max(1.5, (Math.PI * 2 * r) / BARS * 0.42);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r + 6), cy + Math.sin(a) * (r + 6));
+    ctx.lineTo(cx + Math.cos(a) * (r + 6 + len), cy + Math.sin(a) * (r + 6 + len));
+    ctx.stroke();
+  }
+
+  // The minute dial inside the bars, the current second lit.
+  const sec = new Date().getSeconds();
+  for (let i = 0; i < 60; i++) {
+    if (i / 60 > sweep) break;
+    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
+    const major = i % 5 === 0;
+    const lit = i === sec;
+    ctx.strokeStyle = lit ? "rgba(0,229,204,.95)" : `rgba(217,225,232,${major ? 0.32 : 0.12})`;
+    ctx.lineWidth = lit ? 2.5 : 1;
+    const inner = r - (major ? 10 : 6);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+    ctx.stroke();
+  }
+
+  // Two slow arcs outside everything: the instrument turning over.
+  const spin = reduced ? 0 : now / 9000;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(0,229,204,.35)";
+  for (const offset of [0, Math.PI]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.46, spin + offset, spin + offset + 0.7 * sweep);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(245,158,11,.25)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.9, -spin * 1.6, -spin * 1.6 + 1.1 * sweep);
+  ctx.stroke();
+}
+
+// -- mail ------------------------------------------------------------------
+
+// "Since last night" is since 18:00 yesterday until the evening, then since
+// 06:00 today: a morning glance and an evening one both mean the right thing.
+function overnightCutoff(now = new Date()) {
+  const cut = new Date(now);
+  if (now.getHours() < 18) { cut.setDate(cut.getDate() - 1); cut.setHours(18, 0, 0, 0); }
+  else cut.setHours(6, 0, 0, 0);
+  return cut;
+}
+
+function when(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === now.toDateString()) return hm;
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `yesterday ${hm}`;
+  if (now - d < 6 * 86400000) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+function ago(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 90) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 36 ? `${h} hours ago` : `${Math.round(h / 24)} days ago`;
+}
+
+function brief(mail) {
+  if (!mail?.profile) return "Thunderbird has no profile on this box, so there is no mail to show.";
+  const offline = mail.accounts.filter((a) => a.offline);
+  if (!offline.length) return "No inbox is kept offline in Thunderbird yet — the mail panel says how.";
+  const cut = overnightCutoff();
+  const fresh = offline.flatMap((a) => a.messages.map((m) => ({ ...m, account: a.name })))
+    .filter((m) => m.date && new Date(m.date) >= cut);
+  const inboxes = new Set(fresh.map((m) => m.account)).size;
+  let line = !fresh.length
+    ? "Nothing new in the mail since last night."
+    : `${fresh.length} new since last night${inboxes > 1 ? `, across ${inboxes} inboxes` : ""}.`;
+  const newest = Math.max(...offline.map((a) => Date.parse(a.synced) || 0));
+  if (Date.now() - newest > STALE_MS) line += ` Thunderbird last fetched ${ago(Date.now() - newest)}.`;
+  return line;
+}
+
+function renderMail(mail) {
+  const list = $("mail-list");
+  const offline = (mail?.accounts || []).filter((a) => a.offline);
+  const elsewhere = (mail?.accounts || []).filter((a) => !a.offline);
+  const domain = (name) => name.split("@").pop();
+  const rows = offline
+    .flatMap((a) => a.messages.map((m) => ({ ...m, account: a.name })))
+    .sort((x, y) => (Date.parse(y.date) || 0) - (Date.parse(x.date) || 0))
+    .slice(0, MAIL_ROWS);
+  const cut = overnightCutoff();
+  const items = [];
+  let section = null;
+  rows.forEach((m, i) => {
+    const isNew = m.date && new Date(m.date) >= cut;
+    const label = isNew ? "Since last night" : "Earlier";
+    if (label !== section) {
+      section = label;
+      items.push(node("li", "mail-section", label));
+    }
+    const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}`);
+    li.style.setProperty("--i", String(i));
+    const top = node("div", "mail-top");
+    top.append(node("b", "mail-from", m.from || "(no sender)"), node("time", "mail-when", when(m.date)));
+    const acct = node("span", "mail-acct", domain(m.account));
+    acct.title = m.account;
+    const bottom = node("div", "mail-bottom");
+    bottom.append(node("span", "mail-subject", m.subject || "(no subject)"), acct);
+    li.append(top, bottom);
+    items.push(li);
+  });
+  if (!items.length) {
+    items.push(node("li", "empty", mail?.profile
+      ? "Nothing in the inboxes Thunderbird keeps offline."
+      : "No Thunderbird profile found on this box."));
+  }
+  list.replaceChildren(...items);
+
+  const newest = Math.max(0, ...offline.map((a) => Date.parse(a.synced) || 0));
+  $("mail-synced").textContent = newest ? `fetched ${ago(Date.now() - newest)}` : "";
+  $("mail-note").textContent = elsewhere.length
+    ? `${elsewhere.length} more ${elsewhere.length > 1 ? "accounts are" : "account is"} not kept offline `
+      + `(${elsewhere.map((a) => domain(a.name)).join(", ")}). In Thunderbird, turn on `
+      + "\"Keep messages for this account on this computer\" under each account's "
+      + "Synchronization & Storage to bring them here."
+    : "";
+}
+
+// -- wiring ------------------------------------------------------------------
+
+export function initMorning(sendFn) {
+  send = sendFn;
+  ring.canvas = $("dawn-ring");
+  ring.ctx = ring.canvas.getContext("2d");
+  new ResizeObserver(sizeRing).observe(ring.canvas.parentElement);
+  sizeRing();
+  requestAnimationFrame(draw);
+
+  const slider = $("deck-volume");
+  slider.value = String(volume());
+  slider.oninput = () => {
+    store(VOLUME_KEY, slider.value);
+    if (playing) fade(Number(slider.value), 0.08);
+  };
+  $("deck-play").onclick = () => (playing ? pause() : play());
+  $("dawn-clock").onclick = wake;
+  $("dawn-clock").title = "Run the morning sequence again";
+
+  trackId = TRACKS[document.body.dataset.mode] ? document.body.dataset.mode : "morning";
+  showTrack();
+  tick();
+  setInterval(tick, 1000);
+  setInterval(() => send({ type: "morning" }), REFRESH_MS);
+
+  new MutationObserver(() => {
+    follow(document.body.dataset.mode);
+    // A frame later: modes.js unhides the page's panels after setting the mode.
+    requestAnimationFrame(() => requestAnimationFrame(maybeWake));
+  }).observe(document.body, { attributes: true, attributeFilter: ["data-mode"] });
+  requestAnimationFrame(() => requestAnimationFrame(maybeWake));
+}
+
+export function morningRead(value) {
+  if (value.error) {
+    $("mail-note").textContent = value.error;
+    return;
+  }
+  last = value;
+  if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
+  $("dawn-brief").textContent = brief(value.mail);
+  renderMail(value.mail);
+}

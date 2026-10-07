@@ -27,6 +27,7 @@ from hai_surface import (
     layout,
     library,
     models,
+    morning,
     notes,
     research,
     setup,
@@ -602,6 +603,10 @@ class Gateway:
             # private like a layout: nothing happened, and every open client
             # asks for itself on connect anyway.
             await self.private_async(connection, "setup.read", setup.read)
+        elif kind == "morning":
+            # The Morning page's greeting and mail (morning.py), read off
+            # Thunderbird's offline store for the cockpit alone.
+            await self.private(connection, "morning.read", lambda: self.read_morning(client))
         elif kind == "tailnet":
             # The dots under the face: the server node and anyone else online.
             await self.private_async(connection, "tailnet.read", tailnet.read)
@@ -778,6 +783,13 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    def read_morning(self, client: _Client) -> dict:
+        # Every coding agent's child holds the surface token and reaches this
+        # socket: the owner's inbox is not theirs to read.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not read the mail")
+        return morning.read()
 
     def save_library(self, client: _Client, file_id: object, text: object) -> dict:
         if client.principal != COCKPIT:

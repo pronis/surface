@@ -146,6 +146,12 @@
     // mode via the URL; it wins over the stored choice for this one load, then
     // is remembered like a click. An unknown name falls to the stored/default path.
     const wanted = new URLSearchParams(location.search).get("mode");
-    apply(pages.some((p) => p.id === wanted) ? wanted : (stored || DEFAULT));
+    // The first open of the day, before noon, lands on Morning; morning.js
+    // stamps `hai.dawn` when its wake sequence runs, so this happens once.
+    let dawned = true;
+    try { dawned = localStorage.getItem("hai.dawn") === new Date().toDateString(); } catch { /* same */ }
+    const hour = new Date().getHours();
+    const dawn = !dawned && hour >= 4 && hour < 12 && pages.some((p) => p.id === "morning");
+    apply(pages.some((p) => p.id === wanted) ? wanted : dawn ? "morning" : (stored || DEFAULT));
   }
 })();

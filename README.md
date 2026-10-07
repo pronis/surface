@@ -345,20 +345,48 @@ application, and in a GTK app F10 opens the menubar. Change it to `Meta+F10`
 (the KDE field) or `SUPER + F10` (`HAI_VOICE_KEY`) if that trade is the wrong
 way round.
 
-**Modes.** The same sections, five CSS-grid layouts: *Board* (the snapshot
-tiles, and the default — it is the one mode that shows something with every
-daemon down), *Morning* (page full width, approvals and senses beside it),
-*Coding* (talk, activity, terminal, run ledger), *Research* (panels, page, talk)
-and *Cockpit* (everything — what the gate grades). Trust is in all but Board: what the day has spent and how
-much rein hai has is never a mode you have to switch to. Keys `1`–`5` or the header strip switch; `⌘K`/`Ctrl-K`
-opens a palette of the modes and the surfaces, and picking a surface jumps to a
-mode that shows it. A section outside the current mode is `hidden`, never
-removed, so the socket keeps filling it. Which modes show a section is its
-`data-modes` attribute in `index.html` — the one table, `modes.js` applies it
-and `selftest.py` asserts against it. The choice persists in `localStorage`
-(`hai.mode`). A `?mode=<name>` query parameter overrides the stored choice for
-that one load and is then remembered like a click; an unknown name falls back
-to what's stored.
+**Modes.** The same sections, six pages of one layout document
+(`cockpit/LAYOUT.md`): *Morning* (below), *Board* (the snapshot tiles — the one
+mode that shows something with every daemon down), *Setup* (background jobs,
+operator, approvals, gate, senses), *Coding* (terminal, activity, run ledger),
+*Research* (panels, research, memory) and *Cockpit* (everything — what the gate
+grades). Keys `1`–`6` or the header strip switch; `⌘K`/`Ctrl-K` opens a palette
+of the modes and the surfaces, and picking a surface jumps to a mode that shows
+it. A section outside the current mode is `hidden`, never removed, so the socket
+keeps filling it. The choice persists in `localStorage` (`hai.mode`). A
+`?mode=<name>` query parameter overrides the stored choice for that one load and
+is then remembered like a click; an unknown name falls back to what's stored.
+
+**Morning.** The page for sitting down to the day: a clock inside a ring that
+draws the music playing, a greeting, one line about the mail that arrived since
+last night, a music deck, and the mail itself. The first time the cockpit opens
+before noon it lands here (`hai.dawn` in `localStorage` holds the day) and runs
+its wake sequence — the ring sweeps in, the greeting types itself, the mail lands
+line by line and the music fades up. Click the clock to run it again. The music
+follows the page: Coding and Research switch to their own tracks
+(`cockpit/music/`, from the nexus prototype; Pixabay licence).
+
+Mail is read off Thunderbird's own offline store (`src/hai_surface/morning.py`,
+DECISIONS D.70), read-only and with no credential. Two things to know:
+- Only accounts Thunderbird keeps offline appear. To add one, open its account
+  settings in Thunderbird, then *Synchronization & Storage*, and turn on *Keep
+  messages for this account on this computer*. The panel names any account
+  that is missing.
+- Mail is as fresh as Thunderbird's last fetch. Past three hours the brief says
+  how old it is.
+
+The profile is the one whose `prefs.js` Thunderbird wrote last;
+`HAI_THUNDERBIRD_PROFILE` names another. The greeting uses `HAI_OWNER_NAME`;
+put it in `~/.config/hai/surface.env` (read by `hai-surface.service`), then
+restart the service:
+
+```sh
+echo 'HAI_OWNER_NAME=YourName' >> ~/.config/hai/surface.env
+systemctl --user daemon-reload && systemctl --user restart hai-surface
+```
+
+Only the cockpit's own socket may read the mail: a coding agent holds the
+`surface` token and is refused.
 
 **Design system.** `cockpit/style.css` opens with one `:root` token block and
 every rule below it draws from that block, so the page's look is set in one
@@ -374,7 +402,7 @@ the lit dial stop, the spend bar, a hot count, a running run. Type is the
 system mono stack with tabular figures everywhere (`--num`), six sizes
 (`--fs-0..5`). Motion is one duration under 200 ms (`--t`) for value changes
 and mode switches, and `prefers-reduced-motion: reduce` turns all of it off.
-The design target is 1440x900; under 1100px the side column narrows so Morning
+The design target is 1440x900; under 1100px the side column narrows so Setup
 still reads at 1024 on a laptop.
 
 `hai-cockpit.service` serves this on `:18704` under `hai.target`. By hand, same

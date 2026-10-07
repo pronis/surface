@@ -19,6 +19,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -28,6 +29,7 @@ import threading
 import time
 import urllib.request
 import uuid
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -337,6 +339,30 @@ JOBS_VIEW = {
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
 }
+def _ago(hours: float) -> str:
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+
+
+#: What the fake gateway answers {type:"morning"} with (morning.py's shape): two
+#: offline inboxes with one message each since last night — three hours at most,
+#: inside "since last night" at any hour — one older, and one account Thunderbird
+#: does not keep offline, so the brief, both sections and the note all render.
+MORNING_VIEW = {
+    "owner": "Ada",
+    "mail": {"profile": True, "accounts": [
+        {"name": "ada@one.example", "offline": True, "synced": _ago(0), "messages": [
+            {"from": "Grace", "subject": "Compiler notes", "date": _ago(1), "read": False},
+            {"from": "Linus", "subject": "Old thread", "date": _ago(72), "read": True},
+        ]},
+        {"name": "ada@two.example", "offline": True, "synced": _ago(0), "messages": [
+            {"from": "<b>Mallory</b>", "subject": "<img src=x onerror=alert(1)>",
+             "date": _ago(3), "read": False},
+        ]},
+        {"name": "ada@three.example", "offline": False, "synced": None, "messages": []},
+    ]},
+}
+
+
 #: What the fake gateway answers {type:"setup"} with: a box whose installer
 #: never finished (machine/install/setup_state.py's own shape). One blocking
 #: step and one that is not, so the banner's two different treatments — a red
@@ -513,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
         "/coder.js": "coder.js",
+        "/morning.js": "morning.js",
+        "/morning.css": "morning.css",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".css": "text/css", ".json": "application/json"}
@@ -754,6 +782,10 @@ class Handler(BaseHTTPRequestHandler):
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "morning":
+                reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -1789,6 +1821,9 @@ def main() -> int:
         # (a real gateway answers what it saved). That leg also records what the
         # page posts to the window, and whether the grid was placed by then.
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
+          // Morning's first-open-of-the-day redirect depends on the clock;
+          // every leg here grades the page as if today had already begun.
+          try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
           if (!location.search.includes("keep-layout")) {
             try { localStorage.removeItem("hai.layout"); } catch {}
           } else {
@@ -1848,15 +1883,15 @@ def main() -> int:
             return fail(f"the layout was not the first thing the page asked the gateway: {typed}")
 
         # A page is drawn where its document says, and stays there through the
-        # refit that follows a page switch a frame later: Morning leaves a
+        # refit that follows a page switch a frame later: Setup leaves a
         # hole left of Trust, and a refit that repacks the grid (GridStack
         # compacts on any maxRow it is handed) slides Trust into it. In edit
         # mode that repacked page is what gets saved.
-        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click()")
         time.sleep(0.5)  # past the two animation frames showPage waits to refit
         placed = until(lambda: cdp.evaluate(PLACEMENT), lambda p: p and p["off"] == [], 3)
         if not placed or placed["off"] != []:
-            return fail(f"Morning's panels are not where its document puts them: "
+            return fail(f"Setup's panels are not where its document puts them: "
                         f"{placed and placed['off']}")
         # GridStack's layout cost is paid only in edit mode (layout.js
         # setEditing): outside it, CSS places the page. Entering starts one and
@@ -1869,13 +1904,13 @@ def main() -> int:
         editing = until(lambda: cdp.evaluate(PLACEMENT),
                         lambda p: p["gs"] and p["off"] == [], 3)
         if not editing["gs"] or editing["off"] != []:
-            return fail(f"entering edit mode did not hand Morning to GridStack in place: {editing}")
+            return fail(f"entering edit mode did not hand Setup to GridStack in place: {editing}")
         cdp.evaluate("document.getElementById('head-edit').click()")
         left = until(lambda: cdp.evaluate(PLACEMENT), lambda p: not p["gs"], 3)
         if left["gs"]:
             return fail("GridStack is still running after leaving edit mode")
         if left["rects"] != placed["rects"]:
-            return fail(f"leaving edit mode moved Morning's panels: "
+            return fail(f"leaving edit mode moved Setup's panels: "
                         f"{placed['rects']} -> {left['rects']}")
         # Leaving edit mode saves the document (edit.js persistNow); drained
         # here so the save leg below reads only the frame it sends itself.
@@ -2233,8 +2268,8 @@ def main() -> int:
         # prompt(): Escape puts the name back, Enter keeps and saves it.
         cdp.evaluate(STUB_PROMPT)
 
-        def rename_morning(title: str, key: str) -> str | None:
-            cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]')"
+        def rename_setup(title: str, key: str) -> str | None:
+            cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]')"
                          ".dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); null")
             field = until(lambda: cdp.evaluate(INLINE_FIELDS), lambda f: f["focused"], 3)
             if not field or not field["focused"]:
@@ -2246,28 +2281,28 @@ def main() -> int:
                 return f"{key} left the rename field open"
             return None
 
-        page_title = ("(() => ({title: window.HaiLayout.pages.find(p => p.id === 'morning').title,"
-                      " button: document.querySelector('#modes button[data-mode=\"morning\"]')"
+        page_title = ("(() => ({title: window.HaiLayout.pages.find(p => p.id === 'setup').title,"
+                      " button: document.querySelector('#modes button[data-mode=\"setup\"]')"
                       ".textContent}))()")
-        missed = rename_morning("Mornings", "Escape")
+        missed = rename_setup("Setups", "Escape")
         named = cdp.evaluate(page_title)
-        if missed or named["title"] != "Morning":
+        if missed or named["title"] != "Setup":
             return fail(missed or f"Escape did not put the page's name back: {named}")
         if not cdp.evaluate(EDIT_STATE):
             return fail("Escape in the rename field left edit mode as well")
-        missed = rename_morning("Mornings", "Enter")
+        missed = rename_setup("Setups", "Enter")
         named = cdp.evaluate(page_title)
-        if missed or named["title"] != "Mornings" or "Mornings" not in named["button"]:
+        if missed or named["title"] != "Setups" or "Setups" not in named["button"]:
             return fail(missed or f"Enter did not rename the page: {named}")
 
         def _saved_title(frames):
             doc = frames[-1]["layout"] if frames else {}
-            return any(p.get("title") == "Mornings" for p in doc.get("pages", []))
+            return any(p.get("title") == "Setups" for p in doc.get("pages", []))
 
         if not _saved_title(until(lambda: layout_frames, _saved_title, 5) or []):
             return fail("the renamed page never reached the gateway")
-        missed = rename_morning("Morning", "Enter")
-        if missed or cdp.evaluate(page_title)["title"] != "Morning":
+        missed = rename_setup("Setup", "Enter")
+        if missed or cdp.evaluate(page_title)["title"] != "Setup":
             return fail(missed or "renaming the page back did not take")
 
         # Phase 4: deleting a panel must leave every other one exactly where
@@ -2426,7 +2461,7 @@ def main() -> int:
         # everything below the new floor hanging past it, and layout.py refuses
         # a document like that outright — so the whole save would be lost, not
         # just this page. Switching back has to make it long again.
-        cdp.key("1", "Digit1", text="1")
+        cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The background panel: the jobs the gateway listed, one switch each, and
         # a flip of that switch leaving as a jobs.save the gateway can apply.
@@ -2768,7 +2803,7 @@ def main() -> int:
         if not reentered or not reentered["edit"] or reentered["sh"] <= reentered["ch"]:
             return fail(f"re-entering edit mode on a fitted Board left nothing to scroll: "
                         f"{reentered}")
-        cdp.key("5", "Digit5", text="5")
+        cdp.key("6", "Digit6", text="6")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
 
         # edit.js's own two new buttons ride in this same #head-controls flex
@@ -2927,11 +2962,46 @@ def main() -> int:
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["board", "morning", "coding", "research", "cockpit"]:
+        if strip != ["morning", "board", "setup", "coding", "research", "cockpit"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
             return fail(f"default mode is not cockpit: {first}")
+        # Morning: the fixture's mail on screen as text, strangers' markup
+        # included verbatim; the brief counting the night; the deck naming a
+        # track whose file ships beside the page.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        dawn = until(lambda: cdp.evaluate(
+            "(() => ({rows: [...document.querySelectorAll('#mail-list .mail-row')].map((r) =>"
+            " [r.querySelector('.mail-from').textContent, r.classList.contains('new')]),"
+            " sections: [...document.querySelectorAll('#mail-list .mail-section')]"
+            "  .map((s) => s.textContent),"
+            " injected: document.querySelectorAll('#mail-list img, #mail-list b b').length,"
+            " brief: document.getElementById('dawn-brief').textContent,"
+            " hello: document.getElementById('dawn-hello').textContent,"
+            " note: document.getElementById('mail-note').textContent,"
+            " clock: document.getElementById('dawn-clock').textContent,"
+            " ring: document.getElementById('dawn-ring').width,"
+            " track: document.getElementById('deck-title').textContent}))()"),
+            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100, 5)
+        want_rows = [["Grace", True], ["<b>Mallory</b>", True], ["Linus", False]]
+        if dawn["rows"] != want_rows or dawn["sections"] != ["Since last night", "Earlier"]:
+            return fail(f"the mail panel did not list the fixture's mail: {dawn}")
+        if dawn["injected"]:
+            return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        if dawn["brief"] != "2 new since last night, across 2 inboxes.":
+            return fail(f"the brief did not count the night's mail: {dawn['brief']!r}")
+        if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
+            return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
+        if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
+            return fail(f"the clock or its ring did not draw: {dawn}")
+        tracks = dict(re.findall(r'src: "(music/[a-z]+\.mp3)", title: "([^"]+)"',
+                                 (HERE / "morning.js").read_text()))
+        if len(tracks) != 3 or dawn["track"] not in tracks.values() \
+                or not all((HERE / src).is_file() for src in tracks):
+            return fail(f"the deck names a track with no file beside the page: {tracks} {dawn}")
+        print(f"ok morning   {len(dawn['rows'])} mail rows, brief {dawn['brief']!r}, "
+              f"deck {dawn['track']!r}", flush=True)
         mode_shots: dict[str, int] = {}
         for b in modes["buttons"]:
             cdp.click(b["x"], b["y"])
@@ -3519,8 +3589,8 @@ def main() -> int:
                 print("ok research  list rendered on socket open, row click rendered "
                       "its a2ui panel, review-directory note shown, Read in full armed",
                       flush=True)
-        # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 5
-        # is the strip's shortcut back to cockpit — board took 1 when it was
+        # ⌘K/Ctrl-K opens the palette, typing filters it, Enter picks; key 6
+        # is the strip's shortcut back to cockpit — morning took 1 when it was
         # added, so every mode's digit moved up one. Both go through real key
         # events.
         cdp.key("k", "KeyK", modifiers=2)
@@ -3532,7 +3602,7 @@ def main() -> int:
         still_open = cdp.evaluate("document.getElementById('palette').open")
         if picked["mode"] != "morning" or still_open:
             return fail(f"palette Enter did not switch to morning: {picked}")
-        cdp.key("5", "Digit5", text="5")
+        cdp.key("6", "Digit6", text="6")
         keyed = until(lambda: cdp.evaluate(MODE_STATE), lambda st: st["mode"] == "cockpit", 5)
         # Derived from the layout document like every other expectation here:
         # cockpit is the widest page, not automatically every surface — the
@@ -3540,7 +3610,7 @@ def main() -> int:
         # decoration.
         in_cockpit = sorted(i for i, m in modes["table"].items() if "cockpit" in m)
         if keyed["mode"] != "cockpit" or sorted(keyed["visible"]) != in_cockpit:
-            return fail(f"key 5 did not return to cockpit: {keyed}")
+            return fail(f"key 6 did not return to cockpit: {keyed}")
 
         # ?mode=: a launcher outside the page opens a mode via the URL; it
         # wins for that load and is then remembered like a click, but an
@@ -3777,7 +3847,7 @@ def main() -> int:
         print("ok gate      bar write lit, 1 rule; second click sent policy.bar network, lit moved")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
-        print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 5 came back")
+        print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 6 came back")
         print(f"ok follow    ?terminal={live[0]} and openTerminal({live[-1]!r}) each brought "
               f"coding forward on that tab, from research")
         print("ok modes     " + ", ".join(

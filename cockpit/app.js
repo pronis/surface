@@ -27,6 +27,7 @@ import { initResearch, researchList, researchRead, researchStarted, researchDone
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { gateRead, initGate } from "./gate.js";
+import { initMorning, morningRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -1420,6 +1421,8 @@ function connect() {
     // Which model answers, for the header's menu.
     socket.send(JSON.stringify({ type: "models" }));
     socket.send(JSON.stringify({ type: "tailnet" }));
+    // The Morning page's greeting and mail; morning.js asks again on its own timer.
+    socket.send(JSON.stringify({ type: "morning" }));
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
@@ -1818,6 +1821,8 @@ function custom(ev) {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {
     jobsSaved(value);
+  } else if (ev.name === "morning.read") {
+    morningRead(value);
   }
 }
 
@@ -1834,6 +1839,7 @@ initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initGate(sendQuiet);
+initMorning(sendQuiet);
 loadDoctor();
 loadCatalog();
 connect();

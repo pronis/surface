@@ -63,6 +63,7 @@ own rules are in `../CLAUDE.md`.
 - `morning` (the owner's mail) is refused to every principal but `cockpit` too; its `X-Mozilla-Status` read flags are not kept current by Thunderbird, so the page never shows an unread count (`src/hai_surface/morning.py`, D.70).
 - The Morning page's first-open-of-the-day redirect and wake sequence key on `hai.dawn` in localStorage; `cockpit/selftest.py` seeds it on every document so no leg depends on the time of day.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
+- `Remembered facts` is the engine's `memory_facts.jsonl`, outside every repo (`facts.py`): a save sends the text the editor opened with as `base` and is merged against the store under the engine's flock, never written over it.
 - Saving `SOUL.md` goes through `soul.py`: a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.
 - Escape belongs to the window ("shrink to the orb") and the toplevel decides it before the page is offered the key, so `preventDefault()` never reaches it: an open `<dialog>` or a focused terminal keeps Escape only by claiming the keyboard through `cockpit/keyboard.js`.

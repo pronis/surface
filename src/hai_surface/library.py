@@ -39,7 +39,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import soul
+from . import facts, soul
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -92,6 +92,9 @@ MANIFEST: tuple[Entry, ...] = (
           "machine/alignment/proposals/SOUL.md", INSTRUCTIONS, _SELF, soul.MAX_CHARS),
     Entry("user", "USER.md", "Who the box is working for",
           "machine/alignment/proposals/USER.md", INSTRUCTIONS, _SELF, USER_MAX_CHARS),
+    # Outside the composition root: `path_of` asks `facts.path()` for it.
+    Entry("facts", "Remembered facts", "What the agent remembers — recalled into every prompt",
+          "", INSTRUCTIONS, _SELF, kind="text"),
     Entry("claude", "CLAUDE.md", "The composition — true in every repo here",
           "CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("engineering", "ENGINEERING.md", "The rulebook as every coding agent applies it",
@@ -164,7 +167,7 @@ def root() -> Path:
 
 
 def path_of(entry: Entry) -> Path:
-    return root() / entry.relative
+    return facts.path() if entry.id == "facts" else root() / entry.relative
 
 
 def index() -> dict:
@@ -209,7 +212,8 @@ def read(entry_id: object) -> dict:
     try:
         if target.stat().st_size > MAX_BYTES:
             raise LibraryError(f"{entry.title} is too large to show")
-        text = target.read_text(encoding="utf-8", errors="replace")
+        text = (facts.read() if entry.id == "facts"
+                else target.read_text(encoding="utf-8", errors="replace"))
     except OSError as exc:
         raise LibraryError(f"can't read {entry.title}: {exc}") from exc
     return {
@@ -271,10 +275,21 @@ def commit_saved(files: list[Path], title: str) -> dict:
             "not_committed": "; ".join(reasons)}
 
 
-def write(entry_id: object, text: object) -> dict:
+def write(entry_id: object, text: object, base: object = None) -> dict:
     """Save one entry and commit it; a file the prompt reads gets the
-    constitution's guard."""
+    constitution's guard. `base` is the text the editor opened with, which only
+    the fact store uses: the engine writes it while the editor is open."""
     entry = _entry(entry_id)
+    if entry.id == "facts":
+        if not isinstance(text, str) or not isinstance(base, str):
+            raise LibraryError("a facts save carries the text it was edited from")
+        if len(text.encode("utf-8")) > MAX_BYTES:
+            raise LibraryError(f"{entry.title} is over {MAX_BYTES} bytes")
+        if not path_of(entry).is_file():
+            raise LibraryError(f"{entry.title} is not on this box")
+        facts.write(text, base)
+        # Not in any repo: the store belongs to this box's engine.
+        return {**read(entry.id), "commit": None, "not_committed": ""}
     if entry.id == "soul":
         saved = {"id": entry.id, "editable": True, **soul.write(text)}
         # `soul.write` also mirrors the rulebook into the vault note.

@@ -168,10 +168,15 @@ async def test_the_cockpit_still_writes_the_library(gate, monkeypatch):
     url, *_ = gate
     written: list = []
     monkeypatch.setattr(
-        library, "write", lambda file_id, text: written.append((file_id, text)) or {"ok": True}
+        library, "write",
+        lambda file_id, text, base: written.append((file_id, text, base)) or {"ok": True},
     )
     async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "mine"}))
         assert "error" not in (await until(ws, "library.saved"))["value"]
-    assert written == [("soul", "mine")]
+        # The fact store merges against what the editor opened with.
+        await ws.send(json.dumps(
+            {"type": "library.save", "id": "facts", "text": "new", "base": "old"}))
+        assert "error" not in (await until(ws, "library.saved"))["value"]
+    assert written == [("soul", "mine", None), ("facts", "new", "old")]

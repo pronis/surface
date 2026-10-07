@@ -1760,7 +1760,9 @@ function custom(ev) {
         fileEditor = renderEditor(
           host,
           { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
-          (text) => send({ type: "library.save", id: value.id, text }),
+          // The fact store merges against `base`: the engine writes it while this is open.
+          (text) => send({ type: "library.save", id: value.id, text,
+                           ...(value.id === "facts" && { base: value.text }) }),
         );
         readerBack(host, openLibrary);
       };

@@ -539,7 +539,8 @@ class Gateway:
             # agent holds the surface token: only the cockpit may write them.
             await self.private(connection, "library.saved",
                                lambda: self.save_library(
-                                   client, message.get("id"), message.get("text")))
+                                   client, message.get("id"), message.get("text"),
+                                   message.get("base")))
         elif kind == "coding.list":
             await self.private(connection, "coding.list", coding.listing)
         elif kind == "coding.run":
@@ -791,10 +792,12 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not read the mail")
         return morning.read()
 
-    def save_library(self, client: _Client, file_id: object, text: object) -> dict:
+    def save_library(
+        self, client: _Client, file_id: object, text: object, base: object = None
+    ) -> dict:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not write the library")
-        return library.write(file_id, text)
+        return library.write(file_id, text, base)
 
     async def coding_run(
         self, connection: ServerConnection, client: _Client, message: dict

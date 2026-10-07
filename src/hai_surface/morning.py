@@ -8,7 +8,7 @@ last synced, and only for the accounts kept offline there ("Synchronization
 & Storage" in Thunderbird's account settings). Both are shown, never hidden:
 each account carries `offline` and `synced`.
 
-The store is mbox (`berkeleystore`): one `INBOX` file per account, messages
+The store is mbox (`berkeleystore`): one inbox file per account, messages
 appended as they arrive, so the newest are at the end and only the tail is
 read. Read flags come from `X-Mozilla-Status`, which Thunderbird writes when
 it downloads a message and does not always rewrite later — `read` is a hint
@@ -99,11 +99,25 @@ def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
     rel = prefs.get(f"{key}.directory-rel", "")
     if rel.startswith("[ProfD]"):
         candidates.append(profile / rel.removeprefix("[ProfD]"))
-    inbox = next((c / "INBOX" for c in candidates if (c / "INBOX").is_file()), None)
+    inbox = next((i for c in candidates if (i := _inbox(c))), None)
     if inbox is None:
         return {"name": name, "offline": False, "synced": None, "messages": []}
-    synced = datetime.fromtimestamp(inbox.stat().st_mtime, UTC).isoformat()
+    # The mbox changes only when mail arrives; its .msf summary is rewritten on
+    # every check, so the newer of the two is when Thunderbird last looked.
+    summary = inbox.with_name(inbox.name + ".msf")
+    seen = max(f.stat().st_mtime for f in (inbox, summary) if f.is_file())
+    synced = datetime.fromtimestamp(seen, UTC).isoformat()
     return {"name": name, "offline": True, "synced": synced, "messages": newest(inbox)}
+
+
+def _inbox(directory: Path) -> Path | None:
+    """The account's inbox file: `INBOX`, or `INBOX-1`, `INBOX-2`… when
+    Thunderbird had to pick a free name. Several on disk: the one written last."""
+    if not directory.is_dir():
+        return None
+    found = [f for f in directory.iterdir()
+             if f.is_file() and re.fullmatch(r"INBOX(-\d+)?", f.name)]
+    return max(found, key=lambda f: f.stat().st_mtime, default=None)
 
 
 def newest(inbox: Path, limit: int = PER_ACCOUNT) -> list[dict]:

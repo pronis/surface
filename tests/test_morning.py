@@ -104,3 +104,17 @@ def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
     monkeypatch.setenv(morning.OWNER_ENV, "Ada")
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
     assert morning.read() == {"owner": "Ada", "mail": {"profile": False, "accounts": []}}
+
+
+def test_an_inbox_renamed_to_a_free_name_is_still_read(tmp_path):
+    # Thunderbird names the file INBOX-1 when INBOX was taken; on the owner's
+    # box four of six accounts were read as "not offline" because of it.
+    profile = make_profile(tmp_path)
+    directory = profile / "ImapMail" / "imap.me.com"
+    (directory / "INBOX-1").write_bytes(
+        mbox(("Ada <ada@x.org>", "renamed", "Tue, 06 Oct 2026 07:30:00 +0200", "0000")))
+    (directory / "INBOX-1.msf").write_bytes(b"")
+    (directory / "INBOX-1.sbd").mkdir()
+    me = morning.read_mail(profile)["accounts"][0]
+    assert me["offline"] is True
+    assert [m["subject"] for m in me["messages"]] == ["renamed"]

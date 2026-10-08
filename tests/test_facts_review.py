@@ -44,7 +44,8 @@ def test_review_lists_only_todays_facts_and_counts_the_whole_store(store):
 
 
 def test_review_of_a_missing_store_is_empty(store):
-    assert facts.review(NOW) == {"today": [], "total": 0, "chars": 0}
+    assert facts.review(NOW) == {"today": [], "backlog": [], "backlog_total": 0,
+                                 "total": 0, "chars": 0}
 
 
 @pytest.mark.parametrize(("record", "older", "action", "why"), [
@@ -96,3 +97,40 @@ def test_archive_waits_for_the_engines_lock_and_keeps_its_line(store):
     assert not done.is_alive()
     left = [json.loads(x)["text"] for x in store.read_text().splitlines()]
     assert left == ["Stay put", "Written by the engine meanwhile"]
+
+
+def test_old_unreviewed_facts_form_a_backlog_until_the_owner_acts_on_them(store):
+    put(store, fact("Old fact about the dentist tomorrow", YESTERDAY - 100),
+        fact("Old fact the owner wants to keep around", YESTERDAY),
+        fact("Prefers dark roast coffee in the morning hours"))
+    got = facts.review(NOW)
+    assert [f["text"] for f in got["backlog"]] == [
+        "Old fact about the dentist tomorrow", "Old fact the owner wants to keep around"]
+    assert got["backlog_total"] == 2
+    assert [f["action"] for f in got["backlog"]] == ["archive", "keep"]
+    seen = [f["text"] for f in got["backlog"]] + [got["today"][0]["text"]]
+    assert facts.archive(["Old fact about the dentist tomorrow"]) == 1
+    facts.mark_reviewed(seen)
+    after = facts.review(NOW)
+    assert after["backlog"] == [] and after["backlog_total"] == 0
+    assert [f["text"] for f in after["today"]] == ["Prefers dark roast coffee in the morning hours"]
+    assert [json.loads(x)["text"] for x in facts.archive_path().read_text().splitlines()] == [
+        "Old fact about the dentist tomorrow"]
+    assert "Old fact the owner wants to keep around" in store.read_text()
+
+
+def test_the_backlog_is_one_page_and_reports_the_rest(store):
+    put(store, *[fact(f"Distinct old fact number {i} about topic{i}", YESTERDAY + i)
+                 for i in range(facts.BACKLOG_PAGE + 5)])
+    got = facts.review(NOW)
+    assert len(got["backlog"]) == facts.BACKLOG_PAGE
+    assert got["backlog_total"] == facts.BACKLOG_PAGE + 5
+
+
+def test_a_restored_fact_stays_reviewed_and_the_state_sits_beside_the_store(store):
+    put(store, fact("Old fact moved out and back again", YESTERDAY))
+    facts.archive(["Old fact moved out and back again"])
+    facts.restore(["Old fact moved out and back again"])
+    assert facts.review(NOW)["backlog"] == []
+    assert store.with_name("memory_facts.reviewed.json").exists()
+    assert "Old fact" not in store.with_name("memory_facts.reviewed.json").read_text()

@@ -38,6 +38,7 @@ from jeepney import (
     new_error,
     new_method_call,
     new_method_return,
+    new_signal,
 )
 from jeepney.io.asyncio import open_dbus_connection
 
@@ -61,8 +62,14 @@ _BUS = DBusAddress(
 
 # GetServerInformation reply: (name, vendor, version, spec_version).
 _SERVER_INFO = ("hai-surface", "HAI OS", "0.1", "1.2")
-# No "actions"/"sound" etc.: nothing here renders a button or plays audio yet.
-_CAPABILITIES = ("body",)
+# "actions" so an app hands over its "default" action: a click on its card
+# invokes it (`invoke_default`), which is how WhatsApp in Brave opens its own
+# tab. No other action is drawn as a button, and nothing plays a sound.
+_CAPABILITIES = ("actions", "body")
+_SIGNALS = DBusAddress(NOTIFICATIONS_PATH, interface=NOTIFICATIONS_INTERFACE)
+# The connection that owns the name while it does: signals about a notification
+# must come from the server that answered its Notify, or its app ignores them.
+_OWNER: dict = {"conn": None}
 
 
 #: How long the bus may take to name a sender's pid before its notification
@@ -199,7 +206,7 @@ async def _handle_call(
     """Answer one `org.freedesktop.Notifications` call; return a bus frame if it was `Notify`."""
     member = msg.header.fields.get(HeaderFields.member)
     if member == "Notify":
-        app_name, _replaces_id, _icon, summary, body, _actions, hints, _expire = msg.body
+        app_name, _replaces_id, _icon, summary, body, actions, hints, _expire = msg.body
         sent_from = await _sender_terminal(msg, bus)
         notification_id = next_id()
         await _reply(conn, msg, "u", (notification_id,))
@@ -208,7 +215,11 @@ async def _handle_call(
             "summary": summary,
             "body": body,
             "urgency": urgency_of(hints),
+            "id": notification_id,
         }
+        # Actions come as (key, label) pairs; only the default one is offered.
+        if "default" in actions[::2]:
+            data["action"] = "default"
         if sent_from:
             data["terminal"] = sent_from
         return {"type": "notification", "data": data}
@@ -255,6 +266,7 @@ async def own_notifications(
                     await conn.close()
                     await asyncio.sleep(REQUEST_NAME_RETRY_DELAY)
                     continue
+                _OWNER["conn"] = conn
                 if on_owned is not None:
                     on_owned()
                 while True:
@@ -265,6 +277,7 @@ async def own_notifications(
                     if frame is not None:
                         yield frame
             finally:
+                _OWNER["conn"] = None
                 await conn.close()
         except asyncio.CancelledError:
             raise
@@ -272,6 +285,23 @@ async def own_notifications(
             logger.info("dbus notification daemon disconnected (%s); retrying", exc)
         await asyncio.sleep(RECONNECT_DELAY)
 
+
+
+async def invoke_default(notification_id: int) -> bool:
+    """Tell the app behind `notification_id` its card was clicked, then close it.
+
+    The app does what a click means to it: a browser raises the tab that sent
+    the notification, a messenger opens the chat. False when this process does
+    not own the name (route `monitor`, or the desktop kept it), since a signal
+    from anyone but the server is ignored.
+    """
+    conn = _OWNER["conn"]
+    if conn is None:
+        return False
+    await conn.send(new_signal(_SIGNALS, "ActionInvoked", "us", (notification_id, "default")))
+    # Reason 2: dismissed by the user. The app forgets the notification.
+    await conn.send(new_signal(_SIGNALS, "NotificationClosed", "uu", (notification_id, 2)))
+    return True
 
 
 #: How to stop the popups of whichever desktop holds the notifications name

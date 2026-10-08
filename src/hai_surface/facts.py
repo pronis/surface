@@ -20,6 +20,11 @@ moved to `memory_facts.archive.jsonl` beside the store, which the engine never
 recalls. A record moves as it came, with `archived_at` added, and moves back
 the same way; nothing is archived without the owner's call.
 
+Facts older than today that no review has shown yet come back as a backlog, so
+the panel does not say "nothing remembered" while old facts sit unlooked-at.
+What a review has shown lives in `memory_facts.reviewed.json` beside the store
+(a set of text hashes), never in the engine's records, whose format is its own.
+
 The record format and the `<file>.lock` flock are the engine's
 (`openjarvis.memory.store.LocalFactStore`); this module restates them rather
 than importing the engine into the surface.
@@ -28,6 +33,7 @@ than importing the engine into the surface.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -120,6 +126,9 @@ def write(text: str, base: str) -> str:
 
 ARCHIVE_NAME = "memory_facts.archive.jsonl"
 MAX_PICK = 200
+MAX_SEEN = 1000
+BACKLOG_PAGE = 50
+REVIEWED_NAME = "memory_facts.reviewed.json"
 LONG_FACT = 280
 SIMILAR = 0.75
 _TRANSIENT = re.compile(
@@ -130,6 +139,35 @@ _TRANSIENT = re.compile(
 
 def archive_path() -> Path:
     return path().with_name(ARCHIVE_NAME)
+
+
+def reviewed_path() -> Path:
+    return path().with_name(REVIEWED_NAME)
+
+
+def _key(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _reviewed() -> set[str]:
+    try:
+        return set(json.loads(reviewed_path().read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return set()
+
+
+def _mark(texts: list[str]) -> None:
+    """Caller holds the lock."""
+    keys = _reviewed() | {_key(t) for t in texts}
+    tmp = reviewed_path().with_name(REVIEWED_NAME + ".tmp")
+    tmp.write_text(json.dumps(sorted(keys)), encoding="utf-8")
+    tmp.replace(reviewed_path())
+
+
+def mark_reviewed(texts: list[str]) -> None:
+    """Record that the owner has seen these facts and decided; they leave the backlog."""
+    with _locked():
+        _mark(texts)
 
 
 def _words(text: str) -> set[str]:
@@ -157,24 +195,30 @@ def _suggest(record: dict, older: list[dict]) -> dict:
 
 
 def review(now: float | None = None) -> dict:
-    """Today's facts (local midnight on), each with a suggestion, and the load
-    the whole store puts on every prompt (quarantined facts are never recalled)."""
+    """Today's facts (local midnight on), each with a suggestion; the older facts no
+    review has shown yet (`backlog`, oldest first, one page of `backlog_total`); and
+    the load the whole store puts on every prompt (quarantined facts are never recalled)."""
     now = time.time() if now is None else now
     day = time.localtime(now)
     start = time.mktime(day[:3] + (0, 0, 0, 0, 0, -1))
     with _locked():
         records = _records()
+        seen = _reviewed()
     recalled = [r for r in records if r.get("trust") != "untrusted"]
     ranked = sorted(enumerate(records), key=lambda p: (float(p[1].get("created_at") or 0), p[0]))
-    older: list[dict] = []
-    today = []
-    for _, r in ranked:
-        if float(r.get("created_at") or 0) >= start:
-            today.append({"text": str(r["text"]), "chars": len(str(r["text"])),
-                          "source": r.get("source"), "trust": r.get("trust"),
-                          **_suggest(r, older)})
-        older.append(r)
-    return {"today": today, "total": len(recalled),
+    ordered = [r for _, r in ranked]
+
+    def row(i: int) -> dict:
+        r = ordered[i]
+        return {"text": str(r["text"]), "chars": len(str(r["text"])),
+                "source": r.get("source"), "trust": r.get("trust"),
+                **_suggest(r, ordered[:i])}
+
+    new = [i for i, r in enumerate(ordered) if float(r.get("created_at") or 0) >= start]
+    old = [i for i, r in enumerate(ordered) if float(r.get("created_at") or 0) < start
+           and _key(str(r["text"])) not in seen]
+    return {"today": [row(i) for i in new], "backlog": [row(i) for i in old[:BACKLOG_PAGE]],
+            "backlog_total": len(old), "total": len(recalled),
             "chars": sum(len(str(r["text"])) for r in recalled)}
 
 
@@ -215,6 +259,7 @@ def archive(texts: list[str]) -> int:
             now = time.time()
             _rewrite(archive_path(), _archived() + [{**r, "archived_at": now} for r in moved])
             _rewrite(path(), kept)
+            _mark(texts)  # a restore later leaves it out of the backlog
     return len(moved)
 
 
@@ -226,7 +271,8 @@ def restore(texts: list[str]) -> int:
             _rewrite(path(), _records() + [{k: v for k, v in r.items() if k != "archived_at"}
                                            for r in moved])
             _rewrite(archive_path(), kept)
+            _mark(texts)
     return len(moved)
 
 
-__all__ = ["QUARANTINED", "archive", "path", "read", "restore", "review", "write"]
+__all__ = ["QUARANTINED", "archive", "mark_reviewed", "path", "read", "restore", "review", "write"]

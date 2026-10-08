@@ -661,7 +661,7 @@ async def test_a_notify_message_reaches_every_surface_once(running):
     assert toast["name"] == "notification"
     assert toast["value"] == {
         "app": "HAI OS", "summary": "git sync: remote unreachable",
-        "body": "forgejo is asleep", "urgency": 1,
+        "body": "forgejo is asleep", "urgency": 1, "importance": 1,
     }
 
 

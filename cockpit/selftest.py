@@ -3203,10 +3203,13 @@ def main() -> int:
         # A page opened in the evening (every right click reloads it) asks for
         # the day and the memory as soon as its socket opens, not on the 5 min
         # refresh: drop the socket and read what the new connection asks for.
+        # app.js reconnects after 1 s (backoff 500 doubled on close), but that
+        # timer runs on the page's main thread, which the swiftshader screenshot
+        # above leaves busy: under load the timer fired 9.3 s late. 30 s covers it.
         connections = len(page_frames)
         PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
         reopened = until(lambda: list(page_frames[-1]) if len(page_frames) > connections else [],
-                         lambda f: "day" in f and "memory.review" in f, 10)
+                         lambda f: "day" in f and "memory.review" in f, 30)
         if "day" not in reopened or "memory.review" not in reopened:
             return fail(f"an evening page did not ask for the day and memory on open: {reopened}")
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")

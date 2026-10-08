@@ -20,14 +20,14 @@
           "x": 7,
           "y": 0,
           "w": 5,
-          "h": 7
+          "h": 8
         },
         {
           "surface": "agenda",
           "x": 7,
-          "y": 7,
+          "y": 8,
           "w": 5,
-          "h": 5
+          "h": 4
         }
       ]
     },
@@ -226,7 +226,14 @@
           "x": 9,
           "y": 0,
           "w": 3,
-          "h": 5
+          "h": 3
+        },
+        {
+          "surface": "senses",
+          "x": 9,
+          "y": 3,
+          "w": 3,
+          "h": 3
         },
         {
           "surface": "gateway",
@@ -234,13 +241,6 @@
           "y": 4,
           "w": 4,
           "h": 2
-        },
-        {
-          "surface": "senses",
-          "x": 9,
-          "y": 5,
-          "w": 3,
-          "h": 3
         },
         {
           "surface": "audit",
@@ -257,11 +257,11 @@
           "h": 5
         },
         {
-          "surface": "trust",
-          "x": 9,
-          "y": 8,
-          "w": 3,
-          "h": 3
+          "surface": "coder",
+          "x": 8,
+          "y": 6,
+          "w": 4,
+          "h": 5
         }
       ]
     },
@@ -288,23 +288,23 @@
         {
           "surface": "ledger",
           "x": 9,
-          "y": 6,
+          "y": 2,
           "w": 3,
           "h": 2
         },
         {
-          "surface": "trust",
+          "surface": "history",
           "x": 9,
-          "y": 8,
+          "y": 4,
           "w": 3,
-          "h": 4
+          "h": 3
         },
         {
-          "surface": "coder",
+          "surface": "trust",
           "x": 9,
-          "y": 2,
+          "y": 7,
           "w": 3,
-          "h": 4
+          "h": 5
         }
       ]
     },
@@ -315,17 +315,10 @@
       "cellHeight": 62,
       "items": [
         {
-          "surface": "panels",
+          "surface": "research",
           "x": 0,
           "y": 0,
-          "w": 6,
-          "h": 12
-        },
-        {
-          "surface": "research",
-          "x": 6,
-          "y": 0,
-          "w": 2,
+          "w": 8,
           "h": 12
         },
         {

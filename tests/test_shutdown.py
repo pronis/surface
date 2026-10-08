@@ -72,6 +72,14 @@ def test_being_armed_survives_a_restart():
     assert again.armed_at is None
 
 
+def test_an_arming_from_before_this_boot_is_dropped(monkeypatch):
+    shutdown.arm(shutdown.Watch())
+    monkeypatch.setattr(shutdown, "booted_at", lambda: time.time() + 60)
+    back = shutdown.Watch()
+    shutdown.restore(back)
+    assert back.armed_at is None and not shutdown.ARMED_FILE.exists()
+
+
 def test_only_the_cockpit_may_arm_or_cancel():
     """Every agent in a tab holds the surface token and reaches this socket."""
     gateway = Gateway(config())

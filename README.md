@@ -37,6 +37,7 @@ caller presents it, exactly as before the split.
 | `HAI_SURFACE_RAW` | off | re-emit dropped telemetry as `RAW` for a debug view |
 | `HAI_SURFACE_APPROVALS_SOURCE` | `poll` | `poll` or `bus` — see below |
 | `HAI_SURFACE_NOTIFICATIONS_ROUTE` | `takeover` | `takeover` (the avatar is the only notification surface), `daemon` (own the name), `monitor` (shadow) or `off` (bus ignored) — see the avatar section |
+| `HAI_MESSAGING_APPS` | WhatsApp, Signal, Telegram, … | comma-separated app names or web origins counted as messengers when the dock ranks notifications (`translate.importance`) |
 | `HAI_SURFACE_BUDGET_POLL_S` | `30` | how often the budget is read from hai-context |
 | `HAI_VOICE_TRANSCRIBE` | `../hai-voice/.venv-live/bin/python -m hai_voice --transcribe` | the speech-to-text command the dock's microphone is handed to; a relative path resolves from this repo |
 | `HAI_VOICE_STREAM` | `../hai-voice/.venv-live/bin/python -m hai_voice --stream` | the long-lived sibling fed PCM live for partial transcripts, resolved the same way |
@@ -437,6 +438,18 @@ can at most change the order. The ranking is cached in
 model runs again only when new mail arrives; until it answers, or when it
 cannot, the panel stays newest first.
 
+**Personal mail before the rest.** Each message also carries `personal`, read
+off its headers with no model (`morning.personal`): 2 for a person writing to
+three people or fewer, 1 for a thread to more, 0 for anything with a
+`List-Id`/`List-Unsubscribe`, a `Precedence: bulk` or `Auto-Submitted` header,
+or a no-reply sender. It also carries `urgent` (`morning.urgent`): true for an
+`Importance: high`, an `X-Priority` of 1 or 2, a `Priority: urgent`, or a
+subject naming a deadline, an overdue bill or a security alert (`URGENT_WORDS`,
+English and French). The model is shown both beside each line and told to put
+direct and urgent mail first; under its picks, the panel orders *Since last
+night* and *Earlier* by `personal` plus one if urgent. Headers and subjects are
+the sender's claim, so both only order the list, they never hide a message.
+
 **The music.** The deck at the foot of the clock plays the page's track; the
 play button in the header, left of the power button, is the same control and
 is there on every page. Inside the window the window process plays it, not the
@@ -452,7 +465,10 @@ itself.
 (`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail
 panel becomes *The day* — commits made today in every repository under the
 code root, time at the desk and the applications it went to (from
-ActivityWatch, when it runs), and the coding and research runs — and a box asks
+ActivityWatch, when it runs), the Brave tabs that held the most time (the window
+title ActivityWatch records is the active tab's) and the sites visited most (a
+copy of Brave's History, or the file `HAI_BRAVE_HISTORY` names), and the coding
+and research runs — and a box asks
 how the day was. *Save to journal* writes `YYYY-MM-DD.md` into
 `HAI_JOURNAL_DIR`: the first save of a day writes the day's summary and the
 entry, later saves add under their own time heading, and nothing already in the
@@ -538,6 +554,28 @@ message on this socket (`{"type":"notify","summary","body","urgency","app_name"}
 sent by hai-os's `machine/notify.py` and `machine/policy/omp_hook.js`), whatever
 the route. Every other application's notification reaches the avatar through the
 desktop bus, by the route `HAI_SURFACE_NOTIFICATIONS_ROUTE` picks.
+
+Each notification carries an `importance` from 0 to 3, set by rule in
+`translate.importance` without a model: a critical one or a message sent to you
+alone is 3, a message in a group chat 2 (the body starts with its sender,
+`Ana: …`), anything else 1, one its sender marked low 0. A messenger is
+recognised by its app name or, for a web app such as WhatsApp in Brave, by the
+site the browser writes above the text. The cockpit's orange line under the face
+keeps the highest-ranked notice of the last twelve hours rather than the newest,
+so a direct message is still there after a build finishes; the activity panel
+lists every one.
+
+The closed window has the same orange line under the orb, holding the
+highest-ranked notice you have not seen. It clears when the cockpit comes on
+screen (the page sends `notification.seen`), or for one notice when you click
+it. A popup card stays twelve seconds. Clicking a card, or the orb's line,
+opens the app that sent it: the daemon advertises the `actions` capability, so
+an app hands over its `default` action, and the click sends back that
+action's `ActionInvoked` signal (`dbus_daemon.invoke_default`). The app decides
+what that means: a browser raises the tab, a messenger its chat. Only the
+cockpit's own token may clear or click (`gateway.notice_seen`). The click
+reaches the app only when this process owns the notifications name, which is
+the case on the default `takeover` route.
 
 The default, `takeover`, makes the avatar the only place notifications show,
 on whatever desktop this runs on. `hai_surface.dbus_daemon` asks for

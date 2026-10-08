@@ -154,6 +154,33 @@ function answerAsk(decision, message = "") {
   // so a POST that failed leaves the question on screen instead of losing it.
 }
 
+/* The notices he has not seen, for the orange line under the orb: the most
+   personal one (translate.importance), the newer of two equals, from the last
+   twelve hours. The cockpit coming on screen clears them all and a click on
+   one clears that one (gateway.notice_seen), so the line holds what was missed
+   while he was away from it — replayed on reconnect, so a reload keeps it. */
+const NOTICE_HOLD_S = 12 * 3600;
+let notices = [];
+
+function showNotice() {
+  const line = $("notice");
+  if (!line) return;
+  const now = Date.now() / 1000;
+  notices = notices.filter((n) => now - n.key < NOTICE_HOLD_S);
+  const top = notices.reduce((a, n) => (!a || n.rank >= a.rank ? n : a), null);
+  line.textContent = top ? top.text : "";
+  line.onclick = top ? () => openNotice({ key: top.key, id: top.id }) : null;
+}
+
+function openNotice(notice) {
+  if (!notice) return;
+  notices = notices.filter((n) => n.key !== notice.key);
+  showNotice();
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "notification.open", key: notice.key, id: notice.id }));
+  }
+}
+
 /* The reply as it streams. Kept per message id because the gateway echoes the
    owner's own turn back on its own id, and the two must not overwrite each
    other's text mid-sentence. */
@@ -218,7 +245,17 @@ function handle(ev) {
         setupShort = value.error ? null : (value.steps || []).filter((s) => !s.ok);
         showLink();
       }
-      else if (ev.name === "notification") showSaid((ev.value || {}).summary || "", true);
+      else if (ev.name === "notification") {
+        const v = ev.value || {};
+        const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
+        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, id: v.action ? v.id : undefined,
+                       text: `${v.app || "hai"}: ${said}` });
+        showNotice();
+      } else if (ev.name === "notification.seen") {
+        const v = ev.value || {};
+        notices = notices.filter((n) => (v.before ? n.key > v.before : n.key !== v.key));
+        showNotice();
+      }
       // A question waiting on him stays on the card until it is answered —
       // anywhere: the cockpit, the terminal the agent is in, or this card.
       else if (ev.name === "approval.requested") {
@@ -472,6 +509,7 @@ export function attachLink() {
   // The window's own popup answers through the page, so the socket and the
   // answer's shape stay in one file and the popup holds no credentials.
   window.answerAsk = answerAsk;
+  window.openNotice = openNotice;
   // For the checks: what the window believes, without scraping its pixels.
   window.__link = { doing, said, asks, socket: () => socket, feed: handle };
 }

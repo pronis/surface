@@ -53,8 +53,10 @@ def test_accounts_in_manager_order_with_newest_message_first(tmp_path):
     me, work = accounts
     assert me["offline"] is True and me["synced"]
     assert me["messages"] == [
-        {"from": "José", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False},
-        {"from": "Ada", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True},
+        {"from": "José", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False,
+         "personal": 2, "urgent": False},
+        {"from": "Ada", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True,
+         "personal": 2, "urgent": False},
     ]
     # A `directory-rel` that climbs past the root falls back to `directory`.
     prefs = profile / "prefs.js"
@@ -85,7 +87,8 @@ def test_a_broken_message_never_sinks_the_inbox(tmp_path):
              ("B <b@x>", "fine", "Tue, 06 Oct 2026 07:00:00 +0000", "0001")))
     got = morning.read_mail(profile)["accounts"][0]["messages"]
     assert [m["subject"] for m in got] == ["fine", ""]
-    assert got[1] == {"from": "", "subject": "", "date": None, "read": False}
+    assert got[1] == {"from": "", "subject": "", "date": None, "read": False, "personal": 2,
+                      "urgent": False}
 
 
 def test_profile_is_the_one_thunderbird_wrote_last(tmp_path, monkeypatch):
@@ -121,3 +124,28 @@ def test_an_inbox_renamed_to_a_free_name_is_still_read(tmp_path):
     me = morning.read_mail(profile)["accounts"][0]
     assert me["offline"] is True
     assert [m["subject"] for m in me["messages"]] == ["renamed"]
+
+
+def test_personal_is_read_off_the_headers():
+    def score(extra):
+        head = f"From: Ana <ana@example.com>\nTo: me@example.com\n{extra}".strip()
+        return morning._message(f"From - x\n{head}\n\nbody\n".encode())["personal"]
+    assert score("") == 2
+    assert score("Cc: a@x, b@x, c@x") == 1
+    assert score("List-Id: <team.example.com>") == 0
+    assert score("Precedence: bulk") == 0
+    assert score("Auto-Submitted: auto-generated") == 0
+    assert morning._message(b"From - x\nFrom: CI <no-reply@example.com>\n\nb\n")["personal"] == 0
+
+
+def test_urgent_is_the_senders_flag_or_a_hasty_subject():
+    def urgent(extra, subject="Lunch?"):
+        head = f"From: Ana <ana@example.com>\nSubject: {subject}\n{extra}".strip()
+        return morning._message(f"From - x\n{head}\n\nbody\n".encode())["urgent"]
+    assert urgent("") is False
+    assert urgent("Importance: High") is True
+    assert urgent("X-Priority: 1 (Highest)") is True
+    assert urgent("X-Priority: 3 (Normal)") is False
+    assert urgent("", subject="Invoice overdue") is True
+    assert urgent("", subject="Rappel : échéance du loyer") is True
+    assert urgent("", subject="Urgently yours, a newsletter") is False

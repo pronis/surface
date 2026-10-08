@@ -24,6 +24,7 @@ from hai_surface import (
     caps,
     coding,
     day,
+    dbus_daemon,
     dial,
     facts,
     jobs,
@@ -623,7 +624,8 @@ class Gateway:
             await self.private(connection, "memory.reviewed", lambda: self.review_memory(client))
         elif kind == "memory.archive":
             await self.private(connection, "memory.archived", lambda: self.archive_memory(
-                client, message.get("texts"), message.get("restore") is True))
+                client, message.get("texts"), message.get("restore") is True,
+                message.get("seen")))
         elif kind == "brief":
             # The local model's start-of-day direction or evening reflection
             # (brief.py). Slow, so it runs beside the socket's other messages.
@@ -660,6 +662,8 @@ class Gateway:
                                      lambda: research.read(str(message.get("slug") or "")))
         elif kind == "research.run":
             await self.research_run(connection, message)
+        elif kind in ("notification.seen", "notification.open"):
+            await self.notice_seen(client, message)
         elif kind == "notify":
             # HAI OS's own notices (machine/notify.py) come in here rather than
             # through `notify-send`, so on Omarchy — where the shell owns the
@@ -832,14 +836,21 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not review the facts")
         return facts.review()
 
-    def archive_memory(self, client, texts, restore):
+    def archive_memory(self, client, texts, restore, seen=None):
         # Moves the owner's remembered facts out of every prompt: the cockpit's alone.
+        # `seen` is every text the review listed; acting on the panel marks them all
+        # reviewed, so `texts` may be empty ("keep all") when something was seen.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not archive facts")
-        if (not isinstance(texts, list) or not 0 < len(texts) <= facts.MAX_PICK
-                or not all(isinstance(t, str) for t in texts)):
+        seen = [] if seen is None else seen
+        if (not isinstance(texts, list) or len(texts) > facts.MAX_PICK
+                or not isinstance(seen, list) or len(seen) > facts.MAX_SEEN
+                or not 0 < len(texts) + len(seen)
+                or not all(isinstance(t, str) for t in texts + seen)):
             raise ValueError(f"memory.archive needs 1 to {facts.MAX_PICK} fact texts")
-        moved = (facts.restore if restore else facts.archive)(texts)
+        moved = (facts.restore if restore else facts.archive)(texts) if texts else 0
+        if seen and not restore:
+            facts.mark_reviewed(seen)
         return {"moved": moved, "restored": restore, **facts.review()}
 
     def read_brief(self, client, part, force):
@@ -1018,6 +1029,28 @@ class Gateway:
         # what the avatar actually draws (2026-09-14). Same door a desktop
         # `Notify` comes through, so it replays on reconnect like any other.
         await self._announce("Research finished", _landed(question, result))
+
+    async def notice_seen(self, client: _Client, message: dict) -> None:
+        """The owner has seen the notices, or opened one: the orb lets them go.
+
+        `notification.seen` is the cockpit coming on screen, and covers every
+        notice before now; `notification.open` is one card clicked, which also
+        hands the click to the app that sent it. Broadcast, and replayed, so an
+        orb that reconnects later still knows. The cockpit's principal only: a
+        terminal's agent must not clear what the owner has not read, nor click
+        on his behalf.
+        """
+        if client.principal != COCKPIT:
+            return
+        if message.get("type") == "notification.seen":
+            value = {"before": time.time()}
+        else:
+            value = {"key": message.get("key")}
+            nid = message.get("id")
+            if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
+                await dbus_daemon.invoke_default(nid)
+        await self.emit([event(AG.CUSTOM, self.translator.session_id,
+                               name="notification.seen", value=value)])
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS"

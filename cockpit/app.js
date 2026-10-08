@@ -1239,6 +1239,18 @@ function endDoing(key) {
    here as it arrives, and a notification — the engine's own push channel,
    which until now reached this page and was dropped on the floor — lands in
    the same place, marked, because both are the system addressing the owner. */
+/* The cockpit on screen is every notice so far seen: the orb's orange line
+   lets them go (gateway.notice_seen). On connect and each time the page comes
+   back into view, never from a tab in the background. */
+function noticesSeen() {
+  if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "notification.seen" }));
+  }
+}
+document.addEventListener("visibilitychange", noticesSeen);
+
+let topNotice = null;
+const NOTICE_HOLD_MS = 12 * 3600e3;
 function showSaid(text, notice = false) {
   el.dockSay.textContent = text || "";
   el.dockSay.classList.toggle("notice", notice);
@@ -1435,6 +1447,7 @@ function connect() {
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
+    noticesSeen();
   };
   socket.onmessage = (m) => {
     let ev;
@@ -1703,7 +1716,15 @@ function custom(ev) {
     // the label column doesn't already.
     const summary = value.summary === value.app && value.body ? "" : value.summary;
     const said = [summary, value.body].filter(Boolean).join(" — ");
-    showSaid(`${value.app || "hai"}: ${said}`, true);
+    /* The line keeps the most personal notice of the last twelve hours, not
+       the newest: a direct message stays up when a build finishing arrives
+       after it. Equal ranks go to the newer; the panel still lists them all. */
+    const at = ev.timestamp ? ev.timestamp * 1000 : Date.now();
+    const rank = value.importance ?? 1;
+    if (!topNotice || at - topNotice.at > NOTICE_HOLD_MS || rank >= topNotice.rank) {
+      topNotice = { at, rank, text: `${value.app || "hai"}: ${said}` };
+    }
+    showSaid(topNotice.text, true);
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp);
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the

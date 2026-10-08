@@ -60,12 +60,21 @@ dumpToast() {
     | grep -o '<pre id="toast-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
+dumpNotice() {
+  # The orange line under the orb: the notice he has not seen yet.
+  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    | grep -o '<p id="notice"[^>]*>[^<]*</p>' | sed 's/<[^>]*>//g'
+}
+
 enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 
 # The gateway's own shape for this CUSTOM event (translate.py): app/summary/
 # body/urgency, freedesktop's fields. No D-Bus capture in this task — the
 # scripted event stands in for what a real Notify() call will feed later.
-NOTIF='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"New message","body":"a collaborator: call at 4?","urgency":1}}]'
+NOTIF='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"New message","body":"Ana: call at 4?","urgency":1}}]'
 NOTIF_Q="events=$(enc "$NOTIF")&step=50"
 NOTIF2='[{"type":"CUSTOM","name":"notification","value":{"app":"Signal","summary":"Urgent","body":"Call now","urgency":2}}]'
 NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
@@ -79,6 +88,16 @@ NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 # needs is inside `payload`, and reading only the top level names no tool.
 ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"}}}}]'
 ASK_Q="events=$(enc "$ASK")&step=50"
+
+# Three notices, the direct message first: the line keeps it over the group
+# message and the build that came after it, then lets all go once seen.
+NOW=$(date +%s)
+NOTICES='[{"type":"CUSTOM","name":"notification","timestamp":'$((NOW-30))',"value":{"app":"Signal","summary":"Ana","body":"call me","urgency":1,"importance":3}},
+          {"type":"CUSTOM","name":"notification","timestamp":'$((NOW-20))',"value":{"app":"Signal","summary":"Team","body":"Ana: hi all","urgency":1,"importance":2}},
+          {"type":"CUSTOM","name":"notification","timestamp":'$((NOW-10))',"value":{"app":"CI","summary":"Build done","body":"","urgency":1,"importance":1}}]'
+NOTICES_Q="events=$(enc "$NOTICES")&step=50"
+SEEN=$(printf '%s' "$NOTICES" | sed 's/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"before":'$((NOW-15))'}}]/')
+SEEN_Q="events=$(enc "$SEEN")&step=50"
 ASK2='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","payload":{"tool":"Bash"}}},
        {"type":"CUSTOM","name":"approval.requested","value":{"id":"r2","payload":{"tool":"Write"}}},
        {"type":"CUSTOM","name":"approval.resolved","value":{"id":"r1"}}]'
@@ -105,7 +124,7 @@ shoot_tall() {
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
 }
 
-# Dumps first: the 9000ms one is the long pole, the shots fill in beside it.
+# Dumps first: the 14000ms one is the long pole, the shots fill in beside it.
 run d dump 'state=idle' 1200
 run d dump 'state=listening' 1200
 run d dump 'state=thinking' 1200
@@ -119,11 +138,13 @@ run d dump 'state=idle&cue=success' 2500
 run d dump "$NOTIF_Q" 700
 run d dump "$NOTIF2_Q" 700
 run d dumpToast "$NOTIF_Q" 700
-run d dumpToast "$NOTIF_Q" 7000
+run d dumpToast "$NOTIF_Q" 13000
 run d dumpAsk "$ASK_Q" 700
-run d dumpAsk "$ASK_Q" 9000
+run d dumpAsk "$ASK_Q" 14000
 run d dumpToast "$ASK_Q" 700
 run d dumpAsk "$ASK2_Q" 900
+run d dumpNotice "$NOTICES_Q" 900
+run d dumpNotice "$SEEN_Q" 900
 for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done
 run s shoot notification "$NOTIF_Q"
 run s shoot notification2 "$NOTIF2_Q"
@@ -168,7 +189,7 @@ print("ok notify    urgency-2 acknowledging cue fires: warning")
 t1 = json.loads(sys.argv[13])
 assert t1["visible"] and t1["dismissals"] == 0, ("toast did not show", t1)
 assert t1["app"] == "Signal" and t1["summary"] == "New message", ("toast fields wrong", t1)
-assert t1["body"] == "a collaborator: call at 4?" and t1["urgency"] == 1, ("toast fields wrong", t1)
+assert t1["body"] == "Ana: call at 4?" and t1["urgency"] == 1, ("toast fields wrong", t1)
 print(f"ok toast     shown: {t1['app']!r} / {t1['summary']!r} / {t1['body']!r}")
 
 t2 = json.loads(sys.argv[14])
@@ -194,6 +215,13 @@ print("ok ask       raises no toast of its own: the question is the notification
 a3 = json.loads(sys.argv[18])
 assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)
 print("ok ask       second queues behind the first, resolving the first promotes it")
+
+notice = sys.argv[19].strip()
+assert notice == "Signal: Ana — call me", ("the line did not keep the direct message", notice)
+print(f"ok notice    keeps the most personal unseen one: {notice!r}")
+notice = sys.argv[20].strip()
+assert notice == "CI: Build done", ("seen notices stayed, or a later one went", notice)
+print("ok notice    seen ones go, the one after stays")
 
 names = names + ["notification", "notification2", "approval"]
 floor = 8000

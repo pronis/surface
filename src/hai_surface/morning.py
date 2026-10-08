@@ -47,10 +47,19 @@ MAX_WINDOW = 64 * 1024 * 1024
 HEADER_CAP = 16 * 1024
 
 PREF = re.compile(r'^user_pref\("([^"]+)",\s*"((?:[^"\\]|\\.)*)"\);', re.M)
-BOUNDARY = re.compile(rb"^From ", re.M)
 STATUS = re.compile(rb"^X-Mozilla-Status:\s*([0-9a-fA-F]{4})", re.M)
 READ_FLAG = 0x0001
 EXPUNGED_FLAG = 0x0008
+#: Headers only a list, a campaign or a robot sets.
+BULK_HEADERS = ("list-id", "list-unsubscribe", "list-post")
+ROBOT = re.compile(r"\b(?:no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounces?)\b",
+                   re.I)
+#: Words in a subject that ask for an answer soon; English and French, the owner's.
+URGENT_WORDS = re.compile(
+    r"\b(?:urgent|asap|deadline|overdue|final notice|action required|security alert|"
+    r"due today|expires? today|immediately|rappel|échéance|dernier avis|aujourd'hui)\b", re.I)
+#: More recipients than this in To and Cc reads as a group thread, not a letter to you.
+GROUP_SIZE = 3
 
 
 def read() -> dict:
@@ -123,7 +132,35 @@ def _inbox(directory: Path) -> Path | None:
     return max(found, key=lambda f: f.stat().st_mtime, default=None)
 
 
+def _boundaries(data: bytes, want: int) -> list[int]:
+    """Offsets of the last `want` "From " separator lines, found from the end:
+    a regex over a window of tens of MB costs more than the messages it finds."""
+    found, at = [], len(data)
+    while len(found) < want:
+        at = data.rfind(b"\nFrom ", 0, at)
+        if at < 0:
+            if data.startswith(b"From "):
+                found.append(0)
+            break
+        found.append(at + 1)
+    return found[::-1]
+
+
+_CACHE: dict[Path, tuple[tuple[int, int, int], list[dict]]] = {}
+
+
 def newest(inbox: Path, limit: int = PER_ACCOUNT) -> list[dict]:
+    """`_newest`, remembered until the file's size or mtime changes."""
+    st = inbox.stat()
+    key = (st.st_size, st.st_mtime_ns, limit)
+    hit = _CACHE.get(inbox)
+    if hit and hit[0] == key:
+        return hit[1]
+    _CACHE[inbox] = (key, found := _newest(inbox, limit))
+    return found
+
+
+def _newest(inbox: Path, limit: int) -> list[dict]:
     size = inbox.stat().st_size
     window = FIRST_WINDOW
     with inbox.open("rb") as f:
@@ -131,7 +168,7 @@ def newest(inbox: Path, limit: int = PER_ACCOUNT) -> list[dict]:
             start = max(0, size - window)
             f.seek(start)
             data = f.read(size - start)
-            starts = [m.start() for m in BOUNDARY.finditer(data)]
+            starts = _boundaries(data, limit * 2)
             # A window that opens mid-file opens mid-message: the text before
             # the first boundary is the tail of one that began further back.
             if start == 0 and (not starts or starts[0] != 0):
@@ -160,7 +197,49 @@ def _message(chunk: bytes) -> dict | None:
         "subject": _text(headers, "subject"),
         "date": _date(headers),
         "read": bool(flags & READ_FLAG),
+        "personal": personal(headers),
+        "urgent": urgent(headers),
     }
+
+
+def urgent(headers) -> bool:
+    """Whether the sender marks the message urgent, or its subject asks for haste.
+
+    The `Importance`/`X-Priority`/`Priority` headers and a short word list, no
+    model: like `personal`, a sender's claim, so it only orders the list.
+    """
+    try:
+        if str(headers.get("importance", "")).strip().lower() == "high":
+            return True
+        if str(headers.get("x-priority", "")).strip()[:1] in ("1", "2"):
+            return True
+        if str(headers.get("priority", "")).strip().lower() == "urgent":
+            return True
+    except (ValueError, TypeError, IndexError):
+        return False
+    return bool(URGENT_WORDS.search(_text(headers, "subject")))
+
+
+def personal(headers) -> int:
+    """How personal a message is, from its headers alone: no model, no body.
+
+    2 a person writing to a few people, 1 a group thread, 0 a mailing list,
+    a campaign or a robot. The page lists the more personal first after the
+    local model's picks; a header is a sender's claim, so this only orders.
+    """
+    try:
+        if any(headers.get(h) for h in BULK_HEADERS):
+            return 0
+        if str(headers.get("precedence", "")).strip().lower() in ("bulk", "list", "junk"):
+            return 0
+        if str(headers.get("auto-submitted", "no")).strip().lower() != "no":
+            return 0
+        if ROBOT.search(str(headers.get("from", ""))):
+            return 0
+        count = sum(len(headers[h].addresses) for h in ("to", "cc") if headers[h])
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return 1
+    return 1 if count > GROUP_SIZE else 2
 
 
 def _text(headers, name: str) -> str:

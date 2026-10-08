@@ -84,7 +84,7 @@ MIN_DASHBOARD = (480, 320)
 TOAST_TITLE = "HAI OS toast"
 TOAST_WIDTH = 340
 TOAST_GAP = 12
-TOAST_MS = 6000  # avatar/index.html's own TOAST_MS
+TOAST_MS = 12000  # avatar/index.html's own TOAST_MS
 # How many cards the stack may hold before the oldest toast is dropped: enough
 # that a burst piles up, few enough that it never covers the screen.
 TOAST_STACK_MAX = 5
@@ -826,6 +826,12 @@ def main(argv=None):
                 drop_card(card)
         return False
 
+    def open_notice(notice, card):
+        view.run_javascript(
+            f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
+        drop_card(card)
+        return False
+
     def show_toast(said):
         if ui["level"] != 0:
             return
@@ -847,20 +853,30 @@ def main(argv=None):
         for label in empty:
             label.set_visible(False)
         terminal = said.get("terminal")
-        if terminal:
+        notice = said.get("open")
+        if terminal or notice:
             # Sent from inside a cockpit terminal: the whole card leads back to
             # it. A Box has no window to take a click, so it is wrapped, in an
             # input-only one that paints nothing round the card's corners.
             wrapped = Gtk.EventBox()
             wrapped.set_visible_window(False)
             wrapped.add(card)
-            wrapped.set_tooltip_text("Open this terminal")
             # On idle: opening the cockpit clears the stack, and this card must
             # not be destroyed inside its own signal handler.
-            wrapped.connect(
-                "button-release-event",
-                lambda _w, _e, name=terminal: GLib.idle_add(open_terminal, name) and True,
-            )
+            if terminal:
+                wrapped.set_tooltip_text("Open this terminal")
+                wrapped.connect(
+                    "button-release-event",
+                    lambda _w, _e, name=terminal: GLib.idle_add(open_terminal, name) and True,
+                )
+            else:
+                # Anything else: the page marks it seen and, when its app took
+                # a default action, hands the click to that app (link.js).
+                wrapped.set_tooltip_text("Open it" if notice.get("id") else "Seen")
+                wrapped.connect(
+                    "button-release-event",
+                    lambda w, _e, n=notice: GLib.idle_add(open_notice, n, w) and True,
+                )
             wrapped.connect("realize", lambda w: w.get_window().set_cursor(
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
             wrapped.show()

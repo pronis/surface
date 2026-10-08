@@ -3,8 +3,11 @@
 `read()` gathers the day from what the box already records: commits made
 today in every repository under the code root, the time ActivityWatch saw the
 owner at the desk and the applications it went to, and the coding and research
-runs the agents made. Each source that is missing (no ActivityWatch, no git)
-is left out rather than failing the page.
+runs the agents made, and what the owner browsed in Brave: the tabs by time
+(ActivityWatch's window title is the active tab's) and the sites by visits
+(Brave's History database, copied first because Brave keeps it locked). Each
+source that is missing (no ActivityWatch, no git, no Brave) is left out rather
+than failing the page.
 
 `save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
@@ -19,18 +22,29 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import socket
+import sqlite3
 import subprocess
+import tempfile
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from hai_surface import runs
 
 MAX_ENTRY = 20_000
 AW_URL = "http://127.0.0.1:5600/api/0"
 AGENT_LANES = ("coder", "research")
+#: Brave's History database; `HAI_BRAVE_HISTORY` points elsewhere (another profile).
+BRAVE_HISTORY = "~/.config/BraveSoftware/Brave-Browser/Default/History"
+INTERNAL = ("chrome:", "brave:", "about:", "file:", "chrome-extension:", "devtools:", "data:")
+MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
+#: Chrome stores time as microseconds since 1601-01-01 UTC.
+CHROME_EPOCH_S = 11_644_473_600
 
 
 def code_root() -> Path:
@@ -57,6 +71,7 @@ def read(now: datetime | None = None) -> dict:
         "commits": commits(code_root(), start),
         "activity": activity(start),
         "runs": agent_runs(start),
+        "browsing": browsing(start),
         "journal": {"on": folder is not None, "written": bool(note and note.is_file())},
     }
 
@@ -79,36 +94,100 @@ def commits(root: Path, since: datetime, until: datetime | None = None) -> list[
     newest first, by whoever this checkout commits as. Each repository carries its
     `subjects`, the first line of each commit's `notes` (body, "" when none) and
     the `changed` totals {files, added, removed}. Repositories with none are left out."""
-    out = []
-    for repo in repositories(root):
-        try:
-            me = subprocess.run(["git", "-C", str(repo), "config", "user.email"],
-                                capture_output=True, text=True, timeout=5).stdout.strip()
-            # --branches --remotes, not --all: --all walks the stash, whose
-            # "index on main" commits are not work anyone did.
-            log = subprocess.run(
-                ["git", "-C", str(repo), "log", "--branches", "--remotes", "--no-merges",
-                 f"--since={since.isoformat()}", "--shortstat", "--format=%x1e%s%x1f%b%x1f",
-                 *([f"--until={until.isoformat()}"] if until else []),
-                 *([f"--author={me}"] if me else [])],
-                capture_output=True, text=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        subjects, notes, changed = [], [], {"files": 0, "added": 0, "removed": 0}
-        for chunk in log.stdout.split("\x1e")[1:]:
-            subject, body, stat = (chunk.split("\x1f") + ["", ""])[:3]
-            if not subject.strip():
-                continue
-            subjects.append(subject.strip())
-            notes.append(next((ln.strip() for ln in body.splitlines() if ln.strip()), ""))
-            if m := _SHORTSTAT.search(stat):
-                changed["files"] += int(m[1])
-                changed["added"] += int(m[2] or 0)
-                changed["removed"] += int(m[3] or 0)
-        if subjects:
-            out.append({"repo": repo.relative_to(root).as_posix(), "subjects": subjects,
-                        "notes": notes, "changed": changed})
+    repos = repositories(root)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = list(pool.map(lambda repo: _repo_commits(root, repo, since, until), repos))
+    out = [r for r in found if r]
     return sorted(out, key=lambda r: -len(r["subjects"]))
+
+
+def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | None) -> dict | None:
+    try:
+        me = subprocess.run(["git", "-C", str(repo), "config", "user.email"],
+                            capture_output=True, text=True, timeout=5).stdout.strip()
+        # --branches --remotes, not --all: --all walks the stash, whose
+        # "index on main" commits are not work anyone did.
+        log = subprocess.run(
+            ["git", "-C", str(repo), "log", "--branches", "--remotes", "--no-merges",
+             f"--since={since.isoformat()}", "--shortstat", "--format=%x1e%s%x1f%b%x1f",
+             *([f"--until={until.isoformat()}"] if until else []),
+             *([f"--author={me}"] if me else [])],
+            capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    subjects, notes, changed = [], [], {"files": 0, "added": 0, "removed": 0}
+    for chunk in log.stdout.split("\x1e")[1:]:
+        subject, body, stat = (chunk.split("\x1f") + ["", ""])[:3]
+        if not subject.strip():
+            continue
+        subjects.append(subject.strip())
+        notes.append(next((ln.strip() for ln in body.splitlines() if ln.strip()), ""))
+        if m := _SHORTSTAT.search(stat):
+            changed["files"] += int(m[1])
+            changed["added"] += int(m[2] or 0)
+            changed["removed"] += int(m[3] or 0)
+    if not subjects:
+        return None
+    return {"repo": repo.relative_to(root).as_posix(), "subjects": subjects,
+            "notes": notes, "changed": changed}
+
+
+def browsing(start: datetime) -> dict | None:
+    """What the owner browsed: `tabs`, the active tab titles with seconds from
+    ActivityWatch's window bucket (like `activity`, not cut by afk time), and
+    from Brave's History the `sites` by visits and the `titles` visited, which
+    stand in for `tabs` when ActivityWatch is down. None when neither exists."""
+    web = _history(start) or {"visits": 0, "sites": [], "titles": []}
+    web["tabs"] = _tabs(start)
+    return web if web["tabs"] or web["sites"] else None
+
+
+def _tabs(start: datetime) -> list[list]:
+    try:
+        windows = _events(f"aw-watcher-window_{socket.gethostname()}", start)
+    except (OSError, ValueError):
+        return []
+    seconds = Counter()
+    for e in windows:
+        data = e.get("data", {})
+        if "brave" in (data.get("app") or "").lower():
+            title = (data.get("title") or "").removesuffix(" - Brave").strip()
+            if title:
+                seconds[title[:100]] += e["duration"]
+    return [[t, round(s)] for t, s in seconds.most_common(MAX_TABS) if s >= 1]
+
+
+def _history(start: datetime) -> dict | None:
+    """Brave's History since `start`. Brave holds the file locked, so a copy
+    (with its -wal) is read and dropped. None when there is no such file."""
+    source = Path(os.environ.get("HAI_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
+    if not source.is_file():
+        return None
+    since = int((start.timestamp() + CHROME_EPOCH_S) * 1_000_000)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "History"
+            for suffix in ("", "-wal"):
+                if (src := source.with_name(source.name + suffix)).is_file():
+                    shutil.copy(src, copy.with_name(copy.name + suffix))
+            db = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+            try:
+                rows = db.execute(
+                    "SELECT u.url, u.title FROM visits v JOIN urls u ON u.id = v.url "
+                    "WHERE v.visit_time >= ? ORDER BY v.visit_time DESC", (since,)).fetchall()
+            finally:
+                db.close()
+    except (OSError, sqlite3.Error):
+        return None
+    sites, titles = Counter(), {}
+    for url, title in rows:
+        if url.startswith(INTERNAL):
+            continue
+        sites[urlsplit(url).hostname or url] += 1
+        if (title := (title or "").strip()):
+            titles.setdefault(title[:100], None)
+    return {"visits": sum(sites.values()), "sites": sites.most_common(MAX_SITES),
+            "titles": list(titles)[:MAX_TITLES]}
 
 
 def _events(bucket: str, start: datetime, end: datetime | None = None) -> list[dict]:
@@ -168,6 +247,11 @@ def summary(day: dict) -> str:
         for r in day["commits"]:
             lines.append(f"  - {r['repo']}: " + "; ".join(r["subjects"][:5])
                          + (f" (+{len(r['subjects']) - 5} more)" if len(r["subjects"]) > 5 else ""))
+    web = day.get("browsing")
+    if web and web["tabs"]:
+        lines.append("- Longest in Brave: " + "; ".join(t for t, _ in web["tabs"][:3]) + ".")
+    elif web and web["sites"]:
+        lines.append("- Browsed " + ", ".join(f"{d} ({n})" for d, n in web["sites"][:5]) + ".")
     if day["runs"]["count"]:
         lines.append(f"- {day['runs']['count']} agent runs (coding and research), "
                      f"${day['runs']['cost_usd']:.2f}.")

@@ -30,8 +30,10 @@
    so the owner decides what stays in every prompt; nothing moves without the button:
      -> {"type":"memory.review"}
      <- CUSTOM memory.reviewed {today:[{text, chars, source, trust, action:"keep"|"archive", why}],
-                                  total, chars}      (total/chars: facts recalled per prompt)
-     -> {"type":"memory.archive", texts:[...1..200], restore?:true}
+                                  backlog:[same, older facts not reviewed yet, one page],
+                                  backlog_total, total, chars}  (total/chars: facts recalled per prompt)
+     -> {"type":"memory.archive", texts:[...0..200], seen?:[...0..1000], restore?:true}
+        (seen: every text the panel listed; they leave the backlog. texts may be empty when seen is not)
      <- CUSTOM memory.archived {moved, restored, ...memory.reviewed} | {error}
    Fact text is untrusted: textContent only.
 
@@ -456,9 +458,14 @@ function renderMail(mail) {
     .slice(0, MAIL_ROWS);
   const cut = overnightCutoff();
   const key = (m) => `${m.date}|${m.from}|${m.subject}`;
-  // The model's picks first, in its order; the rest stay newest first.
+  // The model's picks first, in its order; then, within "since last night" and
+  // "earlier", by personal (a person writing to you 2, a group thread 1, a list or
+  // robot 0) plus one if urgent: an urgent letter, then a letter or an urgent thread.
   const rank = (m) => { const i = important.indexOf(key(m)); return i < 0 ? Infinity : i; };
-  rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y)));
+  const fresh = (m) => (m.date && new Date(m.date) >= cut ? 0 : 1);
+  const weight = (m) => (m.personal ?? 1) + (m.urgent ? 1 : 0);
+  rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y))
+    || fresh(x) - fresh(y) || weight(y) - weight(x));
   const items = [];
   let section = null;
   rows.forEach((m, i) => {
@@ -564,7 +571,9 @@ const picks = new Map();
 let memoryToday = [];
 
 function renderMemory(value) {
-  memoryToday = value.today || [];
+  // Today's facts first, then the older ones no review has shown; one list, one index.
+  const backlog = value.backlog || [];
+  memoryToday = [...(value.today || []), ...backlog];
   $("memory-load").textContent = `${value.total} facts, ${value.chars} characters in every prompt.`;
   const rows = memoryToday.map((f, i) => {
     const li = node("li", "mail-row");
@@ -581,7 +590,12 @@ function renderMemory(value) {
     li.append(label, note);
     return li;
   });
-  if (!rows.length) rows.push(node("li", "empty", "Nothing was remembered today."));
+  if (!(value.today || []).length) rows.unshift(node("li", "empty", "Nothing was remembered today."));
+  if (backlog.length) {
+    const more = value.backlog_total > backlog.length ? ` — ${backlog.length} shown` : "";
+    rows.splice(Math.max((value.today || []).length, 1), 0,
+      node("li", "empty", `Not reviewed yet (${value.backlog_total}${more})`));
+  }
   $("memory-list").replaceChildren(...rows);
   $("memory-archive").disabled = !memoryToday.length;
 }
@@ -702,6 +716,13 @@ function renderDay(d) {
       for (const [title, s] of d.activity.titles) row(title, hours(s));
     }
   }
+  const web = d.browsing;
+  if (web && (web.tabs?.length || web.sites?.length)) {
+    items.push(node("li", "mail-section", "In the browser"));
+    if (web.tabs?.length) for (const [title, s] of web.tabs) row(title, hours(s));
+    else for (const title of web.titles) row(title, "");
+    if (web.sites?.length) row(web.sites.map(([site, n]) => `${site} ${n}`).join(", "), "");
+  }
   if (d.runs.count) {
     items.push(node("li", "mail-section", "Agents"));
     row(`${d.runs.count} coding and research run${d.runs.count === 1 ? "" : "s"}`, `$${d.runs.cost_usd.toFixed(2)}`);
@@ -749,8 +770,9 @@ export function initMorning(sendFn) {
   $("memory-archive").onclick = () => {
     const texts = [...$("memory-list").querySelectorAll("input")]
       .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);
-    if (!texts.length) { $("memory-status").textContent = "Tick a fact first."; return; }
-    $("memory-status").textContent = send({ type: "memory.archive", texts }) ? "Archiving…" : "Not connected to hai-surface.";
+    // Everything listed counts as reviewed, so what stays ticked off stops coming back.
+    const seen = memoryToday.map((f) => f.text);
+    $("memory-status").textContent = send({ type: "memory.archive", texts, seen }) ? "Archiving…" : "Not connected to hai-surface.";
   };
 
   applyPhase();

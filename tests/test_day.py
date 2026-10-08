@@ -1,3 +1,4 @@
+import sqlite3
 import subprocess
 from datetime import datetime
 
@@ -6,6 +7,13 @@ import pytest
 from hai_surface import day
 
 NOW = datetime(2026, 10, 7, 21, 30).astimezone()
+
+
+@pytest.fixture(autouse=True)
+def no_real_browser(monkeypatch, tmp_path):
+    """Neither the owner's Brave history nor his live ActivityWatch: port 9 refuses."""
+    monkeypatch.setenv("HAI_BRAVE_HISTORY", str(tmp_path / "no-brave" / "History"))
+    monkeypatch.setattr(day, "AW_URL", "http://127.0.0.1:9/api/0")
 
 
 @pytest.fixture
@@ -117,3 +125,48 @@ def test_a_past_day_stops_at_its_own_midnight(tmp_path):
     today = day.midnight(NOW)
     found = day.commits(tmp_path / "code", day.midnight(today.replace(day=6)), today)
     assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["yesterday's"])]
+
+
+def test_brave_history_today_without_internal_pages(tmp_path, monkeypatch):
+    history = tmp_path / "History"
+    db = sqlite3.connect(history)
+    db.executescript("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT);"
+                     "CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER,"
+                     " visit_time INTEGER);")
+    start = day.midnight(NOW)
+    chrome = lambda dt: int((dt.timestamp() + day.CHROME_EPOCH_S) * 1_000_000)  # noqa: E731
+    pages = [(1, "https://example.com/a", "Page A"), (2, "https://example.com/b", ""),
+             (3, "https://other.org/", "<b>Other</b>"), (4, "brave://settings/", "Settings"),
+             (5, "https://old.net/", "Yesterday")]
+    db.executemany("INSERT INTO urls VALUES (?,?,?)", pages)
+    hour = 3600
+    db.executemany("INSERT INTO visits (url, visit_time) VALUES (?,?)", [
+        (1, chrome(start) + 1 * hour * 10**6), (2, chrome(start) + 2 * hour * 10**6),
+        (3, chrome(start) + 3 * hour * 10**6), (4, chrome(start) + 4 * hour * 10**6),
+        (5, chrome(start) - hour * 10**6)])
+    db.commit()
+    db.close()
+    monkeypatch.setenv("HAI_BRAVE_HISTORY", str(history))
+    monkeypatch.setattr(day, "_events", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    web = day.browsing(start)
+    assert web == {"visits": 3, "sites": [("example.com", 2), ("other.org", 1)],
+                   "titles": ["<b>Other</b>", "Page A"], "tabs": []}
+    assert "example.com (2)" in day.summary({"activity": None, "commits": [], "browsing": web,
+                                             "runs": {"count": 0, "cost_usd": 0}})
+
+
+def test_no_brave_history_leaves_the_section_out(tmp_path):
+    assert day.browsing(day.midnight(NOW)) is None
+
+
+def test_tabs_are_brave_window_titles_with_time(monkeypatch):
+    def event(app, title, duration):
+        return {"duration": duration, "data": {"app": app, "title": title}}
+    monkeypatch.setattr(day, "_events", lambda *a, **k: [
+        event("Brave-browser", "Docs - Brave", 600), event("brave", "Docs - Brave", 300),
+        event("Brave-browser", "Mail - Brave", 120), event("kitty", "Docs - Brave", 9000),
+        event("Brave-browser", "Brave", 0)])
+    web = day.browsing(day.midnight(NOW))
+    assert web["tabs"] == [["Docs", 900], ["Mail", 120]]
+    assert "Docs" in day.summary({"activity": None, "commits": [], "browsing": web,
+                                  "runs": {"count": 0, "cost_usd": 0}})

@@ -21,6 +21,8 @@ open on a thread does not get a second `RUN_STARTED` when both feeds report it.
 
 from __future__ import annotations
 
+import os
+import re
 import uuid
 from collections import defaultdict, deque
 from typing import Any
@@ -68,6 +70,39 @@ _DROPPED = {
 def _preview(value: Any) -> str:
     text = value if isinstance(value, str) else repr(value)
     return text if len(text) <= TOOL_RESULT_PREVIEW else text[:TOOL_RESULT_PREVIEW] + "…"
+
+
+# A messenger, by its app name or, for a web app in a browser, the origin the
+# browser puts at the top of the body. HAI_MESSAGING_APPS replaces the list.
+MESSAGING = ("whatsapp", "signal", "telegram", "zapzap", "element", "discord",
+             "messenger", "messages", "slack", "teams")
+# A group chat names its sender in front of the text ("Ana: call at 4?"); a
+# one-to-one chat puts the sender in the summary and the text alone in the body.
+_SENDER = re.compile(r"^[^:\n]{1,40}: ")
+_ORIGIN = re.compile(r"^(?:<a [^>]*>)?([\w.-]+\.\w+)(?:</a>)?\n\n")
+
+
+def importance(app: str, summary: str, body: str, urgency: int) -> int:
+    """How much a notification is for the owner personally, 0-3, by rule alone.
+
+    3 a critical one or a message sent to the owner alone, 2 a message to a group
+    they are in, 1 anything else, 0 one its sender marked low. The cockpit keeps
+    the highest of the day in its notice line, so a direct message is not pushed
+    out by the next build finishing. No model reads it: a first sort, meant to
+    be replaced by a better one.
+    """
+    if urgency >= 2:
+        return 3
+    if urgency <= 0:
+        return 0
+    origin = _ORIGIN.match(body or "")
+    text = (body or "")[origin.end():] if origin else body or ""
+    names = os.environ.get("HAI_MESSAGING_APPS")
+    apps = [a.strip().lower() for a in names.split(",") if a.strip()] if names else MESSAGING
+    where = f"{app} {origin.group(1) if origin else ''}".lower()
+    if not any(a in where for a in apps):
+        return 1
+    return 2 if _SENDER.match(text) else 3
 
 
 class Translator:
@@ -186,19 +221,25 @@ class Translator:
             return self._approval(name, thread, data)
         if name == "notification":
             # Display only (V2-5a): every notification the surface receives
-            # rides straight through as-is, undecided — no triage, no
-            # suppression of the desktop's own popup. That is sense.message's
-            # job once a decision exists; this event has none.
+            # rides straight through, never suppressed; `importance` only
+            # decides which one the cockpit's notice line keeps.
             value = {
                 "app": data.get("app_name") or data.get("app") or "",
                 "summary": data.get("summary", ""),
                 "body": data.get("body", ""),
                 "urgency": data.get("urgency", 1),
             }
+            value["importance"] = importance(
+                value["app"], value["summary"], value["body"], value["urgency"])
             # The cockpit terminal it came from, when the daemon could tell
             # (dbus_daemon.py): what a click on the notification opens.
             if data.get("terminal"):
                 value["terminal"] = data["terminal"]
+            # The daemon's id for it, and whether its app takes a click
+            # (dbus_daemon.invoke_default): what a click on its card does.
+            for key in ("id", "action"):
+                if data.get(key):
+                    value[key] = data[key]
             return [event(AG.CUSTOM, thread, name="notification", value=value)]
         if name == "run_record":
             # A run the engine never saw (`runs.py`): a ledger row, not a run on

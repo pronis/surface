@@ -32,7 +32,7 @@ REPLAYED = frozenset({
 })
 REPLAYED_CUSTOM = frozenset({
     "approval.requested", "approval.resolved", "security.event",
-    "sense.message", "a2ui.panel", "a2ui.page", "notification",
+    "sense.message", "a2ui.panel", "a2ui.page", "notification", "notification.seen",
 })
 
 

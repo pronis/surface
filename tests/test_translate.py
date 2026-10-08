@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
-from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator
+from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance
 from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, bus, chunk
 
 AGENT = "agent-uuid-1"
@@ -215,12 +215,13 @@ def test_notification_rides_inside_ag_ui_undecided():
     t = Translator()
     out = t.bus(bus(
         "notification", agent=AGENT,
-        app_name="Signal", summary="New message", body="a collaborator: call at 4?", urgency=1,
+        app_name="Signal", summary="New message", body="Ana: call at 4?", urgency=1,
     ))
     custom = only(out, AG.CUSTOM)
     assert custom["name"] == "notification"
     assert custom["value"] == {
-        "app": "Signal", "summary": "New message", "body": "a collaborator: call at 4?", "urgency": 1,
+        "app": "Signal", "summary": "New message", "body": "Ana: call at 4?", "urgency": 1,
+        "importance": 2,
     }
 
 
@@ -228,13 +229,36 @@ def test_notification_defaults_missing_fields():
     t = Translator()
     out = t.bus(bus("notification", agent=AGENT, summary="Battery low"))
     value = only(out, AG.CUSTOM)["value"]
-    assert value == {"app": "", "summary": "Battery low", "body": "", "urgency": 1}
+    assert value == {"app": "", "summary": "Battery low", "body": "", "urgency": 1, "importance": 1}
 
 
 def test_notification_keeps_the_terminal_it_came_from():
     t = Translator()
     out = t.bus(bus("notification", agent=AGENT, summary="Claude Code", terminal="hai-claude-1"))
     assert only(out, AG.CUSTOM)["value"]["terminal"] == "hai-claude-1"
+
+
+def test_notification_importance_puts_a_direct_message_above_a_group():
+    cases = [
+        (("Signal", "Ana", "call at 4?", 1), 3),
+        (("Signal", "Family", "Ana: call at 4?", 1), 2),
+        # Brave's web notifications name the site above the text.
+        (("Brave", "Ana", '<a href="https://web.whatsapp.com/">web.whatsapp.com</a>\n\nok', 1), 3),
+        (("Brave", "Team", "web.whatsapp.com\n\nAna: ok", 1), 2),
+        (("Brave", "Sale", "shop.example\n\n50% off", 1), 1),
+        (("Claude Code", "Claude Code", "needs your permission", 1), 1),
+        (("Battery", "Battery low", "5%", 2), 3),
+        (("Updates", "3 updates", "", 0), 0),
+    ]
+    assert cases
+    for args, want in cases:
+        assert importance(*args) == want, args
+
+
+def test_notification_importance_reads_its_messengers_from_the_environment(monkeypatch):
+    monkeypatch.setenv("HAI_MESSAGING_APPS", "claude code")
+    assert importance("Claude Code", "Claude Code", "needs your permission", 1) == 3
+    assert importance("Signal", "Ana", "hi", 1) == 1
 
 
 def test_telemetry_is_dropped_by_default_and_raw_only_on_request():

@@ -12,7 +12,7 @@ from websockets.asyncio.client import connect
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from hai_surface.gateway import Gateway
+from hai_surface.gateway import Gateway, _Client
 from tests.test_gateway import read_until
 
 SURFACE_TOKEN = "surface-secret"
@@ -128,3 +128,29 @@ async def test_the_agents_own_token_cannot_borrow_the_cockpits_write(gate):
         answer = await ask(url, SURFACE_TOKEN, message)
         assert "may not change the agent policy" in answer["error"]
     assert writes == []
+
+
+async def test_only_the_cockpit_may_clear_or_click_a_notice(monkeypatch):
+    clicked = []
+
+    async def invoke(nid):
+        clicked.append(nid)
+        return True
+
+    monkeypatch.setattr("hai_surface.dbus_daemon.invoke_default", invoke)
+    gateway = Gateway(config())
+    seen = lambda: [e["value"] for e in gateway.state.feed  # noqa: E731
+                    if e.get("name") == "notification.seen"]
+
+    agent = _Client(SURFACE)
+    await gateway.notice_seen(agent, {"type": "notification.open", "id": 4, "key": 1.5})
+    await gateway.notice_seen(agent, {"type": "notification.seen"})
+    assert clicked == [] and seen() == []
+
+    owner = _Client(COCKPIT)
+    await gateway.notice_seen(owner, {"type": "notification.open", "id": 4, "key": 1.5})
+    await gateway.notice_seen(owner, {"type": "notification.open", "id": True, "key": 2.5})
+    await gateway.notice_seen(owner, {"type": "notification.seen"})
+    assert clicked == [4]
+    assert [v.get("key") for v in seen()] == [1.5, 2.5, None]
+    assert seen()[-1]["before"] > 0

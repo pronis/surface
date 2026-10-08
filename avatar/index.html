@@ -58,6 +58,11 @@ body{position:relative;display:flex;flex-direction:column}
 #say{flex:0 1 auto;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
+/* The notice he has not seen yet, the most personal of them: it stays until
+   the cockpit has been open or the notice was clicked, which opens its app. */
+#notice{flex:none;margin:0;color:#f59e0b;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#notice:empty{display:none}
 #compose{flex:none;display:flex;gap:6px;align-items:flex-end}
 /* A textarea, so it grows a line at a time as you type; `link.js` sets the
    height from the content and this caps it before it eats the window. */
@@ -168,6 +173,7 @@ try {
               placeholder="Say something"></textarea>
   </form>
   <p id="doing" hidden></p>
+  <p id="notice" title="Open it"></p>
   <p id="say"></p>
 </div>
 <pre id="out" hidden></pre>
@@ -181,7 +187,7 @@ try {
 // window knows where the orb is on screen. Anywhere else it is drawn over the
 // page itself.
 (function () {
-  var TOAST_MS = 6000;
+  var TOAST_MS = 12000;
   var el, appEl, summaryEl, bodyEl, outEl, timer = null;
   var diag = window.__toast = {
     visible: false, app: null, summary: null, body: null, urgency: null,
@@ -215,11 +221,14 @@ try {
     // grow into the cockpit, so the click is handed to it; a plain browser has
     // no window to hand it to and the toast stays inert.
     var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
-    el.onclick = said.terminal && hai ? function () { hai.postMessage({ terminal: said.terminal }); } : null;
+    // Anything else: the click is the notice seen, and its app's own default
+    // action when it offered one (link.js's openNotice).
+    el.onclick = said.terminal && hai ? function () { hai.postMessage({ terminal: said.terminal }); }
+      : said.open && window.openNotice ? function () { window.openNotice(said.open); hide(); } : null;
     el.style.cursor = el.onclick ? "pointer" : "";
     el.hidden = false;
   };
-  window.showToast = function showToast(app, summary, body, urgency, terminal) {
+  window.showToast = function showToast(app, summary, body, urgency, terminal, open) {
     if (!find()) return;
     diag.app = app || "";
     diag.summary = summary || "";
@@ -228,7 +237,8 @@ try {
     diag.visible = true;
     diag.shownAt = performance.now();
     var said = { app: diag.app, summary: diag.summary, body: diag.body, urgency: diag.urgency,
-                 theme: document.documentElement.dataset.theme || "", terminal: terminal || "" };
+                 theme: document.documentElement.dataset.theme || "", terminal: terminal || "",
+                 open: open || null };
     var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
     if (hai) hai.postMessage({ toast: said });
     else window.showToastHere(said);

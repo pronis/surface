@@ -161,8 +161,10 @@ h1 span { color: var(--dim); }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The track and its volume, one line under the strip's buttons, right-aligned
-   to the strip: absolute, so the strip keeps its width and the header its height. */
-.head-deck { position: absolute; top: calc(100% + 6px); right: 0; display: flex; align-items: center; gap: 8px; }
+   to the strip: absolute, so the strip keeps its width and the header its height.
+   8px in from the strip's edge: the tailnet dots hang 14px left of the face at
+   this height, and flush the slider's knob ran under them. */
+.head-deck { position: absolute; top: calc(100% + 6px); right: 8px; display: flex; align-items: center; gap: 8px; }
 .deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
@@ -175,8 +177,9 @@ h1 span { color: var(--dim); }
 .head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* Under the controls, not beside them: beside, the question was cut off by the
    strip's own width. Absolute, so it costs the header no height (a taller
-   header refits every rows:N page). */
-.head-power-label { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+   header refits every rows:N page). One line lower than the music deck, which
+   hangs at the same spot under the controls. */
+.head-power-label { position: absolute; top: calc(100% + 28px); right: 0; z-index: 30;
   font-size: 12px; color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,

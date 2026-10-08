@@ -20,7 +20,8 @@ also holds cloud keys.
 Being armed is written to `ARMED_FILE`, under `~/.local/state/hai` — this box's
 own, never Syncthing's, so arming one box never powers off the other — because
 `git_sync` restarts this gateway whenever its code changes, and an evening of
-agents committing here would otherwise disarm it silently.
+agents committing here would otherwise disarm it silently. Only an arming from
+the current boot is restored: one left by a crash or a power cut is dropped.
 """
 
 from __future__ import annotations
@@ -120,13 +121,33 @@ def _save(watch: Watch) -> None:
         logger.warning("shutdown: could not record the armed state: %s", exc)
 
 
+def booted_at() -> float:
+    """When this boot began, from the kernel's `btime`; 0 when it cannot be read."""
+    try:
+        for line in Path("/proc/stat").read_text().splitlines():
+            if line.startswith("btime "):
+                return float(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0.0
+
+
 def restore(watch: Watch) -> None:
-    """Re-arm from `ARMED_FILE` after a restart. The quiet clock starts over."""
+    """Re-arm from `ARMED_FILE` after a restart. The quiet clock starts over.
+
+    Only an arming from this boot: a box that crashed or lost power while armed
+    would otherwise boot, find no terminals and power off five minutes later.
+    """
     try:
         saved = json.loads(ARMED_FILE.read_text())
-        watch.arm(float(saved["armed_at"]), float(saved["minutes"]))
+        armed_at, minutes = float(saved["armed_at"]), float(saved["minutes"])
     except (OSError, ValueError, KeyError, TypeError):
         return
+    if armed_at < booted_at():
+        logger.info("shutdown: armed before this boot, dropped")
+        _save(watch)
+        return
+    watch.arm(armed_at, minutes)
 
 
 def arm(watch: Watch) -> dict:

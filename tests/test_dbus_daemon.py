@@ -101,7 +101,7 @@ _DRIVER = textwrap.dedent("""
     import os
     import hai_surface.dbus_daemon as daemon
     from hai_surface.dbus_daemon import own_notifications
-    from jeepney import DBusAddress, new_method_call
+    from jeepney import DBusAddress, MatchRule, message_bus, new_method_call
     from jeepney.io.blocking import open_dbus_connection
 
     # The sender below is this very process, standing in for a program inside
@@ -115,6 +115,7 @@ _DRIVER = textwrap.dedent("""
     # first and Notify last, because the daemon parks at the first Notify frame
     # it yields and stops servicing the bus until driven again.
     owned = threading.Event()
+    framed = threading.Event()
     result = {}
 
     def send():
@@ -124,16 +125,25 @@ _DRIVER = textwrap.dedent("""
             interface="org.freedesktop.Notifications",
         )
         sender = open_dbus_connection(bus="SESSION")
+        # What an app does to hear its card was clicked: subscribe to the
+        # server's ActionInvoked before it notifies.
+        clicked = MatchRule(type="signal", interface="org.freedesktop.Notifications",
+                            member="ActionInvoked")
+        sender.send_and_get_reply(message_bus.AddMatch(clicked))
         try:
             caps = sender.send_and_get_reply(new_method_call(notifications, "GetCapabilities"))
             info = sender.send_and_get_reply(new_method_call(notifications, "GetServerInformation"))
             reply = sender.send_and_get_reply(
                 new_method_call(
                     notifications, "Notify", "susssasa{sv}i",
-                    ("TestApp", 0, "", "Summary text", "Body text", [], {"urgency": ("y", 2)}, -1),
+                    ("TestApp", 0, "", "Summary text", "Body text", ["default", "Open"],
+                     {"urgency": ("y", 2)}, -1),
                 )
             )
             result["data"] = (reply.body[0], list(caps.body[0]), list(info.body))
+            with sender.filter(clicked) as signals:
+                framed.set()
+                result["clicked"] = list(sender.recv_until_filtered(signals, timeout=10).body)
         finally:
             sender.close()
 
@@ -142,10 +152,12 @@ _DRIVER = textwrap.dedent("""
         sender_thread = threading.Thread(target=send)
         sender_thread.start()
         frame = await asyncio.wait_for(gen.__anext__(), 10)
+        await asyncio.to_thread(framed.wait, 10)
+        invoked = await daemon.invoke_default(frame["data"]["id"])
+        await asyncio.to_thread(sender_thread.join, 10)
         await gen.aclose()
-        sender_thread.join(10)
         notify_id, caps, info = result["data"]
-        print(json.dumps([frame, notify_id, caps, info]))
+        print(json.dumps([frame, notify_id, caps, info, invoked, result.get("clicked")]))
 
     asyncio.run(main())
     """)
@@ -165,7 +177,8 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
-    frame, notify_id, caps, info = json.loads(result.stdout.strip().splitlines()[-1])
+    frame, notify_id, caps, info, invoked, clicked = json.loads(
+        result.stdout.strip().splitlines()[-1])
     assert frame == {
         "type": "notification",
         "data": {
@@ -173,12 +186,17 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
             "summary": "Summary text",
             "body": "Body text",
             "urgency": 2,
+            "id": 1,
+            "action": "default",
             "terminal": "hai-claude-9",
         },
     }
     assert notify_id == 1
-    assert caps == ["body"]
+    assert caps == ["actions", "body"]
     assert info[0] == "hai-surface"
+    # A click on the card reached the app as its own default action.
+    assert invoked is True
+    assert clicked == [1, "default"]
 
 
 def test_a_notification_from_a_hook_is_traced_to_its_terminal():

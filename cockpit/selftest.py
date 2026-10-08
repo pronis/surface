@@ -1379,10 +1379,11 @@ SHORT_ITEM_CORNERS = """(() => {
 
 #: Every panel on screen carrying a documentation button, with that button, its
 #: remove "x" (null outside edit mode) and the panel itself as rectangles.
-#: WebKitGTK lays a 21px overlay scrollbar over a panel's right edge that takes
-#: every click under it, but only on a panel that overflows; the headless
-#: browser draws none, so this measures against the strip instead of clicking
-#: through it, and reads whether the panel overflows alongside layout.js's mark.
+#: WebKitGTK lays a 21px overlay scrollbar over a scroller's right edge that
+#: takes every click under it. A panel's scroller is its body, below the
+#: heading (layout.js put()), so the panel itself must never overflow: that is
+#: what keeps the strip off the heading's controls. The headless browser draws
+#: no scrollbar, so this reads the overflow rather than clicking through it.
 CORNER_CONTROLS = """(() => {
   const box = (el) => {
     if (!el) return null;
@@ -1395,14 +1396,9 @@ CORNER_CONTROLS = """(() => {
       surface: e.dataset.surface, panel: box(e), editing: 'edit' in document.body.dataset,
       doc: box(e.querySelector(':scope > h2 > .doc-btn')),
       del: box(e.querySelector(':scope > .edit-del')),
-      scrolls: e.hasAttribute('data-scrolls'), overflows: e.scrollHeight > e.clientHeight,
+      overflows: e.scrollHeight > e.clientHeight,
     }));
 })()"""
-
-#: WebKitGTK's overlay scrollbar (AdwaitaScrollbarPainter's scrollbarSize) plus
-#: the panel's 1px border.
-SCROLLBAR_STRIP = 22
-
 
 def corner_trouble(panels: list[dict], editing: bool) -> str | None:
     """What keeps a panel's corner controls from being clicked, or None."""
@@ -1411,10 +1407,10 @@ def corner_trouble(panels: list[dict], editing: bool) -> str | None:
     for p in panels:
         if p["editing"] != editing:
             return f"measured with edit mode {'off' if editing else 'on'}: {p}"
-        if p["scrolls"] != p["overflows"]:
-            return (f"{p['surface']}'s data-scrolls says {p['scrolls']} but it "
-                    f"{'overflows' if p['overflows'] else 'fits'}: {p}")
-        edge = p["panel"]["r"] - (SCROLLBAR_STRIP if p["overflows"] else 0)
+        if p["overflows"]:
+            return (f"{p['surface']} scrolls as a whole, so its scrollbar runs over "
+                    f"the heading: only its .panel-body may scroll: {p}")
+        edge = p["panel"]["r"]
         named = [("?", p["doc"])] + ([("×", p["del"])] if editing else [])
         for name, r in named:
             if not r:

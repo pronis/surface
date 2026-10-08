@@ -41,6 +41,7 @@ own rules are in `../CLAUDE.md`.
 - WebKitGTK keeps media capture off: set `enable-media-stream` and answer `permission-request`, or `getUserMedia` rejects with no visible error.
 - WebKit keeps painting the old document while the window resizes under it: hide the view across a page swap and show it on `LoadEvent.FINISHED` (the cockpit: on its `{placed}` post from `layout.js`, since it finishes loading as an empty grid), under a timeout that shows it anyway.
 - WebKitGTK's overlay scrollbar is a 21px strip over a scroller's right edge that ignores `scrollbar-width` and takes every click under it: a control inside a scrolling panel sits at least 21px in from its border.
+- A cockpit panel never scrolls as a whole: its heading stays put and only what is under it scrolls, so the scrollbar starts below the heading's `?` (`layout.js` wraps it in `.panel-body`; `selftest.py` `corner_trouble` fails a panel that overflows).
 - `confirm()`, `alert()` and `prompt()` block WebKitGTK's renderer main thread in the cockpit window, freezing the page; an undecorated always-on-top window may never show the modal at all, so arm a button in two clicks or take the text in an inline form instead.
 
 ## The cockpit page
@@ -115,7 +116,7 @@ own rules are in `../CLAUDE.md`.
 - Output alone is not "working": `active_sessions` drops a pane whose hooks reported `done` or `waiting`, so the owner scrolling a finished agent's screen no longer lights the orb.
 - What arrives on a socket attached to tmux is a screen redraw, not the child's bytes in write order: assert on the accumulated output, never on one frame.
 - A Claude tab's conversation id is whatever the pane reports in `@hai_session` (`machine/policy/pane_state.sh session`, on SessionStart): the id it was launched with goes stale when a resume comes back as a copy, and `_sessions_frame` writes the reported one over the record.
-- The cockpit tab row is ordered by the gateway's session list, not by when a tab appeared (`reconcileTabs`): appending put a tab launched into a gap in the numbering at the end until the next reload.
+- The cockpit tab row is the gateway's session list, oldest first by tmux `session_created` (`_sessions_frame`): a launch takes the lowest free number, so ordering by name put a new tab between older ones.
 - What was open is recorded in `STATE_DIR/sessions.json` and restarted on the first connect that finds an empty tmux server; a name missing from a *live* server is a program that ended and is never brought back (`src/hai_surface/terminal.py`).
 - A resumable tab gets its conversation back through flags, not state: Claude Code by an id the gateway mints (`--session-id`, then `--resume`), omp by its own `--session-dir` plus `--resume <path to the newest .jsonl>`.
 - That state directory (`.hai-shared/terminals/`) sits in the composition root, not `~/.local/state/hai`, because only the repo is a Syncthing folder — the other box needs the record and omp's transcripts to resume the same tab.

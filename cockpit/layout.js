@@ -85,23 +85,23 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     el.style.left = el.style.top = el.style.width = el.style.height = "";
   }
 
-  // WebKitGTK draws its overlay scrollbar only over a panel that overflows,
-  // and style.css keeps the corner controls clear of it only while
-  // data-scrolls says there is one. A panel's children grow with its content,
-  // so watching them catches new rows as well as a resize. ponytail: a child
-  // appended after placement is not watched until the next put().
-  const overflow = new ResizeObserver((entries) => {
-    for (const { target } of entries) {
-      const el = target.closest("#grid > *");
-      if (el) el.toggleAttribute("data-scrolls", el.scrollHeight > el.clientHeight);
-    }
-  });
+  // A panel never scrolls as a whole: everything under its heading moves into
+  // one .panel-body, the panel's only scroller (style.css). WebKitGTK's
+  // overlay scrollbar then starts below the heading, as the activity list's
+  // does, and the heading's "?" and "x" keep the panel's corner whether or
+  // not it overflows. The edit controls edit.js appends stay outside it.
+  function bodied(el) {
+    if (el.tagName !== "SECTION" || el.querySelector(":scope > .panel-body")) return;
+    const body = document.createElement("div");
+    body.className = "panel-body";
+    body.append(...[...el.children].filter((c) => c.tagName !== "H2" && !c.matches(".edit-del")));
+    el.append(body);
+  }
 
   function put(el, item) {
+    bodied(el);
     if (grid) grid.makeWidget(el, { x: item.x, y: item.y, w: item.w, h: item.h });
     else place(el, item);
-    overflow.observe(el);
-    for (const child of el.children) overflow.observe(child);
   }
 
   function surfaceEl(name) {

@@ -564,6 +564,8 @@ function applyPhase() {
   $("mail-list").hidden = dusk;
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
+  // Thunderbird's fetch time says nothing about the day's list.
+  $("mail-synced").hidden = dusk;
   // The heading's own text node: edit.js appends its buttons into the same h2.
   const h2 = document.querySelector('[data-surface="mail"] h2');
   const label = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);

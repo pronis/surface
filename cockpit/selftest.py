@@ -3239,6 +3239,7 @@ def main() -> int:
             "  .map((r) => r.textContent),"
             " note: document.querySelector('#day-list .mail-row .mail-subject')?.textContent,"
             " mail: !document.getElementById('mail-list').hidden,"
+            " synced: !document.getElementById('mail-synced').hidden,"
             " journal: !document.getElementById('journal').hidden,"
             " reflection: document.getElementById('reflection-text').textContent,"
             " reflection_shown: !document.getElementById('reflection').hidden,"
@@ -3251,7 +3252,8 @@ def main() -> int:
                     "1 coding and research run"]
         want_repos = ["hai-os: 2 commits, 3 files +40 −2", "loci: 1 commit, 1 file +5 −0"]
         if (dusk["rows"][:7] != want_day or dusk["repos"] != want_repos
-                or dusk["note"] != "why one" or dusk["mail"] or not dusk["journal"]):
+                or dusk["note"] != "why one" or dusk["mail"] or dusk["synced"]
+                or not dusk["journal"]):
             return fail(f"the evening did not show the day in the mail's place: {dusk}")
         if dusk["brief"] != "3 h 05 at the desk, 3 commits across 2 repositories.":
             return fail(f"the evening brief did not sum the day: {dusk['brief']!r}")

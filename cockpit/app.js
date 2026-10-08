@@ -473,13 +473,27 @@ function pushRow(kind, label, preview, ts, key, rank) {
 }
 
 /* A notice from a cockpit terminal is seen once that terminal is on screen,
-   on the page shown and the window in view; its row fades (style.css .seen). */
+   on the page shown and the window in view; its row fades (style.css .seen).
+   The newest one seen per terminal is kept: the window reloads the page on
+   every close, and the replay would bring those rows back lit until each tab
+   was shown again. */
+const TERMINAL_SEEN = "hai.activity.terminal-seen";
+const terminalSeenAt = () => { try { return JSON.parse(localStorage.getItem(TERMINAL_SEEN)) || {}; } catch { return {}; } };
 function terminalSeen() {
   const screen = document.getElementById("terminal-screen");
   const name = screen?.dataset.tab;
   if (!name || document.visibilityState !== "visible" || !screen.checkVisibility?.()) return;
+  let newest = 0;
   for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
-    if (li._terminal === name) li.classList.add("seen");
+    if (li._terminal === name) {
+      li.classList.add("seen");
+      newest = Math.max(newest, li._key || 0);
+    }
+  }
+  const map = terminalSeenAt();
+  if (newest > (map[name] || 0)) {
+    map[name] = newest;
+    try { localStorage.setItem(TERMINAL_SEEN, JSON.stringify(map)); } catch { /* private mode: this load only */ }
   }
 }
 for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
@@ -1788,6 +1802,7 @@ function custom(ev) {
     showSaid(topNotice.text, true);
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
     Object.assign(row, { _key: ev.timestamp, _nid: value.id, _terminal: value.terminal });
+    if (value.terminal && ev.timestamp <= (terminalSeenAt()[value.terminal] || 0)) row.classList.add("seen");
     terminalSeen();
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the

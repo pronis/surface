@@ -4129,10 +4129,11 @@ def main() -> int:
         until(lambda: cdp.evaluate(tab_state), lambda st: st and st.get("mode") == "research", 5)
         # A notice sent from that terminal is not seen while research shows,
         # and is once the terminal is on screen.
-        send_frame(PAGE_SOCKET[0], json.dumps(
-            {"type": "CUSTOM", "name": "notification",
+        notice = json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "Claude Code", "summary": "Claude Code", "body": "waiting on you",
-                       "importance": 1, "terminal": live[-1]}}).encode(), mask=False)
+                       "importance": 1, "terminal": live[-1]}}).encode()
+        send_frame(PAGE_SOCKET[0], notice, mask=False)
         unseen = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
         if unseen is not False:
             return fail(f"a terminal's notice dimmed before that terminal was shown: {unseen}")
@@ -4142,6 +4143,17 @@ def main() -> int:
             return fail(f"openTerminal({live[-1]!r}) did not bring that tab forward: {followed}")
         if until(lambda: cdp.evaluate(TERMINAL_NOTICE), bool, 5) is not True:
             return fail("a terminal's notice did not dim once that terminal was shown")
+        # The window reloads the page on every close: the same notice replayed
+        # onto a page showing research comes back dim, its terminal not shown.
+        before = PAGE_SOCKET[0]
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     f"&token=selftest&mode=research")
+        until(lambda: PAGE_SOCKET[0] is not before, bool, 10)
+        send_frame(PAGE_SOCKET[0], notice, mask=False)
+        replayed = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
+        if replayed is not True:
+            return fail(f"a terminal's notice seen before a reload came back lit: {replayed}")
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
         cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")

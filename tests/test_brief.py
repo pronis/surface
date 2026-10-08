@@ -98,16 +98,16 @@ def test_the_model_cannot_restructure_the_journal_note(box, monkeypatch):
 
 def test_the_journal_note_carries_the_reflection_only_when_there_is_one(box, tmp_path):
     folder = tmp_path / "Daily Journal"
-    day.save("my words", NOW)
+    day.save("my words", now=NOW)
     plain = (folder / "2026-10-07.md").read_text()
     assert "llmwritten" not in plain
     (folder / "2026-10-07.md").unlink()
-    day.save("my words", NOW, reflection="Machine words.")
+    day.save("my words", now=NOW, reflection="Machine words.")
     note = (folder / "2026-10-07.md").read_text()
     order = [note.index(h) for h in ("## The day", "## Reflection #llmwritten", "## Journal")]
     assert order == sorted(order)
     assert "Machine words." in note.split("## Journal")[0]
-    day.save("more", NOW, reflection="Ignored on an append.")
+    day.save("more", "my words", now=NOW, reflection="Ignored on an append.")
     assert (folder / "2026-10-07.md").read_text().count("Machine words.") == 1
     assert "Ignored" not in (folder / "2026-10-07.md").read_text()
 

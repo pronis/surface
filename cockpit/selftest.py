@@ -441,6 +441,10 @@ SETUP_VIEW = {
     ],
 }
 
+#: Set while the fake gateway leaves the morning's mail and texts unanswered,
+#: so what a reload shows can only be the copy the page kept from before.
+MORNING_HELD = threading.Event()
+
 #: Set once the setup leg's installer tab has finished: the re-check the page
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
@@ -829,6 +833,8 @@ class Handler(BaseHTTPRequestHandler):
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("morning", "brief") and MORNING_HELD.is_set():
                 continue
             if message.get("type") == "morning":
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
@@ -2461,7 +2467,8 @@ def main() -> int:
         def rename_setup(title: str, key: str) -> str | None:
             # The page's pencil is the advertised way in, and only the page on
             # screen shows one, so the page is picked first.
-            cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click(); null")
+            cdp.evaluate(
+                "document.querySelector('#modes button[data-mode=\"setup\"]').click(); null")
             pen = "#modes button[data-mode=\"setup\"] .edit-text-page"
             if not cdp.evaluate(f"document.querySelector({json.dumps(pen)}).offsetWidth > 0"):
                 return "the page on screen shows no pencil to rename it with"
@@ -3278,7 +3285,8 @@ def main() -> int:
         mine = "My <b>own</b> words."
         cdp.evaluate(f"(() => {{ const t = document.querySelector('#reflection .brief-edit');"
                      f" t.value = {json.dumps(mine)};"
-                     f" t.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}})); }})()")
+                     " t.dispatchEvent(new KeyboardEvent('keydown',"
+                     " {key: 'Enter', bubbles: true})); })()")
         shown = until(lambda: cdp.evaluate(
             "[document.getElementById('reflection-text').textContent,"
             " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
@@ -4232,6 +4240,32 @@ def main() -> int:
         if len(png) < 20000:
             return fail(f"screenshot is {len(png)}B — the page painted blank ({shot})")
 
+        # Last, since a reload drops what earlier legs left in the document: a
+        # reload paints the last mail and direction at once, before (here:
+        # without) the gateway answering, and the fresh answer then replaces it.
+        morning_url = (f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                       "&token=selftest&mode=morning")
+        want_rows = sorted(["Linus", "Grace", "<b>Mallory</b>"])
+        painted_js = ("(() => document.body.dataset.mode === 'morning' && {rows:"
+                      " [...document.querySelectorAll('#mail-list .mail-row .mail-from')]"
+                      ".map((r) => r.textContent).sort(),"
+                      " direction: document.getElementById('direction-text').textContent})()")
+        want_painted = {"rows": want_rows, "direction": BRIEF["dawn"]["text"]}
+        MORNING_HELD.set()
+        try:
+            cdp.call("Page.navigate", url=morning_url)
+            painted = until(lambda: cdp.evaluate(painted_js), lambda v: v == want_painted, 10)
+            if painted != want_painted:
+                return fail(f"a reload did not paint the morning it showed before: {painted}")
+        finally:
+            MORNING_HELD.clear()
+        cdp.call("Page.navigate", url=morning_url)
+        fresh = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#mail-list .mail-section')].map((s) => s.textContent)"),
+            lambda v: v[:1] == ["Important"], 10)
+        if fresh[:1] != ["Important"]:
+            return fail(f"the fresh answer did not replace the painted morning: {fresh}")
+
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
         print(f"ok activity  {len(before['rows'])} rows, tool line capped, a click opens it whole")
         print(f"ok layout    asked for first, rendered the stored document (talk/activity "
@@ -4262,6 +4296,7 @@ def main() -> int:
         print("ok gate      bar write lit, 1 rule; second click sent policy.bar network, lit moved")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
+        print("ok painted   a reload paints the last mail and direction first")
         print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 6 came back")
         print(f"ok follow    ?terminal={live[0]} and openTerminal({live[-1]!r}) each brought "
               f"coding forward on that tab, from research")

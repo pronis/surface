@@ -125,6 +125,19 @@ function store(key, value) {
 }
 const today = () => new Date().toDateString();
 
+// The last answer of each read, kept for the same day only: a reload paints it
+// at once and the fresh answer replaces it. Mail subjects sit in the profile.
+const LAST_KEY = "hai.morning.last.";
+function remember(name, value) {
+  store(LAST_KEY + name, JSON.stringify({ day: today(), value }));
+}
+function recall(name) {
+  try {
+    const kept = JSON.parse(stored(LAST_KEY + name));
+    return kept && kept.day === today() ? kept.value : null;
+  } catch { return null; }
+}
+
 // Time-based for now: the evening runs from DUSK_HOUR until 04:00.
 function phase() {
   const pinned = stored(PHASE_KEY);
@@ -639,9 +652,11 @@ function askBrief(force = false) {
   const part = phase();
   const have = briefs[part];
   // A page left open past midnight holds yesterday's text: ask again.
-  const fresh = have === "pending" || (have && have.date === localDate());
+  const fresh = have === "pending" || (have && have.date === localDate() && !have.recalled);
   if (!send || (fresh && !force)) return;
   if (!send({ type: "brief", part, force })) return;
+  // A painted text stays up until the answer replaces it.
+  if (have && have.recalled && !force) return;
   briefs[part] = "pending";
   renderGenerated();
 }
@@ -845,6 +860,16 @@ export function initMorning(sendFn) {
   };
 
   applyPhase();
+  // A reload paints the day's last answers before the socket is even up.
+  for (const part of Object.keys(briefs)) {
+    const kept = recall(part);
+    if (kept) briefs[part] = { ...kept, recalled: true };
+  }
+  renderGenerated();
+  const keptDay = recall("day");
+  if (keptDay) { lastDay = keptDay; renderBrief(); renderDay(keptDay); }
+  const kept = recall("morning");
+  if (kept) morningRead(kept);
   trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
   showTrack();
   // A page opened while the window plays: show it playing, not stopped.
@@ -872,6 +897,7 @@ export function morningRead(value) {
     return;
   }
   last = value;
+  remember("morning", value);
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
   renderMail(value.mail);
   send({ type: "mail.rank" });
@@ -896,6 +922,7 @@ export function briefRead(value) {
   if (value.part) edited = null;
   // Whichever part came back is kept; only the current phase's is drawn.
   if (value.part in briefs) briefs[value.part] = value;
+  if (value.part in briefs && value.text && !value.recalled) remember(value.part, value);
   renderGenerated();
 }
 
@@ -914,6 +941,7 @@ export function dayRead(value) {
     return;
   }
   lastDay = value;
+  remember("day", value);
   renderBrief();
   renderDay(value);
   // The box follows the note unless it holds edits not saved yet.

@@ -102,8 +102,9 @@ body[data-phase="dusk"] .dawn {
 
 /* -- mail ------------------------------------------------------------------- */
 
+/* Beside the title, so the "?" (.doc-btn, order 1) stays the heading's last item. */
 .mail h2 .mail-synced {
-  order: 3; letter-spacing: 0; text-transform: none; font-size: var(--fs-0); color: var(--dim);
+  letter-spacing: 0; text-transform: none; font-size: var(--fs-0); color: var(--dim);
 }
 /* A grid item has no padding of its own (gridstack.min.css outranks .panel),
    so the list and the note carry the inset. */

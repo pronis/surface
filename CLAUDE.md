@@ -130,6 +130,7 @@ own rules are in `../CLAUDE.md`.
 ## Checks
 
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
+- A cockpit check that fails differently on each run under load is a page timer stalled by the swiftshader screenshot: raise that check's `until` bound, never `app.js`'s timing.
 - `./.conductor-check <leg>...` runs only the named legs and closes `PARTIAL OK`; only the no-argument run is the gate, and only its closing line is quoted.
 - A failing cockpit leg still leaves its `python3 selftest.py` and `chrome-headless-shell` running; they no longer block the next run, but kill them by pid.
 - A click target can move after the change that revealed it: grade it with `elementFromPoint` and a position held across two polls before clicking (`cockpit/selftest.py`'s maximise leg).

@@ -1210,6 +1210,13 @@ body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 }
 body[data-edit] .edit-text { display: inline-flex; }
 .edit-text:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
+/* A page's pencil sits inside its mode button, so it drops the box that
+   reads as a control of its own on a heading and stays as quiet as the "x".
+   Only the page on screen carries one: a pencil on every button widens the
+   strip past the header's room, and the last page slides under the model
+   picker where its "x" can no longer be clicked. */
+.modes button .edit-text-page { margin-left: 6px; padding: 0; border: 0; background: transparent; }
+body[data-edit] .modes button:not(.active) .edit-text-page { display: none; }
 /* Edit mode's inline fields (edit.js inlineEdit), in the page's own input
    look rather than the platform's: a page's name takes its button's place in
    the strip, and a text box's two lines lie over its words, the sentence

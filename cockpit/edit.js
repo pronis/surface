@@ -506,6 +506,13 @@
 
   function decorateModeButton(b) {
     if (b.querySelector(":scope > .edit-del-page")) return;
+    // A span, not a button: a <button> nested in the page's own button is
+    // invalid markup, and the page's click would swallow it.
+    const pen = mkEl("span", {
+      className: "edit-text edit-text-page", title: "Rename this page", text: "✎",
+      onclick: (e) => { e.stopPropagation(); renamePage(b.dataset.mode); },
+    });
+    b.appendChild(pen);
     const x = mkEl("span", {
       className: "edit-del edit-del-page", title: "Delete this page (click twice)", text: "×",
       onclick: (e) => { e.stopPropagation(); armed(x, () => deletePage(b.dataset.mode)); },
@@ -561,7 +568,7 @@
         for (const node of [...btn.childNodes]) {
           if (node.nodeType === Node.TEXT_NODE) node.remove();
         }
-        btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-del-page"));
+        btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
         persistNow();
       });
   }

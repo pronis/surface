@@ -2454,11 +2454,16 @@ def main() -> int:
         cdp.evaluate(STUB_PROMPT)
 
         def rename_setup(title: str, key: str) -> str | None:
-            cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]')"
-                         ".dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); null")
+            # The page's pencil is the advertised way in, and only the page on
+            # screen shows one, so the page is picked first.
+            cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click(); null")
+            pen = "#modes button[data-mode=\"setup\"] .edit-text-page"
+            if not cdp.evaluate(f"document.querySelector({json.dumps(pen)}).offsetWidth > 0"):
+                return "the page on screen shows no pencil to rename it with"
+            cdp.evaluate(f"document.querySelector({json.dumps(pen)}).click(); null")
             field = until(lambda: cdp.evaluate(INLINE_FIELDS), lambda f: f["focused"], 3)
             if not field or not field["focused"]:
-                return (f"double-clicking a page opened no field to rename it in: {field}, "
+                return (f"the page's pencil opened no field to rename it in: {field}, "
                         f"prompt() called {cdp.evaluate('window.__prompted')}x")
             cdp.evaluate(f"document.activeElement.value = {json.dumps(title)}; null")
             cdp.key(key, key)
@@ -2489,6 +2494,8 @@ def main() -> int:
         missed = rename_setup("Setup", "Enter")
         if missed or cdp.evaluate(page_title)["title"] != "Setup":
             return fail(missed or "renaming the page back did not take")
+        # The legs below work on the cockpit page, where this leg started.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click(); null")
 
         # Phase 4: deleting a panel must leave every other one exactly where
         # it was (float:true) — the owner's hard requirement, checked against

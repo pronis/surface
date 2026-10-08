@@ -537,6 +537,9 @@ def main(argv=None):
         # page reports the real number once it has laid out; until then this is
         # the size the window was built at, so the first click is never dead.
         "orb": args.size[1] - DOCK_STRIP,
+        # A button the page draws over the orb, (x, y, w, h): its clicks are
+        # the page's. Reported by the page, like `orb`, never guessed here.
+        "hole": None,
         "size": args.size,
         "inset": (args.margin, args.margin),
         "dragged": False,
@@ -1172,6 +1175,10 @@ def main(argv=None):
     press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False}
 
     def on_orb(event):
+        hole = ui["hole"]
+        if (hole and hole[0] <= event.x < hole[0] + hole[2]
+                and hole[1] <= event.y < hole[1] + hole[3]):
+            return False
         return ui["orb"] is not None and event.y <= ui["orb"]
 
     def on_press(_widget, event):
@@ -1225,6 +1232,7 @@ def main(argv=None):
 
     # The page asks for the cockpit; the window is what can grow to hold it.
     # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
+    # and {"hole": [x, y, w, h] | null} for its button drawn over the orb,
     # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
     # grip, `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
     # terminal takes and gives up focus, and `cockpit/layout.js` posts
@@ -1249,6 +1257,11 @@ def main(argv=None):
         # whole-number scale (1 on X11, 2 on a scaled Wayland output).
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = asked["orb"] / win.get_scale_factor()
+        elif "hole" in asked:
+            hole = asked["hole"]
+            ok = (isinstance(hole, list) and len(hole) == 4
+                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole))
+            ui["hole"] = [v / win.get_scale_factor() for v in hole] if ok else None
         elif isinstance(asked.get("dock"), (int, float)):
             grow_dock(asked["dock"] / win.get_scale_factor())
         elif "ask" in asked:

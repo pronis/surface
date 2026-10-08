@@ -707,6 +707,18 @@ The window enables WebKitGTK's media stream and answers the permission request
 itself, because a chromeless HUD has no chrome to answer one with. No
 microphone on the box means no button.
 
+**The button above the microphone.** While the box is talking it is a stop
+square: it sends `voice.hush`, the same cut as talking over the reply, for a
+room where interrupting out loud is not an option. Otherwise it plays and
+pauses the window's music (`window/music.py`), and it is hidden until a track
+has been played since the window started. It sits over the orb, so the page
+reports its rectangle as `{"hole": [x, y, w, h]}` (device pixels, like `orb`)
+and the window leaves clicks inside it to the page instead of opening the
+cockpit. A claim posted on mousedown was tried first and lost the race to a
+quick click's release. Either page also posts `{"music": {"hold": …}}` on
+`voice.speaking`: the music pauses while the box speaks and comes back after,
+unless it was already paused.
+
 `--dashboard-size` (`HAI_WINDOW_DASHBOARD_SIZE`) is how big "grown" is —
 `1280x800` by default, which is most of a 1536x864 desktop.
 

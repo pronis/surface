@@ -1757,6 +1757,8 @@ function custom(ev) {
        cut it, and the first chunk of that recording is what stops the reply.
        Only a visible page, for the same reason the relayed hotkey checks. */
     showSaid(value.on ? "Speaking…" : "");
+    // The music never plays under the box's voice (window/music.py's `hold`).
+    window.webkit?.messageHandlers?.hai?.postMessage({ music: { hold: !!value.on } });
     if (value.on && value.listen && !microphone.recording
         && document.visibilityState === "visible") {
       microphone.toggle();

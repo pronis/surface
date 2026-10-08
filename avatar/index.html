@@ -86,6 +86,17 @@ body{position:relative;display:flex;flex-direction:column}
    took the desktop's colour and a dark-theme mic vanished on a light wallpaper. */
 #mic.recording{color:#f87171;border-color:rgba(248,113,113,.5);background:#2e1e24}
 #mic.thinking{opacity:.5}
+/* Straight above the microphone, in the ring's empty bottom-right corner: on
+   #face, because #dock clips anything above its own top. 7.031vw is the dock's
+   pull-up over the canvas (#face's margin), so this lands 4px over the mic's line. */
+#hush{position:absolute;right:8px;bottom:calc(7.031vw + 4px);z-index:1;
+  display:flex;align-items:center;padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
+  border:1px solid rgba(255,255,255,.14);background:#0d1117}
+#hush[hidden]{display:none}
+#hush .glyph-stop,#hush .glyph-play,#hush .glyph-pause{display:none}
+#hush[data-act="stop"] .glyph-stop,#hush[data-act="play"] .glyph-play,
+#hush[data-act="pause"] .glyph-pause{display:inline}
+#hush[data-act="stop"]{color:#f59e0b;border-color:rgba(245,158,11,.5)}
 /* On the orb's own top-right, sat on the ring at 45 degrees: the link is a
    property of the face, not of the compose row it used to sit in. Percentages
    of #face, so they hold at any window size: the orb's radius is 86, and
@@ -129,6 +140,9 @@ html[data-theme="light-blue"] #compose-input{color:#16324a;border-color:rgba(22,
 html[data-theme="light-blue"] #mic{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
 html[data-theme="light-blue"] #mic.recording{color:#b91c1c;background:#fde8e8}
+html[data-theme="light-blue"] #hush{color:#16324a;border-color:rgba(22,50,74,.18);
+  background:#eaf3fb}
+html[data-theme="light-blue"] #hush[data-act="stop"]{color:#b45309;border-color:rgba(180,83,9,.4)}
 html[data-theme="light-blue"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
 html[data-theme="light-blue"] #toast .app{color:#0f766e}
@@ -145,6 +159,14 @@ try {
 <div id="face">
   <canvas id="avatar-canvas" width="320" height="256"></canvas>
   <i id="link"></i>
+  <!-- Stop while the box talks, else the music's play/pause (link.js showHush). -->
+  <button type="button" id="hush" hidden>
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="currentColor">
+      <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
+      <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
+      <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
+    </svg>
+  </button>
 </div>
 <div id="toast" hidden>
   <div class="app" id="toast-app"></div>

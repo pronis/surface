@@ -7,6 +7,7 @@ music lives here and either page drives it over the `hai` message handler:
 
     page -> {"music": {"play": "music/morning.mp3", "volume": 0.8}}
             {"music": {"pause": true}} | {"music": {"volume": 0.5}} | {"music": {"state": true}}
+            {"music": {"hold": true|false}}  (the box's own voice starts / ends)
     page <- window.haiMusic({playing, src, volume, bands?: [0..1 x BANDS]})
 
 It is a GStreamer playbin: PipeWire moves its stream to whatever output is
@@ -51,6 +52,7 @@ class Music:
         self.src: str | None = None
         self.volume = 1.0
         self.playing = False
+        self.held = False
         self.failures = 0
         self.position = 0
         self._fade = None
@@ -88,9 +90,18 @@ class Music:
             self.volume = min(1.0, max(0.0, float(volume)))
         src = asked.get("play")
         if isinstance(src, str) and TRACK.fullmatch(src) and (self.root / src).is_file():
+            self.held = False
             self.play(src)
         elif asked.get("pause") is True:
+            self.held = False
             self.pause()
+        elif asked.get("hold") is True and self.playing:
+            # The box is speaking: the music waits, and comes back only if this paused it.
+            self.held = True
+            self.pause()
+        elif asked.get("hold") is False and self.held:
+            self.held = False
+            self.play(self.src)
         elif self.playing and volume is not None:
             self._fade_to(self.volume, 0.08)
         self.notify(self.state())

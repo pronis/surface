@@ -229,6 +229,20 @@ async def test_talking_over_the_box_stops_it(tmp_path, monkeypatch):
     await gateway._drop_speaker()
 
 
+async def test_the_orbs_stop_button_stops_it_without_the_microphone(tmp_path, monkeypatch):
+    """`voice.hush` from a page is the same cut, for a room where talking over
+    the box is not an option (avatar/link.js's button above the mic)."""
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+    await until(lambda: said(log))
+
+    await gateway._on_client_message(None, _Client(), json.dumps({"type": "voice.hush"}))
+
+    stopped = await until(lambda: [m for m in said(log) if m.get("stop")])
+    assert stopped == [{"stop": True}]
+    await gateway._drop_speaker()
+
+
 async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path, monkeypatch):
     """A box that cannot speak answers in text, which is what it did before it
     could talk. The turn itself must not fail."""

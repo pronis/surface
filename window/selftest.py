@@ -231,7 +231,7 @@ class StubGateway:
                 # Answers only: the page also sends its token and a `setup`
                 # query on connect, and a wait for "an answer" that counted
                 # those returned before the popup's own had arrived.
-                if message.get("type") == "approval":
+                if message.get("type") in ("approval", "voice.hush"):
                     self.answers.append(message)
 
     @staticmethod
@@ -690,6 +690,28 @@ def main():
                                     "decision": "approve", "message": ""},
             f"the Approve button approved the second question: {gateway.answers[-1]}",
         )
+
+        # The stop square above the microphone sits over the orb, where a press
+        # is the window's "open the cockpit": its click must stay the page's.
+        # Its centre in window pixels at Xft.dpi 144 (1.5 per CSS pixel): 8px
+        # in plus half its 30px width from the right, and 4px plus half its
+        # 24px height above the status line, which is where the orb ends.
+        answered = len(gateway.answers)
+        for _ in range(3):
+            gateway.send({"type": "CUSTOM", "name": "voice.speaking", "value": {"on": True}})
+            time.sleep(1)
+        g = geometry(wid)
+        run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] - round(23 * 1.5)),
+            str(g["Y"] + ORB_BOTTOM - round(16 * 1.5)), "click", "1")
+        deadline = time.time() + 10
+        while time.time() < deadline and len(gateway.answers) == answered:
+            time.sleep(0.2)
+        check(gateway.answers[answered:] == [{"type": "voice.hush"}],
+              f"the stop square sent voice.hush: {gateway.answers[answered:]}")
+        time.sleep(2)
+        g = geometry(wid)
+        check((g["WIDTH"], g["HEIGHT"]) == SIZE,
+              f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1
@@ -713,7 +735,8 @@ def main():
         "OK: always-on window — above, undecorated, skip-taskbar, painted, "
         "dock clicks stay in the dock, orb -> cockpit -> orb, "
         "anchored top-right at every size, back to wherever it was dropped, "
-        "and a question answered from its own popup beside the orb"
+        "a question answered from its own popup beside the orb, "
+        "and the stop square over the orb keeps its click"
     )
     return 0
 

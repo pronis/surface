@@ -53,18 +53,37 @@ def main() -> int:
         _, state, _ = music.bin.get_state(0)
         check(state == Gst.State.PLAYING and frames > seen["frames"] + 20,
               f"playing again after a sink error ({state.value_nick}, {frames} frames)")
+        music.handle({"hold": True})
+        GLib.timeout_add(800, held)
+        return False
+
+    def held():
+        _, state, _ = music.bin.get_state(0)
+        check(state == Gst.State.PAUSED and states[-1]["playing"] is False,
+              "waits while the box speaks")
+        music.handle({"hold": False})
+        GLib.timeout_add(800, released)
+        return False
+
+    def released():
+        _, state, _ = music.bin.get_state(0)
+        check(state == Gst.State.PLAYING and music.playing,
+              "comes back when the box stops speaking")
         music.handle({"pause": True})
+        music.handle({"hold": True})
+        music.handle({"hold": False})
         GLib.timeout_add(800, paused)
         return False
 
     def paused():
         _, state, _ = music.bin.get_state(0)
-        check(state == Gst.State.PAUSED and states[-1]["playing"] is False, "pauses when asked")
+        check(state == Gst.State.PAUSED and states[-1]["playing"] is False,
+              "pauses when asked, and speech ending never restarts what he paused")
         loop.quit()
         return False
 
     GLib.timeout_add(2600, playing)
-    GLib.timeout_add(15000, loop.quit)
+    GLib.timeout_add(17000, loop.quit)
     loop.run()
     return 1 if failed else 0
 

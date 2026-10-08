@@ -218,6 +218,10 @@ function handle(ev) {
       impaired.clear();
       for (const [part, why] of Object.entries(ev.snapshot?.impaired || {})) impaired.set(part, why);
       showLink();
+      // voice.speaking is never replayed: a page opened mid-reply (the cockpit
+      // shrunk to the orb) learns it here, or its stop button would be missing.
+      speaking = ev.snapshot?.avatar?.mode === "speaking";
+      showHush();
       break;
     case "STATE_DELTA":
       for (const op of ev.delta || []) {
@@ -353,10 +357,56 @@ function heard(value) {
 
 function spoke(value) {
   showSaid(value.on ? "speaking…" : "");
+  speaking = !!value.on;
+  // The music never plays under the box's voice (window/music.py's `hold`).
+  window.webkit?.messageHandlers?.hai?.postMessage({ music: { hold: speaking } });
+  showHush();
   if (!value.on || !value.listen || !toggleMicrophone) return;
   if (recording && recording()) return;
   if (document.visibilityState !== "visible") return;
   toggleMicrophone();
+}
+
+/* The button above the microphone: a stop square while the box is talking,
+   otherwise play/pause for the window's music, and nothing at all while
+   neither is there — the music is the window's (`haiMusic`), so a box that
+   never played a track since it started has no button to show. */
+let speaking = false;
+let music = null;
+
+function showHush() {
+  const button = $("hush");
+  if (!button) return;
+  const act = speaking ? "stop" : music?.src ? (music.playing ? "pause" : "play") : "";
+  button.hidden = !act;
+  button.dataset.act = act;
+  const label = { stop: "Stop talking", pause: "Pause the music", play: "Play the music" }[act] || "";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  reportHole();
+}
+
+/* The button sits over the orb, where every press is the window's "open the
+   cockpit": the window leaves this rectangle to the page. Device pixels, as
+   `orb` below. A message on mousedown instead arrived after a quick click's
+   release, which had already opened the cockpit. */
+function reportHole() {
+  const button = $("hush");
+  const r = button && !button.hidden ? button.getBoundingClientRect() : null;
+  window.webkit?.messageHandlers?.hai?.postMessage({
+    hole: r && [r.left, r.top, r.width, r.height].map((v) => Math.round(v * devicePixelRatio)),
+  });
+}
+
+function hush() {
+  if (speaking) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "voice.hush" }));
+    }
+  } else if (music?.src) {
+    window.webkit?.messageHandlers?.hai?.postMessage(
+      { music: music.playing ? { pause: true } : { play: music.src } });
+  }
 }
 
 function drop(key) {
@@ -496,6 +546,14 @@ export function attachLink() {
   // one it does not, which is what makes the closed window draggable by all of
   // itself rather than by its top half.
   dragRegion($("dock"));
+  const hushButton = $("hush");
+  if (hushButton) {
+    hushButton.onclick = hush;
+    window.addEventListener("resize", reportHole);
+    reportHole();
+    window.haiMusic = (state) => { music = state; showHush(); };
+    window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
+  }
   showDoing();
   showAsk();
   // Only with something to connect *with*: the checks drive this page from

@@ -3286,12 +3286,15 @@ def main() -> int:
                         f"{BRIEF_EDITS} {shown}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
-                     f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input'));"
-                     f" document.querySelector('.journal-save').click(); }})()")
+                     f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input')); }})()")
+        # No button: a pause in typing saves it.
         saved = until(lambda: cdp.evaluate(
             "[document.getElementById('journal-status').textContent,"
             " document.getElementById('journal-entry').value]"),
             lambda st: st[0].startswith("Saved as"), 5)
+        # Leaving the box after that save sends nothing more: the text is the note's.
+        cdp.evaluate("document.getElementById('journal-entry').dispatchEvent(new Event('blur'))")
+        time.sleep(0.3)
         # The box keeps the text after a save, to go on editing it.
         if JOURNAL_SAVES != [entry] or saved[1] != entry:
             return fail(f"the journal entry did not reach the gateway as typed, or left the box: "

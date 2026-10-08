@@ -27,8 +27,8 @@
                                                            journal:{on, written, text}}
      -> {"type":"journal.save", text, base}
      <- CUSTOM journal.saved {note, created} | {note, conflict: <the note's text>} | {error}
-   The box is an editor of the note's `## Journal` section: it stays filled
-   after a save, and `base` is the section as the page last read it.
+   The box is an editor of the note's `## Journal` section: it saves itself
+   (saveJournal) and stays filled, and `base` is the section as the page last read it.
 
    The agenda panel turns to the facts the engine remembered today (src/hai_surface/facts.py),
    so the owner decides what stays in every prompt; nothing moves without the button:
@@ -106,6 +106,14 @@ let bootAt = 0;
 let lastDay = null;
 // The text the last journal.save sent, recorded as the base once it lands.
 let journalSent = "";
+// When that save went out, 0 once answered: one save at a time, since the next
+// one's base is this one's text. Unanswered after JOURNAL_ANSWER_MS, it is lost.
+let journalPending = 0;
+// Set by a conflict: only typing again saves over the Obsidian edit.
+let journalConflict = false;
+let journalTimer = 0;
+const JOURNAL_IDLE_MS = 1500;
+const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
 const briefs = { dawn: null, dusk: null };
 
@@ -811,14 +819,20 @@ export function initMorning(sendFn) {
 
   const entry = $("journal-entry");
   entry.value = stored(DRAFT_KEY) || "";
-  entry.oninput = () => store(DRAFT_KEY, entry.value);
-  $("journal").onsubmit = (e) => {
-    e.preventDefault();
-    if (!entry.value.trim()) { $("journal-status").textContent = "Write something first."; return; }
-    journalSent = entry.value.trim();
-    const sent = send({ type: "journal.save", text: entry.value, base: stored(BASE_KEY) || "" });
-    $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
+  entry.oninput = () => {
+    store(DRAFT_KEY, entry.value);
+    journalConflict = false;
+    clearTimeout(journalTimer);
+    journalTimer = setTimeout(saveJournal, JOURNAL_IDLE_MS);
   };
+  // The box saves itself on a pause in typing and whenever it, the window or
+  // the page goes out of view, so nothing waits on a button.
+  entry.addEventListener("blur", saveJournal);
+  addEventListener("blur", saveJournal);
+  addEventListener("pagehide", saveJournal);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveJournal();
+  });
 
   $("memory-archive").onclick = () => {
     const texts = [...$("memory-list").querySelectorAll("input")]
@@ -909,8 +923,22 @@ export function dayRead(value) {
   }
 }
 
+// shortcut: an emptied box is never saved, so clearing the text here leaves the
+// note's journal as it was; send "" too if clearing from the cockpit is wanted.
+function saveJournal() {
+  clearTimeout(journalTimer);
+  const text = $("journal-entry").value;
+  if (!text.trim() || text.trim() === (stored(BASE_KEY) || "") || journalConflict) return;
+  if (Date.now() - journalPending < JOURNAL_ANSWER_MS) return;
+  journalSent = text.trim();
+  const sent = send?.({ type: "journal.save", text, base: stored(BASE_KEY) || "" });
+  journalPending = sent ? Date.now() : 0;
+  $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
+}
+
 export function journalSaved(value) {
   const status = $("journal-status");
+  journalPending = 0;
   if (value.error) {
     status.textContent = value.error;
     return;
@@ -918,7 +946,8 @@ export function journalSaved(value) {
   if (value.conflict != null) {
     // Edited in Obsidian since the page read it: the next save replaces that edit.
     store(BASE_KEY, value.conflict);
-    status.textContent = `The journal in ${value.note} changed in Obsidian since this page read it. Save again to replace it with this box.`;
+    journalConflict = true;
+    status.textContent = `The journal in ${value.note} changed in Obsidian since this page read it. Type here again to replace it with this box.`;
     return;
   }
   status.textContent = value.created
@@ -926,4 +955,5 @@ export function journalSaved(value) {
     : `Saved to ${value.note} in the Daily Journal.`;
   store(BASE_KEY, journalSent);
   if ($("journal-entry").value.trim() === journalSent) store(DRAFT_KEY, "");
+  else saveJournal();  // typed on while this save was out
 }

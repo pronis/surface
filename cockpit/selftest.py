@@ -4150,11 +4150,11 @@ def main() -> int:
             return fail("a terminal's notice did not dim once that terminal was shown")
         # The window reloads the page on every close: the same notice replayed
         # onto a page showing research comes back dim, its terminal not shown.
-        before = PAGE_SOCKET[0]
+        old_socket = PAGE_SOCKET[0]
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                      f"&token=selftest&mode=research")
-        until(lambda: PAGE_SOCKET[0] is not before, bool, 10)
+        until(lambda: PAGE_SOCKET[0] is not old_socket, bool, 10)
         send_frame(PAGE_SOCKET[0], notice, mask=False)
         replayed = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
         if replayed is not True:

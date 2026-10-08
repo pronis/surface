@@ -567,8 +567,12 @@ lists every one.
 
 The closed window has the same orange line under the orb, holding the
 highest-ranked notice you have not seen. It clears when the cockpit comes on
-screen (the page sends `notification.seen`), or for one notice when you click
-it. A popup card stays twelve seconds. Clicking a card, or the orb's line,
+screen (the page sends `notification.seen`), for one notice when you click
+it, and for one its app takes back: the daemon turns an app's
+`CloseNotification` into `notification.seen` with that notice's `id`. In the
+activity panel a notice dims on that `id` or click `key`, and on its terminal
+coming on screen (`terminal.js` names the shown tab on `#terminal-screen`);
+the page-wide `before` dims nothing there. A popup card stays twelve seconds. Clicking a card, or the orb's line,
 opens the app that sent it: the daemon advertises the `actions` capability, so
 an app hands over its `default` action, and the click sends back that
 action's `ActionInvoked` signal (`dbus_daemon.invoke_default`). The app decides

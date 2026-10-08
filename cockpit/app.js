@@ -34,7 +34,7 @@ const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 const DOCTOR = qs.get("doctor") || "doctor/last.json";
 const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
 const PREVIEW = 140;
-// An activity row's line scrolls sideways this far before it ends in "…";
+// A closed activity row holds this much of its text (one line shows of it);
 // clicking the row shows the rest, wrapped.
 const ROW_CAP = 300;
 const MAX_ROWS = 300;
@@ -128,7 +128,8 @@ function readToken() {
 
 const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
 const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
-const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000).toLocaleTimeString([], { hour12: false });
+const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)
+  .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 /** A GGUF filename as the model's name: no extension, quant, build tag or
  *  all-caps publisher prefix ("NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf" →
  *  "Nemotron 3 Nano 4B"). */
@@ -432,18 +433,57 @@ async function loadCatalog() {
 
 const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in place
 
-function pushRow(kind, label, preview, ts, key) {
+/* "priority" lists by the notice's own importance (translate.importance, 0-3),
+   newest first within a level; a row the owner has to act on ranks with a
+   direct message, every other row with an ordinary notice. */
+const STREAM_SORT = "hai.activity-sort";
+const ACT_ON = new Set(["approval", "error", "security"]);
+let streamSort = "time";
+try { if (localStorage.getItem(STREAM_SORT) === "priority") streamSort = "priority"; } catch { /* private mode */ }
+let rowSeq = 0;
+const ahead = (a, b) => (streamSort === "priority" && a._rank !== b._rank ? a._rank > b._rank : a._seq > b._seq);
+
+/* A row's kind is a mark, not a word: the word on every notice said nothing.
+   Its colour is the kind's, and a notice's is its importance (style.css);
+   the word stays on hover and for a screen reader. */
+const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", run: "▸", step: "›",
+  tool: "◇", say: "❝", sense: "◉", panel: "▣", page: "▤" };
+const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
+
+function pushRow(kind, label, preview, ts, key, rank) {
   const li = node("li", "row kind-" + kind);
-  li.append(node("time", null, clock(ts)), node("span", "tag", kind), node("span", "label", label));
+  li._rank = rank ?? (ACT_ON.has(kind) ? 3 : 1);
+  li.dataset.kind = kind;
+  li.dataset.rank = li._rank;
+  const mark = node("span", "tag", MARK[kind] || "•");
+  mark.title = kind === "notice" ? `notice, ${IMPORTANCE[li._rank] || li._rank}` : kind;
+  mark.setAttribute("aria-label", mark.title);
+  li.append(node("time", null, clock(ts)), mark, node("span", "label", label));
   const code = node("code", "preview");
   li.append(code);
   li._preview = code;
+  li._seq = ++rowSeq;
   setPreview(li, preview);
-  el.stream.prepend(li);
+  el.stream.insertBefore(li, [...el.stream.children].find((r) => ahead(li, r)) || null);
+  // ponytail: under "priority" the trim drops the lowest-ranked rows, not the oldest.
   while (el.stream.children.length > MAX_ROWS) el.stream.lastElementChild.remove();
   if (key) rows.set(key, li);
   el.streamCount.textContent = el.stream.children.length;
   return li;
+}
+
+/* A notice from a cockpit terminal is seen once that terminal is on screen,
+   on the page shown and the window in view; its row fades (style.css .seen). */
+function terminalSeen() {
+  const screen = document.getElementById("terminal-screen");
+  const name = screen?.dataset.tab;
+  if (!name || document.visibilityState !== "visible" || !screen.checkVisibility?.()) return;
+  for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
+    if (li._terminal === name) li.classList.add("seen");
+  }
+}
+for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
+  document.addEventListener(type, terminalSeen);
 }
 
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
@@ -462,6 +502,19 @@ el.stream.addEventListener("click", (e) => {
   li.classList.toggle("open");
   setPreview(li, li._full);
 });
+
+function sortStream() {
+  const btn = $("stream-sort");
+  btn.textContent = streamSort === "priority" ? "priority" : "newest";
+  btn.setAttribute("aria-pressed", String(streamSort === "priority"));
+  el.stream.append(...[...el.stream.children].sort((a, b) => (ahead(a, b) ? -1 : 1)));
+}
+$("stream-sort").addEventListener("click", () => {
+  streamSort = streamSort === "priority" ? "time" : "priority";
+  try { localStorage.setItem(STREAM_SORT, streamSort); } catch { /* private mode: this session only */ }
+  sortStream();
+});
+sortStream();
 
 function amend(key, extra, cls) {
   const li = rows.get(key);
@@ -1708,6 +1761,12 @@ function custom(ev) {
         && document.visibilityState === "visible") {
       microphone.toggle();
     }
+  } else if (ev.name === "notification.seen") {
+    // One notice let go: its card clicked (key) or closed by its app (id).
+    // "before" is only this page on screen, which is not having read a row.
+    for (const li of el.stream.querySelectorAll(".kind-notice")) {
+      if ((value.id && li._nid === value.id) || (value.key && li._key === value.key)) li.classList.add("seen");
+    }
   } else if (ev.name === "notification") {
     /* The engine's push channel: a message the system chose to send, rather
        than a reply to a turn. It reached this page already and matched no
@@ -1725,7 +1784,9 @@ function custom(ev) {
       topNotice = { at, rank, text: `${value.app || "hai"}: ${said}` };
     }
     showSaid(topNotice.text, true);
-    const row = pushRow("notice", value.app || "hai", said, ev.timestamp);
+    const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
+    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _terminal: value.terminal });
+    terminalSeen();
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
        terminal, and the gateway answers it with keys into that pane. Only a

@@ -241,6 +241,12 @@ class Translator:
                 if data.get(key):
                     value[key] = data[key]
             return [event(AG.CUSTOM, thread, name="notification", value=value)]
+        if name == "notification_closed":
+            # Its app closed the card (dbus_daemon.py): read there, so seen.
+            nid = data.get("id")
+            if not isinstance(nid, int) or isinstance(nid, bool) or nid <= 0:
+                return []
+            return [event(AG.CUSTOM, thread, name="notification.seen", value={"id": nid})]
         if name == "run_record":
             # A run the engine never saw (`runs.py`): a ledger row, not a run on
             # this thread, so no RUN_STARTED and no change to the avatar's mode.

@@ -298,6 +298,9 @@
     remember(tab);
     tab.host.hidden = false;
     paint(tab);
+    // app.js fades the notices this terminal sent once it is on screen.
+    screenHost.dataset.tab = tab.name || "";
+    document.dispatchEvent(new CustomEvent("hai:terminal-shown"));
     tab.refit();
     // Picking a tab by hand means "I am about to type here", so it takes
     // focus: without this the terminal gets no keystrokes until an extra click

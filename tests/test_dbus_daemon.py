@@ -144,6 +144,9 @@ _DRIVER = textwrap.dedent("""
             with sender.filter(clicked) as signals:
                 framed.set()
                 result["clicked"] = list(sender.recv_until_filtered(signals, timeout=10).body)
+            # Read in the app itself: the app takes its card back.
+            sender.send_and_get_reply(
+                new_method_call(notifications, "CloseNotification", "u", (reply.body[0],)))
         finally:
             sender.close()
 
@@ -154,10 +157,11 @@ _DRIVER = textwrap.dedent("""
         frame = await asyncio.wait_for(gen.__anext__(), 10)
         await asyncio.to_thread(framed.wait, 10)
         invoked = await daemon.invoke_default(frame["data"]["id"])
+        closed = await asyncio.wait_for(gen.__anext__(), 10)
         await asyncio.to_thread(sender_thread.join, 10)
         await gen.aclose()
         notify_id, caps, info = result["data"]
-        print(json.dumps([frame, notify_id, caps, info, invoked, result.get("clicked")]))
+        print(json.dumps([frame, notify_id, caps, info, invoked, result.get("clicked"), closed]))
 
     asyncio.run(main())
     """)
@@ -177,7 +181,7 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
-    frame, notify_id, caps, info, invoked, clicked = json.loads(
+    frame, notify_id, caps, info, invoked, clicked, closed = json.loads(
         result.stdout.strip().splitlines()[-1])
     assert frame == {
         "type": "notification",
@@ -197,6 +201,8 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
     # A click on the card reached the app as its own default action.
     assert invoked is True
     assert clicked == [1, "default"]
+    # The app closing its own card is the owner having read it there.
+    assert closed == {"type": "notification_closed", "data": {"id": 1}}
 
 
 def test_a_notification_from_a_hook_is_traced_to_its_terminal():

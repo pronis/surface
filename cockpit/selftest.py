@@ -1175,29 +1175,57 @@ class CDP:
 
 
 #: The tool row carrying LONG_RESULT, scrolled into view: where to click it (its
-#: label — the line itself can be a few pixels wide in a narrow panel),
-#: what that line shows, and whether the list scrolls sideways onto the whole
-#: of it: the line itself is never clipped, and scrolled fully right its end is
-#: inside the list's box.
+#: label), what its text holds, and whether that text is readable where it sits:
+#: it starts inside the list's box, right of the label, and the list has nothing
+#: to scroll sideways onto.
 TOOL_ROW = """(() => {
   const li = [...document.querySelectorAll('#stream .row.kind-tool')]
     .find(r => r.querySelector('.preview').textContent.startsWith('the crawler'));
   if (!li) return null;
   li.scrollIntoView({block: 'center'});
   const p = li.querySelector('.preview'), b = li.querySelector('.label').getBoundingClientRect();
-  const s = li.parentElement, at = s.scrollLeft;
-  s.scrollLeft = s.scrollWidth;
-  const reach = p.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1;
-  s.scrollLeft = at;
+  const s = li.parentElement, pr = p.getBoundingClientRect(), sr = s.getBoundingClientRect();
   return {x: b.x + 20, y: b.y + b.height / 2, text: p.textContent,
           open: li.classList.contains('open'),
-          sideways: s.scrollWidth > s.clientWidth && p.scrollWidth <= p.clientWidth + 1 && reach};
+          readable: pr.width > 0 && pr.left >= b.right && pr.right <= sr.right + 1
+                    && s.scrollWidth <= s.clientWidth + 1};
+})()"""
+
+
+# Each activity row's mark: its text, and per notice the importance, colour and
+# spoken name; an error's and an approval's colour stand for red and amber.
+ROW_MARKS = """(() => {
+  const tags = [...document.querySelectorAll('#stream .row > .tag')];
+  const colour = (k) => { const t = document.querySelector(`#stream .kind-${k} > .tag`);
+    return t && getComputedStyle(t).color; };
+  return {text: tags.map(t => t.textContent), error: colour('error'), approval: colour('approval'),
+          notice: [...document.querySelectorAll('#stream .kind-notice')].map(r => {
+            const t = r.querySelector('.tag');
+            return {rank: r.dataset.rank, color: getComputedStyle(t).color,
+                    label: t.getAttribute('aria-label')}; })};
+})()"""
+
+
+# Whether the newest notice from a terminal is marked seen (null: none yet).
+TERMINAL_NOTICE = """(() => {
+  const r = [...document.querySelectorAll('#stream .kind-notice')].find(r => r._terminal);
+  return r ? r.classList.contains('seen') : null;
+})()"""
+
+# The notices marked seen, and how bright the first one's mark settles: its
+# fade is a transition, which a headless page under load may not tick.
+SEEN_ROWS = """(() => {
+  const seen = [...document.querySelectorAll('#stream .kind-notice.seen')];
+  const tag = seen.length ? seen[0].querySelector('.tag') : null;
+  if (tag) tag.style.transition = 'none';
+  return {seen: seen.map(r => r.querySelector('.label').textContent),
+          dim: tag ? Number(getComputedStyle(tag).opacity) : null};
 })()"""
 
 
 SUMMARY = """(() => {
   const rows = [...document.querySelectorAll('#stream .row')].map(r => ({
-    kind: r.querySelector('.tag').textContent,
+    kind: r.dataset.kind,
     label: r.querySelector('.label').textContent,
     preview: r.querySelector('.preview').textContent,
   }));
@@ -2005,12 +2033,13 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
 
-        # An activity row's line scrolls sideways to its cap; a click opens it
-        # onto the whole text, and a second click closes it again.
+        # An activity row's text starts beside its label, inside the panel, and
+        # holds its 300-char cap; a click opens it onto the whole text, and a
+        # second click closes it again.
         row = cdp.evaluate(TOOL_ROW)
-        if not row or not row["sideways"] or len(row["text"]) != 301:
-            return fail("scrolling the list right does not reach the tool row's 300-char "
-                        f"line: {row and {**row, 'text': len(row['text'])}}")
+        if not row or not row["readable"] or len(row["text"]) != 301:
+            return fail("the tool row's text does not start inside the narrow activity "
+                        f"panel: {row and {**row, 'text': len(row['text'])}}")
         cdp.click(row["x"], row["y"])
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and v["open"], 5)
         # Whole as the gateway sent it: translate.py caps a tool result at 512.
@@ -2020,6 +2049,61 @@ def main() -> int:
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and not v["open"], 5)
         if not row or len(row["text"]) != 301:
             return fail(f"a second click did not close the tool row: {row}")
+
+        # A row's kind is a one-glyph mark, never the word, and a notice's
+        # colour is its importance (translate.importance): one notice per level,
+        # the most important sent first so the newest row is not urgent.
+        for level in (3, 2, 1, 0):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification",
+                 "value": {"app": f"app{level}", "summary": f"level {level}", "body": "",
+                           "importance": level, "id": 100 + level}}).encode(), mask=False)
+        marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
+        if not marks or len(marks["notice"]) != 4:
+            return fail(f"four notices did not each get a row: {marks}")
+        by_level = {n["rank"]: n for n in marks["notice"]}
+        colours = {n["color"] for n in marks["notice"]}
+        if (any(len(t) != 1 for t in marks["text"]) or len(colours) != 4
+                or by_level["3"]["color"] != marks["error"]
+                or by_level["2"]["color"] != marks["approval"]
+                or "for you" not in by_level["3"]["label"]):
+            return fail(f"the activity marks do not tell kind and importance apart: {marks}")
+        # Seen where it was sent: app3 closed its own card (the daemon's id for
+        # it), so that row alone dims. The cockpit coming on screen ("before")
+        # is not reading a row, and dims none.
+        for seen in ({"before": time.time() + 60}, {"id": 103}):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification.seen", "value": seen}).encode(),
+                mask=False)
+        faded = until(lambda: cdp.evaluate(SEEN_ROWS), lambda f: f and f["seen"], 5)
+        if not faded or faded["seen"] != ["app3"] or not faded["dim"] < 0.5:
+            return fail(f"only the notice its app closed should have dimmed: {faded}")
+
+        # The heading's switch re-sorts the list by priority (a notice for the
+        # owner, approvals, errors and security first) and back to newest
+        # first, keeping every row.
+        order = ("[...document.querySelectorAll('#stream .row')]"
+                 ".map(r => r.dataset.kind + ':' + r.dataset.rank)")
+        newest = cdp.evaluate(order)
+        urgent = {k for k in newest or [] if k.endswith(":3")}
+        if not newest or not urgent or newest[0] in urgent:
+            return fail(f"the fixture's stream cannot show a priority sort: {newest}")
+        cdp.evaluate("document.getElementById('stream-sort').click()")
+        ranked = until(lambda: cdp.evaluate(order), lambda v: v and v[0] in urgent, 5)
+        if sorted(ranked) != sorted(newest) or ranked[0] not in urgent \
+                or cdp.evaluate("document.getElementById('stream-sort').textContent") != "priority":
+            return fail(f"sorting by priority did not lead with what needs the owner: {ranked}")
+        cdp.evaluate("document.getElementById('stream-sort').click()")
+        back = until(lambda: cdp.evaluate(order), lambda v: v == newest, 5)
+        if back != newest:
+            return fail(f"sorting back to newest did not restore the order: {back} != {newest}")
+        # The rows' packing is graded by eye: overlap and spacing are not text.
+        box = cdp.evaluate("(() => { const r = document.querySelector("
+                           "'section[data-surface=\"activity\"]').getBoundingClientRect();"
+                           " return {x: r.x, y: r.y, width: r.width, height: r.height,"
+                           " scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-activity.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
 
         # window.HaiLayout.save() sends {type:"layout.save"} and the document
         # must arrive at the gateway intact — nothing here calls save() yet
@@ -3365,9 +3449,16 @@ def main() -> int:
                     ".getBoundingClientRect(); const bx = b.x + b.width / 2,"
                     " by = b.y + b.height / 2; return {pw: p.width, ph: p.height,"
                     " vw: innerWidth, vh: innerHeight, sw: s.width, sh: s.height, bx, by,"
-                    " hit: !!document.elementFromPoint(bx, by)?.closest('#terminal-max')};"
+                    " hit: !!document.elementFromPoint(bx, by)?.closest('#terminal-max'),"
+                    " doc: document.querySelector('.terminal-panel > h2 > .doc-btn')"
+                    "?.getBoundingClientRect().left, right: p.right, br: b.right};"
                     " })()")
                 small = cdp.evaluate(max_probe)
+                # Top right, the "?" its only neighbour on that side (or the
+                # panel's edge where no "?" is drawn).
+                edge = small["doc"] if small["doc"] is not None else small["right"]
+                if not 0 <= edge - small["br"] <= 40:
+                    return fail(f"the maximise button is not at the heading's right end: {small}")
                 cdp.click(small["bx"], small["by"])
                 # The button moves after the panel has grown, so its first place
                 # up close can sit on the panel's title: click it once it holds
@@ -4004,10 +4095,21 @@ def main() -> int:
         # already loaded and showing a mode without the terminal.
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"research\"]').click()")
         until(lambda: cdp.evaluate(tab_state), lambda st: st and st.get("mode") == "research", 5)
+        # A notice sent from that terminal is not seen while research shows,
+        # and is once the terminal is on screen.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification",
+             "value": {"app": "Claude Code", "summary": "Claude Code", "body": "waiting on you",
+                       "importance": 1, "terminal": live[-1]}}).encode(), mask=False)
+        unseen = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
+        if unseen is not False:
+            return fail(f"a terminal's notice dimmed before that terminal was shown: {unseen}")
         cdp.evaluate(f"window.openTerminal({json.dumps(live[-1])})")
         followed = until(lambda: cdp.evaluate(tab_state), opened(live[-1]), 5)
         if not opened(live[-1])(followed):
             return fail(f"openTerminal({live[-1]!r}) did not bring that tab forward: {followed}")
+        if until(lambda: cdp.evaluate(TERMINAL_NOTICE), bool, 5) is not True:
+            return fail("a terminal's notice did not dim once that terminal was shown")
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
         cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")

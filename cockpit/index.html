@@ -189,7 +189,9 @@ try {
     </form>
   </section>
   <section class="panel" data-surface="activity">
-    <h2>Activity <span id="stream-count" class="count">0</span></h2>
+    <h2>Activity <span id="stream-count" class="count">0</span>
+      <button type="button" id="stream-sort" class="count stream-sort" aria-pressed="false"
+              title="Sort by newest or by priority">newest</button></h2>
     <ol id="stream" class="stream"></ol>
   </section>
   <!-- A whole custom dashboard page the AI authors, rewritten wholesale
@@ -260,6 +262,7 @@ try {
        page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
+      <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Fill the cockpit with this terminal; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>

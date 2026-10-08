@@ -248,12 +248,13 @@ function handle(ev) {
       else if (ev.name === "notification") {
         const v = ev.value || {};
         const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
-        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, id: v.action ? v.id : undefined,
+        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, id: v.action ? v.id : undefined, nid: v.id,
                        text: `${v.app || "hai"}: ${said}` });
         showNotice();
       } else if (ev.name === "notification.seen") {
         const v = ev.value || {};
-        notices = notices.filter((n) => (v.before ? n.key > v.before : n.key !== v.key));
+        notices = notices.filter((n) => (v.before ? n.key > v.before
+          : v.id ? n.nid !== v.id : n.key !== v.key));
         showNotice();
       }
       // A question waiting on him stays on the card until it is answered —

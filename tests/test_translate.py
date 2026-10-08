@@ -238,6 +238,14 @@ def test_notification_keeps_the_terminal_it_came_from():
     assert only(out, AG.CUSTOM)["value"]["terminal"] == "hai-claude-1"
 
 
+def test_an_app_closing_its_card_is_that_notice_seen():
+    [ev] = Translator("t").named("notification_closed", {"id": 7})
+    assert (ev["name"], ev["value"]) == ("notification.seen", {"id": 7})
+    # Only the daemon's own positive ids name a notice.
+    for bad in (0, -1, True, "7", None):
+        assert Translator("t").named("notification_closed", {"id": bad}) == []
+
+
 def test_notification_importance_puts_a_direct_message_above_a_group():
     cases = [
         (("Signal", "Ana", "call at 4?", 1), 3),

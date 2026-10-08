@@ -242,7 +242,10 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   padding-right: calc(77px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 .dock-lines:not(:has(p:not(:empty))) { display: none; }
-.dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+/* The face's own width, whatever the label under it says: a column as wide as
+   "WORKING" moved the face left, and the tailnet dots with it onto the volume
+   slider's knob. The label overflows both sides instead. */
+.dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 51px; }
 .dock-face canvas {
   width: 51px; height: 51px; border-radius: 50%; background: var(--panel);
   box-shadow: 0 0 0 1px var(--hair);
@@ -260,7 +263,7 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .tailnet i.on#tailnet-server { background: var(--ok); }
 .tailnet i.on#tailnet-others { background: var(--note); }
 .dock-face span {
-  padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
+  white-space: nowrap; padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
 }
 /* One line each, truncated rather than wrapped: a header that changes height on
@@ -489,19 +492,34 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 }
 .count.hot { color: #12181c; background: var(--warn); border-color: var(--warn); box-shadow: var(--live-warn); }
 
-/* The list scrolls sideways, not each line: a row is as wide as its text (capped
-   in app.js), so scrolling the panel right reads a line a narrow panel cuts off.
-   WebKitGTK draws that sideways scrollbar over the list's own bottom edge, so
-   the padding is where it lands instead of on the last row's text. */
+/* A row reads left to right, packed: the minute, the kind, who sent it, then
+   the text from its first word on one line, using whatever width is left and
+   ending in "…" at the panel's edge. A click opens the whole text (below).
+   The bottom padding keeps the last row clear of the panel's rounded corner. */
 .stream { list-style: none; margin: 0; padding: 0 0 24px; overflow: auto; }
 .row {
-  /* time (53px of text) | tag (APPROVAL needs 72px) | label, ellipsized | preview */
-  display: grid; grid-template-columns: 56px 74px 112px auto; gap: 10px; align-items: baseline;
-  width: max-content; min-width: 100%;
-  padding: 4px 4px; border-bottom: 1px solid var(--hair);
+  display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); column-gap: 6px; row-gap: 2px;
+  align-items: baseline; padding: 4px 4px; border-bottom: 1px solid var(--hair);
 }
+.row > time { font-variant-numeric: tabular-nums; }
+.row > .label { max-width: 14ch; }
 .row:hover { background: var(--layer-2); }
 .row time { color: var(--dim); opacity: .7; font-size: var(--fs-1); }
+/* The kind as a coloured mark (app.js MARK); a notice is coloured by its
+   importance, so a message for the owner reads red at a glance and a low one fades. */
+.stream > .row > .tag {
+  border: 0; background: none; padding: 0; width: 1.1em; font-size: var(--fs-2);
+  letter-spacing: 0; text-transform: none; cursor: help;
+}
+.kind-notice[data-rank="0"] > .tag { color: var(--dim); opacity: .45; }
+.kind-notice[data-rank="1"] > .tag { color: var(--accent); }
+.kind-notice[data-rank="2"] > .tag { color: var(--warn); }
+.kind-notice[data-rank="3"] > .tag { color: var(--bad); }
+.kind-notice[data-rank="3"] > .label { font-weight: 600; }
+.kind-notice[data-rank="0"] > .label, .kind-notice[data-rank="0"] > .preview { opacity: .6; }
+.kind-sense .tag { color: var(--accent); }
+/* Seen where it was sent (app.js terminalSeen, notification.seen): the colour stays, much dimmer. */
+.stream .kind-notice.seen > * { opacity: .35; font-weight: normal; }
 .tag {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; color: var(--dim);
   border: 1px solid var(--hair); border-radius: 3px; padding: 0 5px; text-align: center; background: var(--layer-2);
@@ -513,12 +531,14 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .kind-step .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
 .label { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview { color: var(--dim); font-size: var(--fs-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A click opens a row onto its whole text (app.js). */
+/* A click opens a row onto its whole text (app.js), across the row's full width. */
 .row { cursor: pointer; }
-.row .preview { overflow: visible; }
-/* An open row is the panel's width, so its whole text wraps where it can be read. */
-.row.open { width: auto; }
-.row.open .preview { grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.row.open .preview {
+  grid-column: 1 / -1; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
+}
+/* The Activity heading's sort switch: a count-sized pill, after the rule. */
+.stream-sort { order: 1; font: inherit; font-size: var(--fs-0); cursor: pointer; }
+.stream-sort[aria-pressed="true"] { color: var(--warn); border-color: rgba(var(--amber), .35); }
 
 .approvals { display: flex; flex-direction: column; gap: 8px; }
 .approval {
@@ -1048,7 +1068,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    button does not need — same shape as the directory row above it. */
 .term-tabrow { display: flex; gap: 8px; }
 .term-tabrow > .tabs { flex: 1; }
-/* The maximise toggle sits in the panel's label, beside the status. Maximised, the
+/* The maximise toggle sits at the heading's right end, after its rule and left of
+   the "?" (order: 1, as .doc-btn, which comes later in the heading). Maximised, the
    panel leaves the grid and covers the whole page on an opaque ground, so the
    dashboard under it does not show through the glass; xterm refits from its
    own ResizeObserver. The panel is itself the grid item, so the size and
@@ -1056,7 +1077,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-max {
   font: inherit; font-size: var(--fs-3); line-height: 1; color: var(--dim);
   background: transparent; border: 1px solid transparent; border-radius: 3px;
-  padding: 1px 5px; cursor: pointer;
+  padding: 1px 5px; cursor: pointer; order: 1;
 }
 .term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
   color: var(--ink); border-color: var(--hair);

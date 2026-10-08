@@ -203,7 +203,8 @@ async def _reply(conn, msg, signature: str | None, body: tuple) -> None:
 async def _handle_call(
     conn, msg, next_id: Callable[[], int], bus: str = "SESSION"
 ) -> dict | None:
-    """Answer one `org.freedesktop.Notifications` call; return a bus frame if it was `Notify`."""
+    """Answer one `org.freedesktop.Notifications` call; return a bus frame for
+    `Notify` and `CloseNotification`."""
     member = msg.header.fields.get(HeaderFields.member)
     if member == "Notify":
         app_name, _replaces_id, _icon, summary, body, actions, hints, _expire = msg.body
@@ -229,6 +230,10 @@ async def _handle_call(
         await _reply(conn, msg, "ssss", _SERVER_INFO)
     elif member == "CloseNotification":
         await _reply(conn, msg, None, ())
+        # An app takes its own card back once the owner has read it there (a
+        # messenger whose chat was opened): the cockpit fades that notice.
+        (notification_id,) = msg.body
+        return {"type": "notification_closed", "data": {"id": notification_id}}
     else:
         error = new_error(
             msg, "org.freedesktop.DBus.Error.UnknownMethod", "s", (f"Unknown method {member}",)

@@ -98,6 +98,10 @@ NOTICES='[{"type":"CUSTOM","name":"notification","timestamp":'$((NOW-30))',"valu
 NOTICES_Q="events=$(enc "$NOTICES")&step=50"
 SEEN=$(printf '%s' "$NOTICES" | sed 's/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"before":'$((NOW-15))'}}]/')
 SEEN_Q="events=$(enc "$SEEN")&step=50"
+# Signal taking Ana's card back once she was read there (dbus_daemon's
+# CloseNotification): that notice alone goes, by the daemon's id for it.
+CLOSED=$(printf '%s' "$NOTICES" | sed 's/"importance":3}}/"importance":3,"id":5}}/; s/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"id":5}}]/')
+CLOSED_Q="events=$(enc "$CLOSED")&step=50"
 ASK2='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","payload":{"tool":"Bash"}}},
        {"type":"CUSTOM","name":"approval.requested","value":{"id":"r2","payload":{"tool":"Write"}}},
        {"type":"CUSTOM","name":"approval.resolved","value":{"id":"r1"}}]'
@@ -145,6 +149,7 @@ run d dumpToast "$ASK_Q" 700
 run d dumpAsk "$ASK2_Q" 900
 run d dumpNotice "$NOTICES_Q" 900
 run d dumpNotice "$SEEN_Q" 900
+run d dumpNotice "$CLOSED_Q" 900
 for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done
 run s shoot notification "$NOTIF_Q"
 run s shoot notification2 "$NOTIF2_Q"
@@ -222,6 +227,9 @@ print(f"ok notice    keeps the most personal unseen one: {notice!r}")
 notice = sys.argv[20].strip()
 assert notice == "CI: Build done", ("seen notices stayed, or a later one went", notice)
 print("ok notice    seen ones go, the one after stays")
+notice = sys.argv[21].strip()
+assert notice == "Signal: Team — Ana: hi all", ("a notice its app closed stayed", notice)
+print("ok notice    one its app closed goes by id, the next most personal takes the line")
 
 names = names + ["notification", "notification2", "approval"]
 floor = 8000

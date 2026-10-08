@@ -368,16 +368,16 @@ function spoke(value) {
 }
 
 /* The button above the microphone: a stop square while the box is talking,
-   otherwise play/pause for the window's music, and nothing at all while
-   neither is there — the music is the window's (`haiMusic`), so a box that
-   never played a track since it started has no button to show. */
+   otherwise play/pause for the window's music. It shows as soon as the
+   window reports a player (`haiMusic`), even one that has played nothing
+   since it started: play then starts the hour's track (`firstTrack`). */
 let speaking = false;
 let music = null;
 
 function showHush() {
   const button = $("hush");
   if (!button) return;
-  const act = speaking ? "stop" : music?.src ? (music.playing ? "pause" : "play") : "";
+  const act = speaking ? "stop" : music ? (music.playing ? "pause" : "play") : "";
   button.hidden = !act;
   button.dataset.act = act;
   const label = { stop: "Stop talking", pause: "Pause the music", play: "Play the music" }[act] || "";
@@ -403,10 +403,17 @@ function hush() {
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "voice.hush" }));
     }
-  } else if (music?.src) {
+  } else if (music) {
     window.webkit?.messageHandlers?.hai?.postMessage(
-      { music: music.playing ? { pause: true } : { play: music.src } });
+      { music: music.playing ? { pause: true } : { play: music.src || firstTrack() } });
   }
+}
+
+// The Morning page's day and evening tracks (`cockpit/morning.js` TRACKS),
+// split at its 17:00 to 04:00 evening.
+function firstTrack() {
+  const h = new Date().getHours();
+  return h >= 17 || h < 4 ? "music/research.mp3" : "music/morning.mp3";
 }
 
 function drop(key) {

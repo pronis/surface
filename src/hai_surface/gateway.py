@@ -513,6 +513,9 @@ class Gateway:
             await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
         elif kind == "voice.toggle":
             await self.voice_toggle(client)
+        elif kind == "voice.hush":
+            # The orb's stop button: the same cut as talking over the reply, without the mic.
+            await self.hush()
         elif kind == "voice" and message.get("end"):
             await self.voice_end(connection, client)
         elif kind == "voice" and "chunk" in message:
@@ -639,7 +642,8 @@ class Gateway:
         elif kind == "journal.save":
             # Writes into the owner's vault, so the cockpit's alone too.
             await self.private(connection, "journal.saved",
-                               lambda: self.save_journal(client, message.get("text")))
+                               lambda: self.save_journal(client, message.get("text"),
+                                                                 message.get("base", "")))
         elif kind == "tailnet":
             # The dots under the face: the server node and anyone else online.
             await self.private_async(connection, "tailnet.read", tailnet.read)
@@ -875,12 +879,12 @@ class Gateway:
         self._brief_tasks.add(task)
         task.add_done_callback(self._brief_tasks.discard)
 
-    def save_journal(self, client, text):
+    def save_journal(self, client, text, base=""):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not write the journal")
-        if not isinstance(text, str):
-            raise ValueError("journal.save needs a text")
-        return day.save(text, reflection=brief.reflection())
+        if not isinstance(text, str) or not isinstance(base, str):
+            raise ValueError("journal.save needs a text and its base")
+        return day.save(text, base, reflection=brief.reflection())
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None

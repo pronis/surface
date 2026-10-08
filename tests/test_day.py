@@ -80,17 +80,35 @@ def test_activity_names_the_windows_the_time_went_to(monkeypatch):
     assert found["titles"] == [["brave: Docs page", 500]]
 
 
-def test_the_first_save_writes_the_note_and_later_ones_append(quiet_day):
-    first = day.save("  Slept well.  ", now=NOW)
-    assert first == {"note": "2026-10-07.md", "appended": False}
+def test_the_first_save_writes_the_note_and_later_ones_replace_the_journal(quiet_day):
+    first = day.save("  Slept well.  ", now=NOW, reflection="A calm day.")
+    assert first == {"note": "2026-10-07.md", "created": True}
     note = quiet_day / "2026-10-07.md"
     text = note.read_text()
     assert text.startswith("---\ndescription: Journal for Wednesday 7 October 2026.\n"
                            'categories: ["[[Daily Journal]]"]\n---\n')
     assert "## The day\n\n- Nothing recorded.\n" in text
-    assert text.endswith("## Journal\n\n### 21:30\n\nSlept well.\n")
-    assert day.save("One more thing.", now=NOW.replace(minute=45))["appended"] is True
-    assert note.read_text() == text + "\n### 21:45\n\nOne more thing.\n"
+    assert text.endswith("## Reflection #llmwritten\n\nA calm day.\n\n"
+                         "## Journal\n\nSlept well.\n")
+    assert day.read(NOW)["journal"]["text"] == "Slept well."
+    # The box sends the whole text again: the machine's part stays, the owner's is replaced.
+    again = day.save("Slept well.\nOne more thing.", base="Slept well.",
+                     now=NOW.replace(minute=45), reflection="Another reflection.")
+    assert again == {"note": "2026-10-07.md", "created": False}
+    assert note.read_text() == text.replace("Slept well.\n", "Slept well.\nOne more thing.\n")
+
+
+def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
+    day.save("From the page.", now=NOW)
+    note = quiet_day / "2026-10-07.md"
+    note.write_text(note.read_text().replace("From the page.", "Fixed in Obsidian."))
+    edited = note.read_text()
+    answer = day.save("From the page, longer.", base="From the page.", now=NOW)
+    assert answer == {"note": "2026-10-07.md", "conflict": "Fixed in Obsidian."}
+    assert note.read_text() == edited
+    # The page records the conflict as its base; the second save replaces it.
+    day.save("From the page, longer.", base="Fixed in Obsidian.", now=NOW)
+    assert note.read_text().endswith("## Journal\n\nFrom the page, longer.\n")
 
 
 def test_no_folder_or_no_words_is_refused(quiet_day, monkeypatch):

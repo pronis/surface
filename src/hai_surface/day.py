@@ -11,10 +11,12 @@ than failing the page.
 
 `save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
-box). The first save of a day writes the note with the day's summary above
-the entry; a later save appends the new text under its own time heading, so
-nothing written earlier is ever replaced. Unset, the journal is off and the
-page says so.
+box). The first save of a day writes the note with the machine's part on top
+(the day's summary and the local model's reflection), then `## Journal` with
+the owner's text. A later save replaces only that section, so the page's box
+stays an editor of it; a save whose `base` no longer matches the section (it
+was edited in Obsidian since) is answered with the section instead of written.
+Unset, the journal is off and the page says so.
 """
 
 from __future__ import annotations
@@ -45,6 +47,8 @@ INTERNAL = ("chrome:", "brave:", "about:", "file:", "chrome-extension:", "devtoo
 MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
 #: Chrome stores time as microseconds since 1601-01-01 UTC.
 CHROME_EPOCH_S = 11_644_473_600
+#: Where the owner's part of a journal note starts.
+JOURNAL = "\n## Journal\n"
 
 
 def code_root() -> Path:
@@ -72,8 +76,15 @@ def read(now: datetime | None = None) -> dict:
         "activity": activity(start),
         "runs": agent_runs(start),
         "browsing": browsing(start),
-        "journal": {"on": folder is not None, "written": bool(note and note.is_file())},
+        "journal": {"on": folder is not None, "written": bool(note and note.is_file()),
+                    "text": journal_text(note.read_text(encoding="utf-8"))
+                    if note and note.is_file() else ""},
     }
+
+
+def journal_text(note: str) -> str:
+    """The owner's part of a journal note: everything under `## Journal`."""
+    return note.partition(JOURNAL)[2].strip()
 
 
 def repositories(root: Path) -> list[Path]:
@@ -258,7 +269,11 @@ def summary(day: dict) -> str:
     return "\n".join(lines) or "- Nothing recorded."
 
 
-def save(text: str, now: datetime | None = None, reflection: str | None = None) -> dict:
+def save(text: str, base: str = "", now: datetime | None = None,
+         reflection: str | None = None) -> dict:
+    """Write `text` as the day's `## Journal` section. `base` is the section as
+    the page last read it; a note whose section differs is left alone and its
+    section returned as `conflict`, so the page can show it and ask again."""
     folder = journal_dir()
     if folder is None:
         raise ValueError("no journal folder: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env")
@@ -271,18 +286,23 @@ def save(text: str, now: datetime | None = None, reflection: str | None = None) 
     folder.mkdir(parents=True, exist_ok=True)
     note = folder / f"{now:%Y-%m-%d}.md"
     if note.is_file():
-        with note.open("a", encoding="utf-8") as f:
-            f.write(f"\n### {now:%H:%M}\n\n{text}\n")
-        return {"note": note.name, "appended": True}
+        current = note.read_text(encoding="utf-8")
+        if journal_text(current) != (base or "").strip():
+            return {"note": note.name, "conflict": journal_text(current)}
+        head = current.partition(JOURNAL)[0].rstrip("\n")
+        # Temp file then rename: Obsidian or Syncthing never reads a half-written note.
+        tmp = note.with_name(f".{note.name}.tmp")
+        tmp.write_text(f"{head}\n{JOURNAL}\n{text}\n", encoding="utf-8")
+        tmp.replace(note)
+        return {"note": note.name, "created": False}
     # The reflection is the local model's: its own section, tagged as the
     # vault tags a machine-written part, between the day's facts and the owner's words.
     machine = f"## Reflection #llmwritten\n\n{reflection}\n\n" if reflection else ""
     body = (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
             f'categories: ["[[{folder.name}]]"]\n---\n\n'
             f"## The day\n\n{summary(read(now))}\n\n{machine}"
-            f"## Journal\n\n### {now:%H:%M}\n\n{text}\n")
+            f"## Journal\n\n{text}\n")
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
         f.write(body)
-    return {"note": note.name, "appended": False}
-
+    return {"note": note.name, "created": True}

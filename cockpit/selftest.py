@@ -380,7 +380,7 @@ DAY_VIEW = {
     "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]],
                  "titles": [["konsole: hai-os", 5400]]},
     "runs": {"count": 1, "cost_usd": 0.25},
-    "journal": {"on": True, "written": False},
+    "journal": {"on": True, "written": False, "text": ""},
 }
 JOURNAL_SAVES: list[str] = []
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
@@ -865,7 +865,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "journal.save":
                 JOURNAL_SAVES.append(message.get("text"))
                 reply = {"type": "CUSTOM", "name": "journal.saved",
-                         "value": {"note": "2026-10-07.md", "appended": False}}
+                         "value": {"note": "2026-10-07.md", "created": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -3261,8 +3261,9 @@ def main() -> int:
             "[document.getElementById('journal-status').textContent,"
             " document.getElementById('journal-entry').value]"),
             lambda st: st[0].startswith("Saved as"), 5)
-        if JOURNAL_SAVES != [entry] or saved[1] != "":
-            return fail(f"the journal entry did not reach the gateway as typed: "
+        # The box keeps the text after a save, to go on editing it.
+        if JOURNAL_SAVES != [entry] or saved[1] != entry:
+            return fail(f"the journal entry did not reach the gateway as typed, or left the box: "
                         f"{JOURNAL_SAVES} {saved}")
         # The memory review: the agenda's place shows today's facts, markup as
         # text, the suggestion preselected, and one click sends the ticked texts.

@@ -23,8 +23,12 @@
    From 17:00 the same page turns to the evening (`phase()`): the ring goes
    violet, the mail panel shows what the day held, and a journal box saves
    into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
-     -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs, journal}
-     -> {"type":"journal.save", text}  <- CUSTOM journal.saved {note, appended} | {error}
+     -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs,
+                                                           journal:{on, written, text}}
+     -> {"type":"journal.save", text, base}
+     <- CUSTOM journal.saved {note, created} | {note, conflict: <the note's text>} | {error}
+   The box is an editor of the note's `## Journal` section: it stays filled
+   after a save, and `base` is the section as the page last read it.
 
    The agenda panel turns to the facts the engine remembered today (src/hai_surface/facts.py),
    so the owner decides what stays in every prompt; nothing moves without the button:
@@ -68,8 +72,10 @@ const DAWN_KEY = "hai.dawn";
 const VOLUME_KEY = "hai.volume.v2";
 // "dawn" or "dusk" pins the phase instead of the clock: the selftest's handle.
 const PHASE_KEY = "hai.phase";
-// An unsaved journal entry survives a reload.
+// An unsaved journal entry survives a reload; BASE_KEY is the note's journal
+// text the box was last filled from or saved as.
 const DRAFT_KEY = "hai.journal.draft";
+const BASE_KEY = "hai.journal.base";
 const DUSK_HOUR = 17;
 const REFRESH_MS = 5 * 60 * 1000;
 // Older than this, the brief says Thunderbird has not fetched in a while.
@@ -94,6 +100,8 @@ let graph = null;
 let playing = false;
 let bootAt = 0;
 let lastDay = null;
+// The text the last journal.save sent, recorded as the base once it lands.
+let journalSent = "";
 // The latest brief.read per part; a part not yet answered is "pending".
 const briefs = { dawn: null, dusk: null };
 
@@ -763,7 +771,8 @@ export function initMorning(sendFn) {
   $("journal").onsubmit = (e) => {
     e.preventDefault();
     if (!entry.value.trim()) { $("journal-status").textContent = "Write something first."; return; }
-    const sent = send({ type: "journal.save", text: entry.value });
+    journalSent = entry.value.trim();
+    const sent = send({ type: "journal.save", text: entry.value, base: stored(BASE_KEY) || "" });
     $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
   };
 
@@ -841,6 +850,13 @@ export function dayRead(value) {
   lastDay = value;
   renderBrief();
   renderDay(value);
+  // The box follows the note unless it holds edits not saved yet.
+  const draft = (stored(DRAFT_KEY) || "").trim();
+  if (!draft || draft === (stored(BASE_KEY) || "")) {
+    $("journal-entry").value = value.journal.text || "";
+    store(BASE_KEY, value.journal.text || "");
+    store(DRAFT_KEY, "");
+  }
 }
 
 export function journalSaved(value) {
@@ -849,9 +865,15 @@ export function journalSaved(value) {
     status.textContent = value.error;
     return;
   }
-  status.textContent = value.appended
-    ? `Added to ${value.note} in the Daily Journal.`
-    : `Saved as ${value.note} in the Daily Journal.`;
-  $("journal-entry").value = "";
-  store(DRAFT_KEY, "");
+  if (value.conflict != null) {
+    // Edited in Obsidian since the page read it: the next save replaces that edit.
+    store(BASE_KEY, value.conflict);
+    status.textContent = `The journal in ${value.note} changed in Obsidian since this page read it. Save again to replace it with this box.`;
+    return;
+  }
+  status.textContent = value.created
+    ? `Saved as ${value.note} in the Daily Journal.`
+    : `Saved to ${value.note} in the Daily Journal.`;
+  store(BASE_KEY, journalSent);
+  if ($("journal-entry").value.trim() === journalSent) store(DRAFT_KEY, "");
 }

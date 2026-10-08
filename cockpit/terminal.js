@@ -781,6 +781,21 @@
     return true;
   };
 
+  // Ctrl+1..9 jumps to that tab of the row, from anywhere on the page. Plain
+  // digits are modes.js's mode keys, which stand down while something is being
+  // typed into; the Ctrl chord works from inside a terminal too. Capture phase,
+  // because xterm's textarea handles the key and stops it before it bubbles.
+  document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const i = "123456789".indexOf(e.key);
+    const tab = i >= 0 && openTabs.find((t) => t.btn === tabbar.children[i]);
+    if (!tab) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showPanel();
+    select(tab, true);
+  }, true);
+
   // Connected on load, before anything is launched or attached, only to learn
   // what may be launched and what is already running: the launcher buttons
   // are the allowlist and the tab row is the session list, so both must come

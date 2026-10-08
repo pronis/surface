@@ -3534,6 +3534,16 @@ def main() -> int:
                     ), lambda v, want=first_tab: v and v["on"] == want, 5)
                 if not switched or switched["shown"] != 1:
                     return fail(f"switching tabs did not show exactly one screen: {switched}")
+                # Ctrl+digit picks a tab by its place in the row, pressed from
+                # inside the focused terminal, whose xterm would otherwise eat it.
+                active_js = ("document.querySelector('#terminal-tabs button.active')"
+                             "?.textContent ?? null")
+                for digit, want in (("2", second_tab), ("1", first_tab)):
+                    cdp.key(digit, f"Digit{digit}", modifiers=2)
+                    picked = until(lambda js=active_js: cdp.evaluate(js),
+                                   lambda v, w=want: v == w, 5)
+                    if picked != want:
+                        return fail(f"Ctrl+{digit} did not show tab {want}: {picked}")
 
                 # Stop is the only thing that ends a terminal now, so it arms on
                 # the first click and only sends on the second. No dialog is

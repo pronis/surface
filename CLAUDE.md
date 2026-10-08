@@ -69,6 +69,7 @@ own rules are in `../CLAUDE.md`.
 - Saving `SOUL.md` goes through `soul.py`: a save over `soul_max_chars` (12000) is refused, and `## The owner's rulebook` is mirrored over the vault note `Work/Plans/HAI OS/Hai OS RULEBOOK.md` byte-identical on every write.
 - Either save also runs `machine/alignment/compose.py` — `--check` before anything reaches disk, so a section with no `**Audience:**` line is refused rather than leaving every persona stale.
 - Escape belongs to the window ("shrink to the orb") and the toplevel decides it before the page is offered the key, so `preventDefault()` never reaches it: an open `<dialog>` or a focused terminal keeps Escape only by claiming the keyboard through `cockpit/keyboard.js`.
+- A page-wide chord that must work inside a terminal (Ctrl+1..9 picks a tab) listens in the capture phase: xterm handles the key on its textarea and stops it before it bubbles (`cockpit/terminal.js`).
 - That claim is computed in one place from the whole page, never posted per event — two owners sending their own claim and free race, and the loser's press closes the overlay and the cockpit behind it.
 - A button whose click removes it (an approval card's) cancels its `mousedown`, so it never takes focus: the focus falls to `<body>` with it, out of the terminal and freeing Escape.
 - `.terminal-panel.max` sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a terminal is maximised (`style.css`).

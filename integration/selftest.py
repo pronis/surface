@@ -43,6 +43,8 @@ _home = Path(tempfile.mkdtemp(prefix="hai-integration-home-"))
 (_home / ".cache").mkdir()
 (_home / ".cache" / "ms-playwright").symlink_to(Path.home() / ".cache" / "ms-playwright")
 os.environ["HOME"] = str(_home)
+# The feed cache too, so the check never takes the live gateway's across a restart.
+os.environ["XDG_RUNTIME_DIR"] = str(_home)
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 

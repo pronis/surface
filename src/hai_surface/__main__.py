@@ -13,7 +13,10 @@ import asyncio
 import functools
 import json
 import logging
+import os
+import signal
 import sys
+import threading
 
 from hai_surface import shutdown
 from hai_surface.config import GATEWAY, Config, ConfigError, token_for
@@ -30,6 +33,7 @@ from hai_surface.sources import (
     poll_terminal_activity,
     resolve_approval,
 )
+from hai_surface.state import feed_cache
 
 
 async def run(config: Config) -> None:
@@ -39,6 +43,23 @@ async def run(config: Config) -> None:
         approvals=functools.partial(resolve_approval, config),
         log=SessionLog(config.session_log, max_bytes=config.session_log_max_bytes),
     )
+    cache = feed_cache()
+    if cache:
+        gateway.state.load_feed(cache)
+
+        def stop() -> None:
+            # Then the default SIGTERM, so a stop behaves exactly as before.
+            try:
+                gateway.state.save_feed(cache)
+            except OSError as exc:
+                logging.getLogger("hai_surface").warning("feed cache not written: %s", exc)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        # A signal handler needs the main thread; integration/selftest.py runs
+        # this in another.
+        if threading.current_thread() is threading.main_thread():
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop)
 
     async def pump_bus() -> None:
         async for payload in bus_events(config):

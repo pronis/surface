@@ -1,0 +1,89 @@
+"""The Activity feed crosses a gateway restart through $XDG_RUNTIME_DIR."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+from hai_surface.state import MAX_FEED, SurfaceState
+
+NOTICE = {"type": "CUSTOM", "name": "notification", "value": {"summary": "hi"}, "timestamp": 1.0}
+
+
+def test_the_feed_round_trips_and_the_cache_is_taken_once(tmp_path):
+    cache = tmp_path / "feed.json"
+    before = SurfaceState()
+    before.apply(NOTICE)
+    before.save_feed(cache)
+    after = SurfaceState()
+    after.load_feed(cache)
+    assert after.feed == [NOTICE]
+    assert not cache.exists()
+
+
+def test_a_corrupt_cache_is_dropped_not_fatal(tmp_path):
+    cache = tmp_path / "feed.json"
+    cache.write_text("{not json")
+    state = SurfaceState()
+    state.load_feed(cache)
+    assert state.feed == [] and not cache.exists()
+
+
+def test_an_oversized_cache_keeps_the_newest(tmp_path):
+    cache = tmp_path / "feed.json"
+    cache.write_text(json.dumps([{"n": i} for i in range(MAX_FEED + 5)]))
+    state = SurfaceState()
+    state.load_feed(cache)
+    assert len(state.feed) == MAX_FEED and state.feed[-1] == {"n": MAX_FEED + 4}
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
+    """The real entry point: load at start, write on SIGTERM, still exit by the signal."""
+    runtime, tokens = tmp_path / "run", tmp_path / "tokens"
+    runtime.mkdir()
+    tokens.mkdir()
+    (tokens / "surface").write_text("t")
+    (runtime / "hai-surface-feed.json").write_text(json.dumps([NOTICE]))
+    port = _free_port()
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "XDG_RUNTIME_DIR": str(runtime),
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "TMUX_TMPDIR": str(tmp_path),
+        "HAI_TOKEN_DIR": str(tokens),
+        "HAI_TOKEN_FILE": str(tokens / "surface"),
+        "HAI_SURFACE_PORT": str(port),
+        "HAI_SURFACE_UPSTREAM": "http://127.0.0.1:1",
+        "HAI_SURFACE_NOTIFICATIONS_ROUTE": "off",
+    }
+    proc = subprocess.Popen([sys.executable, "-m", "hai_surface"], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 15
+        while True:
+            assert proc.poll() is None, proc.communicate()[1].decode()
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            assert time.monotonic() < deadline, "gateway never listened"
+            time.sleep(0.1)
+        assert not (runtime / "hai-surface-feed.json").exists(), "the cache was not taken at start"
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(10) == -signal.SIGTERM
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    assert json.loads((runtime / "hai-surface-feed.json").read_text()) == [NOTICE]

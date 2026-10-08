@@ -7,9 +7,19 @@ Nothing is replayed out of the log, so a dropped event costs a client nothing
 but latency. The one thing the two snapshots cannot express is the activity
 feed — rows the cockpit draws from the events themselves — so a bounded ring of
 those is kept here too and handed over with the snapshots.
+
+That ring is the one thing carried across a restart (`save_feed` on SIGTERM,
+`load_feed` at start), so the Activity panel survives `haictl restart` and
+git_sync's restarts. It goes to `$XDG_RUNTIME_DIR`: a tmpfs the reboot empties,
+so notification text never lands on the disk.
 """
 
 from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
 
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import apply_patch, event
@@ -34,6 +44,11 @@ REPLAYED_CUSTOM = frozenset({
     "approval.requested", "approval.resolved", "security.event",
     "sense.message", "a2ui.panel", "a2ui.page", "notification", "notification.seen",
 })
+
+
+def feed_cache() -> Path | None:
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return Path(runtime) / "hai-surface-feed.json" if runtime else None
 
 
 class SurfaceState:
@@ -70,6 +85,23 @@ class SurfaceState:
             message = self._open.pop(ev.get("messageId"), None)
             if message is not None:
                 self._append(message)
+
+    def save_feed(self, path: Path) -> None:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.feed))
+        tmp.rename(path)
+
+    def load_feed(self, path: Path) -> None:
+        """Takes the ring a stopped gateway left, once: the file is removed."""
+        try:
+            feed = json.loads(path.read_text())
+        except FileNotFoundError:
+            return
+        except ValueError:
+            logging.getLogger(__name__).warning("unreadable feed cache %s, dropped", path)
+            feed = []
+        path.unlink()
+        self.feed = [ev for ev in feed if isinstance(ev, dict)][-MAX_FEED:]
 
     def _append(self, message: dict) -> None:
         self.messages.append(message)

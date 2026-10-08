@@ -394,10 +394,16 @@ def gdk_backend(env):
     Wayland client cannot position itself or stay on top, and only Hyprland has
     `hypr.py` to ask the compositor instead. `wayland` stays as the fallback for
     a session with no XWayland; an explicit `GDK_BACKEND` always wins.
+
+    A Wayland session with no `DISPLAY` yet (the unit started before Plasma
+    exported it) asks for x11 alone: GTK would otherwise find `wayland-0` by
+    itself and open the native window, while a failed start is retried by
+    systemd with the full environment.
     """
-    if env.get("GDK_BACKEND") or not env.get("WAYLAND_DISPLAY") or hypr.active(env):
+    wayland = env.get("WAYLAND_DISPLAY") or env.get("XDG_SESSION_TYPE") == "wayland"
+    if env.get("GDK_BACKEND") or not wayland or hypr.active(env):
         return None
-    return "x11,wayland"
+    return "x11,wayland" if env.get("DISPLAY") else "x11"
 
 
 def main(argv=None):

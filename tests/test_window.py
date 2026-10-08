@@ -304,6 +304,17 @@ def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():
     assert hai_window.gdk_backend({**kde, "GDK_BACKEND": "wayland"}) is None
 
 
+def test_a_wayland_session_without_display_yet_waits_for_xwayland():
+    """At login the unit can start before Plasma exports DISPLAY and WAYLAND_DISPLAY.
+
+    GTK then found the default `wayland-0` socket on its own and opened a native
+    Wayland window: no keep-above, no placement (reported 2026-10-08). Asking for
+    x11 alone makes the start fail, and systemd retries with the full environment.
+    """
+    assert hai_window.gdk_backend({"XDG_SESSION_TYPE": "wayland"}) == "x11"
+    assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-0"}) == "x11"
+
+
 def test_hyprland_keeps_its_native_wayland_window(monkeypatch):
     monkeypatch.setattr(hai_window.hypr, "active", lambda env=None: True)
     assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-1"}) is None

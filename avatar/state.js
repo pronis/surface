@@ -145,6 +145,24 @@ export function createAvatarBridge() {
   return { feed };
 }
 
+/* Every reconnect, and every gateway restart since it keeps its feed
+   (state.save_feed), hands a page the whole feed again: a row or a notice the
+   page already drew would be drawn twice. seq rises per thread, so a replayed
+   event at or under the highest one handled is one this page has. The
+   snapshots are stamped at connect, after the feed they precede, so they
+   never count. shortcut: a private reply stamped after a broadcast it overtook
+   hides that broadcast's replay; track every (thread, seq) if one goes missing. */
+export function createReplayGuard() {
+  const drawn = {};
+  return (ev) => {
+    if (ev.seq == null || ev.type === "STATE_SNAPSHOT" || ev.type === "MESSAGES_SNAPSHOT") return false;
+    const seen = drawn[ev.threadId] || 0;
+    if (ev.replay && ev.seq <= seen) return true;
+    drawn[ev.threadId] = Math.max(seen, ev.seq);
+    return false;
+  };
+}
+
 // Page-level entry point: installs window.feedAvatarEvent so any event source
 // — the cockpit socket, the native window, a headless check — reaches whichever
 // body the page loaded, and plays a scripted sequence when the URL carries one

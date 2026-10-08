@@ -1221,6 +1221,18 @@ ROW_MARKS = """(() => {
 })()"""
 
 
+# How many rows the stream holds per text of the "Replay" app's notices,
+# " (seen)" appended to a dimmed one's.
+REPLAY_ROWS = """(() => {
+  const n = {};
+  for (const r of document.querySelectorAll('#stream .kind-notice')) {
+    if (r.querySelector('.label').textContent !== 'Replay') continue;
+    const k = r._full + (r.classList.contains('seen') ? ' (seen)' : '');
+    n[k] = (n[k] || 0) + 1;
+  }
+  return n;
+})()"""
+
 # Whether the newest notice from a terminal is marked seen (null: none yet).
 TERMINAL_NOTICE = """(() => {
   const r = [...document.querySelectorAll('#stream .kind-notice')].find(r => r._terminal);
@@ -2644,9 +2656,11 @@ def main() -> int:
             return fail("one click on Restore sent the shipped layout rather than asking first")
         if not cdp.evaluate("document.getElementById('edit-restore').classList.contains('armed')"):
             return fail("one click on Restore did not arm it")
+        # The 3 s timer runs on the page's main thread, where swiftshader was
+        # measured painting one frame for 2.8 s; it fired 7.9 s after the click.
         disarmed = until(lambda: cdp.evaluate(
             "document.getElementById('edit-restore').classList.contains('armed')"),
-            lambda a: a is False, 6)
+            lambda a: a is False, 15)
         if disarmed is not False:
             return fail("an armed Restore never disarmed on its own")
 
@@ -3287,13 +3301,14 @@ def main() -> int:
                      f" t.value = {json.dumps(mine)};"
                      " t.dispatchEvent(new KeyboardEvent('keydown',"
                      " {key: 'Enter', bubbles: true})); })()")
-        shown = until(lambda: cdp.evaluate(
+        reflected = until(lambda: cdp.evaluate(
             "[document.getElementById('reflection-text').textContent,"
             " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
             lambda st: st[0] == mine, 5)
-        if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] or shown != [mine, 0]:
+        if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] \
+                or reflected != [mine, 0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "
-                        f"{BRIEF_EDITS} {shown}")
+                        f"{BRIEF_EDITS} {reflected}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
                      f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input')); }})()")
@@ -3344,6 +3359,16 @@ def main() -> int:
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # The reconnect hands back the gateway's feed: a notice this page drew
+        # live comes back marked `replay` and must not be drawn twice, while
+        # one it missed while away is drawn once.
+        def notice(seq, body, thread="session-replay", nid=None, **extra):
+            return json.dumps({"type": "CUSTOM", "name": "notification",
+                               "threadId": thread, "seq": seq, "timestamp": time.time(),
+                               "value": {"app": "Replay", "body": body, "id": nid},
+                               **extra}).encode()
+        send_frame(PAGE_SOCKET[0], notice(7, "drawn live"), mask=False)
+        until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("drawn live") == 1, 5)
         # A page opened in the evening (every right click reloads it) asks for
         # the day and the memory as soon as its socket opens, not on the 5 min
         # refresh: drop the socket and read what the new connection asks for.
@@ -3356,6 +3381,26 @@ def main() -> int:
                          lambda f: "day" in f and "memory.review" in f, 30)
         if "day" not in reopened or "memory.review" not in reopened:
             return fail(f"an evening page did not ask for the day and memory on open: {reopened}")
+        send_frame(PAGE_SOCKET[0], notice(7, "drawn live", replay=True), mask=False)
+        send_frame(PAGE_SOCKET[0], notice(8, "missed", replay=True), mask=False)
+        replayed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("missed") == 1, 5)
+        if replayed != {"drawn live": 1, "missed": 1}:
+            return fail(f"the reconnect's feed replay drew rows twice or not at all: {replayed}")
+        # An app sending the same notice twice gets one row. A restarted
+        # gateway's daemon counts ids from 1 again: its id 2 closing dims only
+        # its own row, not the previous run's id 2 kept in the feed.
+        send_frame(PAGE_SOCKET[0], notice(9, "again"), mask=False)
+        send_frame(PAGE_SOCKET[0], notice(10, "again"), mask=False)
+        send_frame(PAGE_SOCKET[0], notice(1, "old run", "session-old", nid=2), mask=False)
+        send_frame(PAGE_SOCKET[0], notice(11, "this run", nid=2), mask=False)
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification.seen", "threadId": "session-replay",
+             "seq": 12, "timestamp": time.time(), "value": {"id": 2}}).encode(), mask=False)
+        collapsed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: "this run (seen)" in r, 5)
+        if collapsed != {"drawn live": 1, "missed": 1, "again": 1, "old run": 1,
+                         "this run (seen)": 1}:
+            return fail(f"a repeated notice took two rows, or a closed card dimmed "
+                        f"another run's row: {collapsed}")
         cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.
@@ -4104,7 +4149,9 @@ def main() -> int:
             lambda r: r and r["dead"] and r["up"], 20)
         if not booted or not booted.get("up"):
             return fail(f"the offline page never ran its scripts: {booted}")
-        offline = until(lambda: cdp.evaluate(LAYOUT_RECTS), lambda r: bool(r["talk"]), 4)
+        # The panel is in the page before layout.js places it: wait for its cell.
+        offline = until(lambda: cdp.evaluate(LAYOUT_RECTS),
+                        lambda r: bool(r["talk"] and r["talk"]["x"] is not None), 4)
         if not offline or offline["talk"] != {"x": "0", "y": "0"}:
             return fail(f"with no gateway the page did not fall back to the shipped "
                         f"default: {offline} link="

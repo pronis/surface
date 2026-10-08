@@ -19,7 +19,7 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
-import { createAvatarBridge } from "./avatar/state.js";
+import { createAvatarBridge, createReplayGuard } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents,
   renderLibrary, renderMarkdown, renderTurns } from "./reader.js";
@@ -1470,6 +1470,8 @@ function setLink(status, why) {
   document.dispatchEvent(new CustomEvent("hai:link", { detail: { status } }));
 }
 
+const drawnBefore = createReplayGuard();
+
 function connect() {
   setLink("connecting");
   socket = new WebSocket(GATEWAY);
@@ -1519,8 +1521,10 @@ function connect() {
   socket.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
-    avatar.feed(ev);
-    handle(ev);
+    if (!drawnBefore(ev)) {
+      avatar.feed(ev);
+      handle(ev);
+    }
   };
   socket.onclose = (e) => {
     setLink(e.code === 1008 ? "unauthorized" : "offline", e.code === 1008 ? "bad or missing token" : "");
@@ -1781,7 +1785,9 @@ function custom(ev) {
     // One notice let go: its card clicked (key) or closed by its app (id).
     // "before" is only this page on screen, which is not having read a row.
     for (const li of el.stream.querySelectorAll(".kind-notice")) {
-      if ((value.id && li._nid === value.id) || (value.key && li._key === value.key)) li.classList.add("seen");
+      // A daemon id counts from 1 again after a restart: only this run's rows carry it.
+      if ((value.id && li._nid === value.id && li._thread === ev.threadId)
+          || (value.key && li._key === value.key)) li.classList.add("seen");
     }
   } else if (ev.name === "notification") {
     /* The engine's push channel: a message the system chose to send, rather
@@ -1800,8 +1806,12 @@ function custom(ev) {
       topNotice = { at, rank, text: `${value.app || "hai"}: ${said}` };
     }
     showSaid(topNotice.text, true);
+    // An app that sends the same notice again (a device plugged, a site nagging
+    // every second) gets one row, the newest, not one per send.
+    const same = `${value.app || "hai"}\n${said}`;
+    for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
-    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _terminal: value.terminal });
+    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _terminal: value.terminal, _same: same });
     if (value.terminal && ev.timestamp <= (terminalSeenAt()[value.terminal] || 0)) row.classList.add("seen");
     terminalSeen();
     /* Claude Code holding a peer session's message: a question with no hook

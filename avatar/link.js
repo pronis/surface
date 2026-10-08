@@ -18,6 +18,7 @@
    thing here that loads another page. */
 
 import { createMicrophone } from "./mic.js";
+import { createReplayGuard } from "./state.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -252,13 +253,16 @@ function handle(ev) {
       else if (ev.name === "notification") {
         const v = ev.value || {};
         const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
+        const text = `${v.app || "hai"}: ${said}`;
+        // The same notice sent again is one notice, the newest (as the cockpit's row).
+        notices = notices.filter((n) => n.text !== text);
         notices.push({ key: ev.timestamp, rank: v.importance ?? 1, id: v.action ? v.id : undefined, nid: v.id,
-                       text: `${v.app || "hai"}: ${said}` });
+                       thread: ev.threadId, text });
         showNotice();
       } else if (ev.name === "notification.seen") {
         const v = ev.value || {};
         notices = notices.filter((n) => (v.before ? n.key > v.before
-          : v.id ? n.nid !== v.id : n.key !== v.key));
+          : v.id ? n.nid !== v.id || n.thread !== ev.threadId : n.key !== v.key));
         showNotice();
       }
       // A question waiting on him stays on the card until it is answered —
@@ -422,6 +426,8 @@ function drop(key) {
   showDoing();
 }
 
+const drawnBefore = createReplayGuard();
+
 function connect() {
   setLink("connecting");
   socket = new WebSocket(GATEWAY);
@@ -439,6 +445,7 @@ function connect() {
   socket.onmessage = (m) => {
     let ev;
     try { ev = JSON.parse(m.data); } catch { return; }
+    if (drawnBefore(ev)) return;
     // One entry point: `attachLink` chains this file's own handler onto the
     // body's, so a scripted check feeding `feedAvatarEvent` drives the dock too.
     if (typeof window.feedAvatarEvent === "function") window.feedAvatarEvent(ev);

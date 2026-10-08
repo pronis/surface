@@ -96,6 +96,7 @@ own rules are in `../CLAUDE.md`.
 - "Shut down after last activity" is watched by the gateway (`shutdown.py`), never the page, which reloads on every window close; a tab `waiting` on the owner holds the poweroff however long it has waited.
 - Those hooks are edges, so `working` expires: `terminal.effective_state` reads it as `done` once the pane has drawn nothing for `STALE_WORKING_S`, which is what a Stop hook that never ran leaves behind.
 - The orb's resting mode is the server's `/avatar/mode` (`translate.Translator._rest`), and `avatar/state.js` derives one from its own counters only until the first server mode arrives — a replayed `TOOL_CALL_START` whose result fell off the feed's ring pinned the cockpit's face to `working`.
+- Every reconnect hands a page the gateway's whole feed again (`replay: true`), restarts included since `save_feed`; a page's socket drops what it already drew through `createReplayGuard` (`avatar/state.js`), or every row doubles.
 - Every "and now what" branch of the translator goes through `_rest()`; a branch naming `idle` outright dropped the orb under a coding session, a research run or another agent's turn still going.
 - xterm.js paints from its own `theme`, never the page's CSS; a cockpit colour token reaches the terminal only through `termTheme()` in `cockpit/terminal.js`.
 - xterm.js `convertEol` stays off on a tmux stream: tmux sends a bare LF as "down, same column" (`cud1`), so a text replay such as `capture-pane` output gets its CRs on the gateway instead.

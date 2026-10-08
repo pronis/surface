@@ -49,6 +49,7 @@ MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
 CHROME_EPOCH_S = 11_644_473_600
 #: Where the owner's part of a journal note starts.
 JOURNAL = "\n## Journal\n"
+REFLECTION = "## Reflection #llmwritten"
 
 
 def code_root() -> Path:
@@ -297,7 +298,7 @@ def save(text: str, base: str = "", now: datetime | None = None,
         return {"note": note.name, "created": False}
     # The reflection is the local model's: its own section, tagged as the
     # vault tags a machine-written part, between the day's facts and the owner's words.
-    machine = f"## Reflection #llmwritten\n\n{reflection}\n\n" if reflection else ""
+    machine = f"{REFLECTION}\n\n{reflection}\n\n" if reflection else ""
     body = (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
             f'categories: ["[[{folder.name}]]"]\n---\n\n'
             f"## The day\n\n{summary(read(now))}\n\n{machine}"
@@ -306,3 +307,30 @@ def save(text: str, base: str = "", now: datetime | None = None,
     with note.open("x", encoding="utf-8") as f:
         f.write(body)
     return {"note": note.name, "created": True}
+
+
+def set_reflection(text: str, now: datetime | None = None) -> str | None:
+    """Put `text` in the day's note as its reflection section, when the note
+    exists; the first journal save writes it otherwise. The owner's
+    `## Journal` and the day's facts are left as they are. Returns the note's
+    name, or None when there is no note (or no journal folder) yet."""
+    folder = journal_dir()
+    now = (now or datetime.now()).astimezone()
+    note = folder / f"{now:%Y-%m-%d}.md" if folder else None
+    if note is None or not note.is_file():
+        return None
+    current = note.read_text(encoding="utf-8")
+    head, sep, journal = current.partition(JOURNAL)
+    section = f"{REFLECTION}\n\n{text.strip()}\n"
+    start = head.find(REFLECTION)
+    if start == -1:
+        head = f"{head.rstrip()}\n\n{section}"
+    else:
+        # The section runs to the next heading, or to `## Journal`.
+        end = head.find("\n## ", start + len(REFLECTION))
+        head = head[:start] + section + (head[end:] if end != -1 else "")
+    tmp = note.with_name(f".{note.name}.tmp")
+    tmp.write_text(f"{head.rstrip()}\n{sep}{journal}" if sep else f"{head.rstrip()}\n",
+                   encoding="utf-8")
+    tmp.replace(note)
+    return note.name

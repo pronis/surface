@@ -121,7 +121,8 @@ def test_the_dusk_reflection_is_what_the_journal_reads_back(box):
 def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box):
     brief.read("tok", "dusk", now=NOW)
     answer = brief.edit("dusk", "  My own words.  ", now=NOW)
-    assert answer == {"part": "dusk", "date": "2026-10-07", "text": "My own words.", "cached": True}
+    assert answer == {"part": "dusk", "date": "2026-10-07", "text": "My own words.",
+                      "cached": True, "note": None}
     assert brief.reflection(NOW) == "My own words."
     # A reload is served the edit from the cache, not the model's text.
     assert brief.read("tok", "dusk", now=NOW)["text"] == "My own words."
@@ -193,3 +194,27 @@ def test_only_the_dawn_note_carries_the_whole_focus_file(box, monkeypatch, tmp_p
     brief.read("tok", "dawn", now=NOW)
     assert "a private list" not in box[0]["user"]
     assert "a private list" in box[1]["user"]
+
+
+def test_an_edited_reflection_follows_into_a_note_already_written(box, tmp_path):
+    note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
+    brief.edit("dusk", "Before any note.", now=NOW)
+    assert not note.exists()
+    day.save("my words", now=NOW, reflection=brief.reflection(NOW))
+    assert "Before any note." in note.read_text()
+    brief.edit("dusk", "Second thoughts.", now=NOW)
+    text = note.read_text()
+    assert "Before any note." not in text and "Second thoughts." in text
+    assert text.count(day.REFLECTION) == 1
+    order = [text.index(h) for h in ("## The day", day.REFLECTION, "## Journal")]
+    assert order == sorted(order)
+    assert day.journal_text(text) == "my words"
+
+
+def test_a_reflection_section_is_added_to_a_note_written_without_one(box, tmp_path):
+    note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
+    day.save("my words", now=NOW)
+    brief.edit("dusk", "Late thought.", now=NOW)
+    text = note.read_text()
+    assert text.index(day.REFLECTION) < text.index("## Journal")
+    assert "Late thought." in text and day.journal_text(text) == "my words"

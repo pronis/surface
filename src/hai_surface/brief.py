@@ -296,6 +296,9 @@ def edit(part: str, text: str, now: datetime | None = None) -> dict:
         out["quote"] = quote(now)
     with _lock:
         _store(date, part, text.strip())
+    if part == "dusk":
+        # The note already written today shows the edit too, under the same heading.
+        out["note"] = day.set_reflection(text, now)
     return {**out, "text": text.strip(), "cached": True}
 
 

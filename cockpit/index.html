@@ -475,6 +475,7 @@ try {
     <!-- The local model's direction for the day and the day's quote (morning.js, brief.py). -->
     <div id="direction" class="brief" aria-live="polite">
       <p class="brief-text"><span id="direction-text"></span>
+        <button id="direction-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
       <figure id="direction-quote" class="brief-quote" hidden>
         <blockquote id="quote-text"></blockquote>
@@ -485,6 +486,7 @@ try {
     <!-- The evening's reflection, written by the local model; above the journal. -->
     <div id="reflection" class="brief" aria-live="polite" hidden>
       <p class="brief-text"><span id="reflection-text"></span>
+        <button id="reflection-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
     </div>
     <!-- The evening's journal (morning.js, day.py): shown from 17:00. -->

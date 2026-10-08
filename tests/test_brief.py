@@ -118,6 +118,25 @@ def test_the_dusk_reflection_is_what_the_journal_reads_back(box):
     assert brief.reflection(NOW) == "Start with the gate."
 
 
+def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box):
+    brief.read("tok", "dusk", now=NOW)
+    answer = brief.edit("dusk", "  My own words.  ", now=NOW)
+    assert answer == {"part": "dusk", "date": "2026-10-07", "text": "My own words.", "cached": True}
+    assert brief.reflection(NOW) == "My own words."
+    # A reload is served the edit from the cache, not the model's text.
+    assert brief.read("tok", "dusk", now=NOW)["text"] == "My own words."
+    assert len(box) == 1
+    assert brief.edit("dawn", "Mine.", now=NOW)["quote"]["text"]
+
+
+@pytest.mark.parametrize(("part", "text"), [("noon", "x"), ("dusk", "   "), ("dusk", None),
+                                            ("dusk", "x" * (brief.MAX_EDIT_CHARS + 1))])
+def test_an_edit_without_a_part_or_a_text_is_refused(box, part, text):
+    with pytest.raises(ValueError):
+        brief.edit(part, text, now=NOW)
+    assert brief.reflection(NOW) is None
+
+
 def test_a_part_that_is_not_dawn_or_dusk_is_refused(box):
     with pytest.raises(ValueError):
         brief.read("tok", "noon", now=NOW)

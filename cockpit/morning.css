@@ -65,6 +65,10 @@
 }
 .brief-again:hover, .brief-again:focus-visible { color: var(--accent); }
 .brief-again[hidden] { display: none; }
+.brief-edit {
+  display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--hair);
+  border-radius: var(--r-s); background: var(--layer-2); color: var(--ink); font: 300 var(--fs-3)/1.5 var(--sans);
+}
 .brief-quote { margin: 6px 0 0; color: var(--dim); font: 300 italic var(--fs-2)/1.45 var(--sans); }
 .brief-quote[hidden] { display: none; }
 .brief-quote blockquote { margin: 0; }

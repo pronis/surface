@@ -781,6 +781,29 @@ async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
+    """An edited reflection lands in the owner's journal note: no coding agent may write it."""
+    asked = []
+    monkeypatch.setattr(brief, "edit", lambda *args: asked.append(args) or {"stub": "edited"})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "brief.edit", "part": "dusk", "text": "Mine."}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "brief.read"
+    if allowed:
+        assert answer["value"] == {"stub": "edited"}
+        assert asked == [("dusk", "Mine.")]
+    else:
+        assert "may not edit the brief" in answer["value"]["error"]
+        assert asked == []
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     """Ranking hands the owner's inbox to the model: no coding agent may ask."""
     asked = []

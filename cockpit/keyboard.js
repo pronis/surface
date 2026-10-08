@@ -27,11 +27,11 @@
     // the blur that belongs to the same gesture into one message.
     setTimeout(() => {
       pending = false;
-      // Edit mode's inline fields (edit.js inlineEdit) are the third: Escape
-      // there puts the old words back.
+      // Edit mode's inline fields (edit.js inlineEdit) and the brief's edit
+      // box (morning.js) are the third: Escape there puts the old words back.
       const held = Boolean(document.querySelector("dialog[open]"))
         || Boolean(document.getElementById(TERMINAL)?.contains(document.activeElement))
-        || Boolean(document.activeElement?.closest(".edit-inline"));
+        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit"));
       window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: held ? "claim" : "free" });
     }, 0);
   };

@@ -46,6 +46,8 @@ MAX_OUT_TOKENS = 400
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
 PARTS = ("dawn", "dusk")
+# The owner's rewrite of a part: room for a long paragraph, not a document.
+MAX_EDIT_CHARS = 4000
 
 SYSTEM = {
     "dawn": (
@@ -273,6 +275,28 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
 def _when(m: dict) -> float:
     # Senders' clocks carry their own offsets: compare instants, not strings.
     return datetime.fromisoformat(m["date"]).timestamp() if m["date"] else 0.0
+
+
+def edit(part: str, text: str, now: datetime | None = None) -> dict:
+    """The owner's own words in place of the model's for today's part.
+
+    Stored where the model's text was, so a reload shows it and the journal
+    note reads it back; asking the model again overwrites it.
+    """
+    if part not in PARTS:
+        raise ValueError(f"brief part must be one of {PARTS}")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("brief.edit needs a text")
+    if len(text) > MAX_EDIT_CHARS:
+        raise ValueError(f"brief text is over {MAX_EDIT_CHARS} characters")
+    now = (now or datetime.now()).astimezone()
+    date = f"{now:%Y-%m-%d}"
+    out: dict = {"part": part, "date": date}
+    if part == "dawn":
+        out["quote"] = quote(now)
+    with _lock:
+        _store(date, part, text.strip())
+    return {**out, "text": text.strip(), "cached": True}
 
 
 def _key(m: dict) -> str:

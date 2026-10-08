@@ -407,6 +407,8 @@ BRIEF = {
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
 }
 BRIEF_ASKS: list[dict] = []
+#: The texts the owner rewrote a part to ({type:"brief.edit"}), as sent.
+BRIEF_EDITS: list[dict] = []
 
 #: never finished (machine/install/setup_state.py's own shape). One blocking
 #: step and one that is not, so the banner's two different treatments — a red
@@ -860,6 +862,13 @@ class Handler(BaseHTTPRequestHandler):
                 today = time.strftime("%Y-%m-%d")
                 reply = {"type": "CUSTOM", "name": "brief.read",
                          "value": {**BRIEF[message.get("part")], "date": today}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "brief.edit":
+                BRIEF_EDITS.append(message)
+                reply = {"type": "CUSTOM", "name": "brief.read",
+                         "value": {**BRIEF[message["part"]], "text": message["text"],
+                                   "date": time.strftime("%Y-%m-%d")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "journal.save":
@@ -3260,6 +3269,25 @@ def main() -> int:
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:
             return fail(f"the regenerate button did not ask for a new text: {BRIEF_ASKS}")
+        # The pencil opens the model's words in a box; Enter sends the owner's own,
+        # Shift+Enter is a line break inside them, and markup stays text.
+        cdp.evaluate("document.getElementById('reflection-edit').click()")
+        opened = until(lambda: cdp.evaluate(
+            "(() => { const t = document.querySelector('#reflection .brief-edit');"
+            " return t && document.activeElement === t ? t.value : null; })()"), lambda v: v, 5)
+        if opened != BRIEF["dusk"]["text"]:
+            return fail(f"the reflection's pencil opened no box holding its text: {opened!r}")
+        mine = "My <b>own</b> words."
+        cdp.evaluate(f"(() => {{ const t = document.querySelector('#reflection .brief-edit');"
+                     f" t.value = {json.dumps(mine)};"
+                     f" t.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}})); }})()")
+        shown = until(lambda: cdp.evaluate(
+            "[document.getElementById('reflection-text').textContent,"
+            " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
+            lambda st: st[0] == mine, 5)
+        if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] or shown != [mine, 0]:
+            return fail(f"the edited reflection did not reach the gateway or the page as text: "
+                        f"{BRIEF_EDITS} {shown}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
                      f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input'));"

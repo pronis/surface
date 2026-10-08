@@ -44,6 +44,10 @@
    The local model writes one short text per part per day (src/hai_surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk", force?}
      <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
+   The owner may rewrite either text; it replaces the model's for the day, so
+   the journal note's reflection is theirs:
+     -> {"type":"brief.edit", part, text}
+     <- CUSTOM brief.read {part, date, text, quote?} | {error}
    and picks the mail to show first, by number only, cached on the set of mail:
      -> {"type":"mail.rank"}
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
@@ -648,6 +652,7 @@ function renderGenerated() {
       : value.text;
   $(`${label}-text`).textContent = text;
   $(`${label}-again`).hidden = !value || pending;
+  $(`${label}-edit`).hidden = !value || pending || !!value.error;
   $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error);
   const quote = !dusk && value && value.quote;
   $("direction-quote").hidden = !quote;
@@ -655,6 +660,43 @@ function renderGenerated() {
     $("quote-text").textContent = quote.text;
     $("quote-by").textContent = `${quote.author}, ${quote.work}`;
   }
+}
+
+// The text being rewritten, put back if the gateway refuses the edit.
+let edited = null;
+
+function editBrief(label) {
+  const part = label === "reflection" ? "dusk" : "dawn";
+  const span = $(`${label}-text`);
+  const value = briefs[part];
+  if (span.hidden || !value || !value.text) return;
+  const box = node("textarea", "brief-edit");
+  Object.assign(box, { value: value.text, maxLength: 4000, rows: 4, title: "Enter keeps it, Escape puts it back" });
+  for (const el of [span, $(`${label}-edit`), $(`${label}-again`)]) el.hidden = true;
+  span.parentElement.after(box);
+  let open = true;
+  const finish = (keep) => {
+    if (!open) return;
+    open = false;
+    box.remove();
+    span.hidden = false;
+    const text = box.value.trim();
+    if (keep && text && text !== value.text && send({ type: "brief.edit", part, text })) {
+      edited = { part, before: value };
+      briefs[part] = { ...value, text };
+    }
+    renderGenerated();
+    window.haiKeyboard?.refresh();
+  };
+  box.addEventListener("keydown", (e) => {
+    // The page's own keys (digits pick a page) must not fire while typing.
+    e.stopPropagation();
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  box.addEventListener("blur", () => finish(true));
+  box.focus();
+  window.haiKeyboard?.refresh();
 }
 
 function hours(seconds) {
@@ -762,6 +804,8 @@ export function initMorning(sendFn) {
   $("head-music").onclick = () => (playing ? pause() : play());
   $("direction-again").onclick = () => askBrief(true);
   $("reflection-again").onclick = () => askBrief(true);
+  $("direction-edit").onclick = () => editBrief("direction");
+  $("reflection-edit").onclick = () => editBrief("reflection");
   $("dawn-clock").onclick = wake;
   $("dawn-clock").title = "Run the morning sequence again";
 
@@ -828,6 +872,12 @@ export function mailRanked(value) {
 }
 
 export function briefRead(value) {
+  // A refused edit is the only answer without a part: its text goes back.
+  if (value.error && !value.part && edited) {
+    console.warn("morning: the edit was not kept:", value.error);
+    briefs[edited.part] = edited.before;
+  }
+  if (value.part) edited = null;
   // Whichever part came back is kept; only the current phase's is drawn.
   if (value.part in briefs) briefs[value.part] = value;
   renderGenerated();

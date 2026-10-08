@@ -635,6 +635,10 @@ class Gateway:
             self._background(self.private(
                 connection, "brief.read",
                 lambda: self.read_brief(client, message.get("part"), message.get("force"))))
+        elif kind == "brief.edit":
+            # The owner's rewrite of that text; answered as the text itself.
+            await self.private(connection, "brief.read", lambda: self.edit_brief(
+                client, message.get("part"), message.get("text")))
         elif kind == "mail.rank":
             # Which mail the local model would show first (brief.important).
             self._background(self.private(
@@ -862,6 +866,12 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the brief")
         return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
+
+    def edit_brief(self, client, part, text):
+        # It becomes the journal note's reflection: the cockpit alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not edit the brief")
+        return brief.edit(part, text)
 
     def rank_mail(self, client):
         # Mail is the owner's and strangers' text: the cockpit alone.

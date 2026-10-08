@@ -33,6 +33,8 @@ sys.path.insert(0, str(HERE.parent / "window"))
 from hai_window import default_token_file, read_token, with_token  # noqa: E402
 
 DEBUG_PORT = free_port()
+# Seconds to wait after the layout for late answers; --settle sets it.
+SETTLE = 0.3
 
 # Timestamps (ms since navigation start) for each stage the page reports.
 RECORDER = """
@@ -78,6 +80,23 @@ RECORDER = """
   if (!window.webkit) window.webkit = { messageHandlers: { hai: { postMessage: (m) => {
     if (m && m.placed) at("placed");
   } } } };
+  // Every ask the page sends and the first answer of each name, so a panel's
+  // content is timed, not only the layout around it.
+  const Socket = window.WebSocket;
+  window.WebSocket = class extends Socket {
+    constructor(...a) {
+      super(...a);
+      this.addEventListener("message", (e) => {
+        let m = {};
+        try { m = JSON.parse(e.data); } catch { /* not JSON */ }
+        if (m.name) at("got-" + m.name);
+      });
+    }
+    send(data) {
+      try { at("ask-" + JSON.parse(data).type); } catch { /* not JSON */ }
+      return super.send(data);
+    }
+  };
   document.addEventListener("hai:link", (e) => at("link-" + e.detail.status));
   document.addEventListener("hai:layout-answer", (e) => at("answer-" + e.detail.name));
   document.addEventListener("hai:layout", () => at("layout-rendered"));
@@ -134,7 +153,7 @@ def measure(cdp, url):
         if got:
             break
         time.sleep(0.1)
-    time.sleep(0.3)  # let late marks (a slow socket) land
+    time.sleep(SETTLE)  # let late marks (a slow socket, a panel's content) land
     cdp.evaluate(EDIT_TIMING)
     return cdp.evaluate(COLLECT)
 
@@ -209,12 +228,16 @@ def webkit(url, runs):
 
 
 def main():
+    global SETTLE
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--url", default="http://127.0.0.1:18704/index.html")
     p.add_argument("--runs", type=int, default=3, help="warm reloads after the cold one")
     p.add_argument("--webkit", action="store_true",
                    help="time WebKitGTK instead of headless Chrome (run under xvfb-run -a)")
+    p.add_argument("--settle", type=float, default=SETTLE,
+                   help="seconds to wait after the layout for the panels' content to arrive")
     args = p.parse_args()
+    SETTLE = args.settle
     url = with_token(args.url, read_token(default_token_file()))
     if args.webkit:
         return webkit(url, args.runs)

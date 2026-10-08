@@ -502,7 +502,10 @@ class Gateway:
             await self.private(connection, "held.answered",
                                lambda: self.answer_held(client, message))
         elif kind == "models":
-            await self.private_async(connection, "models.list", self.model_menu)
+            # A page asks for this and the reads below on every load, and the
+            # socket takes asks one at a time: off its queue, so the page's
+            # other answers, the Morning page's first, do not wait behind them.
+            self._background(self.private_async(connection, "models.list", self.model_menu))
         elif kind == "model.select":
             await self.private_async(
                 connection, "models.list", lambda: self.select_model(client, message)
@@ -523,8 +526,8 @@ class Gateway:
         elif kind == "voice":
             await self.transcribe(connection, message)
         elif kind == "transcripts":
-            await self.private(connection, "transcript.list",
-                               lambda: {"sessions": transcripts.sessions()})
+            self._background(self.private(connection, "transcript.list",
+                                          lambda: {"sessions": transcripts.sessions()}))
         elif kind == "transcript":
             await self.private(connection, "transcript.read", lambda: transcripts.read(
                 str(message.get("agent") or ""), str(message.get("id") or "")))
@@ -611,7 +614,7 @@ class Gateway:
             # Has install.sh finished on this box — asked of hai-os's own check,
             # private like a layout: nothing happened, and every open client
             # asks for itself on connect anyway.
-            await self.private_async(connection, "setup.read", setup.read)
+            self._background(self.private_async(connection, "setup.read", setup.read))
         elif kind == "morning":
             # The Morning page's greeting and mail (morning.py), read off
             # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
@@ -650,7 +653,7 @@ class Gateway:
                                                                  message.get("base", "")))
         elif kind == "tailnet":
             # The dots under the face: the server node and anyone else online.
-            await self.private_async(connection, "tailnet.read", tailnet.read)
+            self._background(self.private_async(connection, "tailnet.read", tailnet.read))
         elif kind == "setup.apply":
             # The engine-config keys the owner ticked on the setup card. It edits
             # the engine's config and restarts it, so only the cockpit's own
@@ -664,7 +667,8 @@ class Gateway:
             await self.private(connection, "shutdown.read",
                                lambda: self.set_shutdown(client, kind == "shutdown.arm"))
         elif kind == "research.list":
-            await self.private_async(connection, "research.list", research.listing)
+            # A CLI spawn, 0.3 s at best: off the queue like `models`.
+            self._background(self.private_async(connection, "research.list", research.listing))
         elif kind == "research.read":
             await self.private_async(connection, "research.read",
                                      lambda: research.read(str(message.get("slug") or "")))

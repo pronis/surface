@@ -9,7 +9,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import brief, caps, day, dial, facts, morning, sources
+from hai_surface import brief, caps, day, dial, facts, morning, research, sources, tailnet
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -824,3 +824,28 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     else:
         assert "may not rank the mail" in answer["value"]["error"]
         assert asked == []
+
+
+async def test_a_slow_read_on_load_does_not_hold_up_the_asks_behind_it(monkeypatch):
+    """A page asks for a dozen things on load and the socket takes them in turn.
+
+    The research listing (a CLI spawn) and the tailnet read were awaited in
+    line, so the Morning page's answers reached a reloaded page seconds late.
+    """
+    async def slow():
+        await asyncio.sleep(1.5)
+        return {"slow": True}
+
+    monkeypatch.setattr(research, "listing", slow)
+    monkeypatch.setattr(tailnet, "read", slow)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            for kind in ("research.list", "tailnet", "shutdown"):
+                await ws.send(json.dumps({"type": kind}))
+            names = [json.loads(await asyncio.wait_for(ws.recv(), 5))["name"] for _ in range(3)]
+    assert names[0] == "shutdown.read"
+    assert sorted(names[1:]) == ["research.list", "tailnet.read"]

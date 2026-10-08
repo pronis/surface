@@ -3551,14 +3551,30 @@ def main() -> int:
                     return fail(f"switching tabs did not show exactly one screen: {switched}")
                 # Ctrl+digit picks a tab by its place in the row, pressed from
                 # inside the focused terminal, whose xterm would otherwise eat it.
+                # Pressed as Belgian AZERTY sends it: the digit row's keys carry
+                # "é" and "&" unshifted, so only the physical code names the tab.
                 active_js = ("document.querySelector('#terminal-tabs button.active')"
                              "?.textContent ?? null")
-                for digit, want in (("2", second_tab), ("1", first_tab)):
-                    cdp.key(digit, f"Digit{digit}", modifiers=2)
+                for digit, key, want in (("2", "é", second_tab), ("1", "&", first_tab)):
+                    cdp.key(key, f"Digit{digit}", modifiers=2)
                     picked = until(lambda js=active_js: cdp.evaluate(js),
                                    lambda v, w=want: v == w, 5)
                     if picked != want:
                         return fail(f"Ctrl+{digit} did not show tab {want}: {picked}")
+                # Off the terminal the same chord is the page key.
+                here = cdp.evaluate("document.body.dataset.mode")
+                if here == "board":
+                    return fail("the terminal check already starts on the board page")
+                cdp.evaluate("document.activeElement.blur()")
+                cdp.key("é", "Digit2", modifiers=2)
+                paged = until(lambda: cdp.evaluate("document.body.dataset.mode"),
+                              lambda m: m == "board", 5)
+                if paged != "board":
+                    return fail(f"Ctrl+2 off the terminal did not open the board: {paged}")
+                cdp.evaluate("document.querySelector("
+                             f"'#modes button[data-mode=\"{here}\"]').click()")
+                until(lambda: cdp.evaluate("document.body.dataset.mode"),
+                      lambda m, h=here: m == h, 5)
 
                 # Stop is the only thing that ends a terminal now, so it arms on
                 # the first click and only sends on the second. No dialog is

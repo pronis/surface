@@ -781,13 +781,15 @@
     return true;
   };
 
-  // Ctrl+1..9 jumps to that tab of the row, from anywhere on the page. Plain
-  // digits are modes.js's mode keys, which stand down while something is being
-  // typed into; the Ctrl chord works from inside a terminal too. Capture phase,
-  // because xterm's textarea handles the key and stops it before it bubbles.
+  // Ctrl+1..9 jumps to that tab of the row while a terminal has the focus;
+  // anywhere else on the page the same chord is modes.js's page key. Capture
+  // phase, because xterm's textarea handles the key and stops it before it
+  // bubbles. The physical key, not e.key: on AZERTY the digit row types
+  // "&é\"'(" unshifted.
   document.addEventListener("keydown", (e) => {
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    const i = "123456789".indexOf(e.key);
+    if (!screenHost.contains(document.activeElement)) return;
+    const i = /^Digit[1-9]$/.test(e.code) ? Number(e.code[5]) - 1 : -1;
     const tab = i >= 0 && openTabs.find((t) => t.btn === tabbar.children[i]);
     if (!tab) return;
     e.preventDefault();

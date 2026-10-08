@@ -133,10 +133,14 @@
 
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey || palette.open) return;
+      if (e.metaKey || e.altKey || palette.open) return;
+      // Ctrl+digit reaches a page from inside a text field too; inside a
+      // terminal that chord is terminal.js's tab key.
       const t = e.target;
-      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      const i = "123456789".indexOf(e.key);
+      if (e.ctrlKey ? e.shiftKey || document.getElementById("terminal-screen")?.contains(t)
+        : t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      // The physical key, not e.key: on AZERTY the digit row types "&é\"'(" unshifted.
+      const i = /^Digit[1-9]$/.test(e.code) ? Number(e.code[5]) - 1 : -1;
       if (i >= 0 && pages[i]) { apply(pages[i].id); e.preventDefault(); }
     });
 

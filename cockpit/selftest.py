@@ -2255,6 +2255,21 @@ def main() -> int:
                         lambda t: t == f"Heard: {VOICE_PARTIAL}", 5)
         if partial != f"Heard: {VOICE_PARTIAL}":
             return fail(f"the partial never reached the said line: {partial!r}")
+        # A line longer than the header stops, with its ellipsis, short of the
+        # music deck hanging over its right end, a long track name included.
+        clear = cdp.evaluate(
+            "(() => { const say = document.getElementById('dock-say');"
+            " const was = [say.textContent, document.getElementById('deck-title').textContent];"
+            " say.textContent = 'Network Management: '.repeat(40);"
+            " document.getElementById('deck-title').textContent = 'A long track name '.repeat(8);"
+            " const s = say.getBoundingClientRect(),"
+            "  d = document.getElementById('deck').getBoundingClientRect();"
+            " [say.textContent, document.getElementById('deck-title').textContent] = was;"
+            " return {say: s.right, deck: d.left}; })()")
+        # Graded across, never by row: the impaired strip here pushes the line
+        # below the deck, and with an empty strip it rises level with it.
+        if not clear["say"] or clear["say"] > clear["deck"]:
+            return fail(f"a long said line runs under the music deck: {clear}")
         cdp.click(mic_pos["x"], mic_pos["y"])
         stopped = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
         if not stopped or stopped["recording"]:

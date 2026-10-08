@@ -235,6 +235,11 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .dock-lines {
   flex: 1 0 100%; display: flex; align-items: baseline; gap: 12px; min-width: 0;
   margin-top: -2px;
+  /* The music deck hangs over this row's right end (absolute, under the head
+     controls): the lines stop short of its widest — head-controls' offset, the
+     deck's 8px inset, its 200px track, gap and 72px slider, plus 12px air, less
+     the header's own 16px padding — so the ellipsis cuts before it. */
+  padding-right: calc(77px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 .dock-lines:not(:has(p:not(:empty))) { display: none; }
 .dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; }

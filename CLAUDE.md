@@ -140,6 +140,7 @@ own rules are in `../CLAUDE.md`.
 - swiftshader redraws a `backdrop-filter` on the CPU for every screenshot, past the 20s devtools timeout with the reader open; `cockpit/selftest.py` turns it off in every document, so the blur is never graded.
 - A cockpit browser check serves fixtures, not the snapshot: render `background/observe.py`'s real output before calling a layout done.
 - A cockpit gate assertion read straight after `Page.navigate` answers from the previous document; anchor it on something from the new URL instead.
+- A reload or navigate in the middle of `cockpit/selftest.py` drops the layout earlier legs saved into the page (the fake gateway answers `TEST_LAYOUT`) and the board-fit leg fails; a new reload step goes after the final screenshot.
 - A rect proves where a control is, never that it is clickable: `#notify-stack`'s setup card floats over the page's top-right corner and swallows clicks meant for the approvals panel — grade a click target with `elementFromPoint`, and dismiss the card first.
 - `cockpit/selftest.py` derives the surfaces it asserts from the shipped `layout-default.json`; a surface named in the check instead dies as a StopIteration at import and takes the gate with it.
 - `cockpit/selftest.py`'s `until` returns the last value it polled when it times out, not `None`; a leg that only checks `if not value` reads a never-matching dict as success — re-assert the predicate on what comes back.

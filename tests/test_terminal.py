@@ -531,6 +531,17 @@ def test_a_done_agent_with_a_command_still_running_is_flagged(tmp_path):
     subprocess.run(["pkill", "-P", pane])
 
 
+def test_sessions_are_listed_oldest_first_not_by_name(table):
+    """The tab row reads in this order. A launch takes the lowest free number,
+    so a new terminal can be named into a gap between two older ones; listed
+    by name it then appeared in the middle of the row instead of at its end."""
+    terminal._create_session("hai-cat-2", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    time.sleep(1.1)  # session_created counts whole seconds
+    terminal._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    names = [s["name"] for s in terminal._sessions_frame(table)["sessions"]]
+    assert names == ["hai-cat-2", "hai-cat-1"]
+
+
 async def test_attaching_to_a_live_session_replays_history_then_streams(table):
     """A second socket sees what happened before it connected, then keeps up
     with what happens after — the two `output` frames the contract promises."""

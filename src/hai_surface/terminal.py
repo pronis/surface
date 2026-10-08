@@ -712,17 +712,20 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     the bare name is what the contract asks for when it has."""
     # One tmux call, since every open socket makes it once a second; the title
     # goes last because it is the one field a program chooses, tabs included.
+    # The creation time leads so that sorting the lines lists sessions oldest
+    # first, which is the tab row's order: a launch takes the lowest free
+    # number, so by name a new tab could land between two older ones.
     listed = _tmux(
         "list-sessions", "-F",
-        f"#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
+        f"#{{session_created}}\t#{{session_name}}\t#{{session_path}}\t#{{{STATE_OPTION}}}"
         f"\t#{{{SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_pid}}"
         f"\t#{{{STATE_AT_OPTION}}}\t{TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        name, cwd, state, session_id, stamp, dead, pid, since, task = (
-            line.split("\t", 8) + [""] * 8)[:9]
+        _, name, cwd, state, session_id, stamp, dead, pid, since, task = (
+            line.split("\t", 9) + [""] * 9)[:10]
         if not (match := SESSION_RE.match(name)):
             continue
         if session_id:

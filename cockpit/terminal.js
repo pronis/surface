@@ -449,7 +449,7 @@
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
       makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "");
     }
-    // The row reads in the gateway's order — session name — however the tabs
+    // The row reads in the gateway's order — oldest session first — however the tabs
     // got here. Appending each new one instead put a tab launched into a gap in
     // the numbering at the end of the row, where it stayed until the next page
     // load sorted it back into the middle: terminals appearing to move on their

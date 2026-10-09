@@ -1648,6 +1648,43 @@ TOPMOST = """(() => {
           setup: r && {x: r.x, y: r.y, right: r.right, bottom: r.bottom}};
 })()"""
 
+#: Every visible control under a root (selector as %s) that something else
+#: covers at its own centre: a control drawn but not clickable. Bounding boxes
+#: and text never show it; only what the hit test lands on does.
+COVERED = """(() => {
+  const out = [];
+  let seen = 0;
+  for (const el of document.querySelectorAll(%s)) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(el).visibility === 'hidden') continue;
+    seen++;
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (hit !== el && !el.contains(hit))
+      out.push({control: el.id || el.className || el.tagName,
+                under: hit && (hit.id || hit.className || hit.tagName)});
+  }
+  return {seen, out};
+})()"""
+
+#: Pairs of visible elements (selector as %s) whose boxes intersect, neither
+#: inside the other: one drawn over the other even where both stay clickable
+#: (the music deck ran under the chat button, which still took the click).
+OVERLAPPING = """(() => {
+  const els = [...document.querySelectorAll(%s)].filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.width && r.height && getComputedStyle(el).visibility !== 'hidden';
+  });
+  const out = [];
+  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+    const a = els[i], b = els[j];
+    if (a.contains(b) || b.contains(a)) continue;
+    const r = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+    if (r.x < q.right && q.x < r.right && r.y < q.bottom && q.y < r.bottom)
+      out.push([a.id || a.className, b.id || b.className]);
+  }
+  return {seen: els.length, out};
+})()"""
+
 #: Click the setup card's own × and wait for it to go. False when the card is
 #: not showing a dismiss button at all; True when it is gone (or was already).
 DISMISS_SETUP = """(() => {
@@ -2824,6 +2861,14 @@ def main() -> int:
                 or not chat_btn.get("beforeTailnet") or not chat_btn.get("tailnetHidden"):
             return fail(
                 f"the chat button is not left of #tailnet, or hidden with it: {chat_btn!r}")
+        covered = cdp.evaluate(COVERED % json.dumps(
+            "header button, header input, header select"))
+        if not covered or covered["seen"] < 5 or covered["out"]:
+            return fail(f"a header control is covered by another one: {covered!r}")
+        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
+            "header button, header input, header select, header .deck-track"))
+        if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
+            return fail(f"two header controls are drawn over each other: {overlapping!r}")
         chat_doc_btn = until(lambda: cdp.evaluate(
             "document.querySelector('[data-surface=\"messages\"] > h2 > .doc-btn')"
             "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Messages", 5)
@@ -2834,6 +2879,11 @@ def main() -> int:
             lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is True, 5)
         if chat_open is not True:
             return fail("the chat button did not open the messages dialog")
+        covered = cdp.evaluate(COVERED % json.dumps("#chat button"))
+        if not covered or covered["seen"] < 2 or covered["out"]:
+            return fail(f"a messages dialog button is covered by another one: {covered!r}")
+        shot.with_name("cockpit-selftest-chat.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # The panel lazy-imports the vendored matrix-js-sdk bundle only now, and
         # calls its Rust crypto's wasm init — this is the real build.sh output
         # served over this leg's own HTTP root, not a stub.

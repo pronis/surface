@@ -162,9 +162,9 @@ h1 span { color: var(--dim); }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The track and its volume, one line under the strip's buttons, right-aligned
    to the strip: absolute, so the strip keeps its width and the header its height.
-   8px in from the strip's edge: the tailnet dots hang 14px left of the face at
-   this height, and flush the slider's knob ran under them. */
-.head-deck { position: absolute; top: calc(100% + 6px); right: 8px; display: flex; align-items: center; gap: 8px; }
+   36px in from the strip's edge: the chat button hangs 38px left of the face at
+   this height (28px past the strip's end), and 8px in put the slider over it. */
+.head-deck { position: absolute; top: calc(100% + 6px); right: 36px; display: flex; align-items: center; gap: 8px; }
 .deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
@@ -237,9 +237,9 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   margin-top: -2px;
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
-     deck's 8px inset, its 200px track, gap and 72px slider, plus 12px air, less
+     deck's 36px inset, its 200px track, gap and 72px slider, plus 12px air, less
      the header's own 16px padding — so the ellipsis cuts before it. */
-  padding-right: calc(77px + 8px + 200px + 8px + 72px + 12px - 16px);
+  padding-right: calc(77px + 36px + 200px + 8px + 72px + 12px - 16px);
 }
 .dock-lines:not(:has(p:not(:empty))) { display: none; }
 /* The face's own width, whatever the label under it says: a column as wide as
@@ -814,7 +814,10 @@ button[disabled] { cursor: default; opacity: .5; }
   position: relative; height: 100%; padding: 14px 18px; overflow: auto;
   display: flex; flex-direction: column;
 }
-.chat-actions { position: absolute; top: 12px; right: 16px; }
+/* The "?" in the corner and Close left of it: the heading spans the panel, so
+   the "?" (its last item) landed under the absolute Close and took no clicks. */
+.chat-actions { position: absolute; top: 12px; right: 34px; }
+.chat-panel > h2 > .doc-btn { position: absolute; top: 8px; right: 8px; margin: 0; }
 .chat-rooms { flex: 1 0 auto; min-height: 60px; margin: 10px 0 14px; }
 
 /* One turn of a conversation. The role is the gutter, so the eye runs down the

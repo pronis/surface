@@ -18,7 +18,7 @@
    line by line and the music fades up. `hai.dawn` holds the day it last ran;
    modes.js reads the same key to open the page on Morning the first time the
    cockpit is opened before noon. The music follows the page: Coding and
-   Research each have their own track (the three from the nexus prototype).
+   Research each have their own playlist (TRACKS), led by a nexus prototype track.
 
    From 17:00 the same page turns to the evening (`phase()`): the ring goes
    violet, the mail panel shows what the day held, and a journal box saves
@@ -63,11 +63,28 @@ const node = (tag, cls, text) => {
   return el;
 };
 
+// Each mood's playlist, the nexus prototype's track first; the end of one
+// track plays the next. Kevin MacLeod's are CC BY 4.0: the deck credits him.
+const MACLEOD = "Kevin MacLeod (incompetech.com)";
+const SPACE = [
+  { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
+  { src: "music/space-1990.mp3", title: "Space 1990", artist: MACLEOD },
+  { src: "music/dreams-become-real.mp3", title: "Dreams Become Real", artist: MACLEOD },
+  { src: "music/numinous-shine.mp3", title: "Numinous Shine", artist: MACLEOD },
+];
 const TRACKS = {
-  morning: { src: "music/morning.mp3", title: "Morning Coffee", artist: "Lofi Music Library" },
-  coding: { src: "music/coding.mp3", title: "Hypnotic Synth Arpeggios", artist: "Pixabay" },
-  research: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
-  evening: { src: "music/research.mp3", title: "Space Ambient", artist: "Pixabay" },
+  morning: [
+    { src: "music/morning.mp3", title: "Morning Coffee", artist: "Lofi Music Library" },
+    { src: "music/late-night-radio.mp3", title: "Late Night Radio", artist: MACLEOD },
+    { src: "music/slow-jam.mp3", title: "Slow Jam", artist: MACLEOD },
+  ],
+  coding: [
+    { src: "music/coding.mp3", title: "Hypnotic Synth Arpeggios", artist: "Pixabay" },
+    { src: "music/beauty-flow.mp3", title: "Beauty Flow", artist: MACLEOD },
+    { src: "music/hypnothis.mp3", title: "Hypnothis", artist: MACLEOD },
+  ],
+  research: SPACE,
+  evening: SPACE,
 };
 const DAWN_KEY = "hai.dawn";
 // v2: the first default (55%) sat far too low on headphones, and a level
@@ -98,6 +115,9 @@ let last = null;
 // mail.ranked's keys: the mail the local model would show first.
 let important = [];
 let trackId = "morning";
+let at = 0; // the playing track's place in TRACKS[trackId]
+const track = () => TRACKS[trackId][at];
+const srcs = () => TRACKS[trackId].map((t) => t.src);
 // null until the first play; false once the context refused to run, and the
 // element then plays on its own (no spectrum, but sound).
 let graph = null;
@@ -153,8 +173,11 @@ const visible = (el) => !!el && (el.checkVisibility ? el.checkVisibility() : el.
 
 function newAudio() {
   const a = new Audio();
-  a.loop = true;
   a.preload = "none";
+  a.addEventListener("ended", () => {
+    at = (at + 1) % TRACKS[trackId].length;
+    play(0.1);
+  });
   return a;
 }
 let audio = newAudio();
@@ -172,9 +195,10 @@ window.haiMusic = (state) => {
   if (state.bands) { hostBands = state.bands; return; }
   playing = !!state.playing;
   if (!playing) hostBands = null;
-  const id = TRACKS[trackId].src === state.src ? trackId
-    : Object.keys(TRACKS).find((k) => TRACKS[k].src === state.src);
-  if (id) trackId = id;
+  // The window moved on to the next track, or another page started one.
+  const id = srcs().includes(state.src) ? trackId
+    : Object.keys(TRACKS).find((k) => TRACKS[k].some((t) => t.src === state.src));
+  if (id) { trackId = id; at = srcs().indexOf(state.src); }
   showTrack();
 };
 
@@ -213,7 +237,7 @@ function fade(to, seconds) {
 }
 
 function showTrack() {
-  const t = TRACKS[trackId];
+  const t = track();
   $("deck-title").textContent = t.title;
   $("deck-artist").textContent = t.artist;
   $("dawn").classList.toggle("playing", playing);
@@ -225,13 +249,13 @@ function showTrack() {
 
 async function play(fadeSeconds = 1.2) {
   if (host) {
-    tell({ play: TRACKS[trackId].src, volume: volume() });
+    tell({ play: track().src, list: srcs(), volume: volume() });
     playing = true;
     showTrack();
     return;
   }
   const g = ensureGraph();
-  const src = new URL(TRACKS[trackId].src, location.href).href;
+  const src = new URL(track().src, location.href).href;
   if (audio.src !== src) audio.src = src;
   const gesture = navigator.userActivation?.isActive !== false;
   try {
@@ -283,11 +307,15 @@ function pause() {
 function follow(mode) {
   const want = trackFor(mode);
   if (!TRACKS[want] || want === trackId) return;
+  // Research and the evening share a playlist: the track playing carries on.
+  const same = TRACKS[want] === TRACKS[trackId];
   trackId = want;
+  if (same) return;
+  at = 0;
   if (!playing || host) { (playing ? play : showTrack)(); return; }
   fade(0, 0.6);
   setTimeout(() => {
-    audio.src = new URL(TRACKS[trackId].src, location.href).href;
+    audio.src = new URL(track().src, location.href).href;
     play(1.5);
   }, 620);
 }

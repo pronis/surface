@@ -364,8 +364,9 @@ last night, a music deck, and the mail itself. The first time the cockpit opens
 before noon it lands here (`hai.dawn` in `localStorage` holds the day) and runs
 its wake sequence — the ring sweeps in, the greeting types itself, the mail lands
 line by line and the music fades up. Click the clock to run it again. The music
-follows the page: Coding and Research switch to their own tracks
-(`cockpit/music/`, from the nexus prototype; Pixabay licence).
+follows the page: Coding and Research switch to their own playlists
+(`cockpit/music/`: the nexus prototype's tracks under the Pixabay licence, and
+Kevin MacLeod's from incompetech.com under CC BY 4.0).
 
 Mail is read off Thunderbird's own offline store (`src/hai_surface/morning.py`,
 DECISIONS D.70), read-only and with no credential. Two things to know:

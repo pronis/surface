@@ -3242,11 +3242,11 @@ def main() -> int:
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
             return fail(f"the clock or its ring did not draw: {dawn}")
-        tracks = dict(re.findall(r'src: "(music/[a-z]+\.mp3)", title: "([^"]+)"',
+        tracks = dict(re.findall(r'src: "(music/[a-z0-9-]+\.mp3)", title: "([^"]+)"',
                                  (HERE / "morning.js").read_text()))
-        if len(tracks) != 3 or dawn["track"] not in tracks.values() \
-                or not all((HERE / src).is_file() for src in tracks):
-            return fail(f"the deck names a track with no file beside the page: {tracks} {dawn}")
+        shipped = {f"music/{p.name}" for p in (HERE / "music").glob("*.mp3")}
+        if len(tracks) < 3 or dawn["track"] not in tracks.values() or set(tracks) != shipped:
+            return fail(f"the playlists and the files beside the page differ: {tracks} {shipped}")
         print(f"ok morning   {len(dawn['rows'])} mail rows, brief {dawn['brief']!r}, "
               f"deck {dawn['track']!r}", flush=True)
         # The evening: pinning the phase turns the same page over within a

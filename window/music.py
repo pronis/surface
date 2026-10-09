@@ -5,7 +5,8 @@ click, Escape): `show_avatar` loads another document, and an <audio> element
 dies with the document that owns it. This process outlives both pages, so the
 music lives here and either page drives it over the `hai` message handler:
 
-    page -> {"music": {"play": "music/morning.mp3", "volume": 0.8}}
+    page -> {"music": {"play": "music/morning.mp3", "volume": 0.8,
+                       "list": ["music/morning.mp3", "music/late-night-radio.mp3"]}}
             {"music": {"pause": true}} | {"music": {"volume": 0.5}} | {"music": {"state": true}}
             {"music": {"hold": true|false}}  (the box's own voice starts / ends)
     page <- window.haiMusic({playing, src, volume, bands?: [0..1 x BANDS]})
@@ -16,6 +17,10 @@ next output rather than ending it, and an error from the sink (the device
 gone mid-buffer) restarts the track where it was instead of stopping. The
 `spectrum` filter feeds the ring under the clock, which used to read a Web
 Audio analyser inside the page.
+
+`list` is the page's playlist for its mood: at the end of a track the next one
+in it plays, gapless, and the page hears the new `src`. Without a list the
+track loops.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ class Music:
         self.root = root.resolve()
         self.notify = notify
         self.src: str | None = None
+        self.queue: list[str] = []
         self.volume = 1.0
         self.playing = False
         self.held = False
@@ -66,14 +72,25 @@ class Music:
         if sink is not None:
             self.bin.set_property("audio-sink", sink)
         self.bin.set_property("volume", 0.0)
-        # Gapless loop: the next play of the same file is queued before this one ends.
-        self.bin.connect("about-to-finish", lambda b: b.set_property("uri", self._uri()))
+        # Gapless: the next track (or the same one again) is queued before this one ends.
+        self.bin.connect("about-to-finish", self._next)
         bus = self.bin.get_bus()
         bus.add_signal_watch()
         bus.connect("message", self._on_message)
 
     def _uri(self) -> str:
         return (self.root / self.src).as_uri()
+
+    def _shipped(self, src) -> bool:
+        return isinstance(src, str) and bool(TRACK.fullmatch(src)) and (self.root / src).is_file()
+
+    def _next(self, playbin) -> None:
+        """Streaming thread: queue what follows `src`; the page hears it from the main loop."""
+        if self.src in self.queue and len(self.queue) > 1:
+            self.src = self.queue[(self.queue.index(self.src) + 1) % len(self.queue)]
+            self.position = 0
+            GLib.idle_add(lambda: self.notify(self.state()) and False)
+        playbin.set_property("uri", self._uri())
 
     def state(self, bands=None) -> dict:
         out = {"playing": self.playing, "src": self.src, "volume": self.volume}
@@ -89,7 +106,12 @@ class Music:
         if isinstance(volume, (int, float)) and not isinstance(volume, bool):
             self.volume = min(1.0, max(0.0, float(volume)))
         src = asked.get("play")
-        if isinstance(src, str) and TRACK.fullmatch(src) and (self.root / src).is_file():
+        if isinstance(src, str) and self._shipped(src):
+            listed = asked.get("list")
+            if isinstance(listed, list):
+                self.queue = [s for s in listed if self._shipped(s)]
+            elif src not in self.queue:  # the orb's resume names no list: keep the page's
+                self.queue = []
             self.held = False
             self.play(src)
         elif asked.get("pause") is True:

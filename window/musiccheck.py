@@ -1,6 +1,7 @@
-"""The window's music player (music.py) on a silent sink: it loops, feeds the
-ring, refuses a path outside `music/`, comes back from a sink error where it
-was, and pauses. Never the real output: a check plays nothing on the desktop.
+"""The window's music player (music.py) on a silent sink: it loops a track or
+moves on through a playlist, feeds the ring, refuses a path outside `music/`,
+comes back from a sink error where it was, and pauses. Never the real output:
+a check plays nothing on the desktop.
 """
 
 import pathlib
@@ -15,8 +16,9 @@ def main() -> int:
     root = pathlib.Path(tempfile.mkdtemp(prefix="hai-music-"))
     (root / "music").mkdir()
     # One second, so a few seconds of playing must have looped.
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=1",
-                    "-q:a", "5", str(root / "music" / "tone.mp3")], check=True)
+    for name, f in (("tone", 440), ("tone-b", 660)):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f={f}:d=1",
+                        "-q:a", "5", str(root / "music" / f"{name}.mp3")], check=True)
     Gst.init(None)
     sink = Gst.ElementFactory.make("fakesink")
     sink.set_property("sync", True)
@@ -79,6 +81,19 @@ def main() -> int:
         _, state, _ = music.bin.get_state(0)
         check(state == Gst.State.PAUSED and states[-1]["playing"] is False,
               "pauses when asked, and speech ending never restarts what he paused")
+        music.handle({"play": "music/tone.mp3", "list": ["music/tone.mp3", "music/tone-b.mp3",
+                                                         "../music/tone.mp3"]})
+        GLib.timeout_add(1800, listed)
+        return False
+
+    def listed():
+        check(music.queue == ["music/tone.mp3", "music/tone-b.mp3"],
+              f"a playlist keeps only shipped tracks: {music.queue}")
+        check(any(s.get("src") == "music/tone-b.mp3" and "bands" not in s for s in states),
+              "the end of a track plays the next in the list, and the page hears it")
+        music.handle({"pause": True})
+        music.handle({"play": music.src})
+        check(len(music.queue) == 2, "the orb's resume, naming no list, keeps the playlist")
         loop.quit()
         return False
 

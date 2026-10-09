@@ -2223,6 +2223,10 @@ def main() -> int:
                 or by_level["2"]["color"] != marks["approval"]
                 or "for you" not in by_level["3"]["label"]):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
+        # The line under the face holds the most personal notice not yet seen.
+        top = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == "app3: level 3", 5)
+        if top != "app3: level 3":
+            return fail(f"the line does not hold the highest-ranked notice: {top!r}")
         # Seen where it was sent: app3 closed its own card (the daemon's id for
         # it), so that row alone dims. The cockpit coming on screen ("before")
         # is not reading a row, and dims none.
@@ -2233,6 +2237,10 @@ def main() -> int:
         faded = until(lambda: cdp.evaluate(SEEN_ROWS), lambda f: f and f["seen"], 5)
         if not faded or faded["seen"] != ["app3"] or not faded["dim"] < 0.5:
             return fail(f"only the notice its app closed should have dimmed: {faded}")
+        # Seeing it hands the line to the next notice down, never leaves it up.
+        top = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == "app2: level 2", 5)
+        if top != "app2: level 2":
+            return fail(f"a seen notice kept the line under the face: {top!r}")
 
         # The heading's switch re-sorts the list by priority (a notice for the
         # owner, approvals, errors and security first) and back to newest

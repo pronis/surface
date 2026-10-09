@@ -535,6 +535,7 @@ function terminalSeen() {
       newest = Math.max(newest, li._key || 0);
     }
   }
+  showTopNotice();
   const map = terminalSeenAt();
   if (newest > (map[name] || 0)) {
     map[name] = newest;
@@ -1380,8 +1381,20 @@ function noticesSeen() {
 }
 document.addEventListener("visibilitychange", noticesSeen);
 
-let topNotice = null;
 const NOTICE_HOLD_MS = 12 * 3600e3;
+/* The line keeps the most personal notice of the last twelve hours you have
+   not seen, not the newest: a direct message stays up when a build finishing
+   arrives after it. Equal ranks go to the newer; a notice seen (its row dims)
+   gives the line to the next one. A reply on the line is left alone. */
+function showTopNotice(arrived = false) {
+  if (!arrived && !el.dockSay.classList.contains("notice")) return;
+  let top = null;
+  for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
+    if (Date.now() - li._at > NOTICE_HOLD_MS) continue;
+    if (!top || li._rank > top._rank || (li._rank === top._rank && li._at > top._at)) top = li;
+  }
+  showSaid(top?._line || "", !!top);
+}
 function showSaid(text, notice = false) {
   el.dockSay.textContent = text || "";
   el.dockSay.classList.toggle("notice", notice);
@@ -1860,6 +1873,7 @@ function custom(ev) {
       if ((value.id && li._nid === value.id && li._thread === ev.threadId)
           || (value.key && li._key === value.key)) li.classList.add("seen");
     }
+    showTopNotice();
   } else if (ev.name === "notification") {
     /* The engine's push channel: a message the system chose to send, rather
        than a reply to a turn. It reached this page already and matched no
@@ -1868,22 +1882,16 @@ function custom(ev) {
     // the label column doesn't already.
     const summary = value.summary === value.app && value.body ? "" : value.summary;
     const said = [summary, value.body].filter(Boolean).join(" — ");
-    /* The line keeps the most personal notice of the last twelve hours, not
-       the newest: a direct message stays up when a build finishing arrives
-       after it. Equal ranks go to the newer; the panel still lists them all. */
-    const at = ev.timestamp ? ev.timestamp * 1000 : Date.now();
     const rank = value.importance ?? 1;
-    if (!topNotice || at - topNotice.at > NOTICE_HOLD_MS || rank >= topNotice.rank) {
-      topNotice = { at, rank, text: `${value.app || "hai"}: ${said}` };
-    }
-    showSaid(topNotice.text, true);
     // An app that sends the same notice again (a device plugged, a site nagging
     // every second) gets one row, the newest, not one per send.
     const same = `${value.app || "hai"}\n${said}`;
     for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
-    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same });
+    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,
+      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}` });
     fromTerminal(row, value.terminal, ev.timestamp);
+    showTopNotice(!row.classList.contains("seen"));
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
        terminal, and the gateway answers it with keys into that pane. Only a

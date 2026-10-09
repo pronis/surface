@@ -565,9 +565,12 @@ alone is 3, a message in a group chat 2 (the body starts with its sender,
 `Ana: …`), anything else 1, one its sender marked low 0. A messenger is
 recognised by its app name or, for a web app such as WhatsApp in Brave, by the
 site the browser writes above the text. The cockpit's orange line under the face
-keeps the highest-ranked notice of the last twelve hours rather than the newest,
-so a direct message is still there after a build finishes; the activity panel
-lists every one.
+keeps the highest-ranked notice of the last twelve hours not yet seen rather
+than the newest, so a direct message is still there after a build finishes; once
+its activity row dims it gives the line to the next one down. The activity panel
+lists every one. A `notify` sent over the socket (`machine/notify.py`) gets its
+`terminal` the way a bus caller does: the gateway finds the sending process by
+its TCP port in `/proc/net` and walks it to its pane, never trusting the message.
 
 The closed window has the same orange line under the orb, holding the
 highest-ranked notice you have not seen. It clears when the cockpit comes on

@@ -65,6 +65,8 @@ own rules are in `../CLAUDE.md`.
 - `morning` (the owner's mail) is refused to every principal but `cockpit` too; read state comes from the folder's `.msf` (`src/hai_surface/mork.py`), never the mbox's `X-Mozilla-Status`, which Thunderbird leaves stale (D.70).
 - A closed `<details>`' content still has client rects in Chrome: a cockpit check grades what is shown with `checkVisibility()`.
 - The Morning briefing (`brief.py`) reaches the local model only through hai-context as `surface` with no `x-hai-escalate` header, takes the owner's files as delimited user-message data, and is refused to every principal but `cockpit`; its quotes come from `quotes.json`, never the model.
+- Local-model work is split into small calls, one narrow question per source, then one call that brings their notes together: declare it as a `stages.Pipeline` (`brief.PIPELINES` is the example; steps in hai-os `docs/how-to/give-a-panel-text-from-the-local-model.md`), never one prompt over every source.
+- A stage prompt is two or three sentences; material already short or already summarised (a calendar, the work summaries) is a stage without `system`, passed through as it is.
 - The Morning page's first-open-of-the-day redirect and wake sequence key on `hai.dawn` in localStorage; `cockpit/selftest.py` seeds it on every document so no leg depends on the time of day.
 - Only what this box runs on is editable there — `SOUL.md` and `USER.md`; a `CLAUDE.md` governs coding agents and is read-only in the reader, edited in the repo.
 - `Remembered facts` is the engine's `memory_facts.jsonl`, outside every repo (`facts.py`): a save sends the text the editor opened with as `base` and is merged against the store under the engine's flock, never written over it.
@@ -136,6 +138,7 @@ own rules are in `../CLAUDE.md`.
 
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
 - A cockpit check that fails differently on each run under load is a page timer stalled by the swiftshader screenshot: raise that check's `until` bound, never `app.js`'s timing.
+- A check's browser runs with `--mute-audio` and its window with `--mute` (which also skips `window/music.py`'s player); a new check that opens either does the same.
 - `./.conductor-check <leg>...` runs only the named legs and closes `PARTIAL OK`; only the no-argument run is the gate, and only its closing line is quoted.
 - A failing cockpit leg still leaves its `python3 selftest.py` and `chrome-headless-shell` running; they no longer block the next run, but kill them by pid.
 - A click target can move after the change that revealed it: grade it with `elementFromPoint` and a position held across two polls before clicking (`cockpit/selftest.py`'s maximise leg).

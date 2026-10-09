@@ -664,6 +664,11 @@ class Gateway:
             # socket may ask — the same bar as a change to the agent's gate.
             await self.private_async(connection, "setup.read",
                                      lambda: self.apply_setup(client, message.get("keys")))
+        elif kind == "setup.messages":
+            # The setup card's *Messages* answer (D.76): it decides whether this
+            # box runs a server others can reach, so the cockpit's alone.
+            await self.private_async(connection, "setup.read",
+                                     lambda: self.choose_messages(client, message.get("choice")))
         elif kind == "shutdown":
             await self.private(connection, "shutdown.read",
                                lambda: self.shutdown.status(time.time()))
@@ -726,6 +731,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not edit the engine config")
         return await setup.apply(ids)
+
+    async def choose_messages(self, client: _Client, value: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not choose Messages")
+        return await setup.choose_messages(value)
 
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.

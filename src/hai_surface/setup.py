@@ -14,7 +14,9 @@ the whole composition down, which is the box the banner exists for.
 The one write is `apply`: the engine-config keys the owner ticked on the card,
 added by hai-os's `machine/install/engine_config.py` — which owns the table,
 the edit and the backup — and followed by a restart of `hai-gateway`, since the
-engine reads its config once. Only the cockpit's socket may ask for it.
+engine reads its config once. The other is `choose_messages`, the *Messages*
+answer stored by `machine/install/messages_choice.py`. Only the cockpit's socket
+may ask for either.
 """
 
 from __future__ import annotations
@@ -33,6 +35,10 @@ from pathlib import Path
 DEFAULT_COMMAND = "../machine/install/setup_state.py"
 #: hai-os's engine-config table, which adds a ticked key. `HAI_SETUP_APPLY_CLI`.
 APPLY_COMMAND = "../machine/install/engine_config.py"
+#: hai-os's store for the *Messages* answer (D.76). `HAI_SETUP_MESSAGES_CLI`.
+MESSAGES_COMMAND = "../machine/install/messages_choice.py"
+#: The answers that script takes; checked here too, since one comes off the socket.
+MESSAGES = ("off", "own", "friend")
 #: The shape of a key id in that table. Checked here as well as there: an id
 #: comes off the socket, and one that began with `-` would be read as a flag.
 KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
@@ -82,6 +88,26 @@ async def apply(ids: object, argv: list[str] | None = None,
         return state
     state = await read(check)
     state["applied"] = applied
+    return state
+
+
+async def choose_messages(value: object, argv: list[str] | None = None,
+                          check: list[str] | None = None) -> dict:
+    """Store the owner's *Messages* answer, and answer with the check re-run.
+
+    Only the answer is stored here: *own* is installed by `install.sh`, which
+    the card starts in a terminal tab once this reply carries `chosen`."""
+    if value not in MESSAGES:
+        raise SetupError(f"setup.messages needs one of {', '.join(MESSAGES)}")
+    base = argv or command(env="HAI_SETUP_MESSAGES_CLI", default=MESSAGES_COMMAND)
+    try:
+        await _json([*base, "choose", str(value)])
+    except SetupError as exc:
+        state = await read(check)
+        state["apply_error"] = str(exc)
+        return state
+    state = await read(check)
+    state["chosen"] = value
     return state
 
 

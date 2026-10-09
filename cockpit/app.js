@@ -271,6 +271,15 @@ function renderSetup() {
   const short = !state || state.error ? [] : (state.steps || []).filter((s) => !s.ok);
   model.setupShort = short;
   const signature = setupSignature(short);
+  // The *Messages* answer just stored (setup.messages). Own is installed by
+  // install.sh, which reads the stored answer: start it the way "Run setup"
+  // does. Deleted once acted on, so a repaint never starts a second tab.
+  if (state?.chosen) {
+    model.setupNote = state.chosen === "own" ? "messages: own server — setting it up in a terminal tab"
+      : `messages: ${state.chosen}`;
+    if (state.chosen === "own") window.startTerminal(state.launcher || "install");
+    delete state.chosen;
+  }
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
     model.setupDone = short.length ? "install.sh finished — the steps above are still short"
@@ -375,6 +384,31 @@ function renderSetup() {
         noteLine.textContent = model.setupNote;
       }
     };
+  }
+  // Messages (D.76): asked once on every box, one button per answer. Off is
+  // the default and a full answer; the card stops asking once one is stored.
+  const messages = short.find((s) => s.id === "messages" && s.chosen == null && s.options?.length);
+  if (messages) {
+    const box = node("div", "setup-options setup-messages");
+    box.append(node("p", "setup-note", "Messages — chat with other HAI OS boxes:"));
+    const labels = { off: "Off", own: "My own server", friend: "A friend's server" };
+    const row = node("div", "setup-buttons");
+    for (const option of messages.options) {
+      const pick = node("button", "setup-pick", labels[option.id] || option.id);
+      pick.type = "button";
+      pick.dataset.choice = option.id;
+      pick.title = option.why;
+      pick.onclick = () => {
+        if (sendQuiet({ type: "setup.messages", choice: option.id })) {
+          for (const b of row.querySelectorAll("button")) b.disabled = true;
+          model.setupNote = "saving…";
+          noteLine.textContent = model.setupNote;
+        }
+      };
+      row.append(pick);
+    }
+    box.append(row);
+    el.setup.append(box);
   }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);

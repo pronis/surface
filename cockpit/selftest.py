@@ -220,6 +220,8 @@ posted: list[str] = []
 policy_frames: list[dict] = []
 # Every {type:"setup.apply"} the page sends: the keys the owner ticked.
 setup_apply_frames: list[dict] = []
+# Every {type:"setup.messages"} the page sends: the owner's Messages answer.
+setup_messages_frames: list[dict] = []
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
 POLICY_VIEW = {
@@ -448,6 +450,15 @@ SETUP_VIEW = {
         {"id": "model", "label": "model backend", "ok": False, "missing": ["llama-server"],
          "detail": "no model behind the proxy", "blocking": False,
          "fix": "/home/box/Documents/GitHub/hai-os/machine/install/model-backend.sh"},
+        # Mirrors setup_state._messages on a box that has not answered (D.76).
+        {"id": "messages", "label": "messages", "ok": False, "missing": ["a choice"],
+         "detail": "chat between HAI OS boxes is off until you choose", "blocking": False,
+         "fix": None, "chosen": None,
+         "options": [
+             {"id": "off", "why": "no chat server on this box; nothing reachable"},
+             {"id": "own", "why": "your box runs its own encrypted chat server (recommended)"},
+             {"id": "friend", "why": "sign in to an account on a friend's box (not built yet)"},
+         ]},
     ],
 }
 
@@ -812,6 +823,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif message["type"] == "policy.rule":
                     policy_frames.append(message)
                 reply = {"type": "CUSTOM", "name": "policy.read", "value": POLICY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "setup.messages":
+                # Gateway.choose_messages: stored, then the check re-read.
+                setup_messages_frames.append(message)
+                reply = {"type": "CUSTOM", "name": "setup.read",
+                         "value": {**SETUP_VIEW, "chosen": message.get("choice")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.apply":
@@ -3226,6 +3244,21 @@ def main() -> int:
                         ".some(i => i.checked)"):
             return fail("a key that was added is still drawn ticked")
         print("ok setup     a ticked engine key sent alone, and the card said so", flush=True)
+        # Messages (D.76): one button per answer, and a press sends exactly that
+        # answer. Off, not own: own starts the installer's terminal tab.
+        picks = cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-pick')].map(b => b.dataset.choice)")
+        if picks != ["off", "own", "friend"]:
+            return fail(f"the Messages answers are not offered as buttons: {picks}")
+        cdp.evaluate("document.querySelector('#setup .setup-pick[data-choice=off]').click()")
+        said = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-note')].map(p => p.textContent)"),
+            lambda v: isinstance(v, list) and "messages: off" in v, 5)
+        if [f.get("choice") for f in setup_messages_frames] != ["off"]:
+            return fail(f"the Messages button sent the wrong answer: {setup_messages_frames}")
+        if not said or "messages: off" not in said:
+            return fail(f"the card did not say what was chosen: {said}")
+        print("ok messages  the setup card asked, and Off was sent alone", flush=True)
 
         # A dial click the engine only half made names the bar it kept, and the
         # budget repaint right behind the answer must not wipe that; a clean

@@ -541,8 +541,15 @@ def main():
             toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
                             hai_window.TOAST_TITLE).stdout.split()
         check(bool(toast_ids), "a notification from a terminal opened a card")
-        QuietHandler.paths.clear()
+        # The same notice sent again is one card, not a pile of copies.
+        one = geometry(toast_ids[0])
+        gateway.send(from_terminal)
+        gateway.send(from_terminal)
+        time.sleep(2)
         t = geometry(toast_ids[0])
+        check(t["HEIGHT"] == one["HEIGHT"],
+              f"the same notice sent twice more kept one card: {one['HEIGHT']} -> {t['HEIGHT']}")
+        QuietHandler.paths.clear()
         # The top of the stack: newest first.
         run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
             "click", "1")

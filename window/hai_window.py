@@ -817,7 +817,10 @@ def main(argv=None):
         card.pack_start(label, False, False, 0)
         return label
 
+    toast_text = {}  # card -> (app, summary, body), to spot the same notice again
+
     def drop_card(card):
+        toast_text.pop(card, None)
         if card.get_parent() is not None:
             stack.remove(card)
             card.destroy()
@@ -842,6 +845,11 @@ def main(argv=None):
             return
         if win.get_window() is None:
             return
+        # The same notice sent again is one card, the newest (as the Activity
+        # row and the orb's line): the older one goes before this one is drawn.
+        same = tuple(str(said.get(name) or "") for name in ("app", "summary", "body"))
+        for old in [c for c, t in toast_text.items() if t == same]:
+            drop_card(old)
         card = new_card()
         if said.get("theme") == "light-blue":
             card.get_style_context().add_class("light")
@@ -886,6 +894,7 @@ def main(argv=None):
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
             wrapped.show()
             card = wrapped
+        toast_text[card] = same
         stack.pack_start(card, False, False, 0)
         # Newest on top, but never above a question: that one is what he has to
         # answer, and a toast pushing it down the pile is how it gets missed.

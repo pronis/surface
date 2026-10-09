@@ -258,13 +258,14 @@ def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
     assert out["error"] == "the local model did not answer (OSError)"
 
 
-def test_the_reflection_reads_the_summaries_and_gives_no_advice(box, monkeypatch):
+def test_the_reflection_reads_the_summaries_and_offers_rather_than_orders(box, monkeypatch):
     repos = [_repo("proj", [f"change {i}" for i in range(5)])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
     brief.read("tok", "dusk", now=NOW)
     dusk = next(c for c in box if c["system"] == brief.SYSTEM["dusk"])
     assert "  Start with the gate." in dusk["user"] and "change 3" not in dusk["user"]
-    assert "tomorrow" in dusk["system"] and "suggestion for tomorrow" not in dusk["system"]
+    assert "'you could'" in dusk["system"] and "no 'should'" in dusk["system"]
+    assert "'you should'" in brief.SYSTEM["dawn"]  # named only as what never to write
 
 
 def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, tmp_path):
@@ -282,3 +283,42 @@ def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, t
     assert "- stuff" not in user.split("yesterday's journal")[1]
     assert "09:00-09:15: Standup" in user and "all day: Birthday" in user
     assert "yesterday's journal" in brief.SYSTEM["dawn"]
+
+
+def test_the_morning_starts_the_note_and_the_evening_adds_to_it(box, tmp_path, monkeypatch):
+    note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
+    assert brief.read("tok", "dawn", now=NOW)["note"] == note.name
+    text = note.read_text()
+    assert text.startswith("---\ndescription: Journal for")
+    assert text.endswith(f"{day.MORNING}\n\nStart with the gate.\n")
+    # Asked again, the section is replaced, never doubled; an edit follows it too.
+    monkeypatch.setattr(brief, "chat", lambda *a: "Second morning.")
+    brief.read("tok", "dawn", force=True, now=NOW)
+    brief.edit("dawn", "My own morning.", now=NOW)
+    assert note.read_text().count(day.MORNING) == 1 and "My own morning." in note.read_text()
+    assert day.read(NOW)["journal"]["text"] == ""
+    # The first journal save of the evening puts the day's facts and the reflection
+    # under the morning, the owner's words last.
+    day.save("my words", now=NOW, reflection="Machine words.")
+    text = note.read_text()
+    order = [text.index(h) for h in (day.MORNING, day.THE_DAY, day.REFLECTION, "## Journal")]
+    assert order == sorted(order) and day.journal_text(text) == "my words"
+    assert "My own morning." in text and "Machine words." in text
+    day.save("more", "my words", now=NOW, reflection="Ignored on an append.")
+    assert note.read_text().count(day.THE_DAY) == 1 and "Ignored" not in note.read_text()
+
+
+def test_a_morning_after_the_journal_goes_above_the_day(box, tmp_path):
+    note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
+    day.save("my words", now=NOW)
+    brief.read("tok", "dawn", now=NOW)
+    text = note.read_text()
+    assert text.index(day.MORNING) < text.index(day.THE_DAY) < text.index("## Journal")
+    assert day.journal_text(text) == "my words"
+
+
+def test_no_journal_folder_leaves_the_morning_on_the_page_only(box, monkeypatch, tmp_path):
+    monkeypatch.delenv("HAI_JOURNAL_DIR")
+    out = brief.read("tok", "dawn", now=NOW)
+    assert out["text"] == "Start with the gate." and out["note"] is None
+    assert not (tmp_path / "Daily Journal").exists()

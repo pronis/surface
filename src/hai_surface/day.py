@@ -11,9 +11,10 @@ than failing the page.
 
 `save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
-box). The first save of a day writes the note with the machine's part on top
-(the day's summary and the local model's reflection), then `## Journal` with
-the owner's text. A later save replaces only that section, so the page's box
+box). The morning's direction starts the note (`set_morning`); the first save
+of a day adds the machine's part (the day's summary and the local model's
+reflection) under it, or writes the note with it when there is no morning,
+then `## Journal` with the owner's text. A later save replaces only that section, so the page's box
 stays an editor of it; a save whose `base` no longer matches the section (it
 was edited in Obsidian since) is answered with the section instead of written.
 Unset, the journal is off and the page says so.
@@ -50,6 +51,8 @@ CHROME_EPOCH_S = 11_644_473_600
 #: Where the owner's part of a journal note starts.
 JOURNAL = "\n## Journal\n"
 REFLECTION = "## Reflection #llmwritten"
+MORNING = "## Morning #llmwritten"
+THE_DAY = "## The day"
 
 
 def code_root() -> Path:
@@ -298,6 +301,9 @@ def save(text: str, base: str = "", now: datetime | None = None,
         if journal_text(current) != (base or "").strip():
             return {"note": note.name, "conflict": journal_text(current)}
         head = current.partition(JOURNAL)[0].rstrip("\n")
+        if THE_DAY not in head:  # a note the morning started: the day's facts join it now
+            machine = f"\n\n{REFLECTION}\n\n{reflection}" if reflection else ""
+            head = f"{head}\n\n{THE_DAY}\n\n{summary(read(now), work)}{machine}"
         # Temp file then rename: Obsidian or Syncthing never reads a half-written note.
         tmp = note.with_name(f".{note.name}.tmp")
         tmp.write_text(f"{head}\n{JOURNAL}\n{text}\n", encoding="utf-8")
@@ -306,9 +312,7 @@ def save(text: str, base: str = "", now: datetime | None = None,
     # The reflection is the local model's: its own section, tagged as the
     # vault tags a machine-written part, between the day's facts and the owner's words.
     machine = f"{REFLECTION}\n\n{reflection}\n\n" if reflection else ""
-    body = (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
-            f'categories: ["[[{folder.name}]]"]\n---\n\n'
-            f"## The day\n\n{summary(read(now), work)}\n\n{machine}"
+    body = (f"{_front(now, folder)}{THE_DAY}\n\n{summary(read(now), work)}\n\n{machine}"
             f"## Journal\n\n{text}\n")
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
@@ -316,26 +320,54 @@ def save(text: str, base: str = "", now: datetime | None = None,
     return {"note": note.name, "created": True}
 
 
+def _front(now: datetime, folder: Path) -> str:
+    return (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
+            f'categories: ["[[{folder.name}]]"]\n---\n\n')
+
+
 def set_reflection(text: str, now: datetime | None = None) -> str | None:
     """Put `text` in the day's note as its reflection section, when the note
     exists; the first journal save writes it otherwise. The owner's
     `## Journal` and the day's facts are left as they are. Returns the note's
     name, or None when there is no note (or no journal folder) yet."""
+    return _set_section(REFLECTION, text, now)
+
+
+def set_morning(text: str, now: datetime | None = None) -> str | None:
+    """Put the morning's direction in the day's note, first under its front
+    matter; the note is started when the morning comes before any journal
+    save. Returns the note's name, or None when the journal is off."""
+    return _set_section(MORNING, text, now, start=True)
+
+
+def _set_section(heading: str, text: str, now: datetime | None, start: bool = False) -> str | None:
     folder = journal_dir()
     now = (now or datetime.now()).astimezone()
     note = folder / f"{now:%Y-%m-%d}.md" if folder else None
-    if note is None or not note.is_file():
+    if note is None:
         return None
+    section = f"{heading}\n\n{text.strip()}\n"
+    if not note.is_file():
+        if not start:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            with note.open("x", encoding="utf-8") as f:
+                f.write(f"{_front(now, folder)}{section}")
+            return note.name
+        except FileExistsError:  # a journal save won the race: add to its note
+            pass
     current = note.read_text(encoding="utf-8")
     head, sep, journal = current.partition(JOURNAL)
-    section = f"{REFLECTION}\n\n{text.strip()}\n"
-    start = head.find(REFLECTION)
-    if start == -1:
-        head = f"{head.rstrip()}\n\n{section}"
-    else:
+    at = head.find(heading)
+    if at != -1:
         # The section runs to the next heading, or to `## Journal`.
-        end = head.find("\n## ", start + len(REFLECTION))
-        head = head[:start] + section + (head[end:] if end != -1 else "")
+        end = head.find("\n## ", at + len(heading))
+        head = head[:at] + section + (head[end:] if end != -1 else "")
+    elif start and (first := head.find("## ")) != -1:
+        head = f"{head[:first]}{section}\n{head[first:]}"
+    else:
+        head = f"{head.rstrip()}\n\n{section}"
     tmp = note.with_name(f".{note.name}.tmp")
     tmp.write_text(f"{head.rstrip()}\n{sep}{journal}" if sep else f"{head.rstrip()}\n",
                    encoding="utf-8")

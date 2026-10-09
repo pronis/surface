@@ -401,12 +401,25 @@ function wireRooms(e) {
 
 const auth = async (makeRequest) => { await makeRequest(null); };
 
+// The window reloads the page on every close, so a key shown but not yet confirmed
+// is kept until "I wrote it down": a reopen must show the key already copied.
+const pendingKey = () => `hai.matrix.pending-recovery.${me.userId}`;
+
 async function newAccount() {
   const crypto = client.getCrypto();
-  const generated = await crypto.createRecoveryKeyFromPassphrase();
+  let saved = null;
+  try { saved = localStorage.getItem(pendingKey()); } catch { /* no storage: a fresh key */ }
+  let generated = null;
+  try {
+    if (saved) generated = { privateKey: decodeRecoveryKey(saved), encodedPrivateKey: saved };
+  } catch { /* unreadable: a fresh key */ }
+  if (!generated) {
+    generated = await crypto.createRecoveryKeyFromPassphrase();
+    try { localStorage.setItem(pendingKey(), generated.encodedPrivateKey); } catch { /* shown once */ }
+  }
   ask({
     msg: "Write this recovery key down. It is the only way to read your messages on a new device; "
-      + "nobody can recover it for you.",
+      + "nobody can recover it for you. Closing the panel keeps this same key until you confirm.",
     code: generated.encodedPrivateKey, label: "I wrote it down",
     run: async () => {
       await crypto.bootstrapCrossSigning({ authUploadDeviceSigningKeys: auth, setupNewCrossSigning: true });
@@ -415,6 +428,7 @@ async function newAccount() {
         setupNewSecretStorage: true, setupNewKeyBackup: true,
       });
       secretKey = null;
+      try { localStorage.removeItem(pendingKey()); } catch { /* nothing kept */ }
     },
   });
   say("Your messages are not protected yet.");

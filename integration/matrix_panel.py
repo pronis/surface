@@ -258,6 +258,16 @@ def run(tmp: Path) -> int:
               d1.js("document.getElementById('chat-key-msg').textContent") or "").lower(),
           (d1.status(), shown[:10]))
     recovery_key = shown
+    # The window reloads the page on every close: the key copied must survive it.
+    d1.cdp.call("Page.reload")
+    cockpit.until(lambda: d1.js("!!document.getElementById('chat-toggle') && "
+                                "document.getElementById('chat-key').hidden"), bool, 20)
+    time.sleep(1)
+    d1.js("document.getElementById('chat-toggle').click()")
+    again = cockpit.until(lambda: d1.js("document.getElementById('chat-key-code').textContent"),
+                          bool, 90) or ""
+    check("a reload before confirming shows the same recovery key", again == shown,
+          (shown[:10], again[:10]))
     d1.press_go()
     final = d1.wait_status(lambda s: s.startswith("Signed in") or "failed" in s or "400" in s
                            or "Error" in s)
@@ -265,6 +275,8 @@ def run(tmp: Path) -> int:
           user_id in final and "this device verified" in final and "key backup on" in final, final)
     check("the recovery key is gone from the DOM after the button",
           not d1.js("document.getElementById('chat-key-code').textContent"))
+    check("the kept recovery key is gone from storage after the button",
+          not d1.js("Object.keys(localStorage).some((k) => k.includes('pending-recovery'))"))
 
     # -- the server's side ---------------------------------------------------------
     st, keys = call(f"{base}/_matrix/client/v3/keys/query", {"device_keys": {user_id: []}}, token1)

@@ -572,8 +572,28 @@ try {
              placeholder="Recovery key" aria-label="Recovery key" hidden>
       <button id="chat-key-go" type="button">OK</button>
     </div>
-    <div id="chat-rooms" class="chat-rooms"><p class="empty">No rooms yet.</p></div>
     <p id="chat-status" class="reader-note">Not connected.</p>
+    <div id="chat-body" class="chat-body" hidden>
+      <div class="chat-side">
+        <div class="chat-new">
+          <input id="chat-friend" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="@friend:server" aria-label="Friend's Matrix id">
+          <button id="chat-new-go" type="button">New chat</button>
+          <p id="chat-new-msg" class="chat-new-msg"></p>
+        </div>
+        <div id="chat-rooms" class="chat-rooms"><p class="empty">No rooms yet.</p></div>
+      </div>
+      <div id="chat-view" class="chat-view" hidden>
+        <h3 id="chat-title" class="chat-title"></h3>
+        <div id="chat-timeline" class="chat-timeline"></div>
+        <p id="chat-notice" class="chat-notice" hidden></p>
+        <div class="chat-compose">
+          <textarea id="chat-input" rows="2" aria-label="Message"
+                    placeholder="Write a message (Enter sends, Shift+Enter for a new line)"></textarea>
+          <button id="chat-send" type="button">Send</button>
+        </div>
+      </div>
+    </div>
   </section>
 </dialog>
 

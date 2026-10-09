@@ -2928,6 +2928,20 @@ def main() -> int:
             lambda v: v == MATRIX_OFF_REASON, 10)
         if chat_status != MATRIX_OFF_REASON:
             return fail(f"the chat panel did not show the gateway's reason: {chat_status!r}")
+        # The fake gateway says Messages is off, so the room view never shows by itself
+        # (it needs matrix.ready and the real SDK; integration/matrix_chat.py drives that).
+        # Its layout is graded here with the two hidden blocks unhidden and empty.
+        cdp.evaluate("document.getElementById('chat-body').hidden = false;"
+                     " document.getElementById('chat-view').hidden = false;")
+        chat_controls = "#chat button, #chat input, #chat textarea"
+        covered = cdp.evaluate(COVERED % json.dumps(chat_controls))
+        if not covered or covered["seen"] < 6 or covered["out"]:
+            return fail(f"a messages room-view control is covered: {covered!r}")
+        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(chat_controls))
+        if not overlapping or overlapping["seen"] < 6 or overlapping["out"]:
+            return fail(f"two messages controls are drawn over each other: {overlapping!r}")
+        cdp.evaluate("document.getElementById('chat-body').hidden = true;"
+                     " document.getElementById('chat-view').hidden = true;")
         if cdp.errors:
             return fail(f"opening the messages panel logged a console error: {cdp.errors}")
         # Escape closes it for free (a native <dialog> cancels on Escape with

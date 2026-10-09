@@ -3,7 +3,8 @@
    (vendor/matrix/build.sh). P2: the panel signs in to the box's own server
    through the gateway's `/matrix` socket (matrix_tunnel.py) — the page holds
    neither the access token nor the password — then cross-signs this device and
-   sets up or restores the key backup. Rooms are P3; nothing renders them yet.
+   sets up or restores the key backup. P3: room list, timeline and composer;
+   every room it creates is encrypted, and an unencrypted room gets no composer.
    This module owns the DOM inside the #chat dialog and
    [data-surface="messages"] only; nothing else on the page imports matrix-js-sdk.
 
@@ -112,7 +113,12 @@ function elements() {
       root: $("chat"), status: $("chat-status"), close: $("chat-close"), rooms: $("chat-rooms"),
       key: $("chat-key"), msg: $("chat-key-msg"), code: $("chat-key-code"),
       input: $("chat-key-input"), go: $("chat-key-go"),
+      body: $("chat-body"), friend: $("chat-friend"), newGo: $("chat-new-go"),
+      newMsg: $("chat-new-msg"), view: $("chat-view"), title: $("chat-title"),
+      notice: $("chat-notice"), timeline: $("chat-timeline"), compose: $("chat-input"),
+      send: $("chat-send"),
     };
+    wireRooms(dialog);
     dialog.close.onclick = () => dialog.root.close();
     // The backdrop is part of the dialog element, so a click lands on it only
     // when it missed the panel — outside-to-close, same as reader.js.
@@ -159,11 +165,238 @@ async function ready() {
   const backup = await crypto.getActiveSessionBackupVersion();
   say(`Signed in as ${me.userId} · this device ${verified ? "verified" : "not verified"}`
     + ` · key backup ${backup ? "on" : "off"}`);
-  elements().rooms.innerHTML = "";
-  const p = document.createElement("p");
-  p.className = "empty";
-  p.textContent = "No rooms yet — starting a chat comes next.";
-  elements().rooms.append(p);
+  showRooms();
+}
+
+// -- rooms, timeline, composer (P3) ---------------------------------------------
+
+const MXID = /^@[^\s:@]+:[^\s:@/]+(:\d{1,5})?$/;
+const ENCRYPTION = { algorithm: "m.megolm.v1.aes-sha2" };
+const UNDECRYPTED = "Cannot decrypt this message yet.";
+
+let sdk = null; // the matrixcs namespace
+let openRoom = null; // room id shown on the right
+let roomsDrawn = false;
+let drawTimer = 0;
+const encryptedRooms = new Map(); // room id -> bool, asked of the crypto stack once
+const exhausted = new Set(); // rooms whose history is all loaded
+let loadingHistory = false;
+
+function node(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function directIds() {
+  const content = client.getAccountData("m.direct")?.getContent() || {};
+  return new Set(Object.values(content).flat());
+}
+
+const isDirect = (room) => directIds().has(room.roomId)
+  || room.getMember(me.userId)?.events.member?.getContent().is_direct === true;
+
+function showRooms() {
+  const e = elements();
+  e.body.hidden = false;
+  if (!roomsDrawn) {
+    roomsDrawn = true;
+    const again = () => { clearTimeout(drawTimer); drawTimer = setTimeout(drawAll, 50); };
+    for (const ev of [sdk.ClientEvent.Room, sdk.ClientEvent.AccountData, sdk.RoomEvent.Timeline,
+      sdk.RoomEvent.Name, sdk.RoomEvent.MyMembership, sdk.RoomEvent.Receipt,
+      sdk.RoomEvent.UnreadNotifications, sdk.RoomEvent.LocalEchoUpdated,
+      sdk.RoomEvent.TimelineReset, sdk.MatrixEventEvent.Decrypted]) client.on(ev, again);
+  }
+  drawAll();
+}
+
+function roomLabel(room) {
+  const name = room.name;
+  return name && name !== "Empty room" ? name : room.roomId;
+}
+
+function drawAll() {
+  drawList();
+  drawView();
+}
+
+function drawList() {
+  const list = elements().rooms;
+  const rooms = client.getRooms();
+  const invites = rooms.filter((r) => r.getMyMembership() === "invite");
+  const joined = rooms.filter((r) => r.getMyMembership() === "join")
+    .sort((a, b) => (isDirect(b) - isDirect(a)) || (b.getLastActiveTimestamp() - a.getLastActiveTimestamp()));
+  list.replaceChildren();
+  for (const room of invites) {
+    const row = node("div", "chat-invite");
+    row.dataset.room = room.roomId;
+    row.append(node("span", "chat-room-name", `Invitation: ${roomLabel(room)}`));
+    const accept = node("button", "", "Accept");
+    accept.onclick = () => answerInvite(room, true);
+    const decline = node("button", "", "Decline");
+    decline.onclick = () => answerInvite(room, false);
+    row.append(accept, decline);
+    list.append(row);
+  }
+  for (const room of joined) {
+    const row = node("button", "chat-room" + (room.roomId === openRoom ? " open" : ""));
+    row.type = "button";
+    row.dataset.room = room.roomId;
+    row.append(node("span", "chat-room-name", roomLabel(room)));
+    const unread = room.roomId === openRoom ? 0 : room.getUnreadNotificationCount(sdk.NotificationCountType.Total);
+    if (unread > 0) row.append(node("span", "chat-unread", String(unread)));
+    row.onclick = () => open(room.roomId);
+    list.append(row);
+  }
+  if (!invites.length && !joined.length) list.append(node("p", "empty", "No rooms yet — start a chat above."));
+}
+
+async function answerInvite(room, accept) {
+  try {
+    if (accept) {
+      const direct = isDirect(room);
+      const inviter = room.getDMInviter() || room.getMember(me.userId)?.events.member?.getSender();
+      await client.joinRoom(room.roomId);
+      if (direct && inviter) await addDirect(inviter, room.roomId);
+      open(room.roomId);
+    } else {
+      await client.leave(room.roomId);
+      await client.forget(room.roomId).catch(() => {});
+    }
+  } catch (err) {
+    say(`Could not answer the invitation: ${human(err)}`);
+  }
+}
+
+async function addDirect(userId, roomId) {
+  const content = { ...(client.getAccountData("m.direct")?.getContent() || {}) };
+  content[userId] = [...new Set([...(content[userId] || []), roomId])];
+  await client.setAccountData("m.direct", content);
+}
+
+async function open(roomId) {
+  openRoom = roomId;
+  const e = elements();
+  e.view.hidden = false;
+  e.compose.value = "";
+  if (!encryptedRooms.has(roomId)) {
+    encryptedRooms.set(roomId, await client.getCrypto().isEncryptionEnabledInRoom(roomId));
+  }
+  drawAll();
+  e.timeline.scrollTop = e.timeline.scrollHeight;
+  const room = client.getRoom(roomId);
+  if (room && room.getLiveTimeline().getEvents().length < 20) await history(room);
+  e.compose.focus();
+}
+
+function whenText(ts) {
+  const d = new Date(ts);
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return d.toDateString() === new Date().toDateString()
+    ? hm : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${hm}`;
+}
+
+function textOf(ev) {
+  if (ev.getType() === "m.room.encrypted" || ev.isDecryptionFailure()) return UNDECRYPTED;
+  return ev.getContent().body ?? UNDECRYPTED;
+}
+
+function drawView() {
+  const e = elements();
+  const room = openRoom && client.getRoom(openRoom);
+  if (!room || room.getMyMembership() !== "join") { e.view.hidden = true; return; }
+  e.view.hidden = false;
+  e.title.textContent = roomLabel(room);
+  const encrypted = encryptedRooms.get(room.roomId) === true;
+  e.notice.hidden = encrypted;
+  e.notice.textContent = encrypted ? "" : "This room is not encrypted";
+  e.compose.disabled = !encrypted;
+  e.send.disabled = !encrypted;
+  const stick = e.timeline.scrollHeight - e.timeline.scrollTop - e.timeline.clientHeight < 40;
+  e.timeline.replaceChildren();
+  let last = null;
+  for (const ev of room.getLiveTimeline().getEvents()) {
+    if (!["m.room.message", "m.room.encrypted"].includes(ev.getType())) continue;
+    const row = node("div", "chat-msg");
+    const head = node("div", "chat-msg-head");
+    head.append(node("span", "chat-msg-who", ev.sender?.name || ev.getSender()),
+      node("span", "chat-msg-time", whenText(ev.getTs())));
+    row.append(head, node("div", "chat-msg-text", textOf(ev)));
+    e.timeline.append(row);
+    last = ev;
+  }
+  if (stick) e.timeline.scrollTop = e.timeline.scrollHeight;
+  if (last && !last.isSending() && e.root.open) {
+    client.sendReadReceipt(last).catch(() => {});
+  }
+}
+
+async function history(room) {
+  if (loadingHistory || exhausted.has(room.roomId)) return;
+  loadingHistory = true;
+  const t = elements().timeline;
+  const before = [t.scrollHeight, t.scrollTop];
+  const count = room.getLiveTimeline().getEvents().length;
+  try {
+    await client.scrollback(room, 30);
+  } catch { /* the next scroll to the top tries again */ }
+  if (room.getLiveTimeline().getEvents().length === count) exhausted.add(room.roomId);
+  loadingHistory = false;
+  drawView();
+  t.scrollTop = before[1] + (t.scrollHeight - before[0]);
+}
+
+async function send() {
+  const e = elements();
+  const body = e.compose.value.replace(/\s+$/, "");
+  if (!body || !openRoom || encryptedRooms.get(openRoom) !== true) return;
+  e.compose.value = "";
+  try {
+    await client.sendMessage(openRoom, { msgtype: "m.text", body });
+  } catch (err) {
+    e.compose.value = body;
+    say(`Could not send: ${human(err)}`);
+  }
+}
+
+async function newChat() {
+  const e = elements();
+  const friend = e.friend.value.trim();
+  e.newMsg.textContent = "";
+  if (!MXID.test(friend)) {
+    e.newMsg.textContent = "Enter a full Matrix id, like @name:server.";
+    return;
+  }
+  e.newGo.disabled = true;
+  try {
+    // Every room this panel creates is encrypted; there is no option to leave it out.
+    const { room_id } = await client.createRoom({
+      is_direct: true, invite: [friend], preset: "trusted_private_chat",
+      initial_state: [{ type: "m.room.encryption", state_key: "", content: ENCRYPTION }],
+    });
+    await addDirect(friend, room_id);
+    e.friend.value = "";
+    encryptedRooms.set(room_id, true);
+    await open(room_id);
+  } catch (err) {
+    e.newMsg.textContent = `Could not start the chat: ${human(err)}`;
+  } finally {
+    e.newGo.disabled = false;
+  }
+}
+
+function wireRooms(e) {
+  e.newGo.onclick = newChat;
+  e.friend.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); newChat(); } };
+  e.send.onclick = send;
+  e.compose.onkeydown = (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+  };
+  e.timeline.onscroll = () => {
+    const room = openRoom && client?.getRoom(openRoom);
+    if (room && e.timeline.scrollTop <= 0) history(room);
+  };
 }
 
 const auth = async (makeRequest) => { await makeRequest(null); };
@@ -223,6 +456,7 @@ async function boot() {
   me = { userId: hello.userId, deviceId: hello.deviceId };
   say("Loading the encrypted chat client…");
   const { matrixcs } = await import("./vendor/matrix/matrix-sdk.mjs");
+  sdk = matrixcs;
   client = matrixcs.createClient({
     baseUrl: "https://matrix.invalid", accessToken: "via-gateway",
     userId: me.userId, deviceId: me.deviceId, fetchFn: tunnelFetch,

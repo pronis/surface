@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Hand-run check of the Messages panel's rooms, timeline and composer (P3).
+
+Not part of the gate. Needs docker, openssl, and the nginx + Tuwunel images the
+federation probe pins (pulled on first use), plus a Chrome that
+cockpit/selftest.py finds. Run from anywhere with hai-surface's interpreter:
+
+    hai-surface/.venv/bin/python hai-surface/integration/matrix_chat.py
+
+What it does (everything throwaway; containers and the network are named
+`haichat-probe-chat*`, so no other container is touched):
+  1. two federated Tuwunels A and B, set up by hai-texting/scripts/matrix-federation-probe.py's
+     own `Server` and `make_certs` (imported, not copied; throwaway CA, TLS terminators);
+  2. an owner on each made the probe's way (registration token on a throwaway server),
+     not hai_texting.matrix create_owner, which needs a host Tuwunel binary;
+  3. two real gateways (`hai-surface`), one per server, with throwaway tokens and
+     credential dirs, and two headless Chromium cockpits with fresh profiles;
+  4. both pages do the P2 key setup; then A starts a chat with B and sends, B accepts
+     the invite and reads it, B replies, A sends two lines with Shift+Enter;
+  5. raw `/rooms/{id}/messages` on A's and B's servers: every message is m.room.encrypted
+     and no plaintext appears; a room B makes unencrypted shows "This room is not
+     encrypted" on A with the composer disabled; no console error on either page.
+Every process is killed by PID and the containers, network and tmp dirs removed in a finally.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import matrix_panel as mp  # noqa: E402 - Device, spawn, wait_port, check; shares its PROCS/FAILED
+
+cockpit = mp.cockpit
+ROOT = mp.ROOT
+spec = importlib.util.spec_from_file_location(
+    "probe", mp.TEXTING / "scripts" / "matrix-federation-probe.py")
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+# Our own names: the probe's teardown() removes everything under its prefix.
+probe.PREFIX = "haichat-probe-chat"
+probe.NET = f"{probe.PREFIX}-net"
+
+FIRST, SECOND, REPLY = "hello from A", "hello from B", "hello from A line 2"
+TWO_LINES = "first line\nsecond line"
+
+
+def type_into(d, text: str) -> None:
+    d.js("document.getElementById('chat-input').focus()")
+    d.cdp.call("Input.insertText", text=text)
+
+
+def key(d, shift: bool = False) -> None:
+    ev = dict(key="Enter", code="Enter", windowsVirtualKeyCode=13, nativeVirtualKeyCode=13,
+              modifiers=8 if shift else 0, text="\r")
+    d.cdp.call("Input.dispatchKeyEvent", type="keyDown", **ev)
+    d.cdp.call("Input.dispatchKeyEvent", type="keyUp", **ev)
+
+
+def texts(d) -> list[str]:
+    return d.js("[...document.querySelectorAll('#chat-timeline .chat-msg-text')]"
+                ".map(e => e.textContent)") or []
+
+
+def has(d, want: str) -> bool:
+    return bool(cockpit.until(lambda: want in texts(d), bool, 60))
+
+
+def setup_keys(d) -> str:
+    d.wait_status(lambda s: "protected" in s or "failed" in s)
+    d.press_go()
+    return d.wait_status(lambda s: s.startswith("Signed in") or "failed" in s)
+
+
+def raw_room(server, user, room) -> tuple[list[dict], str]:
+    url = f"{server.url}/_matrix/client/v3/rooms/{probe.q(room)}/messages?dir=b&limit=100"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {server.tokens[user]}"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read().decode()
+    return json.loads(raw).get("chunk", []), raw
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="haichat-probe-chat-"))
+    try:
+        return run(tmp)
+    finally:
+        if mp.FAILED:
+            for log in sorted(tmp.glob("gateway-*.log")):
+                print(f"--- {log.name} (tail)\n" + "\n".join(log.read_text().splitlines()[-15:]))
+        for p in mp.PROCS:
+            p.send_signal(signal.SIGTERM)
+        for p in mp.PROCS:
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        probe.teardown()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run(tmp: Path) -> int:
+    probe.teardown()
+    ca = probe.make_certs(str(tmp), "ab")
+    probe.docker("network", "create", "--subnet", probe.SUBNET, probe.NET)
+    srv = {}
+    for L in "ab":
+        srv[L] = probe.Server(L, cockpit.free_port(), str(tmp), {}, None)
+        srv[L].start(srv[L].write_files(ca))
+    for s in srv.values():
+        s.wait_up()
+    A, B = srv["a"], srv["b"]
+    A.register("alice")
+    B.register("bob")
+    alice, bob = A.uid("alice"), B.uid("bob")
+
+    SimpleHTTPRequestHandler.extensions_map.update({".mjs": "text/javascript",
+                                                    ".wasm": "application/wasm"})
+
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+    site = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(ROOT / "cockpit")))
+    site.daemon_threads = True
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    site_port = site.server_address[1]
+
+    gate_token = "chat-check-token"
+    tokens = tmp / "tokens"
+    tokens.mkdir()
+    (tokens / "cockpit").write_text(gate_token)
+    (tokens / "surface").write_text("chat-check-surface")
+    home = tmp / "home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home))
+    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        env.pop(k, None)
+
+    def gateway(server, user) -> int:
+        creds = tmp / f"creds-{user}"
+        creds.mkdir()
+        (creds / "matrix-owner-token").write_text(server.tokens[user])
+        (creds / "matrix-owner-password").write_text(probe.PASSWORD)
+        port = cockpit.free_port()
+        genv = dict(env, HAI_SURFACE_PORT=str(port), HAI_TOKEN_DIR=str(tokens),
+                    HAI_TOKEN_FILE=str(tmp / "none"), HAI_SURFACE_NOTIFICATIONS_ROUTE="off",
+                    HAI_SURFACE_SESSION_LOG=str(tmp / f"sessions-{port}.db"),
+                    HAI_SURFACE_UPSTREAM="http://127.0.0.1:9", HAI_MATRIX_URL=server.url,
+                    HAI_MATRIX_CREDENTIALS=str(creds))
+        mp.spawn([str(ROOT / ".venv/bin/hai-surface")], genv, tmp / f"gateway-{user}.log")
+        mp.wait_port(port)
+        return port
+
+    gwa, gwb = gateway(A, "alice"), gateway(B, "bob")
+    da = mp.Device(tmp, "a", site_port, gwa, gate_token)
+    db = mp.Device(tmp, "b", site_port, gwb, gate_token)
+    for name, d in (("A", da), ("B", db)):
+        final = setup_keys(d)
+        mp.check(f"{name} finished the key setup", "this device verified" in final, final)
+
+    # A starts a chat with B.
+    da.js(f"document.getElementById('chat-friend').value = {json.dumps(bob)}")
+    da.js("document.getElementById('chat-new-go').click()")
+    cockpit.until(lambda: da.js("document.getElementById('chat-title').textContent"), bool, 30)
+    mp.check("A's new chat opens a conversation",
+             not da.js("document.getElementById('chat-view').hidden"))
+    type_into(da, FIRST)
+    key(da)
+    mp.check("A sees its own message", has(da, FIRST), texts(da))
+
+    # B sees the invite, accepts, reads.
+    got = cockpit.until(
+        lambda: db.js("document.querySelectorAll('#chat-rooms .chat-invite').length"), bool, 60)
+    mp.check("B sees the invite at the top of its list", bool(got))
+    db.js("document.querySelector('#chat-rooms .chat-invite button').click()")
+    mp.check("B reads 'hello from A' in plain text", has(db, FIRST), texts(db))
+    mp.check("B's message shows the sender and a time",
+             bool(db.js("(() => { const m = document.querySelector('#chat-timeline .chat-msg');"
+                        " return /^\\S.*\\d\\d:\\d\\d$/.test(m.querySelector('.chat-msg-head')"
+                        ".textContent); })()")))
+    dm = db.js("document.querySelector('#chat-rooms .chat-room.open')?.textContent") or ""
+    mp.check("B's list shows the DM under the friend's name, no invite left",
+             "alice" in dm and db.js("document.querySelectorAll('#chat-rooms .chat-invite').length")
+             == 0, dm)
+
+    # B replies; A reads.
+    type_into(db, SECOND)
+    key(db)
+    mp.check("A reads 'hello from B'", has(da, SECOND), texts(da))
+
+    # A sends two lines with Shift+Enter.
+    type_into(da, "first line")
+    key(da, shift=True)
+    type_into(da, "second line")
+    key(da)
+    mp.check("B receives both lines in one message", has(db, TWO_LINES), texts(db))
+    mp.check("the composer is empty after sending",
+             da.js("document.getElementById('chat-input').value") == "")
+
+    # Server side: ciphertext only, on both stores.
+    # Each server also holds its own admin room (the first account gets one);
+    # the DM is the shared one.
+    rooms_a = A.api("GET", "/joined_rooms", user="alice")[1].get("joined_rooms", [])
+    rooms_b = B.api("GET", "/joined_rooms", user="bob")[1].get("joined_rooms", [])
+    shared = sorted(set(rooms_a) & set(rooms_b))
+    mp.check("the DM is on both servers", len(shared) == 1, (rooms_a, rooms_b))
+    rooms_a = shared
+    room = rooms_a[0]
+    for name, server, user in (("A", A, "alice"), ("B", B, "bob")):
+        chunk, raw = raw_room(server, user, room)
+        msgs = [e for e in chunk if e["type"] in ("m.room.message", "m.room.encrypted")]
+        mp.check(f"{name}'s store: all {len(msgs)} message events are m.room.encrypted",
+                 len(msgs) == 3 and all(e["type"] == "m.room.encrypted" for e in msgs),
+                 [e["type"] for e in msgs])
+        mp.check(f"{name}'s store: no plaintext in the raw response",
+                 not any(t in raw for t in (FIRST, SECOND, "first line", "second line")))
+    direct = A.api("GET", f"/user/{probe.q(alice)}/account_data/m.direct", user="alice")[1]
+    mp.check("A's m.direct names the room under B's id", room in direct.get(bob, []), direct)
+
+    # An unencrypted room made elsewhere: no composer.
+    plain = B.create_room("bob", [alice], encrypted=False)
+    cockpit.until(lambda: da.js(
+        f"!!document.querySelector('#chat-rooms .chat-invite[data-room={json.dumps(plain)}]')"),
+        bool, 60)
+    da.js("document.querySelector('#chat-rooms .chat-invite"
+          f"[data-room={json.dumps(plain)}] button').click()")
+    shown = cockpit.until(
+        lambda: da.js("document.getElementById('chat-notice').textContent"), bool, 30)
+    mp.check("an unencrypted room says so and disables the composer",
+             shown == "This room is not encrypted"
+             and da.js("document.getElementById('chat-input').disabled")
+             and da.js("document.getElementById('chat-send').disabled"), shown)
+
+    for name, d in (("A", da), ("B", db)):
+        mp.check(f"no console error on {name}'s page", not d.cdp.errors, d.cdp.errors[:2])
+
+    print("PASS" if not mp.FAILED else f"FAIL: {', '.join(mp.FAILED)}")
+    return 1 if mp.FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

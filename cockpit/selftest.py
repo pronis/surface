@@ -2116,6 +2116,21 @@ def main() -> int:
         if sorted(ranked) != sorted(newest) or ranked[0] not in urgent \
                 or cdp.evaluate("document.getElementById('stream-sort').textContent") != "priority":
             return fail(f"sorting by priority did not lead with what needs the owner: {ranked}")
+        # Unread next: the notices not yet seen lead. app0, the newest, turns
+        # seen while the list is sorted so, and drops behind app1 and app2.
+        notices = ("[...document.querySelectorAll('#stream .row')]"
+                   ".filter(r => r.dataset.kind === 'notice')"
+                   ".map(r => r.querySelector('.label').textContent"
+                   " + (r.classList.contains('seen') ? ':seen' : ''))")
+        cdp.evaluate("document.getElementById('stream-sort').click()")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification.seen", "value": {"id": 100}}).encode(),
+            mask=False)
+        want = ["app1", "app2", "app0:seen", "app3:seen"]
+        unread = until(lambda: cdp.evaluate(notices), lambda v: v == want, 5)
+        if unread != want or cdp.evaluate("document.getElementById('stream-sort').textContent") != "unread" \
+                or cdp.evaluate(order)[0] != "notice:1":
+            return fail(f"sorting by unread did not lead with the unseen notices: {unread}")
         cdp.evaluate("document.getElementById('stream-sort').click()")
         back = until(lambda: cdp.evaluate(order), lambda v: v == newest, 5)
         if back != newest:

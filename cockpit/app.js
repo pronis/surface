@@ -435,13 +435,20 @@ const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in
 
 /* "priority" lists by the notice's own importance (translate.importance, 0-3),
    newest first within a level; a row the owner has to act on ranks with a
-   direct message, every other row with an ordinary notice. */
+   direct message, every other row with an ordinary notice. "unread" lists the
+   notices not yet seen first (.seen), then every other row newest first. */
 const STREAM_SORT = "hai.activity-sort";
 const ACT_ON = new Set(["approval", "error", "security"]);
 let streamSort = "time";
-try { if (localStorage.getItem(STREAM_SORT) === "priority") streamSort = "priority"; } catch { /* private mode */ }
+const SORTS = ["time", "priority", "unread"];
+try { const kept = localStorage.getItem(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; } catch { /* private mode */ }
 let rowSeq = 0;
-const ahead = (a, b) => (streamSort === "priority" && a._rank !== b._rank ? a._rank > b._rank : a._seq > b._seq);
+const unread = (r) => r.classList.contains("kind-notice") && !r.classList.contains("seen");
+function ahead(a, b) {
+  if (streamSort === "priority" && a._rank !== b._rank) return a._rank > b._rank;
+  if (streamSort === "unread" && unread(a) !== unread(b)) return unread(a);
+  return a._seq > b._seq;
+}
 
 /* A row's kind is a mark, not a word: the word on every notice said nothing.
    Its colour is the kind's, and a notice's is its importance (style.css);
@@ -519,12 +526,15 @@ el.stream.addEventListener("click", (e) => {
 
 function sortStream() {
   const btn = $("stream-sort");
-  btn.textContent = streamSort === "priority" ? "priority" : "newest";
-  btn.setAttribute("aria-pressed", String(streamSort === "priority"));
+  btn.textContent = streamSort === "time" ? "newest" : streamSort;
+  btn.setAttribute("aria-pressed", String(streamSort !== "time"));
   el.stream.append(...[...el.stream.children].sort((a, b) => (ahead(a, b) ? -1 : 1)));
 }
+// A row turning seen while sorted by unread drops below the ones still unread.
+new MutationObserver(() => { if (streamSort === "unread") sortStream(); })
+  .observe(el.stream, { subtree: true, attributeFilter: ["class"] });
 $("stream-sort").addEventListener("click", () => {
-  streamSort = streamSort === "priority" ? "time" : "priority";
+  streamSort = SORTS[(SORTS.indexOf(streamSort) + 1) % SORTS.length];
   try { localStorage.setItem(STREAM_SORT, streamSort); } catch { /* private mode: this session only */ }
   sortStream();
 });

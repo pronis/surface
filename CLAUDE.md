@@ -138,6 +138,7 @@ own rules are in `../CLAUDE.md`.
 
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
 - A cockpit check that fails differently on each run under load is a page timer stalled by the swiftshader screenshot: raise that check's `until` bound, never `app.js`'s timing.
+- Before blaming your change for a red leg while a peer's gate runs, run that leg on HEAD in a throwaway `git worktree` with its own venv (a shared `.venv` symlink breaks the service); same failure means load, not code.
 - A check's browser runs with `--mute-audio` and its window with `--mute` (which also skips `window/music.py`'s player); a new check that opens either does the same.
 - `./.conductor-check <leg>...` runs only the named legs and closes `PARTIAL OK`; only the no-argument run is the gate, and only its closing line is quoted.
 - A failing cockpit leg still leaves its `python3 selftest.py` and `chrome-headless-shell` running; they no longer block the next run, but kill them by pid.

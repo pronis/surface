@@ -1930,6 +1930,8 @@ def main() -> int:
     shot = Path(tempfile.gettempdir()) / "cockpit-selftest.png"
     browser = subprocess.Popen(
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+         # A check plays the morning music; it must never reach the speakers.
+         "--mute-audio",
          "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
          # A headless profile has no getUserMedia permission prompt to answer
@@ -4016,6 +4018,14 @@ def main() -> int:
                 if not until(lambda: any(t["key"] == "install" for t in TERMINAL_STATE),
                              bool, 5):
                     return fail("the fake never recorded the installer's session")
+                # The page notices `done` only as a change on a tab it already holds
+                # by name, so it must have heard the running session first.
+                _terminal_broadcast()
+                if not until(lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".some(b => b.textContent === 'install' && b.dataset.state)"),
+                        bool, 10):
+                    return fail("the page never learned the installer's session")
                 SETUP_FINISHED.set()
                 with TERMINAL_LOCK:
                     for sess in TERMINAL_STATE:

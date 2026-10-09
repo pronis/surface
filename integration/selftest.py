@@ -296,6 +296,8 @@ def main() -> int:
     shot = Path(tempfile.gettempdir()) / "hai-integration.png"
     browser = subprocess.Popen(
         [cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+         # A check plays the morning music; it must never reach the speakers.
+         "--mute-audio",
          "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
          "--window-size=1440,900", f"--user-data-dir={profile}",

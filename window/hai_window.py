@@ -360,6 +360,7 @@ def parse_args(argv=None):
         help="monitor index to anchor to; -1 is the primary one",
     )
     p.add_argument("--screenshot", metavar="PNG", help="write the window's pixels here once loaded")
+    p.add_argument("--mute", action="store_true", help="play no sound (the checks)")
     p.add_argument(
         "--exit-after", type=float, default=0.0, help="quit after N seconds; 0 runs until closed"
     )
@@ -477,6 +478,7 @@ def main(argv=None):
         return True
 
     view = WebKit2.WebView()
+    view.set_is_muted(args.mute)
     # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
     # and keeps serving the avatar page it read the first time — an edit to

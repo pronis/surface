@@ -323,6 +323,7 @@ def main():
             "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
             "--screenshot", str(shot),
             "--exit-after", "120",
+            "--mute",
         ],
         stdout=log,
         stderr=subprocess.STDOUT,

@@ -245,6 +245,8 @@ def main():
     profile = tempfile.mkdtemp(prefix="cockpit-loadtime-")
     browser = subprocess.Popen(
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+         # A check plays the morning music; it must never reach the speakers.
+         "--mute-audio",
          "--ozone-platform=headless", "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={DEBUG_PORT}", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -818,6 +818,10 @@ button[disabled] { cursor: default; opacity: .5; }
    the "?" (its last item) landed under the absolute Close and took no clicks. */
 .chat-actions { position: absolute; top: 12px; right: 34px; }
 .chat-panel > h2 > .doc-btn { position: absolute; top: 8px; right: 8px; margin: 0; }
+.chat-key { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 10px 0; }
+.chat-key[hidden] { display: none; }
+.chat-key code { user-select: all; word-break: break-all; padding: 8px 10px; border: 1px solid var(--edge); }
+.chat-key input { width: min(100%, 32em); }
 .chat-rooms { flex: 1 0 auto; min-height: 60px; margin: 10px 0 14px; }
 
 /* One turn of a conversation. The role is the gutter, so the eye runs down the

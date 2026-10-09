@@ -565,8 +565,15 @@ try {
     <div class="reader-actions chat-actions">
       <button id="chat-close" type="button">Close <kbd>Esc</kbd></button>
     </div>
+    <div id="chat-key" class="chat-key" hidden>
+      <p id="chat-key-msg"></p>
+      <code id="chat-key-code" hidden></code>
+      <input id="chat-key-input" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Recovery key" aria-label="Recovery key" hidden>
+      <button id="chat-key-go" type="button">OK</button>
+    </div>
     <div id="chat-rooms" class="chat-rooms"><p class="empty">No rooms yet.</p></div>
-    <p id="chat-status" class="reader-note">Not connected — the homeserver is not configured yet.</p>
+    <p id="chat-status" class="reader-note">Not connected.</p>
   </section>
 </dialog>
 

@@ -474,6 +474,8 @@ SETUP_FINISHED = threading.Event()
 # leg reads to prove stopping the microphone sent the transcript as a turn
 # rather than leaving it in the compose box.
 chat_frames: list[dict] = []
+#: What the fake gateway's /matrix socket says when Messages is off.
+MATRIX_OFF_REASON = "Messages is not set up on this box."
 
 # Phase 3's layout leg: a document the shipped layout-default.json's own
 # pages/ids/rows, so every other assertion below (the five mode buttons, which
@@ -638,6 +640,8 @@ class Handler(BaseHTTPRequestHandler):
         # param, so it has to be routed here rather than reusing websocket().
         if path == "/ws/terminal":
             return self.terminal_websocket()
+        if path == "/ws/matrix":
+            return self.matrix_websocket()
         if path == "/selftest/voice-toggle":
             # The global hotkey, faithfully: something outside the page asks the
             # gateway to toggle the microphone, and the page learns of it as an
@@ -974,6 +978,20 @@ class Handler(BaseHTTPRequestHandler):
                 "decision": message["decision"], "tool": "shell.run",
             }):
                 send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+
+    def matrix_websocket(self) -> None:
+        # matrix_tunnel.py's "off" answer: the page sends its token, hears why
+        # Messages is unavailable, and the socket closes.
+        self.wfile.write(
+            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            b"Sec-WebSocket-Accept: " + accept_key(self.headers["Sec-WebSocket-Key"]).encode()
+            + b"\r\n\r\n"
+        )
+        self.wfile.flush()
+        recv_frame(self.rfile)
+        send_frame(self.connection, json.dumps(
+            {"type": "matrix.off", "reason": MATRIX_OFF_REASON}).encode(), mask=False)
+        send_frame(self.connection, b"\x03\xe8", mask=False, opcode=0x8)
 
     def terminal_websocket(self) -> None:
         # Same upgrade, a much smaller wire: one launcher is enough for the
@@ -2902,18 +2920,16 @@ def main() -> int:
             return fail(f"a messages dialog button is covered by another one: {covered!r}")
         shot.with_name("cockpit-selftest-chat.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        # The panel lazy-imports the vendored matrix-js-sdk bundle only now, and
-        # calls its Rust crypto's wasm init — this is the real build.sh output
-        # served over this leg's own HTTP root, not a stub.
+        # The panel opens the gateway's /matrix socket and prints why Messages is
+        # off; the vendored SDK (and its wasm) is only loaded after matrix.ready,
+        # which integration/matrix_panel.py proves against a real server.
         chat_status = until(
             lambda: cdp.evaluate("document.getElementById('chat-status').textContent"),
-            lambda v: bool(v) and "Loading" not in v, 15)
-        if not chat_status or "Encryption ready" not in chat_status:
-            return fail(f"the vendored SDK's wasm crypto did not report ready: {chat_status!r}")
-        if "the homeserver is not configured yet" not in chat_status:
-            return fail(f"the chat status dropped the baseline homeserver line: {chat_status!r}")
+            lambda v: v == MATRIX_OFF_REASON, 10)
+        if chat_status != MATRIX_OFF_REASON:
+            return fail(f"the chat panel did not show the gateway's reason: {chat_status!r}")
         if cdp.errors:
-            return fail(f"loading the vendored matrix SDK logged a console error: {cdp.errors}")
+            return fail(f"opening the messages panel logged a console error: {cdp.errors}")
         # Escape closes it for free (a native <dialog> cancels on Escape with
         # no code of this page's own) — proven directly against a real key
         # press rather than the close button, since that is the one path

@@ -211,7 +211,7 @@ ENGINE = {
             {"id": "imap:<1@x>", "headers": {
                 "from": "Ada <ada@x.org>", "to": "me@example.com",
                 "subject": "deadline today", "date": "Fri, 09 Oct 2026 07:00:00 +0200"}},
-            {"id": "imap:<2@x>", "headers": {
+            {"id": "imap:<2@x>", "read": True, "headers": {
                 "from": "news@x.org", "to": "me@example.com", "subject": "weekly",
                 "list-id": "<weekly.x.org>",
                 # A folded value cannot add a header of its own.
@@ -237,6 +237,7 @@ def test_engine_accounts_come_first_and_replace_the_same_thunderbird_address():
     assert (letter["from"], letter["personal"], letter["urgent"]) == ("Ada", 2, True)
     assert letter["date"] == "2026-10-09T07:00:00+02:00"
     assert (listing["personal"], listing["urgent"]) == (0, False)
+    assert (letter["read"], listing["read"]) == (False, True)
 
 
 def test_an_engine_error_keeps_thunderbird_and_says_so():

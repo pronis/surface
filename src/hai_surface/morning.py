@@ -101,7 +101,8 @@ def with_engine(mail: dict, engine: dict) -> dict:
 
 def _engine_account(entry: dict, fetched: str | None) -> dict:
     reached = bool(entry.get("reached"))
-    messages = [_engine_message(m["headers"]) for m in entry.get("messages") or []
+    messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True}
+                for m in entry.get("messages") or []
                 if isinstance(m, dict) and isinstance(m.get("headers"), dict)]
     return {"name": str(entry.get("account", "")), "source": "engine", "offline": reached,
             "synced": fetched if reached else None, "messages": messages}

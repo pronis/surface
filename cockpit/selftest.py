@@ -383,6 +383,10 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False, "text": ""},
 }
 JOURNAL_SAVES: list[str] = []
+#: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
+#: no summary yet, so its newest subject stands in. Markup proves it renders as text.
+WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
+             "repos": {"hai-os": "One and two <img src=x> landed."}}
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
 #: and the lists the page asked it to archive. One fact is markup, to prove it
 #: renders as text.
@@ -845,6 +849,10 @@ class Handler(BaseHTTPRequestHandler):
                 linus = MORNING_VIEW["mail"]["accounts"][0]["messages"][1]
                 keys = [f"{linus['date']}|{linus['from']}|{linus['subject']}"]
                 reply = {"type": "CUSTOM", "name": "mail.ranked", "value": {"keys": keys}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "work":
+                reply = {"type": "CUSTOM", "name": "work.read", "value": WORK_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "day":
@@ -2128,8 +2136,8 @@ def main() -> int:
             mask=False)
         want = ["app1", "app2", "app0:seen", "app3:seen"]
         unread = until(lambda: cdp.evaluate(notices), lambda v: v == want, 5)
-        if unread != want or cdp.evaluate("document.getElementById('stream-sort').textContent") != "unread" \
-                or cdp.evaluate(order)[0] != "notice:1":
+        sort_label = cdp.evaluate("document.getElementById('stream-sort').textContent")
+        if unread != want or sort_label != "unread" or cdp.evaluate(order)[0] != "notice:1":
             return fail(f"sorting by unread did not lead with the unseen notices: {unread}")
         cdp.evaluate("document.getElementById('stream-sort').click()")
         back = until(lambda: cdp.evaluate(order), lambda v: v == newest, 5)
@@ -3271,8 +3279,16 @@ def main() -> int:
         dusk = until(lambda: cdp.evaluate(
             "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"
             "  .map((r) => r.textContent),"
-            " repos: [...document.querySelectorAll('#day-list .day-repo')]"
+            " repos: [...document.querySelectorAll('#day-list .day-repo-head')]"
             "  .map((r) => r.textContent),"
+            " resumes: [...document.querySelectorAll('#day-list .day-repo-resume')]"
+            "  .map((r) => r.textContent),"
+            " overall: document.querySelector('#day-list .day-overall')?.textContent,"
+            " opened: [...document.querySelectorAll('#day-list details.day-repo')]"
+            "  .map((d) => d.open),"
+            " shown_rows: [...document.querySelectorAll('#day-list .mail-row')]"
+            "  .filter((r) => r.checkVisibility()).length,"
+            " injected_work: document.querySelectorAll('#day-list img').length,"
             " note: document.querySelector('#day-list .mail-row .mail-subject')?.textContent,"
             " mail: !document.getElementById('mail-list').hidden,"
             " synced: !document.getElementById('mail-synced').hidden,"
@@ -3283,10 +3299,20 @@ def main() -> int:
             " injected_brief: document.querySelectorAll('#reflection img').length,"
             " brief: document.getElementById('dawn-brief').textContent,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: d["journal"] and len(d["rows"]) >= 7 and d["reflection"], 5)
+            lambda d: d["journal"] and len(d["rows"]) >= 7 and d["reflection"] and d["overall"], 5)
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
                     "1 coding and research run"]
         want_repos = ["hai-os: 2 commits, 3 files +40 −2", "loci: 1 commit, 1 file +5 −0"]
+        if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
+                or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
+                or dusk["opened"] != [False, False] or dusk["shown_rows"] != 5):
+            return fail(f"the repositories are not closed lines carrying their summary: {dusk}")
+        cdp.evaluate("document.querySelector('#day-list details.day-repo > summary').click()")
+        commit_rows = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#day-list .mail-row')]"
+            ".filter((r) => r.checkVisibility()).length"), lambda n: n == 7, 5)
+        if commit_rows != 7:
+            return fail(f"opening a repository did not show its two commits: {commit_rows} rows")
         if (dusk["rows"][:7] != want_day or dusk["repos"] != want_repos
                 or dusk["note"] != "why one" or dusk["mail"] or dusk["synced"]
                 or not dusk["journal"]):

@@ -642,6 +642,10 @@ class Gateway:
             # The owner's rewrite of that text; answered as the text itself.
             await self.private(connection, "brief.read", lambda: self.edit_brief(
                 client, message.get("part"), message.get("text")))
+        elif kind == "work":
+            # One local-model summary per repository committed to today (brief.work).
+            self._background(self.private(
+                connection, "work.read", lambda: self.read_work(client)))
         elif kind == "mail.rank":
             # Which mail the local model would show first (brief.important).
             self._background(self.private(
@@ -877,6 +881,12 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not edit the brief")
         return brief.edit(part, text)
 
+    def read_work(self, client):
+        # Commit text is the owner's, and it spends the local model: the cockpit alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not read the work")
+        return brief.work(token_for(self.config.tokens, SURFACE))
+
     def rank_mail(self, client):
         # Mail is the owner's and strangers' text: the cockpit alone.
         if client.principal != COCKPIT:
@@ -898,7 +908,7 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not write the journal")
         if not isinstance(text, str) or not isinstance(base, str):
             raise ValueError("journal.save needs a text and its base")
-        return day.save(text, base, reflection=brief.reflection())
+        return day.save(text, base, reflection=brief.reflection(), work=brief.work_cached())
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None

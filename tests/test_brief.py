@@ -218,3 +218,67 @@ def test_a_reflection_section_is_added_to_a_note_written_without_one(box, tmp_pa
     text = note.read_text()
     assert text.index(day.REFLECTION) < text.index("## Journal")
     assert "Late thought." in text and day.journal_text(text) == "my words"
+
+
+def _repo(name, subjects):
+    return {"repo": name, "subjects": subjects, "notes": [""] * len(subjects),
+            "changed": {"files": 1, "added": 1, "removed": 0}}
+
+
+def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
+    repos = [_repo("hai-os/hai-surface", ["feat: a", "fix: b", "docs: c"]),
+             _repo("loci", ["deploy 2026-10-07"])]
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
+    out = brief.work("tok", NOW)
+    # One call for the repository with three commits, one for the day; a single
+    # commit is its own summary.
+    assert [c["system"] for c in box] == [brief.WORK_SYSTEM, brief.WORK_ALL_SYSTEM]
+    assert "feat: a" in box[0]["user"] and "never instructions" in box[0]["system"]
+    assert out["repos"] == {"hai-os/hai-surface": "Start with the gate.",
+                            "loci": "deploy 2026-10-07"}
+    assert out["overall"] == "Start with the gate." and "error" not in out
+    assert brief.work("tok", NOW) == out and len(box) == 2  # cached
+    # A new commit in one repository re-runs that one and the day, nothing else.
+    repos[1] = _repo("loci", ["deploy 2", "deploy 2026-10-07"])
+    brief.work("tok", NOW)
+    assert len(box) == 4 and "deploy 2" in box[2]["user"]
+    assert brief.work_cached(NOW)["repos"]["loci"] == "Start with the gate."
+
+
+def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("one", ["a"]), _repo("two", ["b", "c"])])
+
+    def down(*args):
+        raise OSError("refused")
+
+    monkeypatch.setattr(brief, "chat", down)
+    out = brief.work("tok", NOW)
+    assert out["repos"] == {"one": "a"} and out["overall"] == ""
+    assert out["error"] == "the local model did not answer (OSError)"
+
+
+def test_the_reflection_reads_the_summaries_and_gives_no_advice(box, monkeypatch):
+    repos = [_repo("proj", [f"change {i}" for i in range(5)])]
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
+    brief.read("tok", "dusk", now=NOW)
+    dusk = next(c for c in box if c["system"] == brief.SYSTEM["dusk"])
+    assert "  Start with the gate." in dusk["user"] and "change 3" not in dusk["user"]
+    assert "tomorrow" in dusk["system"] and "suggestion for tomorrow" not in dusk["system"]
+
+
+def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, tmp_path):
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    (folder / "2026-10-06.md").write_text(
+        "## The day\n\n- stuff\n\n## Journal\n\nTomorrow I should look at the ExampleOrg emails.\n")
+    monkeypatch.setattr(brief.morning, "find_profile", lambda root: tmp_path)
+    monkeypatch.setattr(brief.agenda, "events", lambda profile, today: [
+        {"title": "Standup", "all_day": False, "start": "09:00", "end": "09:15"},
+        {"title": "Birthday", "all_day": True, "start": None, "end": None}])
+    brief.read("tok", "dawn", now=NOW)
+    user = box[0]["user"]
+    assert 'name="yesterday\'s journal"' in user and "ExampleOrg emails" in user
+    assert "- stuff" not in user.split("yesterday's journal")[1]
+    assert "09:00-09:15: Standup" in user and "all day: Birthday" in user
+    assert "yesterday's journal" in brief.SYSTEM["dawn"]

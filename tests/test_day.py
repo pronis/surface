@@ -188,3 +188,14 @@ def test_tabs_are_brave_window_titles_with_time(monkeypatch):
     assert web["tabs"] == [["Docs", 900], ["Mail", 120]]
     assert "Docs" in day.summary({"activity": None, "commits": [], "browsing": web,
                                   "runs": {"count": 0, "cost_usd": 0}})
+
+
+def test_the_note_tells_a_repository_by_its_summary_when_it_has_one():
+    view = {"activity": None, "browsing": None, "runs": {"count": 0, "cost_usd": 0},
+            "commits": [{"repo": "a", "subjects": ["x", "y"], "notes": ["", ""],
+                         "changed": {}},
+                        {"repo": "b", "subjects": ["z"], "notes": [""], "changed": {}}]}
+    text = day.summary(view, {"repos": {"a": "A moved."}, "overall": "The day moved."})
+    assert text.splitlines() == ["- 3 commits in 2 repositories: The day moved.",
+                                 "  - a (2): A moved.", "  - b: z"]
+    assert day.summary(view).splitlines()[1] == "  - a: x; y"

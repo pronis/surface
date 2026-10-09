@@ -826,6 +826,29 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
         assert asked == []
 
 
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+async def test_only_the_cockpit_has_the_work_summarised(monkeypatch, token, allowed):
+    """It hands the owner's commits to the model and spends its time: no coding agent may ask."""
+    asked = []
+    monkeypatch.setattr(brief, "work", lambda *args: asked.append(args) or {"repos": {}})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "work"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "work.read"
+    if allowed:
+        assert answer["value"] == {"repos": {}}
+        assert asked == [("surface-secret",)]
+    else:
+        assert "may not read the work" in answer["value"]["error"]
+        assert asked == []
+
+
 async def test_a_slow_read_on_load_does_not_hold_up_the_asks_behind_it(monkeypatch):
     """A page asks for a dozen things on load and the socket takes them in turn.
 

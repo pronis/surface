@@ -247,16 +247,23 @@ def _hours(seconds: int) -> str:
     return f"{h} h {m:02d}" if h else f"{m} min"
 
 
-def summary(day: dict) -> str:
-    """The day as Markdown bullets, for the head of the journal note."""
+def summary(day: dict, work: dict | None = None) -> str:
+    """The day as Markdown bullets, for the head of the journal note. `work` is
+    `brief.work`'s summaries: a repository that has one is told by it, not by
+    its commit subjects."""
+    resumes = (work or {}).get("repos") or {}
     lines = []
     if day["activity"]:
         apps = ", ".join(a for a, _ in day["activity"]["apps"][:3])
         lines.append(f"- {_hours(day['activity']['active_s'])} at the desk, mostly in {apps}.")
     total = sum(len(r["subjects"]) for r in day["commits"])
     if total:
-        lines.append(f"- {total} commits in {len(day['commits'])} repositories:")
+        lines.append(f"- {total} commits in {len(day['commits'])} repositories"
+                     + (f": {work['overall']}" if (work or {}).get("overall") else ":"))
         for r in day["commits"]:
+            if resumes.get(r["repo"]):
+                lines.append(f"  - {r['repo']} ({len(r['subjects'])}): {resumes[r['repo']]}")
+                continue
             lines.append(f"  - {r['repo']}: " + "; ".join(r["subjects"][:5])
                          + (f" (+{len(r['subjects']) - 5} more)" if len(r["subjects"]) > 5 else ""))
     web = day.get("browsing")
@@ -271,7 +278,7 @@ def summary(day: dict) -> str:
 
 
 def save(text: str, base: str = "", now: datetime | None = None,
-         reflection: str | None = None) -> dict:
+         reflection: str | None = None, work: dict | None = None) -> dict:
     """Write `text` as the day's `## Journal` section. `base` is the section as
     the page last read it; a note whose section differs is left alone and its
     section returned as `conflict`, so the page can show it and ask again."""
@@ -301,7 +308,7 @@ def save(text: str, base: str = "", now: datetime | None = None,
     machine = f"{REFLECTION}\n\n{reflection}\n\n" if reflection else ""
     body = (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
             f'categories: ["[[{folder.name}]]"]\n---\n\n'
-            f"## The day\n\n{summary(read(now))}\n\n{machine}"
+            f"## The day\n\n{summary(read(now), work)}\n\n{machine}"
             f"## Journal\n\n{text}\n")
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:

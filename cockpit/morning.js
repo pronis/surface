@@ -49,6 +49,8 @@
      -> {"type":"brief.edit", part, text}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
    and picks the mail to show first, by number only, cached on the set of mail:
+     -> {"type":"work"}  (after a day.read whose commit count moved)
+     <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, error?}
      -> {"type":"mail.rank"}
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
    The direction (dawn, with the day's quote) sits under the greeting; the
@@ -124,6 +126,12 @@ let graph = null;
 let playing = false;
 let bootAt = 0;
 let lastDay = null;
+// work.read: one summary per repository, and the day's work as a whole.
+let lastWork = null;
+// The commit count the last {type:"work"} was sent for: ask again only when it moves.
+let workAskedFor = -1;
+// Repositories the owner opened; a refresh redraws the list and keeps them open.
+const openRepos = new Set();
 // The text the last journal.save sent, recorded as the base once it lands.
 let journalSent = "";
 // When that save went out, 0 once answered: one save at a time, since the next
@@ -502,7 +510,8 @@ function brief(mail) {
   const inboxes = new Set(fresh.map((m) => m.account)).size;
   let line = !fresh.length
     ? "Nothing new in the mail since last night."
-    : `${fresh.length} new since last night${inboxes > 1 ? `, across ${inboxes} inboxes` : ""}.`;
+    : `${fresh.length} new since last night${inboxes > 1 ? `, across ${inboxes} inboxes` : ""}`
+      + `${fresh.some((m) => m.read) ? `, ${fresh.filter((m) => !m.read).length} still unread` : ""}.`;
   const newest = Math.max(...offline.map((a) => Date.parse(a.synced) || 0));
   if (Date.now() - newest > STALE_MS) line += ` Thunderbird last fetched ${ago(Date.now() - newest)}.`;
   return line;
@@ -520,13 +529,14 @@ function renderMail(mail) {
   const cut = overnightCutoff();
   const key = (m) => `${m.date}|${m.from}|${m.subject}`;
   // The model's picks first, in its order; then, within "since last night" and
-  // "earlier", by personal (a person writing to you 2, a group thread 1, a list or
-  // robot 0) plus one if urgent: an urgent letter, then a letter or an urgent thread.
+  // "earlier", unread before read, then by personal (a person writing to you 2, a
+  // group thread 1, a list or robot 0) plus one if urgent: an urgent letter, then a
+  // letter or an urgent thread.
   const rank = (m) => { const i = important.indexOf(key(m)); return i < 0 ? Infinity : i; };
   const fresh = (m) => (m.date && new Date(m.date) >= cut ? 0 : 1);
   const weight = (m) => (m.personal ?? 1) + (m.urgent ? 1 : 0);
   rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y))
-    || fresh(x) - fresh(y) || weight(y) - weight(x));
+    || fresh(x) - fresh(y) || Number(!!x.read) - Number(!!y.read) || weight(y) - weight(x));
   const items = [];
   let section = null;
   rows.forEach((m, i) => {
@@ -783,9 +793,9 @@ function renderBrief() {
 // The day in the mail panel's place, in the mail rows' own shape.
 function renderDay(d) {
   const items = [];
-  const row = (title, right, sub) => {
+  const row = (title, right, sub, into = items) => {
     const li = node("li", "mail-row");
-    li.style.setProperty("--i", String(items.length));
+    li.style.setProperty("--i", String(into.length));
     const top = node("div", "mail-top");
     top.append(node("b", "mail-from", title), node("span", "mail-when", right));
     li.append(top);
@@ -794,21 +804,40 @@ function renderDay(d) {
       bottom.append(node("span", "mail-subject", sub));
       li.append(bottom);
     }
-    items.push(li);
+    into.push(li);
   };
   if (d.commits.length) {
     items.push(node("li", "mail-section", "Work"));
-    // Each repository, how much it moved, then its commits newest first, each
+    if (lastWork?.overall) items.push(node("li", "day-overall", lastWork.overall));
+    // Each repository is one closed line: its name, how much it moved and the
+    // model's summary of it. Opening it lists its commits newest first, each
     // with the first line of its body under the subject.
     for (const r of d.commits) {
       const c = r.changed;
       const n = (k, word) => `${k} ${word}${k === 1 ? "" : "s"}`;
       const size = c ? `, ${n(c.files, "file")} +${c.added} −${c.removed}` : "";
-      items.push(node("li", "mail-section day-repo", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`));
-      r.subjects.slice(0, DAY_COMMITS).forEach((subject, i) => row(subject, "", r.notes?.[i] || ""));
+      const details = document.createElement("details");
+      details.className = "day-repo";
+      details.open = openRepos.has(r.repo);
+      details.addEventListener("toggle", () => {
+        if (details.open) openRepos.add(r.repo); else openRepos.delete(r.repo);
+      });
+      const summary = document.createElement("summary");
+      summary.append(node("span", "day-repo-head", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`));
+      const resume = lastWork?.repos?.[r.repo];
+      // Until the model has answered, the newest subject stands in, dimmed.
+      summary.append(node("span", `day-repo-resume${resume ? "" : " pending"}`, resume || r.subjects[0]));
+      const commits = [];
+      r.subjects.slice(0, DAY_COMMITS).forEach((subject, i) => row(subject, "", r.notes?.[i] || "", commits));
       if (r.subjects.length > DAY_COMMITS) {
-        items.push(node("li", "day-more", `and ${r.subjects.length - DAY_COMMITS} more`));
+        commits.push(node("li", "day-more", `and ${r.subjects.length - DAY_COMMITS} more`));
       }
+      const list = node("ol", "day-commits");
+      list.append(...commits);
+      details.append(summary, list);
+      const li = node("li", "day-repo-item");
+      li.append(details);
+      items.push(li);
     }
   }
   if (d.activity) {
@@ -894,6 +923,7 @@ export function initMorning(sendFn) {
     if (kept) briefs[part] = { ...kept, recalled: true };
   }
   renderGenerated();
+  lastWork = recall("work");
   const keptDay = recall("day");
   if (keptDay) { lastDay = keptDay; renderBrief(); renderDay(keptDay); }
   const kept = recall("morning");
@@ -935,6 +965,14 @@ export function morningRead(value) {
   if (lastDay) renderDay(lastDay);
 }
 
+export function workRead(value) {
+  if (value.error) console.warn("morning: work not summarised:", value.error);
+  // A partial answer (the model stopped half way) still carries what it wrote.
+  lastWork = value;
+  remember("work", value);
+  if (lastDay) renderDay(lastDay);
+}
+
 export function mailRanked(value) {
   if (value.error) console.warn("morning: mail not ranked:", value.error);
   important = value.keys || [];
@@ -972,6 +1010,8 @@ export function dayRead(value) {
   remember("day", value);
   renderBrief();
   renderDay(value);
+  const commits = value.commits.reduce((n, r) => n + r.subjects.length, 0);
+  if (commits && commits !== workAskedFor && send({ type: "work" })) workAskedFor = commits;
   // The box follows the note unless it holds edits not saved yet.
   const draft = (stored(DRAFT_KEY) || "").trim();
   if (!draft || draft === (stored(BASE_KEY) || "")) {

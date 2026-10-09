@@ -113,8 +113,25 @@ body[data-phase="dusk"] .dawn {
   margin: 10px 0 4px; font-size: var(--fs-1); color: var(--dim); letter-spacing: var(--track-tight);
 }
 .mail-section:first-child { margin-top: 0; }
-/* The evening's repository headings carry the name in ink, the size dimmed. */
-.mail-section.day-repo { color: var(--ink); }
+/* The evening's repositories: one closed line each, the name and size in ink
+   over the model's summary; opening one lists its commits. */
+.day-overall { margin: 0 21px 8px 0; font-size: var(--fs-1); color: var(--ink); line-height: 1.45; }
+.day-repo-item { margin: 0 21px 2px 0; }
+.day-repo > summary {
+  list-style: none; cursor: pointer; padding: 6px 8px 6px 18px; position: relative;
+  border-radius: var(--r-s);
+}
+.day-repo > summary::-webkit-details-marker { display: none; }
+.day-repo > summary::before {
+  content: "▸"; position: absolute; left: 4px; top: 6px; color: var(--dim); transition: transform .15s;
+}
+.day-repo[open] > summary::before { transform: rotate(90deg); }
+.day-repo > summary:hover { background: var(--layer-2); }
+.day-repo-head { display: block; font-size: var(--fs-1); color: var(--ink); }
+.day-repo-resume { display: block; margin-top: 2px; font-size: var(--fs-1); color: var(--dim); line-height: 1.4; }
+.day-repo-resume.pending { font-style: italic; opacity: .7; }
+.day-commits { list-style: none; margin: 2px 0 6px; padding: 0 0 0 12px; }
+.day-commits .mail-row { margin-right: 0; }
 .day-more { margin: 0 21px 6px 10px; font-size: var(--fs-1); color: var(--dim); }
 .mail-row {
   padding: 7px 8px; margin: 0 21px 2px 0; border-left: 2px solid transparent; border-radius: var(--r-s);

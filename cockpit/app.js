@@ -436,14 +436,16 @@ const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in
 /* "priority" lists by the notice's own importance (translate.importance, 0-3),
    newest first within a level; a row the owner has to act on ranks with a
    direct message, every other row with an ordinary notice. "unread" lists the
-   notices not yet seen first (.seen), then every other row newest first. */
+   rows not yet seen first (.seen), then every other row newest first; only a
+   notice or a row from a cockpit terminal can be seen, the engine's own runs
+   and tool calls are a log. */
 const STREAM_SORT = "hai.activity-sort";
 const ACT_ON = new Set(["approval", "error", "security"]);
 let streamSort = "time";
 const SORTS = ["time", "priority", "unread"];
 try { const kept = localStorage.getItem(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; } catch { /* private mode */ }
 let rowSeq = 0;
-const unread = (r) => r.classList.contains("kind-notice") && !r.classList.contains("seen");
+const unread = (r) => (r.classList.contains("kind-notice") || r._terminal) && !r.classList.contains("seen");
 function ahead(a, b) {
   if (streamSort === "priority" && a._rank !== b._rank) return a._rank > b._rank;
   if (streamSort === "unread" && unread(a) !== unread(b)) return unread(a);
@@ -479,7 +481,7 @@ function pushRow(kind, label, preview, ts, key, rank) {
   return li;
 }
 
-/* A notice from a cockpit terminal is seen once that terminal is on screen,
+/* A row from a cockpit terminal (a notice, an approval) is seen once that terminal is on screen,
    on the page shown and the window in view; its row fades (style.css .seen).
    The newest one seen per terminal is kept: the window reloads the page on
    every close, and the replay would bring those rows back lit until each tab
@@ -491,7 +493,7 @@ function terminalSeen() {
   const name = screen?.dataset.tab;
   if (!name || document.visibilityState !== "visible" || !screen.checkVisibility?.()) return;
   let newest = 0;
-  for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
+  for (const li of el.stream.querySelectorAll(".row:not(.seen)")) {
     if (li._terminal === name) {
       li.classList.add("seen");
       newest = Math.max(newest, li._key || 0);
@@ -506,6 +508,17 @@ function terminalSeen() {
 for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
   document.addEventListener(type, terminalSeen);
 }
+/** Ties a row to the terminal it came from; already seen if that terminal was shown since. */
+function fromTerminal(row, terminal, ts) {
+  if (!terminal) return;
+  Object.assign(row, { _terminal: terminal, _key: ts });
+  if (ts <= (terminalSeenAt()[terminal] || 0)) row.classList.add("seen");
+  terminalSeen();
+  if (streamSort === "unread") sortStream(); // placed before it could count as unread
+}
+/* An approval's terminal by its id: resolving one deletes it from the
+   model, and its resolved row still came from that terminal. */
+const approvalTerminal = new Map();
 
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
 function setPreview(li, v) {
@@ -1677,15 +1690,18 @@ function custom(ev) {
   if (ev.name === "approval.requested") {
     const id = approvalId(value);
     model.approvals.set(id, value);
+    if (value.terminal) approvalTerminal.set(id, value.terminal);
     renderApprovals();
-    pushRow("approval", approvalWhat(value, id),
-            (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp);
+    fromTerminal(pushRow("approval", approvalWhat(value, id),
+            (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp),
+      value.terminal, ev.timestamp);
   } else if (ev.name === "approval.resolved") {
     const id = approvalId(value);
     model.approvals.delete(id);
     model.answering.delete(id);
     renderApprovals();
-    pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp);
+    fromTerminal(pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp),
+      approvalTerminal.get(id), ev.timestamp);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
@@ -1740,12 +1756,14 @@ function custom(ev) {
     // Not answered here: the dialog had already gone (answered in the pane,
     // or a newer one replaced it), so the terminal is where to look.
     if (!value.ok) window.openTerminal?.(value.terminal);
-    pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp);
+    fromTerminal(pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp),
+      value.terminal, ev.timestamp);
   } else if (ev.name === "approval.failed") {
     const id = approvalId(value);
     model.answering.delete(id);
     renderApprovals();
-    pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp);
+    fromTerminal(pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp),
+      approvalTerminal.get(id), ev.timestamp);
   } else if (ev.name === "voice.toggle") {
     /* The global hotkey, arriving from the compositor by way of the gateway
        rather than as a key this page could see. Only a visible page answers:
@@ -1821,9 +1839,8 @@ function custom(ev) {
     const same = `${value.app || "hai"}\n${said}`;
     for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
-    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _terminal: value.terminal, _same: same });
-    if (value.terminal && ev.timestamp <= (terminalSeenAt()[value.terminal] || 0)) row.classList.add("seen");
-    terminalSeen();
+    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same });
+    fromTerminal(row, value.terminal, ev.timestamp);
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
        terminal, and the gateway answers it with keys into that pane. Only a

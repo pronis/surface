@@ -529,7 +529,7 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .kind-notice[data-rank="0"] > .label, .kind-notice[data-rank="0"] > .preview { opacity: .6; }
 .kind-sense .tag { color: var(--accent); }
 /* Seen where it was sent (app.js terminalSeen, notification.seen): the colour stays, much dimmer. */
-.stream .kind-notice.seen > * { opacity: .35; font-weight: normal; }
+.stream .row.seen > * { opacity: .35; font-weight: normal; }
 .tag {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase; color: var(--dim);
   border: 1px solid var(--hair); border-radius: 3px; padding: 0 5px; text-align: center; background: var(--layer-2);

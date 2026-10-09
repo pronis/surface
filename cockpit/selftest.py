@@ -1247,6 +1247,10 @@ TERMINAL_NOTICE = """(() => {
   return r ? r.classList.contains('seen') : null;
 })()"""
 
+# Whether each approval row from a terminal is marked seen (empty: none yet).
+TERMINAL_APPROVALS = """[...document.querySelectorAll('#stream .kind-approval')]
+  .filter(r => r._terminal).map(r => r.classList.contains('seen'))"""
+
 # The notices marked seen, and how bright the first one's mark settles: its
 # fade is a transition, which a headless page under load may not tick.
 SEEN_ROWS = """(() => {
@@ -4248,12 +4252,26 @@ def main() -> int:
         unseen = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
         if unseen is not False:
             return fail(f"a terminal's notice dimmed before that terminal was shown: {unseen}")
+        # So is an approval its agent asked from there (the hook names the tab),
+        # and the row its answer adds, which no longer carries the name.
+        for name, value in (("approval.requested", {"id": "t-1", "terminal": live[-1],
+                                                    "description": "claude-code asks to run Bash"}),
+                            ("approval.resolved", {"id": "t-1", "decision": "approved"})):
+            frame = {"type": "CUSTOM", "name": name, "timestamp": time.time(), "value": value}
+            send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
+        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: len(a) == 2, 10)
+        if asked != [False, False]:
+            return fail("a terminal's approval rows were not both unread before it was "
+                        f"shown: {asked}")
         cdp.evaluate(f"window.openTerminal({json.dumps(live[-1])})")
         followed = until(lambda: cdp.evaluate(tab_state), opened(live[-1]), 5)
         if not opened(live[-1])(followed):
             return fail(f"openTerminal({live[-1]!r}) did not bring that tab forward: {followed}")
         if until(lambda: cdp.evaluate(TERMINAL_NOTICE), bool, 5) is not True:
             return fail("a terminal's notice did not dim once that terminal was shown")
+        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: a == [True, True], 10)
+        if asked != [True, True]:
+            return fail(f"a terminal's approval rows did not dim once it was shown: {asked}")
         # The window reloads the page on every close: the same notice replayed
         # onto a page showing research comes back dim, its terminal not shown.
         old_socket = PAGE_SOCKET[0]

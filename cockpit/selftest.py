@@ -3305,7 +3305,8 @@ def main() -> int:
             " injected_brief: document.querySelectorAll('#reflection img').length,"
             " brief: document.getElementById('dawn-brief').textContent,"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: d["journal"] and len(d["rows"]) >= 7 and d["reflection"] and d.get("overall"), 5)
+            lambda d: (d["journal"] and len(d["rows"]) >= 7 and d["reflection"]
+                       and d.get("overall")), 5)
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
                     "1 coding and research run"]
         want_repos = ["hai-os: 2 commits, 3 files +40 −2", "loci: 1 commit, 1 file +5 −0"]

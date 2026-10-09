@@ -2,7 +2,7 @@ import os
 import time
 from pathlib import Path
 
-from hai_surface import morning
+from hai_surface import mork, morning
 
 PREFS = """\
 user_pref("mail.accountmanager.accounts", "account2,account1,account3");
@@ -149,3 +149,56 @@ def test_urgent_is_the_senders_flag_or_a_hasty_subject():
     assert urgent("", subject="Invoice overdue") is True
     assert urgent("", subject="Rappel : échéance du loyer") is True
     assert urgent("", subject="Urgently yours, a newsletter") is False
+
+
+# Shaped like a real INBOX.msf: a column dictionary behind the (a=c) meta, an
+# atom dictionary, a table of message rows, then transactions that rewrite them.
+MSF = r"""// <!-- <mdb:mork:z v="1.4"/> -->
+< <(a=c)> // (f=iso-8859-1)
+  (80=ns:msg:db:row:scope:msgs:all)(81=subject)(83=message-id)(88=flags)
+  (96=ns:msg:db:table:kind:msgs)(97=ns:msg:db:table:kind:thread)>
+
+<(4E6=a1@x.org)(4E7=b2@x.org)(4E8=caf$C3$A9 \) and a long \
+subject)(4E9=never-in-mbox@x.org)>
+{1:^80 {(k^96:c)(s=9)}
+  [1(^83^4E6)(^88=81)(^81^4E8)]
+  [2(^83^4E7)(^88=1)]
+  [3(^83^4E9)(^88=0)]}
+{-1:^80 {(k^97:c)(s=9)32:m } 1 }
+[-32:m(^88=1)]
+
+@$${E9{@
+[-2:^80(^83^4E7)(^88=80)]
+[-3:^80(^83^4E9)]
+@$$}E9}@
+
+@$${EA{@
+[1:^80(^88=10081)]
+@$$}EA}@
+"""
+
+
+def test_flags_follow_the_last_write_of_each_row(tmp_path):
+    path = tmp_path / "INBOX.msf"
+    path.write_text(MSF, encoding="latin-1")
+    found = mork.flags(path)
+    # 1 kept its id through a merge; 2 was cut and rewritten unread; 3 was cut to
+    # no flags at all; the thread row is not a message.
+    assert found == {"a1@x.org": 0x10081, "b2@x.org": 0x80}
+
+
+def test_read_comes_from_the_summary_not_the_stale_mbox_status(tmp_path):
+    profile = make_profile(tmp_path)
+    inbox = profile / "ImapMail" / "imap.me.com" / "INBOX"
+    # Thunderbird wrote 0001 (read) at download for both; the summary knows better.
+    inbox.write_bytes(b"".join(
+        f"From - Tue Oct  6 08:00:00 2026\nX-Mozilla-Status: 0001\nMessage-ID: <{mid}>\n"
+        f"From: Ada <ada@x.org>\nSubject: {mid}\nDate: Tue, 06 Oct 2026 0{n}:00:00 +0200\n\n"
+        "body\n\n".encode() for n, mid in enumerate(["a1@x.org", "b2@x.org", "c3@x.org"], 1)))
+    inbox.with_name("INBOX.msf").write_text(MSF, encoding="latin-1")
+    messages = morning.read_mail(profile)["accounts"][0]["messages"]
+    assert messages, "the inbox read as empty"
+    # c3 is not in the summary, so it keeps the mbox's own flag.
+    assert {m["subject"]: m["read"] for m in messages} == {
+        "a1@x.org": True, "b2@x.org": False, "c3@x.org": True}
+    assert all("id" not in m for m in messages)

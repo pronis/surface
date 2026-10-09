@@ -10,9 +10,11 @@ each account carries `offline` and `synced`.
 
 The store is mbox (`berkeleystore`): one inbox file per account, messages
 appended as they arrive, so the newest are at the end and only the tail is
-read. Read flags come from `X-Mozilla-Status`, which Thunderbird writes when
-it downloads a message and does not always rewrite later — `read` is a hint
-for dimming a line, never a count the page may present as "unread".
+read. Read flags come from the folder's `.msf` summary (`mork.py`), which
+Thunderbird rewrites when a message is opened; `X-Mozilla-Status` in the mbox
+is written at download and left stale, so it only stands in for a message the
+summary does not hold. `read` dims a line; the summary can still lag a read
+made on another device until Thunderbird next syncs.
 
 Everything here is untrusted text from strangers: the page renders it with
 `textContent`, and the gateway answers it only to the cockpit's own socket,
@@ -30,7 +32,7 @@ from email.policy import default as policy
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from hai_surface import agenda, weather
+from hai_surface import agenda, mork, weather
 
 #: Who the greeting names. Unset, it greets nobody by name.
 OWNER_ENV = "HAI_OWNER_NAME"
@@ -119,7 +121,31 @@ def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
     summary = inbox.with_name(inbox.name + ".msf")
     seen = max(f.stat().st_mtime for f in (inbox, summary) if f.is_file())
     synced = datetime.fromtimestamp(seen, UTC).isoformat()
-    return {"name": name, "offline": True, "synced": synced, "messages": newest(inbox)}
+    return {"name": name, "offline": True, "synced": synced,
+            "messages": _with_read(newest(inbox), summary)}
+
+
+_FLAGS: dict[Path, tuple[tuple[int, int], dict[str, int]]] = {}
+
+
+def _with_read(messages: list[dict], summary: Path) -> list[dict]:
+    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
+    a message the summary does not hold keeps the mbox's own hint."""
+    try:
+        st = summary.stat()
+        key = (st.st_size, st.st_mtime_ns)
+        hit = _FLAGS.get(summary)
+        if not hit or hit[0] != key:
+            _FLAGS[summary] = hit = (key, mork.flags(summary))
+        flags = hit[1]
+    except (OSError, ValueError):
+        flags = {}
+    out = []
+    for m in messages:
+        f = flags.get(m["id"])
+        out.append({**{k: v for k, v in m.items() if k != "id"},
+                    **({"read": bool(f & READ_FLAG)} if f is not None else {})})
+    return out
 
 
 def _inbox(directory: Path) -> Path | None:
@@ -197,6 +223,8 @@ def _message(chunk: bytes) -> dict | None:
         "subject": _text(headers, "subject"),
         "date": _date(headers),
         "read": bool(flags & READ_FLAG),
+        # The .msf summary keys its flags by this, without the angle brackets.
+        "id": str(headers.get("message-id") or "").strip().strip("<>"),
         "personal": personal(headers),
         "urgent": urgent(headers),
     }

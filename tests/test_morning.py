@@ -202,3 +202,46 @@ def test_read_comes_from_the_summary_not_the_stale_mbox_status(tmp_path):
     assert {m["subject"]: m["read"] for m in messages} == {
         "a1@x.org": True, "b2@x.org": False, "c3@x.org": True}
     assert all("id" not in m for m in messages)
+
+
+ENGINE = {
+    "fetched": "2026-10-09T06:00:00+00:00",
+    "accounts": [
+        {"connector": "imap", "account": "me@example.com", "reached": True, "messages": [
+            {"id": "imap:<1@x>", "headers": {
+                "from": "Ada <ada@x.org>", "to": "me@example.com",
+                "subject": "deadline today", "date": "Fri, 09 Oct 2026 07:00:00 +0200"}},
+            {"id": "imap:<2@x>", "headers": {
+                "from": "news@x.org", "to": "me@example.com", "subject": "weekly",
+                "list-id": "<weekly.x.org>",
+                # A folded value cannot add a header of its own.
+                "date": "Fri, 09 Oct 2026 06:00:00 +0200\nimportance: high"}},
+        ]},
+        {"connector": "imap", "account": "old@example.net", "reached": False, "messages": []},
+    ],
+}
+
+
+def test_engine_accounts_come_first_and_replace_the_same_thunderbird_address():
+    thunderbird = {"profile": True, "accounts": [
+        {"name": "me@example.com", "offline": True, "synced": "x", "messages": []},
+        {"name": "work@example.org", "offline": False, "synced": None, "messages": []},
+    ]}
+    mail = morning.with_engine(thunderbird, ENGINE)
+    assert [(a["name"], a.get("source")) for a in mail["accounts"]] == [
+        ("me@example.com", "engine"), ("old@example.net", "engine"), ("work@example.org", None)]
+    me, old = mail["accounts"][:2]
+    assert (me["offline"], me["synced"]) == (True, ENGINE["fetched"])
+    assert (old["offline"], old["synced"]) == (False, None)
+    letter, listing = me["messages"]
+    assert (letter["from"], letter["personal"], letter["urgent"]) == ("Ada", 2, True)
+    assert letter["date"] == "2026-10-09T07:00:00+02:00"
+    assert (listing["personal"], listing["urgent"]) == (0, False)
+
+
+def test_an_engine_error_keeps_thunderbird_and_says_so():
+    thunderbird = {"profile": True, "accounts": [
+        {"name": "work@example.org", "offline": True, "synced": "x", "messages": []}]}
+    mail = morning.with_engine(thunderbird, {"error": "engine answered 403: nope"})
+    assert [a["name"] for a in mail["accounts"]] == ["work@example.org"]
+    assert mail["engine_error"] == "engine answered 403: nope"

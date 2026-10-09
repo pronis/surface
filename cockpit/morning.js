@@ -6,12 +6,17 @@
 
    Wire shape (src/hai_surface/morning.py):
      -> {"type":"morning"}
-     <- CUSTOM morning.read {owner, mail:{profile, accounts:[{name, offline, synced,
-                                          messages:[{from, subject, date, read}]}]},
+     <- CUSTOM morning.read {owner, mail:{profile, engine_error?, accounts:[{name, source?,
+                                          offline, synced, messages:[{from, subject, date, read}]}]},
                                today:{events:[{title, all_day, start, end}],
                                       tasks:[{text, due, overdue}]},
                                weather:{temp, sky, high, low, rain, sunset}|null}
-   Mail is strangers' text: textContent only, never innerHTML.
+   Mail is strangers' text: textContent only, never innerHTML. An account with
+   `source: "engine"` was connected to the engine and is read live over IMAP;
+   the others are Thunderbird's offline cache (the fallback). The panel's
+   "Add an inbox" form connects one more through the engine:
+     -> {"type":"mail.connect", email, password, host?}
+     <- CUSTOM mail.connected {account, connected} | {error}
 
    The first time the dawn panel is on screen each day it runs the wake
    sequence — the ring sweeps in, the greeting types itself, the mail lands
@@ -501,9 +506,10 @@ function ago(ms) {
 }
 
 function brief(mail) {
-  if (!mail?.profile) return "Thunderbird has no profile on this box, so there is no mail to show.";
-  const offline = mail.accounts.filter((a) => a.offline);
-  if (!offline.length) return "No inbox is kept offline in Thunderbird yet — the mail panel says how.";
+  const accounts = mail?.accounts || [];
+  if (!mail?.profile && !accounts.length) return "No mail account is connected yet — the mail panel can add one.";
+  const offline = accounts.filter((a) => a.offline);
+  if (!offline.length) return "No inbox can be read yet — the mail panel says why.";
   const cut = overnightCutoff();
   const fresh = offline.flatMap((a) => a.messages.map((m) => ({ ...m, account: a.name })))
     .filter((m) => m.date && new Date(m.date) >= cut);
@@ -512,15 +518,18 @@ function brief(mail) {
     ? "Nothing new in the mail since last night."
     : `${fresh.length} new since last night${inboxes > 1 ? `, across ${inboxes} inboxes` : ""}`
       + `${fresh.some((m) => m.read) ? `, ${fresh.filter((m) => !m.read).length} still unread` : ""}.`;
-  const newest = Math.max(...offline.map((a) => Date.parse(a.synced) || 0));
-  if (Date.now() - newest > STALE_MS) line += ` Thunderbird last fetched ${ago(Date.now() - newest)}.`;
+  // Only Thunderbird's cache goes stale; the engine's accounts are read live.
+  const cached = offline.filter((a) => a.source !== "engine");
+  const newest = Math.max(0, ...cached.map((a) => Date.parse(a.synced) || 0));
+  if (cached.length && Date.now() - newest > STALE_MS) line += ` Thunderbird last fetched ${ago(Date.now() - newest)}.`;
   return line;
 }
 
 function renderMail(mail) {
   const list = $("mail-list");
   const offline = (mail?.accounts || []).filter((a) => a.offline);
-  const elsewhere = (mail?.accounts || []).filter((a) => !a.offline);
+  const elsewhere = (mail?.accounts || []).filter((a) => !a.offline && a.source !== "engine");
+  const refused = (mail?.accounts || []).filter((a) => !a.offline && a.source === "engine");
   const domain = (name) => name.split("@").pop();
   const rows = offline
     .flatMap((a) => a.messages.map((m) => ({ ...m, account: a.name })))
@@ -558,20 +567,29 @@ function renderMail(mail) {
     items.push(li);
   });
   if (!items.length) {
-    items.push(node("li", "empty", mail?.profile
-      ? "Nothing in the inboxes Thunderbird keeps offline."
-      : "No Thunderbird profile found on this box."));
+    items.push(node("li", "empty", offline.length
+      ? "Nothing in the inboxes."
+      : mail?.profile
+        ? "Nothing in the inboxes Thunderbird keeps offline."
+        : "No mail account yet: add one below."));
   }
   list.replaceChildren(...items);
 
   const newest = Math.max(0, ...offline.map((a) => Date.parse(a.synced) || 0));
   $("mail-synced").textContent = newest ? `fetched ${ago(Date.now() - newest)}` : "";
-  $("mail-note").textContent = elsewhere.length
-    ? `${elsewhere.length} more ${elsewhere.length > 1 ? "accounts are" : "account is"} not kept offline `
-      + `(${elsewhere.map((a) => domain(a.name)).join(", ")}). In Thunderbird, turn on `
-      + "\"Keep messages for this account on this computer\" under each account's "
-      + "Synchronization & Storage to bring them here."
-    : "";
+  $("mail-note").textContent = [
+    refused.length
+      ? `${refused.map((a) => a.name).join(", ")} refused the login: add ${refused.length > 1 ? "them" : "it"} `
+        + "again below with a new app password."
+      : "",
+    mail?.engine_error ? `The engine's mail accounts could not be read (${mail.engine_error}).` : "",
+    elsewhere.length
+      ? `${elsewhere.length} more ${elsewhere.length > 1 ? "accounts are" : "account is"} not kept offline `
+        + `(${elsewhere.map((a) => domain(a.name)).join(", ")}). Add ${elsewhere.length > 1 ? "them" : "it"} below, `
+        + "or in Thunderbird turn on \"Keep messages for this account on this computer\" under each "
+        + "account's Synchronization & Storage."
+      : "",
+  ].filter(Boolean).join(" ");
 }
 
 // One line under the date; absent when HAI_WEATHER_LAT/LON are unset or
@@ -615,6 +633,7 @@ function applyPhase() {
   $("mail-list").hidden = dusk;
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
+  $("mail-add").hidden = dusk;
   // Thunderbird's fetch time says nothing about the day's list.
   $("mail-synced").hidden = dusk;
   // The heading's own text node: edit.js appends its buttons into the same h2.
@@ -908,6 +927,14 @@ export function initMorning(sendFn) {
     if (document.visibilityState === "hidden") saveJournal();
   });
 
+  $("mail-add-form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    $("mail-add-status").textContent = send({
+      type: "mail.connect", email: f.email.value, password: f.password.value, host: f.host.value,
+    }) ? "Logging in…" : "Not connected to hai-surface.";
+  };
+
   $("memory-archive").onclick = () => {
     const texts = [...$("memory-list").querySelectorAll("input")]
       .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);
@@ -1032,6 +1059,20 @@ function saveJournal() {
   const sent = send?.({ type: "journal.save", text, base: stored(BASE_KEY) || "" });
   journalPending = sent ? Date.now() : 0;
   $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
+}
+
+// The engine logged in (or not); on success the panel reads the mail again.
+export function mailConnected(value) {
+  const status = $("mail-add-status");
+  if (value.error) {
+    status.textContent = value.error;
+    return;
+  }
+  $("mail-add-form").reset();
+  status.textContent = value.connected
+    ? `${value.account} is connected. Its newest mail shows here; the engine indexes the rest of the inbox.`
+    : `${value.account} was not connected.`;
+  send({ type: "morning" });
 }
 
 export function journalSaved(value) {

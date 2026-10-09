@@ -16,6 +16,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
+import httpx
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
@@ -625,6 +626,11 @@ class Gateway:
             # parsing, so beside the socket's other messages, not ahead of them.
             self._background(self.private(
                 connection, "morning.read", lambda: self.read_morning(client)))
+        elif kind == "mail.connect":
+            # One more account for the mail panel, connected through the engine
+            # (sources.connect_mail); its login takes seconds, so in the background.
+            self._background(self.private(
+                connection, "mail.connected", lambda: self.connect_mail(client, message)))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
@@ -854,7 +860,19 @@ class Gateway:
         # socket: the owner's inbox is not theirs to read.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the mail")
-        return morning.read()
+        try:
+            engine = sources.engine_mail(self.config)
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            # The engine down or refusing leaves Thunderbird's accounts on the page.
+            engine = {"error": str(exc)}
+        return morning.read(engine)
+
+    def connect_mail(self, client: _Client, message: dict) -> dict:
+        # The same principal as the read: an agent holding the surface token must
+        # not attach a mailbox of its choosing to the owner's page and index.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not add a mail account")
+        return sources.connect_mail(self.config, message)
 
     def read_day(self, client):
         if client.principal != COCKPIT:

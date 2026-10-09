@@ -300,3 +300,63 @@ async def test_terminal_activity_is_emitted_only_when_it_changes(monkeypatch):
     await stream.aclose()
 
     assert [f["data"]["busy"] for f in frames] == [False, True, False]
+
+
+def _mail_config():
+    return Config(tokens={"cockpit": "cockpit-secret", "surface": "surface-secret"},
+                  openjarvis="http://engine.test")
+
+
+def test_engine_mail_asks_as_the_cockpit_and_is_reused(monkeypatch):
+    monkeypatch.setattr(sources, "_mail", None)
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers["authorization"]))
+        return httpx.Response(200, json={"accounts": [{"account": "me@x.org"}]})
+
+    transport = httpx.MockTransport(handler)
+    first = sources.engine_mail(_mail_config(), transport=transport)
+    again = sources.engine_mail(_mail_config(), transport=transport)
+    assert seen == [("/v1/mail/recent", "Bearer cockpit-secret")]
+    assert first["accounts"] == [{"account": "me@x.org"}] and "fetched" in first
+    assert again is first
+
+
+def test_connect_mail_posts_to_the_engines_imap_connect_and_forgets_the_cache(monkeypatch):
+    monkeypatch.setattr(sources, "_mail", (0.0, {"stale": True}))
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers["authorization"],
+                     json.loads(request.content)))
+        return httpx.Response(200, json={"connected": True, "status": "connected"})
+
+    answer = sources.connect_mail(
+        _mail_config(), {"email": " me@x.org ", "password": "app pw", "host": ""},
+        transport=httpx.MockTransport(handler))
+    assert seen == [("/v1/connectors/imap/connect", "Bearer cockpit-secret",
+                     {"email": "me@x.org", "password": "app pw"})]
+    assert answer == {"account": "me@x.org", "connected": True}
+    assert sources._mail is None
+
+
+@pytest.mark.parametrize("message", [
+    {"email": "nobody", "password": "x"},
+    {"email": "me@x.org", "password": ""},
+    {"email": "me@x.org", "password": "x", "host": 5},
+])
+def test_connect_mail_refuses_a_malformed_request_before_the_engine(message):
+    def handler(request):
+        raise AssertionError("the engine was asked")
+
+    with pytest.raises(ValueError):
+        sources.connect_mail(_mail_config(), message, transport=httpx.MockTransport(handler))
+
+
+def test_connect_mail_surfaces_the_engines_refusal():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(400, json={"detail": "IMAP login rejected"}))
+    with pytest.raises(RuntimeError, match="IMAP login rejected"):
+        sources.connect_mail(_mail_config(), {"email": "me@x.org", "password": "bad"},
+                             transport=transport)

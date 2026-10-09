@@ -28,7 +28,7 @@ import { initCoder, codingList, codingStarted, codingDone, codingError } from ".
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
-import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailRanked, memoryRead, morningRead, workRead } from "./morning.js";
+import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, workRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -2014,6 +2014,8 @@ function custom(ev) {
     briefRead(value);
   } else if (ev.name === "mail.ranked") {
     mailRanked(value);
+  } else if (ev.name === "mail.connected") {
+    mailConnected(value);
   } else if (ev.name === "work.read") {
     workRead(value);
   } else if (ev.name === "day.read") {

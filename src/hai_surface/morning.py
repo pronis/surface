@@ -64,12 +64,60 @@ URGENT_WORDS = re.compile(
 GROUP_SIZE = 3
 
 
-def read() -> dict:
+#: The engine's last `/v1/mail/recent` answer, kept for a reader (the brief) that
+#: asks without fetching it again.
+_ENGINE: dict | None = None
+
+
+def read(engine: dict | None = None) -> dict:
+    """`engine` is the engine's `/v1/mail/recent` answer (`sources.engine_mail`),
+    or `{"error": ...}`; absent, the last one given is used."""
+    global _ENGINE
+    if engine is not None:
+        _ENGINE = engine
     owner = os.environ.get(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
     mail = read_mail(profile) if profile else {"profile": False, "accounts": []}
-    return {"owner": owner, "mail": mail, "today": agenda.read(profile),
-            "weather": weather.read()}
+    return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),
+            "today": agenda.read(profile), "weather": weather.read()}
+
+
+def with_engine(mail: dict, engine: dict) -> dict:
+    """The engine's accounts first, then Thunderbird's for every other address.
+
+    The engine's are the ones connected through it (`/v1/connectors/imap/connect`,
+    from its own Data Sources page or this cockpit's mail panel) and read live
+    over IMAP; Thunderbird's cache stays the fallback for the rest.
+    """
+    linked = [_engine_account(a, engine.get("fetched"))
+              for a in engine.get("accounts") or [] if isinstance(a, dict)]
+    # shortcut: a Thunderbird account is matched by its display name, which is
+    # its address unless renamed there; a renamed one shows twice.
+    taken = {a["name"].lower() for a in linked}
+    return {**mail,
+            "accounts": [*linked, *(a for a in mail["accounts"] if a["name"].lower() not in taken)],
+            **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
+
+
+def _engine_account(entry: dict, fetched: str | None) -> dict:
+    reached = bool(entry.get("reached"))
+    messages = [_engine_message(m["headers"]) for m in entry.get("messages") or []
+                if isinstance(m, dict) and isinstance(m.get("headers"), dict)]
+    return {"name": str(entry.get("account", "")), "source": "engine", "offline": reached,
+            "synced": fetched if reached else None, "messages": messages}
+
+
+def _engine_message(fields: dict) -> dict:
+    """The rating `_message` gives a Thunderbird message, from the headers the
+    engine kept. Each value is folded onto one line, so a sender cannot smuggle a
+    header of its own into the block parsed here."""
+    block = "".join(f"{name}: {' '.join(str(value).split())}\n" for name, value in fields.items()
+                    if isinstance(name, str) and re.fullmatch(r"[a-z0-9-]+", name))
+    headers = BytesHeaderParser(policy=policy).parsebytes(block.encode("utf-8", "replace"))
+    when = _date(headers)
+    return {"from": _sender(headers), "subject": _text(headers, "subject"),
+            "date": when.isoformat() if when else None,
+            "personal": personal(headers), "urgent": urgent(headers)}
 
 
 def find_profile(root: Path) -> Path | None:

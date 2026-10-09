@@ -668,7 +668,8 @@ async def test_a_notify_message_reaches_every_surface_once(running):
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, allowed):
     """Every coding agent's child holds the surface token: the inbox is not theirs."""
-    monkeypatch.setattr(morning, "read", lambda: {"owner": "Ada", "mail": {}})
+    monkeypatch.setattr(morning, "read", lambda engine=None: {"owner": "Ada", "mail": {}})
+    monkeypatch.setattr(sources, "engine_mail", lambda config: {"accounts": []})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -683,6 +684,31 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
         assert answer["value"] == {"owner": "Ada", "mail": {}}
     else:
         assert "may not read the mail" in answer["value"]["error"]
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+async def test_only_the_cockpit_adds_a_mail_account(monkeypatch, token, allowed):
+    """An agent holding the surface token must not attach a mailbox of its choosing."""
+    asked = []
+    monkeypatch.setattr(sources, "connect_mail",
+                        lambda config, message: asked.append(message) or {"connected": True})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "mail.connect", "email": "me@x.org",
+                                      "password": "pw"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "mail.connected"
+    if allowed:
+        assert answer["value"] == {"connected": True}
+        assert asked == [{"type": "mail.connect", "email": "me@x.org", "password": "pw"}]
+    else:
+        assert "may not add a mail account" in answer["value"]["error"]
+        assert asked == []
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])

@@ -509,12 +509,23 @@ try {
       </div>
     </form>
   </section>
-  <!-- What arrived, read off Thunderbird's offline store (morning.py). -->
+  <!-- What arrived: the accounts connected to the engine, read live, then
+       Thunderbird's offline store for the rest (morning.py). -->
   <section class="panel mail" data-surface="mail">
     <h2>Mail <span id="mail-synced" class="mail-synced"></span></h2>
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
     <ol id="day-list" class="mail-list day-list" hidden></ol>
     <p id="mail-note" class="mail-note"></p>
+    <details id="mail-add" class="mail-add">
+      <summary>Add an inbox</summary>
+      <form id="mail-add-form" autocomplete="off">
+        <input name="email" type="email" required maxlength="254" placeholder="Address" aria-label="Email address">
+        <input name="password" type="password" required maxlength="1024" placeholder="App password" aria-label="App password" autocomplete="new-password">
+        <input name="host" maxlength="253" placeholder="IMAP server (optional)" aria-label="IMAP server">
+        <button type="submit" class="mail-add-go">Connect</button>
+        <span id="mail-add-status" class="mail-add-status" aria-live="polite"></span>
+      </form>
+    </details>
   </section>
   <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
        come (agenda.py); it rides in the same morning.read as the mail. -->

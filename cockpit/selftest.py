@@ -367,6 +367,9 @@ MORNING_VIEW = {
              "date": _ago(3), "read": False},
         ]},
         {"name": "ada@three.example", "offline": False, "synced": None, "messages": []},
+        # Connected to the engine, whose login it refused.
+        {"name": "ada@four.example", "source": "engine", "offline": False, "synced": None,
+         "messages": []},
     ]},
     "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
                          {"title": "<i>Standup</i>", "all_day": False,
@@ -391,6 +394,8 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False, "text": ""},
 }
 JOURNAL_SAVES: list[str] = []
+#: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
+MAIL_CONNECTS: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
@@ -879,6 +884,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "morning":
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "mail.connect":
+                MAIL_CONNECTS.append(message)
+                reply = {"type": "CUSTOM", "name": "mail.connected",
+                         "value": {"account": message.get("email"), "connected": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.rank":
@@ -3442,6 +3453,29 @@ def main() -> int:
             return fail(f"the direction or the quote did not render as plain text: {dawn}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
+        if "ada@four.example refused the login" not in dawn["note"]:
+            return fail(f"no note for the engine account that refused its login: {dawn}")
+        # Adding an inbox: the form opens, its button is the thing under its own
+        # centre, and pressing it sends the connect and shows the answer.
+        add = until(lambda: cdp.evaluate(
+            "(() => { const d = document.getElementById('mail-add'); d.open = true;"
+            " const b = document.querySelector('#mail-add-form .mail-add-go');"
+            " b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();"
+            " return {w: r.width, hit: document.elementFromPoint(r.x + r.width / 2,"
+            "  r.y + r.height / 2) === b}; })()"), lambda a: a["w"] > 0 and a["hit"], 5)
+        if not (add["w"] > 0 and add["hit"]):
+            return fail(f"the add-an-inbox button is not reachable: {add}")
+        cdp.evaluate(
+            "(() => { const f = document.getElementById('mail-add-form').elements;"
+            " f.email.value = 'ada@five.example'; f.password.value = 'app pw';"
+            " document.querySelector('#mail-add-form .mail-add-go').click(); })()")
+        added = until(lambda: cdp.evaluate(
+            "document.getElementById('mail-add-status').textContent"),
+            lambda t: "is connected" in t, 5)
+        want_connect = {"type": "mail.connect", "email": "ada@five.example",
+                        "password": "app pw", "host": ""}
+        if MAIL_CONNECTS != [want_connect] or not added.startswith("ada@five.example is connected"):
+            return fail(f"the add-an-inbox form did not connect: {MAIL_CONNECTS} {added!r}")
         if not dawn["quote_shown"]:
             return fail(f"the quote is not on screen inside the clock panel: {dawn}")
         if dawn["agenda"] != ["Birthdayall day", "<i>Standup</i>09:00–09:15",

@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 
 import httpx
 import websockets
@@ -376,6 +378,51 @@ async def write_policy(
             f"{config.openjarvis}/v1/policy/{what}", json=body, headers=headers
         )
     return _engine_answer(response)
+
+
+#: How long the engine's mail answer is reused: each ask is an IMAP login per account.
+MAIL_TTL_S = 240.0
+_mail: tuple[float, dict] | None = None
+
+
+def engine_mail(config: Config, *, transport: httpx.BaseTransport | None = None) -> dict:
+    """The engine's `/v1/mail/recent` as the cockpit, the only principal it answers
+    (`mail_read_principals`), stamped with when it was fetched. Synchronous: the
+    gateway calls it from the Morning read's thread."""
+    global _mail
+    if _mail and time.monotonic() - _mail[0] < MAIL_TTL_S:
+        return _mail[1]
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
+    # Every account's newest messages are fetched over IMAP before the engine answers.
+    with httpx.Client(timeout=120.0, transport=transport) as client:
+        response = client.get(f"{config.openjarvis}/v1/mail/recent", headers=headers)
+    value = {**_engine_answer(response), "fetched": datetime.now(UTC).isoformat()}
+    _mail = (time.monotonic(), value)
+    return value
+
+
+def connect_mail(
+    config: Config, message: dict, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """One more IMAP account, through the engine's own connect route, which logs in
+    before it stores anything and then backfills the inbox into its knowledge store."""
+    global _mail
+    email, password, host = (message.get(k) for k in ("email", "password", "host"))
+    if not isinstance(email, str) or not 3 <= len(email.strip()) <= 254 or "@" not in email:
+        raise ValueError("an email address is required")
+    if not isinstance(password, str) or not password.strip() or len(password) > 1024:
+        raise ValueError("a password is required")
+    if host is not None and (not isinstance(host, str) or len(host) > 253):
+        raise ValueError("the server must be a host name")
+    body = {"email": email.strip(), "password": password,
+            **({"host": host.strip()} if host and host.strip() else {})}
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
+    with httpx.Client(timeout=60.0, transport=transport) as client:
+        response = client.post(f"{config.openjarvis}/v1/connectors/imap/connect",
+                               json=body, headers=headers)
+    answer = _engine_answer(response)
+    _mail = None
+    return {"account": body["email"], "connected": bool(answer.get("connected"))}
 
 
 def _engine_answer(response: httpx.Response) -> dict:

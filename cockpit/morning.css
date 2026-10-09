@@ -151,6 +151,20 @@ body[data-phase="dusk"] .dawn {
 .mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
 .mail-note { margin: 8px 12px 10px; font-size: var(--fs-1); color: var(--dim); line-height: 1.5; }
 .mail-note:empty, .mail-note[hidden] { display: none; }
+/* 24px in on the right: WebKitGTK's overlay scrollbar takes the last 21px of a scrolling panel. */
+.mail-add { margin: 0 24px 10px 12px; font-size: var(--fs-1); color: var(--dim); }
+.mail-add[hidden] { display: none; }
+.mail-add summary { cursor: pointer; }
+.mail-add form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.mail-add input {
+  padding: 6px 8px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-2); color: var(--ink); font: 400 var(--fs-2) var(--sans);
+}
+.mail-add-go {
+  align-self: flex-start; padding: 5px 12px; border-radius: var(--r-s); cursor: pointer;
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink); font: 500 var(--fs-2) var(--sans);
+}
+.mail-add-status { line-height: 1.5; }
 
 /* -- the wake sequence (morning.js wake) -------------------------------------
    Classes on body for four seconds; the global reduced-motion rule in

@@ -1286,13 +1286,15 @@ def main(argv=None):
         view.run_javascript(f"window.haiMusic && window.haiMusic({json.dumps(state)})",
                             None, None, None)
 
-    try:
-        import music as music_module
-        music = music_module.Music(pathlib.Path(__file__).resolve().parent.parent / "cockpit",
-                                   to_page)
-    except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
-        print(f"hai-window: no music player: {exc}", file=sys.stderr)
-        music = None
+    music = None
+    # A muted window (the checks) gets no player: `set_is_muted` reaches only the page.
+    if not args.mute:
+        try:
+            import music as music_module
+            music = music_module.Music(pathlib.Path(__file__).resolve().parent.parent / "cockpit",
+                                       to_page)
+        except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
+            print(f"hai-window: no music player: {exc}", file=sys.stderr)
 
     content = view.get_user_content_manager()
     content.register_script_message_handler("hai")

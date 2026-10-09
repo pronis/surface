@@ -3584,6 +3584,14 @@ def main() -> int:
             lambda st: st[0] == "Archived 1.", 5)
         if archived != ["Archived 1.", 1]:
             return fail(f"the archived fact stayed on the page: {archived}")
+        # The review's file row opens the avatar library's editor on that file.
+        cdp.evaluate("document.querySelector('#memory [data-doc=\"soul\"]').click()")
+        opened = until(lambda: cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body textarea');"
+            " return t ? t.value : null; })()"), bool, 5)
+        if opened != SOUL_VIEW["text"]:
+            return fail(f"the memory review's SOUL.md did not open its editor: {opened!r}")
+        cdp.evaluate(CLOSE_READER)
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

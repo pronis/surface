@@ -489,6 +489,9 @@ under four words. *Archive selected* moves the ticked facts, as they came plus
 engine never recalls; nothing moves without that click. Gateway kinds
 `memory.review` and `memory.archive` (`restore: true` moves them back) are the
 cockpit's alone and take the engine's lock. The page has no restore button yet.
+A row above the list opens SOUL.md, USER.md, CLAUDE.md, the whole fact store and
+the memory doc in the same reader and editor the avatar's library uses; any
+button carrying `data-doc="<library id>"` opens that file the same way.
 
 ```sh
 echo 'HAI_JOURNAL_DIR=~/Documents/Notes/Daily Journal' >> ~/.config/hai/surface.env

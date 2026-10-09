@@ -524,6 +524,15 @@ try {
     <!-- Evening only, in the agenda's place: today's remembered facts, each
          with a suggestion, for the owner to archive or keep (facts.py). -->
     <div id="memory" class="memory" hidden>
+      <!-- The files the avatar's library edits, one click away from the review
+           (app.js opens any [data-doc] there; the ids are library.py's). -->
+      <nav class="memory-files" aria-label="Memory files">
+        <button type="button" data-doc="soul" title="The constitution — every prompt starts here">SOUL.md</button>
+        <button type="button" data-doc="user" title="Who the box is working for">USER.md</button>
+        <button type="button" data-doc="claude" title="The composition — true in every repo here">CLAUDE.md</button>
+        <button type="button" data-doc="facts" title="What the agent remembers — recalled into every prompt">All facts</button>
+        <button type="button" data-doc="memory" title="What the box remembers, where, and how to correct it">How memory works</button>
+      </nav>
       <p id="memory-load" class="memory-load"></p>
       <ol id="memory-list" class="mail-list"></ol>
       <div class="memory-foot">

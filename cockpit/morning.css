@@ -181,6 +181,12 @@ body.dawn-boot .mail-row, body.dawn-boot .mail-section {
 /* The evening's memory review, in the agenda panel's place. */
 .memory { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 10px; }
 .memory[hidden] { display: none; }
+.memory-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.memory-files button {
+  padding: 2px 8px; border: 1px solid var(--hair); border-radius: 10px; background: none;
+  color: var(--dim); font-size: var(--fs-1); cursor: pointer;
+}
+.memory-files button:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
 .memory-load { margin: 0; font-size: var(--fs-1); color: var(--dim); }
 .memory-pick { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .memory-pick input { margin-top: 3px; accent-color: rgb(var(--violet)); }

@@ -900,6 +900,11 @@ function openGoverning(entry) {
 $("avatar-canvas")?.addEventListener("click", openLibrary);
 // The jobs panel opens a job's config file here, where the library's answers land.
 document.addEventListener("hai:library", (e) => openGoverning(e.detail));
+// A button carrying `data-doc` (a library.py id) opens that file the same way.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest?.("[data-doc]");
+  if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title });
+});
 
 // A library entry names the panels it explains (`panels` in library.py), and
 // each such panel on this page gets a button on its heading that opens it, so

@@ -10,10 +10,10 @@ unreadable here, so the notice says only who wrote.
 
 Contract (the cockpit page relies on exactly this):
 - Cockpit principal only: `{"type":"matrix.unread","count":N}` is sent to a
-  cockpit socket on connect (only while N>0, so a page assumes 0) and again whenever N changes. N counts the owner's
-  unread `m.room.message` / `m.room.encrypted` notifications from other people;
-  it falls to 0 once the page sends a read receipt. It is not an AG-UI event and
-  is never logged.
+  cockpit socket on connect (only while N>0, so a page assumes 0) and again
+  whenever N changes. N counts the owner's unread `m.room.message` /
+  `m.room.encrypted` notifications from other people; it falls to 0 once the
+  page sends a read receipt. It is not an AG-UI event and is never logged.
 - A notice (app "Messages", summary = the sender's localpart, body "New message")
   is raised once per message. The first poll after a start only sets the
   watermark, so a restart does not replay old notices.

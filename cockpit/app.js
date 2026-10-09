@@ -1595,6 +1595,8 @@ function connect() {
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
+    // The gateway sends the unread count on connect only while it is above 0.
+    $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
   };
   socket.onmessage = (m) => {
@@ -1735,6 +1737,9 @@ function handle(ev) {
     }
     case "CUSTOM":
       custom(ev);
+      break;
+    case "matrix.unread": // matrix_notify.py: unread messages from other people
+      $("chat-toggle").toggleAttribute("data-unread", ev.count > 0);
       break;
     default:
       break;

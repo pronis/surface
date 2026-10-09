@@ -67,6 +67,7 @@ probe.NET = f"{probe.PREFIX}-net"
 
 FIRST, SECOND, REPLY = "hello from A", "hello from B", "hello from A line 2"
 TWO_LINES = "first line\nsecond line"
+EARLY = "sent before carol had a device"
 
 
 def type_into(d, text: str) -> None:
@@ -172,7 +173,7 @@ def rig(tmp: Path) -> SimpleNamespace:
                     HAI_TOKEN_FILE=str(tmp / "none"), HAI_SURFACE_NOTIFICATIONS_ROUTE="off",
                     HAI_SURFACE_SESSION_LOG=str(tmp / f"sessions-{port}.db"),
                     HAI_SURFACE_UPSTREAM="http://127.0.0.1:9", HAI_MATRIX_URL=server.url,
-                    HAI_MATRIX_CREDENTIALS=str(creds))
+                    HAI_MATRIX_CREDENTIALS=str(creds), HAI_MATRIX_POLL_S="2")
         mp.spawn([str(ROOT / ".venv/bin/hai-surface")], genv, tmp / f"gateway-{user}.log")
         mp.wait_port(port)
         return port
@@ -184,7 +185,8 @@ def rig(tmp: Path) -> SimpleNamespace:
         final = setup_keys(d)
         mp.check(f"{name} finished the key setup", "this device verified" in final, final)
 
-    return SimpleNamespace(A=A, B=B, alice=alice, bob=bob, da=da, db=db)
+    return SimpleNamespace(A=A, B=B, alice=alice, bob=bob, da=da, db=db, tmp=tmp,
+                           gateway=gateway, site_port=site_port, gate_token=gate_token)
 
 
 def run(tmp: Path) -> int:
@@ -264,7 +266,52 @@ def run(tmp: Path) -> int:
              and da.js("document.getElementById('chat-input').disabled")
              and da.js("document.getElementById('chat-send').disabled"), shown)
 
-    for name, d in (("A", da), ("B", db)):
+    # The gateway's unread count (matrix_notify.py) lights B's chat button while
+    # its panel is closed; opening it on that chat sends the receipt that clears it.
+    # The server's welcome in B's admin room is unread too: read it first, so the
+    # dot is dark before A writes.
+    dot = "document.getElementById('chat-toggle').hasAttribute('data-unread')"
+    for n in B.api("GET", "/notifications", user="bob")[1].get("notifications", []):
+        if not n["read"]:
+            B.api("POST", f"/rooms/{probe.q(n['room_id'])}/receipt/m.read/"
+                  f"{probe.q(n['event']['event_id'])}", {}, user="bob")
+    dark = cockpit.until(lambda: not db.js(dot), bool, 30)
+    mp.check("B's chat button has no dot once everything is read", bool(dark))
+    db.js("document.getElementById('chat').close()")
+    da.js(f"document.querySelector('#chat-rooms .chat-room[data-room={json.dumps(room)}]').click()")
+    type_into(da, "are you there?")
+    key(da)
+    lit = cockpit.until(lambda: db.js(dot), bool, 60)
+    mp.check("B's chat button shows the unread dot", bool(lit))
+    db.js("document.getElementById('chat-toggle').click()")
+    mp.check("opening B's panel on that chat clears the dot",
+             bool(cockpit.until(lambda: not db.js(dot), bool, 60)))
+
+    # A friend who has never opened Messages has no device: A is warned before sending,
+    # and what A sends then stays unreadable on carol's later device, which says why.
+    B.register("carol")
+    carol = B.uid("carol")
+    da.js(f"document.getElementById('chat-friend').value = {json.dumps(carol)}")
+    da.js("document.getElementById('chat-new-go').click()")
+    warned = cockpit.until(lambda: da.js("document.getElementById('chat-notice').textContent"),
+                           lambda t: "opened Messages" in (t or ""), 60) or ""
+    mp.check("A is warned that carol has not opened Messages yet",
+             "carol" in warned and "hasn't opened Messages yet" in warned, warned)
+    type_into(da, EARLY)
+    key(da)
+    dc = mp.Device(r.tmp, "c", r.site_port, r.gateway(B, "carol"), r.gate_token)
+    final = setup_keys(dc)
+    mp.check("carol finished the key setup", "this device verified" in final, final)
+    cockpit.until(lambda: dc.js("document.querySelectorAll('#chat-rooms .chat-invite').length"),
+                  bool, 60)
+    dc.js("document.querySelector('#chat-rooms .chat-invite button').click()")
+    shown = cockpit.until(lambda: texts(dc), lambda t: bool(t) and t[0] != "Decrypting…", 60) or []
+    print(f"carol sees: {shown!r}")
+    mp.check("carol's page names why the early message is unreadable",
+             len(shown) == 1 and shown[0] not in (EARLY, "This message could not be decrypted."),
+             shown)
+
+    for name, d in (("A", da), ("B", db), ("C", dc)):
         mp.check(f"no console error on {name}'s page", not d.cdp.errors, d.cdp.errors[:2])
 
     print("PASS" if not mp.FAILED else f"FAIL: {', '.join(mp.FAILED)}")

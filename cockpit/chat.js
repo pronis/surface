@@ -255,13 +255,25 @@ async function pump() {
 
 const MXID = /^@[^\s:@]+:[^\s:@/]+(:\d{1,5})?$/;
 const ENCRYPTION = { algorithm: "m.megolm.v1.aes-sha2" };
-const UNDECRYPTED = "Cannot decrypt this message yet.";
+const DECRYPTING = "Decrypting…";
+// Why a message stays unreadable, by matrix-js-sdk's DecryptionFailureCode.
+const UNREADABLE = {
+  HISTORICAL_MESSAGE_NO_KEY_BACKUP: "Sent before this device could read it.",
+  HISTORICAL_MESSAGE_BACKUP_UNCONFIGURED: "Sent before this device could read it.",
+  HISTORICAL_MESSAGE_WORKING_BACKUP: "Sent before this device could read it, and not in the key backup.",
+  HISTORICAL_MESSAGE_USER_NOT_JOINED: "Sent before you joined this chat.",
+  MEGOLM_KEY_WITHHELD: "The sender's device did not share this message's key with this one.",
+  MEGOLM_KEY_WITHHELD_FOR_UNVERIFIED_DEVICE: "The sender's device did not share this message's key with this one.",
+  MEGOLM_UNKNOWN_INBOUND_SESSION_ID: "Waiting for this message's key from the sender's device.",
+  OLM_UNKNOWN_MESSAGE_INDEX: "Waiting for this message's key from the sender's device.",
+};
 
 let sdk = null; // the matrixcs namespace
 let openRoom = null; // room id shown on the right
 let roomsDrawn = false;
 let drawTimer = 0;
 const encryptedRooms = new Map(); // room id -> bool, asked of the crypto stack once
+const deviceless = new Map(); // room id -> names of the other members with no device yet
 const exhausted = new Set(); // rooms whose history is all loaded
 let loadingHistory = false;
 
@@ -381,8 +393,23 @@ function whenText(ts) {
 }
 
 function textOf(ev) {
-  if (ev.getType() === "m.room.encrypted" || ev.isDecryptionFailure()) return UNDECRYPTED;
-  return ev.getContent().body ?? UNDECRYPTED;
+  if (ev.isDecryptionFailure()) {
+    return UNREADABLE[ev.decryptionFailureReason] || "This message could not be decrypted.";
+  }
+  if (ev.getType() === "m.room.encrypted") return DECRYPTING;
+  return ev.getContent().body ?? "";
+}
+
+// A member with no device yet gets no key for what is sent now, so can never read it.
+async function checkDevices(roomId) {
+  const room = client.getRoom(roomId);
+  const ids = room?.getMembers().filter((m) => m.userId !== me.userId
+    && (m.membership === "join" || m.membership === "invite")).map((m) => m.userId) || [];
+  if (!ids.length) return; // not synced yet: the next drawView asks again
+  deviceless.set(roomId, []);
+  const found = await client.getCrypto().getUserDeviceInfo(ids, true);
+  deviceless.set(roomId, ids.filter((id) => !found.get(id)?.size).map((id) => room.getMember(id)?.name || id));
+  if (roomId === openRoom) drawView();
 }
 
 function drawView() {
@@ -392,8 +419,13 @@ function drawView() {
   e.view.hidden = false;
   e.title.textContent = roomLabel(room);
   const encrypted = encryptedRooms.get(room.roomId) === true;
-  e.notice.hidden = encrypted;
-  e.notice.textContent = encrypted ? "" : "This room is not encrypted";
+  if (!deviceless.has(room.roomId)) checkDevices(room.roomId).catch(() => deviceless.delete(room.roomId));
+  const missing = deviceless.get(room.roomId) || [];
+  const warning = !encrypted ? "This room is not encrypted"
+    : missing.length ? `${missing.join(", ")} ${missing.length === 1 ? "hasn't" : "haven't"} opened `
+      + "Messages yet, so they won't be able to read what you send now." : "";
+  e.notice.hidden = !warning;
+  e.notice.textContent = warning;
   e.compose.disabled = !encrypted;
   e.send.disabled = !encrypted;
   const stick = e.timeline.scrollHeight - e.timeline.scrollTop - e.timeline.clientHeight < 40;
@@ -459,6 +491,7 @@ async function send() {
     drawWaiting();
     drawView();
     flush();
+    checkDevices(entry.roomId).catch(() => {});
   } catch (err) {
     e.compose.value = body;
     say(`Could not queue the message: ${human(err)}`);
@@ -629,6 +662,7 @@ export function initChat() {
   const e = elements();
   $("chat-toggle")?.addEventListener("click", () => {
     if (!e.root.open) e.root.showModal();
+    if (client && openRoom) drawView(); // the read receipt for what arrived while it was closed
     start();
   });
   // Messages still queued from a last visit are delivered without waiting for a click.

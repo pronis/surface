@@ -1,0 +1,63 @@
+/* The Talk panel's past conversations, laid out like the research page: the
+   list on the left, the live thread (app.js's transcript) on the right. The
+   gateway holds every talk (talks.py); this module only asks it to start a
+   new one or bring an old one back. The thread itself then arrives as the
+   MESSAGES_SNAPSHOT app.js already redraws the transcript from, on every
+   attached page at once.
+
+   Wire shapes:
+     -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count}]}
+     -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
+     -> {"type":"talk.open","id":...}  <- the same two
+   A refusal (a reply still streaming, a coding agent's token) is talk.list
+   carrying {error}. Titles are the owner's own words, so like research.js
+   nothing here uses innerHTML. */
+
+import { readerWhen } from "./reader.js";
+
+const $ = (id) => document.getElementById(id);
+
+const node = (tag, cls, text) => {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+};
+
+let send = null;
+
+function ask(message) {
+  $("talk-status").textContent = send(message) ? "" : "The gateway is not connected.";
+}
+
+export function initTalk(sendMessage) {
+  send = sendMessage;
+  $("talk-new").addEventListener("click", () => ask({ type: "talk.new" }));
+}
+
+export function talkList(value) {
+  const list = $("talk-list");
+  if (value && value.error) {
+    $("talk-status").textContent = value.error;
+    return;
+  }
+  $("talk-status").textContent = "";
+  const talks = (value && value.talks) || [];
+  list.replaceChildren();
+  if (!talks.length) {
+    list.append(node("p", "empty", "No past talks yet. New talk keeps this one here."));
+    return;
+  }
+  for (const talk of talks) {
+    const row = node("button", "session");
+    row.type = "button";
+    row.setAttribute("aria-current", String(talk.id === value.current));
+    row.append(node("span", "session-title", talk.title));
+    row.title = `${talk.title} · ${talk.count} messages`;
+    const meta = node("span", "session-meta");
+    meta.append(node("span", "session-when", talk.updated ? readerWhen(talk.updated) : ""));
+    row.append(meta);
+    row.onclick = () => ask({ type: "talk.open", id: talk.id });
+    list.append(row);
+  }
+}

@@ -694,6 +694,15 @@ button[disabled] { cursor: default; opacity: .5; }
 #research-list { flex: 0 0 200px; }
 .research-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 
+/* Talk: the same two columns, past talks on the left, narrower than
+   Research's because the shipped cockpit gives Talk three grid columns. */
+.talk-body { display: flex; gap: 10px; flex: 1; min-height: 0; }
+.talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.talk-side .reader-note:empty { display: none; }
+#talk-list { flex: 1; min-height: 0; }
+#talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); }
+.talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
 /* Coder: the goal, the repository and the check stacked, then past runs in the
    same .history list the research page uses. */
 .coder-form { flex-direction: column; }

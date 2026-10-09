@@ -40,6 +40,7 @@ from hai_surface import (
     shutdown,
     sources,
     tailnet,
+    talks,
     terminal,
     transcripts,
     voice,
@@ -268,6 +269,9 @@ class Gateway:
         # typed in the cockpit. Not persisted: a restart falls back to local, which is
         # the cheaper and more private of the two.
         self._cloud_purpose: str | None = None
+        # The Talk panel's live thread, saved under this id after every turn
+        # (talks.py); a restart starts a fresh talk, the last one stays listed.
+        self._talk_id = talks.new_id()
 
     # -- ingest -------------------------------------------------------------
 
@@ -693,6 +697,11 @@ class Gateway:
                                      lambda: research.read(str(message.get("slug") or "")))
         elif kind == "research.run":
             await self.research_run(connection, message)
+        elif kind == "talk.list":
+            await self.private(connection, "talk.list", lambda: self.talk_listing(client))
+        elif kind in ("talk.new", "talk.open"):
+            await self.private_async(connection, "talk.list",
+                                     lambda: self.switch_talk(client, message))
         elif kind in ("notification.seen", "notification.open"):
             await self.notice_seen(client, message)
         elif kind == "notify":
@@ -854,6 +863,40 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    def talk_listing(self, client: _Client) -> dict:
+        # The owner's conversations: not for a coding agent holding the surface token.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not read the talks")
+        return {"current": self._talk_id, **talks.listing()}
+
+    async def switch_talk(self, client: _Client, message: dict) -> dict:
+        """Put the live thread away and start a new one, or bring a saved one back.
+
+        Every attached body is handed the new thread as a `MESSAGES_SNAPSHOT`,
+        the same event a connecting page resumes from, so the orb and a second
+        cockpit agree with the page that asked.
+        """
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch the talk")
+        if self.state.replying():
+            raise RuntimeError("a reply is still coming; switch once it ends")
+        if message.get("type") == "talk.open":
+            talk_id = str(message.get("id") or "")
+            messages = (await asyncio.to_thread(talks.load, talk_id))["messages"]
+        else:
+            talk_id, messages = talks.new_id(), []
+        self._save_talk()
+        self._talk_id = talk_id
+        self.state.replace_messages(messages)
+        await self.emit([event(AG.MESSAGES_SNAPSHOT, self.translator.session_id,
+                               messages=list(self.state.messages))])
+        return self.talk_listing(client)
+
+    def _save_talk(self) -> None:
+        # In the loop, not a thread: one small file, and awaiting here would let
+        # the turn's speaker task run ahead of `run_chat` returning.
+        talks.save(self._talk_id, list(self.state.messages))
 
     def read_morning(self, client: _Client) -> dict:
         # Every coding agent's child holds the surface token and reaches this
@@ -1547,11 +1590,13 @@ class Gateway:
             # Whatever was already split off and queued still gets said — it
             # is finished text. What was never confirmed complete is not.
             sentences.put_nowait(None)
+            self._save_talk()
             return
         tail = splitter.flush()
         if tail:
             sentences.put_nowait(tail)
         sentences.put_nowait(None)
+        self._save_talk()
 
     def serve(self):
         """Async context manager yielding the running server."""

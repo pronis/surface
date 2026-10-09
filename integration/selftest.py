@@ -45,6 +45,8 @@ _home = Path(tempfile.mkdtemp(prefix="hai-integration-home-"))
 os.environ["HOME"] = str(_home)
 # The feed cache too, so the check never takes the live gateway's across a restart.
 os.environ["XDG_RUNTIME_DIR"] = str(_home)
+# And the saved talks (talks.py), which every chat turn writes.
+os.environ["XDG_STATE_HOME"] = str(_home / ".local" / "state")
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 

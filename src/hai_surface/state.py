@@ -107,6 +107,13 @@ class SurfaceState:
         self.messages.append(message)
         del self.messages[:-MAX_MESSAGES]
 
+    def replying(self) -> bool:
+        return bool(self._open)
+
+    def replace_messages(self, messages: list[dict]) -> None:
+        """Swap the whole thread: the Talk panel opened another conversation."""
+        self.messages = list(messages)[-MAX_MESSAGES:]
+
     def snapshot(self, thread_id: str) -> list[dict]:
         """The two events every client gets before any live one."""
         in_flight = [dict(m) for m in self._open.values()]

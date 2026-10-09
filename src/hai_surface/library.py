@@ -133,6 +133,8 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/terminal.md", DOCUMENTATION, _DOCS, panels=("terminal",)),
     Entry("dreaming", "Dreaming", "What the box does while you are away, and where it puts it",
           "docs/dreaming.md", DOCUMENTATION, _DOCS, panels=("jobs", "operator")),
+    Entry("talk", "Talk", "The conversation, and the past ones you can go back to",
+          "docs/talk.md", DOCUMENTATION, _DOCS, panels=("talk",)),
     Entry("research", "Research", "Web questions into cited pages, and what leaves the box",
           "docs/research.md", DOCUMENTATION, _DOCS, panels=("research",)),
     Entry("trust", "Trust, approvals and spending", "What the dial allows, what asks, what costs",

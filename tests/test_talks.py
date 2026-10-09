@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from websockets.asyncio.client import connect
+
+from hai_surface import talks
+from hai_surface.agui import EventType as AG
+from hai_surface.config import Config
+from hai_surface.gateway import Gateway
+from tests.fakes import chat_source, chunk
+
+TOKEN = "cockpit-secret"
+
+
+def test_save_list_load_round_trip():
+    messages = [{"id": "u1", "role": "user", "content": "plan  the\nweek"},
+                {"id": "a1", "role": "assistant", "content": "sure"}]
+    talks.save("0123456789ab", messages)
+    talks.save("ba9876543210", [])  # an empty talk is never written
+    listing = talks.listing()["talks"]
+    assert [r["id"] for r in listing] == ["0123456789ab"]
+    assert listing[0]["title"] == "plan the week"
+    assert listing[0]["count"] == 2
+    assert talks.load("0123456789ab")["messages"] == messages
+
+
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "", "0123456789AB", "x" * 12])
+def test_an_id_off_the_socket_never_becomes_a_path(bad):
+    with pytest.raises(ValueError):
+        talks.load(bad)
+
+
+async def recv_until(ws, match, limit=60):
+    for _ in range(limit):
+        ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        if match(ev):
+            return ev
+    raise AssertionError("never matched")
+
+
+async def switched(ws):
+    """The broadcast snapshot and the private answer, in whichever order they land:
+    one rides the client's send queue, the other goes straight to the socket."""
+    snapshot = answer = None
+    for _ in range(60):
+        ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        if ev["type"] == AG.MESSAGES_SNAPSHOT:
+            snapshot = ev
+        elif ev["type"] == AG.CUSTOM and ev.get("name") == "talk.list":
+            answer = ev["value"]
+        if snapshot and answer:
+            return snapshot, answer
+    raise AssertionError("never saw both")
+
+
+def is_custom(name):
+    return lambda ev: ev["type"] == AG.CUSTOM and ev.get("name") == name
+
+
+@pytest.fixture
+async def gateway_url():
+    gateway = Gateway(
+        Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+               host="127.0.0.1", port=0),
+        chat=chat_source([chunk("chatcmpl-t"), chunk("chatcmpl-t", content="hello"),
+                          chunk("chatcmpl-t", finish="stop")]),
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        yield f"ws://127.0.0.1:{port}"
+
+
+async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
+    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "chat",
+                                  "messages": [{"role": "user", "content": "first talk"}]}))
+        await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END
+                         and ev["messageId"] != "" and "user" not in ev["messageId"])
+
+        await ws.send(json.dumps({"type": "talk.new"}))
+        fresh, listed = await switched(ws)
+        assert fresh["messages"] == []
+        assert [t["title"] for t in listed["talks"]] == ["first talk"]
+        old_id = listed["talks"][0]["id"]
+        assert listed["current"] != old_id
+
+        await ws.send(json.dumps({"type": "talk.open", "id": old_id}))
+        back, listed = await switched(ws)
+        assert [(m["role"], m["content"]) for m in back["messages"]] == [
+            ("user", "first talk"), ("assistant", "hello")]
+        assert listed["current"] == old_id
+
+
+@pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},
+                                     {"type": "talk.open", "id": "0123456789ab"}])
+async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, message):
+    async with connect(gateway_url,
+                       additional_headers={"x-hai-token": "surface-secret"}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps(message))
+        answer = await recv_until(ws, is_custom("talk.list"))
+    assert "may not" in answer["value"]["error"]

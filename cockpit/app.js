@@ -23,6 +23,7 @@ import { createAvatarBridge, createReplayGuard } from "./avatar/state.js";
 import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents,
   renderLibrary, renderMarkdown, renderTurns } from "./reader.js";
+import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
@@ -1559,6 +1560,8 @@ function connect() {
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     socket.send(JSON.stringify({ type: "research.list" }));
+    // The Talk panel's past conversations (talks.py), same treatment.
+    socket.send(JSON.stringify({ type: "talk.list" }));
     // The coder panel's past runs, read off the disk by the gateway (coding.py).
     socket.send(JSON.stringify({ type: "coding.list" }));
     // What the metered coding agent is judged against (gate.js), asked on open
@@ -1977,6 +1980,8 @@ function custom(ev) {
   } else if (ev.name === "note.read") {
     if (value.error) readerMessage(value.error);
     else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
+  } else if (ev.name === "talk.list") {
+    talkList(value);
   } else if (ev.name === "research.list") {
     researchList(value);
   } else if (ev.name === "research.read") {
@@ -2036,6 +2041,7 @@ renderPanels();
 renderPage();
 renderReplaySessions();
 renderHistory();
+initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);

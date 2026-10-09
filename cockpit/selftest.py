@@ -206,6 +206,16 @@ RESEARCH_PANEL = {
             "text": "lm-evaluation-harness is the most cited open eval runner."}},
     ],
 }
+# The Talk panel's past conversations (talks.py's listing shape), and every
+# talk.new / talk.open the page sends: talk.js only asks, the gateway switches.
+TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
+    {"id": "aaaaaaaaaaaa", "title": "plan the week", "updated": "2026-10-09T09:00:00",
+     "count": 4},
+    {"id": "bbbbbbbbbbbb", "title": "why is the orb grey", "updated": "2026-10-08T18:00:00",
+     "count": 2},
+]}
+TALK_ASKS: list[dict] = []
+
 RESEARCH_READ = {
     "slug": "local-llm-eval", "title": "local LLM eval frameworks",
     "updated": "2026-09-10T09:00:00", "panel": RESEARCH_PANEL,
@@ -614,6 +624,7 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
         "/research.js": "research.js",
+        "/talk.js": "talk.js",
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
         "/coder.js": "coder.js",
@@ -937,6 +948,14 @@ class Handler(BaseHTTPRequestHandler):
                 JOURNAL_SAVES.append(message.get("text"))
                 reply = {"type": "CUSTOM", "name": "journal.saved",
                          "value": {"note": "2026-10-07.md", "created": True}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("talk.list", "talk.new", "talk.open"):
+                if message["type"] != "talk.list":
+                    TALK_ASKS.append(message)
+                current = message.get("id") or TALK_LIST["current"]
+                reply = {"type": "CUSTOM", "name": "talk.list",
+                         "value": {**TALK_LIST, "current": current}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
@@ -4275,6 +4294,28 @@ def main() -> int:
                       f"an image paste sent {pasted - pastes_before} paste_image "
                       f"frame(s), stop armed then ended {first_tab}, "
                       f"{left[0]} still live and reopened after a reload", flush=True)
+            elif b["mode"] == "cockpit":
+                # talk.js asked for the list on socket open, like research.js.
+                titles = [t["title"] for t in TALK_LIST["talks"]]
+                rows = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session-title')]"
+                    ".map(e => e.textContent)"), lambda v, t=titles: v == t, 5)
+                if rows != titles:
+                    return fail(f"the talk list did not render on socket open: {rows}")
+                del TALK_ASKS[:]
+                cdp.evaluate("document.getElementById('talk-new').click()")
+                cdp.evaluate("document.querySelectorAll('#talk-list .session')[1].click()")
+                current = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session')]"
+                    ".map(r => r.getAttribute('aria-current'))"),
+                    lambda v: v == ["false", "true"], 5)
+                asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+                if asks != [("talk.new", None), ("talk.open", "bbbbbbbbbbbb")] \
+                        or current != ["false", "true"]:
+                    return fail(f"New talk / a row click did not reach the gateway: "
+                                f"{asks}, current {current}")
+                print("ok talk      past talks listed, New talk and a row click sent, "
+                      "the opened one marked current", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

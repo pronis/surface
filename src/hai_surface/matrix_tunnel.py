@@ -1,0 +1,166 @@
+"""`/matrix` on the gateway socket: the cockpit page's way to the owner's Matrix server.
+
+The page never holds the owner's access token (or password); this module does, and
+forwards the page's requests to the local Matrix server with the token added.
+
+Contract (the browser side relies on exactly this):
+- Cockpit principal only; any other is closed 1008 "messages are cockpit only".
+- On open: `{"type":"matrix.off","reason":...}` + close 1000 when there is no token or
+  whoami fails, else `{"type":"matrix.ready","userId":...,"deviceId":...}`.
+- Then each text frame is `{"id","method","path","body","contentType"}`; `path` must
+  start with `/_matrix/client/`, with no `..` and no `#`, else status 403 (M_FORBIDDEN).
+- Reply `{"id","status","contentType","body"}`, or `{"id","error"}` on a transport error.
+  Requests run concurrently; a malformed frame is ignored.
+- A `POST .../keys/device_signing/upload` answered 401 with an `m.login.password` flow
+  and no `auth` in the request is retried once with the owner's password, server side.
+Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
+`HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
+`matrix-owner-password`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+from pathlib import Path
+
+import httpx
+from websockets.asyncio.server import ServerConnection
+from websockets.exceptions import ConnectionClosed
+
+from hai_surface.config import COCKPIT
+
+log = logging.getLogger("hai_surface.matrix_tunnel")
+
+PREFIX = "/_matrix/client/"
+METHODS = {"GET", "POST", "PUT", "DELETE"}
+TIMEOUT_S = 90.0
+
+
+def _creds() -> Path:
+    default = "~/.config/hai/credentials"
+    return Path(os.environ.get("HAI_MATRIX_CREDENTIALS") or default).expanduser()
+
+
+def _read(name: str) -> str:
+    try:
+        return (_creds() / name).read_text().strip()
+    except OSError:
+        return ""
+
+
+def _forbidden(why: str) -> dict:
+    return {"status": 403, "contentType": "application/json",
+            "body": json.dumps({"errcode": "M_FORBIDDEN", "error": why})}
+
+
+def allowed(path: object) -> bool:
+    return (isinstance(path, str) and path.startswith(PREFIX)
+            and ".." not in path and "#" not in path)
+
+
+async def _forward(http: httpx.AsyncClient, base: str, token: str, user_id: str, req: dict) -> dict:
+    method, path, body = req["method"], req["path"], req.get("body")
+
+    async def send(payload: str | None) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {token}"}
+        if payload is not None:
+            headers["Content-Type"] = req.get("contentType") or "application/json"
+        return await http.request(method, base + path, headers=headers,
+                                  content=None if payload is None else payload.encode())
+
+    resp = await send(body)
+    if (resp.status_code == 401 and method == "POST"
+            and path.split("?")[0].endswith("/keys/device_signing/upload")):
+        retry = _uia_body(resp, body, user_id)
+        if retry is not None:
+            resp = await send(retry)
+    return {"status": resp.status_code, "contentType": resp.headers.get("content-type"),
+            "body": resp.text}
+
+
+def _uia_body(resp: httpx.Response, body: str | None, user_id: str) -> str | None:
+    """The request body with the password stage answered, or None when it does not apply."""
+    try:
+        challenge = resp.json()
+        sent = json.loads(body) if body else {}
+        stages = [s for f in challenge.get("flows", []) for s in f.get("stages", [])]
+    except (ValueError, AttributeError, TypeError):
+        return None
+    if not isinstance(sent, dict) or sent.get("auth") or "m.login.password" not in stages:
+        return None
+    password = _read("matrix-owner-password")
+    if not password:
+        return None
+    sent["auth"] = {"type": "m.login.password",
+                    "identifier": {"type": "m.id.user", "user": user_id},
+                    "password": password, "session": challenge.get("session")}
+    return json.dumps(sent)
+
+
+async def serve(connection: ServerConnection, principal: str) -> None:
+    if principal != COCKPIT:
+        await connection.close(1008, "messages are cockpit only")
+        return
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    token = _read("matrix-owner-token")
+    if not token:
+        await _off(connection, "Messages is not set up on this box.")
+        return
+    async with httpx.AsyncClient(timeout=TIMEOUT_S) as http:
+        try:
+            who = await http.get(f"{base}{PREFIX}v3/account/whoami",
+                                 headers={"Authorization": f"Bearer {token}"})
+        except httpx.HTTPError as e:
+            await _off(connection, f"The Messages server did not answer ({type(e).__name__}).")
+            return
+        if who.status_code != 200:
+            await _off(connection,
+                       f"The Messages server refused the sign-in (HTTP {who.status_code}).")
+            return
+        me = who.json()
+        user_id = me.get("user_id", "")
+        await connection.send(json.dumps({"type": "matrix.ready", "userId": user_id,
+                                          "deviceId": me.get("device_id")}))
+        tasks: set[asyncio.Task] = set()
+        try:
+            async for raw in connection:
+                task = asyncio.create_task(_handle(connection, http, base, token, user_id, raw))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+        except ConnectionClosed:
+            pass
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _off(connection: ServerConnection, reason: str) -> None:
+    await connection.send(json.dumps({"type": "matrix.off", "reason": reason}))
+    await connection.close(1000)
+
+
+async def _handle(connection, http, base, token, user_id, raw) -> None:
+    try:
+        req = json.loads(raw)
+        rid = req["id"]
+        if not isinstance(rid, str) or req.get("method") not in METHODS:
+            raise ValueError("bad request")
+    except (ValueError, KeyError, TypeError):
+        log.warning("matrix tunnel: ignored a malformed frame")
+        return
+    path = req.get("path")
+    log.info("matrix %s %s", req["method"], str(path).split("?")[0])
+    if not allowed(path):
+        reply = _forbidden("path is outside the Matrix client API")
+    else:
+        try:
+            reply = await _forward(http, base, token, user_id, req)
+        except httpx.HTTPError as e:
+            reply = {"error": f"{type(e).__name__}: {e}"}
+    with contextlib.suppress(ConnectionClosed):
+        await connection.send(json.dumps({"id": rid, **reply}))

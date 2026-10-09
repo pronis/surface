@@ -30,6 +30,7 @@ from hai_surface import (
     jobs,
     layout,
     library,
+    matrix_tunnel,
     models,
     morning,
     notes,
@@ -407,6 +408,9 @@ class Gateway:
         # launcher table (terminal.py); everything else is the AG-UI stream this
         # gateway has always served, and an unknown path lands there rather than
         # being refused, because the page has only ever connected to "/".
+        if (connection.request.path or "/").rstrip("/") == "/matrix":
+            await matrix_tunnel.serve(connection, caller)
+            return
         if (connection.request.path or "/").rstrip("/") == "/terminal":
             await terminal.serve(
                 connection,

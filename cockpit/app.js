@@ -26,6 +26,7 @@ import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, ren
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
+import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailRanked, memoryRead, morningRead, workRead } from "./morning.js";
 
@@ -1997,6 +1998,7 @@ renderHistory();
 initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
+initChat();
 initGate(sendQuiet);
 initMorning(sendQuiet);
 loadDoctor();

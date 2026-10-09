@@ -262,6 +262,18 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .tailnet i { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); box-shadow: 0 0 0 1.5px var(--bg); }
 .tailnet i.on#tailnet-server { background: var(--ok); }
 .tailnet i.on#tailnet-others { background: var(--note); }
+/* Messages (D.73): immediately left of the tailnet dots, same row — but its
+   own sibling, not nested inside that [hidden] span, so it stays visible with
+   no tailnet partner around. head-btn's hover/focus states, scaled to the
+   dock's own small controls. */
+.dock-face .chat-toggle {
+  position: absolute; top: 38px; left: -38px; display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 1px solid var(--hair); border-radius: 50%;
+  background: var(--layer-1); color: var(--dim); cursor: pointer;
+}
+.dock-face .chat-toggle:hover { color: var(--ink); }
+.dock-face .chat-toggle:hover, .dock-face .chat-toggle:focus-visible { border-color: rgba(var(--teal), .5); }
+.dock-face .chat-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
 .dock-face span {
   white-space: nowrap; padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
@@ -793,6 +805,17 @@ button[disabled] { cursor: default; opacity: .5; }
   font: inherit; font-size: var(--fs-0); color: var(--dim); margin-left: 4px;
 }
 .reader-body { height: calc(100% - 54px); overflow: auto; padding: 14px 18px 28px; }
+
+/* Messages (D.73): its own dialog (#chat), not #reader's body, because its
+   root is data-surface="messages" for the library's doc button (app.js
+   docButtons wants `section[data-surface] > h2`) — so it draws its own
+   chrome instead of the reader-head/reader-body split. */
+.chat-panel {
+  position: relative; height: 100%; padding: 14px 18px; overflow: auto;
+  display: flex; flex-direction: column;
+}
+.chat-actions { position: absolute; top: 12px; right: 16px; }
+.chat-rooms { flex: 1 0 auto; min-height: 60px; margin: 10px 0 14px; }
 
 /* One turn of a conversation. The role is the gutter, so the eye runs down the
    left edge and finds who was speaking without reading anything. */

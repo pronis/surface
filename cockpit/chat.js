@@ -5,6 +5,13 @@
    neither the access token nor the password — then cross-signs this device and
    sets up or restores the key backup. P3: room list, timeline and composer;
    every room it creates is encrypted, and an unencrypted room gets no composer.
+   P4: an outbox. matrix-js-sdk keeps a pending message only in memory (its own
+   persistence needs the IndexedDB sync store and covers only events already
+   encrypted), so each message is first written to an IndexedDB of ours, keyed by the
+   Matrix user id, with a transaction id made once; it is sent, and sent again on
+   page load and on reconnect with that same id (the server answers a repeat with the
+   first event), then deleted. The queued text is plaintext on this machine until
+   sent and is never logged.
    This module owns the DOM inside the #chat dialog and
    [data-surface="messages"] only; nothing else on the page imports matrix-js-sdk.
 
@@ -116,8 +123,10 @@ function elements() {
       body: $("chat-body"), friend: $("chat-friend"), newGo: $("chat-new-go"),
       newMsg: $("chat-new-msg"), view: $("chat-view"), title: $("chat-title"),
       notice: $("chat-notice"), timeline: $("chat-timeline"), compose: $("chat-input"),
-      send: $("chat-send"),
+      send: $("chat-send"), waiting: node("p", "empty"),
     };
+    dialog.waiting.hidden = true;
+    dialog.status.after(dialog.waiting);
     wireRooms(dialog);
     dialog.close.onclick = () => dialog.root.close();
     // The backdrop is part of the dialog element, so a click lands on it only
@@ -166,6 +175,80 @@ async function ready() {
   say(`Signed in as ${me.userId} · this device ${verified ? "verified" : "not verified"}`
     + ` · key backup ${backup ? "on" : "off"}`);
   showRooms();
+}
+
+// -- the outbox (P4) -------------------------------------------------------------
+
+const WAITING = new Set(["encrypting", "queued", "sending", "not_sent"]); // SDK local-echo states
+const LAST_USER = "hai.matrix.user"; // who the page last signed in as, to find the outbox offline
+let queued = []; // this user's outbox, oldest first, mirrored from IndexedDB
+let seqNo = 0;
+let flushing = null;
+let retryTimer = 0;
+
+/** One transaction on the `messages` store of this user's outbox database. */
+async function outbox(user, mode, fn) {
+  const db = await new Promise((resolve, reject) => {
+    const r = indexedDB.open(`hai-outbox-${user}`, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("messages", { keyPath: "txnId" });
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("messages", mode);
+      const req = fn(tx.objectStore("messages"));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// shortcut: order is the wall clock at write time, so a clock set back reorders; use a counter store if that bites.
+const outboxAll = async (user) =>
+  (await outbox(user, "readonly", (st) => st.getAll())).sort((a, b) => a.seq - b.seq);
+
+function drawWaiting() {
+  const e = elements();
+  const n = queued.length;
+  e.waiting.hidden = n === 0;
+  e.waiting.textContent = `${n} message${n === 1 ? "" : "s"} waiting to send.`;
+}
+
+/** Sends the oldest queued message that can go, until none is left; stops at the first failure so order holds. */
+function flush() {
+  if (!flushing) {
+    flushing = pump().catch(() => { retryTimer = setTimeout(flush, 15000); }).finally(() => { flushing = null; });
+  }
+  return flushing;
+}
+
+async function pump() {
+  clearTimeout(retryTimer);
+  for (;;) {
+    queued = await outboxAll(me.userId);
+    drawWaiting();
+    const entry = queued.find((q) => !q.failed && client.getRoom(q.roomId));
+    if (!entry) return;
+    const room = client.getRoom(entry.roomId);
+    try {
+      const echo = room.getLiveTimeline().getEvents()
+        .find((ev) => ev.getTxnId() === entry.txnId && ev.status === "not_sent");
+      if (echo) await client.resendEvent(echo, room); // same txnId, same local echo
+      else await client.sendMessage(entry.roomId, entry.content, entry.txnId);
+    } catch (err) {
+      const code = err?.httpStatus;
+      if (code >= 400 && code < 500 && code !== 429) { // refused for good (left the room, ...): park it
+        await outbox(me.userId, "readwrite", (st) => st.put({ ...entry, failed: human(err) }));
+        continue;
+      }
+      retryTimer = setTimeout(flush, 15000); // server unreachable: the reconnect also triggers a flush
+      return;
+    }
+    await outbox(me.userId, "readwrite", (st) => st.delete(entry.txnId));
+  }
 }
 
 // -- rooms, timeline, composer (P3) ---------------------------------------------
@@ -316,15 +399,31 @@ function drawView() {
   const stick = e.timeline.scrollHeight - e.timeline.scrollTop - e.timeline.clientHeight < 40;
   e.timeline.replaceChildren();
   let last = null;
+  const ids = new Set();
+  const txns = new Set();
   for (const ev of room.getLiveTimeline().getEvents()) {
     if (!["m.room.message", "m.room.encrypted"].includes(ev.getType())) continue;
+    if (ids.has(ev.getId())) continue; // a repeat answered with the first event
+    ids.add(ev.getId());
+    if (ev.getTxnId()) txns.add(ev.getTxnId());
     const row = node("div", "chat-msg");
     const head = node("div", "chat-msg-head");
     head.append(node("span", "chat-msg-who", ev.sender?.name || ev.getSender()),
       node("span", "chat-msg-time", whenText(ev.getTs())));
+    if (WAITING.has(ev.status)) { row.classList.add("waiting"); head.append(node("span", "chat-msg-state", "waiting")); }
     row.append(head, node("div", "chat-msg-text", textOf(ev)));
     e.timeline.append(row);
     last = ev;
+  }
+  // Queued and not yet handed to the SDK (server down at load): shown from the outbox itself.
+  for (const q of queued) {
+    if (q.roomId !== room.roomId || txns.has(q.txnId)) continue;
+    const row = node("div", "chat-msg waiting");
+    const head = node("div", "chat-msg-head");
+    head.append(node("span", "chat-msg-who", me.userId), node("span", "chat-msg-time", whenText(q.seq / 1000)),
+      node("span", "chat-msg-state", q.failed ? "not sent" : "waiting"));
+    row.append(head, node("div", "chat-msg-text", q.content.body));
+    e.timeline.append(row);
   }
   if (stick) e.timeline.scrollTop = e.timeline.scrollHeight;
   if (last && !last.isSending() && e.root.open) {
@@ -352,11 +451,17 @@ async function send() {
   const body = e.compose.value.replace(/\s+$/, "");
   if (!body || !openRoom || encryptedRooms.get(openRoom) !== true) return;
   e.compose.value = "";
-  try {
-    await client.sendMessage(openRoom, { msgtype: "m.text", body });
+  try { // on disk first: the send is then only a delivery
+    const entry = { txnId: client.makeTxnId(), roomId: openRoom, content: { msgtype: "m.text", body },
+      seq: Date.now() * 1000 + (seqNo++ % 1000) };
+    await outbox(me.userId, "readwrite", (st) => st.put(entry));
+    queued.push(entry);
+    drawWaiting();
+    drawView();
+    flush();
   } catch (err) {
     e.compose.value = body;
-    say(`Could not send: ${human(err)}`);
+    say(`Could not queue the message: ${human(err)}`);
   }
 }
 
@@ -465,9 +570,15 @@ async function boot() {
   const { hello } = await connect();
   if (hello.type !== "matrix.ready") {
     say(hello.reason || "Messages is not set up on this box.");
+    // Messages written while the server was down are still on disk: say so and keep knocking.
+    const user = lastUser();
+    queued = user ? await outboxAll(user).catch(() => []) : [];
+    drawWaiting();
+    if (queued.length) setTimeout(start, 10000);
     return;
   }
   me = { userId: hello.userId, deviceId: hello.deviceId };
+  try { localStorage.setItem(LAST_USER, me.userId); } catch { /* no storage: no offline note */ }
   say("Loading the encrypted chat client…");
   const { matrixcs } = await import("./vendor/matrix/matrix-sdk.mjs");
   sdk = matrixcs;
@@ -484,11 +595,18 @@ async function boot() {
     await client.initRustCrypto({ cryptoDatabasePrefix: `hai-matrix-${me.userId}` });
     say("Syncing…");
     const synced = new Promise((resolve, reject) => {
-      client.on(matrixcs.ClientEvent.Sync, (state) => {
+      client.on(matrixcs.ClientEvent.Sync, (state, prev, data) => {
+        if (state !== prev && (state === matrixcs.SyncState.Prepared || state === matrixcs.SyncState.Syncing)) flush();
         if (state === matrixcs.SyncState.Prepared) resolve();
-        else if (state === matrixcs.SyncState.Error) reject(new Error("The Messages server did not sync."));
+        else if (state === matrixcs.SyncState.Error) {
+          // A server that is down comes back on its own; a refused sign-in does not.
+          if ([401, 403].includes(data?.error?.httpStatus)) reject(new Error("The Messages server refused the sign-in."));
+          else say("Waiting for the Messages server…");
+        }
       });
     });
+    queued = await outboxAll(me.userId);
+    drawWaiting();
     await client.startClient({ initialSyncLimit: 1 });
     await synced;
     const crypto = client.getCrypto();
@@ -511,10 +629,17 @@ export function initChat() {
   const e = elements();
   $("chat-toggle")?.addEventListener("click", () => {
     if (!e.root.open) e.root.showModal();
-    if (client) return;
-    if (!booting) {
-      say("Connecting…");
-      booting = boot().catch((err) => { say(`Messages failed: ${human(err)}`); }).finally(() => { booting = null; });
-    }
+    start();
   });
+  // Messages still queued from a last visit are delivered without waiting for a click.
+  const user = lastUser();
+  if (user) outboxAll(user).then((q) => { if (q.length) start(); }, () => {});
+}
+
+const lastUser = () => { try { return localStorage.getItem(LAST_USER); } catch { return null; } };
+
+function start() {
+  if (client || booting) return;
+  say("Connecting…");
+  booting = boot().catch((err) => { say(`Messages failed: ${human(err)}`); }).finally(() => { booting = null; });
 }

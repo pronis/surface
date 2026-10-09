@@ -38,12 +38,24 @@ import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import matrix_panel as mp  # noqa: E402 - Device, spawn, wait_port, check; shares its PROCS/FAILED
 
 cockpit = mp.cockpit
+
+
+def _patient(init):
+    """The page is busy in WebAssembly making keys; a loaded box misses devtools' 20 s."""
+    def make(self, *args, **kw):
+        init(self, *args, **kw)
+        self.cdp.sock.settimeout(180)
+    return make
+
+
+mp.Device.__init__ = _patient(mp.Device.__init__)
 ROOT = mp.ROOT
 spec = importlib.util.spec_from_file_location(
     "probe", mp.TEXTING / "scripts" / "matrix-federation-probe.py")
@@ -92,10 +104,10 @@ def raw_room(server, user, room) -> tuple[list[dict], str]:
     return json.loads(raw).get("chunk", []), raw
 
 
-def main() -> int:
+def main(body=None) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="haichat-probe-chat-"))
     try:
-        return run(tmp)
+        return (body or run)(tmp)
     finally:
         if mp.FAILED:
             for log in sorted(tmp.glob("gateway-*.log")):
@@ -111,7 +123,8 @@ def main() -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def run(tmp: Path) -> int:
+def rig(tmp: Path) -> SimpleNamespace:
+    """Two federated servers, with a gateway and a keyed-up cockpit on each."""
     probe.teardown()
     ca = probe.make_certs(str(tmp), "ab")
     probe.docker("network", "create", "--subnet", probe.SUBNET, probe.NET)
@@ -170,6 +183,13 @@ def run(tmp: Path) -> int:
     for name, d in (("A", da), ("B", db)):
         final = setup_keys(d)
         mp.check(f"{name} finished the key setup", "this device verified" in final, final)
+
+    return SimpleNamespace(A=A, B=B, alice=alice, bob=bob, da=da, db=db)
+
+
+def run(tmp: Path) -> int:
+    r = rig(tmp)
+    A, B, alice, bob, da, db = r.A, r.B, r.alice, r.bob, r.da, r.db
 
     # A starts a chat with B.
     da.js(f"document.getElementById('chat-friend').value = {json.dumps(bob)}")

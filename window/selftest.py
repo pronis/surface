@@ -100,6 +100,18 @@ def painted(shot):
     return shot.exists() and shot.stat().st_size > 0
 
 
+def sound_streams_of(pid):
+    """The media names of the sound server's playback streams owned by `pid`;
+    [] where no `pactl` answers (no sound server, nothing could play)."""
+    try:
+        out = subprocess.run(["pactl", "-f", "json", "list", "sink-inputs"],
+                             capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [s["properties"].get("media.name") for s in json.loads(out or "[]")
+            if s.get("properties", {}).get("application.process.id") == str(pid)]
+
+
 def check(ok, message):
     if not ok:
         raise AssertionError(message)
@@ -713,6 +725,11 @@ def main():
         g = geometry(wid)
         check((g["WIDTH"], g["HEIGHT"]) == SIZE,
               f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+
+        # Before noon the cockpit opened above runs the morning wake, which asks
+        # the window to play; a --mute window must open no sound stream at all.
+        streams = sound_streams_of(proc.pid)
+        check(streams == [], f"the muted window opened no sound stream: {streams}")
     except AssertionError as exc:
         print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
         return 1

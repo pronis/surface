@@ -293,6 +293,12 @@ LIBRARY_INDEX = {"tabs": [
             # Beside the terminal's own maximise button, graded by HEADING_UNDER_CONTROLS.
             {"id": "terminal", "title": "The terminal", "blurb": "Launchers and tabs",
              "editable": True, "panels": ["terminal"]},
+            # Mirrors library.py's real entry (D.73): the chat button's dialog
+            # carries data-surface="messages" for this doc button the same way
+            # every grid panel does.
+            {"id": "messaging", "title": "Messages",
+             "blurb": "Encrypted chat between the people on the Forgejo server",
+             "editable": True, "panels": ["messages"]},
         ]},
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
@@ -595,9 +601,18 @@ class Handler(BaseHTTPRequestHandler):
         "/coder.js": "coder.js",
         "/morning.js": "morning.js",
         "/morning.css": "morning.css",
+        "/chat.js": "chat.js",
+        # Vendored matrix-js-sdk + its Rust crypto wasm (D.73, build.sh); chat.js
+        # dynamic-imports these only on first open, so they need to be reachable
+        # over this fixed whitelist the same as any other module it fetches.
+        "/vendor/matrix/matrix-sdk.mjs": "vendor/matrix/matrix-sdk.mjs",
+        "/vendor/matrix/pkg/matrix_sdk_crypto_wasm_bg.wasm":
+            "vendor/matrix/pkg/matrix_sdk_crypto_wasm_bg.wasm",
     }
     types = {".html": "text/html", ".js": "text/javascript",
-             ".css": "text/css", ".json": "application/json"}
+             ".mjs": "text/javascript",
+             ".css": "text/css", ".json": "application/json",
+             ".wasm": "application/wasm"}
 
     def log_message(self, *args) -> None:
         pass
@@ -2209,7 +2224,7 @@ def main() -> int:
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
         if docs.get("rows") != ["README.md", "Research", "Memory", "Trust",
-                                "The terminal", "HAI OS — Blueprint"]:
+                                "The terminal", "Messages", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
         # A document written as a page keeps its own layout: it goes in a frame
@@ -2791,6 +2806,58 @@ def main() -> int:
         if not documented or "cited claims" not in documented:
             return fail(f"the research doc button did not open the research doc: {documented!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
+        # Messages (D.73): the chat button sits immediately left of #tailnet,
+        # its own sibling rather than nested inside that [hidden] span, so it
+        # stays visible with no tailnet partner — and its dialog carries
+        # data-surface="messages", so the library's doc button (above) finds
+        # it on `section[data-surface] > h2` the same way every grid panel's
+        # heading does.
+        chat_btn = cdp.evaluate(
+            "(() => { const b = document.getElementById('chat-toggle'),"
+            " t = document.getElementById('tailnet');"
+            " if (!b || !t) return null;"
+            " const vis = getComputedStyle(b).display !== 'none'"
+            " && getComputedStyle(b).visibility !== 'hidden';"
+            " return {label: b.getAttribute('aria-label'), visible: vis,"
+            " beforeTailnet: b.nextElementSibling === t, tailnetHidden: t.hidden}; })()")
+        if not chat_btn or chat_btn.get("label") != "Messages" or not chat_btn.get("visible") \
+                or not chat_btn.get("beforeTailnet") or not chat_btn.get("tailnetHidden"):
+            return fail(
+                f"the chat button is not left of #tailnet, or hidden with it: {chat_btn!r}")
+        chat_doc_btn = until(lambda: cdp.evaluate(
+            "document.querySelector('[data-surface=\"messages\"] > h2 > .doc-btn')"
+            "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Messages", 5)
+        if chat_doc_btn != "Documentation: Messages":
+            return fail(f"the messages panel carries no documentation button: {chat_doc_btn!r}")
+        cdp.evaluate("document.getElementById('chat-toggle').click()")
+        chat_open = until(
+            lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is True, 5)
+        if chat_open is not True:
+            return fail("the chat button did not open the messages dialog")
+        # The panel lazy-imports the vendored matrix-js-sdk bundle only now, and
+        # calls its Rust crypto's wasm init — this is the real build.sh output
+        # served over this leg's own HTTP root, not a stub.
+        chat_status = until(
+            lambda: cdp.evaluate("document.getElementById('chat-status').textContent"),
+            lambda v: bool(v) and "Loading" not in v, 15)
+        if not chat_status or "Encryption ready" not in chat_status:
+            return fail(f"the vendored SDK's wasm crypto did not report ready: {chat_status!r}")
+        if "the homeserver is not configured yet" not in chat_status:
+            return fail(f"the chat status dropped the baseline homeserver line: {chat_status!r}")
+        if cdp.errors:
+            return fail(f"loading the vendored matrix SDK logged a console error: {cdp.errors}")
+        # Escape closes it for free (a native <dialog> cancels on Escape with
+        # no code of this page's own) — proven directly against a real key
+        # press rather than the close button, since that is the one path
+        # nothing else here would catch a regression in.
+        cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape",
+                 windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
+        cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape",
+                 windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
+        chat_closed = until(
+            lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is False, 10)
+        if chat_closed is not False:
+            return fail("Escape did not close the messages dialog")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)
         jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])

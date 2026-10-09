@@ -1,0 +1,110 @@
+"""matrix_notify: which notifications are news, and the loop that polls for them."""
+
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+import pytest
+
+from hai_surface import matrix_notify
+from hai_surface.config import COCKPIT, SURFACE
+from hai_surface.gateway import Gateway, _Client
+from tests.test_models import config
+
+ME = "@alex:box"
+
+
+def n(ts, sender="@friend:box", read=False, kind="m.room.encrypted"):
+    return {"read": read, "ts": ts, "room_id": "!r:box",
+            "event": {"type": kind, "sender": sender, "event_id": f"$e{ts}"}}
+
+
+def test_the_first_poll_announces_nothing_but_counts():
+    state = matrix_notify.State()
+    out = matrix_notify.step(state, ME, {"notifications": [n(30), n(20), n(10, read=True)]})
+    assert out == ([], 2)
+    assert state.watermark == 30
+
+
+def test_a_later_unread_from_someone_else_is_announced_once():
+    state = matrix_notify.State(watermark=30)
+    resp = {"notifications": [n(50, "@sam:box"), n(40), n(30)]}
+    assert matrix_notify.step(state, ME, resp) == (["@friend:box", "@sam:box"], 3)
+    assert matrix_notify.step(state, ME, resp) == ([], 3)
+
+
+def test_own_read_and_other_kinds_are_ignored():
+    state = matrix_notify.State(watermark=0)
+    resp = {"notifications": [n(5, ME), n(4, read=True), n(3, kind="m.room.member"),
+                              n(2, kind="m.room.message")]}
+    assert matrix_notify.step(state, ME, resp) == (["@friend:box"], 1)
+
+
+def test_localpart():
+    assert matrix_notify.localpart("@friend:friend-box") == "friend"
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """The loop against a fake server: whoami, then a growing /notifications."""
+    (tmp_path / "matrix-owner-token").write_text("tok")
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    monkeypatch.setenv("HAI_MATRIX_POLL_S", "0.01")
+    box = {"notes": [n(10)], "auth": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        box["auth"].append(request.headers["authorization"])
+        if request.url.path.endswith("/whoami"):
+            return httpx.Response(200, json={"user_id": ME})
+        return httpx.Response(200, json={"notifications": box["notes"]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return box
+
+
+async def test_the_loop_announces_a_new_message_and_reports_counts(served):
+    said, counts = [], []
+
+    async def on_message(who):
+        said.append(who)
+
+    async def on_count(c):
+        counts.append(c)
+
+    task = asyncio.create_task(matrix_notify.run(on_message, on_count))
+    await asyncio.sleep(0.1)
+    served["notes"] = [n(20, "@sam:box"), n(10)]
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert said == ["sam"]
+    assert counts[0] == 1 and counts[-1] == 2
+    assert set(served["auth"]) == {"Bearer tok"}
+
+
+async def test_no_token_means_no_request(tmp_path, monkeypatch):
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    monkeypatch.setenv("HAI_MATRIX_POLL_S", "0.01")
+    calls = []
+
+    async def on_count(c):
+        calls.append(c)
+
+    task = asyncio.create_task(matrix_notify.run(None, on_count))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert calls == []
+
+
+async def test_the_gateway_tells_only_cockpit_clients_when_the_count_changes():
+    gw = Gateway(config())
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gw._clients |= {cockpit, surface}
+    await gw.set_matrix_unread(2)
+    await gw.set_matrix_unread(2)
+    assert cockpit.queue.get_nowait() == {"type": "matrix.unread", "count": 2}
+    await gw.set_matrix_unread(0)
+    assert cockpit.queue.get_nowait() == {"type": "matrix.unread", "count": 0}
+    assert cockpit.queue.empty() and surface.queue.empty()

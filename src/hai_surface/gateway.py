@@ -227,6 +227,8 @@ class Gateway:
         self._seq = Sequencer()
         self.log = log or SessionLog()
         self._clients: set[_Client] = set()
+        # Unread Matrix messages (matrix_notify.py), told to every cockpit socket.
+        self.matrix_unread = 0
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -442,6 +444,8 @@ class Gateway:
         try:
             for ev in snapshot:
                 await connection.send(json.dumps(ev))
+            if client.principal == COCKPIT and self.matrix_unread:
+                await connection.send(json.dumps(self._unread_frame()))
             pump = asyncio.create_task(self._pump(connection, client))
             try:
                 async for raw in connection:
@@ -487,6 +491,8 @@ class Gateway:
                     resync = self._resume()
                 for item in resync:
                     await connection.send(json.dumps(item))
+                if client.principal == COCKPIT and self.matrix_unread:
+                    await connection.send(json.dumps(self._unread_frame()))
                 continue
             await connection.send(json.dumps(ev))
 
@@ -1161,6 +1167,19 @@ class Gateway:
                 await dbus_daemon.invoke_default(nid)
         await self.emit([event(AG.CUSTOM, self.translator.session_id,
                                name="notification.seen", value=value)])
+
+    def _unread_frame(self) -> dict:
+        return {"type": "matrix.unread", "count": self.matrix_unread}
+
+    async def set_matrix_unread(self, count: int) -> None:
+        """Tell every cockpit socket the unread count, when it changed. Not `emit`:
+        it is a badge, not something that happened, and stays out of the log."""
+        if count == self.matrix_unread:
+            return
+        self.matrix_unread = count
+        for client in self._clients:
+            if client.principal == COCKPIT:
+                client.offer(self._unread_frame())
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

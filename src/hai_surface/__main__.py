@@ -18,7 +18,7 @@ import signal
 import sys
 import threading
 
-from hai_surface import shutdown
+from hai_surface import matrix_notify, shutdown
 from hai_surface.config import GATEWAY, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
@@ -85,6 +85,11 @@ async def run(config: Config) -> None:
         await shutdown.run(gateway.shutdown, on_poweroff=lambda: gateway._announce(
             "Shutting down", "Every terminal has been quiet; powering off."))
 
+    async def watch_matrix() -> None:
+        await matrix_notify.run(
+            lambda who: gateway._announce(who, "New message", urgency=1, app_name="Messages"),
+            gateway.set_matrix_unread)
+
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
         # desktop; daemon / monitor are its halves alone; off ignores the bus,
@@ -108,7 +113,7 @@ async def run(config: Config) -> None:
             config.notifications_route,
         )
         pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs(),
-                 watch_shutdown()]
+                 watch_shutdown(), watch_matrix()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

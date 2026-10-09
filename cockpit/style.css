@@ -1308,6 +1308,20 @@ body[data-edit] .edit-page-add { display: inline-flex; align-items: center; just
    pencil that opened edit mode rather than in a toolbar of their own. */
 .edit-only { display: none; }
 body[data-edit] .edit-only { display: flex; }
+/* A panel's description (edit.js), across the foot of every panel while
+   editing: absolute, so it covers the bottom of the body rather than taking
+   a row from it, and clear of the bottom-right resize handle. */
+.edit-desc {
+  display: none; position: absolute; left: var(--edge); right: 24px; bottom: var(--edge); z-index: 2;
+  padding: 2px 6px; border: 1px solid var(--hair); border-radius: 4px;
+  background: var(--panel); color: var(--dim); font-size: var(--fs-0); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text;
+}
+body[data-edit] .edit-desc:not([hidden]) { display: block; }
+.edit-desc.empty { font-style: italic; opacity: .7; }
+.edit-desc:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
+.edit-desc-field { position: absolute; left: var(--edge); right: 24px; bottom: var(--edge); z-index: 3; }
+.edit-desc-field input { flex: 1; min-width: 0; }
 /* The pointer-follow "+": drawn only over a cell isAreaEmpty confirms is
    free (edit.js), sized and positioned in pixels off GridStack's own
    cellWidth()/getCellHeight() so it always lines up with the cell under the

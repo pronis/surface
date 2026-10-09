@@ -20,6 +20,7 @@
   const MAX_SPAN = 4; // "grown to the largest free rectangle up to 4x4" — the owner's own cap on a guessed size.
   const TEXT_TITLE = 64;      // layout.py's own ceilings for a text box's words.
   const TEXT_SUBTITLE = 160;
+  const DESCRIPTION = 240;    // layout.py's ceiling on a panel's description.
   const MODE_KEY = "hai.mode"; // modes.js's own localStorage key, kept in step rather than imported.
 
   // The page showPage() most recently rendered — the same object reference
@@ -168,8 +169,42 @@
         });
         el.appendChild(pen);
         el.addEventListener("dblclick", (e) => { e.stopPropagation(); retitle(el); });
+      } else if (gridEl.contains(el)) {
+        // Grid panels only: the Messages overlay carries a surface too.
+        // The description, shown on every panel while editing — on hover alone
+        // it would be the one thing about a panel the editor cannot see at a
+        // glance — and rewritten by clicking it.
+        const desc = mkEl("button", {
+          className: "edit-desc", title: "Describe this panel",
+          stopMousedown: true, onclick: (e) => { e.stopPropagation(); redescribe(el, desc); },
+        });
+        el.appendChild(desc);
       }
     }
+    for (const desc of document.querySelectorAll("[data-surface] > .edit-desc")) {
+      descText(desc, window.HaiLayout.description(desc.parentElement.dataset.surface));
+    }
+  }
+
+  const DESC_PLACEHOLDER = "Add a description";
+
+  function descText(desc, text) {
+    desc.textContent = text || DESC_PLACEHOLDER;
+    desc.classList.toggle("empty", !text);
+  }
+
+  function redescribe(el, desc) {
+    if (el.querySelector(":scope > .edit-inline")) return;
+    const surface = el.dataset.surface;
+    desc.hidden = true;
+    inlineEdit([{ label: "What this panel is for", value: window.HaiLayout.description(surface), max: DESCRIPTION }],
+      (box) => { box.classList.add("edit-desc-field"); el.appendChild(box); }, (words) => {
+        desc.hidden = false;
+        if (!words) return;
+        window.HaiLayout.setDescription(surface, words[0]);
+        descText(desc, words[0]);
+        persistNow();
+      });
   }
 
   // Words are taken in fields on the page itself, never through prompt():
@@ -400,7 +435,7 @@
   function openPicker(cell) {
     closePicker();
     picker.replaceChildren(...availableSurfaces().map((s) => {
-      const li = mkEl("li", { text: s.label });
+      const li = mkEl("li", { text: s.label, title: s.surface ? window.HaiLayout.description(s.surface) : "" });
       // Hovering a name shows the panel itself, on the grid, at the size and
       // place it would take — the panel's own live content, not a labelled
       // rectangle, because what a name means is exactly what is hard to

@@ -6,12 +6,13 @@ reaches the other box and a fresh profile only once it is copied here:
 
     python cockpit/promote_layout.py && python cockpit/selftest.py
 
-Two things the stored document lacks are kept from the shipped one. A text
+Three things the stored document lacks are kept from the shipped one. A text
 box's words: a stored layout may leave them out and fall back to these at
 render time (layout.js's shippedWords), so dropping them here would turn
 "Running" into "Text". And every surface the shipped document places: one the
 owner's layout never placed goes on the board's tail rather than falling off
-the document, where the gate refuses it as unreachable.
+the document, where the gate refuses it as unreachable. And each panel's
+description the owner has not rewritten.
 """
 
 import json
@@ -29,6 +30,8 @@ def promote(stored: dict, shipped: dict) -> dict:
         for item in page["items"]:
             for k, v in words.get(item["surface"], {}).items():
                 item.setdefault(k, v)
+    # Descriptions likewise: the owner's own win, every other shipped one stays.
+    stored["descriptions"] = {**shipped.get("descriptions", {}), **stored.get("descriptions", {})}
     placed = {i["surface"] for p in stored["pages"] for i in p["items"]}
     board = next(p for p in stored["pages"] if p["id"] == "board")
     for page in shipped["pages"]:

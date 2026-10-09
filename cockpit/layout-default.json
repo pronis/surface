@@ -436,5 +436,43 @@
         }
       ]
     }
-  ]
+  ],
+  "descriptions": {
+    "talk": "Talk to hai: past conversations on the left, the live one on the right.",
+    "activity": "Everything the box and its agents just did, newest first.",
+    "page": "A whole page the AI writes for you and rewrites as things change.",
+    "approvals": "Actions an agent wants to take that wait for your yes or no.",
+    "senses": "What came in from the outside (mail, files, events) and how it was triaged.",
+    "panels": "Small cards the AI adds to show you something.",
+    "research": "Ask a question; a researcher reads the web and leaves a page for you to review.",
+    "coder": "Give a goal; the coding lane plans it, runs it and lands it on its own branch.",
+    "terminal": "Agent terminals: one tab per running session, started from the allowed launchers.",
+    "history": "Past coding sessions; click one to read its transcript.",
+    "ledger": "Every agent run, with how long it took, its tokens and what it cost.",
+    "trust": "How much the box may do on its own, and today's spend against its cap.",
+    "gate": "The bar a metered coding agent's tool calls are judged against, and the rules it remembers.",
+    "jobs": "The background jobs: on or off, their gates and how often they run.",
+    "replay": "Scrub back through a past session instead of living it again.",
+    "system": "Each part of the box and whether the doctor last found it up.",
+    "day": "Where today's hours went, by application, from ActivityWatch.",
+    "composition": "The repos this box is made of, their ports and what each one provides.",
+    "ingest": "Events the senses noticed, counted by source, kind and trust; never opened here.",
+    "gateway": "Each run of the gateway this page talks to, and how much happened beyond its poll.",
+    "model": "The local model on disk: its size, its context window and the backend serving it.",
+    "calls": "Every model call the engine traced: how long, how many tokens, for what.",
+    "budget": "Tokens spent today, local and cloud, against the trust dial's daily limit.",
+    "thread": "The engine's conversation turns, by channel, and what was last said.",
+    "memory": "The kinds of memory the box has, which are wired, and the writes waiting for your approval.",
+    "knowledge": "What has been read into the knowledge store and the facts distilled from it.",
+    "vault": "Notes recently changed in the vault; click one to read it here.",
+    "operator": "The scheduler's jobs and when each last ran.",
+    "managed": "Agents the engine runs on your behalf, and the actions waiting for your approval.",
+    "sessions": "Coding agents' stored sessions: how many, for how many projects, and when last used.",
+    "trail": "The work log: what was built, by date and lane.",
+    "audit": "Rules the engine saw fire, by type; empty is the intended state.",
+    "dawn": "The day's opening: the clock, a greeting, the day's direction and, in the evening, the journal.",
+    "mail": "Mail that arrived, read from Thunderbird.",
+    "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
+    "messages": "Messages with people over the box's own chat server."
+  }
 }

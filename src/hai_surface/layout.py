@@ -42,6 +42,8 @@ ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 #: and one line of prose under it.
 TEXT_TITLE = 64
 TEXT_SUBTITLE = 160
+#: A panel's description: the tooltip on its heading, a sentence or two.
+DESCRIPTION = 240
 
 
 class LayoutError(ValueError):
@@ -101,11 +103,31 @@ def validate(document: object) -> dict:
     if columns != COLUMNS:
         raise LayoutError(f"the grid is {COLUMNS} columns wide, not {columns!r}")
     seen: set[str] = set()
-    return {
+    checked = {
         "version": 1,
         "columns": COLUMNS,
         "pages": [_page(page, seen) for page in pages],
     }
+    descriptions = _descriptions(document.get("descriptions"))
+    if descriptions:
+        checked["descriptions"] = descriptions
+    return checked
+
+
+def _descriptions(value: object) -> dict:
+    """What each panel is for, by surface: per panel, not per placement, so a
+    panel reads the same on every page it is put on (cockpit/LAYOUT.md)."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise LayoutError("descriptions map a surface to its sentence")
+    for surface, text in value.items():
+        if not ID.match(surface):
+            raise LayoutError(f"description for {surface!r}: not a surface name")
+        if not isinstance(text, str) or len(text) > DESCRIPTION:
+            raise LayoutError(
+                f"description for {surface}: text of {DESCRIPTION} characters or fewer")
+    return dict(value)
 
 
 def _page(page: object, seen: set[str]) -> dict:

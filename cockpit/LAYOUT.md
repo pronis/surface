@@ -156,6 +156,27 @@ what changes the title and the sentence: two native prompts in a row, where an
 empty answer clears the field and Cancel leaves both as they were.
 Double-clicking the box does the same thing.
 
+## What a panel is for: `descriptions`
+
+Every panel carries one sentence saying what it is for. Resting the pointer on
+a panel's heading shows it as a tooltip; in edit mode it sits across the foot
+of every panel at once, and clicking it opens a field to rewrite it (Enter or
+clicking away keeps the new words, Escape puts the old ones back). The add
+picker shows the same sentence on each name.
+
+The sentences live in the document, at its top level, keyed by surface:
+
+```json
+"descriptions": { "talk": "Talk to hai: past conversations on the left, the live one on the right." }
+```
+
+They are per panel, not per placement, so a panel reads the same on every page
+it is put on. `layout-default.json` ships one for every panel in `index.html`,
+and a stored layout without a sentence for some surface falls back to the
+shipped one — the same fallback a text box's words get. A sentence the owner
+cleared is `""` and stays cleared. Text boxes have none: their own words are
+already what they say.
+
 ## What `validate()` refuses
 
 `src/hai_surface/layout.py`'s `validate()` is the whole contract, checked
@@ -182,6 +203,8 @@ and a refusal loses the whole document, not just the page that broke a rule:
 - An item's `w` or `h` is less than 1 — a panel is at least one cell.
 - An item's `title` or `subtitle` is present and is not text of 64 (title) or
   160 (subtitle) characters or fewer.
+- `descriptions` is present and is not an object mapping a surface name to
+  text of 240 characters or fewer.
 - An item's `x + w` runs past column 12, off the right edge of the grid.
 - On a fitting page only, an item's `y + h` runs past that page's `rows` — a
   long page has no floor to fall through, so this check is skipped when
@@ -197,7 +220,8 @@ and a refusal loses the whole document, not just the page that broke a rule:
 Add one `<section class="panel" data-surface="your-name">…</section>` inside
 `#grid` in `cockpit/index.html`, and one entry
 `{"surface": "your-name", "x": …, "y": …, "w": …, "h": …}` in a page's
-`items` in `cockpit/layout-default.json` — nothing else. There is no
+`items` in `cockpit/layout-default.json`, plus its sentence under
+`descriptions` there — nothing else. There is no
 registration anywhere else: no CSS grid-area, no entry in `layout.js`,
 `app.js` or `modes.js`. `data-surface` is the one name both files have to
 agree on, and it follows the same lowercase-letters-digits-hyphens pattern

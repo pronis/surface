@@ -94,7 +94,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     if (el.tagName !== "SECTION" || el.querySelector(":scope > .panel-body")) return;
     const body = document.createElement("div");
     body.className = "panel-body";
-    body.append(...[...el.children].filter((c) => c.tagName !== "H2" && !c.matches(".edit-del")));
+    body.append(...[...el.children].filter((c) => c.tagName !== "H2" && !c.matches(".edit-del, .edit-desc")));
     el.append(body);
   }
 
@@ -167,6 +167,37 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   }
 
   window.HaiLayout.bandText = bandText;
+
+  // What each panel is for, one sentence per surface (the document's
+  // `descriptions`, LAYOUT.md). Per panel, not per placement: the same panel
+  // reads the same on every page. The shipped sentence is the fallback the way
+  // a text box's shipped words are, so a layout stored before descriptions
+  // existed still explains itself; "" is one the owner cleared.
+  const shippedDescriptions = new Map();
+
+  function description(surface) {
+    const own = doc && doc.descriptions && doc.descriptions[surface];
+    return own !== undefined ? own : shippedDescriptions.get(surface) || "";
+  }
+
+  // The heading carries it as a tooltip, not the whole panel: a panel's body
+  // is a terminal or a list whose own rows have titles, and a tooltip popping
+  // over every pause there would be noise.
+  function describe(el) {
+    const h2 = el.querySelector(":scope > h2");
+    if (!h2) return;
+    const text = description(el.dataset.surface);
+    if (text) h2.title = text;
+    else h2.removeAttribute("title");
+  }
+
+  function setDescription(surface, text) {
+    doc.descriptions = { ...doc.descriptions, [surface]: text };
+    const el = surfaceEl(surface);
+    if (el) describe(el);
+  }
+
+  Object.assign(window.HaiLayout, { description, setDescription });
 
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
@@ -305,6 +336,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // content page's cellHeight is fixed and the container scrolls instead,
     // so a resize never touches it.
     new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
+    for (const el of document.querySelectorAll("section[data-surface]")) describe(el);
     // Built here for every page, not only in showPage(): modes.js lists its
     // jump targets off the DOM once, on the event below.
     for (const page of doc.pages) {
@@ -367,6 +399,9 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       for (const item of page.items || []) {
         if (item.title !== undefined || item.subtitle !== undefined) shipped.set(item.surface, item);
       }
+    }
+    for (const [surface, text] of Object.entries(defaultDoc.descriptions || {})) {
+      shippedDescriptions.set(surface, text);
     }
     if (early) renderDoc(early);
     return answered.then((stored) => {

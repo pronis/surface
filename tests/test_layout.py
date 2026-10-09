@@ -58,6 +58,17 @@ def test_a_text_box_keeps_its_words(store):
     assert layout.read() == written
 
 
+def test_descriptions_are_kept_per_surface(store):
+    """A panel's description is the document's, keyed by surface; "" is a
+    description the owner cleared, kept rather than dropped."""
+    document = fits()
+    document["descriptions"] = {"talk": "Where you talk to hai", "activity": ""}
+    written = layout.write(document)
+    assert written["descriptions"] == {"talk": "Where you talk to hai", "activity": ""}
+    assert "descriptions" not in layout.validate(fits())
+    assert layout.read() == written
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"
@@ -122,6 +133,10 @@ def broken(mutate) -> dict:
     (lambda d: d["pages"][0]["items"][0].update(title=["Running"]), "a title that is not text"),
     (lambda d: d["pages"][0]["items"][0].update(title="x" * 65), "a title past its ceiling"),
     (lambda d: d["pages"][0]["items"][0].update(subtitle="x" * 161), "a sentence past its ceiling"),
+    (lambda d: d.update(descriptions=["talk"]), "descriptions that are not a map"),
+    (lambda d: d.update(descriptions={"../x": "y"}), "a description keyed by a path"),
+    (lambda d: d.update(descriptions={"talk": 3}), "a description that is not text"),
+    (lambda d: d.update(descriptions={"talk": "x" * 241}), "a description past its ceiling"),
 ])
 def test_refused(store, mutate, why):
     with pytest.raises(layout.LayoutError):

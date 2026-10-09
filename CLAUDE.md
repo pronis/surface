@@ -28,7 +28,7 @@ own rules are in `../CLAUDE.md`.
 - That stack is one TOPLEVEL with `set_focus_on_map(False)`, never a POPUP: an override-redirect window is never given the keyboard, so its message box could not be typed into.
 - It is titled `ASK_TITLE` while a question is in it and `TOAST_TITLE` otherwise — an undecorated window's title is read by nothing but the checks, which need to tell the two apart.
 - On Hyprland the stack and the avatar share a pid: any `hypr` lookup passes the window's title too, and the stack floats only through `popup_rule`, a static rule that sees the title it maps with, so it names both `TOAST_TITLE` and `ASK_TITLE`.
-- A notification's `terminal` is the tmux session the `daemon` route traced the sender's pid to, never anything the notification said; the card opens the cockpit at `?terminal=<session>` and `cockpit/terminal.js` selects that tab.
+- A notification's `terminal` is the tmux session the sender's pid was traced to (the bus caller's, or a socket `notify`'s TCP peer via `dbus_daemon.socket_terminal`), never anything the notification said; the card opens the cockpit at `?terminal=<session>` and `cockpit/terminal.js` selects that tab.
 - A Gtk.Box takes no clicks: a card that must be clickable is wrapped in a `Gtk.EventBox` with `set_visible_window(False)`, and the handler defers the work with `GLib.idle_add` because opening the cockpit destroys the card it fired from.
 - A GTK card built and packed with `show()` shows an empty box: `show_all()` on the card, then hide the lines with no text, or the stack draws as padding.
 - `/v1/approvals/pending` nests the tool, the agent and the arguments inside `payload` and leaves the sentence in `description`; a surface reading the top level alone names no tool.

@@ -709,13 +709,20 @@ class Gateway:
             # through `notify-send`, so on Omarchy — where the shell owns the
             # desktop name and route `off` leaves it alone — they show on the
             # avatar once instead of on both. No `terminal` is taken from the
-            # message: only the daemon's process-tree walk may name one.
+            # message: the sending process is walked to its pane as a bus
+            # caller is, so the row dims when that tab is shown. The sender is
+            # still alive here: its close waits for this loop to read the frame.
             urgency = message.get("urgency")
+            sent_from = await asyncio.to_thread(
+                dbus_daemon.socket_terminal,
+                connection.remote_address[1], connection.local_address[1],
+            )
             await self._announce(
                 str(message.get("summary") or ""),
                 str(message.get("body") or ""),
                 urgency=urgency if urgency in (0, 1, 2) else 1,
                 app_name=str(message.get("app_name") or "HAI OS"),
+                terminal=sent_from,
             )
 
     async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
@@ -1156,22 +1163,16 @@ class Gateway:
                                name="notification.seen", value=value)])
 
     async def _announce(
-        self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS"
+        self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
+        terminal: str | None = None,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
         outside daemon to hand it to and no second notification system to build."""
-        await self.ingest_bus(
-            {
-                "type": "notification",
-                "data": {
-                    "app_name": app_name,
-                    "summary": summary,
-                    "body": body,
-                    "urgency": urgency,
-                },
-            }
-        )
+        data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
+        if terminal:
+            data["terminal"] = terminal
+        await self.ingest_bus({"type": "notification", "data": data})
 
     async def _research_frame(self, connection: ServerConnection, name: str, value: dict) -> None:
         """One private CUSTOM frame to the asking client, quiet if it has since disconnected.

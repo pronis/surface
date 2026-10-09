@@ -157,6 +157,48 @@ def session_of(
     return None
 
 
+def tcp_peer_pid(port: int, server_port: int) -> int | None:
+    """The local process holding the client end of a TCP connection to this
+    process: the `/proc/net` row whose local port is the peer's, then the pid
+    with that row's socket inode among its open files."""
+    inode = None
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = Path(table).read_text(encoding="ascii").splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            if (int(fields[1].rsplit(":", 1)[1], 16) == port
+                    and int(fields[2].rsplit(":", 1)[1], 16) == server_port):
+                inode = fields[9]
+                break
+        if inode:
+            break
+    if not inode or inode == "0":
+        return None
+    target = f"socket:[{inode}]"
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if any(os.readlink(fd) == target for fd in (proc / "fd").iterdir()):
+                return int(proc.name)
+        except OSError:
+            continue  # another user's process, or gone mid-scan
+    return None
+
+
+def socket_terminal(port: int, server_port: int) -> str | None:
+    """Which cockpit terminal opened a socket to this process, or None: the
+    same pane walk as a bus caller's, from the pid the kernel reports."""
+    panes = pane_sessions()
+    if not panes:
+        return None
+    pid = tcp_peer_pid(port, server_port)
+    return session_of(pid, panes, parent_pid) if pid else None
+
+
 async def _sender_terminal(msg, bus: str) -> str | None:
     """Which cockpit terminal sent `msg`, or None.
 

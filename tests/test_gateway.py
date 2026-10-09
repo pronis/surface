@@ -9,7 +9,18 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import brief, caps, day, dial, facts, morning, research, sources, tailnet
+from hai_surface import (
+    brief,
+    caps,
+    day,
+    dbus_daemon,
+    dial,
+    facts,
+    morning,
+    research,
+    sources,
+    tailnet,
+)
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
@@ -643,9 +654,11 @@ async def test_the_agents_own_token_cannot_set_a_cap(tmp_path):
     assert not (tmp_path / "cloud-caps.json").exists()
 
 
-async def test_a_notify_message_reaches_every_surface_once(running):
+async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.
+    # No pane holds this process, so the terminal the message claims is dropped.
+    monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
     headers = {"x-hai-token": TOKEN}
     async with connect(url, additional_headers=headers) as watcher:
@@ -663,6 +676,27 @@ async def test_a_notify_message_reaches_every_surface_once(running):
         "app": "HAI OS", "summary": "git sync: remote unreachable",
         "body": "forgejo is asleep", "urgency": 1, "importance": 1,
     }
+
+
+async def test_a_notify_names_the_terminal_its_sender_runs_in(running, monkeypatch):
+    # The Claude Code question hook sends over this socket from inside a cockpit
+    # tab: the row must dim when that tab is shown, so the gateway traces the
+    # socket's sending process to its pane, as the daemon does a bus caller.
+    import os
+    monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {os.getpid(): "hai-claude-9"})
+    _, url = running
+    headers = {"x-hai-token": TOKEN}
+    async with connect(url, additional_headers=headers) as watcher:
+        await read_until(watcher, AG.STATE_SNAPSHOT)
+        async with connect(url, additional_headers=headers) as sender:
+            await read_until(sender, AG.STATE_SNAPSHOT)
+            await sender.send(json.dumps({
+                "type": "notify", "summary": "Claude Code is asking you",
+                "body": "Which one?", "app_name": "Claude Code", "terminal": "hai-claude-1",
+            }))
+            seen = await read_until(watcher, AG.CUSTOM)
+    assert seen[-1]["name"] == "notification"
+    assert seen[-1]["value"]["terminal"] == "hai-claude-9"
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])

@@ -41,8 +41,15 @@ def cli() -> int:
     """`hai-texting matrix bridges <args>` with the unit manager replaced by a host process."""
     sys.path.insert(0, str(TEXTING / "src"))
     from hai_texting import bridge_run as br
+    import dataclasses
+
+    from hai_texting import bridges
     from hai_texting.matrix import MatrixError
 
+    # A box that runs its own bridges holds the catalogue's ports: shift them by 20000.
+    real = bridges.catalogue
+    bridges.catalogue = lambda: {k: dataclasses.replace(b, port=b.port and b.port + 20000)
+                                 for k, b in real().items()}
     home = Path.home()
 
     def systemctl(*args):
@@ -60,8 +67,12 @@ def cli() -> int:
     try:
         args = sys.argv[2:]
         if args[:1] == ["enable"]:
-            time.sleep(8)  # long enough that the dialog can close and reopen mid-install
-        print(br.enable(args[1], systemctl=systemctl) if args[:1] == ["enable"] else br.main(args))
+            time.sleep(25)  # long enough that the dialog can close and reopen mid-install
+        if args[:1] == ["enable"]:
+            picked = {a[2:]: v == "true" for a, v in zip(args[1:-1:2], args[2:-1:2])}
+            print(br.enable(args[-1], systemctl=systemctl, choices=picked or None))
+        else:
+            print(br.main(args))
         return 0
     except MatrixError as exc:
         print(exc, file=sys.stderr)
@@ -165,6 +176,11 @@ def run(tmp: Path) -> int:
                  " return [before, ticked, g.disabled, l.target, l.rel]; })()")
     check("a high-risk Install is disabled until the box is ticked, and off again when unticked",
           state == [True, False, True, "_blank", "noopener"], state)
+    notes = b.js("document.querySelector('#connect').textContent")
+    check("the warning view says to link only your own account, and what a stranger's QR is",
+          all(t in notes for t in ("Link only your own account.", "Never scan a QR code",
+                                   "illegal interception", "remove any device you do not recognise")),
+          notes)
     (SHOTS / "haichat-connect-warning.png").write_bytes(__import__("base64").b64decode(
         b.cdp.call("Page.captureScreenshot", format="png")["data"]))
 
@@ -183,6 +199,11 @@ def run(tmp: Path) -> int:
         b.js(f"document.querySelector('#connect [data-net={net}]').closest('li')"
              ".querySelector('.connect-act').click()")
         cockpit.until(lambda: b.js("!!document.querySelector('.connect-go')"), bool, 10)
+        if net == "whatsapp":
+            box = b.js("!!document.querySelector('input[data-choice=auto-request-media]')")
+            check("WhatsApp's install view offers the media choice, unticked", box and not b.js(
+                "document.querySelector('input[data-choice]').checked"), box)
+            b.js("document.querySelector('input[data-choice]').click()")
         b.js("document.querySelector('.connect-go').click()")
 
     install("signal")
@@ -204,6 +225,15 @@ def run(tmp: Path) -> int:
     check("the install finished without the dialog and the row says Open", got == "Open", got)
     b.js("document.querySelector('#connect [data-net=whatsapp]').closest('li')"
          ".querySelector('.connect-act').click()")
+    gate_text = cockpit.until(lambda: b.js("document.querySelector('#connect .connect-go')?.textContent"),
+                              bool, 10)
+    room_before = b.js("document.getElementById('chat-frame').getAttribute('src')")
+    check("the first Open shows the safety notes first and has sent no login yet",
+          gate_text == "I understand, show the QR code"
+          and "Link only your own account." in b.js("document.getElementById('connect').textContent")
+          and "/direct/" not in (room_before or ""), gate_text)
+    shot("haichat-connect-before-qr.png")
+    b.js("document.querySelector('#connect .connect-go').click()")
     src = cockpit.until(lambda: b.js("document.getElementById('chat-frame').getAttribute('src')"),
                         lambda v: bool(v) and "/direct/" in v, 60)
     status = b.js("document.querySelector('.connect-status')?.textContent")
@@ -213,6 +243,8 @@ def run(tmp: Path) -> int:
         return 1
     room = urllib.parse.unquote(src.split("/direct/")[1].strip("/"))
     bot = f"@whatsappbot:{SERVER}"
+    cfgtext = (home / ".local/share/hai-texting/bridges/whatsapp/config.yaml").read_text()
+    check("the ticked choice reached the bridge's config", "auto_request_media: true" in cfgtext)
     check("the bridge is registered and its process was started by the faked unit",
           (home / "bridge-whatsapp.pid").is_file())
 
@@ -244,6 +276,13 @@ def run(tmp: Path) -> int:
           and b.js("!!document.querySelector('#connect [data-net=whatsapp]')"
                    ".closest('li').querySelector('.connect-act:nth-of-type(3)')"),
           b.js("document.getElementById('connect').textContent"))
+    b.js("document.querySelector('#connect [data-net=whatsapp]').closest('li')"
+         ".querySelector('[data-focus=\"whatsapp:again\"]').click()")
+    relink = b.js("document.getElementById('connect').textContent")
+    check("Sign in again warns that re-linking repeatedly can get an account flagged, before sending",
+          "flagged" in relink and "logged out" in relink and "Link only your own account." in relink,
+          relink)
+    shot("haichat-connect-relink.png")
     # Cinny's own notification sound is refused by headless Chrome's autoplay policy.
     # Both are raised inside Cinny's frame by Cinny itself: it plays a sound headless Chrome
     # refuses, and asks Tuwunel for a preview of the QR's wa.me text, which Tuwunel refuses.

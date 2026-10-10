@@ -9,7 +9,7 @@ which holds the owner's token):
   A row also says `state: "installing"` while its install runs, or `state: "failed"` with
   the sentence in `error`; `login: true` marks a network installed here and not yet opened
   (its first `open` should send the login command).
-- `bridges.install {net}`: starts `bridges enable <net>` (a download on the first run, up
+- `bridges.install {net, options}`: starts `bridges enable <net>` (a download on the first run, up
   to 3 minutes) as a background job and answers at once; `net` must be an installable
   catalogue key. The job is a module-level task, one per network, owned by no socket:
   closing the dialog never cancels it, and a second request while one runs starts nothing.
@@ -17,7 +17,9 @@ which holds the owner's token):
   restart forgets them (`enable` is idempotent, so the owner clicks Install again).
 - `bridges.open {net, login}`: the owner's DM with that network's bot (reused when one
   exists, else created and recorded in `m.direct`); with `login`, sends the login command
-  so the bot answers with its QR code or instructions. Only for an enabled network.
+  so the bot answers with its QR code or instructions. Only for an enabled network. A
+  network whose pinned bridge cannot cap logins (`caps_logins: false`) gets the command
+  only on the first open after an install, never from Sign in again.
 
 `HAI_BRIDGES_CLI` replaces the command (default: hai-texting's own venv, beside this repo).
 """
@@ -110,9 +112,9 @@ async def _row(net: object, *, enabled: bool) -> dict:
     return row
 
 
-async def _install(net: str) -> None:
+async def _install(net: str, flags: list[str]) -> None:
     try:
-        await _run(["enable", net], ENABLE_TIMEOUT_S)
+        await _run(["enable", *flags, net], ENABLE_TIMEOUT_S)
         _FRESH.add(net)
     except BridgeError as exc:
         _FAILED[net] = str(exc)
@@ -124,12 +126,18 @@ async def _install(net: str) -> None:
     log.info("bridge install %s %s", net, "failed" if net in _FAILED else "done")
 
 
-async def install(net: object) -> dict:
+async def install(net: object, options: object = None) -> dict:
+    """`options` is {choice name: bool} for the choices the row offers (`row["choices"]`)."""
     row = await _row(net, enabled=False)
     key = row["key"]
+    flags: list[str] = []
+    for name, value in (options if isinstance(options, dict) else {}).items():
+        if name not in row.get("choices", []) or not isinstance(value, bool):
+            raise BridgeError("that is not a choice this network offers")
+        flags += [f"--{name}", "true" if value else "false"]
     if key not in _JOBS:
         _FAILED.pop(key, None)
-        _JOBS[key] = asyncio.create_task(_install(key))
+        _JOBS[key] = asyncio.create_task(_install(key, flags))
         log.info("bridge install %s started", key)
     return {"state": "installing"}
 
@@ -176,6 +184,14 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
         if asyncio.get_running_loop().time() > end:
             raise BridgeError(f"the {row['name']} bot did not join; is the bridge running?")
         await asyncio.sleep(0.5)
+    if login and not row.get("caps_logins", True) and not row.get("login"):
+        # shortcut: a release without max_logins cannot refuse a second login itself and the
+        # gateway cannot see the logins, so only the first login after an install is sent
+        # from here; the owner can still type `login` or `relogin` to the bot by hand.
+        raise BridgeError(
+            f"{row['name']} cannot stop a second account from being linked, so Sign in again "
+            f"is off here. Log out of the existing link in the bot's chat first, then type "
+            f"login there yourself.")
     if login:
         path = f"/rooms/{quote(room, safe='')}/send/m.room.message/{secrets.token_hex(8)}"
         s, _ = await _mx(http, base, token, "PUT", path,

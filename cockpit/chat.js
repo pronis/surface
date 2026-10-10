@@ -83,6 +83,19 @@ function el(tag, cls, text) {
   return e;
 }
 
+/** Said before any login QR is shown (docs/MESSAGING.md B7): the bridge cannot know whose phone scans it. */
+const LINK_SAFETY = [
+  "Link only your own account.",
+  "Never scan a QR code that someone sent you, or one shown anywhere other than the chat this panel opens.",
+  "Linking someone else's account without their consent is illegal interception.",
+  "After linking, open the linked-devices list on your phone and remove any device you do not recognise. This box's link is named \"HAI OS\" followed by its server name.",
+];
+/** Owner choices a network offers at install (the row's `choices`), unticked unless said. */
+const CHOICE_LABELS = {
+  "auto-request-media": "Also ask my phone to re-send old photos and videos WhatsApp no longer keeps (uses the phone's battery and data)",
+};
+const RELINK_NOTE = "Linking again and again can get an account flagged for spam and deactivated; WhatsApp has done this to bridge users. Use Sign in again only when the bridge has reported that it was logged out.";
+
 /** "Connect a network" (docs/MESSAGING.md B3): a view in the dialog, over the frame.
     Install is a background job on the gateway (bridges.py): this view only starts it and
     polls the list, so closing the dialog never stops an install. Returns `resume`. */
@@ -110,6 +123,28 @@ function initConnect(root, frame) {
     catch (err) { flash = err.message; list(true); }
   }
 
+  const safety = () => {
+    const ul = el("ul", "connect-safety");
+    for (const t of LINK_SAFETY) ul.append(el("li", "connect-warning", t));
+    return ul;
+  };
+
+  /** What the owner reads before the login command is sent (first Open, or Sign in again). */
+  function confirmLink(r, relink) {
+    clearTimeout(timer);
+    mode = "detail";
+    const back = el("button", "connect-back", "All networks");
+    back.type = "button";
+    back.addEventListener("click", () => list());
+    const go = el("button", "connect-go", "I understand, show the QR code");
+    go.type = "button"; go.dataset.focus = `${r.key}:confirm`;
+    go.addEventListener("click", () => openBot(r, true));
+    view.replaceChildren(back, el("h3", null, `Link your ${r.name} account`), safety());
+    if (relink) view.append(el("p", "connect-warning", RELINK_NOTE));
+    view.append(go);
+    go.focus();
+  }
+
   function draw(rows) {
     const had = document.activeElement;
     const keep = had && view.contains(had) ? had.dataset.focus : null;
@@ -135,8 +170,8 @@ function initConnect(root, frame) {
         w.type = "button"; w.disabled = true; w.dataset.focus = `${r.key}:act`; w.setAttribute("aria-busy", "true");
         li.append(w);
       } else if (r.enabled) {
-        li.append(act(`${r.key}:act`, "Open", () => openBot(r, r.login === true)));
-        if (!r.login) li.append(act(`${r.key}:again`, "Sign in again", () => openBot(r, true)));
+        li.append(act(`${r.key}:act`, "Open", () => r.login === true ? confirmLink(r, false) : openBot(r, false)));
+        if (!r.login) li.append(act(`${r.key}:again`, "Sign in again", () => confirmLink(r, true)));
       } else if (r.installable) {
         li.append(act(`${r.key}:act`, r.state === "failed" ? "Retry" : "Install", () => detail(r)));
       }
@@ -177,7 +212,7 @@ function initConnect(root, frame) {
     const link = el("a", null, "The terms this rests on");
     link.href = r.source; link.target = "_blank"; link.rel = "noopener";
     view.replaceChildren(back, el("h3", null, r.name), el("span", `risk risk-${r.risk}`, RISK[r.risk] || r.risk),
-      el("p", "connect-warning", r.warning), link);
+      el("p", "connect-warning", r.warning), link, el("h4", null, "Before you link"), safety());
     if (r.note) view.append(el("p", "connect-note", r.note));
     if (r.needs) view.append(el("p", "connect-note", r.needs));
     if (r.enabled || r.state === "installing") {
@@ -195,12 +230,21 @@ function initConnect(root, frame) {
       box.addEventListener("change", () => { go.disabled = !box.checked; });
       view.append(label);
     }
+    const options = {};
+    for (const name of r.choices || []) {
+      const label = el("label", "connect-ack");
+      const box = el("input");
+      box.type = "checkbox"; box.dataset.choice = name;
+      label.append(box, ` ${CHOICE_LABELS[name] || name}`);
+      view.append(label);
+      box.addEventListener("change", () => { options[name] = box.checked; });
+    }
     view.append(go, status);
     go.addEventListener("click", async () => {
       go.disabled = true;
       status.className = "connect-status";
       try {
-        await bridgeOp("bridges.install", { net: r.key });
+        await bridgeOp("bridges.install", { net: r.key, options });
         list();
       } catch (err) { fail(status, err); go.disabled = false; }
     });

@@ -181,5 +181,29 @@ async def test_open_reuses_the_dm_and_without_login_says_nothing(world):
     assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
 
 
+async def test_a_network_that_cannot_cap_logins_gets_no_sign_in_again(world, tmp_path):
+    (tmp_path / "rows").write_text(json.dumps(
+        {"bridges": [{**ROWS[0], "enabled": True, "caps_logins": False}, ROWS[1]]}))
+    r = await op("c" * 64, op="bridges.open", net="whatsapp", login=True)
+    assert "Log out" in r["error"] and world.sent == []
+    bridges._FRESH.add("whatsapp")  # the first login after an install is still sent
+    r = await op("c" * 64, op="bridges.open", net="whatsapp", login=True)
+    assert r["result"] == {"room": "!new:box"} and world.sent == [
+        {"msgtype": "m.text", "body": "login qr"}]
+
+
+async def test_install_passes_only_the_choices_the_row_offers(world, tmp_path):
+    (tmp_path / "rows").write_text(json.dumps(
+        {"bridges": [{**ROWS[0], "installable": True, "choices": ["auto-request-media"]}, ROWS[1]]}))
+    r = await op("c" * 64, op="bridges.install", net="whatsapp",
+                 options={"auto-request-media": True})
+    assert r["result"] == {"state": "installing"}
+    await asyncio.sleep(0.5)
+    assert ["enable", "--auto-request-media", "true", "whatsapp"] in world.argv()
+    for bad in ({"auto-request-media": "yes"}, {"rm": True}):
+        r = await op("c" * 64, op="bridges.install", net="whatsapp", options=bad)
+        assert "not a choice" in r["error"]
+
+
 def fake_auth(f):
     return f.seen[-1]["auth"]

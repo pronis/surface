@@ -205,6 +205,9 @@ TRANSCRIPT_LIST = {"sessions": [
          {"id": "agent-a2", "title": None, "kind": None, "at": 2_000_000}]},
 ]}
 TRANSCRIPT_ASKS: list[dict] = []
+HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
+                ".map(r => [r.classList.contains('subagent'),"
+                " r.querySelector('.session-title').textContent])")
 RESEARCH_LIST = {"pages": [
     {"slug": "local-llm-eval", "title": "local LLM eval frameworks",
      "updated": "2026-09-10T09:00:00", "status": "proposal", "claims": 2, "questions": 1},
@@ -4413,10 +4416,7 @@ def main() -> int:
                 print("ok talk      past talks listed, New talk and a row click sent, "
                       "the opened one marked current", flush=True)
                 # Subagents stay folded under their session until it is clicked.
-                SUB = ("[...document.querySelectorAll('#history .session')]"
-                       ".map(r => [r.classList.contains('subagent'),"
-                       " r.querySelector('.session-title').textContent])")
-                rows = until(lambda: cdp.evaluate(SUB),
+                rows = until(lambda: cdp.evaluate(HISTORY_ROWS),
                              lambda v: v == [[False, "Autostart configuration"]], 5)
                 if rows != [[False, "Autostart configuration"]]:
                     return fail(f"past sessions did not list the parent alone: {rows}")
@@ -4424,14 +4424,15 @@ def main() -> int:
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 want = [[False, "Autostart configuration"],
                         [True, "Analyze chat chunk 1"], [True, "agent-a2"]]
-                rows = until(lambda: cdp.evaluate(SUB), lambda v: v == want, 5)
+                rows = until(lambda: cdp.evaluate(HISTORY_ROWS), lambda v, w=want: v == w, 5)
                 if rows != want:
                     return fail(f"clicking a session did not fold out its subagents: {rows}")
                 cdp.evaluate("document.querySelectorAll('#history .session')[1].click()")
                 asks = until(lambda: [(a.get("agent"), a.get("id")) for a in TRANSCRIPT_ASKS],
                              lambda v: len(v) == 2, 5)
                 if asks != [("claude-code", "f8503e97"), ("claude-code", "agent-a1")]:
-                    return fail(f"session and subagent clicks did not ask for their transcripts: {asks}")
+                    return fail("session and subagent clicks did not ask for "
+                                f"their transcripts: {asks}")
                 cdp.evaluate(CLOSE_READER)
                 # Whether a subagent reads as under its session is an image question.
                 time.sleep(0.3)  # the reader's fade, settled before the shot

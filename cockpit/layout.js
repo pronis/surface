@@ -180,12 +180,23 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return own !== undefined ? own : shippedDescriptions.get(surface) || "";
   }
 
-  // The whole panel carries it as a tooltip: resting the pointer anywhere on
-  // it shows what it is for. A control with its own title still shows its own.
+  // The heading carries it as a tooltip, not the whole panel: the owner wants
+  // it on the panel's name, and a tooltip over every pause in a terminal or a
+  // list would be noise.
   function describe(el) {
+    const h2 = el.querySelector(":scope > h2");
+    if (!h2) return;
     const text = description(el.dataset.surface);
-    if (text) el.title = text;
-    else el.removeAttribute("title");
+    if (text) h2.title = text;
+    else h2.removeAttribute("title");
+  }
+
+  // A page's own sentence, shown on its tab (modes.js), with the shipped page
+  // of the same id as the fallback, like a panel's.
+  const shippedPageDescriptions = new Map();
+  function pageDescription(page) {
+    return page.description !== undefined ? page.description
+      : shippedPageDescriptions.get(page.id) || "";
   }
 
   function setDescription(surface, text) {
@@ -194,7 +205,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     if (el) describe(el);
   }
 
-  Object.assign(window.HaiLayout, { description, setDescription });
+  Object.assign(window.HaiLayout, { description, setDescription, pageDescription });
 
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
@@ -393,6 +404,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // Before any render, the cached one included: the shipped words are what a
     // text box with none of its own falls back to.
     for (const page of defaultDoc.pages || []) {
+      if (page.description !== undefined) shippedPageDescriptions.set(page.id, page.description);
       for (const item of page.items || []) {
         if (item.title !== undefined || item.subtitle !== undefined) shipped.set(item.surface, item);
       }

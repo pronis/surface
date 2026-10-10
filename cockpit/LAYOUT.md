@@ -159,7 +159,7 @@ Double-clicking the box does the same thing.
 ## What a panel is for: `descriptions`
 
 Every panel carries one sentence saying what it is for. Resting the pointer on
-a panel shows it as a tooltip; in edit mode it sits across the foot
+a panel's name (its heading) shows it as a tooltip; in edit mode it sits across the foot
 of every panel at once, and clicking it opens a field to rewrite it (Enter or
 clicking away keeps the new words, Escape puts the old ones back). The add
 picker shows the same sentence on each name.
@@ -176,6 +176,16 @@ and a stored layout without a sentence for some surface falls back to the
 shipped one — the same fallback a text box's words get. A sentence the owner
 cleared is `""` and stays cleared. Text boxes have none: their own words are
 already what they say.
+
+A page carries its own sentence the same way, as the page's `description`
+rather than an entry in `descriptions` (a page id can also be a surface's, as
+`research` is). Resting the pointer on a page's tab shows it; in edit mode the
+tab's ✎ (or a double-click) opens the page's name and its sentence together.
+A stored page without one falls back to the shipped page of the same id.
+
+```json
+{ "id": "coding", "title": "Coding", "description": "The agents' terminals, one tab each, …", "rows": 12, "items": [] }
+```
 
 ## What `validate()` refuses
 
@@ -205,6 +215,8 @@ and a refusal loses the whole document, not just the page that broke a rule:
   160 (subtitle) characters or fewer.
 - `descriptions` is present and is not an object mapping a surface name to
   text of 240 characters or fewer.
+- A page's `description` is present and is not text of 240 characters or
+  fewer.
 - An item's `x + w` runs past column 12, off the right edge of the grid.
 - On a fitting page only, an item's `y + h` runs past that page's `rows` — a
   long page has no floor to fall through, so this check is skipped when

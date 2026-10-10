@@ -29,7 +29,8 @@
           "w": 5,
           "h": 4
         }
-      ]
+      ],
+      "description": "Where the day starts: the clock and greeting, the night's mail and today's agenda."
     },
     {
       "id": "board",
@@ -199,7 +200,8 @@
           "w": 4,
           "h": 5
         }
-      ]
+      ],
+      "description": "How the whole box is doing: its parts, its models, its memory and what it spent."
     },
     {
       "id": "setup",
@@ -263,7 +265,8 @@
           "w": 4,
           "h": 5
         }
-      ]
+      ],
+      "description": "The machinery behind the agents: background jobs, approvals, the senses, the gateway, the audit trail and the coding lane."
     },
     {
       "id": "coding",
@@ -306,7 +309,8 @@
           "w": 3,
           "h": 5
         }
-      ]
+      ],
+      "description": "The agents' terminals, one tab each, with what they did, what it cost and how far they are trusted."
     },
     {
       "id": "research",
@@ -349,7 +353,8 @@
           "w": 4,
           "h": 3
         }
-      ]
+      ],
+      "description": "Questions handed to a researcher, the pages they leave for you, and what the box already knows."
     },
     {
       "id": "cockpit",
@@ -434,7 +439,8 @@
           "w": 3,
           "h": 2
         }
-      ]
+      ],
+      "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
     }
   ],
   "descriptions": {

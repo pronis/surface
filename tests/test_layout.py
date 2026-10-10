@@ -69,6 +69,26 @@ def test_descriptions_are_kept_per_surface(store):
     assert layout.read() == written
 
 
+def test_page_description_is_kept(store):
+    """A page's description rides on the page; absent stays absent."""
+    document = fits()
+    document["pages"][0]["description"] = "Where the day starts"
+    written = layout.write(document)
+    assert written["pages"][0]["description"] == "Where the day starts"
+    assert "description" not in layout.validate(fits())["pages"][0]
+    assert layout.read() == written
+
+
+def test_page_description_is_refused_past_the_ceiling(store):
+    document = fits()
+    document["pages"][0]["description"] = "x" * (layout.DESCRIPTION + 1)
+    with pytest.raises(layout.LayoutError):
+        layout.validate(document)
+    document["pages"][0]["description"] = 3
+    with pytest.raises(layout.LayoutError):
+        layout.validate(document)
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"

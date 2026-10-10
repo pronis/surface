@@ -13,7 +13,6 @@
   const body = document.body;
   const gridEl = document.getElementById("grid");
   const nav = document.getElementById("modes");
-  const headControls = document.getElementById("head-controls");
   const G = () => gridEl.gridstack;
 
   const COLUMNS = 12; // layout.py's own grid width; every x/x+w check below mirrors its ceiling.
@@ -544,7 +543,7 @@
     // A span, not a button: a <button> nested in the page's own button is
     // invalid markup, and the page's click would swallow it.
     const pen = mkEl("span", {
-      className: "edit-text edit-text-page", title: "Rename this page", text: "✎",
+      className: "edit-text edit-text-page", title: "Rename or describe this page", text: "✎",
       onclick: (e) => { e.stopPropagation(); renamePage(b.dataset.mode); },
     });
     b.appendChild(pen);
@@ -594,18 +593,23 @@
     // The field stands in the button's place rather than inside it: a field
     // inside a <button> hands its clicks to the button.
     btn.hidden = true;
-    inlineEdit([{ label: "Page name", value: page.title, max: 64 }], // layout.py's title ceiling
-      (box) => btn.before(box), (words) => {
-        btn.hidden = false;
-        const next = words && words[0];
-        if (!next) return;
-        page.title = next;
-        for (const node of [...btn.childNodes]) {
-          if (node.nodeType === Node.TEXT_NODE) node.remove();
-        }
-        btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
-        persistNow();
-      });
+    inlineEdit([
+      { label: "Page name", value: page.title, max: 64 }, // layout.py's title ceiling
+      { label: "What this page is for", value: window.HaiLayout.pageDescription(page), max: DESCRIPTION },
+    ], (box) => btn.before(box), (words) => {
+      btn.hidden = false;
+      if (!words) return;
+      page.description = words[1];
+      btn.title = words[1];
+      const next = words[0];
+      if (!next) { persistNow(); return; }
+      page.title = next;
+      for (const node of [...btn.childNodes]) {
+        if (node.nodeType === Node.TEXT_NODE) node.remove();
+      }
+      btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
+      persistNow();
+    });
   }
 
   // Fitting hands the refit back to showPage(), the same call every mode
@@ -648,12 +652,15 @@
     id: "edit-fit", className: "head-btn edit-only", title: "Fit this page to the window",
     text: "⤡", onclick: makeFit,
   });
-  headControls.appendChild(fitBtn);
+  // Before #head-edit, never after: the row is anchored right, so a button
+  // added past it would slide the edit toggle out from under the pointer.
+  const headEdit = document.getElementById("head-edit");
+  headEdit.before(fitBtn);
 
   const restoreBtn = mkEl("button", {
     id: "edit-restore", className: "head-btn edit-only",
     title: "Restore the shipped layout (click twice)",
     text: "↺", onclick: () => armed(restoreBtn, restoreDefaults),
   });
-  headControls.appendChild(restoreBtn);
+  headEdit.before(restoreBtn);
 })();

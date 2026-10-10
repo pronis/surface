@@ -32,6 +32,7 @@
       const b = mkEl("button");
       b.dataset.mode = p.id;
       b.append(mkEl("kbd", { text: String(i + 1) }), p.title);
+      b.title = window.HaiLayout.pageDescription(p);
       nav.insertBefore(b, paletteOpenBtn);
       return b;
     });

@@ -167,7 +167,16 @@ def _page(page: object, seen: set[str]) -> dict:
                         f"page {page_id}/{item['surface']}: sits on top of another panel"
                     )
                 taken.add((x, y))
-    return {"id": page_id, "title": title, "rows": rows, "cellHeight": cell, "items": checked}
+    out = {"id": page_id, "title": title, "rows": rows, "cellHeight": cell, "items": checked}
+    # What the page is for, shown on its tab: on the page rather than in
+    # `descriptions`, whose keys are surfaces and a page id can be one too.
+    description = page.get("description")
+    if description is not None:
+        if not isinstance(description, str) or len(description) > DESCRIPTION:
+            raise LayoutError(
+                f"page {page_id}: description is text of {DESCRIPTION} characters or fewer")
+        out["description"] = description
+    return out
 
 
 def _item(item: object, page_id: str, rows: int, placed: set[str]) -> dict:

@@ -838,7 +838,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .chat-key code { user-select: all; word-break: break-all; padding: 8px 10px; border: 1px solid var(--edge); }
 .chat-key input { width: min(100%, 32em); }
 .chat-body { flex: 1 1 0; min-height: 0; display: flex; gap: 14px; margin: 10px 0 8px; }
-.chat-body[hidden], .chat-view[hidden], .chat-notice[hidden] { display: none; }
+.chat-body[hidden], .chat-view[hidden] { display: none; }
 .chat-side { flex: 0 0 240px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .chat-new { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-new input { flex: 1 1 100%; min-width: 0; }
@@ -862,7 +862,10 @@ button[disabled] { cursor: default; opacity: .5; }
 .chat-msg-head { font-size: var(--fs-0); color: var(--dim); display: flex; gap: 8px; }
 .chat-msg-who { color: var(--ink); }
 .chat-msg-text { white-space: pre-wrap; word-break: break-word; }
-.chat-notice { margin: 0; color: var(--dim); }
+/* The slot is kept when there is no notice, two lines high (the device warning
+   wraps), so the timeline and composer never jump when one appears. */
+.chat-notice { margin: 0; color: var(--dim); min-height: 2lh; }
+.chat-notice[hidden] { display: block; visibility: hidden; }
 .chat-compose { display: flex; gap: 8px; align-items: flex-end; }
 .chat-compose textarea { flex: 1 1 auto; resize: none; font: inherit; }
 

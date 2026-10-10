@@ -83,7 +83,8 @@ async def test_list_passes_the_catalogue_through(world):
     assert [x["key"] for x in r["result"]] == ["whatsapp", "imessage"]
 
 
-@pytest.mark.parametrize("net", ["nope", "imessage", "../x", "", None, 7, "whatsapp --purge", "whatsapp;id", "WhatsApp", "$(id)"])
+@pytest.mark.parametrize("net", [
+    "nope", "imessage", "../x", "", None, 7, "whatsapp --purge", "whatsapp;id", "WhatsApp", "$(id)"])
 async def test_enable_refuses_a_bad_network_before_running_it(world, net):
     r = await op("c" * 64, op="bridges.enable", net=net)
     assert "error" in r

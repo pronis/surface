@@ -841,25 +841,33 @@ function renderHistory() {
     row.type = "button";
     row.append(node("span", "session-title", session.title || "(untitled session)"));
     const meta = node("span", "session-meta");
-    const children = session.subagents || [];
-    meta.append(node("span", "chip", session.agent));
-    if (children.length) meta.append(node("span", "chip", `${children.length} subagent${children.length > 1 ? "s" : ""}`));
     meta.append(
+      node("span", "chip", session.agent),
       node("span", null, shortProject(session.project)),
       node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
     );
     row.append(meta);
-    // A session with subagents opens and folds out its children in one click:
-    // they have no title of their own, so they only read as a list under it.
+    row.onclick = () => openSession(session);
+    const children = session.subagents || [];
+    if (!children.length) {
+      el.history.append(row);
+      continue;
+    }
+    // The fold is its own button beside the row, never the row's click: the
+    // row reads the session, the caret shows what it spawned. Left, because
+    // WebKitGTK's overlay scrollbar takes every click on the panel's right edge.
     const open = expandedSessions.has(session.id);
-    if (children.length) row.setAttribute("aria-expanded", String(open));
-    row.onclick = () => {
-      openSession(session);
-      if (!children.length) return;
+    const fold = node("button", "session-fold", `${open ? "▾" : "▸"} ${children.length}`);
+    fold.type = "button";
+    fold.title = `${children.length} subagent${children.length > 1 ? "s" : ""} — ${open ? "hide" : "show"}`;
+    fold.setAttribute("aria-expanded", String(open));
+    fold.onclick = () => {
       if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
       renderHistory();
     };
-    el.history.append(row);
+    const group = node("div", "session-group");
+    group.append(fold, row);
+    el.history.append(group);
     if (!open) continue;
     for (const child of children) {
       const sub = node("button", "session subagent");

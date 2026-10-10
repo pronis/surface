@@ -4415,18 +4415,30 @@ def main() -> int:
                                 f"{asks}, current {current}")
                 print("ok talk      past talks listed, New talk and a row click sent, "
                       "the opened one marked current", flush=True)
-                # Subagents stay folded under their session until it is clicked.
+                # Subagents stay folded under their session, behind its own
+                # caret: a click on the row reads the session and nothing more.
                 rows = until(lambda: cdp.evaluate(HISTORY_ROWS),
                              lambda v: v == [[False, "Autostart configuration"]], 5)
                 if rows != [[False, "Autostart configuration"]]:
                     return fail(f"past sessions did not list the parent alone: {rows}")
+                fold = cdp.evaluate(
+                    "document.querySelector('#history .session-fold')?.textContent")
+                if fold != "▸ 2":
+                    return fail(f"a session with subagents shows no caret and count: {fold!r}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
+                until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)
+                if cdp.evaluate(HISTORY_ROWS) != [[False, "Autostart configuration"]]:
+                    return fail("clicking the session row folded out its subagents too")
+                cdp.evaluate(CLOSE_READER)
+                cdp.evaluate("document.querySelector('#history .session-fold').click()")
                 want = [[False, "Autostart configuration"],
                         [True, "Analyze chat chunk 1"], [True, "agent-a2"]]
                 rows = until(lambda: cdp.evaluate(HISTORY_ROWS), lambda v, w=want: v == w, 5)
                 if rows != want:
-                    return fail(f"clicking a session did not fold out its subagents: {rows}")
+                    return fail(f"the caret did not fold out the subagents: {rows}")
+                if len(TRANSCRIPT_ASKS) != 1:
+                    return fail(f"the caret opened a transcript: {TRANSCRIPT_ASKS}")
                 cdp.evaluate("document.querySelectorAll('#history .session')[1].click()")
                 asks = until(lambda: [(a.get("agent"), a.get("id")) for a in TRANSCRIPT_ASKS],
                              lambda v: len(v) == 2, 5)
@@ -4439,8 +4451,8 @@ def main() -> int:
                 history_shot = shot.with_name("cockpit-history.png")
                 history_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
-                print("ok history   subagents folded under their session, a click "
-                      f"folded them out, each row asked for its own transcript ({history_shot})",
+                print("ok history   subagents folded behind a caret, the row only reads, the "
+                      f"caret folds out, each row asked for its own transcript ({history_shot})",
                       flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened

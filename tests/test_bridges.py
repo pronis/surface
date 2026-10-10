@@ -45,7 +45,6 @@ def world(fake, tmp_path, monkeypatch):  # noqa: F811 - the imported fixture
     stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("HAI_BRIDGES_CLI", str(stub))
     fake.hold, fake.fail = hold, fail
-    fake.row = lambda: next(r for r in json.loads(rows.read_text())["bridges"] if r["key"] == "whatsapp")
     bridges._JOBS.clear(), bridges._FAILED.clear(), bridges._FRESH.clear()
     fake.rooms = {}  # room -> joined members
     fake.direct = {}

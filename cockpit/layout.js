@@ -180,15 +180,12 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return own !== undefined ? own : shippedDescriptions.get(surface) || "";
   }
 
-  // The heading carries it as a tooltip, not the whole panel: a panel's body
-  // is a terminal or a list whose own rows have titles, and a tooltip popping
-  // over every pause there would be noise.
+  // The whole panel carries it as a tooltip: resting the pointer anywhere on
+  // it shows what it is for. A control with its own title still shows its own.
   function describe(el) {
-    const h2 = el.querySelector(":scope > h2");
-    if (!h2) return;
     const text = description(el.dataset.surface);
-    if (text) h2.title = text;
-    else h2.removeAttribute("title");
+    if (text) el.title = text;
+    else el.removeAttribute("title");
   }
 
   function setDescription(surface, text) {

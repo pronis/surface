@@ -1323,13 +1323,15 @@ body[data-edit] .edit-only { display: flex; }
    a row from it, and clear of the bottom-right resize handle. */
 .edit-desc {
   display: none; position: absolute; left: var(--edge); right: 24px; bottom: var(--edge); z-index: 2;
-  padding: 2px 6px; border: 1px solid var(--hair); border-radius: 4px;
-  background: var(--panel); color: var(--dim); font-size: var(--fs-0); text-align: left;
+  padding: 4px 8px; border: 1px solid rgba(var(--teal), .45); border-radius: 4px;
+  background: var(--panel); color: var(--ink); font-size: var(--fs-2); text-align: left;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text;
 }
+/* Labelled, so it reads as the panel's description rather than its last row. */
+.edit-desc::before { content: "About · "; color: var(--accent); }
 body[data-edit] .edit-desc:not([hidden]) { display: block; }
-.edit-desc.empty { font-style: italic; opacity: .7; }
-.edit-desc:hover { color: var(--accent); border-color: rgba(var(--teal), .5); }
+.edit-desc.empty { font-style: italic; color: var(--dim); }
+.edit-desc:hover { border-color: var(--accent); }
 .edit-desc-field { position: absolute; left: var(--edge); right: 24px; bottom: var(--edge); z-index: 3; }
 .edit-desc-field input { flex: 1; min-width: 0; }
 /* The pointer-follow "+": drawn only over a cell isAreaEmpty confirms is

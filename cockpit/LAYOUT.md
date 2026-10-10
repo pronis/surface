@@ -159,7 +159,7 @@ Double-clicking the box does the same thing.
 ## What a panel is for: `descriptions`
 
 Every panel carries one sentence saying what it is for. Resting the pointer on
-a panel's heading shows it as a tooltip; in edit mode it sits across the foot
+a panel shows it as a tooltip; in edit mode it sits across the foot
 of every panel at once, and clicking it opens a field to rewrite it (Enter or
 clicking away keeps the new words, Escape puts the old ones back). The add
 picker shows the same sentence on each name.

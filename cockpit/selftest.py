@@ -266,6 +266,8 @@ PAGE_SOCKET: list = [None]
 # what layout.js's save() leg reads back to prove the document it sent
 # arrived intact, the same way `posted` proves an approval REST call did.
 layout_frames: list[dict] = []
+# Every {type:"notification.open"} the page sent: a notice row clicked is read.
+notice_opens: list[dict] = []
 # Every {type:"library.save"} the face's editor sent, the index the fake answers
 # a {type:"library"} with, and the two files it will hand over. `library.py` and
 # `soul.py` are what really produce these shapes; here the constitution only has
@@ -980,6 +982,9 @@ class Handler(BaseHTTPRequestHandler):
                     saved["personas"] = "owner    SOUL.md, USER.md"
                 reply = {"type": "CUSTOM", "name": "library.saved", "value": saved}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "notification.open":
+                notice_opens.append(message)
                 continue
             if message.get("type") == "layout.save":
                 # Mirrors layout.py's write(): answers with the document it
@@ -2207,7 +2212,7 @@ def main() -> int:
         # the most important sent first so the newest row is not urgent.
         for level in (3, 2, 1, 0):
             send_frame(PAGE_SOCKET[0], json.dumps(
-                {"type": "CUSTOM", "name": "notification",
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                  "value": {"app": f"app{level}", "summary": f"level {level}", "body": "",
                            "importance": level, "id": 100 + level}}).encode(), mask=False)
         marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
@@ -2272,6 +2277,15 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(order), lambda v: v == newest, 5)
         if back != newest:
             return fail(f"sorting back to newest did not restore the order: {back} != {newest}")
+        # A notice clicked is read: app1's row dims and the gateway is told, by
+        # key only, so the app that sent it is not clicked too.
+        cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                     ".find((r) => r.querySelector('.label').textContent === 'app1').click()")
+        read = until(lambda: cdp.evaluate(notices), lambda v: "app1:seen" in (v or []), 5)
+        until(lambda: notice_opens, bool, 5)
+        if ("app1:seen" not in (read or []) or "app2" not in read or len(notice_opens) != 1
+                or "id" in notice_opens[0] or not notice_opens[0].get("key")):
+            return fail(f"clicking a notice did not mark it read: {read} {notice_opens}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"

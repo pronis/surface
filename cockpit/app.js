@@ -569,6 +569,16 @@ function setPreview(li, v) {
 el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
   if (!li || String(getSelection())) return;
+  // A notice clicked is read. Through the gateway (key only, so the sending app is
+  // not clicked too): the window reloads the page on every close, and the replay
+  // of notification.seen is what keeps the row dim.
+  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
+    li.classList.add("seen");
+    showTopNotice();
+    if (li._key && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "notification.open", key: li._key }));
+    }
+  }
   if (li.classList.contains("to-terminal") && !e.target.closest(".preview")) return;
   li.classList.toggle("open");
   setPreview(li, li._full);

@@ -614,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
         "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
         "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
         "/edit.js": "edit.js", "/keyboard.js": "keyboard.js",
-        "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js",
+        "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js", "/tip.js": "tip.js",
         # xterm is vendored rather than fetched: the page has no build step and
         # no network, and a terminal that only renders online is not a terminal.
         "/vendor/xterm.js": "vendor/xterm.js", "/vendor/xterm.css": "vendor/xterm.css",

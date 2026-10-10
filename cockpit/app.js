@@ -915,7 +915,7 @@ document.addEventListener("hai:library", (e) => openGoverning(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
-  if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title });
+  if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip });
 });
 
 // A library entry names the panels it explains (`panels` in library.py), and

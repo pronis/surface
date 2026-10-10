@@ -1,0 +1,71 @@
+/* Hover help in the cockpit's own style.
+
+   Every hover help on this page is a plain `title` attribute, and WebKitGTK
+   draws those as GTK tooltips: the desktop theme's box, font and colours,
+   nothing CSS can reach. Rather than rewrite each call site, this file takes
+   the text over while the pointer is on the element: it parks `title` in
+   `data-tip` (which is what stops the native tooltip from showing), draws the
+   text in #tip, and puts `title` back when the pointer leaves, so anything
+   that sets or reads `title` outside a hover sees it untouched.
+
+   #tip is a manual popover so it sits in the top layer, above an open
+   <dialog> (the reader, the palette) that would otherwise cover it. */
+(() => {
+  const DELAY_MS = 450, GAP = 6, EDGE = 8;
+  const tip = document.createElement("div");
+  tip.id = "tip";
+  tip.setAttribute("role", "tooltip");
+  if (tip.showPopover) tip.popover = "manual";
+  let host = null, timer = 0;
+
+  const place = () => {
+    const r = host.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    const left = Math.min(Math.max(EDGE, r.left + r.width / 2 - t.width / 2),
+                          innerWidth - t.width - EDGE);
+    // Below the element, or above it when the bottom edge would cut it off.
+    const top = r.bottom + GAP + t.height > innerHeight - EDGE ? r.top - GAP - t.height : r.bottom + GAP;
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(Math.max(EDGE, top))}px`;
+  };
+
+  const show = () => {
+    if (!host?.isConnected) return release();
+    tip.textContent = host.dataset.tip;
+    if (!tip.isConnected) document.body.append(tip);
+    if (tip.showPopover) { if (!tip.matches(":popover-open")) tip.showPopover(); }
+    tip.classList.add("on");
+    place();
+  };
+
+  const hide = () => {
+    clearTimeout(timer);
+    tip.classList.remove("on");
+    if (tip.matches?.(":popover-open")) tip.hidePopover();
+  };
+
+  const release = () => {
+    hide();
+    if (!host) return;
+    // A `title` set while hovered (a live status line) wins over the parked one.
+    if (!host.getAttribute("title")) host.setAttribute("title", host.dataset.tip);
+    delete host.dataset.tip;
+    host = null;
+  };
+
+  document.addEventListener("pointerover", (e) => {
+    const el = e.target.closest?.("[title]:not([title='']), [data-tip]");
+    if (el === host) return;
+    release();
+    if (!el || !el.getAttribute("title")) return;
+    host = el;
+    host.dataset.tip = host.getAttribute("title");
+    host.removeAttribute("title");
+    timer = setTimeout(show, DELAY_MS);
+  });
+  document.addEventListener("pointerout", (e) => {
+    if (host && !host.contains(e.relatedTarget)) release();
+  });
+  // Acting on the element or moving the page dismisses the help, as a native one does.
+  for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, hide, true);
+  addEventListener("blur", release);
+})();

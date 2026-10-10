@@ -104,6 +104,7 @@ own rules are in `../CLAUDE.md`.
 - The orb's resting mode is the server's `/avatar/mode` (`translate.Translator._rest`), and `avatar/state.js` derives one from its own counters only until the first server mode arrives — a replayed `TOOL_CALL_START` whose result fell off the feed's ring pinned the cockpit's face to `working`.
 - Every reconnect hands a page the gateway's whole feed again (`replay: true`), restarts included since `save_feed`; a page's socket drops what it already drew through `createReplayGuard` (`avatar/state.js`), or every row doubles.
 - Every "and now what" branch of the translator goes through `_rest()`; a branch naming `idle` outright dropped the orb under a coding session, a research run or another agent's turn still going.
+- Hover help is a plain `title` attribute: `cockpit/tip.js` parks it in `data-tip` while hovered and draws it as `#tip`, so code reading `title` on a hovered element reads `title || dataset.tip`.
 - xterm.js paints from its own `theme`, never the page's CSS; a cockpit colour token reaches the terminal only through `termTheme()` in `cockpit/terminal.js`.
 - xterm.js `convertEol` stays off on a tmux stream: tmux sends a bare LF as "down, same column" (`cud1`), so a text replay such as `capture-pane` output gets its CRs on the gateway instead.
 

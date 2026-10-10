@@ -1415,3 +1415,16 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .gate-form { display: flex; flex-wrap: wrap; gap: 4px; }
 .gate-form input { flex: 1; min-width: 8em; }
 [data-surface="gate"] .armed { border-color: rgba(var(--red), .6); color: var(--bad); }
+
+/* Hover help (tip.js): the `title` text in the page's own type and layers
+   instead of the desktop theme's GTK tooltip. A popover, so it clears an open
+   <dialog>; the UA popover box is reset to a plain fixed label. */
+#tip {
+  position: fixed; inset: auto; margin: 0; z-index: 40; max-width: min(340px, calc(100vw - 16px));
+  padding: 5px 8px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
+  background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
+  font: var(--fs-1)/1.45 var(--mono); font-feature-settings: var(--num); letter-spacing: var(--track-tight);
+  white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
+  opacity: 0; transition: opacity var(--t) var(--ease);
+}
+#tip.on { opacity: 1; }

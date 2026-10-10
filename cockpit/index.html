@@ -276,13 +276,20 @@ try {
              aria-label="Repository under ~/Documents/GitHub">
       <input id="coder-check" type="text" placeholder="Check, e.g. python -m pytest -q" autocomplete="off"
              aria-label="Command that must pass after every task">
+      <!-- The header's model picker, twice: its drawn chevron, its size, its themed list. -->
       <div class="coder-models">
-        <select id="coder-planner" title="The model that plans the goal" aria-label="Reasoning model">
-          <option value="">reasoning: auto</option>
-        </select>
-        <select id="coder-coder" title="The model every task runs on" aria-label="Coding model">
-          <option value="">coding: auto</option>
-        </select>
+        <span class="model-pick">
+          <select id="coder-planner" class="model-select" title="The model that plans the goal"
+                  aria-label="Reasoning model">
+            <option value="">reasoning: auto</option>
+          </select>
+        </span>
+        <span class="model-pick">
+          <select id="coder-coder" class="model-select" title="The model every task runs on"
+                  aria-label="Coding model">
+            <option value="">coding: auto</option>
+          </select>
+        </span>
       </div>
       <button id="coder-start" type="submit">Start</button>
     </form>

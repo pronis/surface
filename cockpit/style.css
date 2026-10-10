@@ -714,7 +714,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .coder-form { flex-direction: column; }
 .coder-form textarea, .coder-form input[type="text"] { flex: none; }
 .coder-models { display: flex; gap: 8px; }
-.coder-models select { min-width: 0; }
+.coder-models .model-pick { flex: 1; width: auto; min-width: 0; }
 .coder-run { padding: 4px 0; border-bottom: 1px solid var(--hair); }
 .coder-run-goal { font-size: var(--fs-3); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coder-run-line { font-size: var(--fs-4); color: var(--dim); font-family: var(--mono); }
@@ -776,7 +776,7 @@ button[disabled] { cursor: default; opacity: .5; }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
-.replay-controls select, .coder-models select {
+.replay-controls select {
   flex: 1; font: inherit; font-size: var(--fs-2); background: var(--layer-3); color: var(--ink);
   border: 1px solid var(--hair); border-radius: var(--r-s); padding: 3px 6px;
 }

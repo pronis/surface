@@ -179,8 +179,9 @@ already what they say.
 
 A page carries its own sentence the same way, as the page's `description`
 rather than an entry in `descriptions` (a page id can also be a surface's, as
-`research` is). Resting the pointer on a page's tab shows it; in edit mode the
-tab's ✎ (or a double-click) opens the page's name and its sentence together.
+`research` is). Resting the pointer on a page's tab shows it; in edit mode it
+hangs on a line under the tab of the page on screen, and clicking that line
+opens a field to rewrite it.
 A stored page without one falls back to the shipped page of the same id.
 
 ```json

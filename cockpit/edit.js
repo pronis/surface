@@ -543,7 +543,7 @@
     // A span, not a button: a <button> nested in the page's own button is
     // invalid markup, and the page's click would swallow it.
     const pen = mkEl("span", {
-      className: "edit-text edit-text-page", title: "Rename or describe this page", text: "✎",
+      className: "edit-text edit-text-page", title: "Rename this page", text: "✎",
       onclick: (e) => { e.stopPropagation(); renamePage(b.dataset.mode); },
     });
     b.appendChild(pen);
@@ -552,6 +552,13 @@
       onclick: (e) => { e.stopPropagation(); armed(x, () => deletePage(b.dataset.mode)); },
     });
     b.appendChild(x);
+    const desc = mkEl("span", {
+      className: "edit-desc-page", title: "Describe this page", stopMousedown: true,
+      onclick: (e) => { e.stopPropagation(); redescribePage(b.dataset.mode); },
+    });
+    const page = window.HaiLayout.pages.find((p) => p.id === b.dataset.mode);
+    descText(desc, page ? window.HaiLayout.pageDescription(page) : "");
+    b.appendChild(desc);
     b.addEventListener("dblclick", (e) => { e.stopPropagation(); renamePage(b.dataset.mode); });
   }
 
@@ -593,23 +600,42 @@
     // The field stands in the button's place rather than inside it: a field
     // inside a <button> hands its clicks to the button.
     btn.hidden = true;
-    inlineEdit([
-      { label: "Page name", value: page.title, max: 64 }, // layout.py's title ceiling
-      { label: "What this page is for", value: window.HaiLayout.pageDescription(page), max: DESCRIPTION },
-    ], (box) => btn.before(box), (words) => {
-      btn.hidden = false;
-      if (!words) return;
-      page.description = words[1];
-      btn.title = words[1];
-      const next = words[0];
-      if (!next) { persistNow(); return; }
-      page.title = next;
-      for (const node of [...btn.childNodes]) {
-        if (node.nodeType === Node.TEXT_NODE) node.remove();
-      }
-      btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
-      persistNow();
-    });
+    inlineEdit([{ label: "Page name", value: page.title, max: 64 }], // layout.py's title ceiling
+      (box) => btn.before(box), (words) => {
+        btn.hidden = false;
+        const next = words && words[0];
+        if (!next) return;
+        page.title = next;
+        for (const node of [...btn.childNodes]) {
+          if (node.nodeType === Node.TEXT_NODE) node.remove();
+        }
+        btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
+        persistNow();
+      });
+  }
+
+  // The page's description, on a line under its tab, rewritten in a field
+  // that takes that line's place. The field goes in the strip, not the
+  // button: a field inside a <button> hands its clicks to the button.
+  function redescribePage(id) {
+    const page = window.HaiLayout.pages.find((p) => p.id === id);
+    const btn = nav.querySelector(`button[data-mode="${id}"]`);
+    const desc = btn && btn.querySelector(":scope > .edit-desc-page");
+    if (!page || !desc || desc.hidden) return;
+    desc.hidden = true;
+    inlineEdit([{ label: "What this page is for", value: window.HaiLayout.pageDescription(page), max: DESCRIPTION }],
+      (box) => {
+        box.classList.add("edit-page-desc-field");
+        box.style.left = `${btn.offsetLeft}px`;
+        nav.append(box);
+      }, (words) => {
+        desc.hidden = false;
+        if (!words) return;
+        page.description = words[0];
+        btn.title = words[0];
+        descText(desc, words[0]);
+        persistNow();
+      });
   }
 
   // Fitting hands the refit back to showPage(), the same call every mode

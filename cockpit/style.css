@@ -1312,6 +1312,23 @@ h2.band > .edit-inline {
   right: calc(var(--del-right) + 20px); background: var(--layer-1);
 }
 h2.band > .edit-inline input:last-child { flex: 1; }
+/* The page on screen's description, on a line hanging under its tab while
+   editing (edit.js): inside the button so it follows it, absolute so the
+   header keeps its height. */
+.modes button .edit-desc-page {
+  display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
+  width: max-content; max-width: 36em; padding: 3px 8px;
+  border: 1px solid rgba(var(--teal), .45); border-radius: 4px; background: var(--panel);
+  color: var(--ink); font-size: var(--fs-1); letter-spacing: normal; text-transform: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text;
+}
+.modes button .edit-desc-page::before { content: "About · "; color: var(--accent); }
+body[data-edit] .modes button.active > .edit-desc-page:not([hidden]) { display: block; }
+.modes button .edit-desc-page.empty { font-style: italic; color: var(--dim); }
+.modes button .edit-desc-page:hover { border-color: var(--accent); }
+body[data-edit] .modes { position: relative; }
+.edit-page-desc-field { position: absolute; top: calc(100% + 4px); z-index: 30; }
+.edit-page-desc-field input { width: 36em; }
 .edit-page-add { display: none; }
 body[data-edit] .edit-page-add { display: inline-flex; align-items: center; justify-content: center; padding: 3px 9px; }
 /* The two page-level controls (fit/scroll, restore defaults) ride beside the

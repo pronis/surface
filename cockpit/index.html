@@ -153,8 +153,8 @@ try {
     <div class="dock-face">
       <canvas id="avatar-canvas" width="320" height="320"></canvas>
       <span id="avatar-mode">idle</span>
-      <!-- Messages (D.73): end-to-end encrypted chat, a thin client of our own
-           over matrix-js-sdk (vendor/matrix/, built by vendor/matrix/build.sh).
+      <!-- Messages (D.73): end-to-end encrypted chat, Cinny in an iframe
+           (chat.js signs it in through the gateway).
            Left of the tailnet dots and its own sibling, not nested in that
            hidden span, so it stays visible with no tailnet partner around. -->
       <button type="button" id="chat-toggle" class="chat-toggle" aria-label="Messages"
@@ -513,11 +513,11 @@ try {
     </div>
     <!-- The evening's journal (morning.js, day.py): shown from 17:00. -->
     <form id="journal" class="journal" hidden>
-      <label for="journal-entry" class="journal-ask">How was today?</label>
-      <textarea id="journal-entry" rows="4" maxlength="20000" placeholder="A few lines for the Daily Journal"></textarea>
-      <div class="journal-foot">
+      <div class="journal-head">
+        <label for="journal-entry" class="journal-ask">How was today?</label>
         <span id="journal-status" class="journal-status" aria-live="polite"></span>
       </div>
+      <textarea id="journal-entry" rows="4" maxlength="20000" placeholder="A few lines for the Daily Journal"></textarea>
     </form>
   </section>
   <!-- What arrived: the accounts connected to the engine, read live, then
@@ -596,35 +596,7 @@ try {
     <div class="reader-actions chat-actions">
       <button id="chat-close" type="button">Close <kbd>Esc</kbd></button>
     </div>
-    <div id="chat-key" class="chat-key" hidden>
-      <p id="chat-key-msg"></p>
-      <code id="chat-key-code" hidden></code>
-      <input id="chat-key-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="Recovery key" aria-label="Recovery key" hidden>
-      <button id="chat-key-go" type="button">OK</button>
-    </div>
-    <p id="chat-status" class="reader-note">Not connected.</p>
-    <div id="chat-body" class="chat-body" hidden>
-      <div class="chat-side">
-        <div class="chat-new">
-          <input id="chat-friend" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="@friend:server" aria-label="Friend's Matrix id">
-          <button id="chat-new-go" type="button">New chat</button>
-          <p id="chat-new-msg" class="chat-new-msg"></p>
-        </div>
-        <div id="chat-rooms" class="chat-rooms"><p class="empty">No rooms yet.</p></div>
-      </div>
-      <div id="chat-view" class="chat-view" hidden>
-        <h3 id="chat-title" class="chat-title"></h3>
-        <div id="chat-timeline" class="chat-timeline"></div>
-        <p id="chat-notice" class="chat-notice" hidden></p>
-        <div class="chat-compose">
-          <textarea id="chat-input" rows="2" aria-label="Message"
-                    placeholder="Write a message (Enter sends, Shift+Enter for a new line)"></textarea>
-          <button id="chat-send" type="button">Send</button>
-        </div>
-      </div>
-    </div>
+    <iframe id="chat-frame" class="chat-frame" title="Messages"></iframe>
   </section>
 </dialog>
 

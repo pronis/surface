@@ -631,12 +631,6 @@ class Handler(BaseHTTPRequestHandler):
         "/morning.js": "morning.js",
         "/morning.css": "morning.css",
         "/chat.js": "chat.js",
-        # Vendored matrix-js-sdk + its Rust crypto wasm (D.73, build.sh); chat.js
-        # dynamic-imports these only on first open, so they need to be reachable
-        # over this fixed whitelist the same as any other module it fetches.
-        "/vendor/matrix/matrix-sdk.mjs": "vendor/matrix/matrix-sdk.mjs",
-        "/vendor/matrix/pkg/matrix_sdk_crypto_wasm_bg.wasm":
-            "vendor/matrix/pkg/matrix_sdk_crypto_wasm_bg.wasm",
     }
     types = {".html": "text/html", ".js": "text/javascript",
              ".mjs": "text/javascript",
@@ -2089,7 +2083,10 @@ def main() -> int:
           try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
           // ...and as the morning, whatever the hour: the evening is graded on its own.
           try { localStorage.setItem("hai.phase", "dawn"); } catch {}
-          if (!location.search.includes("keep-layout")) {
+          // The Messages iframe is about:blank until Cinny loads and inherits this
+          // origin: only the top page may wipe the layout copy.
+          if (window.top !== window) {
+          } else if (!location.search.includes("keep-layout")) {
             try { localStorage.removeItem("hai.layout"); } catch {}
           } else {
             window.__posted = [];
@@ -2958,28 +2955,13 @@ def main() -> int:
             return fail(f"a messages dialog button is covered by another one: {covered!r}")
         shot.with_name("cockpit-selftest-chat.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        # The panel opens the gateway's /matrix socket and prints why Messages is
-        # off; the vendored SDK (and its wasm) is only loaded after matrix.ready,
-        # which integration/matrix_panel.py proves against a real server.
-        chat_status = until(
-            lambda: cdp.evaluate("document.getElementById('chat-status').textContent"),
-            lambda v: v == MATRIX_OFF_REASON, 10)
-        if chat_status != MATRIX_OFF_REASON:
-            return fail(f"the chat panel did not show the gateway's reason: {chat_status!r}")
-        # The fake gateway says Messages is off, so the room view never shows by itself
-        # (it needs matrix.ready and the real SDK; integration/matrix_chat.py drives that).
-        # Its layout is graded here with the two hidden blocks unhidden and empty.
-        cdp.evaluate("document.getElementById('chat-body').hidden = false;"
-                     " document.getElementById('chat-view').hidden = false;")
-        chat_controls = "#chat button, #chat input, #chat textarea"
-        covered = cdp.evaluate(COVERED % json.dumps(chat_controls))
-        if not covered or covered["seen"] < 6 or covered["out"]:
-            return fail(f"a messages room-view control is covered: {covered!r}")
-        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(chat_controls))
-        if not overlapping or overlapping["seen"] < 6 or overlapping["out"]:
-            return fail(f"two messages controls are drawn over each other: {overlapping!r}")
-        cdp.evaluate("document.getElementById('chat-body').hidden = true;"
-                     " document.getElementById('chat-view').hidden = true;")
+        # Cinny is not served here: the dialog's only job on open is to point its
+        # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
+        chat_src = until(
+            lambda: cdp.evaluate("document.getElementById('chat-frame').getAttribute('src')"),
+            lambda v: bool(v), 5)
+        if chat_src != "http://127.0.0.1:18708/hai-start.html":
+            return fail(f"the chat dialog did not point its frame at Cinny: {chat_src!r}")
         if cdp.errors:
             return fail(f"opening the messages panel logged a console error: {cdp.errors}")
         # Escape closes it for free (a native <dialog> cancels on Escape with

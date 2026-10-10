@@ -713,6 +713,8 @@ button[disabled] { cursor: default; opacity: .5; }
    same .history list the research page uses. */
 .coder-form { flex-direction: column; }
 .coder-form textarea, .coder-form input[type="text"] { flex: none; }
+.coder-models { display: flex; gap: 8px; }
+.coder-models select { min-width: 0; }
 .coder-run { padding: 4px 0; border-bottom: 1px solid var(--hair); }
 .coder-run-goal { font-size: var(--fs-3); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coder-run-line { font-size: var(--fs-4); color: var(--dim); font-family: var(--mono); }
@@ -774,7 +776,7 @@ button[disabled] { cursor: default; opacity: .5; }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
-.replay-controls select {
+.replay-controls select, .coder-models select {
   flex: 1; font: inherit; font-size: var(--fs-2); background: var(--layer-3); color: var(--ink);
   border: 1px solid var(--hair); border-radius: var(--r-s); padding: 3px 6px;
 }
@@ -834,6 +836,31 @@ button[disabled] { cursor: default; opacity: .5; }
 .chat-actions { position: absolute; top: 12px; right: 34px; }
 .chat-panel > h2 > .doc-btn { position: absolute; top: 8px; right: 8px; margin: 0; }
 .chat-frame { flex: 1 1 0; min-height: 0; width: 100%; margin-top: 10px; border: 0; background: var(--bg, #000); }
+/* Connect a network (B3): a view over the frame. Risk is colour and words together,
+   from the same status tokens both themes define. */
+.connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; }
+.connect[hidden] { display: none; }
+.connect h3 { margin: 6px 0; font-size: var(--fs-4); }
+.connect-note, .connect-warning { color: var(--dim); line-height: 1.5; margin: 8px 0; }
+.connect-warning { color: var(--ink); }
+.connect-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.connect-row {
+  width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; text-align: left;
+  padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-2); color: var(--ink);
+}
+.connect-row:hover:not([disabled]) { border-color: rgba(var(--teal), .45); }
+.connect-name { flex: 1 1 10rem; }
+.connect-why { flex: 1 1 100%; color: var(--dim); font-size: var(--fs-2); }
+.connect-on { color: var(--st-up); }
+.connect-status { min-height: 1.4em; color: var(--dim); }
+.connect-status.bad { color: var(--st-absent); }
+.connect-ack { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+.connect-go, .connect-back { margin: 8px 8px 8px 0; }
+.risk { padding: 1px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }
+.risk-low { color: var(--st-up); border-color: var(--st-up); background: rgba(var(--green), .1); }
+.risk-medium { color: var(--st-impaired); border-color: var(--st-impaired); background: rgba(var(--amber), .12); }
+.risk-high { color: var(--st-absent); border-color: var(--st-absent); background: rgba(var(--red), .1); }
+.risk-unavailable { color: var(--dim); }
 
 /* One turn of a conversation. The role is the gutter, so the eye runs down the
    left edge and finds who was speaking without reading anything. */

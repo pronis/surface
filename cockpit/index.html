@@ -263,7 +263,11 @@ try {
   <!-- hai-os's coding lane (background/coder.py --goal), spawned by the gateway
        (coding.py): opus plans the goal, each task runs on the tier the plan
        names, and what is kept lands on its own hai-coder/<run> branch, never in
-       the checkout. Only the cockpit's own token may start a run. -->
+       the checkout. Only the cockpit's own token may start a run. The two
+       menus override that for one run: who plans, and the one model every task
+       runs on (no ladder then). Their entries are background/tiers.toml's, so
+       the local model is the one loaded and the cloud ones are those hai-context
+       lets an agent drive — not the header's escalation purposes. -->
   <section class="panel" data-surface="coder">
     <h2>Coder</h2>
     <form id="coder-form" class="compose coder-form">
@@ -272,6 +276,14 @@ try {
              aria-label="Repository under ~/Documents/GitHub">
       <input id="coder-check" type="text" placeholder="Check, e.g. python -m pytest -q" autocomplete="off"
              aria-label="Command that must pass after every task">
+      <div class="coder-models">
+        <select id="coder-planner" title="The model that plans the goal" aria-label="Reasoning model">
+          <option value="">reasoning: auto</option>
+        </select>
+        <select id="coder-coder" title="The model every task runs on" aria-label="Coding model">
+          <option value="">coding: auto</option>
+        </select>
+      </div>
       <button id="coder-start" type="submit">Start</button>
     </form>
     <p id="coder-status" class="reader-note"></p>
@@ -594,8 +606,10 @@ try {
   <section class="chat-panel" data-surface="messages">
     <h2>Messages</h2>
     <div class="reader-actions chat-actions">
+      <button id="chat-connect" type="button">Connect a network</button>
       <button id="chat-close" type="button">Close <kbd>Esc</kbd></button>
     </div>
+    <div id="connect" class="connect" hidden></div>
     <iframe id="chat-frame" class="chat-frame" title="Messages"></iframe>
   </section>
 </dialog>

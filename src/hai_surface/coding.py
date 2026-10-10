@@ -20,7 +20,9 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shlex
+import subprocess
 from pathlib import Path
 
 from .terminal import USER_BIN
@@ -42,6 +44,11 @@ MAX_CHECK = 300
 TIMEOUT_S = 3 * 3600.0
 #: How many past runs the panel lists.
 LISTED = 10
+#: A tier name as `background/tiers.toml` writes them. The lane checks the name against
+#: its catalogue; this only keeps the page from handing it anything else.
+TIER_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+#: `coder.py --list-tiers` loads one TOML file; past this the panel offers "auto" alone.
+TIERS_TIMEOUT_S = 30.0
 
 
 class CodingError(RuntimeError):
@@ -67,12 +74,37 @@ def repository(path: str, root: Path | None = None) -> Path:
     return here
 
 
-def validate(goal: str, repo: str, check: str, root: Path | None = None) -> Path:
+def validate(
+    goal: str,
+    repo: str,
+    check: str,
+    root: Path | None = None,
+    *,
+    planner: str = "",
+    coder: str = "",
+) -> Path:
     if not goal or len(goal) > MAX_GOAL:
         raise CodingError(f"a coding goal must be 1-{MAX_GOAL} characters")
     if len(check) > MAX_CHECK:
         raise CodingError(f"a check command must be at most {MAX_CHECK} characters")
+    for pick in (planner, coder):
+        if pick and not TIER_NAME.fullmatch(pick):
+            raise CodingError(f"{pick[:64]!r} is not a tier name")
     return repository(repo, root)
+
+
+def tiers(argv: list[str] | None = None) -> list[dict]:
+    """The tiers a run may be given (`coder.py --list-tiers`), or none when the lane
+    cannot say: the panel then offers only "auto", which is the run as it always was."""
+    try:
+        proc = subprocess.run(
+            [*(argv or command()), "--list-tiers"],
+            capture_output=True, text=True, timeout=TIERS_TIMEOUT_S, stdin=subprocess.DEVNULL,
+        )
+        listed = json.loads(proc.stdout).get("tiers")
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
+        return []
+    return listed if isinstance(listed, list) else []
 
 
 async def run(
@@ -81,6 +113,8 @@ async def run(
     check: str = "",
     *,
     token: str = "",
+    planner: str = "",
+    coder: str = "",
     argv: list[str] | None = None,
     timeout: float = TIMEOUT_S,
 ) -> dict:
@@ -89,8 +123,13 @@ async def run(
     `token` is the surface's own credential, handed over as `HAI_TOKEN`: the omp
     executor reaches its model through hai-context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
-    the `omp-hai` terminal does."""
-    tail = [f"--goal={goal}", "--cwd", str(repo), *([f"--check={check}"] if check else [])]
+    the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
+    empty leaves the catalogue's planner and lets the plan pick each task's tier."""
+    tail = [
+        f"--goal={goal}", "--cwd", str(repo), *([f"--check={check}"] if check else []),
+        *([f"--planner={planner}"] if planner else []),
+        *([f"--coder={coder}"] if coder else []),
+    ]
     env = {**os.environ, **({"HAI_TOKEN": token} if token else {})}
     # A service's PATH holds system directories only; omp is found under the owner's
     # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
@@ -137,6 +176,8 @@ def summary(result: dict) -> dict:
         "run": Path(str(result.get("run_dir") or "")).name,
         "tasks": len(tasks),
         "kept": sum(1 for t in tasks if isinstance(t, dict) and t.get("status") == "done"),
+        "planner": result.get("planner"),
+        "coder": result.get("coder"),
     }
 
 

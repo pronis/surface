@@ -37,6 +37,12 @@ def test_a_run_is_refused_before_it_starts_for_what_could_never_succeed(tmp_path
     ):
         with pytest.raises(coding.CodingError, match=said):
             coding.validate(goal, where, check, root=tmp_path)
+    # A pick reaches the lane as one argv element; it may still never read as a flag.
+    for pick in ("--tiers=/tmp/x", "opus x", "../opus", "x" * 65):
+        with pytest.raises(coding.CodingError, match="not a tier name"):
+            coding.validate("fix it", str(repo), "", root=tmp_path, coder=pick)
+    picked = coding.validate("fix it", str(repo), "", root=tmp_path, planner="opus", coder="ctx")
+    assert picked == repo.resolve()
 
 
 def stub(tmp_path: Path, answer: dict, code: int = 0) -> list[str]:
@@ -64,6 +70,27 @@ async def test_a_run_hands_the_goal_the_repo_the_check_and_the_token_to_the_lane
     ]
     assert seen["token"] == "t"
     assert str(Path.home() / ".local" / "bin") in seen["path"].split(":")
+
+
+async def test_the_owners_picks_reach_the_lane_only_when_made(tmp_path):
+    argv = stub(tmp_path, {"ok": True})
+    await coding.run("fix it", tmp_path, planner="opus", coder="ctx-local", argv=argv)
+    seen = json.loads((tmp_path / "seen.json").read_text())["argv"]
+    assert seen[-2:] == ["--planner=opus", "--coder=ctx-local"]
+    await coding.run("fix it", tmp_path, argv=argv)
+    seen = json.loads((tmp_path / "seen.json").read_text())["argv"]
+    assert not [a for a in seen if a.startswith(("--planner", "--coder"))]
+
+
+def test_the_panel_offers_the_lanes_own_tiers_and_nothing_when_it_cannot_answer(tmp_path):
+    # The real lane: the shipped catalogue, through the same door a run takes.
+    listed = coding.tiers()
+    assert listed, "coder.py --list-tiers answered nothing"
+    names = {t["name"] for t in listed}
+    assert {"opus", "sonnet", "haiku", "ctx-local"} <= names
+    assert all({"name", "runner", "model", "plans"} <= set(t) for t in listed)
+    assert coding.tiers([sys.executable, "-c", "print('not json')"]) == []
+    assert coding.tiers([str(tmp_path / "missing")]) == []
 
 
 async def test_the_lanes_own_error_reaches_the_panel_in_its_words(tmp_path):
@@ -97,8 +124,8 @@ async def gate(monkeypatch, tmp_path):
     started: list[tuple] = []
     release = asyncio.Event()
 
-    async def run(goal, repo, check="", *, token=""):
-        started.append((goal, repo, check, token))
+    async def run(goal, repo, check="", *, token="", planner="", coder=""):
+        started.append((goal, repo, check, token, planner, coder))
         await release.wait()
         return {"ok": True, "goal": goal, "branch": "hai-coder/x", "cost_usd": 0.7, "tasks": []}
 
@@ -137,16 +164,31 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
     url, started, release, repo = gate
     async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
-        run = {"type": "coding.run", "goal": "add a flag", "repo": str(repo), "check": "pytest -q"}
+        run = {"type": "coding.run", "goal": "add a flag", "repo": str(repo), "check": "pytest -q",
+               "planner": "opus", "coder": "ctx-local"}
         await ws.send(json.dumps(run))
-        assert (await until(ws, "coding.started"))["value"]["goal"] == "add a flag"
+        assert (await until(ws, "coding.started"))["value"]["coder"] == "ctx-local"
         await ws.send(json.dumps(run))
         assert "already going" in (await until(ws, "coding.error"))["value"]["error"]
         release.set()
         done = (await until(ws, "coding.done"))["value"]
     assert done["branch"] == "hai-coder/x"
     # One run, handed the surface's own key for hai-context and the gate.
-    assert started == [("add a flag", repo.resolve(), "pytest -q", SURFACE_TOKEN)]
+    assert started == [
+        ("add a flag", repo.resolve(), "pytest -q", SURFACE_TOKEN, "opus", "ctx-local")
+    ]
+
+
+async def test_the_runs_list_carries_the_tiers_a_run_may_be_given(gate, monkeypatch, tmp_path):
+    url, *_ = gate
+    monkeypatch.setattr(coding, "RUNS", tmp_path / "runs")
+    opus = {"name": "opus", "runner": "claude", "plans": True}
+    monkeypatch.setattr(coding, "tiers", lambda: [opus])
+    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "coding.list"}))
+        value = (await until(ws, "coding.list"))["value"]
+    assert value == {"runs": [], "tiers": [opus]}
 
 
 async def test_a_goal_outside_the_repos_root_never_starts(gate):

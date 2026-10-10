@@ -568,7 +568,9 @@ class Gateway:
                                    client, message.get("id"), message.get("text"),
                                    message.get("base")))
         elif kind == "coding.list":
-            await self.private(connection, "coding.list", coding.listing)
+            await self.private(
+                connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
+            )
         elif kind == "coding.run":
             await self.coding_run(connection, client, message)
         elif kind == "layout":
@@ -1034,20 +1036,31 @@ class Gateway:
             return
         goal = str(message.get("goal") or "").strip()
         check = str(message.get("check") or "").strip()
+        planner = str(message.get("planner") or "")
+        coder = str(message.get("coder") or "")
         try:
-            repo = coding.validate(goal, str(message.get("repo") or ""), check)
+            repo = coding.validate(
+                goal, str(message.get("repo") or ""), check, planner=planner, coder=coder
+            )
         except coding.CodingError as exc:
             await refuse(str(exc))
             return
         # Claimed before anything awaits, for the reason `research_run` gives.
-        self._coding_task = asyncio.create_task(self._run_coding(goal, repo, check))
+        self._coding_task = asyncio.create_task(
+            self._run_coding(goal, repo, check, planner, coder)
+        )
+        started = {"goal": goal, "repo": str(repo), "planner": planner, "coder": coder}
         await self.emit([event(AG.CUSTOM, self.translator.session_id, name="coding.started",
-                               value={"goal": goal, "repo": str(repo)})])
+                               value=started)])
 
-    async def _run_coding(self, goal: str, repo: Path, check: str) -> None:
+    async def _run_coding(
+        self, goal: str, repo: Path, check: str, planner: str, coder: str
+    ) -> None:
         thread = self.translator.session_id
         try:
-            result = await coding.run(goal, repo, check, token=self.config.openjarvis_key)
+            result = await coding.run(
+                goal, repo, check, token=self.config.openjarvis_key, planner=planner, coder=coder
+            )
         except Exception as exc:  # noqa: BLE001 - a crashed lane must not kill the socket
             logger.warning("coding.run failed: %s", exc)
             await self.emit([event(AG.CUSTOM, thread, name="coding.error",

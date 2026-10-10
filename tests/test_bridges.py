@@ -3,11 +3,13 @@ may ask, and the DM with the bot is reused or created. A stub stands in for hai-
 
 from __future__ import annotations
 
+import asyncio
 import json
 import stat
 
 import pytest
 
+from hai_surface import bridges
 from tests.test_matrix_tunnel import TOKEN, fake, recv, tunnel  # noqa: F401 - fake is a fixture
 
 BOT = "@whatsappbot:box"
@@ -19,11 +21,15 @@ ROWS = [
 ]
 
 STUB = """#!/usr/bin/env python3
-import json, sys
+import json, os, sys, time
 open({calls!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "list":
     print(open({rows!r}).read())
 elif sys.argv[1] == "enable":
+    while os.path.exists({hold!r}):
+        time.sleep(0.05)
+    if os.path.exists({fail!r}):
+        sys.exit("download failed: no route to github")
     print("WhatsApp bridge enabled\\nwarning: x")
 """
 
@@ -34,9 +40,13 @@ def world(fake, tmp_path, monkeypatch):  # noqa: F811 - the imported fixture
     calls.write_text("")
     rows.write_text(json.dumps({"bridges": ROWS}))
     stub = tmp_path / "stub"
-    stub.write_text(STUB.format(calls=str(calls), rows=str(rows)))
+    hold, fail = tmp_path / "hold", tmp_path / "fail"
+    stub.write_text(STUB.format(calls=str(calls), rows=str(rows), hold=str(hold), fail=str(fail)))
     stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("HAI_BRIDGES_CLI", str(stub))
+    fake.hold, fake.fail = hold, fail
+    fake.row = lambda: next(r for r in json.loads(rows.read_text())["bridges"] if r["key"] == "whatsapp")
+    bridges._JOBS.clear(), bridges._FAILED.clear(), bridges._FRESH.clear()
     fake.rooms = {}  # room -> joined members
     fake.direct = {}
     fake.sent = []
@@ -83,20 +93,60 @@ async def test_list_passes_the_catalogue_through(world):
     assert [x["key"] for x in r["result"]] == ["whatsapp", "imessage"]
 
 
+async def settle():
+    await asyncio.gather(*bridges._JOBS.values())
+
+
 @pytest.mark.parametrize("net", [
     "nope", "imessage", "../x", "", None, 7, "whatsapp --purge", "whatsapp;id", "WhatsApp",
     "$(id)"])
-async def test_enable_refuses_a_bad_network_before_running_it(world, net):
-    r = await op("c" * 64, op="bridges.enable", net=net)
+async def test_install_refuses_a_bad_network_before_running_it(world, net):
+    r = await op("c" * 64, op="bridges.install", net=net)
     assert "error" in r
     assert ["enable"] not in [a[:1] for a in world.argv()]
     assert world.argv() == [["list"]] or world.argv() == []
+    assert not bridges._JOBS
 
 
-async def test_enable_runs_the_cli_with_the_network_as_one_argument(world):
-    r = await op("c" * 64, op="bridges.enable", net="whatsapp")
-    assert r["result"] == {"output": "WhatsApp bridge enabled"}
-    assert world.argv()[-1] == ["enable", "whatsapp"]
+async def test_install_answers_at_once_while_the_cli_runs(world):
+    world.hold.write_text("")
+    r = await asyncio.wait_for(op("c" * 64, op="bridges.install", net="whatsapp"), 5)
+    assert r["result"] == {"state": "installing"}
+    assert "whatsapp" in bridges._JOBS  # the socket is closed and the job is still there
+    assert not bridges._JOBS["whatsapp"].done()
+    rows = (await op("c" * 64, op="bridges.list"))["result"]
+    assert rows[0]["state"] == "installing" and "state" not in rows[1]
+    world.hold.unlink()
+    await settle()
+    world.set_enabled()
+    assert world.argv().count(["enable", "whatsapp"]) == 1
+    row = (await op("c" * 64, op="bridges.list"))["result"][0]
+    assert "state" not in row and row["login"] is True
+
+
+async def test_a_second_install_while_one_runs_starts_nothing(world):
+    world.hold.write_text("")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await asyncio.sleep(0.3)
+    world.hold.unlink()
+    await settle()
+    assert world.argv().count(["enable", "whatsapp"]) == 1
+
+
+async def test_a_failed_install_carries_its_sentence_and_clears_on_retry(world):
+    world.fail.write_text("")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await settle()
+    row = (await op("c" * 64, op="bridges.list"))["result"][0]
+    assert row["state"] == "failed" and row["error"] == "download failed: no route to github"
+    world.fail.unlink()
+    world.hold.write_text("")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    row = (await op("c" * 64, op="bridges.list"))["result"][0]
+    assert row["state"] == "installing" and "error" not in row
+    world.hold.unlink()
+    await settle()
 
 
 async def test_only_the_cockpit_may_ask(world):
@@ -115,8 +165,9 @@ async def test_open_needs_an_enabled_network(world):
 
 async def test_open_creates_the_dm_once_records_it_and_sends_the_login(world):
     world.set_enabled()
+    bridges._FRESH.add("whatsapp")
     r = await op("c" * 64, op="bridges.open", net="whatsapp", login=True)
-    assert r["result"] == {"room": "!new:box"}
+    assert r["result"] == {"room": "!new:box"} and not bridges._FRESH
     assert world.sent == [{"msgtype": "m.text", "body": "login qr"}]
     assert world.direct == {BOT: ["!new:box"]}
     assert fake_auth(world) == f"Bearer {TOKEN}" and TOKEN not in json.dumps(r)

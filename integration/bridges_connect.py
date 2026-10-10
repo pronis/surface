@@ -14,7 +14,7 @@ container is touched, and a bridge started here is killed by the PID it wrote do
      host process instead of a user unit;
   3. Cinny installed into a temporary directory and served beside the cockpit;
   4. headless Chrome, fresh profile: Messages, Connect a network, list, high-risk gate,
-     WhatsApp: Connect. Nothing is paired with a phone.
+     WhatsApp: Install, close and reopen the dialog, Open. Nothing is paired with a phone.
 """
 
 from __future__ import annotations
@@ -59,6 +59,8 @@ def cli() -> int:
 
     try:
         args = sys.argv[2:]
+        if args[:1] == ["enable"]:
+            time.sleep(8)  # long enough that the dialog can close and reopen mid-install
         print(br.enable(args[1], systemctl=systemctl) if args[:1] == ["enable"] else br.main(args))
         return 0
     except MatrixError as exc:
@@ -161,20 +163,51 @@ def run(tmp: Path) -> int:
                  " l = document.querySelector('#connect a');"
                  " const before = g.disabled; a.click(); const ticked = g.disabled; a.click();"
                  " return [before, ticked, g.disabled, l.target, l.rel]; })()")
-    check("a high-risk Connect is disabled until the box is ticked, and off again when unticked",
+    check("a high-risk Install is disabled until the box is ticked, and off again when unticked",
           state == [True, False, True, "_blank", "noopener"], state)
     (SHOTS / "haichat-connect-warning.png").write_bytes(__import__("base64").b64decode(
         b.cdp.call("Page.captureScreenshot", format="png")["data"]))
 
-    b.js("document.querySelector('.connect-back').click()")
-    cockpit.until(lambda: b.js("!!document.querySelector('#connect [data-net=whatsapp]')"),
-                  bool, 10)
-    b.js("document.querySelector('#connect [data-net=whatsapp]').click()")
-    b.js("document.querySelector('.connect-go').click()")
+    def shot(name):
+        (SHOTS / name).write_bytes(__import__("base64").b64decode(
+            b.cdp.call("Page.captureScreenshot", format="png")["data"]))
+
+    def act(net):
+        return b.js(f"document.querySelector('#connect [data-net={net}]')"
+                    f"?.closest('li')?.querySelector('.connect-act')?.textContent")
+
+    def install(net):
+        """Back to the list, the row's Install, its warning, then the warning's Install."""
+        b.js("document.querySelector('.connect-back')?.click()")
+        cockpit.until(lambda: act(net), bool, 10)
+        b.js(f"document.querySelector('#connect [data-net={net}]').closest('li')"
+             ".querySelector('.connect-act').click()")
+        cockpit.until(lambda: b.js("!!document.querySelector('.connect-go')"), bool, 10)
+        b.js("document.querySelector('.connect-go').click()")
+
+    install("signal")
+    got = cockpit.until(lambda: act("signal"), lambda t: t == "Open", 240)
+    check("Install runs in the background and the row turns into Open", got == "Open", got)
+    install("whatsapp")
+    busy = cockpit.until(lambda: act("whatsapp"), lambda t: t == "Installing…", 20)
+    check("the list shows WhatsApp installing", busy == "Installing…", busy)
+    time.sleep(1)
+    shot("haichat-connect-installing.png")  # one row installing, one connected
+
+    # The dialog closes mid-install: the job belongs to the gateway, not to the dialog.
+    b.js("document.getElementById('chat').close()")
+    check("the dialog is closed", b.js("!document.getElementById('chat').open"))
+    b.js("document.getElementById('chat-toggle').click()")
+    seen = cockpit.until(lambda: act("whatsapp"), lambda t: t == "Installing…", 20)
+    check("reopened, the row still says Installing", seen == "Installing…", seen)
+    got = cockpit.until(lambda: act("whatsapp"), lambda t: t == "Open", 240)
+    check("the install finished without the dialog and the row says Open", got == "Open", got)
+    b.js("document.querySelector('#connect [data-net=whatsapp]').closest('li')"
+         ".querySelector('.connect-act').click()")
     src = cockpit.until(lambda: b.js("document.getElementById('chat-frame').getAttribute('src')"),
-                        lambda v: bool(v) and "/direct/" in v, 240)
+                        lambda v: bool(v) and "/direct/" in v, 60)
     status = b.js("document.querySelector('.connect-status')?.textContent")
-    check("Connect enables WhatsApp and points Cinny at the bot DM",
+    check("Open points Cinny at the bot DM",
           bool(src) and "/direct/" in src, f"src={src!r} status={status!r}")
     if not src:
         return 1
@@ -207,7 +240,9 @@ def run(tmp: Path) -> int:
     again = cockpit.until(lambda: b.js(
         "document.querySelector('#connect [data-net=whatsapp]')?.textContent"),
         lambda t: bool(t) and "Connected" in t, 20)
-    check("the list now shows WhatsApp as Connected", bool(again),
+    check("the list now shows WhatsApp as Connected, and Sign in again for later", bool(again)
+          and b.js("!!document.querySelector('#connect [data-net=whatsapp]')"
+                   ".closest('li').querySelector('.connect-act:nth-of-type(3)')"),
           b.js("document.getElementById('connect').textContent"))
     # Cinny's own notification sound is refused by headless Chrome's autoplay policy.
     # Both are raised inside Cinny's frame by Cinny itself: it plays a sound headless Chrome

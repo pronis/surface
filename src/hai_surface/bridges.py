@@ -2,11 +2,19 @@
 
 hai-texting owns the catalogue and the bridges (`hai-texting matrix bridges ...`), so this
 module spawns that CLI the way `setup.py` spawns hai-os's checks and never imports it.
-Three operations, all reached through the cockpit-only `/matrix` socket (matrix_tunnel.py,
+Four operations, all reached through the cockpit-only `/matrix` socket (matrix_tunnel.py,
 which holds the owner's token):
 
 - `bridges.list`: the catalogue with which networks are enabled and their bot's Matrix id.
-- `bridges.enable {net}`: `bridges enable <net>`; `net` must be an installable catalogue key.
+  A row also says `state: "installing"` while its install runs, or `state: "failed"` with
+  the sentence in `error`; `login: true` marks a network installed here and not yet opened
+  (its first `open` should send the login command).
+- `bridges.install {net}`: starts `bridges enable <net>` (a download on the first run, up
+  to 3 minutes) as a background job and answers at once; `net` must be an installable
+  catalogue key. The job is a module-level task, one per network, owned by no socket:
+  closing the dialog never cancels it, and a second request while one runs starts nothing.
+  The job, its failure sentence and the `login` mark live in this process only: a gateway
+  restart forgets them (`enable` is idempotent, so the owner clicks Install again).
 - `bridges.open {net, login}`: the owner's DM with that network's bot (reused when one
   exists, else created and recorded in `m.direct`); with `login`, sends the login command
   so the bot answers with its QR code or instructions. Only for an enabled network.
@@ -19,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import secrets
 from urllib.parse import quote
@@ -26,6 +35,8 @@ from urllib.parse import quote
 import httpx
 
 from hai_surface import setup
+
+log = logging.getLogger("hai_surface.bridges")
 
 DEFAULT_COMMAND = "../hai-texting/.venv/bin/python -m hai_texting.cli matrix bridges"
 NET = re.compile(r"[a-z][a-z0-9_]{0,30}")
@@ -36,6 +47,11 @@ LIST_TIMEOUT_S = 20.0
 
 class BridgeError(RuntimeError):
     """Shown to the owner as plain text."""
+
+
+_JOBS: dict[str, asyncio.Task] = {}  # net -> its running install
+_FAILED: dict[str, str] = {}  # net -> the sentence of its last failed install
+_FRESH: set[str] = set()  # installed here, login command not yet sent
 
 
 def _command() -> list[str]:
@@ -70,6 +86,13 @@ async def listing() -> list[dict]:
         rows = json.loads(await _run(["list"], LIST_TIMEOUT_S))["bridges"]
     except (ValueError, KeyError, TypeError):
         raise BridgeError("hai-texting printed something that was not the catalogue") from None
+    for r in rows:
+        key = r.get("key")
+        if key in _JOBS:
+            r["state"] = "installing"
+        elif key in _FAILED and not r.get("enabled"):
+            r["state"], r["error"] = "failed", _FAILED[key]
+        r["login"] = key in _FRESH and bool(r.get("enabled"))
     return rows
 
 
@@ -87,10 +110,28 @@ async def _row(net: object, *, enabled: bool) -> dict:
     return row
 
 
-async def enable(net: object) -> dict:
+async def _install(net: str) -> None:
+    try:
+        await _run(["enable", net], ENABLE_TIMEOUT_S)
+        _FRESH.add(net)
+    except BridgeError as exc:
+        _FAILED[net] = str(exc)
+    except Exception:  # a job nobody awaits must still end in a state the owner can see
+        log.exception("bridge install %s", net)
+        _FAILED[net] = "The install stopped unexpectedly."
+    finally:
+        _JOBS.pop(net, None)
+    log.info("bridge install %s %s", net, "failed" if net in _FAILED else "done")
+
+
+async def install(net: object) -> dict:
     row = await _row(net, enabled=False)
-    out = await _run(["enable", row["key"]], ENABLE_TIMEOUT_S)
-    return {"output": out.splitlines()[0] if out else ""}
+    key = row["key"]
+    if key not in _JOBS:
+        _FAILED.pop(key, None)
+        _JOBS[key] = asyncio.create_task(_install(key))
+        log.info("bridge install %s started", key)
+    return {"state": "installing"}
 
 
 async def _mx(http: httpx.AsyncClient, base: str, token: str, method: str, path: str,
@@ -141,4 +182,5 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
                          {"msgtype": "m.text", "body": row["login_command"]})
         if s != 200:
             raise BridgeError(f"the login message was not accepted ({s})")
+        _FRESH.discard(row["key"])
     return {"room": room}

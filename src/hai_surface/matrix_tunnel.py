@@ -16,7 +16,7 @@ Contract (the browser side relies on exactly this):
   the request is retried once with the owner's password and the challenge's session,
   server side.
 - A frame with `"op"` instead of `method`/`path` is a bridges operation (bridges.py):
-  `bridges.list`, `bridges.enable {net}`, `bridges.open {net, login}`; the reply is
+  `bridges.list`, `bridges.install {net}`, `bridges.open {net, login}`; the reply is
   `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
 Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
 `HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
@@ -158,8 +158,8 @@ async def _bridge_op(http, base, token, user_id, req) -> dict:
     try:
         if op == "bridges.list":
             return {"result": await bridges.listing()}
-        if op == "bridges.enable":
-            return {"result": await bridges.enable(req.get("net"))}
+        if op == "bridges.install":
+            return {"result": await bridges.install(req.get("net"))}
         if op == "bridges.open":
             return {"result": await bridges.open_dm(
                 req.get("net"), http, base, token, user_id, login=req.get("login") is True)}

@@ -83,44 +83,95 @@ function el(tag, cls, text) {
   return e;
 }
 
-/** "Connect a network" (docs/MESSAGING.md B3): a view in the dialog, over the frame. */
+/** "Connect a network" (docs/MESSAGING.md B3): a view in the dialog, over the frame.
+    Install is a background job on the gateway (bridges.py): this view only starts it and
+    polls the list, so closing the dialog never stops an install. Returns `resume`. */
 function initConnect(root, frame) {
   const view = $("connect");
   const toggle = $("chat-connect");
+  let mode = "list", timer = 0, shown = "", flash = "";
   const show = (on) => { view.hidden = !on; frame.hidden = on; toggle.textContent = on ? "Back to messages" : "Connect a network"; };
   const openRoom = (room) => {
     frame.src = `${cinnyBase}/#/direct/${encodeURIComponent(room)}/`;
     show(false);
   };
   const fail = (box, err) => { box.textContent = err.message || "Something went wrong."; box.className = "connect-status bad"; };
+  const act = (key, label, onClick) => {
+    const b = el("button", "connect-act", label);
+    b.type = "button"; b.dataset.focus = key;
+    b.addEventListener("click", onClick);
+    return b;
+  };
 
-  async function list() {
-    view.replaceChildren(el("p", "connect-note", "Loading the networks…"));
-    let rows;
-    try { rows = await bridgeOp("bridges.list"); } catch (err) { const p = el("p"); view.replaceChildren(p); return fail(p, err); }
+  /** Open the bot's DM in Cinny; `login` also sends the login command. */
+  async function openBot(r, login) {
+    flash = "";
+    try { openRoom((await bridgeOp("bridges.open", { net: r.key, login })).room); }
+    catch (err) { flash = err.message; list(true); }
+  }
+
+  function draw(rows) {
+    const had = document.activeElement;
+    const keep = had && view.contains(had) ? had.dataset.focus : null;
+    const status = el("p", `connect-status${flash ? " bad" : ""}`, flash);
+    status.setAttribute("role", "status");
     view.replaceChildren(el("h3", null, "Connect a network"),
-      el("p", "connect-note", "Each network runs as a bridge on this box. Pick one to see what it risks before you connect."));
+      el("p", "connect-note", "Each network runs as a bridge on this box. Pick one to see what it risks before you install it. Installing carries on if you close this window."), status);
     const ul = el("ul", "connect-list");
     for (const r of rows) {
       const b = el("button", "connect-row");
       b.type = "button";
-      b.dataset.net = r.key;
+      b.dataset.net = r.key; b.dataset.focus = `${r.key}:row`;
       b.disabled = !r.installable;
       b.append(el("span", "connect-name", r.name), el("span", `risk risk-${r.risk}`, RISK[r.risk] || r.risk));
       if (r.enabled) b.append(el("span", "connect-on", "Connected"));
       if (!r.installable) b.append(el("span", "connect-why", r.reason));
+      if (r.state === "failed") b.append(el("span", "connect-why bad", r.error));
       b.addEventListener("click", () => detail(r));
-      const li = el("li");
+      const li = el("li", "connect-item");
       li.append(b);
+      if (r.state === "installing") {
+        const w = el("button", "connect-act", "Installing…");
+        w.type = "button"; w.disabled = true; w.dataset.focus = `${r.key}:act`; w.setAttribute("aria-busy", "true");
+        li.append(w);
+      } else if (r.enabled) {
+        li.append(act(`${r.key}:act`, "Open", () => openBot(r, r.login === true)));
+        if (!r.login) li.append(act(`${r.key}:again`, "Sign in again", () => openBot(r, true)));
+      } else if (r.installable) {
+        li.append(act(`${r.key}:act`, r.state === "failed" ? "Retry" : "Install", () => detail(r)));
+      }
       ul.append(li);
     }
     view.append(ul);
+    if (keep) view.querySelector(`[data-focus="${keep}"]`)?.focus();
+  }
+
+  const again = () => {
+    timer = setTimeout(() => { if (mode === "list" && !view.hidden && root.open) list(true); }, 2000);
+  };
+
+  /** `quiet`: redraw only when the rows changed, and keep the focus where it was. */
+  async function list(quiet = false) {
+    clearTimeout(timer);
+    mode = "list";
+    if (!quiet) { flash = ""; view.replaceChildren(el("p", "connect-note", "Loading the networks…")); }
+    let rows;
+    try { rows = await bridgeOp("bridges.list"); } catch (err) {
+      if (quiet) return again();
+      const p = el("p"); view.replaceChildren(p); return fail(p, err);
+    }
+    if (mode !== "list") return;
+    const key = JSON.stringify(rows);
+    if (!quiet || key !== shown || flash) { shown = key; draw(rows); }
+    if (rows.some((r) => r.state === "installing")) again();
   }
 
   function detail(r) {
+    clearTimeout(timer);
+    mode = "detail";
     const back = el("button", "connect-back", "All networks");
     back.type = "button";
-    back.addEventListener("click", list);
+    back.addEventListener("click", () => list());
     const status = el("p", "connect-status");
     status.setAttribute("role", "status");
     const link = el("a", null, "The terms this rests on");
@@ -129,11 +180,13 @@ function initConnect(root, frame) {
       el("p", "connect-warning", r.warning), link);
     if (r.note) view.append(el("p", "connect-note", r.note));
     if (r.needs) view.append(el("p", "connect-note", r.needs));
-    const go = el("button", "connect-go", r.enabled ? "Open the chat with the bot" : "Connect");
+    if (r.enabled || r.state === "installing") {
+      view.append(el("p", "connect-on", r.enabled ? "Connected" : "Installing… you can close this window."));
+      return;
+    }
+    const go = el("button", "connect-go", "Install");
     go.type = "button";
-    if (r.enabled) {
-      view.append(el("p", "connect-on", "Connected"));
-    } else if (r.risk === "high") {
+    if (r.risk === "high") {
       const label = el("label", "connect-ack");
       const box = el("input");
       box.type = "checkbox"; box.id = "connect-ack";
@@ -147,31 +200,27 @@ function initConnect(root, frame) {
       go.disabled = true;
       status.className = "connect-status";
       try {
-        if (!r.enabled) {
-          status.textContent = "Connecting… the first time this downloads the bridge.";
-          await bridgeOp("bridges.enable", { net: r.key });
-        }
-        status.textContent = "Opening the chat with the bot…";
-        const { room } = await bridgeOp("bridges.open", { net: r.key, login: !r.enabled });
-        openRoom(room);
+        await bridgeOp("bridges.install", { net: r.key });
+        list();
       } catch (err) { fail(status, err); go.disabled = false; }
     });
   }
 
   toggle.addEventListener("click", () => { if (view.hidden) { show(true); list(); } else show(false); });
+  return () => { if (!view.hidden && mode === "list") list(true); };
 }
 
 export function initChat() {
   const root = $("chat");
   const frame = $("chat-frame");
-  initConnect(root, frame);
+  const resume = initConnect(root, frame);
   $("chat-close")?.addEventListener("click", () => root.close());
   window.addEventListener("message", (ev) => {
     if (ev.source !== frame.contentWindow || ev.origin !== cinnyOrigin) return;
     if (ev.data?.type === "hai-cinny:login") signIn(frame);
   });
   $("chat-toggle")?.addEventListener("click", () => {
-    if (!root.open) root.showModal();
+    if (!root.open) { root.showModal(); resume(); }
     if (!frame.getAttribute("src")) frame.src = `${cinnyBase}/hai-start.html`;
   });
 }

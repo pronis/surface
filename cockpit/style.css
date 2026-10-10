@@ -842,14 +842,17 @@ button[disabled] { cursor: default; opacity: .5; }
 .chat-frame { flex: 1 1 0; min-height: 0; width: 100%; margin-top: 10px; border: 0; background: var(--bg, #000); }
 /* Connect a network (B3): a view over the frame. Risk is colour and words together,
    from the same status tokens both themes define. */
-.connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; }
+.connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; padding-right: 24px; }
 .connect[hidden] { display: none; }
 .connect h3 { margin: 6px 0; font-size: var(--fs-4); }
 .connect-note, .connect-warning { color: var(--dim); line-height: 1.5; margin: 8px 0; }
 .connect-warning { color: var(--ink); }
 .connect-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.connect-item { display: flex; gap: 6px; align-items: stretch; }
+.connect-act { flex: 0 0 auto; min-width: 7rem; }
+.connect-why.bad { color: var(--st-absent); }
 .connect-row {
-  width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; text-align: left;
+  flex: 1 1 auto; min-width: 0; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; text-align: left;
   padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-2); color: var(--ink);
 }
 .connect-row:hover:not([disabled]) { border-color: rgba(var(--teal), .45); }

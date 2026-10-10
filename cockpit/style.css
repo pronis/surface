@@ -979,6 +979,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .session-meta { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: var(--fs-1); }
 .session-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-when { margin-left: auto; }
+/* A subagent row hangs under the session that spawned it, indented and ruled. */
+.session.subagent { margin-left: 14px; width: calc(100% - 14px); border-left: 2px solid rgba(var(--teal), .35); }
 .chip {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 6px; font-size: var(--fs-0);
   letter-spacing: var(--track-tight);

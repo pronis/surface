@@ -124,18 +124,46 @@ def _project(agent: str, path: Path, root: Path, cwd: str | None) -> str:
     return parent
 
 
+def _subagents(path: Path) -> list[dict]:
+    """The subagents one Claude Code session spawned, in the order they last wrote.
+
+    Claude Code logs each one as `<session>/subagents/agent-<id>.jsonl` beside
+    the parent's own log, with no title record of its own; the `.meta.json`
+    next to it carries the one-line description the parent gave the task,
+    which is the only name it has.
+    """
+    out = []
+    for log in sorted((path.parent / path.stem / "subagents").glob("*.jsonl"),
+                      key=lambda p: p.stat().st_mtime):
+        try:
+            meta = json.loads(log.with_suffix(".meta.json").read_text())
+        except (OSError, ValueError):
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        out.append({
+            "id": log.stem,
+            "title": meta.get("description") if isinstance(meta.get("description"), str) else None,
+            "kind": meta.get("agentType") if isinstance(meta.get("agentType"), str) else None,
+            "at": log.stat().st_mtime,
+        })
+    return out
+
+
 def sessions(limit: int = 40) -> list[dict]:
     """The newest sessions across both agents, newest first.
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
-    actually read.
+    actually read. A subagent's log is never a row of its own: it is listed
+    under the session that spawned it.
     """
     found: list[tuple[float, str, Path]] = []
     for agent, root in roots().items():
         if not root.is_dir():
             continue
-        found += [(p.stat().st_mtime, agent, p) for p in root.rglob("*.jsonl")]
+        found += [(p.stat().st_mtime, agent, p) for p in root.rglob("*.jsonl")
+                  if p.parent.name != "subagents"]
     found.sort(key=lambda row: row[0], reverse=True)
     out = []
     # Only the ones that will be drawn are opened at all: the ordering comes
@@ -150,6 +178,7 @@ def sessions(limit: int = 40) -> list[dict]:
                 "title": title,
                 "at": at,
                 "megabytes": round(path.stat().st_size / 1e6, 2),
+                "subagents": _subagents(path),
             }
         )
     return out

@@ -453,7 +453,7 @@
     "research": "Ask a question; a researcher reads the web and leaves a page for you to review.",
     "coder": "Give a goal; the coding lane plans it, runs it and lands it on its own branch.",
     "terminal": "Agent terminals: one tab per running session, started from the allowed launchers.",
-    "history": "Past coding sessions; click one to read its transcript.",
+    "history": "Past coding sessions; click one to read its transcript and fold out the subagents it spawned.",
     "ledger": "Every agent run, with how long it took, its tokens and what it cost.",
     "trust": "How much the box may do on its own, and today's spend against its cap.",
     "gate": "The bar a metered coding agent's tool calls are judged against, and the rules it remembers.",

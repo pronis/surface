@@ -194,6 +194,17 @@ BROKEN_PAGE_FIXTURE = {
 # read it asks for when a row is clicked. The panel value is the same shape
 # panel.panel() produces (a2ui-catalog.json's "panel"/"heading"/"text"), so it
 # renders through the identical a2uiNode this file already grades above.
+# Past coding sessions, as transcripts.sessions() lists them: a Claude Code
+# subagent is never a row of its own but rides under the session that spawned
+# it, and the cockpit leg grades that a click folds those out.
+TRANSCRIPT_LIST = {"sessions": [
+    {"agent": "claude-code", "id": "f8503e97", "project": "/home/someone/code",
+     "title": "Autostart configuration", "at": 2_000_000, "megabytes": 0.1, "subagents": [
+         {"id": "agent-a1", "title": "Analyze chat chunk 1", "kind": "general-purpose",
+          "at": 2_000_000},
+         {"id": "agent-a2", "title": None, "kind": None, "at": 2_000_000}]},
+]}
+TRANSCRIPT_ASKS: list[dict] = []
 RESEARCH_LIST = {"pages": [
     {"slug": "local-llm-eval", "title": "local LLM eval frameworks",
      "updated": "2026-09-10T09:00:00", "status": "proposal", "claims": 2, "questions": 1},
@@ -974,6 +985,13 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "talk.list",
                          "value": {**TALK_LIST, "current": current}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "transcripts":
+                reply = {"type": "CUSTOM", "name": "transcript.list", "value": TRANSCRIPT_LIST}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "transcript":
+                TRANSCRIPT_ASKS.append(message)
                 continue
             if message.get("type") == "research.list":
                 reply = {"type": "CUSTOM", "name": "research.list", "value": RESEARCH_LIST}
@@ -4394,6 +4412,35 @@ def main() -> int:
                                 f"{asks}, current {current}")
                 print("ok talk      past talks listed, New talk and a row click sent, "
                       "the opened one marked current", flush=True)
+                # Subagents stay folded under their session until it is clicked.
+                SUB = ("[...document.querySelectorAll('#history .session')]"
+                       ".map(r => [r.classList.contains('subagent'),"
+                       " r.querySelector('.session-title').textContent])")
+                rows = until(lambda: cdp.evaluate(SUB),
+                             lambda v: v == [[False, "Autostart configuration"]], 5)
+                if rows != [[False, "Autostart configuration"]]:
+                    return fail(f"past sessions did not list the parent alone: {rows}")
+                del TRANSCRIPT_ASKS[:]
+                cdp.evaluate("document.querySelector('#history .session').click()")
+                want = [[False, "Autostart configuration"],
+                        [True, "Analyze chat chunk 1"], [True, "agent-a2"]]
+                rows = until(lambda: cdp.evaluate(SUB), lambda v: v == want, 5)
+                if rows != want:
+                    return fail(f"clicking a session did not fold out its subagents: {rows}")
+                cdp.evaluate("document.querySelectorAll('#history .session')[1].click()")
+                asks = until(lambda: [(a.get("agent"), a.get("id")) for a in TRANSCRIPT_ASKS],
+                             lambda v: len(v) == 2, 5)
+                if asks != [("claude-code", "f8503e97"), ("claude-code", "agent-a1")]:
+                    return fail(f"session and subagent clicks did not ask for their transcripts: {asks}")
+                cdp.evaluate(CLOSE_READER)
+                # Whether a subagent reads as under its session is an image question.
+                time.sleep(0.3)  # the reader's fade, settled before the shot
+                history_shot = shot.with_name("cockpit-history.png")
+                history_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                print("ok history   subagents folded under their session, a click "
+                      f"folded them out, each row asked for its own transcript ({history_shot})",
+                      flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

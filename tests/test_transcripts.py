@@ -85,6 +85,30 @@ def test_sessions_lists_both_agents_newest_first_with_their_own_titles(stores):
     assert listed[1]["title"] == "Activate file-list rendering"
 
 
+def test_subagents_are_listed_under_their_parent_never_beside_it(stores):
+    claude, _ = stores
+    parent = claude_session(claude, "-home-someone-code", "f8503e97")
+    subdir = claude / "-home-someone-code" / "f8503e97" / "subagents"
+    write_jsonl(subdir / "agent-a1.jsonl", [{"type": "user", "isSidechain": True,
+        "message": {"role": "user", "content": "go read chunk 1"}}])
+    (subdir / "agent-a1.meta.json").write_text(json.dumps(
+        {"agentType": "general-purpose", "description": "Analyze chat chunk 1"}))
+    write_jsonl(subdir / "agent-a2.jsonl", [{"type": "user", "isSidechain": True,
+        "message": {"role": "user", "content": "no meta beside this one"}}])
+    os.utime(parent, (1_000_000, 1_000_000))
+    os.utime(subdir / "agent-a1.jsonl", (3_000_000, 3_000_000))
+
+    listed = transcripts.sessions()
+    assert [s["id"] for s in listed] == ["f8503e97"]
+    children = listed[0]["subagents"]
+    assert [c["id"] for c in children] == ["agent-a1", "agent-a2"]
+    assert children[0]["title"] == "Analyze chat chunk 1"
+    assert children[0]["kind"] == "general-purpose"
+    assert children[1]["title"] is None
+    # A subagent is still readable on its own, by the id the list gave it.
+    assert transcripts.read("claude-code", "agent-a1")["messages"] == 1
+
+
 def test_the_list_carries_no_message_text(stores):
     claude, _ = stores
     claude_session(claude, "-home-someone-code", "f8503e97")
@@ -261,8 +285,7 @@ def test_the_project_is_read_from_the_log_rather_than_guessed_from_the_directory
         {"type": "user", "cwd": "/home/someone/code",
          "message": {"role": "user", "content": "go"}},
     ])
-    listed = transcripts.sessions()
-    assert listed[0]["project"] == "/home/someone/code"
+    assert transcripts.read("claude-code", "agent-abc")["project"] == "/home/someone/code"
 
 
 def test_a_note_too_large_to_show_says_so_rather_than_sending_it(vault, monkeypatch):

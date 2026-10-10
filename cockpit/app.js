@@ -841,16 +841,43 @@ function renderHistory() {
     row.type = "button";
     row.append(node("span", "session-title", session.title || "(untitled session)"));
     const meta = node("span", "session-meta");
+    const children = session.subagents || [];
+    meta.append(node("span", "chip", session.agent));
+    if (children.length) meta.append(node("span", "chip", `${children.length} subagent${children.length > 1 ? "s" : ""}`));
     meta.append(
-      node("span", "chip", session.agent),
       node("span", null, shortProject(session.project)),
       node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
     );
     row.append(meta);
-    row.onclick = () => openSession(session);
+    // A session with subagents opens and folds out its children in one click:
+    // they have no title of their own, so they only read as a list under it.
+    const open = expandedSessions.has(session.id);
+    if (children.length) row.setAttribute("aria-expanded", String(open));
+    row.onclick = () => {
+      openSession(session);
+      if (!children.length) return;
+      if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
+      renderHistory();
+    };
     el.history.append(row);
+    if (!open) continue;
+    for (const child of children) {
+      const sub = node("button", "session subagent");
+      sub.type = "button";
+      sub.append(node("span", "session-title", child.title || child.id));
+      const subMeta = node("span", "session-meta");
+      subMeta.append(
+        node("span", "chip", child.kind || "subagent"),
+        node("span", "session-when", child.at ? sinceEpoch(child.at) : ""),
+      );
+      sub.append(subMeta);
+      sub.onclick = () => openSession({ ...child, agent: session.agent, project: session.project });
+      el.history.append(sub);
+    }
   }
 }
+
+const expandedSessions = new Set();
 
 const sinceEpoch = (seconds) => {
   const mins = Math.round((Date.now() - seconds * 1000) / 60000);

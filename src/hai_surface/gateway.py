@@ -641,6 +641,10 @@ class Gateway:
             # (sources.connect_mail); its login takes seconds, so in the background.
             self._background(self.private(
                 connection, "mail.connected", lambda: self.connect_mail(client, message)))
+        elif kind == "mail.seen":
+            # An opened message marked read on its server (sources.mark_seen).
+            self._background(self.private(
+                connection, "mail.marked", lambda: self.mark_seen(client, message)))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
@@ -929,6 +933,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not add a mail account")
         return sources.connect_mail(self.config, message)
+
+    def mark_seen(self, client: _Client, message: dict) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not mark the mail read")
+        return sources.mark_seen(self.config, message)
 
     def read_day(self, client):
         if client.principal != COCKPIT:

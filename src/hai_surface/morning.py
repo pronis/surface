@@ -16,6 +16,11 @@ is written at download and left stale, so it only stands in for a message the
 summary does not hold. `read` dims a line; the summary can still lag a read
 made on another device until Thunderbird next syncs.
 
+Each message also carries `body`, its plain text (an HTML-only one reduced to
+its text), cut at BODY_CHARS: the panel opens it in the reader on a click. An
+engine message carries `mark` too, what `mail.seen` sends back to mark it read
+on its server; Thunderbird's cache has none, since nothing here may write it.
+
 Everything here is untrusted text from strangers: the page renders it with
 `textContent`, and the gateway answers it only to the cockpit's own socket,
 since every coding agent's child holds the surface token and could otherwise
@@ -27,9 +32,10 @@ from __future__ import annotations
 import os
 import re
 from datetime import UTC, datetime
-from email.parser import BytesHeaderParser
+from email.parser import BytesHeaderParser, BytesParser
 from email.policy import default as policy
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 from hai_surface import agenda, mork, weather
@@ -45,8 +51,13 @@ PER_ACCOUNT = 12
 #: attachment can make one message tens of MB, so the reach is capped.
 FIRST_WINDOW = 2 * 1024 * 1024
 MAX_WINDOW = 64 * 1024 * 1024
-#: Header bytes kept per message: the parser never sees a body.
+#: Header bytes kept per message.
 HEADER_CAP = 16 * 1024
+#: Bytes of a message parsed for its body: the text part comes before the
+#: attachments, which are never decoded.
+BODY_BYTES = 512 * 1024
+#: Body characters kept per message, the engine's own cut (`mail_router.BODY_CHARS`).
+BODY_CHARS = 20000
 
 PREF = re.compile(r'^user_pref\("([^"]+)",\s*"((?:[^"\\]|\\.)*)"\);', re.M)
 STATUS = re.compile(rb"^X-Mozilla-Status:\s*([0-9a-fA-F]{4})", re.M)
@@ -101,10 +112,16 @@ def with_engine(mail: dict, engine: dict) -> dict:
 
 def _engine_account(entry: dict, fetched: str | None) -> dict:
     reached = bool(entry.get("reached"))
-    messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True}
+    account = str(entry.get("account", ""))
+    messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True,
+                 "body": _readable(str(m.get("body") or "")),
+                 **({"mark": {"connector": str(entry.get("connector", "")), "account": account,
+                              "uid": m["uid"], "uidvalidity": m["uidvalidity"]}}
+                    if str(m.get("uid", "")).isdigit() and str(m.get("uidvalidity", "")).isdigit()
+                    else {})}
                 for m in entry.get("messages") or []
                 if isinstance(m, dict) and isinstance(m.get("headers"), dict)]
-    return {"name": str(entry.get("account", "")), "source": "engine", "offline": reached,
+    return {"name": account, "source": "engine", "offline": reached,
             "synced": fetched if reached else None, "messages": messages}
 
 
@@ -276,7 +293,64 @@ def _message(chunk: bytes) -> dict | None:
         "id": str(headers.get("message-id") or "").strip().strip("<>"),
         "personal": personal(headers),
         "urgent": urgent(headers),
+        "body": _body(chunk.split(b"\n", 1)[-1][:BODY_BYTES]),
     }
+
+
+def _body(raw: bytes) -> str:
+    """The message's plain text, else its HTML's text; "" when neither parses."""
+    try:
+        part = BytesParser(policy=policy).parsebytes(raw).get_body(("plain", "html"))
+        if part is None:
+            return ""
+        text = part.get_content()
+    except (ValueError, TypeError, LookupError, AttributeError, IndexError):
+        return ""
+    # mbox escaped every body line starting "From " with one more ">".
+    text = re.sub(r"(?m)^>(>*From )", r"\1", text)
+    return _readable(text, part.get_content_type() == "text/html")
+
+
+class _Text(HTMLParser):
+    """An HTML mail's text: block ends become line breaks, style and script vanish."""
+
+    BLOCKS = frozenset({"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "table",
+                        "blockquote"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("style", "script", "head"):
+            self.hidden += 1
+        elif tag in self.BLOCKS:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("style", "script", "head"):
+            self.hidden = max(0, self.hidden - 1)
+        elif tag in self.BLOCKS:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.out.append(" ".join(data.split()) if data.strip() else "")
+
+
+def _readable(text: str, html: bool | None = None) -> str:
+    """`text` as lines a person reads, cut at BODY_CHARS. `html` unknown (the
+    engine's body says nothing of its type): guessed from its tags."""
+    if html is None:
+        html = bool(re.search(r"<(?:html|body|div|p|br|table|span)\b", text[:4096], re.I))
+    if html:
+        parser = _Text()
+        parser.feed(text)
+        parser.close()
+        text = "".join(parser.out)
+    text = re.sub(r"[ \t]+\n", "\n", text.replace("\r\n", "\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()[:BODY_CHARS]
 
 
 def urgent(headers) -> bool:

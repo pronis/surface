@@ -425,6 +425,28 @@ def connect_mail(
     return {"account": body["email"], "connected": bool(answer.get("connected"))}
 
 
+def mark_seen(
+    config: Config, message: dict, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """One opened message marked read on its server, through the engine's
+    `/v1/mail/seen`; the cached answer learns it too, so the next read agrees."""
+    fields = ("connector", "account", "uid", "uidvalidity")
+    body = {k: message.get(k) for k in fields}
+    if not all(isinstance(v, str) and 0 < len(v) <= 254 for v in body.values()) \
+            or not (body["uid"].isdigit() and body["uidvalidity"].isdigit()):
+        raise ValueError("a message is named by connector, account, uid and uidvalidity")
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
+    with httpx.Client(timeout=60.0, transport=transport) as client:
+        response = client.post(f"{config.openjarvis}/v1/mail/seen", json=body, headers=headers)
+    _engine_answer(response)
+    for account in (_mail[1].get("accounts") or []) if _mail else []:
+        if account.get("account") == body["account"]:
+            for m in account.get("messages") or []:
+                if (m.get("uid"), m.get("uidvalidity")) == (body["uid"], body["uidvalidity"]):
+                    m["read"] = True
+    return {"seen": True, "uid": body["uid"]}
+
+
 def _engine_answer(response: httpx.Response) -> dict:
     """The body, or the engine's own `detail` as the error the panel shows."""
     if response.is_error:

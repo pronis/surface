@@ -376,7 +376,10 @@ MORNING_VIEW = {
         ]},
         {"name": "ada@two.example", "offline": True, "synced": _ago(0), "messages": [
             {"from": "<b>Mallory</b>", "subject": "<img src=x onerror=alert(1)>",
-             "date": _ago(3), "read": False},
+             "date": _ago(3), "read": False,
+             "body": "Dear Ada,\n<script>alert(1)</script><b>bold</b>",
+             "mark": {"connector": "imap", "account": "ada@two.example", "uid": "41",
+                      "uidvalidity": "7"}},
         ]},
         {"name": "ada@three.example", "offline": False, "synced": None, "messages": []},
         # Connected to the engine, whose login it refused.
@@ -408,6 +411,8 @@ DAY_VIEW = {
 JOURNAL_SAVES: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
+#: The messages the page asked the fake gateway to mark read ({type:"mail.seen"}).
+MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
@@ -892,6 +897,9 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "morning":
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "mail.seen":
+                MAIL_SEEN.append(message)
                 continue
             if message.get("type") == "mail.connect":
                 MAIL_CONNECTS.append(message)
@@ -3478,6 +3486,28 @@ def main() -> int:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
         if "ada@four.example refused the login" not in dawn["note"]:
             return fail(f"no note for the engine account that refused its login: {dawn}")
+        # A row opens its body in the reader, the stranger's markup as text.
+        cdp.evaluate("[...document.querySelectorAll('#mail-list .mail-row')]"
+                     ".find((r) => r.querySelector('.mail-from').textContent"
+                     " === '<b>Mallory</b>').click()")
+        opened = until(lambda: cdp.evaluate(
+            "(() => { const r = document.getElementById('reader'),"
+            " b = document.getElementById('reader-body'); return {open: r.open,"
+            " title: document.getElementById('reader-title').textContent,"
+            " body: b.textContent, injected: b.querySelectorAll('script, b').length,"
+            " dimmed: [...document.querySelectorAll('#mail-list .mail-row.read .mail-from')]"
+            "  .some((f) => f.textContent === '<b>Mallory</b>')}; })()"),
+            lambda o: o["open"] and MAIL_SEEN, 5)
+        cdp.evaluate("document.getElementById('reader').close()")
+        if (not opened["open"] or opened["title"] != "<img src=x onerror=alert(1)>"
+                or opened["body"] != "Dear Ada,\n<script>alert(1)</script><b>bold</b>"
+                or opened["injected"]):
+            return fail(f"a mail row did not open its body as text in the reader: {opened}")
+        want_seen = {"type": "mail.seen", "connector": "imap", "account": "ada@two.example",
+                     "uid": "41", "uidvalidity": "7"}
+        if MAIL_SEEN != [want_seen] or not opened["dimmed"]:
+            return fail(f"opening an unread engine message did not mark it read: "
+                        f"{MAIL_SEEN} {opened}")
         # Adding an inbox: the form opens, its button is the thing under its own
         # centre, and pressing it sends the connect and shows the answer.
         add = until(lambda: cdp.evaluate(

@@ -360,3 +360,34 @@ def test_connect_mail_surfaces_the_engines_refusal():
     with pytest.raises(RuntimeError, match="IMAP login rejected"):
         sources.connect_mail(_mail_config(), {"email": "me@x.org", "password": "bad"},
                              transport=transport)
+
+
+def test_mark_seen_posts_to_the_engine_and_the_cache_learns_it(monkeypatch):
+    cached = {"accounts": [{"account": "me@x.org", "messages": [
+        {"uid": "41", "uidvalidity": "7", "read": False},
+        {"uid": "42", "uidvalidity": "7", "read": False}]}]}
+    monkeypatch.setattr(sources, "_mail", (0.0, cached))
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.path, request.headers["authorization"],
+                     json.loads(request.content)))
+        return httpx.Response(200, json={"seen": True})
+
+    mark = {"connector": "imap", "account": "me@x.org", "uid": "41", "uidvalidity": "7"}
+    answer = sources.mark_seen(_mail_config(), {"type": "mail.seen", **mark},
+                               transport=httpx.MockTransport(handler))
+    assert seen == [("/v1/mail/seen", "Bearer cockpit-secret", mark)]
+    assert answer == {"seen": True, "uid": "41"}
+    assert [m["read"] for m in cached["accounts"][0]["messages"]] == [True, False]
+
+
+@pytest.mark.parametrize("change", [{"uid": "1:*"}, {"account": None}, {"uidvalidity": ""}])
+def test_mark_seen_refuses_a_malformed_mark_before_the_engine(change):
+    def handler(request):
+        raise AssertionError("the engine was asked")
+
+    mark = {"connector": "imap", "account": "me@x.org", "uid": "41", "uidvalidity": "7"}
+    with pytest.raises(ValueError):
+        sources.mark_seen(_mail_config(), {**mark, **change},
+                          transport=httpx.MockTransport(handler))

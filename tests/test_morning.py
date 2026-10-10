@@ -31,6 +31,9 @@ def mbox(*messages: tuple[str, str, str, str]) -> bytes:
     return "".join(out).encode()
 
 
+BODY = "body line\nFrom the archive, an escaped line"
+
+
 def make_profile(root: Path, prefs_age_s: float = 0, name: str = "p") -> Path:
     profile = root / name
     (profile / "ImapMail" / "imap.me.com").mkdir(parents=True)
@@ -54,9 +57,9 @@ def test_accounts_in_manager_order_with_newest_message_first(tmp_path):
     assert me["offline"] is True and me["synced"]
     assert me["messages"] == [
         {"from": "José", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False,
-         "personal": 2, "urgent": False},
+         "personal": 2, "urgent": False, "body": BODY},
         {"from": "Ada", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True,
-         "personal": 2, "urgent": False},
+         "personal": 2, "urgent": False, "body": BODY},
     ]
     # A `directory-rel` that climbs past the root falls back to `directory`.
     prefs = profile / "prefs.js"
@@ -88,7 +91,7 @@ def test_a_broken_message_never_sinks_the_inbox(tmp_path):
     got = morning.read_mail(profile)["accounts"][0]["messages"]
     assert [m["subject"] for m in got] == ["fine", ""]
     assert got[1] == {"from": "", "subject": "", "date": None, "read": False, "personal": 2,
-                      "urgent": False}
+                      "urgent": False, "body": BODY}
 
 
 def test_profile_is_the_one_thunderbird_wrote_last(tmp_path, monkeypatch):
@@ -246,3 +249,37 @@ def test_an_engine_error_keeps_thunderbird_and_says_so():
     mail = morning.with_engine(thunderbird, {"error": "engine answered 403: nope"})
     assert [a["name"] for a in mail["accounts"]] == ["work@example.org"]
     assert mail["engine_error"] == "engine answered 403: nope"
+
+
+def test_a_message_carries_its_body_as_text():
+    plain = morning._message(b"From - x\nFrom: Ada <a@x.org>\nSubject: s\n\n"
+                             b"Dear owner,\n>From the archive\n")
+    assert plain["body"] == "Dear owner,\nFrom the archive"
+    html = morning._message(
+        b"From - x\nFrom: a@x.org\nContent-Type: text/html; charset=utf-8\n\n"
+        b"<html><head><style>p{}</style></head><body><p>Hello &amp; welcome</p>"
+        b"<script>alert(1)</script><div>second<br>third</div></body></html>")
+    assert html["body"] == "Hello & welcome\n\nsecond\nthird"
+    multi = morning._message(
+        b"From - x\nFrom: a@x.org\nMIME-Version: 1.0\n"
+        b'Content-Type: multipart/alternative; boundary="b"\n\n'
+        b"--b\nContent-Type: text/plain\n\nthe plain one\n"
+        b"--b\nContent-Type: text/html\n\n<p>the html one</p>\n--b--\n")
+    assert multi["body"] == "the plain one"
+
+
+def test_an_engine_body_is_kept_and_its_html_reduced(monkeypatch):
+    engine = {"accounts": [{"connector": "imap", "account": "me@example.com", "reached": True,
+                            "messages": [
+        {"headers": {"from": "a@x.org"}, "body": "<div>hi</div><p>there</p>",
+         "uid": "41", "uidvalidity": "7"},
+        {"headers": {"from": "b@x.org"}, "body": "a < b, plain"},
+        {"headers": {"from": "c@x.org"}, "body": "x" * 30}]}]}
+    monkeypatch.setattr(morning, "BODY_CHARS", 20)
+    messages = morning.with_engine({"profile": False, "accounts": []}, engine)[
+        "accounts"][0]["messages"]
+    assert [m["body"] for m in messages] == ["hi\n\nthere", "a < b, plain", "x" * 20]
+    # Only a message the engine named by UID can be marked read.
+    assert [m.get("mark") for m in messages] == [
+        {"connector": "imap", "account": "me@example.com", "uid": "41", "uidvalidity": "7"},
+        None, None]

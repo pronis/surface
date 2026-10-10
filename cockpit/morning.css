@@ -138,6 +138,8 @@ body[data-phase="dusk"] .dawn {
 .mail-row {
   padding: 7px 8px; margin: 0 21px 2px 0; border-left: 2px solid transparent; border-radius: var(--r-s);
 }
+.mail-row[role="button"] { cursor: pointer; }
+.mail-row[role="button"]:focus-visible { outline: 1px solid rgba(var(--amber), .7); outline-offset: -1px; }
 .mail-row.new { border-left-color: rgba(var(--amber), .7); background: var(--layer-2); }
 .mail-row.read .mail-from, .mail-row.read .mail-subject { opacity: .62; }
 .mail-top, .mail-bottom { display: flex; align-items: baseline; gap: 8px; min-width: 0; }

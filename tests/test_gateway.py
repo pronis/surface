@@ -746,6 +746,28 @@ async def test_only_the_cockpit_adds_a_mail_account(monkeypatch, token, allowed)
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
+async def test_only_the_cockpit_marks_mail_read(monkeypatch, token, allowed):
+    """Marking read writes to the owner's mailbox: an agent's token may not."""
+    asked = []
+    monkeypatch.setattr(sources, "mark_seen",
+                        lambda config, message: asked.append(message) or {"seen": True})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "mail.seen", "uid": "41"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "mail.marked"
+    if allowed:
+        assert answer["value"] == {"seen": True} and asked == [{"type": "mail.seen", "uid": "41"}]
+    else:
+        assert "may not mark the mail read" in answer["value"]["error"] and asked == []
+
+
+@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 @pytest.mark.parametrize(("message", "answer_name", "stub"), [
     ({"type": "day"}, "day.read", "read"),
     ({"type": "journal.save", "text": "a good day"}, "journal.saved", "save"),

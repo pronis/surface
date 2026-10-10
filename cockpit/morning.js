@@ -7,11 +7,17 @@
    Wire shape (src/hai_surface/morning.py):
      -> {"type":"morning"}
      <- CUSTOM morning.read {owner, mail:{profile, engine_error?, accounts:[{name, source?,
-                                          offline, synced, messages:[{from, subject, date, read}]}]},
+                                          offline, synced, messages:[{from, subject, date, read, body,
+                                                     mark?}]}]},
                                today:{events:[{title, all_day, start, end}],
                                       tasks:[{text, due, overdue}]},
                                weather:{temp, sky, high, low, rain, sunset}|null}
-   Mail is strangers' text: textContent only, never innerHTML. An account with
+   Mail is strangers' text: textContent only, never innerHTML. A row opens its
+   body (plain text, cut by the gateway) in the reader overlay; an unread one
+   with `mark` (an engine account) is marked read on its server as it opens:
+     -> {"type":"mail.seen", connector, account, uid, uidvalidity}
+     <- CUSTOM mail.marked {seen, uid} | {error}
+   Thunderbird's cache has no `mark`: it is read-only here. An account with
    `source: "engine"` was connected to the engine and is read live over IMAP;
    the others are Thunderbird's offline cache (the fallback). The panel's
    "Add an inbox" form connects one more through the engine:
@@ -60,6 +66,8 @@
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
    The direction (dawn, with the day's quote) sits under the greeting; the
    reflection (dusk) above the journal form. Model text is textContent too. */
+
+import { openReader } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -564,6 +572,10 @@ function renderMail(mail) {
     const bottom = node("div", "mail-bottom");
     bottom.append(node("span", "mail-subject", m.subject || "(no subject)"), acct);
     li.append(top, bottom);
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.onclick = () => openMail(m, li);
+    li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMail(m, li); } };
     items.push(li);
   });
   if (!items.length) {
@@ -590,6 +602,20 @@ function renderMail(mail) {
         + "account's Synchronization & Storage."
       : "",
   ].filter(Boolean).join(" ");
+}
+
+// shortcut: a refused mark shows nothing; the row turns unread again on the next
+// refresh. Answer mail.marked in app.js if that ever needs saying.
+function openMail(m, li) {
+  if (!m.read && m.mark && send && send({ type: "mail.seen", ...m.mark })) {
+    m.read = true;
+    li.classList.add("read");
+  }
+  const d = new Date(m.date);
+  const sent = Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
+  const host = openReader(m.subject || "(no subject)",
+    [m.from || "(no sender)", m.account, sent].filter(Boolean).join(" · "));
+  host.append(node("p", m.body ? "md-p" : "empty", m.body || "This message has no text to show."));
 }
 
 // One line under the date; absent when HAI_WEATHER_LAT/LON are unset or

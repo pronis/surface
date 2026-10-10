@@ -152,6 +152,17 @@ def with_token(url, token):
     return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
 
+def external_url(uri):
+    """`uri` when a link asking for a new window may go to the default browser, else None.
+
+    WebKitGTK drops a `target="_blank"` link unless the embedder handles it, so every
+    such link in the cockpit (a network's terms, a reader source) did nothing. Only
+    http(s) leaves the window: a `file:` or `javascript:` link from a page never does.
+    """
+    scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
+    return uri if scheme in ("http", "https") else None
+
+
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
     """The cockpit's own token file, or the pre-migration shared one.
 
@@ -420,7 +431,7 @@ def main(argv=None):
     gi.require_version("GdkPixbuf", "2.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
-    from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2  # noqa: F401
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, WebKit2  # noqa: F401
 
     if Gdk.Display.get_default() is None:
         print(
@@ -495,6 +506,21 @@ def main(argv=None):
     # a script error) goes to stdout and from there to the unit's journal.
     view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
     view.connect("permission-request", on_permission)
+
+    def on_policy(_view, decision, kind):
+        """A link asking for a new window opens in the default browser, never in here."""
+        if kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            return False
+        uri = external_url(decision.get_navigation_action().get_request().get_uri())
+        if uri:
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except GLib.Error as exc:
+                print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+        decision.ignore()
+        return True
+
+    view.connect("decide-policy", on_policy)
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
     win.add(view)
 

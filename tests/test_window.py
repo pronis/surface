@@ -318,3 +318,11 @@ def test_a_wayland_session_without_display_yet_waits_for_xwayland():
 def test_hyprland_keeps_its_native_wayland_window(monkeypatch):
     monkeypatch.setattr(hai_window.hypr, "active", lambda env=None: True)
     assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-1"}) is None
+
+
+def test_only_http_links_leave_the_window_for_the_browser():
+    assert hai_window.external_url("https://slack.com/terms") == "https://slack.com/terms"
+    assert hai_window.external_url("HTTP://x.org/") == "HTTP://x.org/"
+    for uri in ("file:///etc/passwd", "javascript:alert(1)", "about:blank", "", None,
+                "data:text/html,x", "smb://host/share"):
+        assert hai_window.external_url(uri) is None, uri

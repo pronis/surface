@@ -78,7 +78,8 @@ body {
 /* Header: the bezel. A teal hairline under it, brighter where the title sits. */
 header {
   position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
-  padding: 9px 16px; background: var(--layer-2);
+  /* 4px at the bottom: the always-there dock-lines row is the last thing in it. */
+  padding: 9px 16px 4px; background: var(--layer-2);
 }
 header::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
@@ -230,18 +231,20 @@ body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal
    frame) rather than on body[data-edit]. */
 html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rgba(var(--blue), .5); background: rgba(var(--blue), .1); }
 /* What it is doing and what it last said: one row of its own under the strip,
-   and no row at all while both are empty — a header that grows by a line for a
-   notification takes that line from every panel below it. */
+   held at one line's height even while both are empty — a header that grew by
+   a line per notification resized every panel below it, and with the row gone
+   the music deck hung over the panels' headings. */
 .dock-lines {
   flex: 1 0 100%; display: flex; align-items: baseline; gap: 12px; min-width: 0;
-  margin-top: -2px;
+  /* -12px against the header's 16px row gap: the row is always there now, so
+     it sits 4px under the strip rather than costing the panels a full gap. */
+  margin-top: -12px; height: calc(var(--fs-1) * 1.35);
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
      deck's 36px inset, its 200px track, gap and 72px slider, plus 12px air, less
      the header's own 16px padding — so the ellipsis cuts before it. */
   padding-right: calc(77px + 36px + 200px + 8px + 72px + 12px - 16px);
 }
-.dock-lines:not(:has(p:not(:empty))) { display: none; }
 /* The face's own width, whatever the label under it says: a column as wide as
    "WORKING" moved the face left, and the tailnet dots with it onto the volume
    slider's knob. The label overflows both sides instead. */
@@ -724,12 +727,13 @@ button[disabled] { cursor: default; opacity: .5; }
    and Research give Trust an auto-sized grid row, Cockpit the page column's
    last row, and flex:none holds the same in a flex column. The feeds beside it
    are the ones that scroll.
-   The gap is 4px rather than 7 because the cockpit page's trust item is four
+   The gap is 3px rather than 7 because the cockpit page's trust item is four
    rows at the bottom of a twelve-row page and cannot grow: at 7px the sixth
    line hung 21px below the panel. Measured 2026-09-18 at 1440x900 — 239px of
-   content in 241px, which `cockpit/check.sh` re-measures every run. */
+   content in 241px, which `cockpit/check.sh` re-measures every run. 3px since
+   2026-10-10, when the header's dock-lines row stopped collapsing and took 13px. */
 .panel.trust-panel { flex: none; }
-.trust { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-2); }
+.trust { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-2); }
 /* The dial is a three-position selector; the lit stop is a live value. */
 .dial { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); }
 /* Four positions, not three, since Experimental joined them: at fs-1 with the

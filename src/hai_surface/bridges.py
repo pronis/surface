@@ -114,7 +114,9 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
     bot = row["bot"]
     uid = quote(user_id, safe="")
     _, direct = await _mx(http, base, token, "GET", f"/user/{uid}/account_data/m.direct")
-    rooms = [r for r in direct.get(bot, []) if isinstance(r, str)] if isinstance(direct, dict) else []
+    if not isinstance(direct, dict) or "errcode" in direct:
+        direct = {}
+    rooms = [r for r in direct.get(bot, []) if isinstance(r, str)]
     room = ""
     for r in rooms:
         if {bot, user_id} <= await _joined(http, base, token, r):
@@ -126,7 +128,6 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
         if s != 200:
             raise BridgeError(f"the Messages server would not create the chat ({s})")
         room = j["room_id"]
-        direct = direct if isinstance(direct, dict) and "errcode" not in direct else {}
         direct[bot] = [*rooms, room]
         await _mx(http, base, token, "PUT", f"/user/{uid}/account_data/m.direct", direct)
     end = asyncio.get_running_loop().time() + wait_s
@@ -135,8 +136,8 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
             raise BridgeError(f"the {row['name']} bot did not join; is the bridge running?")
         await asyncio.sleep(0.5)
     if login:
-        s, _ = await _mx(http, base, token, "PUT",
-                         f"/rooms/{quote(room, safe='')}/send/m.room.message/{secrets.token_hex(8)}",
+        path = f"/rooms/{quote(room, safe='')}/send/m.room.message/{secrets.token_hex(8)}"
+        s, _ = await _mx(http, base, token, "PUT", path,
                          {"msgtype": "m.text", "body": row["login_command"]})
         if s != 200:
             raise BridgeError(f"the login message was not accepted ({s})")

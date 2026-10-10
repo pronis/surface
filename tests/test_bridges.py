@@ -29,7 +29,7 @@ elif sys.argv[1] == "enable":
 
 
 @pytest.fixture
-def world(fake, tmp_path, monkeypatch):
+def world(fake, tmp_path, monkeypatch):  # noqa: F811 - the imported fixture
     calls, rows = tmp_path / "calls", tmp_path / "rows"
     calls.write_text("")
     rows.write_text(json.dumps({"bridges": ROWS}))

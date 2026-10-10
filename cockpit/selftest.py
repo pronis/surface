@@ -3005,7 +3005,8 @@ def main() -> int:
         cdp.evaluate("document.getElementById('chat-connect').click()")
         rows = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#connect .connect-row')].map(b => [b.dataset.net,"
-            " b.disabled, b.querySelector('.risk').textContent, b.textContent.includes('Connected')])"),
+            " b.disabled, b.querySelector('.risk').textContent,"
+            " b.textContent.includes('Connected')])"),
             lambda v: bool(v), 5)
         if rows != [["signal", False, "Low risk", True], ["discord", False, "High risk", False],
                     ["imessage", True, "Unavailable", False]]:

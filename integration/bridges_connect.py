@@ -71,7 +71,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "--cli":
 
 sys.path.insert(0, str(ROOT / "integration"))
 import cinny_panel as cp  # noqa: E402 - Browser, serve, install_cinny, spawn: the same harness
-from cinny_panel import cockpit, check  # noqa: E402
+from cinny_panel import check, cockpit  # noqa: E402
 
 probe = cp.probe
 SHOTS = Path(tempfile.gettempdir())
@@ -133,13 +133,16 @@ def run(tmp: Path) -> int:
     b = cp.Browser(tmp, f"http://127.0.0.1:{site_port}/index.html?gw=ws://127.0.0.1:{gw}"
                    f"&token={gate}&mode=cockpit&cinny=http://127.0.0.1:{cinny_port}")
     b.js("document.getElementById('chat-toggle').click()")
-    devices = lambda: [d.get("display_name") or "" for d in api("GET", "/devices")[1].get("devices", [])]
+    def devices():
+        return [d.get("display_name") or "" for d in api("GET", "/devices")[1].get("devices", [])]
+
     signed = cockpit.until(devices, lambda n: any("Cinny" in x for x in n), 90)
     check("Cinny is signed in through the gateway", any("Cinny" in x for x in signed), signed)
 
     b.js("document.getElementById('chat-connect').click()")
     rows = cockpit.until(lambda: b.js(
-        "Object.fromEntries([...document.querySelectorAll('#connect .connect-row')].map(r => [r.dataset.net,"
+        "Object.fromEntries([...document.querySelectorAll('#connect .connect-row')]"
+        ".map(r => [r.dataset.net,"
         " [r.disabled, r.querySelector('.risk').textContent, r.textContent]]))"),
         lambda v: bool(v), 30)
     check("the list renders every catalogue entry with a risk badge",
@@ -154,7 +157,8 @@ def run(tmp: Path) -> int:
 
     b.js(f"document.querySelector('#connect [data-net={high[0]}]').click()")
     state = b.js("(() => { const g = document.querySelector('.connect-go'),"
-                 " a = document.getElementById('connect-ack'), l = document.querySelector('#connect a');"
+                 " a = document.getElementById('connect-ack'),"
+                 " l = document.querySelector('#connect a');"
                  " const before = g.disabled; a.click(); const ticked = g.disabled; a.click();"
                  " return [before, ticked, g.disabled, l.target, l.rel]; })()")
     check("a high-risk Connect is disabled until the box is ticked, and off again when unticked",
@@ -163,7 +167,8 @@ def run(tmp: Path) -> int:
         b.cdp.call("Page.captureScreenshot", format="png")["data"]))
 
     b.js("document.querySelector('.connect-back').click()")
-    cockpit.until(lambda: b.js("!!document.querySelector('#connect [data-net=whatsapp]')"), bool, 10)
+    cockpit.until(lambda: b.js("!!document.querySelector('#connect [data-net=whatsapp]')"),
+                  bool, 10)
     b.js("document.querySelector('#connect [data-net=whatsapp]').click()")
     b.js("document.querySelector('.connect-go').click()")
     src = cockpit.until(lambda: b.js("document.getElementById('chat-frame').getAttribute('src')"),
@@ -183,7 +188,8 @@ def run(tmp: Path) -> int:
     shown = cockpit.until(lambda: b.frame_js(
         "(() => { [...document.querySelectorAll('button')].filter(x => x.textContent.includes("
         "'Jump to Latest')).forEach(x => x.click());"
-        " return [...document.querySelectorAll('img')].filter(i => i.naturalWidth > 50).length; })()"),
+        " return [...document.querySelectorAll('img')].filter(i => i.naturalWidth > 50).length;"
+        " })()"),
         bool, 60)
     time.sleep(1)
     (SHOTS / "haichat-connect-qr.png").write_bytes(__import__("base64").b64decode(
@@ -229,7 +235,8 @@ def main() -> int:
     finally:
         if cp.FAILED:
             for log in sorted(tmp.glob("gateway*.log")) + sorted((tmp / "boxhome").glob("*.log")):
-                print(f"--- {log.name} (tail)\n" + "\n".join(log.read_text(errors="replace").splitlines()[-15:]))
+                tail = log.read_text(errors="replace").splitlines()[-15:]
+                print(f"--- {log.name} (tail)\n" + "\n".join(tail))
         for pidfile in (tmp / "boxhome").glob("bridge-*.pid"):
             try:
                 os.kill(int(pidfile.read_text()), signal.SIGTERM)

@@ -498,6 +498,19 @@ SETUP_FINISHED = threading.Event()
 chat_frames: list[dict] = []
 #: What the fake gateway's /matrix socket says when Messages is off.
 MATRIX_OFF_REASON = "Messages is not set up on this box."
+#: What the fake /matrix socket answers `bridges.list` with: one connected, one that
+#: needs the ban acknowledgement, one that cannot be connected (gateway bridges.py shape).
+BRIDGE_ROWS = [
+    {"key": "signal", "name": "Signal", "risk": "low", "warning": "Linked like Signal Desktop.",
+     "source": "https://signal.org/legal/", "note": "", "needs": "", "reason": "",
+     "installable": True, "login_command": "login", "enabled": True, "bot": "@signalbot:box"},
+    {"key": "discord", "name": "Discord", "risk": "high", "warning": "Accounts get banned.",
+     "source": "https://discord.com/terms", "note": "", "needs": "", "reason": "",
+     "installable": True, "login_command": "login", "enabled": False, "bot": ""},
+    {"key": "imessage", "name": "iMessage", "risk": "unavailable", "warning": "x",
+     "source": "https://example.test", "note": "", "needs": "", "reason": "its bridge needs a Mac",
+     "installable": False, "login_command": "login", "enabled": False, "bot": ""},
+]
 
 # Phase 3's layout leg: a document the shipped layout-default.json's own
 # pages/ids/rows, so every other assertion below (the five mode buttons, which
@@ -1026,8 +1039,17 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.wfile.flush()
         recv_frame(self.rfile)
+        # Ready, then answer the Connect view's one request; anything else hears "off".
         send_frame(self.connection, json.dumps(
-            {"type": "matrix.off", "reason": MATRIX_OFF_REASON}).encode(), mask=False)
+            {"type": "matrix.ready", "userId": "@owner:box", "deviceId": "D"}).encode(), mask=False)
+        got = recv_frame(self.rfile)
+        frame = json.loads(got[1]) if got and got[0] == 0x1 else {}
+        if frame.get("op") == "bridges.list":
+            send_frame(self.connection, json.dumps(
+                {"id": frame["id"], "result": BRIDGE_ROWS}).encode(), mask=False)
+        else:
+            send_frame(self.connection, json.dumps(
+                {"type": "matrix.off", "reason": MATRIX_OFF_REASON}).encode(), mask=False)
         send_frame(self.connection, b"\x03\xe8", mask=False, opcode=0x8)
 
     def terminal_websocket(self) -> None:
@@ -2977,6 +2999,27 @@ def main() -> int:
             return fail(f"a messages dialog button is covered by another one: {covered!r}")
         shot.with_name("cockpit-selftest-chat.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Connect a network (B3): the list renders from the stubbed bridges.list, a
+        # high-risk entry's Connect stays off until the box is ticked, an unavailable
+        # one is disabled with its reason.
+        cdp.evaluate("document.getElementById('chat-connect').click()")
+        rows = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#connect .connect-row')].map(b => [b.dataset.net,"
+            " b.disabled, b.querySelector('.risk').textContent, b.textContent.includes('Connected')])"),
+            lambda v: bool(v), 5)
+        if rows != [["signal", False, "Low risk", True], ["discord", False, "High risk", False],
+                    ["imessage", True, "Unavailable", False]]:
+            return fail(f"the connect list is wrong: {rows!r}")
+        shot.with_name("cockpit-selftest-connect.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelector('#connect [data-net=discord]').click()")
+        gate = cdp.evaluate("(() => { const g = document.querySelector('.connect-go'),"
+                            " a = document.getElementById('connect-ack'),"
+                            " link = document.querySelector('#connect a');"
+                            " const off = g.disabled; a.click(); return [off, g.disabled,"
+                            " link.target, link.rel]; })()")
+        if gate != [True, False, "_blank", "noopener"]:
+            return fail(f"the high-risk Connect is not gated by its checkbox: {gate!r}")
         # Cinny is not served here: the dialog's only job on open is to point its
         # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
         chat_src = until(

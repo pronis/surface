@@ -15,6 +15,9 @@ Contract (the browser side relies on exactly this):
   token Cinny signs in with) answered 401 with an `m.login.password` flow and no `auth` in
   the request is retried once with the owner's password and the challenge's session,
   server side.
+- A frame with `"op"` instead of `method`/`path` is a bridges operation (bridges.py):
+  `bridges.list`, `bridges.enable {net}`, `bridges.open {net, login}`; the reply is
+  `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
 Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
 `HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
 `matrix-owner-password`).
@@ -33,6 +36,7 @@ import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
+from hai_surface import bridges
 from hai_surface.config import COCKPIT
 
 log = logging.getLogger("hai_surface.matrix_tunnel")
@@ -147,14 +151,39 @@ async def _off(connection: ServerConnection, reason: str) -> None:
     await connection.close(1000)
 
 
+async def _bridge_op(http, base, token, user_id, req) -> dict:
+    """`{"result": ...}` or `{"error": text}` for a bridges.* frame (bridges.py)."""
+    op = req["op"]
+    log.info("matrix op %s", op)
+    try:
+        if op == "bridges.list":
+            return {"result": await bridges.listing()}
+        if op == "bridges.enable":
+            return {"result": await bridges.enable(req.get("net"))}
+        if op == "bridges.open":
+            return {"result": await bridges.open_dm(
+                req.get("net"), http, base, token, user_id, login=req.get("login") is True)}
+    except bridges.BridgeError as e:
+        return {"error": str(e)}
+    except httpx.HTTPError as e:
+        return {"error": f"The Messages server did not answer ({type(e).__name__})."}
+    return {"error": "unknown operation"}
+
+
 async def _handle(connection, http, base, token, user_id, raw) -> None:
     try:
         req = json.loads(raw)
         rid = req["id"]
-        if not isinstance(rid, str) or req.get("method") not in METHODS:
+        if not isinstance(rid, str) or (
+                req.get("op") is None and req.get("method") not in METHODS):
             raise ValueError("bad request")
     except (ValueError, KeyError, TypeError):
         log.warning("matrix tunnel: ignored a malformed frame")
+        return
+    if req.get("op") is not None:
+        reply = await _bridge_op(http, base, token, user_id, req)
+        with contextlib.suppress(ConnectionClosed):
+            await connection.send(json.dumps({"id": rid, **reply}))
         return
     path = req.get("path")
     log.info("matrix %s %s", req["method"], str(path).split("?")[0])

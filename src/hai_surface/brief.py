@@ -84,19 +84,21 @@ TIME_SYSTEM = (
     "time went. A window title is only what was on screen: read no meaning into it."
 )
 DAWN_SYSTEM = (
-    "You write the owner a start-of-day note from the notes given: 2 to 4 plain sentences "
-    "addressed to 'you'. Lead with what the owner wrote last night for today ('last night "
-    "you wrote that…'), name any fixed time in the calendar, then what matters most and "
-    "one place the owner could begin. Offer, never order: 'you could', never 'you should', "
-    "'you must' or 'begin by'. Use only the notes. No lists, no markdown, no greeting."
+    "You write the owner a start-of-day note from the notes given: 2 to 4 short sentences "
+    "addressed to 'you', each on its own line. First what the owner wrote last night for "
+    "today ('Last night you wrote that…'), then any fixed time in the calendar, then what "
+    "matters most and one place the owner could begin. Each sentence starts with a capital "
+    "letter, ends with a full stop and keeps names as the notes write them. Offer, never "
+    "order: 'you could', never 'you should', 'you must' or 'begin by'. Use only the notes. "
+    "No lists, no markdown, no greeting."
 )
 DUSK_SYSTEM = (
-    "You write the owner an end-of-day reflection from the notes given: 4 to 6 plain "
-    "sentences as one paragraph, addressed to 'you'. Say what moved, by the names in "
+    "You write the owner an end-of-day reflection from the notes given: 4 to 6 short "
+    "sentences addressed to 'you', each on its own line. Say what moved, by the names in "
     "'work'; what did not, against 'plan'; and one pattern in 'time'. End with at most one "
     "thing tomorrow could hold, offered as 'you could', never an order: no 'should', "
-    "'must' or 'begin by'. Use only the notes and praise nothing by default. No lists, no "
-    "markdown."
+    "'must' or 'begin by'. Each sentence starts with a capital letter and ends with a full "
+    "stop. Use only the notes and praise nothing by default. No lists, no markdown."
 )
 
 #: The day's work, one repository at a time, then the whole of it.
@@ -386,10 +388,15 @@ def chat(token: str, system: str, user: str) -> str:
     return str(response.json()["choices"][0]["message"].get("content") or "")
 
 
-def _clean(text: str) -> str:
-    """One plain paragraph: a stray heading or list marker cannot restructure the
-    journal note this text may be written into."""
-    return " ".join(line.lstrip("#>*- \t") for line in text.splitlines() if line.strip())
+#: A sentence's end: its stop, then a space and a capital ("e.g. read" stays whole).
+SENTENCE_END = re.compile(r"(?<=[.!?])[ \t]+(?=[A-Z])")
+
+
+def _clean(text: str, sep: str = " ") -> str:
+    """Plain lines joined by `sep`: a stray heading or list marker cannot restructure
+    the journal note this text may be written into."""
+    return sep.join(line.lstrip("#>*- \t").rstrip() for line in text.splitlines()
+                    if line.strip())
 
 
 def read(token: str, part: str, force: bool = False, now: datetime | None = None) -> dict:
@@ -425,7 +432,9 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
             pipeline = replace(pipeline, final=pipeline.final + today_line(now))
             text, kept = stages.run(pipeline, now,
                                     lambda system, user: chat(token, system, user), kept)
-            text = _clean(text)
+            # One sentence per line, which the page and the journal note show as
+            # lines; the model is asked for that but often writes one paragraph.
+            text = SENTENCE_END.sub("\n", _clean(text, "\n"))
         except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt
             return {**out, "error": f"the local model did not answer ({type(exc).__name__})"}
         finally:

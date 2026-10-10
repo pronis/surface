@@ -58,6 +58,8 @@
 .brief { margin: 2px 0 6px; max-width: 52ch; }
 .brief[hidden] { display: none; }
 .brief-text { margin: 0; color: var(--ink); opacity: .86; font: 300 var(--fs-3)/1.5 var(--sans); }
+/* The model writes one element per line (brief.py); the buttons after the span stay inline. */
+.brief-text > span { white-space: pre-line; }
 .brief.quiet .brief-text { color: var(--dim); font-style: italic; }
 .brief-again {
   display: inline-block; margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--dim);

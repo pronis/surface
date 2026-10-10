@@ -194,7 +194,7 @@ async def test_a_network_that_cannot_cap_logins_gets_no_sign_in_again(world, tmp
 
 async def test_install_passes_only_the_choices_the_row_offers(world, tmp_path):
     (tmp_path / "rows").write_text(json.dumps(
-        {"bridges": [{**ROWS[0], "installable": True, "choices": ["auto-request-media"]}, ROWS[1]]}))
+        {"bridges": [{**ROWS[0], "choices": ["auto-request-media"]}, ROWS[1]]}))
     r = await op("c" * 64, op="bridges.install", net="whatsapp",
                  options={"auto-request-media": True})
     assert r["result"] == {"state": "installing"}

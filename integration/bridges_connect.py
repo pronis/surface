@@ -17,6 +17,7 @@ container is touched, and a bridge started here is killed by the PID it wrote do
      WhatsApp: Install, close and reopen the dialog, Open. Nothing is paired with a phone.
 """
 
+# ruff: noqa: E501
 from __future__ import annotations
 
 import json
@@ -40,9 +41,9 @@ PREFIX = "haichat-probe-connect"
 def cli() -> int:
     """`hai-texting matrix bridges <args>` with the unit manager replaced by a host process."""
     sys.path.insert(0, str(TEXTING / "src"))
-    from hai_texting import bridge_run as br
     import dataclasses
 
+    from hai_texting import bridge_run as br
     from hai_texting import bridges
     from hai_texting.matrix import MatrixError
 
@@ -69,7 +70,7 @@ def cli() -> int:
         if args[:1] == ["enable"]:
             time.sleep(25)  # long enough that the dialog can close and reopen mid-install
         if args[:1] == ["enable"]:
-            picked = {a[2:]: v == "true" for a, v in zip(args[1:-1:2], args[2:-1:2])}
+            picked = {a[2:]: v == "true" for a, v in zip(args[1:-1:2], args[2:-1:2], strict=False)}
             print(br.enable(args[-1], systemctl=systemctl, choices=picked or None))
         else:
             print(br.main(args))

@@ -11,8 +11,10 @@ Contract (the browser side relies on exactly this):
   start with `/_matrix/client/`, with no `..` and no `#`, else status 403 (M_FORBIDDEN).
 - Reply `{"id","status","contentType","body"}`, or `{"id","error"}` on a transport error.
   Requests run concurrently; a malformed frame is ignored.
-- A `POST .../keys/device_signing/upload` answered 401 with an `m.login.password` flow
-  and no `auth` in the request is retried once with the owner's password, server side.
+- A `POST .../keys/device_signing/upload` or `POST .../login/get_token` (the one-time login
+  token Cinny signs in with) answered 401 with an `m.login.password` flow and no `auth` in
+  the request is retried once with the owner's password and the challenge's session,
+  server side.
 Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
 `HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
 `matrix-owner-password`).
@@ -36,6 +38,7 @@ from hai_surface.config import COCKPIT
 log = logging.getLogger("hai_surface.matrix_tunnel")
 
 PREFIX = "/_matrix/client/"
+UIA_PATHS = ("/keys/device_signing/upload", "/login/get_token")
 METHODS = {"GET", "POST", "PUT", "DELETE"}
 TIMEOUT_S = 90.0
 
@@ -74,7 +77,7 @@ async def _forward(http: httpx.AsyncClient, base: str, token: str, user_id: str,
 
     resp = await send(body)
     if (resp.status_code == 401 and method == "POST"
-            and path.split("?")[0].endswith("/keys/device_signing/upload")):
+            and path.split("?")[0].endswith(UIA_PATHS)):
         retry = _uia_body(resp, body, user_id)
         if retry is not None:
             resp = await send(retry)

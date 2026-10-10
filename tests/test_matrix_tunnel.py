@@ -53,11 +53,11 @@ class Fake:
             import time
             time.sleep(0.6)
             return 200, {"which": "slow"}
-        if path.endswith("/keys/device_signing/upload"):
+        if path.endswith(("/keys/device_signing/upload", "/login/get_token")):
             auth = (json.loads(body) if body else {}).get("auth")
             if not auth:
                 return 401, {"flows": [{"stages": ["m.login.password"]}], "session": "S1"}
-            return 200, {"ok": True}
+            return 200, {"ok": True, "login_token": "LT1"}
         return 200, {"which": "fast", "path": path}
 
 
@@ -181,3 +181,21 @@ async def test_device_signing_upload_is_retried_with_the_password_never_shown(fa
     assert auth["password"] == PASSWORD and auth["session"] == "S1"
     assert auth["identifier"]["user"] == "@owner:box"
     assert PASSWORD not in json.dumps(frames) and TOKEN not in json.dumps(frames)
+
+
+async def test_get_token_is_retried_with_the_password_and_session(fake):
+    frames = []
+
+    async def run(ws):
+        await recv(ws)
+        await ws.send(json.dumps({"id": "t", "method": "POST", "contentType": "application/json",
+                                  "path": "/_matrix/client/v1/login/get_token", "body": "{}"}))
+        frames.append(await recv(ws))
+    await tunnel("c" * 64, run)
+    assert frames[0]["status"] == 200 and json.loads(frames[0]["body"])["login_token"] == "LT1"
+    posts = [s for s in fake.seen if s["path"].endswith("login/get_token")]
+    assert len(posts) == 2
+    auth = json.loads(posts[1]["body"])["auth"]
+    assert auth == {"type": "m.login.password", "session": "S1", "password": PASSWORD,
+                    "identifier": {"type": "m.id.user", "user": "@owner:box"}}
+    assert PASSWORD not in json.dumps(frames)

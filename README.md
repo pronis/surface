@@ -413,7 +413,12 @@ or cost anything. It is grounded in the Markdown files named in
 `HAI_BRIEF_FILES` (paths separated by `:`, `~` expanded, each cut to 6000
 characters, a missing one skipped and named), yesterday's commits and desk time
 and the night's mail count; that text is sent as delimited data, never as
-instructions, and never logged. The quote is not the model's: it is picked by
+instructions, and never logged. Both texts are told the date and whether it is
+a workday or a weekend day. On a weekend day the model is told the owner is not
+expected to work: it leads with rest and the owner's own life, and names work
+only if the owner set it for that day. The weekend is Saturday and Sunday
+unless `HAI_WEEKEND_DAYS` lists other ISO weekday numbers (Monday is 1), for
+example `HAI_WEEKEND_DAYS=5,6`. The quote is not the model's: it is picked by
 date from `src/hai_surface/quotes.json`, public-domain wording only (Long's
 Marcus Aurelius and Epictetus, Gummere's Seneca, Thoreau, Emerson). In the
 evening the same model writes a short reflection on the day above the journal

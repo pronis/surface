@@ -76,7 +76,8 @@ def test_a_second_ask_is_answered_from_the_cache_without_the_model(box):
     again = brief.read("tok", "dawn", now=NOW)
     # Yesterday's stage and the final call; no tasks, mail or calendar to read.
     assert [c["system"] for c in box] == [brief.YESTERDAY_SYSTEM + brief.stages.DATA_RULE,
-                                          brief.DAWN_SYSTEM + brief.stages.DATA_RULE]
+                                          brief.DAWN_SYSTEM + brief.today_line(NOW)
+                                          + brief.stages.DATA_RULE]
     assert (first["cached"], again["cached"]) == (False, True)
     assert again["text"] == first["text"]
     # Asked again, only the final call runs: the stage's material has not changed.
@@ -362,3 +363,24 @@ def test_the_mail_stage_reads_only_unread_mail_of_the_last_day(box, monkeypatch)
     [final] = box.of(brief.DAWN_SYSTEM)
     assert '<data name="inboxes">\nwork: 2 unread\n</data>' in final["user"]
     assert "Bob" not in call["user"] and "Old" not in call["user"]
+
+
+@pytest.mark.parametrize("part", brief.PARTS)
+def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, monkeypatch, part):
+    monkeypatch.delenv(brief.WEEKEND_ENV, raising=False)
+    final = {"dawn": brief.DAWN_SYSTEM, "dusk": brief.DUSK_SYSTEM}[part]
+    monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")
+    saturday = datetime(2026, 10, 10, 8, 0).astimezone()
+    for when, weekend in ((NOW, False), (saturday, True)):
+        box.clear()
+        brief.read("tok", part, force=True, now=when)
+        [call] = box.of(final)
+        assert ("Wednesday 7 October 2026" if not weekend else "Saturday 10 October 2026") \
+            in call["system"]
+        assert ("weekend" in call["system"]) is weekend
+    # Another week: Friday and Saturday off.
+    monkeypatch.setenv(brief.WEEKEND_ENV, "5,6")
+    box.clear()
+    brief.read("tok", part, force=True, now=datetime(2026, 10, 9, 8, 0).astimezone())
+    [call] = box.of(final)
+    assert "Friday 9 October 2026" in call["system"] and "weekend" in call["system"]

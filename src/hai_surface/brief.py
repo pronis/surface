@@ -37,6 +37,7 @@ import os
 import re
 import sqlite3
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +49,9 @@ from hai_surface import agenda, day, morning, stages
 logger = logging.getLogger(__name__)
 
 FILES_ENV = "HAI_BRIEF_FILES"
+#: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
+WEEKEND_ENV = "HAI_WEEKEND_DAYS"
+DEFAULT_WEEKEND = "6,7"
 CONTEXT_URL = "http://127.0.0.1:18701"
 #: `hai-local` is the name every local caller routes by (RULES.md).
 MODEL = "hai-local"
@@ -338,6 +342,28 @@ PIPELINES = {
 }
 
 
+#: Not `%A`/`%B`: strftime names follow the service's locale, and the prompts are English.
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+          "September", "October", "November", "December")
+
+
+def weekend_days() -> set[int]:
+    raw = os.environ.get(WEEKEND_ENV) or DEFAULT_WEEKEND
+    return {int(d) for d in re.findall(r"[1-7]", raw)}
+
+
+def today_line(now: datetime) -> str:
+    """The day for the final prompt: the model has no clock, so without this it
+    reads every day as a workday."""
+    line = f" Today is {DAYS[now.weekday()]} {now.day} {MONTHS[now.month - 1]} {now.year}"
+    if now.isoweekday() in weekend_days():
+        return (line + ", a weekend day: the owner is not expected to work. Lead with rest "
+                "and the owner's own life; name work only if the owner set it for today, "
+                "and never count a day without work as falling behind.")
+    return line + ", a workday."
+
+
 def chat(token: str, system: str, user: str) -> str:
     """One completion through hai-context. The seam tests replace."""
     response = httpx.post(
@@ -395,7 +421,9 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         before = cached(date).get(f"{part}.stages") or {}
         kept = {name: dict(note) for name, note in before.items()}
         try:
-            text, kept = stages.run(PIPELINES[part], now,
+            pipeline = PIPELINES[part]
+            pipeline = replace(pipeline, final=pipeline.final + today_line(now))
+            text, kept = stages.run(pipeline, now,
                                     lambda system, user: chat(token, system, user), kept)
             text = _clean(text)
         except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt

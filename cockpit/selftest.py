@@ -3256,12 +3256,12 @@ def main() -> int:
         cdp.key("6", "Digit6", text="6")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
 
-        # edit.js's own two new buttons ride in this same #head-controls flex
-        # row (.edit-only, visible only in edit mode) — #head-edit's own
-        # on-screen position shifts once they appear, so the pre-edit
-        # edit_pos is stale here; re-read it fresh, same as every other rect
-        # in this file that can move between a state change and its click.
+        # edit.js's own buttons (.edit-only) join #head-controls on the left
+        # of #head-edit, so the button that left edit mode is still under the
+        # pointer that entered it.
         edit_pos_now = cdp.evaluate(HEAD_EDIT_CENTER)
+        if edit_pos_now != edit_pos:
+            return fail(f"#head-edit moved in edit mode: {edit_pos} -> {edit_pos_now}")
         cdp.click(edit_pos_now["x"], edit_pos_now["y"])
         edit_off = cdp.evaluate(EDIT_STATE)
         if edit_off is not None:

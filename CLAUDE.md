@@ -19,6 +19,7 @@ own rules are in `../CLAUDE.md`.
 - A GTK window placement reads the size its caller passes: `win.get_size()` answers with the size the window just left until the resize has been through the compositor.
 - GTK's `set_size_request` doubles as the window manager's minimum-size hint; a window left with a request equal to its current size can be grown but never shrunk.
 - `set_resizable(False)` pins the min and max size hints together, and a window manager honours those over a `begin_resize_drag` request.
+- `hai-window.service` runs `window/hai_window.py` straight from this checkout, so an uncommitted edit goes live on the next restart or reboot: change the window in a git worktree and land it only when finished, and never log key events or typed text.
 - The avatar and the cockpit are one GTK window at three sizes, skip-taskbar and skip-pager, so the orb is its only handle: nothing may destroy it (`delete-event` collapses to the orb) and `Restart=on-failure` never brings an exit 0 back.
 - The orb's dock reports the height it needs to the window as `{dock: px}`, and `grow_dock` is what sizes the closed window to it (`window/hai_window.py`).
 

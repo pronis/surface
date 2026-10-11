@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 
 import httpx
 import pytest
@@ -241,3 +242,18 @@ async def test_an_unreadable_message_is_the_same_for_everyone():
     gw._clients |= {cockpit, surface}
     await gw.announce_message("friend", "friend", "New message")
     assert cockpit.queue.get_nowait() == surface.queue.get_nowait()
+
+
+async def test_a_slow_decrypter_is_killed_and_the_notice_stays_unread(tmp_path, monkeypatch):
+    pidfile = tmp_path / "pid"
+    script = tmp_path / "decrypt"
+    script.write_text(f"#!/bin/sh\necho $$ > {pidfile}\nexec sleep 30\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("HAI_DECRYPT_CLI", str(script))
+    monkeypatch.setattr(matrix_notify, "DECRYPT_TIMEOUT_S", 0.5)
+
+    assert await matrix_notify.decrypt([enc()]) == [None]
+
+    pid = int(pidfile.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)

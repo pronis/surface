@@ -95,10 +95,15 @@ async def decrypt(events: list[dict]) -> list[dict | None]:
             *setup.command(env="HAI_DECRYPT_CLI", default=DECRYPT_COMMAND),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL)
-        out, _ = await asyncio.wait_for(proc.communicate(json.dumps(events).encode()),
-                                        DECRYPT_TIMEOUT_S)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(json.dumps(events).encode()),
+                                            DECRYPT_TIMEOUT_S)
+        except TimeoutError:
+            proc.kill()  # wait_for stops waiting, never the child
+            await proc.wait()
+            return none
         got = json.loads(out)
-    except (OSError, setup.SetupError, TimeoutError, ValueError):
+    except (OSError, setup.SetupError, ValueError):
         return none
     if proc.returncode != 0 or not isinstance(got, list) or len(got) != len(events):
         return none

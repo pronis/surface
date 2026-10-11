@@ -625,7 +625,7 @@ def main(argv=None):
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
-    cinny = {"view": None, "ready": False, "hash": None}
+    cinny = {"view": None, "ready": False, "hash": None, "stale": False}
 
     def shown():
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
@@ -1374,8 +1374,10 @@ def main(argv=None):
     # persistent web context its storage is saved. The cockpit's `cockpit/chat.js`
     # posts {"cinny": {"base", "rect": [x, y, w, h] | null, "hash", "token", "off"}}:
     # the dialog's content box in device pixels (null: hidden), a room to open, and
-    # the sign-in answer. The view is made on the first rect, then only shown and
-    # hidden, so Cinny keeps syncing with the dialog closed or the window an orb.
+    # the sign-in answer. The view is made hidden when the window starts (on the
+    # cockpit URL's `cinny` base, as chat.js reads it), then only shown and hidden, so
+    # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
+    # the dialog closed or the window an orb.
     def cinny_path():
         return urllib.parse.urlsplit(cinny["view"].get_uri() or "").path
 
@@ -1400,6 +1402,9 @@ def main(argv=None):
         if isinstance(token, str):
             cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
         else:
+            # Asked before the cockpit could sign it in (it loads at window start): the
+            # start page asks again when Messages is next shown.
+            cinny["stale"] = True
             cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
 
     def on_cinny_message(_manager, message):
@@ -1467,6 +1472,9 @@ def main(argv=None):
                 v.set_margin_top(y)
                 v.set_size_request(w, h)
                 if not v.get_visible():
+                    if cinny["stale"] and cinny_path() == "/hai-start.html":
+                        cinny["stale"] = False
+                        v.reload()
                     v.show()
                     v.grab_focus()
         if isinstance(asked.get("hash"), str) and asked["hash"].startswith("/"):
@@ -1675,6 +1683,13 @@ def main(argv=None):
     loaded_at["orb"] = checkout_head()
     orb_view.load_uri(avatar_url)
     win.show_all()
+    # Messages starts syncing now, not on its first open: a first catch-up over
+    # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
+    parts = urllib.parse.urlsplit(urllib.parse.parse_qs(urllib.parse.urlsplit(
+        cockpit_url or "").query).get("cinny", ["http://127.0.0.1:18708"])[0])
+    if parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost"):
+        make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
+                   else f"http://{parts.hostname}")
     Gtk.main()
     return 0
 

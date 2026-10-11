@@ -4,9 +4,11 @@
 The real hai_window.py and the real cockpit/chat.js, on a virtual display. Cinny's
 origin is a probe server on a port of its own (chat.js's `?cinny=` override) whose
 /hai-start.html counts in localStorage and IndexedDB and reports each count back.
-The window opens, Messages opens, the counters are read; the window process is
-killed and started again on the same data directory; they are read again. Expected
-1 then 2 for both. A cross-origin frame in this WebKitGTK counted 1 then 1.
+The window loads it hidden at start (count 1, before Messages is ever opened), and
+reloads it when Messages first opens, since it asked to be signed in while the
+cockpit was closed (count 2). The window process is killed and started again on the
+same data directory; its start load must count 3. A cross-origin frame in this
+WebKitGTK counted 1 then 1.
 
 Also proved on the same run, because they travel the same seam: typing reaches the
 Cinny view (only its length is reported, never the text), and the sign-in hand-off
@@ -185,6 +187,8 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
         out = run("xdotool", "getwindowgeometry", "--shell", wid[0])
         return {k: int(v) for k, v in (line.split("=") for line in out.split() if "=" in line)}
 
+    # Messages loads while the window is still the orb, before the cockpit exists.
+    until(lambda: seen.get("/report"), 20)
     g = geometry()
     run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30),
         "click", "1")
@@ -212,23 +216,28 @@ def main() -> int:
         proc, x, y = open_window(
             state, cockpit.server_address[1], probe.server_address[1], gw, f"run{n}")
         try:
-            open_messages(x, y)
-            got = until(lambda: seen.get("/report"), 20)
+            got = seen.get("/report")
             counts.append((got[0]["ls"], got[0]["idb"]) if got else None)
             if n == 1:
+                check(bool(got), "the window loaded Messages before the cockpit was opened")
+                open_messages(x, y)
+                again = until(lambda: len(seen.get("/report", [])) > 1, 20)
+                check(bool(again) and seen["/report"][1]["ls"] == "2",
+                      f"opening Messages reloads the start page that asked too early: "
+                      f"{seen.get('/report')}")
                 run("xdotool", "type", "--delay", "40", "abc")
                 typed = until(lambda: seen.get("/typed"), 5)
                 check(bool(typed) and typed[-1]["len"] == "3",
                       f"typing reaches the Cinny view (length only): {typed and typed[-1]}")
-                tok = until(lambda: seen.get("/token"), 5)
+                tok = until(lambda: [t for t in seen.get("/token", []) if t["ok"] != "off"], 5)
                 check(bool(tok) and tok[0]["ok"] == "true",
                       f"the sign-in hand-off reached the start page with the minted token: {tok}")
             time.sleep(3)  # WebKit flushes localStorage on a timer
         finally:
             proc.terminate()  # by PID, as a service restart does
             proc.wait(15)
-    check(counts == [("1", "1"), ("2", "2")],
-          f"Cinny's localStorage and IndexedDB count 1 then 2 across a window restart: {counts}")
+    check(counts == [("1", "1"), ("3", "3")],
+          f"Cinny's localStorage and IndexedDB count 1 then 3 across a window restart: {counts}")
     print("FAIL" if failures else "ok   Messages check passed", flush=True)
     return 1 if failures else 0
 

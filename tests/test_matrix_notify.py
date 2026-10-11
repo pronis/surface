@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -20,6 +21,10 @@ def n(ts, sender="@friend:box", read=False, kind="m.room.encrypted"):
             "event": {"type": kind, "sender": sender, "event_id": f"$e{ts}"}}
 
 
+def senders(out):
+    return [e["sender"] for e in out[0]], out[1]
+
+
 def test_the_first_poll_announces_nothing_but_counts():
     state = matrix_notify.State()
     out = matrix_notify.step(state, ME, {"notifications": [n(30), n(20), n(10, read=True)]})
@@ -30,7 +35,7 @@ def test_the_first_poll_announces_nothing_but_counts():
 def test_a_later_unread_from_someone_else_is_announced_once():
     state = matrix_notify.State(watermark=30)
     resp = {"notifications": [n(50, "@sam:box"), n(40), n(30)]}
-    assert matrix_notify.step(state, ME, resp) == (["@friend:box", "@sam:box"], 3)
+    assert senders(matrix_notify.step(state, ME, resp)) == (["@friend:box", "@sam:box"], 3)
     assert matrix_notify.step(state, ME, resp) == ([], 3)
 
 
@@ -38,7 +43,7 @@ def test_own_read_and_other_kinds_are_ignored():
     state = matrix_notify.State(watermark=0)
     resp = {"notifications": [n(5, ME), n(4, read=True), n(3, kind="m.room.member"),
                               n(2, kind="m.room.message")]}
-    assert matrix_notify.step(state, ME, resp) == (["@friend:box"], 1)
+    assert senders(matrix_notify.step(state, ME, resp)) == (["@friend:box"], 1)
 
 
 def test_localpart():
@@ -51,12 +56,15 @@ def served(tmp_path, monkeypatch):
     (tmp_path / "matrix-owner-token").write_text("tok")
     monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
     monkeypatch.setenv("HAI_MATRIX_POLL_S", "0.01")
+    monkeypatch.setenv("HAI_DECRYPT_CLI", "/nonexistent/hai-texting")
     box = {"notes": [n(10)], "auth": []}
 
     def handler(request: httpx.Request) -> httpx.Response:
         box["auth"].append(request.headers["authorization"])
         if request.url.path.endswith("/whoami"):
             return httpx.Response(200, json={"user_id": ME})
+        if "/state/" in request.url.path:
+            return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
         return httpx.Response(200, json={"notifications": box["notes"]})
 
     real = httpx.AsyncClient
@@ -68,8 +76,8 @@ def served(tmp_path, monkeypatch):
 async def test_the_loop_announces_a_new_message_and_reports_counts(served):
     said, counts = [], []
 
-    async def on_message(who):
-        said.append(who)
+    async def on_message(who, summary, body):
+        said.append((who, summary, body))
 
     async def on_count(c):
         counts.append(c)
@@ -79,7 +87,7 @@ async def test_the_loop_announces_a_new_message_and_reports_counts(served):
     served["notes"] = [n(20, "@sam:box"), n(10)]
     await asyncio.sleep(0.1)
     task.cancel()
-    assert said == ["sam"]
+    assert said == [("sam", "sam", "New message")]
     assert counts[0] == 1 and counts[-1] == 2
     assert set(served["auth"]) == {"Bearer tok"}
 
@@ -108,3 +116,128 @@ async def test_the_gateway_tells_only_cockpit_clients_when_the_count_changes():
     await gw.set_matrix_unread(0)
     assert cockpit.queue.get_nowait() == {"type": "matrix.unread", "count": 0}
     assert cockpit.queue.empty() and surface.queue.empty()
+
+
+# ---- the notice's text ------------------------------------------------------
+
+
+def enc(sender="@friend:box", room="!r:box"):
+    return {"type": "m.room.encrypted", "sender": sender, "room_id": room, "content": {}}
+
+
+def fake_cli(tmp_path, monkeypatch, answer: str, code=0):
+    """A stand-in for `hai-texting matrix decrypt`: prints `answer`, ignores stdin."""
+    script = tmp_path / "decrypt"
+    script.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s' '{answer}'\nexit {code}\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("HAI_DECRYPT_CLI", str(script))
+
+
+def server(names=None):
+    """A fake homeserver answering the two state lookups from `names`."""
+    names = names or {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path in names:
+            return httpx.Response(200, json=names[path])
+        return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+MEMBER = "/_matrix/client/v3/rooms/!r:box/state/m.room.member/@friend:box"
+NAME = "/_matrix/client/v3/rooms/!r:box/state/m.room.name"
+
+
+async def told(events, http=None, cache=None):
+    async with http or server() as h:
+        return await matrix_notify.notices(h, "http://hs", events, {} if cache is None else cache)
+
+
+async def test_a_decrypted_message_names_the_sender_and_carries_the_text(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, '[{"body": "see you at 8", "msgtype": "m.text"}]')
+    http = server({MEMBER: {"displayname": "a friend D"}})
+    assert await told([enc()], http) == [("friend", "a friend D", "see you at 8")]
+
+
+async def test_a_named_room_becomes_the_summary_and_the_sender_prefixes_the_text(
+        tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, '[{"body": "hi", "msgtype": "m.text"}]')
+    http = server({MEMBER: {"displayname": "a friend D"}, NAME: {"name": "Climbing"}})
+    assert await told([enc()], http) == [("friend", "Climbing", "a friend D: hi")]
+
+
+async def test_a_null_answer_leaves_the_old_notice_with_the_names(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, "[null]")
+    assert await told([enc()]) == [("friend", "friend", "New message")]
+    http = server({NAME: {"name": "Climbing"}})
+    assert await told([enc()], http) == [("friend", "Climbing", "friend: New message")]
+
+
+@pytest.mark.parametrize("answer, code", [("not json", 0), ("[]", 0), ('[{"body": "x"}]', 3)])
+async def test_a_failed_or_odd_decrypt_never_breaks_the_notice(tmp_path, monkeypatch, answer, code):
+    fake_cli(tmp_path, monkeypatch, answer, code)
+    assert await told([enc()]) == [("friend", "friend", "New message")]
+
+
+async def test_a_missing_hai_texting_degrades_to_the_old_notice(monkeypatch):
+    monkeypatch.setenv("HAI_DECRYPT_CLI", "/nonexistent/hai-texting")
+    assert await told([enc()]) == [("friend", "friend", "New message")]
+
+
+async def test_a_plain_message_needs_no_decrypt_and_media_is_a_label(monkeypatch):
+    monkeypatch.setenv("HAI_DECRYPT_CLI", "/nonexistent/hai-texting")
+    text = {"type": "m.room.message", "sender": "@friend:box", "room_id": "!r:box",
+            "content": {"msgtype": "m.text", "body": "line one\n  line two"}}
+    image = {**text, "content": {"msgtype": "m.image", "body": "IMG_1.jpg"}}
+    assert await told([text, image]) == [("friend", "friend", "line one line two"),
+                                         ("friend", "friend", "[image]")]
+
+
+async def test_long_text_is_cut(tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, '[{"body": "' + "a" * 500 + '", "msgtype": "m.text"}]')
+    (_, _, body), = await told([enc()])
+    assert len(body) == matrix_notify.MAX_CHARS and body.endswith("\u2026")
+
+
+async def test_only_encrypted_events_are_sent_to_the_decrypter_and_names_are_cached(
+        tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, '[{"body": "a", "msgtype": "m.text"}]')
+    plain = {"type": "m.room.message", "sender": "@friend:box", "room_id": "!r:box",
+             "content": {"msgtype": "m.text", "body": "b"}}
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return httpx.Response(404, json={})
+
+    cache = {}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        out = await matrix_notify.notices(http, "http://hs", [enc(), plain], cache)
+    assert [o[2] for o in out] == ["a", "b"]
+    assert len(seen) == 2  # one member lookup and one name lookup for both events
+
+
+async def test_the_gateway_shows_the_text_to_the_cockpit_alone():
+    gw = Gateway(config())
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gw._clients |= {cockpit, surface}
+    await gw.announce_message("friend", "a friend D", "secret words")
+    seen = cockpit.queue.get_nowait()["value"]
+    assert (seen["summary"], seen["body"]) == ("a friend D", "secret words")
+    other = surface.queue.get_nowait()["value"]
+    assert (other["summary"], other["body"]) == ("friend", "New message")
+    assert "secret words" not in json.dumps(gw.log.replay(gw.translator.session_id))
+    # a reconnecting socket is handed the feed: text for the cockpit, none for the rest
+    assert "secret words" in json.dumps(gw._resume(COCKPIT))
+    assert "secret words" not in json.dumps(gw._resume(SURFACE))
+    assert "redacted" not in json.dumps(gw._resume(COCKPIT))
+
+
+async def test_an_unreadable_message_is_the_same_for_everyone():
+    gw = Gateway(config())
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gw._clients |= {cockpit, surface}
+    await gw.announce_message("friend", "friend", "New message")
+    assert cockpit.queue.get_nowait() == surface.queue.get_nowait()

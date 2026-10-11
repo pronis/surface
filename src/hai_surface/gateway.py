@@ -31,6 +31,7 @@ from hai_surface import (
     jobs,
     layout,
     library,
+    matrix_notify,
     matrix_tunnel,
     models,
     morning,
@@ -379,12 +380,22 @@ class Gateway:
             for ev in events:
                 self.stamp(ev)
                 self.state.apply(ev)
-                self.log.append(self.translator.session_id, ev)
+                self.log.append(self.translator.session_id, self._view(ev, None))
                 for client in self._clients:
-                    client.offer(ev)
+                    client.offer(self._view(ev, client.principal))
         return events
 
-    def _resume(self) -> list[dict]:
+    @staticmethod
+    def _view(ev: dict, principal: str | None) -> dict:
+        """What one reader of `ev` may see: a message notice carries its text in `value`
+        and a text-free twin in `redacted`; only the cockpit gets the former, the log,
+        the other sockets (agents' `surface` tokens) and the resync the latter."""
+        if "redacted" not in ev:
+            return ev
+        rest = {k: v for k, v in ev.items() if k != "redacted"}
+        return rest if principal == COCKPIT else {**rest, "value": ev["redacted"]}
+
+    def _resume(self, principal: str | None) -> list[dict]:
         """What a connecting or desynced client is handed: the two snapshots,
         then the activity feed neither of them can carry. Caller holds the lock.
 
@@ -398,7 +409,7 @@ class Gateway:
             self.log.append(self.translator.session_id, ev)
         # Marked, because a body reacts to these as well as drawing them: a
         # replayed run must not fire the cue or the toast its live twin did.
-        return events + [{**ev, "replay": True} for ev in self.state.feed]
+        return events + [{**self._view(ev, principal), "replay": True} for ev in self.state.feed]
 
     def stamp(self, ev: dict) -> dict:
         """Per-thread numbering: a consumer can tell a gap from a pause."""
@@ -439,7 +450,7 @@ class Gateway:
             return
         client = _Client(caller)
         async with self._lock:
-            snapshot = self._resume()
+            snapshot = self._resume(client.principal)
             self._clients.add(client)
         try:
             for ev in snapshot:
@@ -488,7 +499,7 @@ class Gateway:
                     client.queue.get_nowait()
                 client.desynced = False
                 async with self._lock:
-                    resync = self._resume()
+                    resync = self._resume(client.principal)
                 for item in resync:
                     await connection.send(json.dumps(item))
                 if client.principal == COCKPIT and self.matrix_unread:
@@ -1202,6 +1213,18 @@ class Gateway:
         for client in self._clients:
             if client.principal == COCKPIT:
                 client.offer(self._unread_frame())
+
+    async def announce_message(self, who: str, summary: str, body: str) -> None:
+        """A Messages notice whose text only the cockpit sees (`_view`): every other
+        reader, the session log included, gets the sender's localpart and "New message"."""
+        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1}
+        events = self.translator.bus({"type": "notification", "data": data})
+        if (summary, body) != (who, matrix_notify.UNREAD):
+            plain = self.translator.bus({"type": "notification", "data": {
+                **data, "summary": who, "body": matrix_notify.UNREAD}})[0]["value"]
+            for ev in events:
+                ev["redacted"] = plain
+        await self.emit(events)
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

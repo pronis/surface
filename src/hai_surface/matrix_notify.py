@@ -5,8 +5,13 @@ the owner a message arrived. The gateway polls the Matrix server's
 `GET /_matrix/client/v3/notifications` with the owner's token instead and raises
 a HAI notice per new unread message. It never calls `/sync` with that token: a
 sync would consume the to-device messages (room keys) the page's encryption
-needs. An encrypted message arrives as `m.room.encrypted`; its text stays
-unreadable here, so the notice says only who wrote.
+needs. An encrypted message arrives as `m.room.encrypted`. This module cannot
+read it, but a bridged one (WhatsApp, Signal) was encrypted to a key the mautrix
+bridge holds, so once per poll the new encrypted events go to hai-texting's
+`matrix decrypt` (a subprocess, `HAI_DECRYPT_CLI` replaces the command), which
+answers with the text of those a bridge can open. A plain `m.room.message` needs
+no decrypt. Anything unreadable, and any failure of the subprocess, leaves the
+notice at "New message".
 
 Contract (the cockpit page relies on exactly this):
 - Cockpit principal only: `{"type":"matrix.unread","count":N}` is sent to a
@@ -14,9 +19,15 @@ Contract (the cockpit page relies on exactly this):
   whenever N changes. N counts the owner's unread `m.room.message` /
   `m.room.encrypted` notifications from other people; it falls to 0 once the
   page sends a read receipt. It is not an AG-UI event and is never logged.
-- A notice (app "Messages", summary = the sender's localpart, body "New message")
-  is raised once per message. The first poll after a start only sets the
+- A notice (app "Messages") is raised once per message: summary = the room's name
+  (the sender's display name for a direct chat), body = the text, cut to 200
+  characters and prefixed "<sender>: " in a named room; "New message" when the
+  text could not be read. `on_message(who, summary, body)` gets the sender's
+  localpart as well, which is all a socket other than the cockpit's is shown
+  (gateway `announce_message`). The first poll after a start only sets the
   watermark, so a restart does not replay old notices.
+- Room names and display names are fetched with the owner's token and cached for
+  the run. No text, name or key is logged.
 Settings, read when called: `HAI_MATRIX_POLL_S` (default 15), plus
 `matrix_tunnel`'s `HAI_MATRIX_URL` and `HAI_MATRIX_CREDENTIALS`.
 """
@@ -24,18 +35,25 @@ Settings, read when called: `HAI_MATRIX_POLL_S` (default 15), plus
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from urllib.parse import quote
 
 import httpx
 
+from hai_surface import setup
 from hai_surface.matrix_tunnel import PREFIX, _read
 
 log = logging.getLogger("hai_surface.matrix_notify")
 
 KINDS = ("m.room.message", "m.room.encrypted")
+UNREAD = "New message"
+MAX_CHARS = 200
+DECRYPT_COMMAND = "../hai-texting/.venv/bin/python -m hai_texting.cli matrix decrypt"
+DECRYPT_TIMEOUT_S = 20.0
 
 
 @dataclass
@@ -45,8 +63,9 @@ class State:
     watermark: int | None = None
 
 
-def step(state: State, owner: str, response: dict) -> tuple[list[str], int]:
-    """The senders to announce (oldest first) and the unread count, advancing `state`."""
+def step(state: State, owner: str, response: dict) -> tuple[list[dict], int]:
+    """The events to announce (oldest first, each with its `room_id`) and the unread
+    count, advancing `state`."""
     items = response.get("notifications") or []
     unread = [n for n in items
               if not n.get("read") and (n.get("event") or {}).get("type") in KINDS
@@ -56,16 +75,88 @@ def step(state: State, owner: str, response: dict) -> tuple[list[str], int]:
     fresh = [] if first else sorted((n for n in unread if n.get("ts", 0) > mark),
                                     key=lambda n: n.get("ts", 0))
     state.watermark = max([mark] + [n.get("ts", 0) for n in items])
-    return [n["event"]["sender"] for n in fresh], len(unread)
+    return [{**n["event"], "room_id": n.get("room_id") or n["event"].get("room_id", "")}
+            for n in fresh], len(unread)
 
 
 def localpart(user_id: str) -> str:
     return user_id.lstrip("@").split(":")[0] or user_id
 
 
-async def run(on_message: Callable[[str], Awaitable[None]],
+async def decrypt(events: list[dict]) -> list[dict | None]:
+    """hai-texting's answer for each `m.room.encrypted` event: `{"body", "msgtype"}` or None.
+
+    Any failure (not installed, slow, a reply we cannot read) is a list of None."""
+    none: list[dict | None] = [None] * len(events)
+    if not events:
+        return none
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *setup.command(env="HAI_DECRYPT_CLI", default=DECRYPT_COMMAND),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(json.dumps(events).encode()),
+                                        DECRYPT_TIMEOUT_S)
+        got = json.loads(out)
+    except (OSError, setup.SetupError, TimeoutError, ValueError):
+        return none
+    if proc.returncode != 0 or not isinstance(got, list) or len(got) != len(events):
+        return none
+    return [g if isinstance(g, dict) and isinstance(g.get("body"), str) else None for g in got]
+
+
+def plain_text(content: dict) -> dict | None:
+    """The same shape `decrypt` answers with, for an unencrypted `m.room.message`."""
+    kind, body = content.get("msgtype") or "", content.get("body")
+    if kind in ("m.text", "m.notice", "m.emote") and isinstance(body, str):
+        return {"body": body, "msgtype": kind}
+    return {"body": f"[{kind[2:]}]", "msgtype": kind} if kind.startswith("m.") else None
+
+
+async def _state(http: httpx.AsyncClient, base: str, cache: dict, room: str,
+                 kind: str, key: str, field: str) -> str | None:
+    """One field of a room state event, cached for the run once the server has answered."""
+    path = f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/state/{kind}"
+    path += f"/{quote(key, safe='')}" if key else ""
+    if path in cache:
+        return cache[path]
+    try:
+        got = await http.get(path)
+        data = got.json() if got.status_code in (200, 404) else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get(field) if got.status_code == 200 else None
+    cache[path] = value if isinstance(value, str) and value else None
+    return cache[path]
+
+
+async def notices(http: httpx.AsyncClient, base: str, events: list[dict],
+                  cache: dict) -> list[tuple[str, str, str]]:
+    """(sender localpart, summary, body) for each event, in order."""
+    encrypted = [e for e in events if e.get("type") == "m.room.encrypted"]
+    read = iter(await decrypt(encrypted))
+    out = []
+    for e in events:
+        got = (next(read) if e.get("type") == "m.room.encrypted"
+               else plain_text(e.get("content") or {}))
+        room, sender = e.get("room_id") or "", e.get("sender") or ""
+        who = localpart(sender)
+        name = await _state(http, base, cache, room, "m.room.member", sender, "displayname") or who
+        title = await _state(http, base, cache, room, "m.room.name", "", "name")
+        text = " ".join(got["body"].split()) if got else ""
+        if len(text) > MAX_CHARS:
+            text = text[:MAX_CHARS - 1] + "\u2026"
+        text = text or UNREAD
+        summary, body = (title, f"{name}: {text}") if title and title != name else (name, text)
+        out.append((who, summary, body))
+    return out
+
+
+async def run(on_message: Callable[[str, str, str], Awaitable[None]],
               on_count: Callable[[int], Awaitable[None]]) -> None:
-    state, owner = State(), ""
+    state, owner, cache = State(), "", {}
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
         token = _read("matrix-owner-token")
@@ -81,11 +172,12 @@ async def run(on_message: Callable[[str], Awaitable[None]],
                 if not owner:
                     continue
                 got = await http.get(f"{base}{PREFIX}v3/notifications", params={"limit": 50})
-            if got.status_code != 200:
-                continue
-            senders, count = step(state, owner, got.json())
+                if got.status_code != 200:
+                    continue
+                fresh, count = step(state, owner, got.json())
+                told = await notices(http, base, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
             continue  # server down or a reply we cannot read: quiet until the next tick
-        for sender in senders:
-            await on_message(localpart(sender))
+        for who, summary, body in told:
+            await on_message(who, summary, body)
         await on_count(count)

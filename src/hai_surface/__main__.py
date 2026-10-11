@@ -87,8 +87,7 @@ async def run(config: Config) -> None:
 
     async def watch_matrix() -> None:
         await matrix_notify.run(
-            lambda who: gateway._announce(who, "New message", urgency=1, app_name="Messages"),
-            gateway.set_matrix_unread)
+            gateway.announce_message, gateway.set_matrix_unread)
 
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any

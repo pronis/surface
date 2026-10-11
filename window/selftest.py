@@ -319,6 +319,13 @@ def main():
     # this run's own file so the check proves the write without touching
     # ~/.local/state/hai/window.json.
     state_file = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-")) / "window.json"
+    # The cockpit too: without its own URL the window derives one with no `gw`,
+    # adds the owner's real token, and the page attaches the live terminals at
+    # this run's size, resizing the owner's Claude Code tabs mid-session.
+    token_file = state_file.parent / "token"
+    token_file.write_text("selftest")
+    cockpit_url = (f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
+                   f"?gw=ws://127.0.0.1:{gateway.port}")
     # A scaled page, as on a HiDPI X screen: WebKit takes its devicePixelRatio
     # from Xft.dpi there, so a CSS pixel is no longer a window pixel. At 96 the
     # two agree, and a number passed between page and window in the wrong unit
@@ -330,6 +337,8 @@ def main():
         [
             sys.executable, str(here / "hai_window.py"),
             "--url", url,
+            "--cockpit-url", cockpit_url,
+            "--token-file", str(token_file),
             "--size", f"{SIZE[0]}x{SIZE[1]}",
             "--margin", str(MARGIN),
             "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
@@ -345,6 +354,9 @@ def main():
             WEBKIT_DISABLE_COMPOSITING_MODE="1",
             WEBKIT_DISABLE_DMABUF_RENDERER="1",
             HAI_WINDOW_STATE=str(state_file),
+            # The web store (the cockpit's remembered tab among it), never the owner's.
+            XDG_DATA_HOME=str(state_file.parent / "data"),
+            XDG_CACHE_HOME=str(state_file.parent / "cache"),
         ),
     )
 

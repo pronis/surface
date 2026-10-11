@@ -177,6 +177,7 @@ class StubGateway:
     def __init__(self):
         self.answers = []
         self._client = None
+        self._all = []  # every live page: the orb's and the kept cockpit's
         self._server = socket.socket()
         self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._server.bind(("127.0.0.1", 0))
@@ -214,7 +215,9 @@ class StubGateway:
             b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + accept.encode() + b"\r\n\r\n"
         )
         self._client = client
+        self._all.append(client)
         self._read(client)
+        self._all.remove(client)
         # A page that has gone away is not somebody to send to: the window
         # reloads, and a check that kept the old socket pushed its question at a
         # document already thrown away.
@@ -276,7 +279,13 @@ class StubGateway:
             bytes([len(payload)]) if len(payload) < 126
             else b"\x7e" + len(payload).to_bytes(2, "big")
         )
-        self._client.sendall(header + payload)
+        # Both pages hold a socket to the real gateway and hear every event;
+        # the one that toasts is the orb's, so the stub tells them all.
+        for client in list(self._all):
+            try:
+                client.sendall(header + payload)
+            except OSError:
+                pass
 
     def close(self):
         self._server.close()
@@ -575,15 +584,11 @@ def main():
         reloaded = [re.sub(r'token=[^&]*', 'token=…', p) for p in QuietHandler.paths
                     if p.startswith("/index.html")]
         check(not reloaded, f"the loaded cockpit was not loaded again: {reloaded}")
-        # The card selected a tab and focused its terminal, which claims the
-        # keyboard: Escape now belongs to the program in it, so the right
-        # click (the window's other way to close) is what closes the cockpit.
-        g = geometry(wid)
-        run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
-            str(g["Y"] + g["HEIGHT"] // 2), "click", "3")
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "Escape")
         g = wait_for(SIZE)
         check((g["WIDTH"], g["HEIGHT"]) == SIZE,
-              f"a right click closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
+              f"Escape closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
         # The drag below is a press-move-release on the orb and cannot start
         # while that card is still beside it.
         time.sleep(hai_window.TOAST_MS / 1000 + 1)
@@ -617,13 +622,8 @@ def main():
         # have, whatever corner it is measured from.
         drop_inset = (screen_w - (dropped["X"] + dropped["WIDTH"]), dropped["Y"])
         check_anchor(DASHBOARD_SIZE, "the cockpit opened from the drop", drop_inset)
-        # The kept cockpit still has the terminal focused from the card click
-        # above, and a terminal owns Escape: the right click closes it instead.
-        g = geometry(wid)
-        run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
-            str(g["Y"] + g["HEIGHT"] // 2))
-        time.sleep(0.3)
-        run("xdotool", "click", "3")
+        run("xdotool", "windowfocus", wid)
+        run("xdotool", "key", "--clearmodifiers", "Escape")
         g = wait_for(SIZE)
         check(
             (g["X"], g["Y"], g["WIDTH"]) == (dropped["X"], dropped["Y"], dropped["WIDTH"]),

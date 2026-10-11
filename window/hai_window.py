@@ -33,6 +33,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import urllib.parse
@@ -118,6 +119,22 @@ TOAST_CSS = b"""
   border: 1px solid rgba(255,255,255,0.14); }
 """
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
+
+
+def checkout_head():
+    """This checkout's HEAD commit, or "" when git cannot say.
+
+    The pages are loaded once and kept, and git_sync restarts this window only
+    when a Python file here changes: a pull that touched `cockpit/` or `avatar/`
+    is noticed by the HEAD moving, and the next open loads the page again.
+    shortcut: HEAD only, so uncommitted edits to a page show after a restart.
+    """
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=pathlib.Path(__file__).parent,
+                             capture_output=True, text=True, timeout=2, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip()
 
 
 def derive_cockpit_url(avatar_url):
@@ -617,6 +634,8 @@ def main(argv=None):
     # "ready" once the cockpit's first load has finished: from then on it is
     # shown and hidden, never loaded again. Anything else loads it on the next open.
     cockpit = {"state": None}
+    # The HEAD each page was loaded at; a different one now means the page is stale.
+    loaded_at = {"cockpit": "", "orb": ""}
 
     def workarea_x11():
         display = Gdk.Display.get_default()
@@ -1196,7 +1215,7 @@ def main(argv=None):
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
-            fresh = cockpit["state"] != "ready"
+            fresh = cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]
             resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
             if fresh:
@@ -1205,6 +1224,7 @@ def main(argv=None):
                     sep = "&" if "?" in url else "?"
                     url = f"{url}{sep}{urllib.parse.urlencode({'terminal': terminal})}"
                 cockpit["state"] = "loading"
+                loaded_at["cockpit"] = checkout_head()
                 cockpit_view.load_uri(url)
             else:
                 # The page may still hold a dialog or a focused terminal.
@@ -1214,16 +1234,25 @@ def main(argv=None):
                     GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
         else:
             ui["orb"] = args.size[1] - DOCK_STRIP
-            resize_to(args.size, REVEAL_MS)
+            stale = checkout_head() != loaded_at["orb"]
+            resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:
             # the view over it goes now and returns when chat.js posts a rect.
             cinny_hide()
+            # Nothing in the hidden cockpit keeps the keyboard: a terminal left
+            # focused would claim Escape again on return, and Escape closes.
+            cockpit_view.run_javascript(
+                "document.activeElement && document.activeElement.blur()", None, None, None)
             # What the orb page told the window while it was hidden was dropped:
             # it says it again (the dock's height, its button, a waiting question).
-            orb_view.run_javascript(
-                "window.haiShown && window.haiShown()", None, None, None)
-            if args.screenshot:
+            if stale:
+                loaded_at["orb"] = checkout_head()
+                orb_view.load_uri(avatar_url)
+            else:
+                orb_view.run_javascript(
+                    "window.haiShown && window.haiShown()", None, None, None)
+            if args.screenshot and not stale:
                 GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
     def open_terminal(name):
@@ -1237,7 +1266,7 @@ def main(argv=None):
         """
         if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
             return
-        if cockpit["state"] != "ready":
+        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
             show(1, terminal=name)
             return
         show(1)
@@ -1643,6 +1672,7 @@ def main(argv=None):
 
     # The token is on the first load: the page's socket needs it, and the
     # window is the only thing here that may read the file it lives in.
+    loaded_at["orb"] = checkout_head()
     orb_view.load_uri(avatar_url)
     win.show_all()
     Gtk.main()

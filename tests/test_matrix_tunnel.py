@@ -58,6 +58,17 @@ class Fake:
             if not auth:
                 return 401, {"flows": [{"stages": ["m.login.password"]}], "session": "S1"}
             return 200, {"ok": True, "login_token": "LT1"}
+        if path.endswith("/v3/devices"):
+            import time
+            now = int(time.time() * 1000)
+            return 200, {"devices": [
+                {"device_id": "DEAD", "display_name": "Cinny Web", "last_seen_ts": now - 3_600_000},
+                {"device_id": "LIVE", "display_name": "Cinny Web", "last_seen_ts": now - 10_000},
+                {"device_id": "DEV1", "display_name": None, "last_seen_ts": now - 3_600_000}]}
+        if path.endswith("/v3/delete_devices"):
+            if not (json.loads(body) if body else {}).get("auth"):
+                return 401, {"flows": [{"stages": ["m.login.password"]}], "session": "S2"}
+            return 200, {}
         return 200, {"which": "fast", "path": path}
 
 
@@ -199,3 +210,23 @@ async def test_get_token_is_retried_with_the_password_and_session(fake):
     assert auth == {"type": "m.login.password", "session": "S1", "password": PASSWORD,
                     "identifier": {"type": "m.id.user", "user": "@owner:box"}}
     assert PASSWORD not in json.dumps(frames)
+
+
+async def test_a_minted_token_retires_only_dead_cinny_devices(fake):
+    """A fresh Cinny sign-in deletes Cinny sessions idle past the threshold, never a live
+    one or the box's own device, answering the password stage server side."""
+    async def run(ws):
+        await recv(ws)
+        await ws.send(json.dumps({"id": "t", "method": "POST", "contentType": "application/json",
+                                  "path": "/_matrix/client/v1/login/get_token", "body": "{}"}))
+        await recv(ws)
+        for _ in range(50):
+            if any(s["path"].endswith("delete_devices") and s["body"] and "auth" in s["body"]
+                   for s in fake.seen):
+                break
+            await asyncio.sleep(0.05)
+    await tunnel("c" * 64, run)
+    deletes = [json.loads(s["body"]) for s in fake.seen if s["path"].endswith("delete_devices")]
+    assert len(deletes) == 2
+    assert deletes[1]["devices"] == ["DEAD"]
+    assert deletes[1]["auth"]["password"] == PASSWORD and deletes[1]["auth"]["session"] == "S2"

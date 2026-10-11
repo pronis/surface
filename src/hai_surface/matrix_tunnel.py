@@ -15,6 +15,11 @@ Contract (the browser side relies on exactly this):
   token Cinny signs in with) answered 401 with an `m.login.password` flow and no `auth` in
   the request is retried once with the owner's password and the challenge's session,
   server side.
+- A token minted for Cinny means this box's Cinny lost its session, so a device named
+  `Cinny Web` that has not reached the server for `HAI_MATRIX_CINNY_IDLE_S` (default 300;
+  a live Cinny syncs every few seconds) is a dead session nobody can ever verify: it is
+  deleted. Only at that moment: a persisted Cinny sits idle while the window has not
+  opened Messages since a restart.
 - A frame with `"op"` instead of `method`/`path` is a bridges operation (bridges.py):
   `bridges.list`, `bridges.install {net, options}`, `bridges.open {net, login}`; the reply is
   `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
@@ -30,6 +35,7 @@ import contextlib
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 import httpx
@@ -45,6 +51,8 @@ PREFIX = "/_matrix/client/"
 UIA_PATHS = ("/keys/device_signing/upload", "/login/get_token")
 METHODS = {"GET", "POST", "PUT", "DELETE"}
 TIMEOUT_S = 90.0
+CINNY = "Cinny Web"
+_retiring: set[asyncio.Task] = set()  # outlive the socket that minted the token
 
 
 def _creds() -> Path:
@@ -85,8 +93,35 @@ async def _forward(http: httpx.AsyncClient, base: str, token: str, user_id: str,
         retry = _uia_body(resp, body, user_id)
         if retry is not None:
             resp = await send(retry)
+    if (resp.status_code == 200 and method == "POST"
+            and path.split("?")[0].endswith("/login/get_token")):
+        task = asyncio.create_task(_retire_dead_cinny(base, token, user_id))
+        _retiring.add(task)
+        task.add_done_callback(_retiring.discard)
     return {"status": resp.status_code, "contentType": resp.headers.get("content-type"),
             "body": resp.text}
+
+
+async def _retire_dead_cinny(base: str, token: str, user_id: str) -> None:
+    """Delete the owner's `Cinny Web` devices idle past the threshold."""
+    idle_s = float(os.environ.get("HAI_MATRIX_CINNY_IDLE_S") or 300)
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as http:
+            headers = {"Authorization": f"Bearer {token}"}
+            listed = await http.get(f"{base}{PREFIX}v3/devices", headers=headers)
+            cutoff = (time.time() - idle_s) * 1000
+            dead = [d["device_id"] for d in listed.json().get("devices", [])
+                    if d.get("display_name") == CINNY and (d.get("last_seen_ts") or 0) < cutoff]
+            if not dead:
+                return
+            url, body = f"{base}{PREFIX}v3/delete_devices", json.dumps({"devices": dead})
+            resp = await http.post(url, headers=headers, content=body.encode())
+            if resp.status_code == 401 and (retry := _uia_body(resp, body, user_id)):
+                resp = await http.post(url, headers=headers, content=retry.encode())
+            log.info("matrix: retired %d dead Cinny device(s): HTTP %s",
+                     len(dead), resp.status_code)
+    except (httpx.HTTPError, ValueError, AttributeError, KeyError, TypeError) as e:
+        log.warning("matrix: could not retire dead Cinny devices (%s)", type(e).__name__)
 
 
 def _uia_body(resp: httpx.Response, body: str | None, user_id: str) -> str | None:

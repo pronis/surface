@@ -33,6 +33,9 @@ fi
 xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
 # Messages (Cinny) keeps its storage across a window restart (cinnycheck.py).
 xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 cinnycheck.py
+# The cockpit page staying loaded, and seeing itself hidden, while the window is
+# closed to the orb (keepcheck.py).
+./keepcheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 exec ./termcheck.sh

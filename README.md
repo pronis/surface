@@ -90,8 +90,7 @@ costs latency and nothing else. A client can ask for the same with
 
 The two snapshots carry the state and the transcript, but not the activity
 stream: those rows are drawn from the events themselves, so a page that reloads
-— which the always-on window does every time it grows from the avatar into the
-cockpit — came back to an empty panel. The last 400 feed events are kept
+— a window restart, or the cockpit's first open, does — came back to an empty panel. The last 400 feed events are kept
 alongside the snapshots and sent after them, marked `"replay": true` so a body
 draws them without re-firing the cue or the toast it already fired. Voice,
 layout and terminal frames are left out: they are a live exchange with the one
@@ -672,6 +671,25 @@ only if someone serves the whole repo, and 404s against the unit that ships.
 over its dock — the line saying what is running, the last thing the box said,
 and the row you type or speak into. A click on the orb loads the cockpit at
 `--dashboard-size`; Escape and a right click close it again.
+
+The window holds two web views on one web context, one for the orb's page and
+one for the cockpit's, and shows one at a time. The cockpit is loaded on its
+first open and never unloaded after that: closing to the orb hides its view,
+so its terminals, its sockets and the Messages panel stay alive, and opening it
+again shows what was there with no reload. The cost is the memory of a second
+page kept resident (about 500 MB with Messages open, accepted on 2026-10-10).
+A hidden view is not mapped, which WebKit reports to its page as
+`document.visibilityState === "hidden"`; that is how the closed cockpit knows
+nobody is looking, and why a notification from a terminal does not dim until the
+cockpit is on screen again (`docs/notifications.md`). Only the view on screen
+speaks for the window, so a message from the hidden page is dropped; the orb
+page is asked to say its dock height, its button and a waiting question again
+when it returns (`window.haiShown`), and the cockpit to recompute who holds
+Escape (`window.haiKeyboard.refresh`). A notification from a terminal tells the
+loaded cockpit to select that tab (`window.openTerminal`) and loads it with
+`?terminal=` only when it has not been loaded yet. A cockpit file changed on
+disk reaches the page when the window restarts, not on the next open.
+`window/keepcheck.py` grades all of it.
 
 There is no size in between. There used to be — a bare orb that grew into the
 dock on the first click — and it was wrong in the way a middle state usually

@@ -1,7 +1,7 @@
 """Power the box off once every cockpit terminal has been quiet for a while.
 
 The owner arms it from the cockpit's header and walks away. The gateway, not
-the page, keeps the watch: the window reloads its page on every close, and a
+the page, keeps the watch: a window restart or a reload ends the page, and a
 timer that lived there would die with it.
 
 A terminal is busy when its agent says it is `working`, when it is `waiting`

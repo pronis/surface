@@ -336,8 +336,8 @@
     // unread mark, cleared by looking rather than by a click. On screen means
     // the shown tab, in a visible panel (hidden measures zero, as in refit),
     // on a page the owner is on. Kept against the hooks' stamp of that finish
-    // (`since`, terminal.py) in localStorage, because the window reloads this
-    // page on every close and the next finish must read as unread again. A
+    // (`since`, terminal.py) in localStorage, because a reload of this page
+    // (a window restart, a deploy) must not light every tab again. A
     // done agent that left a command running in the background (`shells`) is
     // not finished with, so it stays bright until the command ends.
     let seen = false;

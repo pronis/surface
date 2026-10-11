@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""The cockpit page stays loaded while the window is closed to the orb.
+
+Run by check.sh on a virtual display (never the real one). It opens the real
+cockpit page with a probe injected into it, closes to the orb, reopens, and
+asserts from the window's own console log and the static server's request list:
+
+* the cockpit document was loaded once, however often the window opened it,
+  and a marker the page set on itself survived a close and a reopen;
+* the page saw itself hidden while the window was closed and visible again
+  after, which is what keeps a notification from dimming unseen;
+* a notification from a terminal told the loaded page to select that tab
+  (`window.openTerminal`) instead of loading the cockpit again.
+
+It also prints the WebKit processes' proportional memory with the cockpit
+closed, the number the owner accepted when this was agreed.
+"""
+
+from __future__ import annotations
+
+import functools
+import http.server
+import importlib.util
+import os
+import pathlib
+import re
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+_SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selftest.py")
+st = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(st)
+
+#: Runs inside the real cockpit page, first thing. `id` is minted per document,
+#: so seeing the same one after a reopen means the document was not replaced.
+PROBE = """<script>(() => {
+  const id = Math.random().toString(36).slice(2);
+  window.__keep = id;
+  const say = (m) => console.log("PROBE " + m);
+  say("load id=" + id + " vis=" + document.visibilityState);
+  document.addEventListener("visibilitychange", () =>
+    say("vis=" + document.visibilityState + " keep=" + window.__keep + " id=" + id
+        + " active=" + (document.activeElement && (document.activeElement.id || document.activeElement.tagName + "." + document.activeElement.className))
+        + " dialog=" + Boolean(document.querySelector("dialog[open]"))
+        + " inTerm=" + Boolean(document.getElementById("terminal-screen")?.contains(document.activeElement))));
+  // terminal.js assigns window.openTerminal after this runs: catch the assignment.
+  let real = null;
+  Object.defineProperty(window, "openTerminal", { configurable: true,
+    get: () => (name) => { say("openTerminal " + name + " id=" + id); return real ? real(name) : false; },
+    set: (fn) => { real = fn; } });
+})();</script>"""
+
+
+class Handler(st.QuietHandler):
+    def do_GET(self):
+        if self.path.split("?")[0] == "/index.html":
+            st.QuietHandler.paths.append(self.path)
+            body = (HERE.parent / "cockpit" / "index.html").read_text().replace("</head>", PROBE + "</head>", 1)
+            data = body.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        super().do_GET()
+
+
+def webkit_pss_mb(root_pid):
+    """Summed Pss of the WebKit helper processes under `root_pid`, in MB, per process."""
+    children = {}
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                stat = pathlib.Path(f"/proc/{entry}/stat").read_text()
+                children.setdefault(int(stat.rsplit(")", 1)[1].split()[1]), []).append(int(entry))
+            except OSError:
+                pass
+    found, todo = {}, [root_pid]
+    while todo:
+        for pid in children.get(todo.pop(), []):
+            todo.append(pid)
+            try:
+                name = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0].decode()
+                rollup = pathlib.Path(f"/proc/{pid}/smaps_rollup").read_text()
+                found[f"{pid} {os.path.basename(name)}"] = int(re.search(r"Pss:\s+(\d+) kB", rollup)[1]) / 1024
+            except (OSError, TypeError):
+                pass
+    return found
+
+
+def main():
+    wm, wm_name = st.start_window_manager()
+    print(f"ok window manager: {wm_name}")
+    handler = functools.partial(Handler, directory=str(HERE.parent / "cockpit"))
+    socketserver.TCPServer.allow_reuse_address = True
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    gateway = st.StubGateway()
+    url = (f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html"
+           f"?gw=ws://127.0.0.1:{gateway.port}&token=keepcheck")
+    state_dir = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-"))
+    state_file = state_dir / "window.json"
+    # Never the owner's token or WebKit store: the window reads a token file and
+    # keeps page storage under XDG_DATA_HOME, so both point into this run.
+    token_file = state_dir / "token"
+    token_file.write_text("selftest")
+    log = tempfile.TemporaryFile("w+")
+    script = os.environ.get("HAI_WINDOW_PY") or str(HERE / "hai_window.py")
+    proc = subprocess.Popen(
+        [sys.executable, script, "--url", url, "--size", f"{st.SIZE[0]}x{st.SIZE[1]}",
+         "--margin", str(st.MARGIN), "--dashboard-size", "1000x700",
+         "--exit-after", "150", "--mute", "--token-file", str(token_file)],
+        stdout=log, stderr=subprocess.STDOUT,
+        env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1", HAI_WINDOW_STATE=str(state_file),
+                 XDG_DATA_HOME=str(state_dir / "data"), XDG_CACHE_HOME=str(state_dir / "cache")))
+
+    def probes():
+        log.flush()
+        log.seek(0)
+        return [m for m in re.findall(r"PROBE (.*)", log.read())]
+
+    def tail():
+        log.flush()
+        log.seek(0)
+        return log.read()[-2500:]
+
+    def until(fn, seconds=40):
+        end = time.time() + seconds
+        while time.time() < end and proc.poll() is None:
+            v = fn()
+            if v:
+                return v
+            time.sleep(0.3)
+        return fn()
+
+    def loads():
+        return [p for p in st.QuietHandler.paths if p.startswith("/index.html")]
+
+    try:
+        wid = until(lambda: (st.toplevels() or [None])[0], 60)
+        st.check(wid is not None, "window mapped")
+        until(lambda: st.geometry(wid).get("WIDTH") == st.SIZE[0], 10)
+
+        def click_orb():
+            g = st.geometry(wid)
+            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+                   str(g["Y"] + st.ORB_BOTTOM - 20), "click", "1")
+
+        def escape():
+            st.run("xdotool", "windowfocus", wid)
+            st.run("xdotool", "key", "--clearmodifiers", "Escape")
+
+        def size_is(size):
+            g = st.geometry(wid)
+            return (g["WIDTH"], g["HEIGHT"]) == size
+
+        click_orb()
+        st.check(until(lambda: size_is((1000, 700))), "the first click opened the cockpit")
+        first = until(lambda: next((p for p in probes() if p.startswith("load ")), None))
+        st.check(first is not None, f"the cockpit page loaded: {first}")
+        marker = re.search(r"id=(\w+)", first)[1]
+        until(lambda: any(p.startswith("vis=visible") for p in probes()) or "vis=visible" in first, 5)
+        time.sleep(3)  # past the page's own settling, so the cockpit is as heavy as it gets
+
+        escape()
+        st.check(until(lambda: size_is(st.SIZE)), "Escape closed the window to the orb")
+        hidden = until(lambda: next((p for p in probes() if p.startswith("vis=hidden")), None))
+        time.sleep(3)
+        pss = webkit_pss_mb(proc.pid)
+        print("PSS with the cockpit closed (MB): "
+              + ", ".join(f"{k}={v:.0f}" for k, v in pss.items()) + f" total={sum(pss.values()):.0f}")
+        st.check(hidden is not None and f"keep={marker}" in hidden,
+                 f"the closed cockpit page saw itself hidden, marker intact: {hidden}")
+
+        click_orb()
+        st.check(until(lambda: size_is((1000, 700))), "the second click reopened the cockpit")
+        shown = until(lambda: next((p for p in probes()[probes().index(hidden):]
+                                    if p.startswith("vis=visible")), None))
+        st.check(shown is not None and f"keep={marker}" in shown,
+                 f"the reopened page saw itself visible, same document: {shown}")
+        st.check(len([p for p in probes() if p.startswith("load ")]) == 1 and len(loads()) == 1,
+                 f"the cockpit was loaded once across two opens: {loads()}")
+
+        escape()
+        st.check(until(lambda: size_is(st.SIZE)), "Escape closed it again")
+        # A notification from a terminal, clicked: the loaded page is told to
+        # select that tab, and nothing is loaded.
+        st.check(gateway.connected(), "the orb page kept its socket across the opens")
+        note = {"type": "CUSTOM", "name": "notification",
+                "value": {"app": "Claude Code", "summary": "asking", "body": "Which?",
+                          "urgency": 2, "terminal": "hai-claude-1"}}
+
+        def toast():
+            gateway.send(note)
+            time.sleep(1)
+            return st.run("xdotool", "search", "--onlyvisible", "--name", st.hai_window.TOAST_TITLE).stdout.split()
+
+        ids = until(toast, 30)
+        st.check(bool(ids), "a terminal's notification drew a card beside the orb")
+        t = st.geometry(ids[0])
+        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20), "click", "1")
+        st.check(until(lambda: size_is((1000, 700))), "the card opened the cockpit")
+        said = until(lambda: next((p for p in probes() if p.startswith("openTerminal hai-claude-1")), None))
+        st.check(said is not None and f"id={marker}" in said,
+                 f"the loaded page was asked to open the tab: {said}")
+        st.check(len(loads()) == 1, f"no second cockpit load: {loads()}")
+        print("probes:", *probes(), sep="\n  ")
+        print("OK: the cockpit stays loaded while the window is closed, and sees itself hidden")
+        return 0
+    except AssertionError as exc:
+        print(f"FAIL: {exc}\n--- window log\n{tail()}", file=sys.stderr)
+        return 1
+    finally:
+        gateway.close()
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        httpd.shutdown()
+        log.close()
+        if wm is not None:
+            wm.terminate()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

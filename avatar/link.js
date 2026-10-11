@@ -143,6 +143,11 @@ function showAsk() {
   if (out) out.textContent = JSON.stringify({ waiting: asks.size, id: id || null, ...(id ? askLines(value) : {}) });
 }
 
+/* The window keeps this page loaded but hidden while the cockpit is open, and
+   drops what a hidden page posts. It calls this when the orb comes back so the
+   dock's height, the button over the orb and a waiting question are said again. */
+window.haiShown = () => { reportDock(); reportHole(); showAsk(); };
+
 /* The answer leaves the way the cockpit's does — `{type: "approval"}` on the
    socket, posted to `/v1/approvals/{id}/...` by the gateway — so this page
    never holds the engine's key. A message is a denial that says what to do

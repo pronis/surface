@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """HAI OS always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
-One undecorated, always-on-top, skip-taskbar window holding a WebKit2 view on
-the avatar page, anchored to the top-right of a monitor's work area and
+One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
+(the avatar page and, once first opened, the cockpit), anchored to the top-right of a monitor's work area and
 transparent wherever the toolkit allows it (an RGBA visual under a running
 compositor, plus a transparent WebKit background).
 
@@ -76,6 +76,11 @@ STATE_SAVE_DEBOUNCE_MS = 400
 # How long the view may stay hidden across a page swap before it is shown
 # again whatever happened to the load — see `blank_for_swap`.
 SWAP_BLANK_MS = 1500
+# How long the window stays blank while it changes size under a view that is
+# already loaded (the orb and the cockpit both stay loaded once they have been
+# shown): long enough for the compositor to have taken the new size, so the
+# view is never drawn at the old one.
+REVEAL_MS = 150
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
 MIN_DASHBOARD = (480, 320)
 # Notifications, and any question waiting on the owner, are drawn beside the
@@ -488,24 +493,15 @@ def main(argv=None):
             request.deny()
         return True
 
-    view = WebKit2.WebView()
-    view.set_is_muted(args.mute)
+    # One context for both views, so storage, cookies and the cockpit token in
+    # localStorage are shared exactly as they were when one view held both pages.
+    context = WebKit2.WebContext.get_default()
     # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
     # and keeps serving the avatar page it read the first time — an edit to
     # avatar/index.html then does nothing here until that expires, however
     # many times the window is restarted.
-    view.get_context().set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
-    # The page records the microphone itself and sends the samples over the
-    # socket it already holds (hai_surface/voice.py) — the same path the cockpit
-    # uses in a browser. WebKitGTK keeps capture off unless asked, and there is
-    # no chrome here to answer a permission prompt with, so this window answers
-    # for the one page it ever loads: its own.
-    view.get_settings().set_property("enable-media-stream", True)
-    # This window has no inspector, so the page's console (a failed play(),
-    # a script error) goes to stdout and from there to the unit's journal.
-    view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
-    view.connect("permission-request", on_permission)
+    context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
 
     def on_policy(_view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""
@@ -520,11 +516,37 @@ def main(argv=None):
         decision.ignore()
         return True
 
-    view.connect("decide-policy", on_policy)
-    view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+    def make_view():
+        view = WebKit2.WebView(web_context=context)
+        view.set_is_muted(args.mute)
+        # The page records the microphone itself and sends the samples over the
+        # socket it already holds (hai_surface/voice.py) — the same path the cockpit
+        # uses in a browser. WebKitGTK keeps capture off unless asked, and there is
+        # no chrome here to answer a permission prompt with, so this window answers
+        # for the two pages it ever loads: its own.
+        view.get_settings().set_property("enable-media-stream", True)
+        # This window has no inspector, so the page's console (a failed play(),
+        # a script error) goes to stdout and from there to the unit's journal.
+        view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
+        view.connect("permission-request", on_permission)
+        view.connect("decide-policy", on_policy)
+        view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        return view
+
+    # Two views, one shown at a time: the orb's page and the cockpit's. Closing
+    # to the orb hides the cockpit's view instead of loading the orb into it, so
+    # the cockpit document (its terminals, its sockets, the Messages iframe)
+    # survives the close. A hidden view is unmapped, which WebKit reports to the
+    # page as `visibilityState: "hidden"`: that is how the cockpit knows nobody
+    # is looking (notifications dim only when seen).
+    orb_view = make_view()
+    cockpit_view = make_view()
+    holder = Gtk.Stack()
+    holder.add(orb_view)
+    holder.add(cockpit_view)
     # An overlay so Messages can be a second view over the cockpit (see `on_cinny`).
     overlay = Gtk.Overlay()
-    overlay.add(view)
+    overlay.add(holder)
     win.add(overlay)
 
     on_hyprland = hypr.active()
@@ -587,6 +609,14 @@ def main(argv=None):
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
     cinny = {"view": None, "ready": False, "hash": None}
+
+    def shown():
+        """The view on screen: the cockpit's at level 1, the orb's otherwise."""
+        return cockpit_view if ui["level"] == 1 else orb_view
+
+    # "ready" once the cockpit's first load has finished: from then on it is
+    # shown and hidden, never loaded again. Anything else loads it on the next open.
+    cockpit = {"state": None}
 
     def workarea_x11():
         display = Gdk.Display.get_default()
@@ -865,7 +895,7 @@ def main(argv=None):
         return False
 
     def open_notice(notice, card):
-        view.run_javascript(
+        orb_view.run_javascript(
             f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
         drop_card(card)
         return False
@@ -876,10 +906,9 @@ def main(argv=None):
         if win.get_window() is None:
             return
         # The same notice sent again is one card, the newest (as the Activity
-        # row and the orb's line): the older one goes before this one is drawn.
+        # row and the orb's line): the older one goes once this one is in the stack.
         same = tuple(str(said.get(name) or "") for name in ("app", "summary", "body"))
-        for old in [c for c, t in toast_text.items() if t == same]:
-            drop_card(old)
+        olds = [c for c, t in toast_text.items() if t == same]
         card = new_card()
         if said.get("theme") == "light-blue":
             card.get_style_context().add_class("light")
@@ -929,6 +958,10 @@ def main(argv=None):
         # Newest on top, but never above a question: that one is what he has to
         # answer, and a toast pushing it down the pile is how it gets missed.
         stack.reorder_child(card, 1 if ask["card"] is not None else 0)
+        # Dropped only now, so the stack never empties and the popup is not hidden
+        # and shown again in one breath (which left it unmapped under the pointer).
+        for old in olds:
+            drop_card(old)
         # A stack taller than the screen is nobody's notification centre: the
         # oldest thing that leaves on its own goes when the pile gets there.
         while len(stack.get_children()) > TOAST_STACK_MAX:
@@ -953,7 +986,7 @@ def main(argv=None):
         """
         for widget in ask["widgets"]:
             widget.set_sensitive(False)
-        view.run_javascript(
+        orb_view.run_javascript(
             f"window.answerAsk && window.answerAsk({json.dumps(decision)}, {json.dumps(message)})",
             None, None, None,
         )
@@ -1051,9 +1084,9 @@ def main(argv=None):
     win.connect("configure-event", on_configure)
 
     # Click transitions the small chromeless avatar into the full cockpit
-    # dashboard: grow the window first, then load the dashboard page into the
-    # same view, rather than navigating in place at the idle size — the
-    # cockpit is a multi-panel layout that a 320x320 avatar window cannot show.
+    # dashboard: grow the window first, then show the cockpit's view (loading it
+    # on the first open), rather than laying the cockpit out at the idle size —
+    # it is a multi-panel layout that a 320x320 avatar window cannot show.
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
     if cockpit_url:
         cockpit_url = with_token(cockpit_url, read_token(args.token_file))
@@ -1077,26 +1110,28 @@ def main(argv=None):
         if swap["timer"] is not None:
             GLib.source_remove(swap["timer"])
             swap["timer"] = None
-        view.show()
+        holder.show()
+        v = cinny["view"]
+        (v if v is not None and v.get_visible() else shown()).grab_focus()
         return False
 
-    def blank_for_swap():
-        view.hide()
+    def blank_for_swap(ms=SWAP_BLANK_MS):
+        holder.hide()
         if swap["timer"] is not None:
             GLib.source_remove(swap["timer"])
         # A load that never finishes — a dead cockpit server, a 404 — must not
         # leave an invisible window with no way back.
-        swap["timer"] = GLib.timeout_add(SWAP_BLANK_MS, unblank)
+        swap["timer"] = GLib.timeout_add(ms, unblank)
 
-    def resize_to(size, url):
-        """Grow or shrink, and load `url` only when it is a different page.
+    def resize_to(size, blank=None):
+        """Grow or shrink; with `blank` (ms) the window is hidden across the change.
 
-        `None` keeps what is loaded, which is the whole point of the dock: the
-        orb and the chat are one document at two sizes, so stepping between
-        them never drops the socket or the reply on screen.
+        The dock passes none, which is the whole point of it: the orb and the
+        chat are one document at two sizes, so stepping between them never
+        drops the socket or the reply on screen.
         """
-        if url is not None:
-            blank_for_swap()
+        if blank is not None:
+            blank_for_swap(blank)
         adopt_drag()  # before the resize: the position is only settled until then
         width, height = size
         ui["size"] = size
@@ -1114,17 +1149,10 @@ def main(argv=None):
             anchor_hyprland(size)
         else:
             anchor_x11(size)
-        if url is not None:
-            # A claim belongs to the document that made it. Shrinking away from
-            # a focused terminal tears that document down without any blur to
-            # report, and a claim left standing would leave the avatar unable to
-            # close on Escape for the rest of the process's life.
-            keyboard["claimed"] = False
-            view.load_uri(url)
 
-    # The avatar page is loaded once and stays loaded across the first two
-    # levels: same document, same socket, same conversation — growing must not
-    # drop the reply you were reading.
+    # Both pages are loaded once and stay loaded: same document, same socket,
+    # same conversation — growing must not drop the reply you were reading, and
+    # closing must not drop the cockpit's terminals and Messages.
     avatar_url = with_token(args.url, read_token(args.token_file))
 
     def set_full(on):
@@ -1135,17 +1163,20 @@ def main(argv=None):
         if on:
             monitor = win.get_display().get_monitor_at_window(win.get_window())
             geometry = monitor.get_geometry()
-            view.set_zoom_level(
+            cockpit_view.set_zoom_level(
                 fullscreen_zoom(win.get_size(), (geometry.width, geometry.height))
             )
             win.fullscreen()
         else:
-            view.set_zoom_level(1.0)
+            cockpit_view.set_zoom_level(1.0)
             win.unfullscreen()
         if cinny["view"] is not None:
-            cinny["view"].set_zoom_level(view.get_zoom_level())
+            cinny["view"].set_zoom_level(cockpit_view.get_zoom_level())
 
-    def show(level, url=None):
+    def show(level, terminal=None):
+        """Switch to `level`. The cockpit is loaded by its first open only
+        (with `?terminal=` when `terminal` names a tab to select); later opens
+        show the document that is already there."""
         level = max(0, min(LEVELS - 1, level))
         if level == 1 and not cockpit_url:
             return
@@ -1155,29 +1186,63 @@ def main(argv=None):
         ui["level"] = level
         # The stack belongs beside the orb, and the orb is changing size. The
         # question goes with it: the cockpit has its own approval bars, and the
-        # page that posts this one is not loaded there.
+        # orb page that posts this one is hidden (its messages are dropped).
         hide_ask()
         clear_toasts()
+        # A claim belongs to the page on screen: the view that just left cannot
+        # report the blur it gets from being hidden (its messages are dropped).
+        keyboard["claimed"] = False
         if level == 1:
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
-            resize_to(args.dashboard_size, url or cockpit_url)
+            fresh = cockpit["state"] != "ready"
+            resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
+            holder.set_visible_child(cockpit_view)
+            if fresh:
+                url = cockpit_url
+                if terminal:
+                    sep = "&" if "?" in url else "?"
+                    url = f"{url}{sep}{urllib.parse.urlencode({'terminal': terminal})}"
+                cockpit["state"] = "loading"
+                cockpit_view.load_uri(url)
+            else:
+                # The page may still hold a dialog or a focused terminal.
+                cockpit_view.run_javascript(
+                    "window.haiKeyboard && window.haiKeyboard.refresh()", None, None, None)
+                if args.screenshot:
+                    GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
         else:
             ui["orb"] = args.size[1] - DOCK_STRIP
-            resize_to(args.size, avatar_url)
+            resize_to(args.size, REVEAL_MS)
+            holder.set_visible_child(orb_view)
+            # The cockpit stays loaded, so its load never takes Messages away:
+            # the view over it goes now and returns when chat.js posts a rect.
+            cinny_hide()
+            # What the orb page told the window while it was hidden was dropped:
+            # it says it again (the dock's height, its button, a waiting question).
+            orb_view.run_javascript(
+                "window.haiShown && window.haiShown()", None, None, None)
+            if args.screenshot:
+                GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
     def open_terminal(name):
         """Open the cockpit on the terminal a notification came from.
 
         The name is the tmux session the surface traced the sender to
-        (`dbus_daemon.session_of`); `cockpit/terminal.js` reads `?terminal=`,
-        switches to the mode carrying the terminal panel and selects the tab.
+        (`dbus_daemon.session_of`). A cockpit not loaded yet is loaded with
+        `?terminal=`, which `cockpit/terminal.js` reads; a loaded one is told
+        through the page's own `window.openTerminal`, which switches to the
+        mode carrying the terminal panel and selects the tab.
         """
         if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
             return
-        sep = "&" if "?" in cockpit_url else "?"
-        show(1, f"{cockpit_url}{sep}{urllib.parse.urlencode({'terminal': name})}")
+        if cockpit["state"] != "ready":
+            show(1, terminal=name)
+            return
+        show(1)
+        cockpit_view.run_javascript(
+            f"window.openTerminal && window.openTerminal({json.dumps(name)})", None, None, None)
 
     def grow_dock(wanted):
         """Height the closed window for a dock asking for more than the strip.
@@ -1190,7 +1255,7 @@ def main(argv=None):
         height = dock_height(args.size[1], wanted)
         if height == ui["size"][1]:
             return
-        resize_to((args.size[0], height), None)
+        resize_to((args.size[0], height))
 
     def show_dashboard():
         show(1)
@@ -1292,7 +1357,7 @@ def main(argv=None):
         v = cinny["view"]
         if v is not None and v.get_visible():
             v.hide()
-            view.grab_focus()
+            shown().grab_focus()
 
     def cinny_apply_hash():
         if cinny["ready"] and cinny["hash"]:
@@ -1319,7 +1384,7 @@ def main(argv=None):
             return
         if ui["level"] != 1:
             return cinny_answer(off="Open the cockpit to sign Messages in.")
-        view.run_javascript(
+        cockpit_view.run_javascript(
             "window.haiChat ? window.haiChat.signIn() : window.webkit.messageHandlers.hai"
             ".postMessage({cinny: {off: 'The cockpit has not loaded yet; reopen Messages.'}})",
             None, None, None)
@@ -1336,10 +1401,10 @@ def main(argv=None):
         manager.register_script_message_handler("haiCinny")
         manager.connect("script-message-received::haiCinny", on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
-        v = WebKit2.WebView(web_context=view.get_context(), user_content_manager=manager)
+        v = WebKit2.WebView(web_context=context, user_content_manager=manager)
         v.set_is_muted(args.mute)
         v.set_background_color(Gdk.RGBA(0.1, 0.1, 0.1, 1))
-        v.set_zoom_level(view.get_zoom_level())
+        v.set_zoom_level(cockpit_view.get_zoom_level())
         v.connect("decide-policy", on_policy)
         v.connect("context-menu", lambda *_: True)
         v.connect("load-changed", on_cinny_load)
@@ -1436,8 +1501,10 @@ def main(argv=None):
         # The ring's spectrum is drawn only by the cockpit; the orb has no use for it.
         if "bands" in state and ui["level"] == 0:
             return
-        view.run_javascript(f"window.haiMusic && window.haiMusic({json.dumps(state)})",
-                            None, None, None)
+        js = f"window.haiMusic && window.haiMusic({json.dumps(state)})"
+        # Both pages stay loaded, so both hear it; the spectrum is the cockpit's alone.
+        for page in ((cockpit_view,) if "bands" in state else (orb_view, cockpit_view)):
+            page.run_javascript(js, None, None, None)
 
     music = None
     # A muted window (the checks) gets no player: `set_is_muted` reaches only the page.
@@ -1449,21 +1516,27 @@ def main(argv=None):
         except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
             print(f"hai-window: no music player: {exc}", file=sys.stderr)
 
-    content = view.get_user_content_manager()
-    content.register_script_message_handler("hai")
-    content.connect("script-message-received::hai", on_page_message)
+    def wire(view):
+        content = view.get_user_content_manager()
+        content.register_script_message_handler("hai")
+        # Only the page on screen speaks for the window: the hidden one is still
+        # running (its sockets, its timers) and must not move the window.
+        content.connect(
+            "script-message-received::hai",
+            lambda manager, message: view is shown() and on_page_message(manager, message))
 
-    view.add_events(
-        Gdk.EventMask.BUTTON_PRESS_MASK
-        | Gdk.EventMask.BUTTON_RELEASE_MASK
-        | Gdk.EventMask.BUTTON1_MOTION_MASK
-    )
-    view.connect("button-press-event", on_press)
-    view.connect("motion-notify-event", on_motion)
-    view.connect("button-release-event", on_release)
-    # No WebKit context menu: a right click is the shrink gesture here, and a
-    # chromeless HUD has no use for "Reload"/"Inspect Element" anyway.
-    view.connect("context-menu", lambda *_: True)
+        view.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.BUTTON1_MOTION_MASK
+        )
+        view.connect("button-press-event", on_press)
+        view.connect("motion-notify-event", on_motion)
+        view.connect("button-release-event", on_release)
+        # No WebKit context menu: a right click is the shrink gesture here, and a
+        # chromeless HUD has no use for "Reload"/"Inspect Element" anyway.
+        view.connect("context-menu", lambda *_: True)
+        view.connect("load-changed", on_load)
 
     # Escape shrinks too, and is the gesture that matters: the window has no
     # chrome, so there is nothing on screen to tell anyone which mouse button
@@ -1537,31 +1610,40 @@ def main(argv=None):
             pixbuf.savev(path, "png", [], [])
         return False
 
-    def on_load(_view, event):
+    def on_load(view, event):
         # A new cockpit document has no Messages dialog open: the view over it goes.
-        if event == WebKit2.LoadEvent.STARTED:
+        if view is cockpit_view and event == WebKit2.LoadEvent.STARTED:
             cinny_hide()
         # Only a finished load earns a screenshot, so a missing file is a failed
         # page and not a slow one.
         if event != WebKit2.LoadEvent.FINISHED:
             return
+        if view is cockpit_view:
+            cockpit["state"] = "ready"
         # The cockpit finishes loading as an empty grid and places its panels
         # only once its layout is in (up to 0.8s later, measured); `layout.js`
         # posts {"placed": true} then, and that is what ends its blank. The
         # avatar never posts it, so its blank ends here as before.
-        if ui["level"] != 1:
+        if view is orb_view and ui["level"] == 0:
             unblank()  # the new page is on screen; the swap's blank is over
-        if args.screenshot:
+        if args.screenshot and view is shown():
             GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
-    view.connect("load-changed", on_load)
+    def on_load_failed(_view, *_):
+        # A dead server's error page is not a cockpit to keep: the next open loads again.
+        cockpit["state"] = None
+        return False
+
+    cockpit_view.connect("load-failed", on_load_failed)
+    wire(orb_view)
+    wire(cockpit_view)
 
     if args.exit_after > 0:
         GLib.timeout_add(int(args.exit_after * 1000), lambda: (Gtk.main_quit(), False)[1])
 
     # The token is on the first load: the page's socket needs it, and the
     # window is the only thing here that may read the file it lives in.
-    view.load_uri(avatar_url)
+    orb_view.load_uri(avatar_url)
     win.show_all()
     Gtk.main()
     return 0

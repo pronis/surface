@@ -303,6 +303,11 @@ export function initChat() {
   new ResizeObserver(place).observe(frame);
   window.addEventListener("resize", place);
   root.addEventListener("close", place);
+  // The window hides the Messages view when the cockpit closes to the orb and
+  // drops what the hidden page says; on return the page says where it is again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { placed = ""; place(); }
+  });
   $("chat-toggle")?.addEventListener("click", () => {
     if (!root.open) { root.showModal(); resume(); }
     if (hosted) place();

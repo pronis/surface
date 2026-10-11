@@ -1,6 +1,7 @@
 """Notice the owner's new Matrix messages while no cockpit page is open.
 
-The page is unloaded whenever the window closes, so the page alone cannot tell
+The page stays loaded but hidden whenever the window is closed to the orb, and
+before its first open it is not loaded at all, so the page alone cannot tell
 the owner a message arrived. The gateway polls the Matrix server's
 `GET /_matrix/client/v3/notifications` with the owner's token instead and raises
 a HAI notice per new unread message. It never calls `/sync` with that token: a

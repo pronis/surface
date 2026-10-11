@@ -185,10 +185,9 @@ class StubGateway:
         threading.Thread(target=self._accept, daemon=True).start()
 
     def _accept(self):
-        # A loop, not one connection: the window reloads the avatar page every
-        # time it closes back from the cockpit, and each load opens a socket of
-        # its own. Serving only the first left the check talking to the page
-        # that had already been thrown away.
+        # A loop, not one connection: a page that reloads opens a socket of its
+        # own, and serving only the first would leave the check talking to a
+        # page that had been thrown away.
         while True:
             try:
                 client, _ = self._server.accept()
@@ -217,8 +216,8 @@ class StubGateway:
         self._client = client
         self._read(client)
         # A page that has gone away is not somebody to send to: the window
-        # reloads the avatar page on every close, and a check that kept the
-        # old socket pushed its question at a document already thrown away.
+        # reloads, and a check that kept the old socket pushed its question at a
+        # document already thrown away.
         if self._client is client:
             self._client = None
 
@@ -343,7 +342,7 @@ def main():
             "--margin", str(MARGIN),
             "--dashboard-size", f"{DASHBOARD_SIZE[0]}x{DASHBOARD_SIZE[1]}",
             "--screenshot", str(shot),
-            "--exit-after", "120",
+            "--exit-after", "240",
             "--mute",
         ],
         stdout=log,
@@ -534,15 +533,14 @@ def main():
 
         # A notification sent from inside a cockpit terminal leads back to it:
         # its card is the way in, and the click opens the cockpit on that
-        # terminal. Re-sent until a card shows, because the close just reloaded
-        # the page and its socket may not be the one the stub is talking to yet.
+        # terminal. Re-sent until a card shows.
         check(gateway.connected(), "the page opened a socket to the stub gateway")
         from_terminal = {
             "type": "CUSTOM", "name": "notification",
             "value": {"app": "Claude Code", "summary": "Claude Code is asking you",
                       "body": "Which schema?", "urgency": 2, "terminal": "hai-claude-1"},
         }
-        # The reload's own `?toast=` card is on screen right now and carries no
+        # The page's own `?toast=` card may still be on screen and carries no
         # terminal: wait it out, so the card this clicks can only be this one.
         time.sleep(hai_window.TOAST_MS / 1000 + 1)
         toast_ids = []
@@ -570,23 +568,24 @@ def main():
             (g["WIDTH"], g["HEIGHT"]) == DASHBOARD_SIZE,
             f"clicking the terminal's notification opened the cockpit: {g['WIDTH']}x{g['HEIGHT']}",
         )
-        deadline = time.time() + 20
-        while time.time() < deadline and not any("terminal=hai-claude-1" in p
-                                                 for p in QuietHandler.paths):
-            time.sleep(0.5)
-        check(
-            any("terminal=hai-claude-1" in p for p in QuietHandler.paths),
-            "the cockpit was loaded on that terminal: "
-            f"{[re.sub(r'token=[^&]*', 'token=…', p) for p in QuietHandler.paths[:3]]}",
-        )
-        run("xdotool", "windowfocus", wid)
-        run("xdotool", "key", "--clearmodifiers", "Escape")
+        # The cockpit is already loaded (the first click did it) and stays so:
+        # the card tells that page to select the tab (keepcheck.py grades the
+        # message), so no second load, with or without `?terminal=`, is made.
+        time.sleep(2)
+        reloaded = [re.sub(r'token=[^&]*', 'token=…', p) for p in QuietHandler.paths
+                    if p.startswith("/index.html")]
+        check(not reloaded, f"the loaded cockpit was not loaded again: {reloaded}")
+        # The card selected a tab and focused its terminal, which claims the
+        # keyboard: Escape now belongs to the program in it, so the right
+        # click (the window's other way to close) is what closes the cockpit.
+        g = geometry(wid)
+        run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+            str(g["Y"] + g["HEIGHT"] // 2), "click", "3")
         g = wait_for(SIZE)
         check((g["WIDTH"], g["HEIGHT"]) == SIZE,
-              f"Escape closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
-        # That close reloaded the page, which toasts again on load: the drag
-        # below is a press-move-release on the orb and cannot start while the
-        # page it is dragging is still coming up.
+              f"a right click closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
+        # The drag below is a press-move-release on the orb and cannot start
+        # while that card is still beside it.
         time.sleep(hai_window.TOAST_MS / 1000 + 1)
 
         # Dropped somewhere else, it comes back to *there*, not to the corner:
@@ -618,8 +617,13 @@ def main():
         # have, whatever corner it is measured from.
         drop_inset = (screen_w - (dropped["X"] + dropped["WIDTH"]), dropped["Y"])
         check_anchor(DASHBOARD_SIZE, "the cockpit opened from the drop", drop_inset)
-        run("xdotool", "windowfocus", wid)
-        run("xdotool", "key", "--clearmodifiers", "Escape")
+        # The kept cockpit still has the terminal focused from the card click
+        # above, and a terminal owns Escape: the right click closes it instead.
+        g = geometry(wid)
+        run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+            str(g["Y"] + g["HEIGHT"] // 2))
+        time.sleep(0.3)
+        run("xdotool", "click", "3")
         g = wait_for(SIZE)
         check(
             (g["X"], g["Y"], g["WIDTH"]) == (dropped["X"], dropped["Y"], dropped["WIDTH"]),
@@ -638,18 +642,18 @@ def main():
         }
         ask_ids = []
         deadline = time.time() + 20
+        # A plain notification first, so a toast is in the stack under the question.
+        gateway.send({"type": "CUSTOM", "name": "notification",
+                      "value": {"app": "Selftest", "summary": "pile", "body": "", "urgency": 1}})
         while time.time() < deadline and not ask_ids:
-            # Asked again each second rather than once: the window reloads the
-            # page on every close, so the socket that is live now may belong to
-            # a document already gone, and the next load has to be asked too.
-            # A repeat is harmless — the same id lands on the same question.
+            # Asked again each second rather than once; a repeat is harmless —
+            # the same id lands on the same question.
             gateway.send(question)
             time.sleep(1)
             ask_ids = run("xdotool", "search", "--onlyvisible", "--name",
                           hai_window.ASK_TITLE).stdout.split()
         check(bool(ask_ids), "the question raised a card beside the orb")
-        # The page toasts on every load, so that toast is in the stack under
-        # the question right now: they pile up rather than replacing each
+        # That toast is in the stack under the question right now: they pile up rather than replacing each
         # other, and the toast is the one that leaves on its own.
         piled = geometry(ask_ids[0])
         time.sleep(hai_window.TOAST_MS / 1000 + 1)

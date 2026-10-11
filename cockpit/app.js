@@ -519,9 +519,10 @@ function pushRow(kind, label, preview, ts, key, rank) {
 
 /* A row from a cockpit terminal (a notice, an approval) is seen once that terminal is on screen,
    on the page shown and the window in view; its row fades (style.css .seen).
-   The newest one seen per terminal is kept: the window reloads the page on
-   every close, and the replay would bring those rows back lit until each tab
-   was shown again. */
+   The newest one seen per terminal is kept: a reload of the page (a window
+   restart) replays the feed, and the replay would bring those rows back lit
+   until each tab was shown again. A closed window hides the page, which
+   `visibilityState` reports, so nothing is seen while it is closed. */
 const TERMINAL_SEEN = "hai.activity.terminal-seen";
 const terminalSeenAt = () => { try { return JSON.parse(localStorage.getItem(TERMINAL_SEEN)) || {}; } catch { return {}; } };
 function terminalSeen() {
@@ -570,7 +571,7 @@ el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
   if (!li || String(getSelection())) return;
   // A notice clicked is read. Through the gateway (key only, so the sending app is
-  // not clicked too): the window reloads the page on every close, and the replay
+  // not clicked too): a reload of the page replays the feed, and the replay
   // of notification.seen is what keeps the row dim.
   if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
     li.classList.add("seen");

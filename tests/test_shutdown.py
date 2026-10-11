@@ -20,6 +20,8 @@ def _own_files(tmp_path, monkeypatch):
     monkeypatch.setattr(shutdown, "ARMED_FILE", tmp_path / "state" / "shutdown.json")
     monkeypatch.setattr(shutdown, "POWEROFF", ("sh", "-c", f"echo off >> {tmp_path}/poweroff"))
     monkeypatch.setattr(shutdown, "POLL_S", 0.01)
+    # Never the live cockpit's panes: the owner's own agents have background work.
+    monkeypatch.setattr(shutdown.terminal, "background_sessions", lambda **_: [])
 
 
 def test_the_minutes_come_from_local_env_and_fall_back_to_five(tmp_path):
@@ -45,6 +47,28 @@ def test_working_waiting_and_drawing_keep_the_box_up():
         ("hai-omp-1", "", None),                  # no window
     ]
     assert shutdown.busy(listed, now) == ["hai-claude-1", "hai-claude-2", "hai-shell-1"]
+
+
+def test_background_work_keeps_a_done_terminal_up():
+    now = 1000.0
+    listed = [("hai-claude-1", "done", now - 600), ("hai-claude-2", "done", now - 600)]
+    assert shutdown.busy(listed, now) == []
+    assert shutdown.busy(listed, now, ["hai-claude-1"]) == ["hai-claude-1"]
+
+
+def test_a_subagent_counts_until_its_stop_and_expires(tmp_path):
+    from hai_surface import terminal
+
+    (tmp_path / "%3").mkdir()
+    marker = tmp_path / "%3" / "agent-1"
+    marker.touch()
+    now = marker.stat().st_mtime
+    assert terminal.has_subagents("%3", now=now, root=tmp_path)
+    assert not terminal.has_subagents("%4", now=now, root=tmp_path)
+    # Its stop hook never ran: believed for a while, then not.
+    assert not terminal.has_subagents("%3", now=now + terminal.SUBAGENT_MAX_S + 1, root=tmp_path)
+    marker.unlink()
+    assert not terminal.has_subagents("%3", now=now, root=tmp_path)
 
 
 def test_the_clock_restarts_on_every_busy_reading():

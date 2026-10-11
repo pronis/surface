@@ -598,6 +598,48 @@ def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
     return False
 
 
+#: Where `machine/policy/pane_state.sh` records a pane's running subagents, one
+#: file per agent, and how long such a file is believed. A subagent that died
+#: without its stop hook (the agent killed, the hook swallowed) stops counting
+#: after this; nothing else would ever remove its file.
+SUBAGENT_DIR = Path.home() / ".local" / "state" / "hai" / "subagents"
+SUBAGENT_MAX_S = 4 * 3600.0
+
+
+def has_subagents(pane_id: str, *, now: float, root: Path | None = None) -> bool:
+    """Whether a subagent started under `pane_id` and has not stopped, within `SUBAGENT_MAX_S`."""
+    try:
+        files = list(((root or SUBAGENT_DIR) / pane_id).iterdir())
+        return any(now - f.stat().st_mtime <= SUBAGENT_MAX_S for f in files)
+    except OSError:
+        return False
+
+
+def background_sessions(
+    *, now: float, proc: Path = Path("/proc"), root: Path | None = None
+) -> list[str]:
+    """Sessions whose agent has work running after its turn ended.
+
+    An agent that has said anything (`@hai_state` set) and is still alive, with
+    a subagent between its start and stop hooks, or a command under it (a
+    background Bash). Both end by themselves, and a dead pane never counts.
+    """
+    result = _tmux(
+        "list-panes", "-a", "-F",
+        f"#{{session_name}}\t#{{pane_id}}\t#{{pane_pid}}\t#{{pane_dead}}\t#{{{STATE_OPTION}}}",
+    )
+    if result.returncode != 0:
+        return []
+    out = []
+    for line in result.stdout.splitlines():
+        name, pane, pid, dead, state = (line.split("\t") + [""] * 5)[:5]
+        if not SESSION_RE.match(name) or dead == "1" or state not in STATES:
+            continue
+        if has_subagents(pane, now=now, root=root) or runs_shell(pid, proc):
+            out.append(name)
+    return sorted(set(out))
+
+
 def effective_state(
     state: str, activity: float | None, *, now: float | None = None,
     stale_s: float = STALE_WORKING_S,

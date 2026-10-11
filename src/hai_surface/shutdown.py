@@ -6,7 +6,11 @@ timer that lived there would die with it.
 
 A terminal is busy when its agent says it is `working`, when it is `waiting`
 on the owner (a permission prompt, a question: the owner would come back to
-that, not to a dark screen), or when its pane drew something in the last
+that, not to a dark screen), when its agent has work left running after its
+turn ended (`terminal.background_sessions`: a subagent between its start and
+stop hooks, or a background command under the agent; a subagent whose stop hook
+never came stops counting after `terminal.SUBAGENT_MAX_S`, a command when it
+exits, a dead pane at once), or when its pane drew something in the last
 `terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
 restarts on every busy reading, and the box powers off once it has run for the
 armed number of minutes.
@@ -62,15 +66,18 @@ def idle_minutes(path: Path | None = None) -> float:
     return DEFAULT_MINUTES
 
 
-def busy(listed: Iterable[tuple[str, str, float | None]], now: float) -> list[str]:
-    """The sessions that keep the box up, from `terminal._listed_sessions()` rows."""
-    out = []
+def busy(
+    listed: Iterable[tuple[str, str, float | None]], now: float, background: Iterable[str] = ()
+) -> list[str]:
+    """The sessions that keep the box up, from `terminal._listed_sessions()` rows
+    plus the `terminal.background_sessions` names."""
+    out = list(background)
     for name, state, activity in listed:
         effective = terminal.effective_state(state, activity, now=now)
         drawing = activity is not None and now - activity <= terminal.ACTIVE_WITHIN_S
         if effective in ("working", "waiting") or (drawing and effective != "done"):
             out.append(name)
-    return sorted(out)
+    return sorted(set(out))
 
 
 class Watch:
@@ -172,7 +179,8 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
             continue
         now = time.time()
         listed = await asyncio.to_thread(terminal._listed_sessions)
-        if not watch.tick(now, busy(listed, now)):
+        background = await asyncio.to_thread(terminal.background_sessions, now=now)
+        if not watch.tick(now, busy(listed, now, background)):
             continue
         logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)
         # Disarmed first, so a refused poweroff does not retry every five seconds

@@ -31,6 +31,8 @@ fi
 # GLX off: Xvfb segfaults in this box's EGL stack while initialising it, and
 # nothing here needs it — the page renders in software.
 xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
+# Messages (Cinny) keeps its storage across a window restart (cinnycheck.py).
+xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 cinnycheck.py
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 exec ./termcheck.sh

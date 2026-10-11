@@ -522,7 +522,10 @@ def main(argv=None):
 
     view.connect("decide-policy", on_policy)
     view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
-    win.add(view)
+    # An overlay so Messages can be a second view over the cockpit (see `on_cinny`).
+    overlay = Gtk.Overlay()
+    overlay.add(view)
+    win.add(overlay)
 
     on_hyprland = hypr.active()
     if on_hyprland:
@@ -583,6 +586,7 @@ def main(argv=None):
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
+    cinny = {"view": None, "ready": False, "hash": None}
 
     def workarea_x11():
         display = Gdk.Display.get_default()
@@ -1138,6 +1142,8 @@ def main(argv=None):
         else:
             view.set_zoom_level(1.0)
             win.unfullscreen()
+        if cinny["view"] is not None:
+            cinny["view"].set_zoom_level(view.get_zoom_level())
 
     def show(level, url=None):
         level = max(0, min(LEVELS - 1, level))
@@ -1267,6 +1273,116 @@ def main(argv=None):
                 show_dashboard()
         return False
 
+    # Messages is Cinny in a view of its own, stacked over the cockpit view. WebKitGTK
+    # keeps a cross-origin frame's localStorage and IndexedDB in memory only, so Cinny
+    # inside the cockpit's frame signed in as a new Matrix device on every restart
+    # (docs/MESSAGING.md B13, DECISIONS.md D.81). As a top-level view in the same
+    # persistent web context its storage is saved. The cockpit's `cockpit/chat.js`
+    # posts {"cinny": {"base", "rect": [x, y, w, h] | null, "hash", "token", "off"}}:
+    # the dialog's content box in device pixels (null: hidden), a room to open, and
+    # the sign-in answer. The view is made on the first rect, then only shown and
+    # hidden, so Cinny keeps syncing with the dialog closed or the window an orb.
+    def cinny_path():
+        return urllib.parse.urlsplit(cinny["view"].get_uri() or "").path
+
+    def cinny_js(source):
+        cinny["view"].run_javascript(source, None, None, None)
+
+    def cinny_hide():
+        v = cinny["view"]
+        if v is not None and v.get_visible():
+            v.hide()
+            view.grab_focus()
+
+    def cinny_apply_hash():
+        if cinny["ready"] and cinny["hash"]:
+            cinny_js(f"location.hash = {json.dumps(cinny['hash'])}")
+            cinny["hash"] = None
+
+    def cinny_answer(token=None, off=None):
+        """Hand the sign-in answer to the start page, and only while it is the page."""
+        if cinny["view"] is None or cinny_path() != "/hai-start.html":
+            return
+        if isinstance(token, str):
+            cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
+        else:
+            cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
+
+    def on_cinny_message(_manager, message):
+        """The start page asks to be signed in; the cockpit page holds the means to."""
+        try:
+            asked = json.loads(message.get_js_value().to_json(0))
+        except (ValueError, AttributeError):
+            return
+        if not (isinstance(asked, dict) and asked.get("login") is True
+                and cinny_path() == "/hai-start.html"):
+            return
+        if ui["level"] != 1:
+            return cinny_answer(off="Open the cockpit to sign Messages in.")
+        view.run_javascript(
+            "window.haiChat ? window.haiChat.signIn() : window.webkit.messageHandlers.hai"
+            ".postMessage({cinny: {off: 'The cockpit has not loaded yet; reopen Messages.'}})",
+            None, None, None)
+
+    def on_cinny_load(v, event):
+        if event == WebKit2.LoadEvent.STARTED:
+            cinny["ready"] = False
+        elif event == WebKit2.LoadEvent.FINISHED:
+            cinny["ready"] = urllib.parse.urlsplit(v.get_uri() or "").path == "/"
+            cinny_apply_hash()
+
+    def make_cinny(base):
+        manager = WebKit2.UserContentManager()
+        manager.register_script_message_handler("haiCinny")
+        manager.connect("script-message-received::haiCinny", on_cinny_message)
+        # The same web context as the cockpit's: one persistent store on disk.
+        v = WebKit2.WebView(web_context=view.get_context(), user_content_manager=manager)
+        v.set_is_muted(args.mute)
+        v.set_background_color(Gdk.RGBA(0.1, 0.1, 0.1, 1))
+        v.set_zoom_level(view.get_zoom_level())
+        v.connect("decide-policy", on_policy)
+        v.connect("context-menu", lambda *_: True)
+        v.connect("load-changed", on_cinny_load)
+        v.set_halign(Gtk.Align.START)
+        v.set_valign(Gtk.Align.START)
+        v.set_no_show_all(True)
+        overlay.add_overlay(v)
+        cinny["view"] = v
+        v.load_uri(f"{base}/hai-start.html")
+
+    def on_cinny(asked):
+        if ui["level"] != 1:
+            return
+        if "rect" in asked:
+            rect, base = asked["rect"], asked.get("base")
+            if rect is None:
+                cinny_hide()
+            elif (isinstance(rect, list) and len(rect) == 4 and isinstance(base, str)
+                  and all(isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0
+                          for n in rect)):
+                # Loopback only: this view carries a window-side message handler.
+                parts = urllib.parse.urlsplit(base)
+                if cinny["view"] is None:
+                    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
+                        return
+                    make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
+                               else f"http://{parts.hostname}")
+                x, y, w, h = (int(round(n / win.get_scale_factor())) for n in rect)
+                v = cinny["view"]
+                v.set_margin_start(x)
+                v.set_margin_top(y)
+                v.set_size_request(w, h)
+                if not v.get_visible():
+                    v.show()
+                    v.grab_focus()
+        if isinstance(asked.get("hash"), str) and asked["hash"].startswith("/"):
+            cinny["hash"] = asked["hash"]
+            cinny_apply_hash()
+        if isinstance(asked.get("token"), str):
+            cinny_answer(token=asked["token"])
+        elif "off" in asked:
+            cinny_answer(off=asked["off"])
+
     # The page asks for the cockpit; the window is what can grow to hold it.
     # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
     # and {"hole": [x, y, w, h] | null} for its button drawn over the orb,
@@ -1307,6 +1423,8 @@ def main(argv=None):
             show_toast(asked["toast"])
         elif isinstance(asked.get("terminal"), str):
             open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
+        elif isinstance(asked.get("cinny"), dict):
+            on_cinny(asked["cinny"])
         elif asked.get("placed") is True:
             unblank()  # the cockpit's panels are laid out: see `on_load`
         elif isinstance(asked.get("music"), dict) and music is not None:
@@ -1420,6 +1538,9 @@ def main(argv=None):
         return False
 
     def on_load(_view, event):
+        # A new cockpit document has no Messages dialog open: the view over it goes.
+        if event == WebKit2.LoadEvent.STARTED:
+            cinny_hide()
         # Only a finished load earns a screenshot, so a missing file is a failed
         # page and not a slow one.
         if event != WebKit2.LoadEvent.FINISHED:

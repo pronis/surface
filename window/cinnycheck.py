@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Messages keeps its storage across a window restart (docs/MESSAGING.md B13, D.81).
+
+The real hai_window.py and the real cockpit/chat.js, on a virtual display. Cinny's
+origin is a probe server on a port of its own (chat.js's `?cinny=` override) whose
+/hai-start.html counts in localStorage and IndexedDB and reports each count back.
+The window opens, Messages opens, the counters are read; the window process is
+killed and started again on the same data directory; they are read again. Expected
+1 then 2 for both. A cross-origin frame in this WebKitGTK counted 1 then 1.
+
+Also proved on the same run, because they travel the same seam: typing reaches the
+Cinny view (only its length is reported, never the text), and the sign-in hand-off
+reaches the start page from the gateway's `/matrix` socket (only whether the token
+matched is reported).
+
+Launched by check.sh under xvfb-run with the system python3 (the one with GTK).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import http.server
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+import websockets
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(os.environ.get("CINNYCHECK_ROOT", HERE.parent))
+SIZE = (240, 300)
+DASHBOARD = (1000, 640)
+LOGIN_TOKEN = "probe-login-token"
+
+#: Stands in for the cockpit around the real chat.js: the same ids, a toggle in the
+#: corner, a dialog with a frame in it. It posts {placed} as the real one does.
+COCKPIT = b"""<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;height:100%;background:#111}
+#chat-toggle{position:fixed;left:0;top:0;width:80px;height:50px}
+#chat{width:600px;height:360px;padding:0;border:0}
+#chat-frame{width:560px;height:280px;border:0}</style></head><body>
+<button id="chat-toggle">Messages</button>
+<dialog id="chat"><section><button id="chat-close">Close</button>
+<button id="chat-connect">Connect</button><div id="connect" hidden></div>
+<iframe id="chat-frame"></iframe></section></dialog>
+<script src="keyboard.js"></script>
+<script type="module">import { initChat } from "./chat.js"; initChat();
+window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });</script>
+</body></html>"""
+
+#: Cinny's origin: counts, asks to be signed in, and reports. Never the typed text
+#: and never the token itself.
+PROBE = b"""<!doctype html><html><body style="background:#223"><input id="t" autofocus>
+<script>
+const report = (path) => fetch(path).catch(() => {});
+const idb = indexedDB.open("probe", 1);
+idb.onupgradeneeded = () => idb.result.createObjectStore("s");
+idb.onsuccess = () => {
+  const store = () => idb.result.transaction("s", "readwrite").objectStore("s");
+  const get = store().get("n");
+  get.onsuccess = () => {
+    const n = (get.result || 0) + 1;
+    store().put(n, "n").onsuccess = () => {
+      const ls = Number(localStorage.getItem("n") || 0) + 1;
+      localStorage.setItem("n", String(ls));
+      report(`/report?ls=${ls}&idb=${n}`);
+    };
+  };
+};
+document.getElementById("t").addEventListener("input",
+  (e) => report(`/typed?len=${e.target.value.length}`));
+window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`);
+window.haiCinnyOff = () => report("/token?ok=off");
+window.webkit?.messageHandlers?.haiCinny?.postMessage({ login: true });
+</script></body></html>""" % LOGIN_TOKEN.encode()
+
+seen: dict = {}
+failures: list[str] = []
+
+
+def check(ok: bool, message: str) -> None:
+    print(("ok   " if ok else "FAIL ") + message, flush=True)
+    if not ok:
+        failures.append(message)
+
+
+def run(*cmd: str) -> str:
+    return subprocess.run(cmd, capture_output=True, timeout=10).stdout.decode(errors="replace")
+
+
+def until(fn, seconds: float = 10.0):
+    deadline = time.time() + seconds
+    value = fn()
+    while not value and time.time() < deadline:
+        time.sleep(0.1)
+        value = fn()
+    return value
+
+
+class Cockpit(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - the stdlib's name
+        if self.path.startswith("/cinnycheck.html"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(COCKPIT)
+            return
+        super().do_GET()
+
+    def log_message(self, *_args):
+        pass
+
+
+class Probe(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - the stdlib's name
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/hai-start.html":
+            body, kind = PROBE, "text/html"
+        else:
+            seen.setdefault(url.path, []).append(dict(urllib.parse.parse_qsl(url.query)))
+            body, kind = b"ok", "text/plain"
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_gateway() -> int:
+    """The gateway's `/matrix` socket, reduced to minting one login token."""
+    ready: dict = {}
+
+    async def handler(connection):
+        await connection.recv()  # the page's token frame
+        await connection.send(json.dumps({"type": "matrix.ready"}))
+        frame = json.loads(await connection.recv())
+        await connection.send(json.dumps({"id": frame["id"], "status": 200,
+                                          "body": json.dumps({"login_token": LOGIN_TOKEN})}))
+        await connection.wait_closed()
+
+    async def main():
+        async with websockets.serve(handler, "127.0.0.1", 0) as server:
+            ready["port"] = server.sockets[0].getsockname()[1]
+            await asyncio.Future()
+
+    threading.Thread(target=lambda: asyncio.run(main()), daemon=True).start()
+    return until(lambda: ready.get("port"), 10)
+
+
+def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: str):
+    token_file = state / "token"
+    token_file.write_text("cinnycheck")
+    base = f"http://127.0.0.1:{cockpit}"
+    page = (f"{base}/cinnycheck.html?gw=ws://127.0.0.1:{gw}"
+            f"&cinny=http://127.0.0.1:{probe}")
+    log = open(state / f"{name}.log", "w")  # noqa: SIM115 - outlives this call
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "window" / "hai_window.py"),
+         "--url", f"{base}/avatar/index.html", "--cockpit-url", page,
+         "--token-file", str(token_file),
+         "--size", f"{SIZE[0]}x{SIZE[1]}", "--margin", "0", "--mute",
+         "--dashboard-size", f"{DASHBOARD[0]}x{DASHBOARD[1]}", "--exit-after", "300"],
+        stdout=log, stderr=subprocess.STDOUT,
+        env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1",
+                 # The one persistent store both runs share, and never the owner's.
+                 XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache"),
+                 HAI_WINDOW_STATE=str(state / "window.json")),
+    )
+    wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)
+    if not wid:
+        proc.kill()
+        raise SystemExit(f"FAIL window never mapped: {(state / f'{name}.log').read_text()[-1500:]}")
+    def geometry():
+        out = run("xdotool", "getwindowgeometry", "--shell", wid[0])
+        return {k: int(v) for k, v in (line.split("=") for line in out.split() if "=" in line)}
+
+    g = geometry()
+    run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30),
+        "click", "1")
+    until(lambda: geometry()["WIDTH"] == DASHBOARD[0], 30)
+    time.sleep(1.5)  # the cockpit page's module has run
+    g = geometry()
+    return proc, g["X"], g["Y"]
+
+
+def open_messages(x: int, y: int) -> None:
+    run("xdotool", "mousemove", "--sync", str(x + 40), str(y + 25), "click", "1")
+
+
+def main() -> int:
+    state = pathlib.Path(tempfile.mkdtemp(prefix="cinnycheck-"))
+    cockpit = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(Cockpit, directory=str(ROOT / "cockpit")))
+    probe = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Probe)
+    for s in (cockpit, probe):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    gw = start_gateway()
+    counts = []
+    for n in (1, 2):
+        seen.clear()
+        proc, x, y = open_window(
+            state, cockpit.server_address[1], probe.server_address[1], gw, f"run{n}")
+        try:
+            open_messages(x, y)
+            got = until(lambda: seen.get("/report"), 20)
+            counts.append((got[0]["ls"], got[0]["idb"]) if got else None)
+            if n == 1:
+                run("xdotool", "type", "--delay", "40", "abc")
+                typed = until(lambda: seen.get("/typed"), 5)
+                check(bool(typed) and typed[-1]["len"] == "3",
+                      f"typing reaches the Cinny view (length only): {typed and typed[-1]}")
+                tok = until(lambda: seen.get("/token"), 5)
+                check(bool(tok) and tok[0]["ok"] == "true",
+                      f"the sign-in hand-off reached the start page with the minted token: {tok}")
+            time.sleep(3)  # WebKit flushes localStorage on a timer
+        finally:
+            proc.terminate()  # by PID, as a service restart does
+            proc.wait(15)
+    check(counts == [("1", "1"), ("2", "2")],
+          f"Cinny's localStorage and IndexedDB count 1 then 2 across a window restart: {counts}")
+    print("FAIL" if failures else "ok   Messages check passed", flush=True)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

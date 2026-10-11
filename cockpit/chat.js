@@ -1,15 +1,26 @@
-/* Messages: Cinny, a ready-made Matrix web client, in an iframe inside the #chat
-   dialog. This module owns that iframe and the one hand-off it needs: signing Cinny
-   in as the owner without the page ever holding the Matrix token or password.
+/* Messages: Cinny, a ready-made Matrix web client, shown over the #chat dialog. This
+   module places it and owns the one hand-off it needs: signing Cinny in as the owner
+   without the page ever holding the Matrix token or password.
+
+   In the HAI window (the `hai` message handler exists) Cinny is a view of its own,
+   outside this document, because WebKitGTK keeps a cross-origin frame's storage in
+   memory only and Cinny would sign in as a new device on every restart (D.81). The
+   empty #chat-frame is then only a marker: on open, resize and close this posts the
+   window {cinny: {base, rect: [x, y, w, h] | null}} (device pixels, null to hide) and
+   the window places its view there. A room to open is {cinny: {hash}}. Sign-in: Cinny's
+   /hai-start.html asks the window, which calls `window.haiChat.signIn()`; that mints
+   the token and posts {cinny: {token}} or {cinny: {off}} back, and the window hands it
+   to the start page. In a plain browser there is no window, so the frame is a real
+   iframe and the same hand-off runs over postMessage, as below.
 
    Contract with Cinny's own origin (default http://127.0.0.1:18708, `?cinny=` overrides):
-   its /hai-start.html goes straight to Cinny when already signed in, else posts
-   {type:"hai-cinny:login"} to its parent. We then ask the gateway's `/matrix` socket
+   its /hai-start.html goes straight to Cinny when already signed in, else asks to be
+   signed in. We then ask the gateway's `/matrix` socket
    (matrix_tunnel.py, which adds the owner's token and answers the password stage) for
-   a one-time login token, and post {type:"hai-cinny:token", token} back to that
-   origin only; or {type:"hai-cinny:off", reason} when Messages is off or anything
-   failed. A token is minted only on request, never logged, and the socket is closed
-   straight after.
+   a one-time login token and give it back to that page only (the frame: postMessage
+   {type:"hai-cinny:token", token} to that origin; or {type:"hai-cinny:off", reason}
+   when Messages is off or anything failed). A token is minted only on request, never
+   logged, and the socket is closed straight after.
 
    The frame loads on the first open of the dialog, never at page start. Only a
    message whose source is the frame's window and whose origin is Cinny's is believed.
@@ -60,19 +71,31 @@ async function bridgeOp(op, extra = {}) {
   return r.result;
 }
 
-async function signIn(frame) {
-  const reply = (msg) => frame.contentWindow?.postMessage(msg, cinnyOrigin);
+const hosted = Boolean(window.webkit?.messageHandlers?.hai);
+const toWindow = (cinny) => window.webkit.messageHandlers.hai.postMessage({ cinny });
+
+/** A one-time Matrix login token: {token}, or {off: sentence} when it could not be had. */
+async function mint() {
   try {
     const r = await ask("POST", "/_matrix/client/v1/login/get_token", "{}");
     if (r.error) throw new Error("The Messages server did not answer.");
     if (r.status !== 200) throw new Error(`The Messages server refused to sign Cinny in (HTTP ${r.status}).`);
     const loginToken = JSON.parse(r.body).login_token;
     if (!loginToken) throw new Error("The Messages server gave no sign-in token.");
-    reply({ type: "hai-cinny:token", token: loginToken });
+    return { token: loginToken };
   } catch (err) {
-    reply({ type: "hai-cinny:off", reason: err.message || "Messages could not sign in." });
+    return { off: err.message || "Messages could not sign in." };
   }
 }
+
+async function signInFrame(frame) {
+  const a = await mint();
+  frame.contentWindow?.postMessage(
+    a.token ? { type: "hai-cinny:token", token: a.token } : { type: "hai-cinny:off", reason: a.off }, cinnyOrigin);
+}
+
+/** Called by the window when Cinny's start page asks to be signed in. */
+window.haiChat = { signIn: async () => toWindow(await mint()) };
 
 const RISK = { low: "Low risk", medium: "Medium risk", high: "High risk", unavailable: "Unavailable" };
 
@@ -105,7 +128,8 @@ function initConnect(root, frame) {
   let mode = "list", timer = 0, shown = "", flash = "";
   const show = (on) => { view.hidden = !on; frame.hidden = on; toggle.textContent = on ? "Back to messages" : "Connect a network"; };
   const openRoom = (room) => {
-    frame.src = `${cinnyBase}/#/direct/${encodeURIComponent(room)}/`;
+    const path = `/direct/${encodeURIComponent(room)}/`;
+    if (hosted) toWindow({ hash: path }); else frame.src = `${cinnyBase}/#${path}`;
     show(false);
   };
   const fail = (box, err) => { box.textContent = err.message || "Something went wrong."; box.className = "connect-status bad"; };
@@ -261,10 +285,27 @@ export function initChat() {
   $("chat-close")?.addEventListener("click", () => root.close());
   window.addEventListener("message", (ev) => {
     if (ev.source !== frame.contentWindow || ev.origin !== cinnyOrigin) return;
-    if (ev.data?.type === "hai-cinny:login") signIn(frame);
+    if (ev.data?.type === "hai-cinny:login") signInFrame(frame);
   });
+  /** Tell the window where the dialog's content is, or that it is gone. */
+  let placed = "";
+  const place = () => {
+    if (!hosted) return;
+    const r = frame.getBoundingClientRect();
+    const d = window.devicePixelRatio || 1;
+    const rect = root.open && r.width > 0 && r.height > 0
+      ? [r.x, r.y, r.width, r.height].map((v) => Math.max(0, Math.round(v * d))) : null;
+    const key = JSON.stringify(rect);
+    if (key === placed) return;
+    placed = key;
+    toWindow({ base: cinnyBase, rect });
+  };
+  new ResizeObserver(place).observe(frame);
+  window.addEventListener("resize", place);
+  root.addEventListener("close", place);
   $("chat-toggle")?.addEventListener("click", () => {
     if (!root.open) { root.showModal(); resume(); }
-    if (!frame.getAttribute("src")) frame.src = `${cinnyBase}/hai-start.html`;
+    if (hosted) place();
+    else if (!frame.getAttribute("src")) frame.src = `${cinnyBase}/hai-start.html`;
   });
 }

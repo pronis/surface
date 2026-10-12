@@ -161,7 +161,8 @@ function initConnect(root, frame) {
     const back = el("button", "connect-back", "All networks");
     back.type = "button";
     back.addEventListener("click", () => list());
-    const go = el("button", "connect-go", "I understand, show the QR code");
+    const go = el("button", "connect-go",
+      r.qr === false ? "I understand, start signing in" : "I understand, show the QR code");
     go.type = "button"; go.dataset.focus = `${r.key}:confirm`;
     go.addEventListener("click", () => openBot(r, true));
     view.replaceChildren(back, el("h3", null, `Link your ${r.name} account`), safety());

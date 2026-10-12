@@ -51,6 +51,14 @@
   background: var(--accent); animation: caret .8s steps(1) infinite;
 }
 @keyframes caret { 50% { opacity: 0; } }
+/* Under the greeting: Prospects, Focus point and the owner's own links. */
+.dawn-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 2px 0 6px; }
+.dawn-links[hidden] { display: none; }
+.dawn-link {
+  font: 400 var(--fs-2) var(--sans); color: var(--dim); text-decoration: none;
+  border-bottom: 1px solid var(--hair);
+}
+.dawn-link:hover, .dawn-link:focus-visible { color: var(--ink); border-bottom-color: var(--accent); }
 .dawn-brief { margin: 6px 0 10px; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
 
 /* The local model's direction and the day's quote: quieter than the greeting,
@@ -153,6 +161,25 @@ body[data-phase="dusk"] .dawn {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
+/* Suggested events (prospects.py): apart from the calendar, each with its answer. */
+.agenda #agenda-list { flex: none; overflow: visible; }
+.agenda .suggest-list { flex: 1; min-height: 0; margin-top: 8px; }
+.mail-row.suggested .mail-from::after { content: " ✦"; color: rgba(var(--violet), .8); }
+.suggest { position: relative; padding-right: 64px; border-left-color: rgba(var(--violet), .45); }
+.suggest.accepted { padding-right: 36px; }
+.suggest-title { text-decoration: none; }
+.suggest-title:hover { text-decoration: underline; }
+.suggest-score { flex: none; font: 500 var(--fs-1) var(--sans); color: rgba(var(--violet), .95); }
+.suggest-why { margin: 3px 0 0; font: 400 var(--fs-1)/1.4 var(--sans); color: var(--dim); }
+.suggest-why:empty { display: none; }
+.suggest-answer { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.suggest-answer button, .suggest-undo {
+  width: 26px; height: 26px; border-radius: var(--r-s); cursor: pointer; padding: 0;
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink); font: 500 var(--fs-2) var(--sans);
+}
+.suggest-undo { position: absolute; top: 5px; right: 6px; color: var(--dim); }
+.suggest-yes:hover, .suggest-yes:focus-visible { background: rgba(var(--teal), .26); }
+.suggest-no:hover, .suggest-no:focus-visible { background: rgba(var(--amber), .22); }
 .mail-note { margin: 8px 12px 10px; font-size: var(--fs-1); color: var(--dim); line-height: 1.5; }
 .mail-note:empty, .mail-note[hidden] { display: none; }
 /* 24px in on the right: WebKitGTK's overlay scrollbar takes the last 21px of a scrolling panel. */

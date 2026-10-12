@@ -378,7 +378,12 @@ JOBS_VIEW = {
          "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None,
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
+        # A job that declares a model gets the tier picker (jobs.py's `model`).
+        {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
+         "min_interval": "7d", "priority": 0, "status": "", "at": None, "ran_at": None,
+         "model": "sonnet"},
     ],
+    "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
 }
@@ -415,7 +420,20 @@ MORNING_VIEW = {
               "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}]},
     "weather": {"temp": 18, "sky": "drizzle", "high": 23, "low": 15, "rain": 100,
                 "sunset": "19:07"},
+    # prospects.read's shape: a model's markup and a hostile link prove both render inert.
+    "prospects": {"pending": [
+        {"id": "p1", "title": "<b>BruSec</b> meetup", "url": "https://brusec.example/",
+         "date": "2026-10-20", "start": "19:00", "where": "Brussels", "cost": "free",
+         "score": 9, "why": "<i>your</i> meetup", "status": "pending"},
+        {"id": "p2", "title": "Serres Royales", "url": "javascript:alert(1)",
+         "date": "2026-10-25", "score": 7, "status": "pending"}],
+        "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
+                      "date": "2026-10-30", "status": "accepted"}]},
+    "links": [{"label": "Prospects", "href": "obsidian://open?vault=v&file=Prospects"},
+              {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
 }
+#: The answers the page sent the fake gateway ({type:"prospects.answer"}).
+PROSPECT_ANSWERS: list[tuple[str, str]] = []
 
 
 #: What the fake gateway answers {type:"setup"} with: a box whose installer
@@ -884,6 +902,8 @@ class Handler(BaseHTTPRequestHandler):
                             job["enabled"] = change["enabled"]
                         if "priority" in change:
                             job["priority"] = change["priority"]
+                        if "model" in change:
+                            job["model"] = change["model"]
                     # jobs.py answers in running order, so the page must take the
                     # order it is given rather than the one it drew before.
                     view["jobs"].sort(key=lambda job: -job["priority"])
@@ -954,6 +974,13 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "mail.seen":
                 MAIL_SEEN.append(message)
+                continue
+            if message.get("type") == "prospects.answer":
+                PROSPECT_ANSWERS.append((message["id"], message["status"]))
+                left = [e for e in MORNING_VIEW["prospects"]["pending"] if e["id"] != message["id"]]
+                reply = {"type": "CUSTOM", "name": "prospects.read",
+                         "value": {**MORNING_VIEW["prospects"], "pending": left}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
                 MAIL_CONNECTS.append(message)
@@ -2994,8 +3021,8 @@ def main() -> int:
         jobs_rows = until(
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
-            lambda ids: ids == ["dream-tick", "observe"], 5)
-        if jobs_rows != ["dream-tick", "observe"]:
+            lambda ids: ids == ["dream-tick", "observe", "prospect-event"], 5)
+        if jobs_rows != ["dream-tick", "observe", "prospect-event"]:
             return fail(f"the background panel did not list the jobs: {jobs_rows}")
         cdp.evaluate("document.querySelector('#jobs-list .job input[type=checkbox]').click()")
         until(lambda: jobs_frames, bool, 5)
@@ -3023,8 +3050,21 @@ def main() -> int:
         ranked = until(
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
-            lambda ids: ids == ["observe", "dream-tick"], 5)
-        if ranked != ["observe", "dream-tick"]:
+            lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
+        # The tier picker: shown only on the job that declares a model, and a pick
+        # leaves as a jobs.save naming that tier.
+        pickers = cdp.evaluate("[...document.querySelectorAll('#jobs-list select.job-model')]"
+                               ".map(s => [s.closest('.job').querySelector('b').textContent,"
+                               " s.value, [...s.options].map(o => o.value)])")
+        if pickers != [["prospect-event", "sonnet", ["ctx-local", "haiku", "sonnet", "opus"]]]:
+            return fail(f"the model picker is not on prospect-event alone: {pickers}")
+        cdp.evaluate("(() => { const s = document.querySelector('#jobs-list select.job-model');"
+                     " s.value = 'haiku'; s.dispatchEvent(new Event('change')); })()")
+        picked = until(lambda: jobs_frames[-1].get("change"),
+                       lambda c: c == {"job": "prospect-event", "model": "haiku"}, 5)
+        if picked != {"job": "prospect-event", "model": "haiku"}:
+            return fail(f"picking a tier sent no jobs.save naming it: {picked}")
+        if ranked != ["observe", "dream-tick", "prospect-event"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
         # A job steered by a config file says what it looks for, and its Edit
         # opens that file as source in the library's own editor.
@@ -3622,6 +3662,11 @@ def main() -> int:
             " clock: document.getElementById('dawn-clock').textContent,"
             " agenda: [...document.querySelectorAll('#agenda-list .mail-top')]"
             "  .map((r) => r.textContent),"
+            # The day's last row stands above the suggestions, never scrolled under them.
+            " agenda_whole: (() => { const rows = document.querySelectorAll('#agenda-list .mail-row'),"
+            "  last = rows[rows.length - 1].getBoundingClientRect(),"
+            "  under = document.getElementById('suggest-list').getBoundingClientRect();"
+            "  return last.height > 0 && last.bottom <= under.top + 1; })(),"
             " weather: document.getElementById('dawn-weather').textContent,"
             " quote_shown: (() => { const q = document.getElementById('direction-quote')"
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
@@ -3700,6 +3745,35 @@ def main() -> int:
         if dawn["agenda"] != ["Birthdayall day", "<i>Standup</i>09:00–09:15",
                               "renew passportsince 10-01"]:
             return fail(f"the agenda did not list the day's events and due tasks: {dawn}")
+        if not dawn["agenda_whole"]:
+            return fail("the agenda's last row is hidden under the suggestions")
+        # Suggested events sit under the agenda as text, a bad link drawn without
+        # its href; ✓ is the thing under its own centre and sends the answer.
+        suggest = until(lambda: cdp.evaluate(
+            "(() => { const l = document.getElementById('suggest-list');"
+            " const yes = l.querySelector('.suggest[data-id=\"p1\"] .suggest-yes');"
+            " yes.scrollIntoView({block: 'center', behavior: 'instant'});"
+            " const r = yes.getBoundingClientRect();"
+            " return {shown: !l.hidden && l.checkVisibility(),"
+            " titles: [...l.querySelectorAll('.suggest-title')].map((a) => a.textContent),"
+            " hrefs: [...l.querySelectorAll('.suggest-title')].map((a) => a.getAttribute('href')),"
+            " injected: l.querySelectorAll('b, i').length,"
+            " sections: [...l.querySelectorAll('.mail-section')].map((s) => s.textContent),"
+            " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === yes,"
+            " links: [...document.querySelectorAll('#dawn-links a')].map((a) => a.textContent)}; })()"),
+            lambda d: d["shown"] and d["hit"], 5)
+        if (not suggest["shown"] or not suggest["hit"] or suggest["injected"]
+                or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]
+                or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
+                or suggest["sections"] != ["Suggested", "Coming up"]
+                or suggest["links"] != ["Prospects", "Focus point"]):
+            return fail(f"the suggestions or the links did not render as text: {suggest}")
+        cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
+        left = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#suggest-list .suggest')].map((r) => r.dataset.id)"),
+            lambda ids: "p1" not in ids, 5)
+        if PROSPECT_ANSWERS != [("p1", "accepted")] or left != ["p2", "a1"]:
+            return fail(f"accepting a suggestion did not answer it: {PROSPECT_ANSWERS} {left}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:

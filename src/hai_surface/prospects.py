@@ -1,0 +1,165 @@
+"""The Morning page's suggestions and its row of links under the clock.
+
+Suggestions are the events hai-os's `prospect-event` job found
+(`background/prospects.py` writes the store, docs/prospects.md). The page shows
+the ones still waiting for an answer, best and soonest first, and the owner
+accepts or refuses each; an accepted one joins the agenda on its day. Both sides
+take an flock on the store's `.lock` across read-modify-write, so an answer given
+while the job merges new finds is never lost.
+
+The links are the owner's ways out of the page: the vault's `Prospects` view (the
+clippings the prospecting jobs write), Focus point (`HAI_TASKS_FILE`) and any he
+adds in `HAI_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
+`https` and `obsidian` links pass: the variable is his, but a link the page draws
+is one click from running whatever its scheme opens.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+from datetime import date
+from pathlib import Path
+from urllib.parse import quote
+
+from . import notes
+
+LINKS_ENV = "HAI_MORNING_LINKS"
+#: The view of the clippings, written beside them on first read.
+VIEW = "Prospects.base"
+SAFE_LINK = re.compile(r"^(https?|obsidian)://", re.I)
+#: Pending suggestions shown at once: enough for a week, short enough to answer.
+MAX_PENDING = 25
+STATUSES = ("accepted", "refused", "pending")
+
+BASE = """filters:
+  and:
+    - file.inFolder("{folder}")
+    - file.hasTag("clippings")
+formulas:
+  kind: if(file.hasTag("prospect/find"), "find", "news")
+properties:
+  score:
+    displayName: Score
+  why:
+    displayName: Why
+views:
+  - type: table
+    name: Newest
+    order:
+      - file.name
+      - score
+      - formula.kind
+      - why
+      - created
+    sort:
+      - property: created
+        direction: DESC
+      - property: score
+        direction: DESC
+  - type: cards
+    name: Best
+    filters:
+      and:
+        - score >= 8
+    sort:
+      - property: score
+        direction: DESC
+"""
+
+
+class ProspectsError(ValueError):
+    """An answer the store cannot take, or a store that will not parse."""
+
+
+def state() -> Path:
+    return Path(os.environ.get("HAI_PROSPECT_STATE") or Path.home() / ".local/state/hai/prospect")
+
+
+def store_path() -> Path:
+    return state() / "events.json"
+
+
+def _load() -> dict:
+    try:
+        store = json.loads(store_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:
+        raise ProspectsError(f"{store_path()} does not parse: {exc}") from exc
+    if not isinstance(store, dict):
+        raise ProspectsError(f"{store_path()} is not an object")
+    return store
+
+
+def read(today: date | None = None) -> dict:
+    """The pending suggestions and the accepted events still to come, by id."""
+    day = (today or date.today()).isoformat()
+    store = _load()
+    upcoming = [{"id": k, **e} for k, e in store.items()
+                if isinstance(e, dict) and str(e.get("date", "")) >= day]
+    pending = sorted((e for e in upcoming if e.get("status") == "pending"),
+                     key=lambda e: (e["date"], -int(e.get("score") or 0)))[:MAX_PENDING]
+    accepted = sorted((e for e in upcoming if e.get("status") == "accepted"),
+                      key=lambda e: (e["date"], e.get("start") or ""))
+    return {"pending": pending, "accepted": accepted}
+
+
+def today_events(day: date) -> list[dict]:
+    """Accepted suggestions on `day`, in the agenda's event shape."""
+    try:
+        store = _load()
+    except ProspectsError:
+        return []  # the suggestions panel says what is wrong; the agenda stays drawn
+    out = []
+    for e in store.values():
+        if isinstance(e, dict) and e.get("status") == "accepted" and e.get("date") == day.isoformat():
+            start = e.get("start") or None
+            out.append({"title": str(e.get("title", "")), "all_day": start is None, "start": start,
+                        "end": e.get("end") or start, "suggested": True, "url": e.get("url")})
+    return out
+
+
+def answer(event_id: object, status: object) -> dict:
+    """The owner's answer to one suggestion; `pending` takes an answer back."""
+    if not isinstance(event_id, str) or not isinstance(status, str) or status not in STATUSES:
+        raise ProspectsError(f"an answer is an event id and one of {STATUSES}")
+    path = store_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        store = _load()
+        if not isinstance(store.get(event_id), dict):
+            raise ProspectsError("no such suggestion")
+        store[event_id]["status"] = status
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(json.dumps(store, indent=1, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    return read()
+
+
+def _uri(vault: Path, relative: str) -> str:
+    return f"obsidian://open?vault={quote(vault.name)}&file={quote(relative)}"
+
+
+def links() -> list[dict]:
+    """The row under the clock: Prospects, Focus point, then the owner's own."""
+    vault = notes.root()
+    out = []
+    folder = vault / os.environ.get("HAI_PROSPECTS_FOLDER", "Prospects")
+    if folder.is_dir():
+        view = folder / VIEW
+        if not view.exists():
+            # A view he edits in Obsidian is his from then on: written once, never again.
+            view.write_text(BASE.format(folder=folder.name), encoding="utf-8")
+        out.append({"label": "Prospects", "href": _uri(vault, f"{folder.name}/{VIEW}")})
+    tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
+    if tasks.suffix == ".md" and tasks.is_file() and tasks.resolve().is_relative_to(vault.resolve()):
+        out.append({"label": tasks.stem, "href": _uri(vault, tasks.resolve().relative_to(vault.resolve()).as_posix())})
+    for pair in os.environ.get(LINKS_ENV, "").split(";"):
+        label, _, href = pair.partition("|")
+        if label.strip() and SAFE_LINK.match(href.strip()):
+            out.append({"label": label.strip()[:40], "href": href.strip()})
+    return out

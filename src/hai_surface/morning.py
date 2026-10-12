@@ -31,14 +31,14 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from email.parser import BytesHeaderParser, BytesParser
 from email.policy import default as policy
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from hai_surface import agenda, mork, weather
+from hai_surface import agenda, mork, prospects, weather
 
 #: Who the greeting names. Unset, it greets nobody by name.
 OWNER_ENV = "HAI_OWNER_NAME"
@@ -89,8 +89,17 @@ def read(engine: dict | None = None) -> dict:
     owner = os.environ.get(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
     mail = read_mail(profile) if profile else {"profile": False, "accounts": []}
+    today = agenda.read(profile)
+    # An accepted suggestion is on the day's agenda like a calendar event.
+    today["events"] = sorted([*today["events"], *prospects.today_events(date.today())],
+                             key=lambda e: (not e["all_day"], e["start"] or ""))
+    try:
+        suggested = prospects.read()
+    except prospects.ProspectsError as exc:
+        suggested = {"error": str(exc), "pending": [], "accepted": []}
     return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),
-            "today": agenda.read(profile), "weather": weather.read()}
+            "today": today, "weather": weather.read(),
+            "prospects": suggested, "links": prospects.links()}
 
 
 def with_engine(mail: dict, engine: dict) -> dict:

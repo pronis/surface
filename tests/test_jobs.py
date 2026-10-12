@@ -143,3 +143,59 @@ def test_a_value_spread_over_lines_is_refused_rather_than_half_edited():
     text = '[jobs.x]\ngates = [\n  "afk",\n]\ntrigger = "idle"\n'
     with pytest.raises(JobsError):
         set_key(text, "jobs.x", "gates", ["change"])
+
+
+TIERS = """[roles]
+planner = "opus"
+
+[tiers.ctx-local]
+runner = "ctx"
+model = "local"
+
+[tiers.sonnet]
+runner = "claude"
+model = "sonnet"
+
+[tiers.gone]
+runner = "claude"
+model = "x"
+blocked = "retired"
+"""
+
+
+@pytest.fixture
+def picked(files, tmp_path):
+    jobs, dream = files
+    Path(jobs).write_text(JOBS + '\n[jobs.prospect-event]\nrepo = "x"\nentrypoint = "e.py"\n'
+                          'trigger = "idle"\nmodel = "sonnet"\n')
+    (tmp_path / "tiers.toml").write_text(TIERS)
+    return jobs, dream
+
+
+def test_a_job_that_names_a_model_offers_the_unblocked_tiers(picked):
+    view = read(*picked)
+    assert view["tiers"] == ["ctx-local", "sonnet"]
+    models = {j["id"]: j["model"] for j in view["jobs"]}
+    assert models == {"dream-tick": None, "observe": None, "prospect-event": "sonnet"}
+
+
+def test_picking_a_tier_rewrites_only_that_jobs_model_line(picked):
+    jobs, dream = picked
+    before = open(jobs).read()
+    view = save(jobs, dream, {"job": "prospect-event", "model": "ctx-local"})
+    assert {j["id"]: j["model"] for j in view["jobs"]}["prospect-event"] == "ctx-local"
+    assert open(jobs).read() == before.replace('model = "sonnet"', 'model = "ctx-local"')
+
+
+@pytest.mark.parametrize("change", [
+    {"job": "prospect-event", "model": "gone"},
+    {"job": "prospect-event", "model": "opus"},
+    {"job": "prospect-event", "model": 3},
+    {"job": "observe", "model": "sonnet"},
+])
+def test_a_tier_out_of_the_catalogue_or_for_a_modelless_job_is_refused(picked, change):
+    jobs, dream = picked
+    before = open(jobs).read()
+    with pytest.raises(JobsError):
+        save(jobs, dream, change)
+    assert open(jobs).read() == before

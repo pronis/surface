@@ -9,8 +9,9 @@ on every timer pass, so a save takes effect on the next pass with nothing to
 restart.
 
 What the page may change is a fixed list, validated here: whether a job is on,
-which gates it waits for, its cadence floor, its priority, and the dream tick's
-own numbers.
+which gates it waits for, its cadence floor, its priority, the model tier its
+model calls run on (a name out of `tiers.toml` beside the manifest, handed to
+the job as `HAI_JOB_MODEL`), and the dream tick's own numbers.
 `repo` and `entrypoint` are deliberately not on it: whoever can set those
 chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
 the trust panel (`dial.py`), not to this one.
@@ -48,6 +49,8 @@ DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
 
 #: Written by `runner.py` beside the manifest on every pass.
 STATUS_STORE = "jobs_status.json"
+#: `coder.py`'s tier catalogue, beside the manifest: the names a job's model may take.
+TIERS_FILE = "tiers.toml"
 
 
 #: A change the manifest cannot take, or a file that cannot be edited. One
@@ -84,6 +87,8 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "gates": [g for g in spec.get("gates") or [] if isinstance(g, str)],
             "min_interval": spec.get("min_interval") or "",
             "priority": _priority(spec.get("priority")),
+            # Absent for a job that calls no model; the panel offers no picker then.
+            "model": spec.get("model") if isinstance(spec.get("model"), str) else None,
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
@@ -94,6 +99,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
     rows.sort(key=lambda row: -row["priority"])
     return {
         "gates": list(GATES),
+        "tiers": _tiers(jobs_path),
         "jobs": rows,
         "dream": {"dial": gates.get("dial"), **{k: gates.get(k) for k in DREAM_KNOBS}},
     }
@@ -103,7 +109,7 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
     `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?,
-    "priority"?}` or
+    "priority"?, "model"?}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
     """
@@ -144,6 +150,15 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
             if isinstance(rank, bool) or not isinstance(rank, int) or not low <= rank <= high:
                 raise JobsError(f"priority is a whole number from {low} to {high}")
             todo.append((table, "priority", rank))
+        if "model" in change:
+            tier = change["model"]
+            # Only a job that already names a model gets one: the key is how a job
+            # says it reads HAI_JOB_MODEL, and a pick it ignores would be a lie.
+            if not isinstance(manifest[job].get("model"), str):
+                raise JobsError(f"{job} calls no model it lets you pick")
+            if not isinstance(tier, str) or tier not in _tiers(jobs_path):
+                raise JobsError(f"model is a tier out of {TIERS_FILE}")
+            todo.append((table, "model", tier))
 
     knobs = change.get("dream")
     if knobs is not None:
@@ -168,6 +183,17 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     for key, value in knob_edits:
         dreamfile.write(dream_toml, "operator.gates", key, value)
     return read(jobs_toml, dream_toml)
+
+
+def _tiers(jobs_path: Path) -> list[str]:
+    """The tier names a job may run on, in the catalogue's own order; none when the
+    catalogue is missing or unreadable, which leaves every pick refused."""
+    try:
+        raw = tomllib.loads((jobs_path.with_name(TIERS_FILE)).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    tiers = raw.get("tiers") or {}
+    return [name for name, spec in tiers.items() if isinstance(spec, dict) and not spec.get("blocked")]
 
 
 def _gates_table(doc: dict) -> dict:

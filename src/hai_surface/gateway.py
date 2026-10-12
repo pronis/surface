@@ -37,6 +37,7 @@ from hai_surface import (
     morning,
     notes,
     proposals,
+    prospects,
     research,
     setup,
     shutdown,
@@ -667,6 +668,11 @@ class Gateway:
             # An opened message marked read on its server (sources.mark_seen).
             self._background(self.private(
                 connection, "mail.marked", lambda: self.mark_seen(client, message)))
+        elif kind == "prospects.answer":
+            # The owner's yes or no to a suggested event (prospects.py): the
+            # cockpit's alone, like the mail the same page reads.
+            await self.private(connection, "prospects.read", lambda: self.answer_prospect(
+                client, message.get("id"), message.get("status")))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
@@ -967,6 +973,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not mark the mail read")
         return sources.mark_seen(self.config, message)
+
+    def answer_prospect(self, client, event_id, status):
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not answer a suggestion")
+        return prospects.answer(event_id, status)
 
     def read_day(self, client):
         if client.principal != COCKPIT:

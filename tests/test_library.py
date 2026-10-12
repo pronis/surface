@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 from pathlib import Path
@@ -210,7 +211,17 @@ def test_a_config_save_that_is_not_toml_never_reaches_disk(box, prospect):
     assert prospect.read_text() == PROSPECT
 
 
-def test_a_job_names_its_config_and_what_it_looks_for(box, prospect):
+@pytest.fixture
+def prospect_job(monkeypatch):
+    # No shipped job keeps an `interests` file since the prospect jobs moved to the
+    # vault (docs/prospects.md); the row's link to one is still a feature.
+    entry = next(e for e in library.MANIFEST if e.id == "prospect")
+    monkeypatch.setattr(library, "MANIFEST",
+                        [dataclasses.replace(entry, job="prospect") if e is entry else e
+                         for e in library.MANIFEST])
+
+
+def test_a_job_names_its_config_and_what_it_looks_for(box, prospect, prospect_job):
     assert library.job_config("prospect") == {
         "id": "prospect",
         "title": "prospect.toml",
@@ -219,7 +230,7 @@ def test_a_job_names_its_config_and_what_it_looks_for(box, prospect):
     assert library.job_config("stores") is None
 
 
-def test_a_job_whose_config_is_not_on_this_box_names_none(box):
+def test_a_job_whose_config_is_not_on_this_box_names_none(box, prospect_job):
     assert library.job_config("prospect") is None
 
 

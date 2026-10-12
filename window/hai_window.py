@@ -179,10 +179,11 @@ def external_url(uri):
 
     WebKitGTK drops a `target="_blank"` link unless the embedder handles it, so every
     such link in the cockpit (a network's terms, a reader source) did nothing. Only
-    http(s) leaves the window: a `file:` or `javascript:` link from a page never does.
+    http(s) and `obsidian:` (a vault note, opened in Obsidian) leave the window: a
+    `file:` or `javascript:` link from a page never does.
     """
     scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
-    return uri if scheme in ("http", "https") else None
+    return uri if scheme in ("http", "https", "obsidian") else None
 
 
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):

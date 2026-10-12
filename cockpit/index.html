@@ -516,6 +516,9 @@ try {
       </div>
     </div>
     <p id="dawn-hello" class="dawn-hello"></p>
+    <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
+         his own HAI_MORNING_LINKS (prospects.py links()). -->
+    <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
     <!-- The local model's direction for the day and the day's quote (morning.js, brief.py). -->
     <div id="direction" class="brief" aria-live="polite">
       <p class="brief-text"><span id="direction-text"></span>
@@ -565,6 +568,9 @@ try {
   <section class="panel mail agenda" data-surface="agenda">
     <h2>Agenda</h2>
     <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
+    <!-- Under the day: events prospect-event found, apart from the calendar, each
+         to accept or refuse; then the accepted ones still to come (prospects.py). -->
+    <ol id="suggest-list" class="mail-list suggest-list" hidden></ol>
     <!-- Evening only, in the agenda's place: today's remembered facts, each
          with a suggestion, for the owner to archive or keep (facts.py). -->
     <div id="memory" class="memory" hidden>

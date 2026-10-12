@@ -643,11 +643,97 @@ function renderAgenda(today) {
   const events = today?.events || [];
   const tasks = today?.tasks || [];
   if (events.length) items.push(node("li", "mail-section", "Calendar"));
-  for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`);
+  for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`, e.suggested ? " suggested" : "");
   if (tasks.length) items.push(node("li", "mail-section", "Due"));
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
   if (!items.length) items.push(node("li", "empty", "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
+}
+
+// -- suggestions and links -------------------------------------------------------
+
+const SHORT_DAY = { weekday: "short", day: "numeric", month: "short" };
+
+function shortDay(iso) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, SHORT_DAY);
+}
+
+// The store and HAI_MORNING_LINKS are checked server side; a page still never
+// draws a scheme it would not let leave the window.
+function link(href, text, cls) {
+  const a = node("a", cls, text);
+  if (!/^(https?|obsidian):\/\//i.test(String(href))) return a;
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+// Suggested events, apart from the calendar: each answered here, and an accepted
+// one joins the agenda on its day (prospects.py). Model text goes in as text only.
+function renderProspects(value) {
+  const list = $("suggest-list");
+  const items = [];
+  if (value?.error) items.push(node("li", "mail-note", value.error));
+  const pending = value?.pending || [];
+  const accepted = value?.accepted || [];
+  if (pending.length) items.push(node("li", "mail-section", "Suggested"));
+  for (const e of pending) {
+    const li = node("li", "mail-row suggest");
+    li.dataset.id = e.id;
+    const top = node("div", "mail-top");
+    top.append(link(e.url, e.title, "mail-from suggest-title"),
+      node("span", "mail-when", `${shortDay(e.date)}${e.start ? ` ${e.start}` : ""}`));
+    const bottom = node("div", "mail-bottom");
+    const facts = [e.where, e.cost, e.deadline && `book by ${e.deadline}`].filter(Boolean).join(" · ");
+    bottom.append(node("span", "mail-subject", facts || e.category || ""),
+      node("span", "suggest-score", `${e.score ?? "?"}/10`));
+    const why = node("p", "suggest-why", e.why || "");
+    const yes = node("button", "suggest-yes", "✓");
+    yes.type = "button";
+    yes.title = "Accept: put it on the agenda";
+    yes.onclick = () => send({ type: "prospects.answer", id: e.id, status: "accepted" });
+    const no = node("button", "suggest-no", "✗");
+    no.type = "button";
+    no.title = "Refuse: never suggest it again";
+    no.onclick = () => send({ type: "prospects.answer", id: e.id, status: "refused" });
+    const answer = node("div", "suggest-answer");
+    answer.append(yes, no);
+    li.append(top, bottom, why, answer);
+    items.push(li);
+  }
+  if (accepted.length) items.push(node("li", "mail-section", "Coming up"));
+  for (const e of accepted) {
+    const li = node("li", "mail-row suggest accepted");
+    li.dataset.id = e.id;
+    const top = node("div", "mail-top");
+    top.append(link(e.url, e.title, "mail-from suggest-title"),
+      node("span", "mail-when", `${shortDay(e.date)}${e.start ? ` ${e.start}` : ""}`));
+    const undo = node("button", "suggest-undo", "↶");
+    undo.type = "button";
+    undo.title = "Take the answer back";
+    undo.onclick = () => send({ type: "prospects.answer", id: e.id, status: "pending" });
+    top.append(undo);
+    li.append(top);
+    items.push(li);
+  }
+  list.replaceChildren(...items);
+  list.hidden = !items.length || document.body.dataset.phase === "dusk";
+}
+
+export function prospectsRead(value) {
+  if (value.error) {
+    console.warn("morning: answer not kept:", value.error);
+    return;
+  }
+  if (last) last.prospects = value;
+  renderProspects(value);
+}
+
+function renderLinks(links) {
+  const nav = $("dawn-links");
+  nav.replaceChildren(...(links || []).map((l) => link(l.href, l.label, "dawn-link")));
+  nav.hidden = !nav.childElementCount;
 }
 
 // -- the evening ---------------------------------------------------------------
@@ -673,6 +759,7 @@ function applyPhase() {
   const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk;
+  $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;
   if (dusk && send) { send({ type: "day" }); send({ type: "memory.review" }); askProposals(); }
   follow(document.body.dataset.mode);
@@ -1014,6 +1101,8 @@ export function morningRead(value) {
   renderMail(value.mail);
   send({ type: "mail.rank" });
   renderAgenda(value.today);
+  renderProspects(value.prospects);
+  renderLinks(value.links);
   renderWeather(value.weather);
   renderBrief();
   if (lastDay) renderDay(lastDay);

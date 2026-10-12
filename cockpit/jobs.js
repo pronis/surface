@@ -6,7 +6,8 @@
    Wire shapes (src/hai_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
-     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|priority?}}
+     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|priority?|model?}}
+        `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
      -> {"type":"jobs.save","change":{dream:{afk_minutes?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
    Nothing paints ahead of the write: every control shows what the gateway
@@ -56,7 +57,7 @@ function field(value, attrs, commit) {
   return input;
 }
 
-function jobRow(job, gates) {
+function jobRow(job, gates, tiers) {
   const row = node("div", "job" + (job.enabled ? "" : " off"));
   const head = node("div", "job-head");
   const label = node("label", "job-switch");
@@ -102,9 +103,25 @@ function jobRow(job, gates) {
   chips.append(node("span", "job-floor", "priority"), rank,
                node("span", "job-floor", "at most every"), floor,
                node("span", "job-ran", ran ? `last ran ${ran}` : "never ran"));
+  if (job.model != null) chips.append(node("span", "job-floor", "model"), modelPick(job, tiers));
   row.append(head, chips);
   if (job.config) row.append(focusLine(job.config));
   return row;
+}
+
+// The tier the job's model calls run on (background/tiers.toml). A tier the
+// catalogue no longer lists still shows, so the select never lies about the file.
+function modelPick(job, tiers) {
+  const pick = node("select", "job-model");
+  pick.title = "the model this job runs on — a tier from background/tiers.toml";
+  for (const t of tiers.includes(job.model) ? tiers : [job.model, ...tiers]) {
+    const opt = node("option", null, t);
+    opt.value = t;
+    pick.append(opt);
+  }
+  pick.value = job.model;
+  pick.onchange = () => save({ job: job.id, model: pick.value });
+  return pick;
 }
 
 // What a job's own config file steers it toward, and the way into that file:
@@ -134,7 +151,7 @@ function render(view) {
     host.append(node("p", "empty", "No jobs in background/jobs.toml."));
     return;
   }
-  for (const job of view.jobs) host.append(jobRow(job, view.gates || []));
+  for (const job of view.jobs) host.append(jobRow(job, view.gates || [], view.tiers || []));
 
   const dream = node("div", "job-dream");
   dream.append(node("h3", null, "Dream tick"));

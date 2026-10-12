@@ -1425,6 +1425,11 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 6em; }
 .jobs input.job-rank { width: 3.5em; }
+/* The tier a job's model calls run on (jobs.js modelPick), dressed like the replay's select. */
+.jobs select.job-model {
+  font: inherit; font-size: var(--fs-1); background: var(--layer-3); color: var(--ink);
+  border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 4px;
+}
 
 /* The agent gate panel (gate.js): the live bar as a dial, remembered rules as rows. */
 .gate { display: flex; flex-direction: column; gap: 7px; overflow: auto; font-size: var(--fs-2); }

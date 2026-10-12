@@ -30,7 +30,7 @@ import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
-import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, workRead } from "./morning.js";
+import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, prospectsRead, workRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -2138,6 +2138,8 @@ function custom(ev) {
     jobsSaved(value);
   } else if (ev.name === "morning.read") {
     morningRead(value);
+  } else if (ev.name === "prospects.read") {
+    prospectsRead(value);
   } else if (ev.name === "brief.read") {
     briefRead(value);
   } else if (ev.name === "mail.ranked") {

@@ -3655,7 +3655,8 @@ def main() -> int:
         add = until(lambda: cdp.evaluate(
             "(() => { const d = document.getElementById('mail-add'); d.open = true;"
             " const b = document.querySelector('#mail-add-form .mail-add-go');"
-            " b.scrollIntoView({block: 'center', behavior: 'instant'}); const r = b.getBoundingClientRect();"
+            " b.scrollIntoView({block: 'center', behavior: 'instant'});"
+            " const r = b.getBoundingClientRect();"
             " return {w: r.width, hit: document.elementFromPoint(r.x + r.width / 2,"
             "  r.y + r.height / 2) === b}; })()"), lambda a: a["w"] > 0 and a["hit"], 5)
         if not (add["w"] > 0 and add["hit"]):

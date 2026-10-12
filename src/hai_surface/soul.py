@@ -37,7 +37,7 @@ RULEBOOK_NOTE = "Work/Plans/HAI OS/Hai OS RULEBOOK.md"
 #: rule, so it never rides into the prompt and is put back on every mirror.
 NOTE_TAG = "#important"
 #: The composer beside the constitution (`machine/alignment/compose.py`), which
-#: splits it per audience into the engine's `personas/<audience>/` directories.
+#: splits it per reader and kind of work into the engine's `personas/` directories (D.84).
 #: Run as a process, not imported: it lives in another repo, and it is stdlib
 #: only, so any interpreter on this box can run it.
 COMPOSE_PY = "compose.py"
@@ -156,8 +156,8 @@ def _run_composer(*args: str, stdin: str | None = None) -> subprocess.CompletedP
 def check(text: str) -> None:
     """Refuse a constitution that cannot be composed, before it reaches disk.
 
-    A section with no `**Audience:**` line, or one naming an audience that does
-    not exist, would otherwise save fine and leave every persona directory stale
+    A section still carrying D.30's `**Audience:**` line, or a heading naming two
+    readers, would otherwise save fine and leave every persona directory stale
     at the previous edit — two disagreeing constitutions, with nothing inside a
     turn able to see it.
     """

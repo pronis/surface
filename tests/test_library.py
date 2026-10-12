@@ -14,14 +14,14 @@ from hai_surface.library import LibraryError
 SOUL = (
     "# SOUL.md\n\n"
     "## Priorities, in order\n\n"
-    "**Audience:** owner.\n\n"
+    "### Owner\n\n"
     "1. Do no harm.\n\n"
     "## The owner's rulebook\n\n"
-    "**Audience:** owner.\n\n"
+    "### Owner\n\n"
     "In his own words.\n\n"
     "Keep the source.\n"
 )
-USER = "# USER.md\n\n## Who\n\n**Audience:** owner.\n\nAlexandre.\n"
+USER = "# USER.md\n\n## Who\n\n### Owner\n\nAlexandre.\n"
 FACTS = "".join(json.dumps(r) + "\n" for r in (
     {"text": "The design review is on Thursday.", "source": "auto", "created_at": 1.0,
      "trust": "auto"},

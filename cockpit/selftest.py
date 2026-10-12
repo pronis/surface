@@ -1399,10 +1399,12 @@ OTHER_ROW_CLICK = """(() => {
 })()"""
 
 
-# Each activity row's mark: its text, and per notice the importance, colour and
-# spoken name; an error's and an approval's colour stand for red and amber.
+# Each activity row's mark: its text ("svg" for a notice's drawn icon), and per
+# notice the importance, colour and spoken name; an error's and an approval's
+# colour stand for red and amber.
 ROW_MARKS = """(() => {
-  const tags = [...document.querySelectorAll('#stream .row > .tag')];
+  const tags = [...document.querySelectorAll('#stream .row > .tag')]
+    .map(t => t.querySelector('svg') ? {textContent: 'svg'} : t);
   const colour = (k) => { const t = document.querySelector(`#stream .kind-${k} > .tag`);
     return t && getComputedStyle(t).color; };
   return {text: tags.map(t => t.textContent), error: colour('error'), approval: colour('approval'),
@@ -2330,17 +2332,38 @@ def main() -> int:
             send_frame(PAGE_SOCKET[0], json.dumps(
                 {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                  "value": {"app": f"app{level}", "summary": f"level {level}", "body": "",
-                           "importance": level, "id": 100 + level}}).encode(), mask=False)
+                           "importance": level, "id": 100 + level,
+                           # app2 is a messenger's (translate.is_message): a bubble.
+                           **({"message": True} if level == 2 else {})}}).encode(), mask=False)
         marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
         if not marks or len(marks["notice"]) != 4:
             return fail(f"four notices did not each get a row: {marks}")
         by_level = {n["rank"]: n for n in marks["notice"]}
         colours = {n["color"] for n in marks["notice"]}
-        if (any(len(t) != 1 for t in marks["text"]) or len(colours) != 4
+        if (any(len(t) != 1 and t != "svg" for t in marks["text"]) or len(colours) != 4
                 or by_level["3"]["color"] != marks["error"]
                 or by_level["2"]["color"] != marks["approval"]
-                or "for you" not in by_level["3"]["label"]):
+                or "for you" not in by_level["3"]["label"]
+                or not by_level["2"]["label"].startswith("message")
+                or not by_level["1"]["label"].startswith("notification")):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
+        # The filter beside the sort: the messages alone (app2), then every
+        # notice, then every row again; the count follows what shows.
+        shown = ("[...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility())"
+                 ".map(r => r.dataset.kind)"
+                 ".concat([document.getElementById('stream-count').textContent])")
+        everything = cdp.evaluate(shown)
+        cdp.evaluate("document.getElementById('stream-filter').click()")
+        only = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice", "1"], 5)
+        if only != ["notice", "1"]:
+            return fail(f"the messages filter did not leave the one message: {only}")
+        cdp.evaluate("document.getElementById('stream-filter').click()")
+        notices = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice"] * 4 + ["4"], 5)
+        if notices != ["notice"] * 4 + ["4"]:
+            return fail(f"the notices filter did not leave the four notices: {notices}")
+        cdp.evaluate("document.getElementById('stream-filter').click()")
+        if until(lambda: cdp.evaluate(shown), lambda v: v == everything, 5) != everything:
+            return fail("the filter did not come back to every row")
         # The line under the face holds the most personal notice not yet seen.
         top = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == "app3: level 3", 5)
         if top != "app3: level 3":

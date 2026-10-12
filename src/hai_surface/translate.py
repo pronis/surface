@@ -95,14 +95,20 @@ def importance(app: str, summary: str, body: str, urgency: int) -> int:
         return 3
     if urgency <= 0:
         return 0
+    if not is_message(app, body):
+        return 1
     origin = _ORIGIN.match(body or "")
     text = (body or "")[origin.end():] if origin else body or ""
+    return 2 if _SENDER.match(text) else 3
+
+
+def is_message(app: str, body: str) -> bool:
+    """Whether a notification comes from a messenger (MESSAGING), by app or web origin."""
+    origin = _ORIGIN.match(body or "")
     names = os.environ.get("HAI_MESSAGING_APPS")
     apps = [a.strip().lower() for a in names.split(",") if a.strip()] if names else MESSAGING
     where = f"{app} {origin.group(1) if origin else ''}".lower()
-    if not any(a in where for a in apps):
-        return 1
-    return 2 if _SENDER.match(text) else 3
+    return any(a in where for a in apps)
 
 
 class Translator:
@@ -231,6 +237,9 @@ class Translator:
             }
             value["importance"] = importance(
                 value["app"], value["summary"], value["body"], value["urgency"])
+            # A messenger's notice: the cockpit marks it with a bubble and can list it alone.
+            if is_message(value["app"], value["body"]):
+                value["message"] = True
             # The cockpit terminal it came from, when the daemon could tell
             # (dbus_daemon.py): what a click on the notification opens.
             if data.get("terminal"):

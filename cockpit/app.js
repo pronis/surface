@@ -496,6 +496,36 @@ function ahead(a, b) {
 const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", run: "▸", step: "›",
   tool: "◇", say: "❝", sense: "◉", panel: "▣", page: "▤" };
 const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
+/* A notice's mark says what sent it: a messenger (translate.is_message), a
+   cockpit terminal, or anything else. Drawn in currentColor, so the importance
+   colour still holds. */
+const svg = (d) => `<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor"`
+  + ` stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const NOTICE_ICON = {
+  message: ["message", svg("M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z")],
+  terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
+  notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
+};
+
+/* The filter beside the sort: every row, the messages alone, or every notice.
+   style.css hides the rest by #stream[data-filter]; the count follows. */
+const STREAM_FILTER = "hai.activity-filter";
+const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice" };
+let streamFilter = "all";
+try { const kept = localStorage.getItem(STREAM_FILTER); if (kept in FILTERS) streamFilter = kept; } catch { /* private mode */ }
+const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
+function filterStream() {
+  const btn = $("stream-filter");
+  btn.textContent = streamFilter;
+  btn.setAttribute("aria-pressed", String(streamFilter !== "all"));
+  el.stream.dataset.filter = streamFilter;
+  countStream();
+}
+$("stream-filter").addEventListener("click", () => {
+  const names = Object.keys(FILTERS);
+  streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
+  try { localStorage.setItem(STREAM_FILTER, streamFilter); } catch { /* private mode: this session only */ }
+  filterStream();
 
 function pushRow(kind, label, preview, ts, key, rank) {
   const li = node("li", "row kind-" + kind);
@@ -515,7 +545,7 @@ function pushRow(kind, label, preview, ts, key, rank) {
   // ponytail: under "priority" the trim drops the lowest-ranked rows, not the oldest.
   while (el.stream.children.length > MAX_ROWS) el.stream.lastElementChild.remove();
   if (key) rows.set(key, li);
-  el.streamCount.textContent = el.stream.children.length;
+  countStream();
   return li;
 }
 
@@ -1964,6 +1994,13 @@ function custom(ev) {
     const same = `${value.app || "hai"}\n${said}`;
     for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
     const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
+    const sender = value.message ? "message" : value.terminal ? "terminal" : "notice";
+    const tag = row.querySelector(".tag");
+    row.dataset.notice = sender;
+    tag.innerHTML = NOTICE_ICON[sender][1];
+    tag.title = `${NOTICE_ICON[sender][0]}, ${IMPORTANCE[rank] || rank}`;
+    tag.setAttribute("aria-label", tag.title);
+    countStream();
     Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,
       _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}` });
     fromTerminal(row, value.terminal, ev.timestamp);

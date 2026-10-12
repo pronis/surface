@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
-from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance
+from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance, is_message
 from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, bus, chunk
 
 AGENT = "agent-uuid-1"
@@ -221,7 +221,7 @@ def test_notification_rides_inside_ag_ui_undecided():
     assert custom["name"] == "notification"
     assert custom["value"] == {
         "app": "Signal", "summary": "New message", "body": "Ana: call at 4?", "urgency": 1,
-        "importance": 2,
+        "importance": 2, "message": True,
     }
 
 
@@ -261,6 +261,13 @@ def test_notification_importance_puts_a_direct_message_above_a_group():
     assert cases
     for args, want in cases:
         assert importance(*args) == want, args
+
+
+def test_is_message_names_a_messenger_by_app_or_web_origin():
+    assert is_message("Signal", "hi")
+    assert is_message("Brave", "web.whatsapp.com\n\nAna: ok")
+    assert not is_message("Brave", "shop.example\n\n50% off")
+    assert not is_message("Claude Code", "needs your permission")
 
 
 def test_notification_importance_reads_its_messengers_from_the_environment(monkeypatch):

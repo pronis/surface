@@ -400,3 +400,13 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
             finally:
                 module.read = original
     assert slow["count"] == 1
+
+
+def test_a_rename_outranks_the_ai_title_written_after_it(stores):
+    claude, _ = stores
+    path = claude_session(claude, "a", "f8503e97")
+    with path.open("a") as handle:
+        handle.write(json.dumps({"type": "custom-title", "customTitle": "my own name",
+                                 "sessionId": "f8503e97"}) + "\n")
+        handle.write(json.dumps({"type": "ai-title", "aiTitle": "a later guess"}) + "\n")
+    assert transcripts.sessions()[0]["title"] == "my own name"

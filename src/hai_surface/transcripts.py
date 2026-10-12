@@ -75,7 +75,7 @@ def _summary(path: Path) -> tuple[str | None, str | None]:
     lossily, and for a subagent it does not encode it at all.
     """
     size = path.stat().st_size
-    title = cwd = None
+    title = custom = cwd = None
     with path.open("rb") as handle:
         # The head holds oh-my-pi's title record and the first `cwd`, the tail
         # Claude Code's latest `ai-title`; between them is the transcript,
@@ -99,9 +99,13 @@ def _summary(path: Path) -> tuple[str | None, str | None]:
             )
             if isinstance(name, str) and name.strip():
                 title = name.strip()
+            # `/rename` writes `customTitle`; the owner's name outranks the
+            # `ai-title` Claude Code keeps rewriting after it.
+            if isinstance(record.get("customTitle"), str) and record["customTitle"].strip():
+                custom = record["customTitle"].strip()
             if cwd is None and isinstance(record.get("cwd"), str):
                 cwd = record["cwd"]
-    return title, cwd
+    return custom or title, cwd
 
 
 def _project(agent: str, path: Path, root: Path, cwd: str | None) -> str:

@@ -14,6 +14,11 @@ answers with the text of those a bridge can open. A plain `m.room.message` needs
 no decrypt. Anything unreadable, and any failure of the subprocess, leaves the
 notice at "New message".
 
+A reaction to one of the owner's messages is announced too ("reacted 👍 to your
+message"). The server marks reactions "don't notify", so each run first puts the
+`hai.reaction_to_owner` push rule, which only matches with Tuwunel's
+`msc3664_related_event_match` on (hai-texting `matrix.py` writes it).
+
 Contract (the cockpit page relies on exactly this):
 - Cockpit principal only: `{"type":"matrix.unread","count":N}` is sent to a
   cockpit socket on connect (only while N>0, so a page assumes 0) and again
@@ -54,11 +59,12 @@ from hai_surface.matrix_tunnel import PREFIX, _read
 
 log = logging.getLogger("hai_surface.matrix_notify")
 
-KINDS = ("m.room.message", "m.room.encrypted")
+KINDS = ("m.room.message", "m.room.encrypted", "m.reaction")
 UNREAD = "New message"
 MAX_CHARS = 200
 DECRYPT_COMMAND = "../hai-texting/.venv/bin/python -m hai_texting.cli matrix decrypt"
 DECRYPT_TIMEOUT_S = 20.0
+REACTION_RULE = "hai.reaction_to_owner"
 
 
 @dataclass
@@ -120,8 +126,24 @@ async def decrypt(events: list[dict]) -> list[dict | None]:
     return [g if isinstance(g, dict) and isinstance(g.get("body"), str) else None for g in got]
 
 
+def reaction_rule(owner: str) -> dict:
+    """Push rule: notify for a reaction to one of the owner's messages, and only those.
+
+    The server marks every reaction "don't notify" by default; no standard condition can
+    name the reacted-to event's sender, so this needs Tuwunel's MSC3664 evaluation on."""
+    return {"conditions": [
+        {"kind": "event_match", "key": "type", "pattern": "m.reaction"},
+        {"kind": "im.nheko.msc3664.related_event_match", "rel_type": "m.annotation",
+         "key": "sender", "pattern": owner}],
+        "actions": ["notify"]}
+
+
 def plain_text(content: dict) -> dict | None:
-    """The same shape `decrypt` answers with, for an unencrypted `m.room.message`."""
+    """The same shape `decrypt` answers with, for an unencrypted `m.room.message` or `m.reaction`."""
+    rel = content.get("m.relates_to")
+    if isinstance(rel, dict) and rel.get("rel_type") == "m.annotation" \
+            and isinstance(rel.get("key"), str):
+        return {"body": f"reacted {rel['key']} to your message", "msgtype": "m.reaction"}
     kind, body = content.get("msgtype") or "", content.get("body")
     if kind in ("m.text", "m.notice", "m.emote") and isinstance(body, str):
         return {"body": body, "msgtype": kind}
@@ -171,7 +193,7 @@ async def notices(http: httpx.AsyncClient, base: str, events: list[dict],
 
 async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
               on_read: Callable[[set[str]], Awaitable[None]]) -> None:
-    state, owner, cache = State(), "", {}
+    state, owner, cache, ruled = State(), "", {}, False
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
         token = _read("matrix-owner-token")
@@ -186,6 +208,10 @@ async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
                     owner = who.json().get("user_id", "") if who.status_code == 200 else ""
                 if not owner:
                     continue
+                if not ruled:  # once per run, so a box set up before the rule gets it too
+                    put = await http.put(f"{base}{PREFIX}v3/pushrules/global/override/"
+                                         f"{REACTION_RULE}", json=reaction_rule(owner))
+                    ruled = put.status_code == 200
                 got = await http.get(f"{base}{PREFIX}v3/notifications", params={"limit": 50})
                 if got.status_code != 200:
                     continue

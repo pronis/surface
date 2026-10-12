@@ -58,7 +58,7 @@ def served(tmp_path, monkeypatch):
     monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
     monkeypatch.setenv("HAI_MATRIX_POLL_S", "0.01")
     monkeypatch.setenv("HAI_DECRYPT_CLI", "/nonexistent/hai-texting")
-    box = {"notes": [n(10)], "auth": []}
+    box = {"notes": [n(10)], "auth": [], "rules": []}
 
     def handler(request: httpx.Request) -> httpx.Response:
         box["auth"].append(request.headers["authorization"])
@@ -66,6 +66,9 @@ def served(tmp_path, monkeypatch):
             return httpx.Response(200, json={"user_id": ME})
         if "/state/" in request.url.path:
             return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        if "/pushrules/" in request.url.path:
+            box["rules"].append((request.method, request.url.path, json.loads(request.content)))
+            return httpx.Response(200, json={})
         return httpx.Response(200, json={"notifications": box["notes"]})
 
     real = httpx.AsyncClient
@@ -95,6 +98,28 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
     assert said == [("sam", "sam", "New message", "$e20")]
     assert read[0] == set() and read[-1] == {"$e20"}
     assert set(served["auth"]) == {"Bearer tok"}
+
+
+async def test_the_loop_asks_the_server_once_to_notify_reactions_to_the_owner(served):
+    async def nothing(*_):
+        pass
+
+    task = asyncio.create_task(matrix_notify.run(nothing, nothing))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert served["rules"] == [(
+        "PUT", "/_matrix/client/v3/pushrules/global/override/hai.reaction_to_owner",
+        {"conditions": [
+            {"kind": "event_match", "key": "type", "pattern": "m.reaction"},
+            {"kind": "im.nheko.msc3664.related_event_match", "rel_type": "m.annotation",
+             "key": "sender", "pattern": ME}],
+         "actions": ["notify"]})]
+
+
+def test_a_reaction_is_news():
+    state = matrix_notify.State(watermark=0)
+    resp = {"notifications": [n(2, kind="m.reaction")]}
+    assert senders(matrix_notify.step(state, ME, resp)) == ["@friend:box"]
 
 
 async def test_no_token_means_no_request(tmp_path, monkeypatch):
@@ -198,6 +223,14 @@ async def test_a_plain_message_needs_no_decrypt_and_media_is_a_label(monkeypatch
     image = {**text, "content": {"msgtype": "m.image", "body": "IMG_1.jpg"}}
     assert await told([text, image]) == [("friend", "friend", "line one line two"),
                                          ("friend", "friend", "[image]")]
+
+
+async def test_a_reaction_names_its_key(monkeypatch):
+    monkeypatch.setenv("HAI_DECRYPT_CLI", "/nonexistent/hai-texting")
+    react = {"type": "m.reaction", "sender": "@friend:box", "room_id": "!r:box",
+             "content": {"m.relates_to": {"rel_type": "m.annotation", "event_id": "$m",
+                                          "key": "\U0001f44d"}}}
+    assert await told([react]) == [("friend", "friend", "reacted \U0001f44d to your message")]
 
 
 async def test_long_text_is_cut(tmp_path, monkeypatch):

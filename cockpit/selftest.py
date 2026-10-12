@@ -3203,6 +3203,21 @@ def main() -> int:
             lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is False, 10)
         if chat_closed is not False:
             return fail("Escape did not close the messages dialog")
+        # A real click on the backdrop beside the panel closes it too, as #reader's does.
+        cdp.evaluate("document.getElementById('chat-toggle').click()")
+        if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
+                 lambda v: v is True, 5) is not True:
+            return fail("the chat button did not reopen the messages dialog")
+        beside = cdp.evaluate("(() => { const r = document.querySelector('#chat .chat-panel')"
+                              ".getBoundingClientRect(); return [r.left / 2, r.top / 2]; })()")
+        if not beside or max(beside) < 2:
+            return fail(f"the messages panel leaves no backdrop to click: {beside!r}")
+        for kind in ("mousePressed", "mouseReleased"):
+            cdp.call("Input.dispatchMouseEvent", type=kind, x=beside[0], y=beside[1],
+                     button="left", clickCount=1)
+        if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
+                 lambda v: v is False, 5) is not False:
+            return fail("a click beside the messages panel did not close it")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)
         jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])

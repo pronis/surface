@@ -32,9 +32,10 @@
    IndexedDB outbox for messages typed while the server is down, the no-device warning,
    custom decrypt-failure wording and the "no composer in an unencrypted room" rule.
 
-   The dialog closes on Escape and on a click outside it for free: a native <dialog>
-   cancels on Escape by itself, and keyboard.js's MutationObserver on `[open]`
-   claims/frees the page's keyboard for any dialog, this one included. */
+   The dialog closes on Escape for free (a native <dialog> cancels on Escape by
+   itself) and on a click outside it, which lands on the dialog element's backdrop,
+   as #reader does. keyboard.js's MutationObserver on `[open]` claims/frees the
+   page's keyboard for any dialog, this one included. */
 
 const $ = (id) => document.getElementById(id);
 
@@ -285,6 +286,7 @@ export function initChat() {
   const frame = $("chat-frame");
   const resume = initConnect(root, frame);
   $("chat-close")?.addEventListener("click", () => root.close());
+  root.addEventListener("click", (e) => { if (e.target === root) root.close(); });
   window.addEventListener("message", (ev) => {
     if (ev.source !== frame.contentWindow || ev.origin !== cinnyOrigin) return;
     if (ev.data?.type === "hai-cinny:login") signInFrame(frame);

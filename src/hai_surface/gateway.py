@@ -1232,9 +1232,9 @@ class Gateway:
 
         `notification.seen` is the cockpit coming on screen, and covers every
         notice before now; `notification.open` is one card clicked, which also
-        hands the click to the app that sent it (an Activity row's double-click
-        also names its `thread`, and one from another run clicks nothing), or
-        with `keys` the Activity panel's "mark all read", which clicks no app.
+        hands the click to the app that sent it (its popup card, the orb's line or
+        an Activity row's double-click), or with `keys` the Activity panel's
+        "mark all read", which clicks no app.
         Broadcast, and replayed, so an orb that reconnects later still knows.
         The cockpit's principal only: a terminal's agent must not clear what the
         owner has not read, nor click on his behalf.
@@ -1254,10 +1254,7 @@ class Gateway:
             self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k == value["key"]}
             await self.set_matrix_unread(len(self._matrix_dot))
             nid = message.get("id")
-            # An Activity row names the run it came from: the daemon's ids count
-            # from 1 again after a restart, so an older row's id is another notice's.
-            stale = "thread" in message and message["thread"] != self.translator.session_id
-            if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0 and not stale:
+            if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)
         await self.emit([event(AG.CUSTOM, self.translator.session_id,
                                name="notification.seen", value=value)])

@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -174,6 +175,7 @@ _SKIP_REASON = "AF_UNIX sockets unavailable — D-Bus needs them"
 def test_a_real_notify_is_owned_and_answered(tmp_path):
     driver = tmp_path / "driver.py"
     driver.write_text(_DRIVER)
+    started = int(time.time())
     result = subprocess.run(
         ["dbus-run-session", "--", sys.executable, str(driver), REPO_SRC],
         capture_output=True,
@@ -183,6 +185,9 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
     assert result.returncode == 0, result.stderr
     frame, notify_id, caps, info, invoked, clicked, closed = json.loads(
         result.stdout.strip().splitlines()[-1])
+    # Ids count from the run's start in seconds, so a run started later never
+    # reuses one an earlier run handed out (an Activity row replayed after a restart).
+    assert started <= notify_id <= time.time()
     assert frame == {
         "type": "notification",
         "data": {
@@ -190,19 +195,18 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
             "summary": "Summary text",
             "body": "Body text",
             "urgency": 2,
-            "id": 1,
+            "id": notify_id,
             "action": "default",
             "terminal": "hai-claude-9",
         },
     }
-    assert notify_id == 1
     assert caps == ["actions", "body"]
     assert info[0] == "hai-surface"
     # A click on the card reached the app as its own default action.
     assert invoked is True
-    assert clicked == [1, "default"]
+    assert clicked == [notify_id, "default"]
     # The app closing its own card is the owner having read it there.
-    assert closed == {"type": "notification_closed", "data": {"id": 1}}
+    assert closed == {"type": "notification_closed", "data": {"id": notify_id}}
 
 
 def test_a_notification_from_a_hook_is_traced_to_its_terminal():

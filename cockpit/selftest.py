@@ -2393,8 +2393,8 @@ def main() -> int:
                            "importance": level, "id": 100 + level,
                            # app2 is a messenger's (translate.is_message): a bubble,
                            # and its app takes a click (dbus_daemon.invoke_default).
-                           **({"message": True, "action": "default"} if level == 2 else {})},
-                 **({"threadId": "session-now"} if level == 2 else {})}).encode(), mask=False)
+                           **({"message": True, "action": "default"} if level == 2 else {})}}
+            ).encode(), mask=False)
         marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
         if not marks or len(marks["notice"]) != 4:
             return fail(f"four notices did not each get a row: {marks}")
@@ -2522,7 +2522,7 @@ def main() -> int:
                 or "id" in last or len(last.get("keys") or []) != len(unseen)):
             return fail(f"mark all read left a notice or sent the wrong keys: {all_read} {last}")
         # A double-click opens where the row came from: for an app's notice, its
-        # id and run go to the gateway (which clicks the app); the row toggles once.
+        # id goes to the gateway (which clicks the app); the row toggles once.
         spot = cdp.evaluate("(() => { const r = [...document.querySelectorAll("
                             "'#stream .kind-notice')].find((r) => r.querySelector('.label')"
                             ".textContent === 'app2'); r.scrollIntoView({block: 'center'});"
@@ -2535,9 +2535,43 @@ def main() -> int:
         app2_open = cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
                                  ".find((r) => r.querySelector('.label').textContent === 'app2')"
                                  ".classList.contains('open')")
-        if (len(notice_opens) != sent + 1 or opened.get("id") != 102
-                or opened.get("thread") != "session-now" or not app2_open):
+        if len(notice_opens) != sent + 1 or opened.get("id") != 102 or not app2_open:
             return fail(f"double-clicking app2 did not open it once: {opened} open={app2_open}")
+        # A bridged message (gateway announce_message) carries its Cinny route: a
+        # double-click hands it to Messages, and the app is not clicked.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Room", "body": "Ana (WA): hi",
+                       "message": True, "importance": 2, "cinny": "/home/%21r%3Ab/%24e/"}}
+        ).encode(), mask=False)
+        cdp.evaluate("window.openMessages = (p) => { window.__opened = p; }")
+        spot = until(lambda: cdp.evaluate(
+            "(() => { const r = [...document.querySelectorAll('#stream .kind-notice')]"
+            ".find((r) => r.querySelector('.label').textContent === 'Messages');"
+            " if (!r) return null; r.scrollIntoView({block: 'center'});"
+            " const b = r.querySelector('.preview').getBoundingClientRect();"
+            " return {x: b.x + 5, y: b.y + b.height / 2}; })()"), bool, 5)
+        sent = len(notice_opens)
+        cdp.double_click(spot["x"], spot["y"])
+        routed = until(lambda: cdp.evaluate("window.__opened || null"), bool, 5)
+        if routed != "/home/%21r%3Ab/%24e/" or any("id" in m for m in notice_opens[sent:]):
+            return fail(f"double-clicking a Messages row did not open Messages: {routed}")
+        # One from before the gateway sent routes still opens Messages, on no chat.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Old", "body": "Bo (WA): yo",
+                       "message": True, "importance": 2}}).encode(), mask=False)
+        cdp.evaluate("window.__opened = null")
+        spot = until(lambda: cdp.evaluate(
+            "(() => { const r = [...document.querySelectorAll('#stream .kind-notice')]"
+            ".find((r) => r._line === 'Messages: Old \u2014 Bo (WA): yo');"
+            " if (!r) return null; r.scrollIntoView({block: 'center'});"
+            " const b = r.querySelector('.preview').getBoundingClientRect();"
+            " return {x: b.x + 5, y: b.y + b.height / 2}; })()"), bool, 5)
+        cdp.double_click(spot["x"], spot["y"])
+        routed = until(lambda: cdp.evaluate("window.__opened || null"), bool, 5)
+        if routed != "/home/":
+            return fail(f"double-clicking a routeless Messages row did not open Messages: {routed}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"

@@ -157,12 +157,3 @@ async def test_only_the_cockpit_may_clear_or_click_a_notice(monkeypatch):
     # "Mark all read": every key at once, nothing that is not a timestamp, no app clicked.
     await gateway.notice_seen(owner, {"type": "notification.open", "keys": [1.5, True, "x", 3]})
     assert clicked == [4] and seen()[-1] == {"keys": [1.5, 3]}
-    # An Activity row's double-click clicks its app only when the row is from this run:
-    # the daemon's ids restart at 1, so an older row's id belongs to another notice.
-    now = gateway.translator.session_id
-    for thread in ("session-old", None):
-        await gateway.notice_seen(owner, {"type": "notification.open", "id": 5, "key": 4.5,
-                                          "thread": thread})
-    await gateway.notice_seen(owner, {"type": "notification.open", "id": 6, "key": 5.5,
-                                      "thread": now})
-    assert clicked == [4, 6] and seen()[-1] == {"key": 5.5}

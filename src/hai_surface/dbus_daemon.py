@@ -28,6 +28,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
@@ -294,7 +295,11 @@ async def own_notifications(
     treating that as fatal — the daemon is meant to sit idle until the manual
     takeover step happens, then start working without a restart.
     """
-    next_id = itertools.count(1).__next__
+    # Counted from now in seconds, not from 1: an Activity row replayed after a
+    # restart still names its own notification, never one this run handed out.
+    # shortcut: assumes a run averaged under one notification a second; a saved
+    # counter if that ever stops holding.
+    next_id = itertools.count(int(time.time())).__next__
     last_holder = None
     while True:
         try:

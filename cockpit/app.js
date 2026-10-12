@@ -645,9 +645,7 @@ el.stream.addEventListener("click", (e) => {
   setPreview(li, li._full);
 });
 
-// A double-click opens where the row came from. Only a notice from this run of
-// the gateway clicks its app: `thread` lets the gateway refuse an id the daemon
-// has since handed to another notification.
+// A double-click opens where the row came from, as a click on its popup card does.
 el.stream.addEventListener("dblclick", (e) => {
   const li = e.target.closest(".row");
   if (!li) return;
@@ -655,8 +653,7 @@ el.stream.addEventListener("dblclick", (e) => {
   if (li._terminal) window.openTerminal?.(li._terminal);
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "notification.open", key: li._key, id: li._nid,
-      thread: li._thread ?? null }));
+    socket.send(JSON.stringify({ type: "notification.open", key: li._key, id: li._nid }));
   }
 });
 
@@ -2074,8 +2071,9 @@ function custom(ev) {
     // beside the orb does: the terminal it was sent from, Messages on that
     // message, or else the app itself when it takes a click.
     if (value.terminal) row.title = `Double-click to open ${value.terminal}`;
-    if (value.cinny) {
-      row._cinny = value.cinny;
+    // A Messages notice from before routes were sent (9227d8c) opens Messages unchosen.
+    if (value.cinny || value.app === "Messages") {
+      row._cinny = value.cinny || "/home/";
       row.title = "Double-click to open in Messages";
     } else if (!value.terminal && value.action) {
       row._action = value.action;

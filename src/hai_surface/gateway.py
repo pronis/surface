@@ -36,6 +36,7 @@ from hai_surface import (
     models,
     morning,
     notes,
+    proposals,
     research,
     setup,
     shutdown,
@@ -677,6 +678,11 @@ class Gateway:
             await self.private(connection, "memory.archived", lambda: self.archive_memory(
                 client, message.get("texts"), message.get("restore") is True,
                 message.get("seen")))
+        elif kind in ("proposals.list", "proposals.act"):
+            # The evening's look at what the machine changed or proposes (proposals.py).
+            # An act can run git or hai-memory: in the background, off the socket's loop.
+            self._background(self.private(
+                connection, "proposals.listed", lambda: self.review_proposals(client, message)))
         elif kind == "brief":
             # The local model's start-of-day direction or evening reflection
             # (brief.py). Slow, so it runs beside the socket's other messages.
@@ -988,6 +994,14 @@ class Gateway:
         if seen and not restore:
             facts.mark_reviewed(seen)
         return {"moved": moved, "restored": restore, **facts.review()}
+
+    def review_proposals(self, client, message):
+        # Approving puts code and repositories into force: the cockpit's alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not act on proposals")
+        if message.get("type") == "proposals.list":
+            return proposals.listing()
+        return proposals.act(message.get("id"), message.get("action"))
 
     def read_brief(self, client, part, force):
         # The model reads the owner's private files and mail: the cockpit alone.

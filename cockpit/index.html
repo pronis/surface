@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="vendor/gridstack.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="morning.css">
+<link rel="stylesheet" href="proposals.css">
 <script>
 // Applied before the body paints, so a reload never flashes the wrong theme.
 // localStorage is per-origin, and the avatar page (avatar/index.html) is
@@ -580,6 +581,11 @@ try {
         <span id="memory-status" class="journal-status"></span>
         <button id="memory-archive" class="journal-save" type="button">Archive ticked, keep the rest</button>
       </div>
+      <!-- Under the facts: every change the machine made or proposes, for the owner to
+           cancel, approve or reject (proposals.js, src/hai_surface/proposals.py; D.83). -->
+      <h3 class="prop-head">Changes the machine made or proposes</h3>
+      <ol id="proposals-list" class="prop-list"><li class="empty">Reading the changes…</li></ol>
+      <span id="proposals-status" class="journal-status"></span>
     </div>
   </section>
 </div>

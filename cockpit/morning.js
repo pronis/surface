@@ -67,6 +67,7 @@
    The direction (dawn, with the day's quote) sits under the greeting; the
    reflection (dusk) above the journal form. Model text is textContent too. */
 
+import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
@@ -673,7 +674,7 @@ function applyPhase() {
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk;
   $("memory").hidden = !dusk;
-  if (dusk && send) { send({ type: "day" }); send({ type: "memory.review" }); }
+  if (dusk && send) { send({ type: "day" }); send({ type: "memory.review" }); askProposals(); }
   follow(document.body.dataset.mode);
   renderBrief();
   // Drawn for the new phase even when the text is cached and askBrief() sends
@@ -990,7 +991,7 @@ export function initMorning(sendFn) {
   setInterval(() => {
     const dusk = phase() === "dusk";
     send({ type: dusk ? "day" : "morning" });
-    if (dusk) send({ type: "memory.review" });
+    if (dusk) { send({ type: "memory.review" }); askProposals(); }
     askBrief();
   }, REFRESH_MS);
 
@@ -1050,7 +1051,7 @@ export function briefRead(value) {
 // up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
-  if (phase() === "dusk") { send({ type: "day" }); send({ type: "memory.review" }); }
+  if (phase() === "dusk") { send({ type: "day" }); send({ type: "memory.review" }); askProposals(); }
   askBrief();
 }
 

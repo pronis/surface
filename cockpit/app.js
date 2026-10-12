@@ -29,6 +29,7 @@ import { initCoder, codingList, codingStarted, codingDone, codingError } from ".
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
+import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, workRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
@@ -2112,6 +2113,8 @@ function custom(ev) {
     journalSaved(value);
   } else if (ev.name === "memory.reviewed" || ev.name === "memory.archived") {
     memoryRead(value, ev.name === "memory.archived");
+  } else if (ev.name === "proposals.listed") {
+    proposalsRead(value);
   }
 }
 
@@ -2133,6 +2136,7 @@ initChat();
 $("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);
 initMorning(sendQuiet);
+initProposals(sendQuiet);
 loadDoctor();
 loadCatalog();
 connect();

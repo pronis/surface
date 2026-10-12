@@ -1,0 +1,52 @@
+/* The evening's changes the machine made or proposes (proposals.js), under the memory review. */
+.prop-head {
+  margin: 8px 0 0; font-size: var(--fs-2); font-weight: 500; color: var(--dim);
+  letter-spacing: var(--track); text-transform: uppercase;
+}
+/* Not .mail-list: that one scrolls on its own and shrinks, and a card must stay whole
+   so the panel's own scroller carries it. */
+.prop-list { list-style: none; margin: 0; padding: 0 0 0 10px; flex: none; }
+/* With the changes below it the facts no longer take the panel's remaining height: they keep
+   their own height (scrolling past it) and the panel scrolls to the changes. */
+#memory #memory-list { flex: none; max-height: 45vh; }
+.prop {
+  padding: 7px 8px; margin: 0 21px 4px 0; border-left: 2px solid rgba(var(--violet), .5);
+  border-radius: var(--r-s); background: var(--layer-2);
+}
+.prop-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.prop-title { flex: 1; min-width: 0; font: 500 var(--fs-3) var(--sans); overflow-wrap: anywhere; }
+.prop-state, .prop-meta { font-size: var(--fs-1); color: var(--dim); }
+.prop-state { flex: none; }
+.prop-kind-skill { color: var(--accent); border-color: rgba(var(--teal), .3); background: rgba(var(--teal), .07); }
+.prop-kind-page { color: var(--note); border-color: rgba(var(--blue), .35); background: rgba(var(--blue), .08); }
+.prop-kind-repo, .prop-kind-code {
+  color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08);
+}
+.prop-why { margin: 4px 0 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
+
+/* A diff as GitHub draws it: added green, removed red, hunk headers muted, file headers bold. */
+.prop-diff { margin-top: 6px; border: 1px solid var(--hair); border-radius: var(--r-s); overflow: hidden; }
+.prop-diff pre { margin: 0; overflow-x: auto; font: 400 var(--fs-1)/1.45 var(--mono); }
+.dl { display: block; padding: 0 8px; white-space: pre; }
+.dl-add { background: rgba(var(--green), .14); color: var(--st-up); }
+.dl-del { background: rgba(var(--red), .14); color: var(--st-absent); }
+.dl-hunk { color: var(--dim); background: var(--layer-3); }
+.dl-file { font-weight: 700; color: var(--ink); }
+.prop-diff.collapsed .dl-extra { display: none; }
+.prop-more {
+  display: block; width: 100%; padding: 3px 8px; border: 0; border-top: 1px solid var(--hair);
+  background: var(--layer-2); color: var(--dim); font-size: var(--fs-1); cursor: pointer; text-align: left;
+}
+.prop-more:hover, .prop-more:focus-visible { color: var(--accent); }
+
+.prop-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.prop-foot:empty { display: none; }
+.prop-btn {
+  padding: 4px 12px; border-radius: var(--r-s); cursor: pointer; font: 500 var(--fs-2) var(--sans);
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink);
+}
+.prop-approve { border-color: rgba(var(--green), .5); background: rgba(var(--green), .12); }
+.prop-btn:hover, .prop-btn:focus-visible { background: var(--layer-3); }
+.prop-btn.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
+.prop-note { font-size: var(--fs-1); color: var(--dim); }
+.prop-error { font-size: var(--fs-1); color: var(--bad); overflow-wrap: anywhere; }

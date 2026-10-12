@@ -453,6 +453,22 @@ MEMORY_VIEW = {
     "total": 8, "chars": 412,
 }
 MEMORY_ARCHIVES: list[list[str]] = []
+#: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
+#: an applied skill whose diff is long enough to collapse, and a pending repo change. Markup in
+#: a title and a diff line proves they render as text. `PROPOSAL_ACTS` is what the page sent.
+SKILL_DIFF = "\n".join(
+    ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
+    + [f"+line {n} <img src=x onerror=alert(1)>" for n in range(48)] + ["-gone"])
+PROPOSALS_VIEW = {"host": "box", "proposals": [
+    {"id": "repo-20261012T180000-bbbbbbbb", "at": "2026-10-12T18:00:00Z", "host": "box",
+     "kind": "repo", "state": "pending", "title": "Merge hai-coder/run-7",
+     "why": "The coding lane finished a goal.", "diff": "@@ -1 +1 @@\n-old\n+new\n",
+     "change": {"type": "branch"}},
+    {"id": "skill-20261012T090000-aaaaaaaa", "at": "2026-10-12T09:00:00Z", "host": "box",
+     "kind": "skill", "state": "applied", "title": "Skill <b>tea</b>",
+     "why": "Learned from two runs.", "diff": SKILL_DIFF, "change": {"type": "files"}},
+]}
+PROPOSAL_ACTS: list[tuple[str, str]] = []
 #: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
 #: part, and the asks it saw. Markup in every text proves they render as text.
 BRIEF = {
@@ -673,6 +689,8 @@ class Handler(BaseHTTPRequestHandler):
         "/coder.js": "coder.js",
         "/morning.js": "morning.js",
         "/morning.css": "morning.css",
+        "/proposals.js": "proposals.js",
+        "/proposals.css": "proposals.css",
         "/chat.js": "chat.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
@@ -960,6 +978,17 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "memory.review":
                 reply = {"type": "CUSTOM", "name": "memory.reviewed", "value": MEMORY_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "proposals.list":
+                reply = {"type": "CUSTOM", "name": "proposals.listed", "value": PROPOSALS_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "proposals.act":
+                PROPOSAL_ACTS.append((message["id"], message["action"]))
+                left = [p for p in PROPOSALS_VIEW["proposals"] if p["id"] != message["id"]]
+                reply = {"type": "CUSTOM", "name": "proposals.listed",
+                         "value": {**PROPOSALS_VIEW, "proposals": left}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "memory.archive":
@@ -1349,7 +1378,7 @@ TOOL_ROW = """(() => {
   const li = [...document.querySelectorAll('#stream .row.kind-tool')]
     .find(r => r.querySelector('.preview').textContent.startsWith('the crawler'));
   if (!li) return null;
-  li.scrollIntoView({block: 'center'});
+  li.scrollIntoView({block: 'center', behavior: 'instant'});
   const p = li.querySelector('.preview'), b = li.querySelector('.label').getBoundingClientRect();
   const s = li.parentElement, pr = p.getBoundingClientRect(), sr = s.getBoundingClientRect();
   return {x: b.x + 20, y: b.y + b.height / 2, text: p.textContent,
@@ -3626,7 +3655,7 @@ def main() -> int:
         add = until(lambda: cdp.evaluate(
             "(() => { const d = document.getElementById('mail-add'); d.open = true;"
             " const b = document.querySelector('#mail-add-form .mail-add-go');"
-            " b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();"
+            " b.scrollIntoView({block: 'center', behavior: 'instant'}); const r = b.getBoundingClientRect();"
             " return {w: r.width, hit: document.elementFromPoint(r.x + r.width / 2,"
             "  r.y + r.height / 2) === b}; })()"), lambda a: a["w"] > 0 and a["hit"], 5)
         if not (add["w"] > 0 and add["hit"]):
@@ -3784,6 +3813,64 @@ def main() -> int:
             lambda st: st[0] == "Archived 1.", 5)
         if archived != ["Archived 1.", 1]:
             return fail(f"the archived fact stayed on the page: {archived}")
+        # Under the facts, one card per open change, oldest first: kind, title as text, buttons
+        # by state, a long diff collapsed. Cancel arms on its first click, runs on its second.
+        cards = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#proposals-list .prop')].map((c) => ({"
+            " id: c.dataset.id, kind: c.querySelector('.prop-kind').textContent,"
+            " title: c.querySelector('.prop-title').textContent,"
+            " buttons: [...c.querySelectorAll('.prop-btn')].map((b) => b.textContent),"
+            " injected: c.querySelectorAll('img, b').length,"
+            " classes: [...c.querySelectorAll('.dl')].map((l) => l.className.replace('dl dl-', '')"
+            "  .replace(' dl-extra', '+')),"
+            " extraShown: [...c.querySelectorAll('.dl-extra')]"
+            "  .some((l) => l.checkVisibility())}))"),
+            lambda c: len(c) == 2, 5)
+        if ([c["kind"] for c in cards] != ["skill", "repo"]
+                or [c["title"] for c in cards] != ["Skill <b>tea</b>", "Merge hai-coder/run-7"]
+                or [c["buttons"] for c in cards] != [["Cancel"], ["Approve", "Reject"]]
+                or any(c["injected"] for c in cards)
+                or cards[0]["classes"][:4] != ["file", "file", "hunk", "add"]
+                or cards[0]["classes"][-1] != "del+" or cards[0]["extraShown"]
+                or cards[1]["classes"] != ["hunk", "del", "add"]):
+            return fail(f"the proposal cards did not render as specified: {cards}")
+        cdp.evaluate(
+            "(() => { const h = document.querySelector('.prop-head');"
+            " const pb = h.closest('.panel-body');"
+            " pb.scrollTo({top: pb.scrollTop + h.getBoundingClientRect().top"
+            " - pb.getBoundingClientRect().top, behavior: 'instant'}); })()")
+        time.sleep(0.5)
+        (shot.with_name("cockpit-selftest-dusk-proposals.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelector('#proposals-list .prop-cancel')"
+                     ".scrollIntoView({block: 'center', behavior: 'instant'})")
+        time.sleep(0.3)
+        (shot.with_name("cockpit-selftest-dusk-proposals-button.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        target = cdp.evaluate(
+            "(() => { const b = document.querySelector('#proposals-list .prop-cancel');"
+            " const r = b.getBoundingClientRect(); const hit = document.elementFromPoint("
+            "r.x + r.width / 2, r.y + r.height / 2);"
+            " return {shown: b.checkVisibility(), hit: hit === b,"
+            " at: hit ? hit.tagName + '.' + hit.className : null}; })()")
+        if not (target["shown"] and target["hit"]):
+            return fail(f"the Cancel button is not visible or is covered: {target}")
+        cdp.evaluate("document.querySelector('#proposals-list .prop-more').click()")
+        if not cdp.evaluate("[...document.querySelectorAll('#proposals-list .dl-extra')]"
+                            ".every((l) => l.checkVisibility())"):
+            return fail("Show all did not reveal the rest of the diff")
+        cdp.evaluate("document.querySelector('#proposals-list .prop-cancel').click()")
+        armed = until(lambda: cdp.evaluate(
+            "document.querySelector('#proposals-list .prop-cancel').textContent"),
+            lambda t: "again" in t, 5)
+        if PROPOSAL_ACTS or "again" not in armed:
+            return fail(f"Cancel acted on its first click: {PROPOSAL_ACTS} {armed!r}")
+        cdp.evaluate("document.querySelector('#proposals-list .prop-cancel').click()")
+        until(lambda: PROPOSAL_ACTS, bool, 5)
+        left = until(lambda: cdp.evaluate(
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 1, 5)
+        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 1:
+            return fail(f"the second click did not cancel the skill: {PROPOSAL_ACTS} {left}")
         # The review's file row opens the avatar library's editor on that file.
         cdp.evaluate("document.querySelector('#memory [data-doc=\"soul\"]').click()")
         opened = until(lambda: cdp.evaluate(

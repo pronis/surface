@@ -23,6 +23,7 @@ from pathlib import Path
 
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import apply_patch, event
+from hai_surface.translate import is_message
 
 MAX_MESSAGES = 200
 # The feed a reconnecting client is handed back. The two snapshots carry the
@@ -102,6 +103,13 @@ class SurfaceState:
             feed = []
         path.unlink()
         self.feed = [ev for ev in feed if isinstance(ev, dict)][-MAX_FEED:]
+        # A notice saved before translate flagged a messenger's carries no
+        # `message`, and the cockpit's messages filter would skip it on every replay.
+        for ev in self.feed:
+            value = ev.get("value") if ev.get("name") == "notification" else None
+            if (isinstance(value, dict) and "message" not in value
+                    and is_message(str(value.get("app", "")), str(value.get("body", "")))):
+                value["message"] = True
 
     def _append(self, message: dict) -> None:
         self.messages.append(message)

@@ -552,7 +552,13 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .stream > .row > .tag > svg { display: block; margin: auto; }
 /* The heading's filter (app.js FILTERS): only the rows it names stay. */
 #stream[data-filter="messages"] > .row:not([data-notice="message"]),
-#stream[data-filter="notices"] > .row:not(.kind-notice) { display: none; }
+#stream[data-filter="notices"] > .row:not(.kind-notice),
+#stream[data-filter="agents"] > .row:not(.kind-run, .kind-step, .kind-tool, .kind-say,
+  .kind-approval, [data-notice="terminal"]) { display: none; }
+/* A notice's icon stands for its app, so the name is left to the icon's hover. */
+.stream > .kind-notice { grid-template-columns: auto auto minmax(0, 1fr); }
+.stream > .kind-notice > .label { display: none; }
+.stream-sort > svg { display: block; }
 /* Seen where it was sent (app.js terminalSeen, notification.seen): the colour stays, much dimmer. */
 .stream .row.seen > * { opacity: .35; font-weight: normal; }
 .tag {

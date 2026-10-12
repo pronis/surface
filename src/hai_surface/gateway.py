@@ -1232,15 +1232,22 @@ class Gateway:
 
         `notification.seen` is the cockpit coming on screen, and covers every
         notice before now; `notification.open` is one card clicked, which also
-        hands the click to the app that sent it. Broadcast, and replayed, so an
+        hands the click to the app that sent it, or with `keys` the Activity
+        panel's "mark all read", which clicks no app. Broadcast, and replayed, so an
         orb that reconnects later still knows. The cockpit's principal only: a
         terminal's agent must not clear what the owner has not read, nor click
         on his behalf.
         """
         if client.principal != COCKPIT:
             return
+        keys = message.get("keys")
         if message.get("type") == "notification.seen":
             value = {"before": time.time()}
+        elif isinstance(keys, list):
+            value = {"keys": [k for k in keys
+                              if isinstance(k, (int, float)) and not isinstance(k, bool)]}
+            self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k in value["keys"]}
+            await self.set_matrix_unread(len(self._matrix_dot))
         else:
             value = {"key": message.get("key")}
             self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k == value["key"]}

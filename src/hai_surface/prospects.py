@@ -116,7 +116,8 @@ def today_events(day: date) -> list[dict]:
         return []  # the suggestions panel says what is wrong; the agenda stays drawn
     out = []
     for e in store.values():
-        if isinstance(e, dict) and e.get("status") == "accepted" and e.get("date") == day.isoformat():
+        if (isinstance(e, dict) and e.get("status") == "accepted"
+                and e.get("date") == day.isoformat()):
             start = e.get("start") or None
             out.append({"title": str(e.get("title", "")), "all_day": start is None, "start": start,
                         "end": e.get("end") or start, "suggested": True, "url": e.get("url")})
@@ -165,8 +166,10 @@ def links() -> list[dict]:
         if (where / "Profile").is_dir():
             out.append({"label": "Sources", "library": "instructions"})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
-    if tasks.suffix == ".md" and tasks.is_file() and tasks.resolve().is_relative_to(vault.resolve()):
-        out.append({"label": tasks.stem, "href": _uri(vault, tasks.resolve().relative_to(vault.resolve()).as_posix())})
+    if (tasks.suffix == ".md" and tasks.is_file()
+            and tasks.resolve().is_relative_to(vault.resolve())):
+        rel = tasks.resolve().relative_to(vault.resolve()).as_posix()
+        out.append({"label": tasks.stem, "href": _uri(vault, rel)})
     for pair in os.environ.get(LINKS_ENV, "").split(";"):
         label, _, href = pair.partition("|")
         if label.strip() and SAFE_LINK.match(href.strip()):

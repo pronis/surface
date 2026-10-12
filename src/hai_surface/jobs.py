@@ -193,7 +193,8 @@ def _tiers(jobs_path: Path) -> list[str]:
     except (OSError, tomllib.TOMLDecodeError):
         return []
     tiers = raw.get("tiers") or {}
-    return [name for name, spec in tiers.items() if isinstance(spec, dict) and not spec.get("blocked")]
+    return [name for name, spec in tiers.items()
+            if isinstance(spec, dict) and not spec.get("blocked")]
 
 
 def _gates_table(doc: dict) -> dict:

@@ -11,7 +11,8 @@ def talks_in_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def prospects_in_tmp(monkeypatch, tmp_path):
-    """The Morning read reaches the vault and the suggestion store (prospects.py): never the owner's."""
+    """The Morning read reaches the vault and the suggestion store (prospects.py):
+    never the owner's."""
     monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
     monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path / "prospect"))
     monkeypatch.delenv("HAI_MORNING_LINKS", raising=False)

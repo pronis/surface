@@ -17,9 +17,11 @@ notice at "New message".
 Contract (the cockpit page relies on exactly this):
 - Cockpit principal only: `{"type":"matrix.unread","count":N}` is sent to a
   cockpit socket on connect (only while N>0, so a page assumes 0) and again
-  whenever N changes. N counts the owner's unread `m.room.message` /
-  `m.room.encrypted` notifications from other people; it falls to 0 once the
-  page sends a read receipt. It is not an AG-UI event and is never logged.
+  whenever N changes. N counts the messages announced this run that the owner
+  has not seen yet: one falls off when its notice row is opened, when the server
+  reports it read, and all of them when the page sends `{"type":"matrix.opened"}`
+  (Messages opened). The gateway keeps N (`Gateway.matrix_unread`). It is not an
+  AG-UI event and is never logged.
 - A notice (app "Messages") is raised once per message: summary = the room's name
   (the sender's display name for a direct chat), body = the text, cut to 200
   characters and prefixed "<sender>: " in a named room; "New message" when the
@@ -66,9 +68,8 @@ class State:
     watermark: int | None = None
 
 
-def step(state: State, owner: str, response: dict) -> tuple[list[dict], int]:
-    """The events to announce (oldest first, each with its `room_id`) and the unread
-    count, advancing `state`."""
+def step(state: State, owner: str, response: dict) -> list[dict]:
+    """The events to announce, oldest first, each with its `room_id`, advancing `state`."""
     items = response.get("notifications") or []
     unread = [n for n in items
               if not n.get("read") and (n.get("event") or {}).get("type") in KINDS
@@ -79,7 +80,7 @@ def step(state: State, owner: str, response: dict) -> tuple[list[dict], int]:
                                     key=lambda n: n.get("ts", 0))
     state.watermark = max([mark] + [n.get("ts", 0) for n in items])
     return [{**n["event"], "room_id": n.get("room_id") or n["event"].get("room_id", "")}
-            for n in fresh], len(unread)
+            for n in fresh]
 
 
 def read_ids(response: dict) -> set[str]:
@@ -169,7 +170,6 @@ async def notices(http: httpx.AsyncClient, base: str, events: list[dict],
 
 
 async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
-              on_count: Callable[[int], Awaitable[None]],
               on_read: Callable[[set[str]], Awaitable[None]]) -> None:
     state, owner, cache = State(), "", {}
     while True:
@@ -190,7 +190,7 @@ async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
                 if got.status_code != 200:
                     continue
                 response = got.json()
-                fresh, count = step(state, owner, response)
+                fresh = step(state, owner, response)
                 read = read_ids(response)
                 told = await notices(http, base, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
@@ -198,4 +198,3 @@ async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
         for e, (who, summary, body) in zip(fresh, told, strict=True):
             await on_message(who, summary, body, e.get("event_id", ""))
         await on_read(read)
-        await on_count(count)

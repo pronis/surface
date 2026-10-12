@@ -581,6 +581,10 @@ el.stream.addEventListener("click", (e) => {
     }
   }
   if (li.classList.contains("to-terminal") && !e.target.closest(".preview")) return;
+  // One row open at a time: opening this one closes the last.
+  for (const other of el.stream.querySelectorAll(".row.open")) {
+    if (other !== li) { other.classList.remove("open"); setPreview(other, other._full); }
+  }
   li.classList.toggle("open");
   setPreview(li, li._full);
 });
@@ -1790,7 +1794,12 @@ function handle(ev) {
     case "CUSTOM":
       custom(ev);
       break;
-    case "matrix.unread": // matrix_notify.py: unread messages from other people
+    case "matrix.unread": // matrix_notify.py: messages from other people not seen here yet
+      // One that lands while Messages is on screen is seen already.
+      if (ev.count > 0 && $("chat")?.open && document.visibilityState === "visible") {
+        sendQuiet({ type: "matrix.opened" });
+        break;
+      }
       $("chat-toggle").toggleAttribute("data-unread", ev.count > 0);
       break;
     default:
@@ -2111,6 +2120,8 @@ initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initChat();
+// Messages opened: the gateway lets the unread dot go (matrix_notify.py).
+$("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);
 initMorning(sendQuiet);
 loadDoctor();

@@ -23,28 +23,28 @@ def n(ts, sender="@friend:box", read=False, kind="m.room.encrypted"):
 
 
 def senders(out):
-    return [e["sender"] for e in out[0]], out[1]
+    return [e["sender"] for e in out]
 
 
 def test_the_first_poll_announces_nothing_but_counts():
     state = matrix_notify.State()
     out = matrix_notify.step(state, ME, {"notifications": [n(30), n(20), n(10, read=True)]})
-    assert out == ([], 2)
+    assert out == []
     assert state.watermark == 30
 
 
 def test_a_later_unread_from_someone_else_is_announced_once():
     state = matrix_notify.State(watermark=30)
     resp = {"notifications": [n(50, "@sam:box"), n(40), n(30)]}
-    assert senders(matrix_notify.step(state, ME, resp)) == (["@friend:box", "@sam:box"], 3)
-    assert matrix_notify.step(state, ME, resp) == ([], 3)
+    assert senders(matrix_notify.step(state, ME, resp)) == ["@friend:box", "@sam:box"]
+    assert matrix_notify.step(state, ME, resp) == []
 
 
 def test_own_read_and_other_kinds_are_ignored():
     state = matrix_notify.State(watermark=0)
     resp = {"notifications": [n(5, ME), n(4, read=True), n(3, kind="m.room.member"),
                               n(2, kind="m.room.message")]}
-    assert senders(matrix_notify.step(state, ME, resp)) == (["@friend:box"], 1)
+    assert senders(matrix_notify.step(state, ME, resp)) == ["@friend:box"]
 
 
 def test_localpart():
@@ -74,21 +74,18 @@ def served(tmp_path, monkeypatch):
     return box
 
 
-async def test_the_loop_announces_a_new_message_and_reports_counts(served):
-    said, counts = [], []
+async def test_the_loop_announces_a_new_message_and_reports_reads(served):
+    said = []
 
     read = []
 
     async def on_message(who, summary, body, event_id):
         said.append((who, summary, body, event_id))
 
-    async def on_count(c):
-        counts.append(c)
-
     async def on_read(ids):
         read.append(ids)
 
-    task = asyncio.create_task(matrix_notify.run(on_message, on_count, on_read))
+    task = asyncio.create_task(matrix_notify.run(on_message, on_read))
     await asyncio.sleep(0.1)
     served["notes"] = [n(20, "@sam:box"), n(10)]
     await asyncio.sleep(0.1)
@@ -96,7 +93,6 @@ async def test_the_loop_announces_a_new_message_and_reports_counts(served):
     await asyncio.sleep(0.1)
     task.cancel()
     assert said == [("sam", "sam", "New message", "$e20")]
-    assert counts[0] == 1 and counts[-1] == 1
     assert read[0] == set() and read[-1] == {"$e20"}
     assert set(served["auth"]) == {"Bearer tok"}
 
@@ -106,10 +102,10 @@ async def test_no_token_means_no_request(tmp_path, monkeypatch):
     monkeypatch.setenv("HAI_MATRIX_POLL_S", "0.01")
     calls = []
 
-    async def on_count(c):
-        calls.append(c)
+    async def on_read(ids):
+        calls.append(ids)
 
-    task = asyncio.create_task(matrix_notify.run(None, on_count, None))
+    task = asyncio.create_task(matrix_notify.run(None, on_read))
     await asyncio.sleep(0.05)
     task.cancel()
     assert calls == []
@@ -250,13 +246,56 @@ async def test_a_message_read_in_another_client_lets_its_notice_go():
     gw._clients.add(cockpit)
     await gw.announce_message("friend", "a friend D", "hi", "$e1")
     key = cockpit.queue.get_nowait()["timestamp"]
+
+    def seen():
+        return [f["value"] for f in frames(cockpit) if f.get("name") == "notification.seen"]
     await gw.matrix_read({"$e9"})
-    assert cockpit.queue.empty()
+    assert seen() == []
     await gw.matrix_read({"$e1"})
-    seen = cockpit.queue.get_nowait()
-    assert (seen["name"], seen["value"]) == ("notification.seen", {"key": key})
+    assert seen() == [{"key": key}]
     await gw.matrix_read({"$e1"})  # told once
-    assert cockpit.queue.empty()
+    assert seen() == []
+
+
+def frames(client):
+    out = []
+    while not client.queue.empty():
+        out.append(client.queue.get_nowait())
+    return out
+
+
+def dots(client):
+    return [f["count"] for f in frames(client) if f.get("type") == "matrix.unread"]
+
+
+async def test_the_dot_is_messages_not_yet_seen_here():
+    gw = Gateway(config())
+    cockpit = _Client(COCKPIT)
+    gw._clients.add(cockpit)
+    await gw.announce_message("friend", "friend", "New message", "$e1")
+    await gw.announce_message("sam", "sam", "New message", "$e2")
+    keys = [f["timestamp"] for f in frames(cockpit) if f.get("name") == "notification"]
+    assert gw.matrix_unread == 2
+    # its row opened in activity: that one is seen
+    await gw.notice_seen(cockpit, {"type": "notification.open", "key": keys[0]})
+    assert dots(cockpit) == [1]
+    # the cockpit merely on screen is not reading a row
+    await gw.notice_seen(cockpit, {"type": "notification.seen"})
+    assert gw.matrix_unread == 1
+    # Messages opened: nothing left unseen until the next message
+    await gw.matrix_opened(cockpit)
+    assert dots(cockpit) == [0]
+    await gw.announce_message("friend", "friend", "New message", "$e3")
+    assert dots(cockpit) == [1]
+    await gw.matrix_read({"$e3"})
+    assert dots(cockpit) == [0]
+
+
+async def test_only_the_cockpit_clears_the_dot():
+    gw = Gateway(config())
+    await gw.announce_message("friend", "friend", "New message", "$e1")
+    await gw.matrix_opened(_Client(SURFACE))
+    assert gw.matrix_unread == 1
 
 
 async def test_an_unreadable_message_is_the_same_for_everyone():

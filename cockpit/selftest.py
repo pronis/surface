@@ -282,6 +282,8 @@ PAGE_SOCKET: list = [None]
 layout_frames: list[dict] = []
 # Every {type:"notification.open"} the page sent: a notice row clicked is read.
 notice_opens: list[dict] = []
+# Every {type:"matrix.opened"} the page sent: Messages opened, the unread dot let go.
+matrix_opens: list[dict] = []
 # Every {type:"library.save"} the face's editor sent, the index the fake answers
 # a {type:"library"} with, and the two files it will hand over. `library.py` and
 # `soul.py` are what really produce these shapes; here the constitution only has
@@ -1034,6 +1036,9 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "notification.open":
                 notice_opens.append(message)
                 continue
+            if message.get("type") == "matrix.opened":
+                matrix_opens.append(message)
+                continue
             if message.get("type") == "layout.save":
                 # Mirrors layout.py's write(): answers with the document it
                 # was handed, standing in for the real store's validate().
@@ -1349,6 +1354,17 @@ TOOL_ROW = """(() => {
           open: li.classList.contains('open'),
           readable: pr.width > 0 && pr.left >= b.right && pr.right <= sr.right + 1
                     && s.scrollWidth <= s.clientWidth + 1};
+})()"""
+
+
+# Clicks the first plain row that is not the tool row (no notice, so no read is
+# sent) and answers whether it is now open; null when there is none.
+OTHER_ROW_CLICK = """(() => {
+  const li = [...document.querySelectorAll('#stream .row:not(.kind-notice):not(.to-terminal)')]
+    .find(r => !r.querySelector('.preview').textContent.startsWith('the crawler'));
+  if (!li) return null;
+  li.click();
+  return li.classList.contains('open');
 })()"""
 
 
@@ -2267,6 +2283,14 @@ def main() -> int:
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and not v["open"], 5)
         if not row or len(row["text"]) != 301:
             return fail(f"a second click did not close the tool row: {row}")
+        # One row open at a time: opening another closes the tool row.
+        cdp.click(row["x"], row["y"])
+        until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and v["open"], 5)
+        other = cdp.evaluate(OTHER_ROW_CLICK)
+        row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and not v["open"], 5)
+        if not other or not row or row["open"]:
+            return fail(f"opening another row left the tool row open: {other} {row}")
+        cdp.evaluate(OTHER_ROW_CLICK)  # and closed again, leaving the stream as it was
 
         # A row's kind is a one-glyph mark, never the word, and a notice's
         # colour is its importance (translate.importance): one notice per level,
@@ -3028,6 +3052,15 @@ def main() -> int:
             lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is True, 5)
         if chat_open is not True:
             return fail("the chat button did not open the messages dialog")
+        # Opening Messages lets the unread dot go, and a message landing while it
+        # is on screen is seen already: no dot, another matrix.opened instead.
+        if not until(lambda: len(matrix_opens), lambda n: n == 1, 5):
+            return fail(f"opening Messages did not tell the gateway: {matrix_opens}")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "matrix.unread", "count": 1}).encode(),
+                   mask=False)
+        if until(lambda: len(matrix_opens), lambda n: n == 2, 5) != 2 or cdp.evaluate(
+                "document.getElementById('chat-toggle').hasAttribute('data-unread')"):
+            return fail(f"a message landing in open Messages lit the dot: {matrix_opens}")
         covered = cdp.evaluate(COVERED % json.dumps("#chat button"))
         if not covered or covered["seen"] < 2 or covered["out"]:
             return fail(f"a messages dialog button is covered by another one: {covered!r}")

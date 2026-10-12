@@ -24,8 +24,9 @@
 
    The frame loads on the first open of the dialog, never at page start. Only a
    message whose source is the frame's window and whose origin is Cinny's is believed.
-   The unread dot on #chat-toggle is the gateway's (`matrix.unread`, app.js); Cinny
-   sends its own read receipts.
+   The unread dot on #chat-toggle is the gateway's (`matrix.unread`, app.js): messages
+   not seen here yet, cleared by opening this dialog (`matrix.opened`). Cinny sends
+   its own read receipts.
 
    Dropped by the owner's decision (2026-10-10) with the hand-written panel: the
    IndexedDB outbox for messages typed while the server is down, the no-device warning,

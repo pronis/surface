@@ -228,8 +228,11 @@ class Gateway:
         self._seq = Sequencer()
         self.log = log or SessionLog()
         self._clients: set[_Client] = set()
-        # Unread Matrix messages (matrix_notify.py), told to every cockpit socket.
+        # Messages the owner has not seen here yet, told to every cockpit socket as
+        # the dot on the Messages button: a notice raised, until its row is opened,
+        # Messages is opened, or the server reports it read.
         self.matrix_unread = 0
+        self._matrix_dot: set[str] = set()
         # Matrix event id -> the timestamp of its Messages notice, until it is read.
         # shortcut: an event never read stays for the run; prune if a run ever lasts months.
         self._matrix_notices: dict[str, float] = {}
@@ -730,6 +733,8 @@ class Gateway:
                                      lambda: self.switch_talk(client, message))
         elif kind in ("notification.seen", "notification.open"):
             await self.notice_seen(client, message)
+        elif kind == "matrix.opened":
+            await self.matrix_opened(client)
         elif kind == "notify":
             # HAI OS's own notices (machine/notify.py) come in here rather than
             # through `notify-send`, so on Omarchy — where the shell owns the
@@ -1198,6 +1203,8 @@ class Gateway:
             value = {"before": time.time()}
         else:
             value = {"key": message.get("key")}
+            self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k == value["key"]}
+            await self.set_matrix_unread(len(self._matrix_dot))
             nid = message.get("id")
             if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)
@@ -1232,6 +1239,15 @@ class Gateway:
         await self.emit(events)
         if event_id:
             self._matrix_notices[event_id] = events[0]["timestamp"]
+            self._matrix_dot.add(event_id)
+            await self.set_matrix_unread(len(self._matrix_dot))
+
+    async def matrix_opened(self, client: _Client) -> None:
+        """The owner opened Messages: everything until now counts as seen for the dot.
+        The notices stay undimmed, since opening Messages is not reading every chat."""
+        if client.principal == COCKPIT:
+            self._matrix_dot.clear()
+            await self.set_matrix_unread(0)
 
     async def matrix_read(self, event_ids: set[str]) -> None:
         """Messages the owner read in another client (Cinny, the phone): their notices
@@ -1240,6 +1256,8 @@ class Gateway:
             key = self._matrix_notices.pop(eid)
             await self.emit([event(AG.CUSTOM, self.translator.session_id,
                                    name="notification.seen", value={"key": key})])
+        self._matrix_dot -= event_ids
+        await self.set_matrix_unread(len(self._matrix_dot))
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

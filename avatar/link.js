@@ -145,8 +145,13 @@ function showAsk() {
 
 /* The window keeps this page loaded but hidden while the cockpit is open, and
    drops what a hidden page posts. It calls this when the orb comes back so the
-   dock's height, the button over the orb and a waiting question are said again. */
-window.haiShown = () => { reportDock(); reportHole(); showAsk(); };
+   dock's height, the button over the orb and a waiting question are said again,
+   and the music's state is asked for again: a state request posted while hidden
+   was dropped too, and without one the button has nothing to show. */
+window.haiShown = () => {
+  reportDock(); reportHole(); showAsk();
+  window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
+};
 
 /* The answer leaves the way the cockpit's does — `{type: "approval"}` on the
    socket, posted to `/v1/approvals/{id}/...` by the gateway — so this page

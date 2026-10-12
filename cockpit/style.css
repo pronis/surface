@@ -158,9 +158,13 @@ h1 span { color: var(--dim); }
 .head-btn:hover { color: var(--ink); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
-.head-btn.music .glyph-pause, .head-btn.music.playing .glyph-play { display: none; }
+.head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* The box is talking: the button stops it, whatever the music is doing. */
+.head-btn.music.speaking .glyph-play, .head-btn.music.speaking .glyph-pause { display: none; }
+.head-btn.music.speaking .glyph-stop { display: inline; }
+.head-btn.music.speaking { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
 /* The track and its volume, one line under the strip's buttons, right-aligned
    to the strip: absolute, so the strip keeps its width and the header its height.
    36px in from the strip's edge: the chat button hangs 38px left of the face at

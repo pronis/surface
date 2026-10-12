@@ -458,7 +458,9 @@ the sender's claim, so both only order the list, they never hide a message.
 
 **The music.** The deck at the foot of the clock plays the page's track; the
 play button in the header, left of the power button, is the same control and
-is there on every page. Inside the window the window process plays it, not the
+is there on every page. While the box is talking it turns into the orb's stop
+square and sends `voice.hush`; the music comes back on its own once the voice
+ends. Inside the window the window process plays it, not the
 page (`window/music.py`, a GStreamer playbin): closing the cockpit to the orb
 with a right click or Escape loads another page, which would end any sound the
 cockpit page owned. It keeps playing through that, follows PipeWire to whatever

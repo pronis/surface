@@ -744,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.terminal_websocket()
         if path == "/ws/matrix":
             return self.matrix_websocket()
-        if path == "/selftest/voice-toggle":
+        if path in RELAYED:
             # The global hotkey, faithfully: something outside the page asks the
             # gateway to toggle the microphone, and the page learns of it as an
             # event rather than as a key it could have seen. Written straight to
@@ -755,9 +755,7 @@ class Handler(BaseHTTPRequestHandler):
             # has to fire while the page is mid-exchange.
             if PAGE_SOCKET[0] is None:
                 return self.send_error(409)
-            send_frame(PAGE_SOCKET[0], json.dumps(
-                {"type": "CUSTOM", "name": "voice.toggle", "value": {}}
-            ).encode(), mask=False)
+            send_frame(PAGE_SOCKET[0], json.dumps(RELAYED[path]).encode(), mask=False)
             self.send_response(204)
             self.end_headers()
             return None
@@ -1328,6 +1326,21 @@ def _terminal_drop_all() -> None:
             pass
 
 
+#: What the fake writes to the page's socket when asked from outside it: the
+#: hotkey's relay, and the box starting and stopping to talk.
+RELAYED = {
+    "/selftest/voice-toggle": {"type": "CUSTOM", "name": "voice.toggle", "value": {}},
+    "/selftest/speaking-on": {"type": "CUSTOM", "name": "voice.speaking", "value": {"on": True}},
+    "/selftest/speaking-off": {"type": "CUSTOM", "name": "voice.speaking", "value": {"on": False}},
+}
+
+
+def relay(path: str) -> None:
+    urllib.request.urlopen(  # noqa: S310 - loopback, this process
+        f"http://127.0.0.1:{PORT}{path}", timeout=5
+    ).read()
+
+
 def hotkey_press() -> None:
     """Press the global hotkey: the gateway is asked from outside the page.
 
@@ -1335,9 +1348,7 @@ def hotkey_press() -> None:
     process the page never hears about — so this is a request from outside it
     too, not a key synthesised into it.
     """
-    urllib.request.urlopen(  # noqa: S310 - loopback, this process
-        f"http://127.0.0.1:{PORT}/selftest/voice-toggle", timeout=5
-    ).read()
+    relay("/selftest/voice-toggle")
 
 
 # -- the browser, over CDP ---------------------------------------------------
@@ -2845,6 +2856,22 @@ def main() -> int:
         if not hot_off or hot_off["recording"]:
             return fail(f"a second relayed voice.toggle did not stop it: {hot_off}")
         cdp.evaluate(CLEAR_COMPOSE)
+
+        # While the box talks the header's music button is the orb's stop
+        # square, and a click on it cuts the voice instead of touching the music.
+        music_state = ("(() => { const b = document.getElementById('head-music');"
+                       " return {speaking: b.classList.contains('speaking'), label: b.title}; })()")
+        relay("/selftest/speaking-on")
+        talking = until(lambda: cdp.evaluate(music_state), lambda s: s["speaking"], 5)
+        if not talking or talking["label"] != "Stop talking":
+            return fail(f"voice.speaking did not turn the music button into stop: {talking}")
+        cdp.evaluate("document.getElementById('head-music').click()")
+        if not until(lambda: list(page_frames[-1]), lambda f: "voice.hush" in f, 5):
+            return fail(f"the stop button sent no voice.hush: {page_frames[-1][-5:]}")
+        relay("/selftest/speaking-off")
+        quiet = until(lambda: cdp.evaluate(music_state), lambda s: not s["speaking"], 5)
+        if not quiet or not re.match(r"(Play|Pause) the music", quiet["label"]):
+            return fail(f"the music button did not come back after the voice: {quiet}")
 
         # Shut down after last activity: the first click only asks, and the
         # question is read in full, orange, under the controls; the second arms,

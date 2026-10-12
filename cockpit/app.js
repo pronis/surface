@@ -30,7 +30,7 @@ import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
-import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, prospectsRead, workRead } from "./morning.js";
+import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead, morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -1783,6 +1783,8 @@ function handle(ev) {
       model.runs.clear();
       for (const [id, row] of Object.entries(model.state.activity)) ingestActivity(id, row);
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
+      // voice.speaking is never replayed: a page opened mid-reply learns it here.
+      setSpeaking(model.state.avatar?.mode === "speaking");
       renderLedger();
       renderStrip();
       renderPage();
@@ -2014,6 +2016,7 @@ function custom(ev) {
     showSaid(value.on ? "Speaking…" : "");
     // The music never plays under the box's voice (window/music.py's `hold`).
     window.webkit?.messageHandlers?.hai?.postMessage({ music: { hold: !!value.on } });
+    setSpeaking(value.on);
     if (value.on && value.listen && !microphone.recording
         && document.visibilityState === "visible") {
       microphone.toggle();

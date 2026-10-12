@@ -166,11 +166,19 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
     if not isinstance(direct, dict) or "errcode" in direct:
         direct = {}
     rooms = [r for r in direct.get(bot, []) if isinstance(r, str)]
-    room = ""
+    room = stale = ""
     for r in rooms:
-        if {bot, user_id} <= await _joined(http, base, token, r):
+        joined = await _joined(http, base, token, r)
+        if {bot, user_id} <= joined:
             room = r
             break
+        if user_id in joined and not stale:
+            stale = r
+    if not room and stale:
+        # an earlier Open made it while the bridge was stuck: invite again, never a room per press
+        room = stale
+        await _mx(http, base, token, "POST", f"/rooms/{quote(room, safe='')}/invite",
+                  {"user_id": bot})
     if not room:
         s, j = await _mx(http, base, token, "POST", "/createRoom",
                          {"is_direct": True, "invite": [bot], "preset": "trusted_private_chat"})

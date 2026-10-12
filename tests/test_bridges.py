@@ -70,6 +70,10 @@ def answer(f, method, path, body):
     if path.endswith("/joined_members"):
         room = path.split("/rooms/")[1].split("/")[0].replace("%21", "!").replace("%3A", ":")
         return 200, {"joined": {m: {} for m in f.rooms.get(room, [])}}
+    if path.endswith("/invite"):  # the bot answers an invite by joining
+        room = path.split("/rooms/")[1].split("/")[0].replace("%21", "!").replace("%3A", ":")
+        f.rooms.setdefault(room, set()).add(json.loads(body)["user_id"])
+        return 200, {}
     if "/send/m.room.message/" in path:
         f.sent.append(json.loads(body))
         return 200, {"event_id": "$e"}
@@ -179,6 +183,17 @@ async def test_open_reuses_the_dm_and_without_login_says_nothing(world):
     r = await op("c" * 64, op="bridges.open", net="whatsapp")
     assert r["result"] == {"room": "!old:box"} and world.sent == []
     assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
+
+
+async def test_open_reinvites_into_a_dm_the_bot_never_joined_rather_than_make_another(world):
+    # A bridge stuck when Open was pressed left one bot-less room per press (2026-10-12: six).
+    world.set_enabled()
+    world.rooms["!stale:box"] = {"@owner:box"}
+    world.direct = {BOT: ["!stale:box"]}
+    r = await op("c" * 64, op="bridges.open", net="whatsapp")
+    assert r["result"] == {"room": "!stale:box"}
+    assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
+    assert world.direct == {BOT: ["!stale:box"]}
 
 
 async def test_a_network_that_cannot_cap_logins_gets_no_sign_in_again(world, tmp_path):

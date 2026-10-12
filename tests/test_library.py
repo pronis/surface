@@ -101,7 +101,7 @@ def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
     # The ledger has its own page; the coding lane's explains only the coder.
     assert shown["run-ledger"]["panels"] == ["ledger"]
     assert shown["coding-lane"]["panels"] == ["coder"]
-    assert shown["terminal"]["panels"] == ["terminal"]
+    assert shown["terminal"]["panels"] == ["terminal", "history"]
     assert shown["readme"]["panels"] == []
     html = (Path(__file__).parents[1] / "cockpit" / "index.html").read_text()
     named = [p for e in library.MANIFEST for p in e.panels]

@@ -105,6 +105,7 @@ const model = {
   setupDismissed: null,
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
+  historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context
@@ -892,6 +893,14 @@ function renderHistory() {
 
 const expandedSessions = new Set();
 
+el.historyCount.onclick = () => {
+  model.historyLimit = model.historyLimit === 50 ? 100 : 50;
+  el.historyCount.title = `Show the newest ${model.historyLimit === 50 ? 100 : 50}`;
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit }));
+  }
+};
+
 const sinceEpoch = (seconds) => {
   const mins = Math.round((Date.now() - seconds * 1000) / 60000);
   if (!Number.isFinite(mins)) return "";
@@ -1624,7 +1633,7 @@ function connect() {
     setLink("live");
     backoff = 500;
     socket.send(JSON.stringify({ type: "sessions" }));
-    socket.send(JSON.stringify({ type: "transcripts" }));
+    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit }));
     // The research page's past pages, the same "ask on open, resend on
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.

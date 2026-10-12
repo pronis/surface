@@ -150,7 +150,7 @@ def _subagents(path: Path) -> list[dict]:
     return out
 
 
-def sessions(limit: int = 40) -> list[dict]:
+def sessions(limit: int = 50) -> list[dict]:
     """The newest sessions across both agents, newest first.
 
     Deliberately no turn count: that needs a pass over every line of every

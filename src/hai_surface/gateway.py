@@ -558,8 +558,10 @@ class Gateway:
         elif kind == "voice":
             await self.transcribe(connection, message)
         elif kind == "transcripts":
+            # Two lengths only, the panel's two: a page never picks how many logs get opened.
+            limit = 100 if message.get("limit") == 100 else 50
             self._background(self.private(connection, "transcript.list",
-                                          lambda: {"sessions": transcripts.sessions()}))
+                                          lambda: {"sessions": transcripts.sessions(limit)}))
         elif kind == "transcript":
             await self.private(connection, "transcript.read", lambda: transcripts.read(
                 str(message.get("agent") or ""), str(message.get("id") or "")))

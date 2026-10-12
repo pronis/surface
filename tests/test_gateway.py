@@ -442,6 +442,26 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
     assert "evil" not in jobs_toml.read_text()
 
 
+async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
+    """The count's click asks for 100; any other ask, or none, gets 50."""
+    from hai_surface import transcripts
+
+    asked: list[int] = []
+    monkeypatch.setattr(transcripts, "sessions", lambda limit: asked.append(limit) or [])
+    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"}):
+                await ws.send(json.dumps({"type": "transcripts", **ask}))
+                reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                assert reply["name"] == "transcript.list"
+    assert asked == [50, 100, 50, 50]
+
+
 async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):
     """The click's own answer carries no allowance, and `poll_budget` is 30s
     out, so the panel would sit on the old dial's ceiling until then."""

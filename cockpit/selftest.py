@@ -205,6 +205,7 @@ TRANSCRIPT_LIST = {"sessions": [
          {"id": "agent-a2", "title": None, "kind": None, "at": 2_000_000}]},
 ]}
 TRANSCRIPT_ASKS: list[dict] = []
+TRANSCRIPT_LIST_ASKS: list[dict] = []
 HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
                 ".map(r => [r.classList.contains('subagent'),"
                 " r.querySelector('.session-title').textContent])")
@@ -998,6 +999,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcripts":
+                TRANSCRIPT_LIST_ASKS.append(message)
                 reply = {"type": "CUSTOM", "name": "transcript.list", "value": TRANSCRIPT_LIST}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -4471,6 +4473,14 @@ def main() -> int:
                     "document.querySelector('#history .session-fold')?.textContent")
                 if fold != "▸ 2":
                     return fail(f"a session with subagents shows no caret and count: {fold!r}")
+                # The count is the list's length switch: 50, a click for 100, a click back.
+                del TRANSCRIPT_LIST_ASKS[:]
+                cdp.evaluate("document.getElementById('history-count').click()")
+                cdp.evaluate("document.getElementById('history-count').click()")
+                limits = until(lambda: [a.get("limit") for a in TRANSCRIPT_LIST_ASKS],
+                               lambda v: len(v) == 2, 5)
+                if limits != [100, 50]:
+                    return fail(f"clicking the count did not ask for 100 then 50: {limits}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)

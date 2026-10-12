@@ -526,6 +526,8 @@ $("stream-filter").addEventListener("click", () => {
   streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
   try { localStorage.setItem(STREAM_FILTER, streamFilter); } catch { /* private mode: this session only */ }
   filterStream();
+});
+filterStream();
 
 function pushRow(kind, label, preview, ts, key, rank) {
   const li = node("li", "row kind-" + kind);

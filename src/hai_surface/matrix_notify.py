@@ -16,7 +16,8 @@ notice at "New message".
 
 A reaction to one of the owner's messages is announced too ("reacted 👍 to your
 message"). The server marks reactions "don't notify", so each run first puts the
-`hai.reaction_to_owner` push rule, which only matches with Tuwunel's
+`hai.reaction_to_owner` push rule (an underride, so a muted room stays silent) and
+turns off the server's `.m.rule.reaction`; the rule only matches with Tuwunel's
 `msc3664_related_event_match` on (hai-texting `matrix.py` writes it).
 
 Contract (the cockpit page relies on exactly this):
@@ -129,8 +130,9 @@ async def decrypt(events: list[dict]) -> list[dict | None]:
 def reaction_rule(owner: str) -> dict:
     """Push rule: notify for a reaction to one of the owner's messages, and only those.
 
-    The server marks every reaction "don't notify" by default; no standard condition can
-    name the reacted-to event's sender, so this needs Tuwunel's MSC3664 evaluation on."""
+    No standard condition can name the reacted-to event's sender, so this needs
+    Tuwunel's MSC3664 evaluation on. It is an underride, the last kind evaluated, so
+    the room rule a mute writes (`actions: []`) wins over it."""
     return {"conditions": [
         {"kind": "event_match", "key": "type", "pattern": "m.reaction"},
         {"kind": "im.nheko.msc3664.related_event_match", "rel_type": "m.annotation",
@@ -209,9 +211,16 @@ async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
                 if not owner:
                     continue
                 if not ruled:  # once per run, so a box set up before the rule gets it too
-                    put = await http.put(f"{base}{PREFIX}v3/pushrules/global/override/"
-                                         f"{REACTION_RULE}", json=reaction_rule(owner))
-                    ruled = put.status_code == 200
+                    rules = f"{base}{PREFIX}v3/pushrules/global/"
+                    # An earlier version put it as an override, above every mute.
+                    await http.delete(f"{rules}override/{REACTION_RULE}")
+                    put = await http.put(f"{rules}underride/{REACTION_RULE}",
+                                         json=reaction_rule(owner))
+                    # The server default silences every reaction before an underride is
+                    # reached; with it off, a reaction falls to the room rules, then this.
+                    off = await http.put(f"{rules}override/.m.rule.reaction/enabled",
+                                         json={"enabled": False})
+                    ruled = put.status_code == off.status_code == 200
                 got = await http.get(f"{base}{PREFIX}v3/notifications", params={"limit": 50})
                 if got.status_code != 200:
                     continue

@@ -67,7 +67,8 @@ def served(tmp_path, monkeypatch):
         if "/state/" in request.url.path:
             return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
         if "/pushrules/" in request.url.path:
-            box["rules"].append((request.method, request.url.path, json.loads(request.content)))
+            box["rules"].append((request.method, request.url.path.split("/pushrules/global/")[1],
+                                 json.loads(request.content) if request.content else None))
             return httpx.Response(200, json={})
         return httpx.Response(200, json={"notifications": box["notes"]})
 
@@ -101,19 +102,22 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
 
 
 async def test_the_loop_asks_the_server_once_to_notify_reactions_to_the_owner(served):
+    """Underride, below the room rules a mute writes; so the server default that
+    silences every reaction goes off, and the override an earlier run put goes."""
     async def nothing(*_):
         pass
 
     task = asyncio.create_task(matrix_notify.run(nothing, nothing))
     await asyncio.sleep(0.1)
     task.cancel()
-    assert served["rules"] == [(
-        "PUT", "/_matrix/client/v3/pushrules/global/override/hai.reaction_to_owner",
-        {"conditions": [
+    assert served["rules"] == [
+        ("DELETE", "override/hai.reaction_to_owner", None),
+        ("PUT", "underride/hai.reaction_to_owner", {"conditions": [
             {"kind": "event_match", "key": "type", "pattern": "m.reaction"},
             {"kind": "im.nheko.msc3664.related_event_match", "rel_type": "m.annotation",
              "key": "sender", "pattern": ME}],
-         "actions": ["notify"]})]
+            "actions": ["notify"]}),
+        ("PUT", "override/.m.rule.reaction/enabled", {"enabled": False})]
 
 
 def test_a_reaction_is_news():

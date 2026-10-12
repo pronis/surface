@@ -155,6 +155,9 @@ def links() -> list[dict]:
             # A view he edits in Obsidian is his from then on: written once, never again.
             view.write_text(BASE.format(folder=folder.name), encoding="utf-8")
         out.append({"label": "Prospects", "href": _uri(vault, f"{folder.name}/{VIEW}")})
+        # The profile's hub note shows where events are looked for and the feeds read.
+        if (folder / "Profile" / "Profile.md").is_file():
+            out.append({"label": "Sources", "href": _uri(vault, f"{folder.name}/Profile/Profile.md")})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
     if tasks.suffix == ".md" and tasks.is_file() and tasks.resolve().is_relative_to(vault.resolve()):
         out.append({"label": tasks.stem, "href": _uri(vault, tasks.resolve().relative_to(vault.resolve()).as_posix())})

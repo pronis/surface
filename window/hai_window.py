@@ -918,6 +918,7 @@ def main(argv=None):
         orb_view.run_javascript(
             f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
         drop_card(card)
+        open_messages(notice.get("cinny"))
         return False
 
     def show_toast(said):
@@ -964,7 +965,8 @@ def main(argv=None):
             else:
                 # Anything else: the page marks it seen and, when its app took
                 # a default action, hands the click to that app (link.js).
-                wrapped.set_tooltip_text("Open it" if notice.get("id") else "Seen")
+                wrapped.set_tooltip_text("Open it" if notice.get("id") or notice.get("cinny")
+                                         else "Seen")
                 wrapped.connect(
                     "button-release-event",
                     lambda w, _e, n=notice: GLib.idle_add(open_notice, n, w) and True,
@@ -1193,10 +1195,11 @@ def main(argv=None):
         if cinny["view"] is not None:
             cinny["view"].set_zoom_level(cockpit_view.get_zoom_level())
 
-    def show(level, terminal=None):
+    def show(level, terminal=None, messages=None):
         """Switch to `level`. The cockpit is loaded by its first open only
-        (with `?terminal=` when `terminal` names a tab to select); later opens
-        show the document that is already there."""
+        (with `?terminal=` when `terminal` names a tab to select, `?messages=`
+        when `messages` is a Cinny route to open); later opens show the
+        document that is already there."""
         level = max(0, min(LEVELS - 1, level))
         if level == 1 and not cockpit_url:
             return
@@ -1221,9 +1224,10 @@ def main(argv=None):
             holder.set_visible_child(cockpit_view)
             if fresh:
                 url = cockpit_url
-                if terminal:
+                asked = {k: v for k, v in (("terminal", terminal), ("messages", messages)) if v}
+                if asked:
                     sep = "&" if "?" in url else "?"
-                    url = f"{url}{sep}{urllib.parse.urlencode({'terminal': terminal})}"
+                    url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
                 cockpit["state"] = "loading"
                 loaded_at["cockpit"] = checkout_head()
                 cockpit_view.load_uri(url)
@@ -1273,6 +1277,20 @@ def main(argv=None):
         show(1)
         cockpit_view.run_javascript(
             f"window.openTerminal && window.openTerminal({json.dumps(name)})", None, None, None)
+
+    def open_messages(path):
+        """Open the cockpit's Messages on a message, as `open_terminal` does a tab.
+
+        `path` is a Messages notice's Cinny route (`matrix_notify.route`); the
+        page's `window.openMessages` opens the dialog and hands it to `on_cinny`."""
+        if not (isinstance(path, str) and path.startswith("/") and cockpit_url):
+            return
+        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
+            show(1, messages=path)
+            return
+        show(1)
+        cockpit_view.run_javascript(
+            f"window.openMessages && window.openMessages({json.dumps(path)})", None, None, None)
 
     def grow_dock(wanted):
         """Height the closed window for a dock asking for more than the strip.
@@ -1536,6 +1554,8 @@ def main(argv=None):
             show_toast(asked["toast"])
         elif isinstance(asked.get("terminal"), str):
             open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
+        elif isinstance(asked.get("messages"), str):
+            open_messages(asked["messages"])  # the same, for a Messages notice
         elif isinstance(asked.get("cinny"), dict):
             on_cinny(asked["cinny"])
         elif asked.get("placed") is True:

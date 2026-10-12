@@ -1265,15 +1265,19 @@ class Gateway:
                 client.offer(self._unread_frame())
 
     async def announce_message(self, who: str, summary: str, body: str,
-                               event_id: str = "") -> None:
+                               event_id: str = "", path: str = "") -> None:
         """A Messages notice whose text only the cockpit sees (`_view`): every other
         reader, the session log included, gets the sender's localpart and "New message".
-        `event_id` is remembered so `matrix_read` can let the notice go."""
+        `event_id` is remembered so `matrix_read` can let the notice go; `path` is the
+        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too."""
         data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1}
+        if path:
+            data["cinny"] = path
         events = self.translator.bus({"type": "notification", "data": data})
-        if (summary, body) != (who, matrix_notify.UNREAD):
+        if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
             plain = self.translator.bus({"type": "notification", "data": {
-                **data, "summary": who, "body": matrix_notify.UNREAD}})[0]["value"]
+                "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
+                "urgency": 1}})[0]["value"]
             for ev in events:
                 ev["redacted"] = plain
         await self.emit(events)

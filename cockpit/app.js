@@ -2069,6 +2069,14 @@ function custom(ev) {
         if (!e.target.closest(".preview")) window.openTerminal?.(value.terminal);
       });
     }
+    // A Messages notice: the row opens Messages on that message, as its toast does.
+    if (value.cinny) {
+      row.classList.add("to-terminal");
+      row.title = "Open in Messages";
+      row.addEventListener("click", (e) => {
+        if (!e.target.closest(".preview")) window.openMessages?.(value.cinny);
+      });
+    }
   } else if (ev.name === "models.list") {
     // A refused pick answers on this same name with an error and no menu (private_async);
     // the menu that is drawn stays, and the gateway is asked what is actually live.

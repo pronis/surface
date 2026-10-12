@@ -244,6 +244,10 @@ class Translator:
             # (dbus_daemon.py): what a click on the notification opens.
             if data.get("terminal"):
                 value["terminal"] = data["terminal"]
+            # A Messages notice (gateway `announce_message`): the Cinny route a
+            # click opens, so it lands on that message.
+            if data.get("cinny"):
+                value["cinny"] = data["cinny"]
             # The daemon's id for it, and whether its app takes a click
             # (dbus_daemon.invoke_default): what a click on its card does.
             for key in ("id", "action"):

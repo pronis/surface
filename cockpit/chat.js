@@ -7,7 +7,9 @@
    memory only and Cinny would sign in as a new device on every restart (D.81). The
    empty #chat-frame is then only a marker: on open, resize and close this posts the
    window {cinny: {base, rect: [x, y, w, h] | null}} (device pixels, null to hide) and
-   the window places its view there. A room to open is {cinny: {hash}}. Sign-in: Cinny's
+   the window places its view there. A room to open is {cinny: {hash}}; a clicked Messages
+   notice opens its message through `window.openMessages(path)`, or `?messages=<path>` on
+   the cockpit's first load (hai_window.py `open_messages`). Sign-in: Cinny's
    /hai-start.html asks the window, which calls `window.haiChat.signIn()`; that mints
    the token and posts {cinny: {token}} or {cinny: {off}} back, and the window hands it
    to the start page. In a plain browser there is no window, so the frame is a real
@@ -123,17 +125,18 @@ const RELINK_NOTE = "Linking again and again can get an account flagged for spam
 
 /** "Connect a network" (docs/MESSAGING.md B3): a view in the dialog, over the frame.
     Install is a background job on the gateway (bridges.py): this view only starts it and
-    polls the list, so closing the dialog never stops an install. Returns `resume`. */
+    polls the list, so closing the dialog never stops an install. Returns `resume`, and
+    `openPath` to show a Cinny route over this view. */
 function initConnect(root, frame) {
   const view = $("connect");
   const toggle = $("chat-connect");
   let mode = "list", timer = 0, shown = "", flash = "";
   const show = (on) => { view.hidden = !on; frame.hidden = on; toggle.textContent = on ? "Back to messages" : "Connect a network"; };
-  const openRoom = (room) => {
-    const path = `/direct/${encodeURIComponent(room)}/`;
+  const openPath = (path) => {
     if (hosted) toWindow({ hash: path }); else frame.src = `${cinnyBase}/#${path}`;
     show(false);
   };
+  const openRoom = (room) => openPath(`/direct/${encodeURIComponent(room)}/`);
   const fail = (box, err) => { box.textContent = err.message || "Something went wrong."; box.className = "connect-status bad"; };
   const act = (key, label, onClick) => {
     const b = el("button", "connect-act", label);
@@ -278,13 +281,13 @@ function initConnect(root, frame) {
   }
 
   toggle.addEventListener("click", () => { if (view.hidden) { show(true); list(); } else show(false); });
-  return () => { if (!view.hidden && mode === "list") list(true); };
+  return { resume: () => { if (!view.hidden && mode === "list") list(true); }, openPath };
 }
 
 export function initChat() {
   const root = $("chat");
   const frame = $("chat-frame");
-  const resume = initConnect(root, frame);
+  const { resume, openPath } = initConnect(root, frame);
   $("chat-close")?.addEventListener("click", () => root.close());
   root.addEventListener("click", (e) => { if (e.target === root) root.close(); });
   window.addEventListener("message", (ev) => {
@@ -317,4 +320,12 @@ export function initChat() {
     if (hosted) place();
     else if (!frame.getAttribute("src")) frame.src = `${cinnyBase}/hai-start.html`;
   });
+  /** A Messages notice clicked (its toast, or its Activity row): Messages, on that
+      message. `path` is matrix_notify's Cinny route, a hash path only. */
+  window.openMessages = (path) => {
+    if (typeof path !== "string" || !path.startsWith("/")) return;
+    $("chat-toggle")?.click();
+    openPath(path);
+  };
+  if (qs.get("messages")) window.openMessages(qs.get("messages"));
 }

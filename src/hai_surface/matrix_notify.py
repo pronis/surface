@@ -31,12 +31,18 @@ Contract (the cockpit page relies on exactly this):
 - A notice (app "Messages") is raised once per message: summary = the room's name
   (the sender's display name for a direct chat), body = the text, cut to 200
   characters and prefixed "<sender>: " in a named room; "New message" when the
-  text could not be read. `on_message(who, summary, body, event_id)` gets the sender's
+  text could not be read. `on_message(who, summary, body, event_id, path)` gets the sender's
   localpart as well, which is all a socket other than the cockpit's is shown
   (gateway `announce_message`). Each poll hands `on_read` the event ids the server
   now reports read (the owner's receipt from Cinny or a phone), so the gateway lets
   those notices go (`matrix_read`). The first poll after a start only sets the
   watermark, so a restart does not replay old notices.
+- `on_message` also gets `path`: where Cinny shows that message, as its hash route
+  (`/<space>/<room>/<event>/`, `/direct/…` or `/home/…`, ids URI-encoded), chosen the
+  way Cinny's own `navigateRoom` does: a top-level joined space holding the room, else
+  the owner's `m.direct` rooms, else home. A reaction points at the message reacted to.
+  Cinny has no route that takes any room, and a wrong prefix shows a "join" card
+  instead of the chat. "" when the server could not say.
 - Room names and display names are fetched with the owner's token and cached for
   the run. No text, name or key is logged.
 Settings, read when called: `HAI_MATRIX_POLL_S` (default 15), plus
@@ -193,7 +199,64 @@ async def notices(http: httpx.AsyncClient, base: str, events: list[dict],
     return out
 
 
-async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
+def target(event: dict) -> str:
+    """The event a click should land on: a reaction's is the message it reacts to.
+
+    `m.relates_to` stays in the clear on an encrypted event, so this needs no key."""
+    rel = (event.get("content") or {}).get("m.relates_to")
+    if event.get("type") == "m.reaction" and isinstance(rel, dict) \
+            and isinstance(rel.get("event_id"), str):
+        return rel["event_id"]
+    return event.get("event_id") or ""
+
+
+def route(room: str, event: str, parents: dict[str, set[str]], direct: set[str]) -> str:
+    """Cinny's hash path to `event` in `room` (`navigateRoom`'s order).
+
+    `parents` maps a room or space to the joined spaces listing it as a child."""
+    seen, todo, roots = set(), list(parents.get(room, ())), []
+    while todo:  # walk up to the spaces nothing contains; a cycle stops at `seen`
+        space = todo.pop()
+        if space in seen:
+            continue
+        seen.add(space)
+        up = parents.get(space, set()) - seen
+        if up:
+            todo.extend(up)
+        else:
+            roots.append(space)
+    head = (f"/{quote(min(roots), safe='')}/" if roots
+            else "/direct/" if room in direct else "/home/")
+    return f"{head}{quote(room, safe='')}/" + (f"{quote(event, safe='')}/" if event else "")
+
+
+async def where(http: httpx.AsyncClient, base: str, owner: str,
+                events: list[dict], cache: dict) -> list[str]:
+    """`route` for each event, from the owner's joined spaces and `m.direct` as of now.
+
+    A room's create event never changes, so which rooms are spaces is cached for the
+    run; their children and `m.direct` are read again on each call. Any failure is
+    "" for every event: Messages then opens without choosing a chat."""
+    try:
+        joined = (await http.get(f"{base}{PREFIX}v3/joined_rooms")).json()["joined_rooms"]
+        spaces = [r for r in joined if await _state(
+            http, base, cache, r, "m.room.create", "", "type") == "m.space"]
+        parents: dict[str, set[str]] = {}
+        for space in spaces:
+            got = await http.get(f"{base}{PREFIX}v3/rooms/{quote(space, safe='')}/state")
+            for ev in got.json() if got.status_code == 200 else []:
+                if ev.get("type") == "m.space.child" and (ev.get("content") or {}).get("via"):
+                    parents.setdefault(ev.get("state_key") or "", set()).add(space)
+        got = await http.get(f"{base}{PREFIX}v3/user/{quote(owner, safe='')}"
+                             "/account_data/m.direct")
+        mapping = got.json() if got.status_code == 200 else {}
+        direct = {r for rooms in mapping.values() if isinstance(rooms, list) for r in rooms}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return [""] * len(events)
+    return [route(e.get("room_id") or "", target(e), parents, direct) for e in events]
+
+
+async def run(on_message: Callable[[str, str, str, str, str], Awaitable[None]],
               on_read: Callable[[set[str]], Awaitable[None]]) -> None:
     state, owner, cache, ruled = State(), "", {}, False
     while True:
@@ -228,8 +291,9 @@ async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
                 fresh = step(state, owner, response)
                 read = read_ids(response)
                 told = await notices(http, base, fresh, cache) if fresh else []
+                paths = await where(http, base, owner, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
             continue  # server down or a reply we cannot read: quiet until the next tick
-        for e, (who, summary, body) in zip(fresh, told, strict=True):
-            await on_message(who, summary, body, e.get("event_id", ""))
+        for e, (who, summary, body), path in zip(fresh, told, paths, strict=True):
+            await on_message(who, summary, body, e.get("event_id", ""), path)
         await on_read(read)

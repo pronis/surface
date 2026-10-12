@@ -12,6 +12,11 @@ and say why in the window's log. The window process is killed and started again 
 the same data directory; its start load must count 4. A cross-origin frame in this
 WebKitGTK counted 1 then 1.
 
+The second run's cockpit is loaded with `?messages=<route>`, as a clicked Messages
+notice loads it (hai_window.py `open_messages`): once signed in, the probe's start page
+goes to Cinny's root as the real one does, and that page must report the route as its
+hash, which is chat.js asking the window to open it and the window applying it.
+
 Also proved on the same run, because they travel the same seam: typing reaches the
 Cinny view (only its length is reported, never the text), and the sign-in hand-off
 reaches the start page from the gateway's `/matrix` socket (only whether the token
@@ -43,6 +48,7 @@ ROOT = pathlib.Path(os.environ.get("CINNYCHECK_ROOT", HERE.parent))
 SIZE = (240, 300)
 DASHBOARD = (1000, 640)
 LOGIN_TOKEN = "probe-login-token"
+ROUTE = "/%21sp%3Ab/%21r%3Ab/%24e1/"
 
 #: Stands in for the cockpit around the real chat.js: the same ids, a toggle in the
 #: corner, a dialog with a frame in it. It posts {placed} as the real one does.
@@ -81,11 +87,21 @@ idb.onsuccess = () => {
 };
 document.getElementById("t").addEventListener("input",
   (e) => report(`/typed?len=${e.target.value.length}`));
-window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`);
+window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`)
+  .then(() => fetch("/go")).then((r) => r.text()).then((go) => { if (go === "yes") location.replace("/"); });
 window.haiCinnyOff = () => report("/token?ok=off");
 window.webkit?.messageHandlers?.haiCinny?.postMessage({ login: true });
 </script></body></html>""" % LOGIN_TOKEN.encode()
 
+#: Cinny's root once signed in: reports its hash, as loaded and as the window changes it.
+ROOT_PAGE = b"""<!doctype html><html><body><script>
+const say = () => fetch(`/hash?h=${encodeURIComponent(location.hash)}`).catch(() => {});
+say(); addEventListener("hashchange", say);
+</script></body></html>"""
+
+#: Whether the start page goes on to Cinny's root after its token (the second run only:
+#: the first types into the start page itself).
+GO = {"root": False}
 seen: dict = {}
 failures: list[str] = []
 
@@ -128,6 +144,10 @@ class Probe(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/hai-start.html":
             body, kind = PROBE, "text/html"
+        elif url.path == "/":
+            body, kind = ROOT_PAGE, "text/html"
+        elif url.path == "/go":
+            body, kind = b"yes" if GO["root"] else b"no", "text/plain"
         else:
             seen.setdefault(url.path, []).append(dict(urllib.parse.parse_qsl(url.query)))
             body, kind = b"ok", "text/plain"
@@ -162,12 +182,15 @@ def start_gateway() -> int:
     return until(lambda: ready.get("port"), 10)
 
 
-def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: str):
+def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: str,
+                messages: str = ""):
     token_file = state / "token"
     token_file.write_text("cinnycheck")
     base = f"http://127.0.0.1:{cockpit}"
     page = (f"{base}/cinnycheck.html?gw=ws://127.0.0.1:{gw}"
             f"&cinny=http://127.0.0.1:{probe}")
+    if messages:
+        page += "&" + urllib.parse.urlencode({"messages": messages})
     log = open(state / f"{name}.log", "w")  # noqa: SIM115 - outlives this call
     proc = subprocess.Popen(
         [sys.executable, str(ROOT / "window" / "hai_window.py"),
@@ -230,8 +253,10 @@ def main() -> int:
     counts = []
     for n in (1, 2):
         seen.clear()
+        GO["root"] = n == 2
         proc, x, y = open_window(
-            state, cockpit.server_address[1], probe.server_address[1], gw, f"run{n}")
+            state, cockpit.server_address[1], probe.server_address[1], gw, f"run{n}",
+            ROUTE if n == 2 else "")
         try:
             got = seen.get("/report")
             counts.append((got[0]["ls"], got[0]["idb"]) if got else None)
@@ -259,6 +284,10 @@ def main() -> int:
                       f"Messages loads again after its web process died: {seen.get('/report')}")
                 check("web process ended (crashed)" in (state / "run1.log").read_text(),
                       "the window says in its journal why Messages reloaded")
+            if n == 2:
+                hashes = until(lambda: [h for h in seen.get("/hash", []) if h.get("h") == f"#{ROUTE}"], 30)
+                check(bool(hashes), f"a cockpit loaded with ?messages= put Cinny on that message: "
+                                    f"{seen.get('/hash')}")
             time.sleep(3)  # WebKit flushes localStorage on a timer
         finally:
             proc.terminate()  # by PID, as a service restart does

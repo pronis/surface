@@ -12,7 +12,8 @@ asserts from the window's own console log and the static server's request list:
 * a cockpit left stale by a pull (HEAD moved while it was closed) is loaded
   again on the next open, not shown;
 * a notification from a terminal told the loaded page to select that tab
-  (`window.openTerminal`) instead of loading the cockpit again.
+  (`window.openTerminal`) instead of loading the cockpit again, and a Messages
+  notice told it to open Messages on its message (`window.openMessages`).
 
 It also prints the WebKit processes' proportional memory with the cockpit
 closed, the number the owner accepted when this was agreed.
@@ -55,6 +56,10 @@ PROBE = """<script>(() => {
   Object.defineProperty(window, "openTerminal", { configurable: true,
     get: () => (name) => { say("openTerminal " + name + " id=" + id); return real ? real(name) : false; },
     set: (fn) => { real = fn; } });
+  let chat = null;
+  Object.defineProperty(window, "openMessages", { configurable: true,
+    get: () => (path) => { say("openMessages " + path + " id=" + id); return chat ? chat(path) : false; },
+    set: (fn) => { chat = fn; } });
 })();</script>"""
 
 
@@ -225,6 +230,25 @@ def main():
         st.check(said is not None and f"id={marker}" in said,
                  f"the loaded page was asked to open the tab: {said}")
         st.check(len(loads()) == 1, f"no second cockpit load: {loads()}")
+        # A Messages notice, clicked: the loaded page opens Messages on its message.
+        escape()
+        st.check(until(lambda: size_is(st.SIZE)), "Escape closed the terminal's cockpit")
+        route = "/%21sp%3Ab/%21r%3Ab/%24e1/"
+        note = {"type": "CUSTOM", "name": "notification",
+                "value": {"app": "Messages", "summary": "a friend", "body": "see you at 8",
+                          "urgency": 1, "message": True, "cinny": route}}
+        ids = until(toast, 30)
+        st.check(bool(ids), "a Messages notice drew a card beside the orb")
+        t = st.geometry(ids[0])
+        # The pointer still rests where the terminal's card was clicked, which is
+        # where this card is drawn: move it off first, or no click reaches the card.
+        st.run("xdotool", "mousemove", "--sync", "0", "0")
+        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20), "click", "1")
+        st.check(until(lambda: size_is((1000, 700))), "the Messages card opened the cockpit")
+        said = until(lambda: next((p for p in probes() if p.startswith(f"openMessages {route}")), None))
+        st.check(said is not None and f"id={marker}" in said,
+                 f"the loaded page was asked to open Messages on that message: {said}")
+        st.check(len(loads()) == 1, f"no second cockpit load for Messages: {loads()}")
         # A pull moved HEAD while the cockpit was closed: the kept page is stale,
         # so this open loads it again instead of showing it.
         escape()

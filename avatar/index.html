@@ -246,7 +246,12 @@ try {
     // Anything else: the click is the notice seen, and its app's own default
     // action when it offered one (link.js's openNotice).
     el.onclick = said.terminal && hai ? function () { hai.postMessage({ terminal: said.terminal }); }
-      : said.open && window.openNotice ? function () { window.openNotice(said.open); hide(); } : null;
+      : said.open && window.openNotice ? function () {
+          window.openNotice(said.open);
+          // A Messages notice: the window opens the cockpit's Messages on it.
+          if (said.open.cinny && hai) hai.postMessage({ messages: said.open.cinny });
+          hide();
+        } : null;
     el.style.cursor = el.onclick ? "pointer" : "";
     el.hidden = false;
   };

@@ -76,8 +76,10 @@ export function createAvatarBridge() {
     } else if (name === "notification") {
       if (ev.replay) return;
       // What a click on the card hands back (link.js's openNotice): which
-      // notice was seen, and the daemon's id when its app takes a click.
-      const open = { key: ev.timestamp, id: value.action ? value.id : undefined };
+      // notice was seen, and the daemon's id when its app takes a click; a
+      // Messages notice's Cinny route, which the window opens the cockpit on.
+      const open = { key: ev.timestamp, id: value.action ? value.id : undefined,
+                     cinny: value.cinny || undefined };
       call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency,
            value.terminal || "", open);
       call("fireCue", value.urgency === 2 ? "warning" : "uncertainty");

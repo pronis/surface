@@ -66,6 +66,10 @@ def served(tmp_path, monkeypatch):
             return httpx.Response(200, json={"user_id": ME})
         if "/state/" in request.url.path:
             return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        if request.url.path.endswith("/joined_rooms"):
+            return httpx.Response(200, json={"joined_rooms": []})
+        if "/account_data/" in request.url.path:
+            return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
         if "/pushrules/" in request.url.path:
             box["rules"].append((request.method, request.url.path.split("/pushrules/global/")[1],
                                  json.loads(request.content) if request.content else None))
@@ -83,8 +87,8 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
 
     read = []
 
-    async def on_message(who, summary, body, event_id):
-        said.append((who, summary, body, event_id))
+    async def on_message(who, summary, body, event_id, path):
+        said.append((who, summary, body, event_id, path))
 
     async def on_read(ids):
         read.append(ids)
@@ -96,7 +100,8 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
     served["notes"] = [n(20, "@sam:box", read=True), n(10)]
     await asyncio.sleep(0.1)
     task.cancel()
-    assert said == [("sam", "sam", "New message", "$e20")]
+    # the fake server lists no joined rooms, so the room is neither a space's nor direct
+    assert said == [("sam", "sam", "New message", "$e20", "/home/%21r%3Abox/%24e20/")]
     assert read[0] == set() and read[-1] == {"$e20"}
     assert set(served["auth"]) == {"Bearer tok"}
 
@@ -356,3 +361,78 @@ async def test_a_slow_decrypter_is_killed_and_the_notice_stays_unread(tmp_path, 
     pid = int(pidfile.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+# ---- where a click lands (Cinny's route) -------------------------------------
+
+
+def test_a_room_in_a_space_routes_through_its_top_space_before_direct():
+    parents = {"!r:b": {"!sub:b"}, "!sub:b": {"!top:b"}}
+    assert matrix_notify.route("!r:b", "$e", parents, {"!r:b"}) == "/%21top%3Ab/%21r%3Ab/%24e/"
+
+
+def test_a_direct_room_outside_spaces_is_direct_and_anything_else_home():
+    assert matrix_notify.route("!r:b", "$e", {}, {"!r:b"}) == "/direct/%21r%3Ab/%24e/"
+    assert matrix_notify.route("!r:b", "$e", {}, set()) == "/home/%21r%3Ab/%24e/"
+    assert matrix_notify.route("!r:b", "", {}, set()) == "/home/%21r%3Ab/"
+
+
+def test_a_space_cycle_still_ends():
+    parents = {"!r:b": {"!a:b"}, "!a:b": {"!c:b"}, "!c:b": {"!a:b"}}
+    assert matrix_notify.route("!r:b", "", parents, set()) == "/%21c%3Ab/%21r%3Ab/"
+
+
+def test_a_reaction_lands_on_the_message_it_reacts_to():
+    react = {"type": "m.reaction", "event_id": "$r",
+             "content": {"m.relates_to": {"rel_type": "m.annotation", "event_id": "$m"}}}
+    assert matrix_notify.target(react) == "$m"
+    assert matrix_notify.target({"type": "m.room.encrypted", "event_id": "$x",
+                                 "content": {"m.relates_to": {"event_id": "$y"}}}) == "$x"
+
+
+def homeserver(rooms, spaces, children, direct):
+    """joined_rooms, create types, space state and m.direct, as a server answers them."""
+    base = "/_matrix/client/v3"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == f"{base}/joined_rooms":
+            return httpx.Response(200, json={"joined_rooms": rooms})
+        for room in rooms:
+            if path == f"{base}/rooms/{room}/state/m.room.create":
+                return httpx.Response(200, json={"type": "m.space"} if room in spaces else {})
+            if path == f"{base}/rooms/{room}/state":
+                return httpx.Response(200, json=[
+                    {"type": "m.space.child", "state_key": c, "content": {"via": ["b"]}}
+                    for c in children.get(room, [])] + [
+                    {"type": "m.space.child", "state_key": "!gone:b", "content": {}}])
+        if path == f"{base}/user/{ME}/account_data/m.direct":
+            return httpx.Response(200, json=direct)
+        return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_where_reads_spaces_and_m_direct_from_the_server():
+    events = [{"room_id": r, "event_id": "$e"} for r in ("!wa:b", "!dm:b", "!gone:b", "!x:b")]
+    async with homeserver(["!sp:b", "!wa:b", "!dm:b", "!x:b"], {"!sp:b"},
+                          {"!sp:b": ["!wa:b"]}, {"@friend:b": ["!dm:b"]}) as http:
+        got = await matrix_notify.where(http, "http://hs", ME, events, {})
+    assert got == ["/%21sp%3Ab/%21wa%3Ab/%24e/", "/direct/%21dm%3Ab/%24e/",
+                   "/home/%21gone%3Ab/%24e/", "/home/%21x%3Ab/%24e/"]
+
+
+async def test_where_says_nothing_when_the_server_cannot_answer():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _r: httpx.Response(500, text="no"))) as http:
+        assert await matrix_notify.where(http, "http://hs", ME, [{"room_id": "!r:b"}], {}) == [""]
+
+
+async def test_the_route_reaches_the_cockpit_alone():
+    gw = Gateway(config())
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gw._clients |= {cockpit, surface}
+    await gw.announce_message("friend", "friend", "New message", "$e1", "/home/%21r%3Ab/%24e1/")
+    assert cockpit.queue.get_nowait()["value"]["cinny"] == "/home/%21r%3Ab/%24e1/"
+    assert "cinny" not in surface.queue.get_nowait()["value"]
+    assert "%21r%3Ab" not in json.dumps(gw.log.replay(gw.translator.session_id))

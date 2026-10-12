@@ -35,12 +35,13 @@ guides first (How-to), then how the composition is put together
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import facts, soul
+from . import facts, prospects, soul
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -80,6 +81,11 @@ class Entry:
     #: The cockpit panels (`data-surface` names) this document explains; each
     #: one gets a button on its heading that opens it (cockpit/app.js).
     panels: tuple[str, ...] = ()
+    #: True for a note in the vault's prospecting folder (`prospects.folder()`):
+    #: `relative` is then inside it, and a save is never committed.
+    prospect: bool = False
+    #: The heading whose bullets the job's row shows; "" for the whole note.
+    focus: str = ""
 
 
 _AGENT = "Coding agents run on"
@@ -88,6 +94,7 @@ _DOCS = "How it is put together"
 _GUIDES = "Step by step"
 _PAGES = "Written as pages"
 _JOBS = "Background jobs read"
+_PROSPECTING = "Prospecting reads"
 
 MANIFEST: tuple[Entry, ...] = (
     Entry("soul", "SOUL.md", "The constitution — every prompt starts here",
@@ -97,6 +104,24 @@ MANIFEST: tuple[Entry, ...] = (
     # Outside the composition root: `path_of` asks `facts.path()` for it.
     Entry("facts", "Remembered facts", "What the agent remembers — recalled into every prompt",
           "", INSTRUCTIONS, _SELF, kind="text"),
+    # The vault notes the prospecting jobs are steered by (docs/prospects.md).
+    Entry("prospect-interests", "What you're into",
+          "Into and Not into: every prospecting job reads it",
+          "Profile/interests.md", INSTRUCTIONS, _PROSPECTING, job="prospect-web",
+          prospect=True, focus="Into"),
+    Entry("prospect-events", "Where events are looked for",
+          "The sites fetched first on every run, then the rules for events",
+          "Profile/events.md", INSTRUCTIONS, _PROSPECTING, job="prospect-event",
+          prospect=True, focus="Where to look"),
+    Entry("prospect-variety", "What varies life",
+          "Unusual outings to look for beside your interests",
+          "Profile/variety.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
+    Entry("prospect-feeds", "RSS feeds", "One feed per line, read every day",
+          "Profile/feeds.md", INSTRUCTIONS, _PROSPECTING, job="prospect-news", prospect=True),
+    Entry("prospect-news", "What news is for", "The topics and tools the news grader watches",
+          "Profile/news.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
+    Entry("prospect-ranking", "How each feed scores", "Rewritten by prospect-news after every run",
+          "Feeds.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
     Entry("claude", "CLAUDE.md", "The composition — true in every repo here",
           "CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("engineering", "ENGINEERING.md", "The rulebook as every coding agent applies it",
@@ -189,6 +214,8 @@ def root() -> Path:
 
 
 def path_of(entry: Entry) -> Path:
+    if entry.prospect:
+        return prospects.folder() / entry.relative
     return facts.path() if entry.id == "facts" else root() / entry.relative
 
 
@@ -346,6 +373,9 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
     result = read(entry.id)
     if entry.max_chars:
         result["personas"] = soul.compose()  # lands in ~/.openjarvis, outside any repo
+    if entry.prospect:
+        # The vault is the owner's, synced by Obsidian rather than git.
+        return {**result, "commit": None, "not_committed": ""}
     return {**result, **commit_saved([target], entry.title)}
 
 
@@ -361,12 +391,34 @@ def job_config(job_id: str) -> dict | None:
     if entry is None or not path_of(entry).is_file():
         return None
     try:
-        focus = tomllib.loads(path_of(entry).read_text(encoding="utf-8")).get("interests")
+        text = path_of(entry).read_text(encoding="utf-8")
+        focus = (_bullets(text, entry.focus) if entry.relative.endswith(".md")
+                 else tomllib.loads(text).get("interests"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         focus = None
     if not isinstance(focus, list):
         focus = []
     return {"id": entry.id, "title": entry.title, "focus": [str(f) for f in focus]}
+
+
+#: Enough of a note's list to recognise it on a job's row.
+FOCUS_ITEMS = 8
+
+
+def _bullets(text: str, heading: str) -> list[str]:
+    """The `- ` lines under `## heading` (the whole note when it is ""), each
+    cut to its site's host or its first clause. Frontmatter lists are not the note's."""
+    text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)
+    if heading:
+        match = re.search(rf"^##\s+{re.escape(heading)}\s*$(.*?)(?=^#{{1,2}}\s|\Z)",
+                          text, re.M | re.S)
+        text = match.group(1) if match else ""
+    out = []
+    for line in re.findall(r"^\s*[-*]\s+(.+)$", text, re.M):
+        url = re.search(r"https?://([^/\s]+)", line)
+        out.append(url.group(1).removeprefix("www.") if url
+                   else re.split(r" — |: ", line.strip("*_ "), maxsplit=1)[0][:40])
+    return out[:FOCUS_ITEMS]
 
 
 __all__ = ["MANIFEST", "Entry", "LibraryError", "index", "job_config", "read", "root", "write"]

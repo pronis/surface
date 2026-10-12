@@ -234,6 +234,48 @@ def test_a_job_whose_config_is_not_on_this_box_names_none(box, prospect_job):
     assert library.job_config("prospect") is None
 
 
+# --- the vault notes the prospecting jobs read -------------------------------
+
+EVENTS = (
+    "# Events\n\n## Where to look\n\n"
+    "- https://www.stuut.info/spip.php?page=agenda — Brussels agenda\n"
+    "- BSides Amsterdam\n\n"
+    "## Rules\n\n- Never a webinar\n"
+)
+
+
+@pytest.fixture
+def profile(box):
+    notes = box / "vault" / "Prospects" / "Profile"
+    notes.mkdir(parents=True)
+    (notes / "events.md").write_text(EVENTS)
+    (notes / "feeds.md").write_text(
+        "---\nup:\n  - \"[[Prospects]]\"\n---\n"
+        "# Feeds\n\n- https://krebsonsecurity.com/feed/ [HIGH]\n")
+    return notes
+
+
+def test_the_prospecting_notes_are_listed_from_the_vault(box, profile):
+    shown = entries(library.index(), library.INSTRUCTIONS)
+    assert {"prospect-events", "prospect-feeds"} <= set(shown)
+    assert "prospect-interests" not in shown, "a note the vault lacks is left out"
+    assert library.read("prospect-events")["text"] == EVENTS
+
+
+def test_a_prospecting_note_saves_into_the_vault_and_is_never_committed(box, profile):
+    saved = library.write("prospect-feeds", "# Feeds\n\n- https://stuut.info/spip.php?page=backend\n")
+    assert "stuut.info" in (profile / "feeds.md").read_text()
+    assert saved["commit"] is None and saved["not_committed"] == ""
+
+
+def test_a_prospecting_job_row_shows_the_sites_it_looks_at_first(box, profile):
+    assert library.job_config("prospect-event") == {
+        "id": "prospect-events", "title": "Where events are looked for",
+        "focus": ["stuut.info", "BSides Amsterdam"]}
+    assert library.job_config("prospect-news")["focus"] == ["krebsonsecurity.com"]
+    assert library.job_config("prospect-web") is None
+
+
 # --- a save commits what it wrote -------------------------------------------
 
 

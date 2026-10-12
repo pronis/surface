@@ -730,9 +730,20 @@ export function prospectsRead(value) {
   renderProspects(value);
 }
 
+// A link naming a library tab opens the cockpit's library there (app.js).
+function libraryLink(l) {
+  const a = node("a", "dawn-link", l.label);
+  a.href = "#";
+  a.onclick = (e) => {
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: l.library }));
+  };
+  return a;
+}
+
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => link(l.href, l.label, "dawn-link")));
+  nav.replaceChildren(...(links || []).map((l) => l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
   nav.hidden = !nav.childElementCount;
 }
 

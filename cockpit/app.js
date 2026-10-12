@@ -507,20 +507,50 @@ const NOTICE_ICON = {
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
 
-/* The filter beside the sort: every row, the messages alone, or every notice.
-   style.css hides the rest by #stream[data-filter]; the count follows. */
+/* The filter beside the sort: every row, the messages alone, every notice, or
+   the agents' rows (the engine's runs, steps, tool calls and replies, approvals,
+   and a notice from a cockpit terminal). A row outside it is .out (style.css);
+   the count follows what shows. */
 const STREAM_FILTER = "hai.activity-filter";
-const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice" };
+const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice",
+  agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
+// The pill shows only the filter's icon; its word is the hover and the spoken name.
+const FILTER_ICON = { all: svg("M3 4.5h10 M3 8h10 M3 11.5h10"),
+  messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
+  agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
 let streamFilter = "all";
 try { const kept = localStorage.getItem(STREAM_FILTER); if (kept in FILTERS) streamFilter = kept; } catch { /* private mode */ }
-const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
+function countStream() {
+  let shown = 0;
+  for (const r of el.stream.children) {
+    const on = r.matches(FILTERS[streamFilter]);
+    r.classList.toggle("out", !on);
+    shown += on;
+  }
+  el.streamCount.textContent = shown;
+}
 function filterStream() {
   const btn = $("stream-filter");
-  btn.textContent = streamFilter;
+  btn.innerHTML = FILTER_ICON[streamFilter];
+  btn.title = `Showing ${streamFilter === "all" ? "every row" : streamFilter}; click for all, messages, notices, agents`;
+  btn.setAttribute("aria-label", `Filter: ${streamFilter}`);
   btn.setAttribute("aria-pressed", String(streamFilter !== "all"));
-  el.stream.dataset.filter = streamFilter;
   countStream();
 }
+/* Every notice not yet seen is read at once: one frame with their keys, which
+   the gateway replays like a click on each line, and no app is clicked. */
+$("stream-read").innerHTML = svg("M3 8.5l3 3 7-7");
+$("stream-read").addEventListener("click", () => {
+  const keys = [];
+  for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
+    li.classList.add("seen");
+    if (li._key) keys.push(li._key);
+  }
+  showTopNotice();
+  if (keys.length && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "notification.open", keys }));
+  }
+});
 $("stream-filter").addEventListener("click", () => {
   const names = Object.keys(FILTERS);
   streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
@@ -1006,6 +1036,8 @@ const tabOf = (id) => libraryIndex?.tabs.find((t) =>
   t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;
 // The jobs panel opens a job's config file here, where the library's answers land.
 document.addEventListener("hai:library", (e) => openGoverning(e.detail));
+// The Morning page's Sources link opens the library on the tab its notes are under.
+document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
@@ -1985,7 +2017,8 @@ function custom(ev) {
     for (const li of el.stream.querySelectorAll(".kind-notice")) {
       // A daemon id counts from 1 again after a restart: only this run's rows carry it.
       if ((value.id && li._nid === value.id && li._thread === ev.threadId)
-          || (value.key && li._key === value.key)) li.classList.add("seen");
+          || (value.key && li._key === value.key)
+          || value.keys?.includes(li._key)) li.classList.add("seen");
     }
     showTopNotice();
   } else if (ev.name === "notification") {
@@ -2006,7 +2039,8 @@ function custom(ev) {
     const tag = row.querySelector(".tag");
     row.dataset.notice = sender;
     tag.innerHTML = NOTICE_ICON[sender][1];
-    tag.title = `${NOTICE_ICON[sender][0]}, ${IMPORTANCE[rank] || rank}`;
+    // The icon stands for the app: its name is on hover (style.css hides the label).
+    tag.title = `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
     tag.setAttribute("aria-label", tag.title);
     countStream();
     Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,

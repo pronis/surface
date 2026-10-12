@@ -8,7 +8,8 @@ take an flock on the store's `.lock` across read-modify-write, so an answer give
 while the job merges new finds is never lost.
 
 The links are the owner's ways out of the page: the vault's `Prospects` view (the
-clippings the prospecting jobs write), Focus point (`HAI_TASKS_FILE`) and any he
+clippings the prospecting jobs write), Sources (the notes steering the jobs, which
+open in the cockpit's library: `library.py`), Focus point (`HAI_TASKS_FILE`) and any he
 adds in `HAI_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
 `https` and `obsidian` links pass: the variable is his, but a link the page draws
 is one click from running whatever its scheme opens.
@@ -140,6 +141,11 @@ def answer(event_id: object, status: object) -> dict:
     return read()
 
 
+def folder() -> Path:
+    """The vault folder the prospecting jobs write and are steered from."""
+    return notes.root() / os.environ.get("HAI_PROSPECTS_FOLDER", "Prospects")
+
+
 def _uri(vault: Path, relative: str) -> str:
     return f"obsidian://open?vault={quote(vault.name)}&file={quote(relative)}"
 
@@ -148,16 +154,16 @@ def links() -> list[dict]:
     """The row under the clock: Prospects, Focus point, then the owner's own."""
     vault = notes.root()
     out = []
-    folder = vault / os.environ.get("HAI_PROSPECTS_FOLDER", "Prospects")
-    if folder.is_dir():
-        view = folder / VIEW
+    where = folder()
+    if where.is_dir():
+        view = where / VIEW
         if not view.exists():
             # A view he edits in Obsidian is his from then on: written once, never again.
-            view.write_text(BASE.format(folder=folder.name), encoding="utf-8")
-        out.append({"label": "Prospects", "href": _uri(vault, f"{folder.name}/{VIEW}")})
-        # The profile's hub note shows where events are looked for and the feeds read.
-        if (folder / "Profile" / "Profile.md").is_file():
-            out.append({"label": "Sources", "href": _uri(vault, f"{folder.name}/Profile/Profile.md")})
+            view.write_text(BASE.format(folder=where.name), encoding="utf-8")
+        out.append({"label": "Prospects", "href": _uri(vault, f"{where.name}/{VIEW}")})
+        # The notes steering the jobs open in the cockpit's library, where they save.
+        if (where / "Profile").is_dir():
+            out.append({"label": "Sources", "library": "instructions"})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
     if tasks.suffix == ".md" and tasks.is_file() and tasks.resolve().is_relative_to(vault.resolve()):
         out.append({"label": tasks.stem, "href": _uri(vault, tasks.resolve().relative_to(vault.resolve()).as_posix())})

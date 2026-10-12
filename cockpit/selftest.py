@@ -430,6 +430,7 @@ MORNING_VIEW = {
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
                       "date": "2026-10-30", "status": "accepted"}]},
     "links": [{"label": "Prospects", "href": "obsidian://open?vault=v&file=Prospects"},
+              {"label": "Sources", "library": "instructions"},
               {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
 }
 #: The answers the page sent the fake gateway ({type:"prospects.answer"}).
@@ -569,13 +570,24 @@ BRIDGE_ROWS = [
      "installable": False, "login_command": "login", "enabled": False, "bot": ""},
 ]
 
+
+def gate_layout() -> dict:
+    """What this check serves as `layout-default.json`: a frozen fixture.
+
+    The legs grade layout mechanics on named pages and panels (the long Board,
+    its text boxes, history on the Cockpit page), which the owner's own shipped
+    arrangement no longer carries since 2026-10-12; tests/test_layout.py checks
+    the real shipped file instead."""
+    return json.loads((HERE / "fixtures" / "layout-gate.json").read_text())
+
+
 # Phase 3's layout leg: a document the shipped layout-default.json's own
 # pages/ids/rows, so every other assertion below (the five mode buttons, which
 # surface lives on which page, a page's row-fit) still holds against it, but
 # with two of the cockpit page's panels swapped — different from the default,
 # and cheap to assert with a text read of their gs-x/gs-y attributes, which is
 # the proof that this document rendered rather than the shipped file.
-TEST_LAYOUT = json.loads((HERE / "layout-default.json").read_text())
+TEST_LAYOUT = gate_layout()
 _cockpit_items = next(p for p in TEST_LAYOUT["pages"] if p["id"] == "cockpit")["items"]
 _talk = next(i for i in _cockpit_items if i["surface"] == "talk")
 _activity = next(i for i in _cockpit_items if i["surface"] == "activity")
@@ -588,8 +600,7 @@ _talk["x"], _activity["x"] = _activity["x"], _talk["x"]
 # dashboard changes (`band-running` was dropped from it), and a name in this
 # file turns that into a StopIteration at import that takes the gate with it.
 SHIPPED_BAND = next(
-    i for i in next(p for p in json.loads((HERE / "layout-default.json").read_text())["pages"]
-                    if p["id"] == "board")["items"]
+    i for i in next(p for p in gate_layout()["pages"] if p["id"] == "board")["items"]
     if i["surface"].startswith("band-") and i.get("title"))
 BAND = SHIPPED_BAND["surface"]
 _band = next(i for i in next(p for p in TEST_LAYOUT["pages"] if p["id"] == "board")["items"]
@@ -757,7 +768,8 @@ class Handler(BaseHTTPRequestHandler):
         name = self.static.get(path)
         if name is None:
             return self.send_error(404)
-        body = (HERE / name).read_bytes()
+        body = (json.dumps(gate_layout()).encode() if path == "/layout-default.json"
+                else (HERE / name).read_bytes())
         self.send_response(200)
         self.send_header("Content-Type", self.types[Path(name).suffix])
         self.send_header("Content-Length", str(len(body)))
@@ -2380,6 +2392,12 @@ def main() -> int:
                  ".map(r => r.dataset.kind)"
                  ".concat([document.getElementById('stream-count').textContent])")
         everything = cdp.evaluate(shown)
+        # The pill is its icon alone: the word is the hover and the spoken name.
+        pill = cdp.evaluate("(() => { const b = document.getElementById('stream-filter');"
+                            " return [!!b.querySelector('svg'), b.textContent.trim(),"
+                            " b.getAttribute('aria-label')]; })()")
+        if pill != [True, "", "Filter: all"]:
+            return fail(f"the filter pill is not an icon alone: {pill}")
         cdp.evaluate("document.getElementById('stream-filter').click()")
         only = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice", "1"], 5)
         if only != ["notice", "1"]:
@@ -2388,9 +2406,28 @@ def main() -> int:
         notices = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice"] * 4 + ["4"], 5)
         if notices != ["notice"] * 4 + ["4"]:
             return fail(f"the notices filter did not leave the four notices: {notices}")
+        # The agents' rows: runs, steps, tool calls, replies, approvals and a
+        # terminal's notice, nothing else, and the count says how many.
+        cdp.evaluate("document.getElementById('stream-filter').click()")
+        agent_rows = ("(() => { const v = [...document.querySelectorAll('#stream .row')]"
+                      ".filter(r => r.checkVisibility()); const own = ['run', 'step', 'tool',"
+                      " 'say', 'approval']; return {n: v.length, kinds: [...new Set(v.map("
+                      "r => r.dataset.kind))], bad: v.filter(r => !own.includes(r.dataset.kind)"
+                      " && r.dataset.notice !== 'terminal').length,"
+                      " count: document.getElementById('stream-count').textContent}; })()")
+        agents = until(lambda: cdp.evaluate(agent_rows), lambda v: v and v["bad"] == 0, 5)
+        if (not agents or agents["bad"] or not {"run", "tool"} <= set(agents["kinds"])
+                or agents["count"] != str(agents["n"])):
+            return fail(f"the agents filter did not leave the agents' rows: {agents}")
         cdp.evaluate("document.getElementById('stream-filter').click()")
         if until(lambda: cdp.evaluate(shown), lambda v: v == everything, 5) != everything:
             return fail("the filter did not come back to every row")
+        # A notice's line is its icon and its text: the app's name is the hover.
+        label = cdp.evaluate("(() => { const r = document.querySelector('#stream .kind-notice');"
+                             " return [r.querySelector('.label').checkVisibility(),"
+                             " r.querySelector('.tag').getAttribute('aria-label')]; })()")
+        if not label or label[0] or " from app" not in label[1]:
+            return fail(f"a notice still shows its app's name beside the icon: {label}")
         # The line under the face holds the most personal notice not yet seen.
         top = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: t == "app3: level 3", 5)
         if top != "app3: level 3":
@@ -2973,10 +3010,15 @@ def main() -> int:
         page_x = f'#modes button[data-mode="{new_page}"] .edit-del-page'
         x_at = center_of(page_x)
         cdp.click(x_at["x"], x_at["y"])
-        armed_x = cdp.evaluate(f"({{ids: {page_ids}, armed: document.querySelector("
-                               f"{json.dumps(page_x)})?.classList.contains('armed')}})")
+        armed_x = cdp.evaluate(f"(() => {{ const x = document.querySelector({json.dumps(page_x)});"
+                               f" return {{ids: {page_ids}, armed: x?.classList.contains('armed'),"
+                               " hint: x && getComputedStyle(x, '::after').content}; })()")
         if new_page not in armed_x["ids"] or not armed_x["armed"]:
             return fail(f"one click on a page's × deleted it rather than asking: {armed_x}")
+        # Red alone read as nothing happening: the armed × has to say what the
+        # second click does.
+        if armed_x["hint"] != '"click again to delete"':
+            return fail(f"an armed page × does not say to click again: {armed_x}")
         cdp.click(x_at["x"], x_at["y"])
         left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
         if left != pages_before:
@@ -3781,7 +3823,7 @@ def main() -> int:
                 or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Prospects", "Focus point"]):
+                or suggest["links"] != ["Prospects", "Sources", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -3789,6 +3831,16 @@ def main() -> int:
             lambda ids: "p1" not in ids, 5)
         if PROSPECT_ANSWERS != [("p1", "accepted")] or left != ["p2", "a1"]:
             return fail(f"accepting a suggestion did not answer it: {PROSPECT_ANSWERS} {left}")
+        # Sources opens the library on the tab the prospecting notes are listed under.
+        cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
+                     ".find((a) => a.textContent === 'Sources').click()")
+        sources = until(lambda: cdp.evaluate(
+            "(() => ({open: document.getElementById('reader').open,"
+            " tab: document.querySelector('#reader .reader-tab.on')?.textContent}))()"),
+            lambda r: r["open"] and r["tab"] == "Instructions", 5)
+        cdp.evaluate(CLOSE_READER)
+        if not sources["open"] or sources["tab"] != "Instructions":
+            return fail(f"Sources did not open the library on Instructions: {sources}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
@@ -4816,7 +4868,7 @@ def main() -> int:
                 and first["cachedTalk"] == 3):
             return fail(f"the stored layout was not rendered and kept for the next load: {first}")
         LAYOUT_GATE.clear()
-        LAYOUT_ANSWER[0] = json.loads((HERE / "layout-default.json").read_text())
+        LAYOUT_ANSWER[0] = gate_layout()
         try:
             known = len(page_frames)
             cdp.call("Page.navigate", url=keep + "2")

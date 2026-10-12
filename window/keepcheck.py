@@ -58,7 +58,10 @@ PROBE = """<script>(() => {
     set: (fn) => { real = fn; } });
   let chat = null;
   Object.defineProperty(window, "openMessages", { configurable: true,
-    get: () => (path) => { say("openMessages " + path + " id=" + id); return chat ? chat(path) : false; },
+    get: () => (path) => {
+      say("openMessages " + path + " id=" + id);
+      return chat ? chat(path) : false;
+    },
     set: (fn) => { chat = fn; } });
 })();</script>"""
 
@@ -243,9 +246,11 @@ def main():
         # The pointer still rests where the terminal's card was clicked, which is
         # where this card is drawn: move it off first, or no click reaches the card.
         st.run("xdotool", "mousemove", "--sync", "0", "0")
-        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20), "click", "1")
+        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
+               "click", "1")
         st.check(until(lambda: size_is((1000, 700))), "the Messages card opened the cockpit")
-        said = until(lambda: next((p for p in probes() if p.startswith(f"openMessages {route}")), None))
+        said = until(lambda: next(
+            (p for p in probes() if p.startswith(f"openMessages {route}")), None))
         st.check(said is not None and f"id={marker}" in said,
                  f"the loaded page was asked to open Messages on that message: {said}")
         st.check(len(loads()) == 1, f"no second cockpit load for Messages: {loads()}")

@@ -88,7 +88,8 @@ idb.onsuccess = () => {
 document.getElementById("t").addEventListener("input",
   (e) => report(`/typed?len=${e.target.value.length}`));
 window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`)
-  .then(() => fetch("/go")).then((r) => r.text()).then((go) => { if (go === "yes") location.replace("/"); });
+  .then(() => fetch("/go")).then((r) => r.text())
+  .then((go) => { if (go === "yes") location.replace("/"); });
 window.haiCinnyOff = () => report("/token?ok=off");
 window.webkit?.messageHandlers?.haiCinny?.postMessage({ login: true });
 </script></body></html>""" % LOGIN_TOKEN.encode()
@@ -285,7 +286,8 @@ def main() -> int:
                 check("web process ended (crashed)" in (state / "run1.log").read_text(),
                       "the window says in its journal why Messages reloaded")
             if n == 2:
-                hashes = until(lambda: [h for h in seen.get("/hash", []) if h.get("h") == f"#{ROUTE}"], 30)
+                hashes = until(lambda: [h for h in seen.get("/hash", [])
+                                        if h.get("h") == f"#{ROUTE}"], 30)
                 check(bool(hashes), f"a cockpit loaded with ?messages= put Cinny on that message: "
                                     f"{seen.get('/hash')}")
             time.sleep(3)  # WebKit flushes localStorage on a timer

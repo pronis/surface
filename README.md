@@ -345,12 +345,13 @@ application, and in a GTK app F10 opens the menubar. Change it to `Meta+F10`
 (the KDE field) or `SUPER + F10` (`HAI_VOICE_KEY`) if that trade is the wrong
 way round.
 
-**Modes.** The same sections, six pages of one layout document
-(`cockpit/LAYOUT.md`): *Morning* (below), *Board* (the snapshot tiles — the one
-mode that shows something with every daemon down), *Setup* (background jobs,
-operator, approvals, gate, senses), *Coding* (terminal, activity, run ledger),
-*Research* (panels, research, memory) and *Cockpit* (everything — what the gate
-grades). Keys `1`–`6` or the header strip switch; `⌘K`/`Ctrl-K` opens a palette
+**Modes.** The same sections, five pages of one layout document
+(`cockpit/LAYOUT.md`): *Home* (the Morning page, below), *Setup* (background
+jobs, gateway, model, run ledger, audit, gate), *Coding* (terminal, activity,
+history, trust), *Research* (research, memory, knowledge, vault) and *Cockpit*
+(talk, approvals, calls and the rest of the live feed). The snapshot tiles that
+used to make up a *Board* page ship on no page; any of them can be added back
+from edit mode. Keys `1`–`5` or the header strip switch; `⌘K`/`Ctrl-K` opens a palette
 of the modes and the surfaces, and picking a surface jumps to a mode that shows
 it. A section outside the current mode is `hidden`, never removed, so the socket
 keeps filling it. The choice persists in `localStorage` (`hai.mode`). A

@@ -44,9 +44,19 @@ The stored document never reaches the other box or a fresh profile on its
 own: it lives in `~/.config/hai/`, outside the repo. To make the owner's
 arrangement the shipped one, run `python cockpit/promote_layout.py` and then
 the gate. It copies the stored document over `layout-default.json`, keeps the
-shipped words for any text box the stored copy leaves blank, and puts any
-surface the owner never placed at the bottom of the board instead of dropping
-it. A fitted page whose `rows` is deeper than its deepest panel has to be
+shipped words for any text box the stored copy leaves blank and the shipped
+description of any page or panel the owner never rewrote, and puts any surface
+the owner never placed at the bottom of the board instead of dropping it — if
+the stored document still has a board. Without one those surfaces are left off
+the shipped layout and stay in the add picker. The shipped layout has had no
+board since 2026-10-12, so `cockpit/selftest.py` no longer renders it: the
+browser gate serves `cockpit/fixtures/layout-gate.json` (the arrangement
+shipped before then, with its long Board and text boxes) as
+`layout-default.json`, and `tests/test_layout.py` checks the real shipped file
+is valid and places only panels `index.html` has. A new panel the gate must
+grade goes in that fixture too.
+
+A fitted page whose `rows` is deeper than its deepest panel has to be
 fitted again (⤡) before promoting, or the gate refuses it: the editor only
 ever grows `rows`, so empty rows stay at the bottom of that page.
 
@@ -267,8 +277,10 @@ decorates the page strip with a "×" on each page button and a "+" to add
 another.
 
 **Delete a panel** by clicking its "×"; it is pulled off the page and hidden
-at once, saved immediately. **Delete a page** the same way from its mode-strip
-button, except the last remaining page can never be deleted — a layout with
+at once, saved immediately. **Delete a page** from the "×" on its mode-strip
+button, in two clicks: the first turns it red and writes "click again to delete"
+beside it, the second deletes (left alone for three seconds, it disarms). ↺
+asks the same way. The last remaining page can never be deleted — a layout with
 zero pages is not a document `validate()` accepts, and the page enforces the
 same floor before it ever reaches the server. Deleting the current page
 switches to its neighbour.

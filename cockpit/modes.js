@@ -6,7 +6,6 @@
 // — so everything here waits on the "hai:layout" event that says it arrived.
 (() => {
   const KEY = "hai.mode";
-  const DEFAULT = "board";
   const $ = (id) => document.getElementById(id);
   const nav = $("modes");
   const paletteOpenBtn = $("palette-open");
@@ -38,7 +37,7 @@
     });
 
     function apply(mode) {
-      if (!pages.some((p) => p.id === mode)) mode = DEFAULT;
+      if (!pages.some((p) => p.id === mode)) mode = pages[0].id;
       document.body.dataset.mode = mode;
       window.HaiLayout.showPage(mode);
       for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
@@ -157,6 +156,6 @@
     try { dawned = localStorage.getItem("hai.dawn") === new Date().toDateString(); } catch { /* same */ }
     const hour = new Date().getHours();
     const dawn = !dawned && hour >= 4 && hour < 12 && pages.some((p) => p.id === "morning");
-    apply(pages.some((p) => p.id === wanted) ? wanted : dawn ? "morning" : (stored || DEFAULT));
+    apply(pages.some((p) => p.id === wanted) ? wanted : dawn ? "morning" : (stored || pages[0].id));
   }
 })();

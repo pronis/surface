@@ -9,10 +9,12 @@ reaches the other box and a fresh profile only once it is copied here:
 Three things the stored document lacks are kept from the shipped one. A text
 box's words: a stored layout may leave them out and fall back to these at
 render time (layout.js's shippedWords), so dropping them here would turn
-"Running" into "Text". And every surface the shipped document places: one the
-owner's layout never placed goes on the board's tail rather than falling off
-the document, where the gate refuses it as unreachable. And each panel's
-description the owner has not rewritten.
+"Running" into "Text". And every surface the shipped document places, while
+the owner keeps a board: one the owner's layout never placed goes on the
+board's tail rather than falling off the document. A layout with no board
+drops them instead, since deleting the board was the owner's choice; they stay
+in the add picker. And each panel's and page's description the owner has not
+rewritten.
 """
 
 import json
@@ -32,8 +34,14 @@ def promote(stored: dict, shipped: dict) -> dict:
                 item.setdefault(k, v)
     # Descriptions likewise: the owner's own win, every other shipped one stays.
     stored["descriptions"] = {**shipped.get("descriptions", {}), **stored.get("descriptions", {})}
+    pages = {p["id"]: p for p in shipped["pages"]}
+    for page in stored["pages"]:
+        if "description" in pages.get(page["id"], {}):
+            page.setdefault("description", pages[page["id"]]["description"])
     placed = {i["surface"] for p in stored["pages"] for i in p["items"]}
-    board = next(p for p in stored["pages"] if p["id"] == "board")
+    board = next((p for p in stored["pages"] if p["id"] == "board"), None)
+    if board is None:
+        return stored
     for page in shipped["pages"]:
         for item in page["items"]:
             if item["surface"] not in placed:

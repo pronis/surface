@@ -207,3 +207,40 @@ def test_promoting_keeps_band_words_and_every_shipped_surface():
     items = promote.promote(stored, shipped)["pages"][0]["items"]
     assert items[0] == {"surface": "band-x", "title": "Running", "x": 0, "y": 3, "w": 6, "h": 1}
     assert items[1] == {"surface": "page", "x": 0, "y": 4, "w": 4, "h": 5}
+
+
+def test_promoting_a_layout_without_a_board_drops_what_it_never_placed():
+    """The owner deleted the board: its tiles stay off the shipped layout rather
+    than bringing the page back, and a page keeps its shipped description."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "promote_layout", Path(__file__).parents[1] / "cockpit" / "promote_layout.py")
+    promote = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(promote)
+    shipped = {"pages": [
+        {"id": "home", "description": "Where the day starts.", "items": [
+            {"surface": "dawn", "x": 0, "y": 0, "w": 4, "h": 4}]},
+        {"id": "board", "items": [{"surface": "page", "x": 0, "y": 0, "w": 4, "h": 5}]}]}
+    stored = {"pages": [{"id": "home", "items": [
+        {"surface": "dawn", "x": 0, "y": 0, "w": 6, "h": 4}]}]}
+    doc = promote.promote(stored, shipped)
+    assert [p["id"] for p in doc["pages"]] == ["home"]
+    assert doc["pages"][0]["items"] == [{"surface": "dawn", "x": 0, "y": 0, "w": 6, "h": 4}]
+    assert doc["pages"][0]["description"] == "Where the day starts."
+
+
+@pytest.mark.parametrize("name", ["layout-default.json", "fixtures/layout-gate.json"])
+def test_the_shipped_layout_is_valid_and_places_only_real_panels(name):
+    """The browser gate serves its own fixture, so this is what grades the
+    file every fresh profile actually opens on (and the fixture beside it)."""
+    import re
+    from pathlib import Path
+    cockpit = Path(__file__).parents[1] / "cockpit"
+    doc = layout.validate(json.loads((cockpit / name).read_text()))
+    placed = {i["surface"] for p in doc["pages"] for i in p["items"]}
+    assert placed, "the layout places nothing"
+    real = set(re.findall(r'data-surface="([a-z0-9-]+)"', (cockpit / "index.html").read_text()))
+    # A `text-<id>` box is built by layout.js, so it has no line in index.html.
+    missing = {s for s in placed if not s.startswith("text-")} - real
+    assert not missing, sorted(missing)

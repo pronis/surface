@@ -1,0 +1,484 @@
+{
+  "version": 1,
+  "columns": 12,
+  "pages": [
+    {
+      "id": "morning",
+      "title": "Morning",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "dawn",
+          "x": 0,
+          "y": 0,
+          "w": 7,
+          "h": 12
+        },
+        {
+          "surface": "mail",
+          "x": 7,
+          "y": 0,
+          "w": 5,
+          "h": 8
+        },
+        {
+          "surface": "agenda",
+          "x": 7,
+          "y": 8,
+          "w": 5,
+          "h": 4
+        }
+      ],
+      "description": "Where the day starts: the clock and greeting, the night's mail and today's agenda."
+    },
+    {
+      "id": "board",
+      "title": "Board",
+      "rows": 0,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "day",
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "system",
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "composition",
+          "x": 0,
+          "y": 5,
+          "w": 8,
+          "h": 5
+        },
+        {
+          "surface": "band-incoming",
+          "x": 0,
+          "y": 10,
+          "w": 12,
+          "h": 1,
+          "title": "Coming in",
+          "subtitle": "what the box noticed, before deciding anything"
+        },
+        {
+          "surface": "ingest",
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "gateway",
+          "x": 8,
+          "y": 5,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "model",
+          "x": 0,
+          "y": 11,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-thinking",
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 1,
+          "title": "Thinking",
+          "subtitle": "what answering cost, and against which ceiling"
+        },
+        {
+          "surface": "calls",
+          "x": 4,
+          "y": 11,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "budget",
+          "x": 8,
+          "y": 11,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "thread",
+          "x": 0,
+          "y": 17,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-remembering",
+          "x": 0,
+          "y": 22,
+          "w": 12,
+          "h": 1,
+          "title": "Remembering",
+          "subtitle": "what it kept, and where each piece came from"
+        },
+        {
+          "surface": "memory",
+          "x": 4,
+          "y": 17,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "knowledge",
+          "x": 8,
+          "y": 17,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "vault",
+          "x": 0,
+          "y": 23,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "band-acting",
+          "x": 0,
+          "y": 28,
+          "w": 12,
+          "h": 1,
+          "title": "Acting",
+          "subtitle": "what it did alone, and what it asked permission for"
+        },
+        {
+          "surface": "operator",
+          "x": 4,
+          "y": 23,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "managed",
+          "x": 8,
+          "y": 23,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "sessions",
+          "x": 0,
+          "y": 29,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "trail",
+          "x": 4,
+          "y": 29,
+          "w": 8,
+          "h": 5
+        },
+        {
+          "surface": "audit",
+          "x": 0,
+          "y": 34,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "page",
+          "x": 0,
+          "y": 39,
+          "w": 4,
+          "h": 5
+        }
+      ],
+      "description": "How the whole box is doing: its parts, its models, its memory and what it spent."
+    },
+    {
+      "id": "setup",
+      "title": "Setup",
+      "rows": 11,
+      "cellHeight": 48,
+      "items": [
+        {
+          "surface": "jobs",
+          "x": 0,
+          "y": 0,
+          "w": 5,
+          "h": 6
+        },
+        {
+          "surface": "operator",
+          "x": 5,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        {
+          "surface": "approvals",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "senses",
+          "x": 9,
+          "y": 3,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "gateway",
+          "x": 5,
+          "y": 4,
+          "w": 4,
+          "h": 2
+        },
+        {
+          "surface": "audit",
+          "x": 0,
+          "y": 6,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "gate",
+          "x": 4,
+          "y": 6,
+          "w": 4,
+          "h": 5
+        },
+        {
+          "surface": "coder",
+          "x": 8,
+          "y": 6,
+          "w": 4,
+          "h": 5
+        }
+      ],
+      "description": "The machinery behind the agents: background jobs, approvals, the senses, the gateway, the audit trail and the coding lane."
+    },
+    {
+      "id": "coding",
+      "title": "Coding",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "terminal",
+          "x": 0,
+          "y": 0,
+          "w": 9,
+          "h": 12
+        },
+        {
+          "surface": "activity",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "ledger",
+          "x": 9,
+          "y": 2,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "history",
+          "x": 9,
+          "y": 4,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "trust",
+          "x": 9,
+          "y": 7,
+          "w": 3,
+          "h": 5
+        }
+      ],
+      "description": "The agents' terminals, one tab each, with what they did, what it cost and how far they are trusted."
+    },
+    {
+      "id": "research",
+      "title": "Research",
+      "rows": 12,
+      "cellHeight": 62,
+      "items": [
+        {
+          "surface": "research",
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 12
+        },
+        {
+          "surface": "memory",
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "knowledge",
+          "x": 8,
+          "y": 3,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "vault",
+          "x": 8,
+          "y": 6,
+          "w": 4,
+          "h": 3
+        },
+        {
+          "surface": "trust",
+          "x": 8,
+          "y": 9,
+          "w": 4,
+          "h": 3
+        }
+      ],
+      "description": "Questions handed to a researcher, the pages they leave for you, and what the box already knows."
+    },
+    {
+      "id": "cockpit",
+      "title": "Cockpit",
+      "rows": 12,
+      "cellHeight": 65,
+      "items": [
+        {
+          "surface": "talk",
+          "x": 0,
+          "y": 0,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "activity",
+          "x": 3,
+          "y": 0,
+          "w": 3,
+          "h": 12
+        },
+        {
+          "surface": "replay",
+          "x": 6,
+          "y": 0,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "approvals",
+          "x": 9,
+          "y": 0,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "calls",
+          "x": 6,
+          "y": 3,
+          "w": 3,
+          "h": 3
+        },
+        {
+          "surface": "senses",
+          "x": 9,
+          "y": 3,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "panels",
+          "x": 9,
+          "y": 5,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "trail",
+          "x": 6,
+          "y": 6,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "ledger",
+          "x": 9,
+          "y": 7,
+          "w": 3,
+          "h": 2
+        },
+        {
+          "surface": "trust",
+          "x": 6,
+          "y": 8,
+          "w": 3,
+          "h": 4
+        },
+        {
+          "surface": "history",
+          "x": 9,
+          "y": 9,
+          "w": 3,
+          "h": 2
+        }
+      ],
+      "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
+    }
+  ],
+  "descriptions": {
+    "talk": "Talk to hai: past conversations on the left, the live one on the right.",
+    "activity": "Everything the box and its agents just did, newest first.",
+    "page": "A whole page the AI writes for you and rewrites as things change.",
+    "approvals": "Actions an agent wants to take that wait for your yes or no.",
+    "senses": "What came in from the outside (mail, files, events) and how it was triaged.",
+    "panels": "Small cards the AI adds to show you something.",
+    "research": "Ask a question; a researcher reads the web and leaves a page for you to review.",
+    "coder": "Give a goal; the coding lane plans it, runs it and lands it on its own branch.",
+    "terminal": "Agent terminals: one tab per running session, started from the allowed launchers.",
+    "history": "Past coding sessions; click one to read its transcript; the caret beside a session folds out the subagents it spawned.",
+    "ledger": "Every agent run, with how long it took, its tokens and what it cost.",
+    "trust": "How much the box may do on its own, and today's spend against its cap.",
+    "gate": "The bar a metered coding agent's tool calls are judged against, and the rules it remembers.",
+    "jobs": "The background jobs: on or off, their gates and how often they run.",
+    "replay": "Scrub back through a past session instead of living it again.",
+    "system": "Each part of the box and whether the doctor last found it up.",
+    "day": "Where today's hours went, by application, from ActivityWatch.",
+    "composition": "The repos this box is made of, their ports and what each one provides.",
+    "ingest": "Events the senses noticed, counted by source, kind and trust; never opened here.",
+    "gateway": "Each run of the gateway this page talks to, and how much happened beyond its poll.",
+    "model": "The local model on disk: its size, its context window and the backend serving it.",
+    "calls": "Every model call the engine traced: how long, how many tokens, for what.",
+    "budget": "Tokens spent today, local and cloud, against the trust dial's daily limit.",
+    "thread": "The engine's conversation turns, by channel, and what was last said.",
+    "memory": "The kinds of memory the box has, which are wired, and the writes waiting for your approval.",
+    "knowledge": "What has been read into the knowledge store and the facts distilled from it.",
+    "vault": "Notes recently changed in the vault; click one to read it here.",
+    "operator": "The scheduler's jobs and when each last ran.",
+    "managed": "Agents the engine runs on your behalf, and the actions waiting for your approval.",
+    "sessions": "Coding agents' stored sessions: how many, for how many projects, and when last used.",
+    "trail": "The work log: what was built, by date and lane.",
+    "audit": "Rules the engine saw fire, by type; empty is the intended state.",
+    "dawn": "The day's opening: the clock, a greeting, the day's direction and, in the evening, the journal.",
+    "mail": "Mail that arrived, read from Thunderbird.",
+    "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
+    "messages": "Messages with people over the box's own chat server."
+  }
+}

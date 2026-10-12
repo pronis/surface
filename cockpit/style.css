@@ -1294,6 +1294,9 @@ body[data-edit] .modes button .edit-del-page { display: inline-flex; }
    second one, the same shape as the terminal stop button. */
 .modes button .edit-del-page.armed,
 #edit-restore.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
+/* Colour alone did not say a second click was wanted; the words do. */
+.modes button .edit-del-page.armed::after { content: "click again to delete"; margin-left: 4px; }
+#edit-restore.armed::after { content: " click again to restore"; font-size: var(--fs-1); }
 /* A text box's own pencil, inline after the words it edits and before the
    rule that closes the band, so it reads as part of the heading rather than
    as a badge floating over it. */

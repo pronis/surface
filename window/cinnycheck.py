@@ -6,8 +6,10 @@ origin is a probe server on a port of its own (chat.js's `?cinny=` override) who
 /hai-start.html counts in localStorage and IndexedDB and reports each count back.
 The window loads it hidden at start (count 1, before Messages is ever opened), and
 reloads it when Messages first opens, since it asked to be signed in while the
-cockpit was closed (count 2). The window process is killed and started again on the
-same data directory; its start load must count 3. A cross-origin frame in this
+cockpit was closed (count 2). Its web processes are then killed, as a crash or
+WebKit's memory limit would, and the view must load the start page again (count 3)
+and say why in the window's log. The window process is killed and started again on
+the same data directory; its start load must count 4. A cross-origin frame in this
 WebKitGTK counted 1 then 1.
 
 Also proved on the same run, because they travel the same seam: typing reaches the
@@ -26,6 +28,7 @@ import http.server
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -198,6 +201,20 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
     return proc, g["X"], g["Y"]
 
 
+def web_processes(parent: int) -> list[int]:
+    """The window's WebKit web processes (its direct children named WebKitWebProcess)."""
+    found = []
+    for stat in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            text = stat.read_text()
+        except OSError:
+            continue
+        comm, rest = text[text.index("(") + 1:text.rindex(")")], text[text.rindex(")") + 2:]
+        if comm.startswith("WebKitWebProces") and int(rest.split()[1]) == parent:
+            found.append(int(stat.parent.name))
+    return found
+
+
 def open_messages(x: int, y: int) -> None:
     run("xdotool", "mousemove", "--sync", str(x + 40), str(y + 25), "click", "1")
 
@@ -232,12 +249,22 @@ def main() -> int:
                 tok = until(lambda: [t for t in seen.get("/token", []) if t["ok"] != "off"], 5)
                 check(bool(tok) and tok[0]["ok"] == "true",
                       f"the sign-in hand-off reached the start page with the minted token: {tok}")
+                # A dead web process left a black panel until the window restarted.
+                killed = web_processes(proc.pid)
+                check(bool(killed), f"the window runs WebKit web processes: {killed}")
+                for pid in killed:
+                    os.kill(pid, signal.SIGKILL)
+                back = until(lambda: len(seen.get("/report", [])) > 2, 30)
+                check(bool(back) and seen["/report"][2]["ls"] == "3",
+                      f"Messages loads again after its web process died: {seen.get('/report')}")
+                check("web process ended (crashed)" in (state / "run1.log").read_text(),
+                      "the window says in its journal why Messages reloaded")
             time.sleep(3)  # WebKit flushes localStorage on a timer
         finally:
             proc.terminate()  # by PID, as a service restart does
             proc.wait(15)
-    check(counts == [("1", "1"), ("3", "3")],
-          f"Cinny's localStorage and IndexedDB count 1 then 3 across a window restart: {counts}")
+    check(counts == [("1", "1"), ("4", "4")],
+          f"Cinny's localStorage and IndexedDB count 1 then 4 across a window restart: {counts}")
     print("FAIL" if failures else "ok   Messages check passed", flush=True)
     return 1 if failures else 0
 

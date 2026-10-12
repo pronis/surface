@@ -1431,6 +1431,14 @@ def main(argv=None):
             cinny["ready"] = urllib.parse.urlsplit(v.get_uri() or "").path == "/"
             cinny_apply_hash()
 
+    def on_cinny_gone(v, reason, base):
+        # A dead web process leaves the view its bare background, a black panel that
+        # never recovers on its own: say why in the journal, then load Cinny again.
+        print(f"hai-window: the Messages view's web process ended ({reason.value_nick}); "
+              "reloading it", flush=True)
+        cinny["ready"] = False
+        v.load_uri(f"{base}/hai-start.html")
+
     def make_cinny(base):
         manager = WebKit2.UserContentManager()
         manager.register_script_message_handler("haiCinny")
@@ -1438,6 +1446,8 @@ def main(argv=None):
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=context, user_content_manager=manager)
         v.set_is_muted(args.mute)
+        v.get_settings().set_property("enable-write-console-messages-to-stdout", True)
+        v.connect("web-process-terminated", on_cinny_gone, base)
         v.set_background_color(Gdk.RGBA(0.1, 0.1, 0.1, 1))
         v.set_zoom_level(cockpit_view.get_zoom_level())
         v.connect("decide-policy", on_policy)

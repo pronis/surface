@@ -4561,9 +4561,19 @@ def main() -> int:
                 if fold != "▸ 2":
                     return fail(f"a session with subagents shows no caret and count: {fold!r}")
                 # The count is the list's length switch: 50, a click for 100, a click back.
+                # A real press at its centre, so anything drawn over it fails here.
                 del TRANSCRIPT_LIST_ASKS[:]
-                cdp.evaluate("document.getElementById('history-count').click()")
-                cdp.evaluate("document.getElementById('history-count').click()")
+                count = cdp.evaluate(
+                    "(() => { const b = document.getElementById('history-count');"
+                    " b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();"
+                    " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " const hit = document.elementFromPoint(x, y);"
+                    " return {x, y, hit: hit === b, at: hit ? hit.tagName + '.' + hit.className"
+                    " : null}; })()")
+                if not count["hit"]:
+                    return fail(f"the past sessions count is covered: {count}")
+                cdp.click(count["x"], count["y"])
+                cdp.click(count["x"], count["y"])
                 limits = until(lambda: [a.get("limit") for a in TRANSCRIPT_LIST_ASKS],
                                lambda v: len(v) == 2, 5)
                 if limits != [100, 50]:

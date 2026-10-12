@@ -143,9 +143,6 @@ TMUX_CONF = Path(__file__).resolve().parent.parent.parent / "terminal.tmux.conf"
 # (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
 SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)$")
-# The number the owner picked; past it a `launch` is refused rather than left
-# to degrade eight terminals' worth of PTYs into fighting over one CPU.
-MAX_SESSIONS = 8
 
 #: What every terminal this module opens calls itself. Never inherited: a
 #: systemd user service has no TERM at all, and `tmux attach` under one fails
@@ -955,8 +952,6 @@ def restore_sessions(
         if not SESSION_RE.match(name) or key not in table:
             _forget(name)
             continue
-        if len(restored) >= MAX_SESSIONS:
-            break
         cwd = str(record.get("cwd") or table[key]["cwd"])
         try:
             _create_session(
@@ -1253,13 +1248,7 @@ async def serve(
                         "allowed": sorted(table),
                     }))
                     continue
-                live = _list_sessions()
-                if len(live) >= MAX_SESSIONS:
-                    await connection.send(json.dumps({
-                        "error": f"already at the cap of {MAX_SESSIONS} live sessions",
-                    }))
-                    continue
-                name = _next_name(key, live)
+                name = _next_name(key, _list_sessions())
                 cols, rows = msg.get("cols", 80), msg.get("rows", 24)
                 record: dict[str, Any] = {"key": key, "cwd": str(cwd)}
                 try:

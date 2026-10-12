@@ -634,28 +634,6 @@ async def test_a_live_looking_name_tmux_does_not_list_is_refused(table):
         assert conn.of_type("error"), f"{msg} was not refused"
 
 
-async def test_the_cap_refuses_a_ninth_live_session(table):
-    """Eight sessions, detached but live, then a ninth launch is refused —
-    the cap counts what tmux actually has, not what any one socket holds."""
-    for _ in range(terminal.MAX_SESSIONS):
-        conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
-        served = asyncio.ensure_future(terminal.serve(conn, "token", table))
-        await conn.wait_for("started")
-        conn.hang_up()
-        await served
-
-    live = terminal._list_sessions()
-    assert len(live) == terminal.MAX_SESSIONS, live
-
-    ninth = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
-    ninth.hang_up()
-    await terminal.serve(ninth, "token", table)
-    assert ninth.of_type("started") == [], "a launch past the cap was not refused"
-    refusal = ninth.of_type("error")
-    assert refusal, "the ninth launch produced no error at all"
-    assert "cap" in refusal[0]["error"]
-
-
 def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch):
     """`shell` runs with no allowlist inside it, so it exists in the table
     only for a run that has deliberately opted in with HAI_TERMINAL_SHELL=1."""

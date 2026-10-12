@@ -4904,7 +4904,7 @@ def main() -> int:
                 if launch.get("launch") != "claude" or launch.get("resume") != "f8503e97" \
                         or cd != "/home/someone/code":
                     return fail(f"the ▶ did not launch a resume: {TERMINAL_LAUNCH_MSGS}")
-                # The × deletes in two real presses at its centre: the first only arms.
+                # The bin deletes in two real presses at its centre: the first only arms.
                 at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-del');"
                     " if (!b) return null; const r = b.getBoundingClientRect();"
@@ -4927,7 +4927,7 @@ def main() -> int:
                                 f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
-                      "the ▶ launches a resume; the × arms, then deletes", flush=True)
+                      "the ▶ launches a resume; the bin arms, then deletes", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

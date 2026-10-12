@@ -1018,7 +1018,9 @@ button[disabled] { cursor: default; opacity: .5; }
 .session-play:hover { color: rgb(var(--teal)); border-color: rgba(var(--teal), .5); }
 .session-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
 .session-del.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
-.session-del.armed::after { content: " delete?"; font-size: var(--fs-1); }
+.session-del { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.session-del svg { width: 14px; height: 14px; pointer-events: none; }
+.session-del.armed::after { content: "delete?"; font-size: var(--fs-1); }
 .chip {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 6px; font-size: var(--fs-0);
   letter-spacing: var(--track-tight);

@@ -921,9 +921,11 @@ function renderHistory() {
     );
     row.append(meta);
     row.onclick = () => openSession(session);
-    // Two clicks, like edit mode's ×: confirm() would freeze WebKitGTK. The
+    // A bin, two clicks like edit mode's ×: confirm() would freeze WebKitGTK. The
     // log goes to the desktop Trash, its subagents with it.
-    const del = node("button", "session-del", "×");
+    const del = node("button", "session-del");
+    del.innerHTML = svg("M2.5 4.5h11 M6.5 4.5V2.5h3v2 M4 4.5l.75 9h6.5l.75-9 M6.75 7v4 M9.25 7v4");
+    del.setAttribute("aria-label", "Delete session");
     del.type = "button";
     del.title = "Move this session to the Trash";
     del.onclick = () => {

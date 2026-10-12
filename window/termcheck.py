@@ -414,4 +414,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Only xvfb-run's private Xauthority means a virtual screen; anything else is the
+    # owner's desktop, where xdotool would move their real mouse and keyboard (2026-10-12).
+    if "/xvfb-run." not in os.environ.get("XAUTHORITY", ""):
+        sys.exit(f"refusing to run on a real display: start {os.path.basename(__file__)}"
+                 " through its xvfb-run launcher")
     sys.exit(main())

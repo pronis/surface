@@ -104,8 +104,22 @@
     fill("board-memory", snap.memory, (host, m) => {
       const live = m.tiers.filter((t) => t.wired).length;
       host.append(node("p", "lede", `${live} of ${m.tiers.length} kinds of memory wired`));
+      // A tier with a store on disk opens on the desktop: the memoryfield in
+      // Obsidian, the others' folders in the file manager (memory_open.py). By
+      // event, like a vault note, since this file has no socket of its own.
+      const tierCell = (t) => {
+        if (!t.store?.startsWith("/")) return t.tier;
+        const a = node("a", "note-link", t.tier);
+        a.href = "#";
+        a.title = `Open ${t.store}`;
+        a.onclick = (e) => {
+          e.preventDefault();
+          document.dispatchEvent(new CustomEvent("hai:memory-open", { detail: { tier: t.tier } }));
+        };
+        return a;
+      };
       rows(host, m.tiers, (t) => [
-        ["k", t.tier, null, t.holds],
+        ["k", tierCell(t), null, t.holds],
         ["v", t.wired ? (t.count === null ? "—" : `${t.count} ${t.unit}`) : "not wired"],
         ["d", t.holds],
       ]);

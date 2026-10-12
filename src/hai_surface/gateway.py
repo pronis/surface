@@ -33,6 +33,7 @@ from hai_surface import (
     library,
     matrix_notify,
     matrix_tunnel,
+    memory_open,
     models,
     morning,
     notes,
@@ -570,6 +571,11 @@ class Gateway:
         elif kind == "note":
             await self.private(connection, "note.read",
                                lambda: notes.read(str(message.get("path") or "")))
+        elif kind == "memory.open":
+            # A memory tier opened on the desktop (Obsidian or the file manager):
+            # the page names the tier, memory_open.py finds its store.
+            await self.private(connection, "memory.opened",
+                               lambda: self.open_memory(client, message.get("tier")))
         elif kind == "library":
             # What this box is governed by: the constitution and the user model
             # it runs on, the CLAUDE.md files a coding agent loads, and the
@@ -968,6 +974,13 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not add a mail account")
         return sources.connect_mail(self.config, message)
+
+    def open_memory(self, client: _Client, tier) -> dict:
+        # Every coding agent's child holds the surface token: it has no business
+        # throwing windows over the owner's desktop.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not open a memory store")
+        return memory_open.open_tier(str(tier or ""))
 
     def mark_seen(self, client: _Client, message: dict) -> dict:
         if client.principal != COCKPIT:

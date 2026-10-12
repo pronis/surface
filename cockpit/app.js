@@ -962,6 +962,12 @@ document.addEventListener("hai:note", (e) => {
   send({ type: "note", path: e.detail.path });
 });
 
+// A memory tier clicked on the Memory panel opens on the desktop, in Obsidian or
+// the file manager; the gateway finds its store from the tier's name.
+document.addEventListener("hai:memory-open", (e) => {
+  send({ type: "memory.open", tier: e.detail.tier });
+});
+
 // The face is the handle on what the box is running under: the constitution at
 // the top of every prompt it builds, the user model beside it, and the files a
 // coding agent loads before it touches anything. Clicking the avatar opens the
@@ -2054,6 +2060,14 @@ function custom(ev) {
       const host = openReader(value.title || value.id,
         `${value.agent} · ${shortProject(value.project)} · ${value.messages} messages`);
       renderTurns(host, value);
+    }
+  } else if (ev.name === "memory.opened") {
+    // The opening happened on the desktop; only a failure has anything to show here.
+    if (value.error) {
+      const p = document.createElement("p");
+      p.className = "empty err";
+      p.textContent = value.error;
+      $("board-memory")?.append(p);
     }
   } else if (ev.name === "library.index") {
     libraryIndex = value.error ? null : value;

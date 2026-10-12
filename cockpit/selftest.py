@@ -3739,7 +3739,8 @@ def main() -> int:
             " agenda: [...document.querySelectorAll('#agenda-list .mail-top')]"
             "  .map((r) => r.textContent),"
             # The day's last row stands above the suggestions, never scrolled under them.
-            " agenda_whole: (() => { const rows = document.querySelectorAll('#agenda-list .mail-row'),"
+            " agenda_whole: (() => {"
+            "  const rows = document.querySelectorAll('#agenda-list .mail-row'),"
             "  last = rows[rows.length - 1].getBoundingClientRect(),"
             "  under = document.getElementById('suggest-list').getBoundingClientRect();"
             "  return last.height > 0 && last.bottom <= under.top + 1; })(),"
@@ -3836,7 +3837,8 @@ def main() -> int:
             " injected: l.querySelectorAll('b, i').length,"
             " sections: [...l.querySelectorAll('.mail-section')].map((s) => s.textContent),"
             " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === yes,"
-            " links: [...document.querySelectorAll('#dawn-links a')].map((a) => a.textContent)}; })()"),
+            " links: [...document.querySelectorAll('#dawn-links a')]"
+            "  .map((a) => a.textContent)}; })()"),
             lambda d: d["shown"] and d["hit"], 5)
         if (not suggest["shown"] or not suggest["hit"] or suggest["injected"]
                 or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]

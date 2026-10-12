@@ -268,6 +268,11 @@ def main():
         st.check(len(loads()) == 1, f"no second cockpit load for Messages: {loads()}")
         # A pull moved HEAD while the cockpit was closed: the kept page is stale,
         # so this open loads it again instead of showing it.
+        # Messages is up and Cinny's view has the keyboard: the first Escape
+        # closes Messages, the next closes the cockpit.
+        escape()
+        time.sleep(2)
+        st.check(size_is((1000, 700)), "the first Escape closed Messages, not the cockpit")
         escape()
         st.check(until(lambda: size_is(st.SIZE)), "Escape closed it before the pull")
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "two"], cwd=copy, check=True)

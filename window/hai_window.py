@@ -1638,6 +1638,17 @@ def main(argv=None):
         # this decision and never reaches it. The claim is the only way a
         # terminal — where Escape leaves an editor's insert mode or cancels a
         # prompt — can keep a keystroke the window would otherwise spend.
+        # Messages' Cinny view holds the focus while it is up, so Escape goes to
+        # Cinny and never reaches the cockpit's dialog, which keeps its claim:
+        # the window could not be closed from the keyboard. Cinny gets first
+        # use (its own menus); handed back unused, Escape closes Messages.
+        v = cinny["view"]
+        if event.keyval == Gdk.KEY_Escape and v is not None and v.get_visible() and v.has_focus():
+            if event.time == handled["escape"]:
+                cockpit_view.run_javascript(
+                    "document.getElementById('chat')?.close()", None, None, None)
+            handled["escape"] = event.time
+            return False
         if keyboard["claimed"]:
             return False
         if event.keyval == Gdk.KEY_Escape and event.time != handled["escape"]:

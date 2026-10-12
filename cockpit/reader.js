@@ -335,7 +335,7 @@ export function renderDocPage(host, text) {
   host.closest("dialog")?.classList.add("full");
 }
 
-export function renderLibrary(host, data, onPick) {
+export function renderLibrary(host, data, onPick, tabId) {
   host.replaceChildren();
   const strip = node("div", "reader-tabs");
   const panes = [];
@@ -368,7 +368,7 @@ export function renderLibrary(host, data, onPick) {
     panes.push({ label, pane });
   });
   host.append(strip, ...panes.map((p) => p.pane));
-  select(0);
+  select(Math.max(0, (data.tabs || []).findIndex((t) => t.id === tabId)));
 }
 
 /** A way back to the index from a file, put above whatever was rendered,

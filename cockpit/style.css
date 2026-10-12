@@ -913,7 +913,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .reader-save { padding: 4px 14px; border-radius: var(--r-s); }
 .reader-save:disabled { opacity: .45; cursor: default; }
 
-/* The library index: two tabs of text, groups of one-line rows. Deliberately
+/* The library index: three tabs of text, groups of one-line rows. Deliberately
    flat — the point of the index is to be read at a glance, not navigated. */
 .reader-tabs { display: flex; gap: 18px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .reader-tab {
@@ -927,7 +927,7 @@ button[disabled] { cursor: default; opacity: .5; }
   letter-spacing: var(--track); text-transform: uppercase; font-weight: normal;
 }
 .reader-row {
-  display: flex; align-items: baseline; gap: 10px; width: 100%; max-width: 74ch;
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
   padding: 7px 10px; margin: 2px 0; text-align: left; border: 1px solid transparent;
   border-radius: var(--r-s); background: transparent; cursor: pointer;
 }

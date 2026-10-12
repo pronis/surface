@@ -923,16 +923,19 @@ document.addEventListener("hai:note", (e) => {
 let fileEditor = null;
 let libraryIndex = null;
 // The index is asked for on every socket open (for the panels' doc buttons),
-// so its answer draws the reader only when the face asked for it.
+// so its answer draws the reader only when the face asked for it; `libraryTab`
+// is the tab it opens on (the first when unset).
 let libraryWanted = false;
+let libraryTab = null;
 const LIBRARY_TITLE = "What this box runs under";
 const LIBRARY_SUB = "the files every agent here is handed, and the ones that describe them";
 
-function openLibrary() {
+function openLibrary(tabId = null) {
   fileEditor = null;
   libraryWanted = true;
+  libraryTab = tabId;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
-  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning);
+  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning, tabId);
   else readerMessage("Reading what this box runs under…");
   send({ type: "library" });
 }
@@ -945,7 +948,10 @@ function openGoverning(entry) {
   send({ type: "library.read", id: entry.id });
 }
 
-$("avatar-canvas")?.addEventListener("click", openLibrary);
+$("avatar-canvas")?.addEventListener("click", () => openLibrary());
+// A file's way back is to the tab it is listed under, not the index's first.
+const tabOf = (id) => libraryIndex?.tabs.find((t) =>
+  t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;
 // The jobs panel opens a job's config file here, where the library's answers land.
 document.addEventListener("hai:library", (e) => openGoverning(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
@@ -1997,7 +2003,7 @@ function custom(ev) {
     if (libraryWanted) {
       libraryWanted = false;
       if (value.error) readerMessage(value.error);
-      else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning);
+      else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
     }
   } else if (ev.name === "library.file") {
     if (value.error) readerMessage(value.error);
@@ -2011,7 +2017,7 @@ function custom(ev) {
           (text) => send({ type: "library.save", id: value.id, text,
                            ...(value.id === "facts" && { base: value.text }) }),
         );
-        readerBack(host, openLibrary);
+        readerBack(host, () => openLibrary(tabOf(value.id)));
       };
       // A file the prompt reads verbatim, or a config file, opens as its source;
       // everything else is read far more than written, so it renders and offers an Edit.
@@ -2021,7 +2027,7 @@ function custom(ev) {
         // renderer would only show its tags.
         if (value.kind === "html") renderDocPage(host, value.text);
         else renderMarkdown(host, value.text);
-        readerBack(host, openLibrary, edit);
+        readerBack(host, () => openLibrary(tabOf(value.id)), edit);
       }
     }
   } else if (ev.name === "library.saved") {

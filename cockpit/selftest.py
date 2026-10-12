@@ -1727,6 +1727,10 @@ LIBRARY_OPEN = """(() => {
     tabs: tabs.map((t) => t.textContent),
     active: tabs.filter((t) => t.classList.contains('on')).map((t) => t.textContent),
     rows: pane ? [...pane.querySelectorAll('.reader-row-title')].map((r) => r.textContent) : [],
+    // How much of its pane's width the widest row takes: a row capped short of
+    // the dialog wraps its blurb while the space beside it sits empty.
+    span: pane ? Math.max(0, ...[...pane.querySelectorAll('.reader-row')].map((r) =>
+      r.getBoundingClientRect().width)) / pane.getBoundingClientRect().width : 0,
   };
 })()"""
 
@@ -2386,6 +2390,8 @@ def main() -> int:
             return fail(f"a click on the face did not open the library: {index}")
         if index.get("active") != ["How-to"] or index.get("rows") != ["Back up and restore"]:
             return fail(f"the library did not open on the how-to guides alone: {index}")
+        if index.get("span", 0) < 0.95:
+            return fail(f"the library's rows stop short of the dialog's width: {index}")
         # Whether the index is readable — the rows one line each, nothing
         # overlapping the tab strip — is a question only an image answers.
         time.sleep(0.3)  # the dialog's own fade, settled before the shot
@@ -2432,7 +2438,10 @@ def main() -> int:
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
         if missed:
             return fail(missed)
-        until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
+        from_page = until(lambda: cdp.evaluate(LIBRARY_OPEN),
+                          lambda v: bool(v and v.get("rows")), 5)
+        if not from_page or from_page.get("active") != ["Documentation"]:
+            return fail(f"back from a Documentation page did not return to its tab: {from_page}")
         index_box = cdp.evaluate(reader_box)
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")
@@ -2493,8 +2502,8 @@ def main() -> int:
         if missed:
             return fail(missed)
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
-        if not back or back.get("tabs") != ["How-to", "Documentation", "Instructions"]:
-            return fail(f"the way back did not return to the library: {back}")
+        if not back or back.get("active") != ["Instructions"] or "SOUL.md" not in back["rows"]:
+            return fail(f"back from CLAUDE.md did not return to the Instructions tab: {back}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
         if missed:

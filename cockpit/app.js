@@ -622,11 +622,11 @@ function setPreview(li, v) {
 }
 
 // A click opens the row onto its whole text and closes it again. A click that
-// ends a text selection is a copy, not a toggle; on a row that leads to its
-// terminal, only the text cell toggles and the rest of the row still goes there.
+// ends a text selection is a copy, not a toggle; a double-click is what leads
+// somewhere (below), and its second click toggles nothing.
 el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
-  if (!li || String(getSelection())) return;
+  if (!li || e.detail > 1 || String(getSelection())) return;
   // A notice clicked is read. Through the gateway (key only, so the sending app is
   // not clicked too): a reload of the page replays the feed, and the replay
   // of notification.seen is what keeps the row dim.
@@ -637,13 +637,27 @@ el.stream.addEventListener("click", (e) => {
       socket.send(JSON.stringify({ type: "notification.open", key: li._key }));
     }
   }
-  if (li.classList.contains("to-terminal") && !e.target.closest(".preview")) return;
   // One row open at a time: opening this one closes the last.
   for (const other of el.stream.querySelectorAll(".row.open")) {
     if (other !== li) { other.classList.remove("open"); setPreview(other, other._full); }
   }
   li.classList.toggle("open");
   setPreview(li, li._full);
+});
+
+// A double-click opens where the row came from. Only a notice from this run of
+// the gateway clicks its app: `thread` lets the gateway refuse an id the daemon
+// has since handed to another notification.
+el.stream.addEventListener("dblclick", (e) => {
+  const li = e.target.closest(".row");
+  if (!li) return;
+  getSelection().removeAllRanges(); // the word a double-click selects is not a copy
+  if (li._terminal) window.openTerminal?.(li._terminal);
+  else if (li._cinny) window.openMessages?.(li._cinny);
+  else if (li._action && li._nid && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "notification.open", key: li._key, id: li._nid,
+      thread: li._thread ?? null }));
+  }
 });
 
 function sortStream() {
@@ -2053,23 +2067,18 @@ function custom(ev) {
       });
       renderApprovals();
     }
-    // Sent from inside a cockpit terminal (the surface traced it there): the
-    // row is a way back to that terminal, as the toast beside the orb is.
-    if (value.terminal) {
-      row.classList.add("to-terminal");
-      row.title = `Open ${value.terminal}`;
-      row.addEventListener("click", (e) => {
-        if (!e.target.closest(".preview")) window.openTerminal?.(value.terminal);
-      });
-    }
-    // A Messages notice: the row opens Messages on that message, as its toast does.
+    // What a double-click opens (the stream's dblclick handler), as the toast
+    // beside the orb does: the terminal it was sent from, Messages on that
+    // message, or else the app itself when it takes a click.
+    if (value.terminal) row.title = `Double-click to open ${value.terminal}`;
     if (value.cinny) {
-      row.classList.add("to-terminal");
-      row.title = "Open in Messages";
-      row.addEventListener("click", (e) => {
-        if (!e.target.closest(".preview")) window.openMessages?.(value.cinny);
-      });
+      row._cinny = value.cinny;
+      row.title = "Double-click to open in Messages";
+    } else if (!value.terminal && value.action) {
+      row._action = value.action;
+      row.title = `Double-click to open ${value.app || "it"}`;
     }
+    if (row.title) row.classList.add("to-terminal");
   } else if (ev.name === "models.list") {
     // A refused pick answers on this same name with an error and no menu (private_async);
     // the menu that is drawn stays, and the gateway is asked what is actually live.

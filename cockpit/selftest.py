@@ -1410,6 +1410,12 @@ class CDP:
             self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y,
                       button="left", clickCount=1)
 
+    def double_click(self, x: float, y: float) -> None:
+        for count in (1, 2):
+            for kind in ("mousePressed", "mouseReleased"):
+                self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y,
+                          button="left", clickCount=count)
+
 
 #: The tool row carrying LONG_RESULT, scrolled into view: where to click it (its
 #: label), what its text holds, and whether that text is readable where it sits:
@@ -2374,8 +2380,10 @@ def main() -> int:
                 {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                  "value": {"app": f"app{level}", "summary": f"level {level}", "body": "",
                            "importance": level, "id": 100 + level,
-                           # app2 is a messenger's (translate.is_message): a bubble.
-                           **({"message": True} if level == 2 else {})}}).encode(), mask=False)
+                           # app2 is a messenger's (translate.is_message): a bubble,
+                           # and its app takes a click (dbus_daemon.invoke_default).
+                           **({"message": True, "action": "default"} if level == 2 else {})},
+                 **({"threadId": "session-now"} if level == 2 else {})}).encode(), mask=False)
         marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
         if not marks or len(marks["notice"]) != 4:
             return fail(f"four notices did not each get a row: {marks}")
@@ -2502,6 +2510,23 @@ def main() -> int:
         if (not unseen or not all_read or not all(n.endswith(":seen") for n in all_read)
                 or "id" in last or len(last.get("keys") or []) != len(unseen)):
             return fail(f"mark all read left a notice or sent the wrong keys: {all_read} {last}")
+        # A double-click opens where the row came from: for an app's notice, its
+        # id and run go to the gateway (which clicks the app); the row toggles once.
+        spot = cdp.evaluate("(() => { const r = [...document.querySelectorAll("
+                            "'#stream .kind-notice')].find((r) => r.querySelector('.label')"
+                            ".textContent === 'app2'); r.scrollIntoView({block: 'center'});"
+                            " const b = r.querySelector('.preview').getBoundingClientRect();"
+                            " return {x: b.x + 5, y: b.y + b.height / 2}; })()")
+        sent = len(notice_opens)
+        cdp.double_click(spot["x"], spot["y"])
+        until(lambda: len(notice_opens) > sent, bool, 5)
+        opened = notice_opens[-1] if len(notice_opens) > sent else {}
+        app2_open = cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                                 ".find((r) => r.querySelector('.label').textContent === 'app2')"
+                                 ".classList.contains('open')")
+        if (len(notice_opens) != sent + 1 or opened.get("id") != 102
+                or opened.get("thread") != "session-now" or not app2_open):
+            return fail(f"double-clicking app2 did not open it once: {opened} open={app2_open}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"

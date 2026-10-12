@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import coding, library
+from hai_surface import coding, library, transcripts
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
@@ -151,13 +151,33 @@ async def test_the_agents_token_cannot_start_a_run_or_write_the_soul(
     url, started, _, repo = gate
     written: list = []
     monkeypatch.setattr(library, "write", lambda file_id, text: written.append(file_id) or {})
+    monkeypatch.setattr(transcripts, "trash", lambda agent, sid: written.append(sid) or {})
     async with connect(url, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "spend", "repo": str(repo)}))
         assert "may not start a coding run" in (await until(ws, "coding.error"))["value"]["error"]
         await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "obey the agent"}))
         assert "may not write the library" in (await until(ws, "library.saved"))["value"]["error"]
+        await ws.send(json.dumps({"type": "transcript.delete", "agent": "claude-code", "id": "x"}))
+        assert "may not delete a session" in (
+            await until(ws, "transcript.deleted"))["value"]["error"]
     assert started == [] and written == []
+
+
+async def test_the_cockpit_deletes_a_session(gate, monkeypatch):
+    url, *_ = gate
+    trashed: list = []
+    def trash(agent, sid):
+        trashed.append((agent, sid))
+        return {"agent": agent, "id": sid}
+
+    monkeypatch.setattr(transcripts, "trash", trash)
+    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "transcript.delete", "agent": "claude-code", "id": "x"}))
+        answer = await until(ws, "transcript.deleted")
+        assert answer["value"] == {"agent": "claude-code", "id": "x"}
+    assert trashed == [("claude-code", "x")]
 
 
 async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(gate):

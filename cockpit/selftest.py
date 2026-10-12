@@ -206,6 +206,7 @@ TRANSCRIPT_LIST = {"sessions": [
 ]}
 TRANSCRIPT_ASKS: list[dict] = []
 TRANSCRIPT_LIST_ASKS: list[dict] = []
+TRANSCRIPT_DELETE_ASKS: list[dict] = []
 HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
                 ".map(r => [r.classList.contains('subagent'),"
                 " r.querySelector('.session-title').textContent])")
@@ -1073,6 +1074,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcript":
                 TRANSCRIPT_ASKS.append(message)
+                continue
+            if message.get("type") == "transcript.delete":
+                TRANSCRIPT_DELETE_ASKS.append(message)
+                reply = {"type": "CUSTOM", "name": "transcript.deleted",
+                         "value": {"agent": message.get("agent"), "id": message.get("id")}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.list":
                 reply = {"type": "CUSTOM", "name": "research.list", "value": RESEARCH_LIST}
@@ -4876,9 +4883,30 @@ def main() -> int:
                 history_shot = shot.with_name("cockpit-history.png")
                 history_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # The × deletes in two real presses at its centre: the first only arms.
+                at = cdp.evaluate(
+                    "(() => { const b = document.querySelector('#history .session-del');"
+                    " if (!b) return null; const r = b.getBoundingClientRect();"
+                    " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
+                if not at or not at["hit"]:
+                    return fail(f"the past session's delete button is missing or covered: {at}")
+                cdp.click(at["x"], at["y"])
+                armed = until(lambda: cdp.evaluate(
+                    "document.querySelector('#history .session-del')"
+                    ".classList.contains('armed')"), bool, 5)
+                if not armed or TRANSCRIPT_DELETE_ASKS:
+                    return fail(f"the first press did not only arm: armed={armed}, "
+                                f"asks={TRANSCRIPT_DELETE_ASKS}")
+                cdp.click(at["x"], at["y"])
+                gone = until(lambda: cdp.evaluate(HISTORY_ROWS), lambda v: v == [], 5)
+                deleted = [(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS]
+                if deleted != [("claude-code", "f8503e97")] or gone != []:
+                    return fail(f"the second press did not delete the session: {deleted}, "
+                                f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
-                      f"caret folds out, each row asked for its own transcript ({history_shot})",
-                      flush=True)
+                      f"caret folds out, each row asked for its own transcript ({history_shot}); "
+                      "the × arms, then deletes", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

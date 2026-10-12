@@ -402,6 +402,64 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
     assert slow["count"] == 1
 
 
+# -- deleting a session -------------------------------------------------------
+
+
+def test_a_deleted_session_goes_to_the_trash_with_its_subagents(stores, tmp_path,
+                                                               monkeypatch):
+    claude, _ = stores
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    claude_session(claude, "-home-someone-code", "f8503e97")
+    claude_session(claude, "-home-someone-code", "keepme01")
+    write_jsonl(claude / "-home-someone-code" / "f8503e97" / "subagents" / "agent-a1.jsonl",
+                [{"type": "user", "message": {"role": "user", "content": "sub"}}])
+    assert len(transcripts.sessions()) == 2
+
+    answer = transcripts.trash("claude-code", "f8503e97")
+    assert answer == {"agent": "claude-code", "id": "f8503e97"}
+
+    assert [s["id"] for s in transcripts.sessions()] == ["keepme01"]
+    trash = tmp_path / "data" / "Trash"
+    assert (trash / "files" / "f8503e97.jsonl").is_file()
+    assert (trash / "files" / "f8503e97" / "subagents" / "agent-a1.jsonl").is_file()
+    # The .trashinfo is what lets the file manager put it back where it was.
+    info = (trash / "info" / "f8503e97.jsonl.trashinfo").read_text()
+    assert f"Path={claude}/-home-someone-code/f8503e97.jsonl" in info
+    assert "DeletionDate=" in info
+
+
+def test_a_second_delete_of_the_same_name_keeps_the_first(stores, tmp_path, monkeypatch):
+    claude, _ = stores
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    claude_session(claude, "a", "f8503e97", title="first")
+    transcripts.trash("claude-code", "f8503e97")
+    claude_session(claude, "a", "f8503e97", title="second")
+    transcripts.trash("claude-code", "f8503e97")
+    files = tmp_path / "data" / "Trash" / "files"
+    assert sorted(p.name for p in files.iterdir()) == ["f8503e97.jsonl", "f8503e97.jsonl.2"]
+
+
+@pytest.mark.parametrize("session_id", ["../../../etc/passwd", "a/b", "", ".."])
+def test_a_delete_refuses_what_a_read_refuses(stores, tmp_path, monkeypatch,
+                                              session_id):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.trash("claude-code", session_id)
+    assert not (tmp_path / "data").exists()
+
+
+def test_a_symlink_out_of_the_store_is_not_trashed(stores, tmp_path, monkeypatch):
+    claude, _ = stores
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    outside = tmp_path / "elsewhere.jsonl"
+    write_jsonl(outside, [{"type": "user", "message": {"role": "user", "content": "not yours"}}])
+    (claude / "p").mkdir(parents=True)
+    (claude / "p" / "sneaky.jsonl").symlink_to(outside)
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.trash("claude-code", "sneaky")
+    assert outside.exists()
+
+
 def test_a_rename_outranks_the_ai_title_written_after_it(stores):
     claude, _ = stores
     path = claude_session(claude, "a", "f8503e97")

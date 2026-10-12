@@ -921,9 +921,27 @@ function renderHistory() {
     );
     row.append(meta);
     row.onclick = () => openSession(session);
+    // Two clicks, like edit mode's ×: confirm() would freeze WebKitGTK. The
+    // log goes to the desktop Trash, its subagents with it.
+    const del = node("button", "session-del", "×");
+    del.type = "button";
+    del.title = "Move this session to the Trash";
+    del.onclick = () => {
+      if (!del.classList.contains("armed")) {
+        del.classList.add("armed");
+        del.title = "Click again to delete";
+        setTimeout(() => { del.classList.remove("armed"); del.title = "Move this session to the Trash"; }, 3000);
+        return;
+      }
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "transcript.delete", agent: session.agent, id: session.id }));
+      }
+    };
     const children = session.subagents || [];
+    const group = node("div", "session-group");
     if (!children.length) {
-      el.history.append(row);
+      group.append(row, del);
+      el.history.append(group);
       continue;
     }
     // The fold is its own button beside the row, never the row's click: the
@@ -938,8 +956,7 @@ function renderHistory() {
       if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
       renderHistory();
     };
-    const group = node("div", "session-group");
-    group.append(fold, row);
+    group.append(fold, row, del);
     el.history.append(group);
     if (!open) continue;
     for (const child of children) {
@@ -2099,6 +2116,12 @@ function custom(ev) {
   } else if (ev.name === "transcript.list") {
     model.history = value.sessions || [];
     renderHistory();
+  } else if (ev.name === "transcript.deleted") {
+    if (value.error) readerMessage(value.error);
+    else {
+      model.history = model.history.filter((s) => !(s.agent === value.agent && s.id === value.id));
+      renderHistory();
+    }
   } else if (ev.name === "transcript.read") {
     if (value.error) readerMessage(value.error);
     else {

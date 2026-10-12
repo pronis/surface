@@ -12,9 +12,10 @@ Two decisions this module exists to hold:
     They are read here instead, per request, over the gateway socket that is
     already authenticated — the same reasoning that put voice there.
   - **Read-only and bounded.** These files are the agents' own append-only
-    logs. Nothing here writes to them, and every read is capped: a session log
-    reaches tens of megabytes, and a dashboard that must page in 40 MB to draw
-    a list is a dashboard that stops being opened.
+    logs. Nothing here writes to them — `trash` moves a whole session to the
+    desktop Trash on the owner's click, and that is all — and every read is
+    capped: a session log reaches tens of megabytes, and a dashboard that must
+    page in 40 MB to draw a list is a dashboard that stops being opened.
 
 Both agents log the same way — one JSONL per session under a per-project
 directory — so one reader covers Claude Code and oh-my-pi, differing only in
@@ -26,7 +27,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import time
 from pathlib import Path
+from urllib.parse import quote
 
 HOME = Path.home()
 
@@ -326,8 +330,8 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
     return turns, total, meter
 
 
-def read(agent: str, session_id: str, limit: int = TURN_CAP) -> dict:
-    """One session, as turns a page can render. Raises `TranscriptError` if unknown."""
+def _find(agent: str, session_id: str) -> tuple[Path, Path]:
+    """The log one session id names, and its agent's root. Raises `TranscriptError`."""
     root = roots().get(agent)
     if root is None or not SAFE_ID.match(session_id or ""):
         raise TranscriptError(f"no session {agent}/{session_id}")
@@ -339,6 +343,40 @@ def read(agent: str, session_id: str, limit: int = TURN_CAP) -> dict:
     # it can, and this reads the owner's own logs — the check costs one syscall.
     if not path.resolve().is_relative_to(root.resolve()):
         raise TranscriptError(f"no session {agent}/{session_id}")
+    return path, root
+
+
+def trash(agent: str, session_id: str) -> dict:
+    """Move one session to the desktop Trash: its log and the folder of its subagents.
+
+    The one write this module makes, and it is a move, never an unlink: the
+    file manager's Trash can put it back, because each item gets the
+    `.trashinfo` the freedesktop spec restores from.
+    """
+    path, _ = _find(agent, session_id)
+    trash_dir = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "Trash"
+    (trash_dir / "files").mkdir(parents=True, exist_ok=True)
+    (trash_dir / "info").mkdir(parents=True, exist_ok=True)
+    for item in (path, path.parent / path.stem):
+        if not item.exists():
+            continue
+        name, n = item.name, 1
+        while ((trash_dir / "files" / name).exists()
+               or (trash_dir / "info" / f"{name}.trashinfo").exists()):
+            n += 1
+            name = f"{item.name}.{n}"
+        (trash_dir / "info" / f"{name}.trashinfo").write_text(
+            "[Trash Info]\n"
+            f"Path={quote(str(item.resolve()))}\n"
+            f"DeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
+        )
+        shutil.move(item, trash_dir / "files" / name)
+    return {"agent": agent, "id": session_id}
+
+
+def read(agent: str, session_id: str, limit: int = TURN_CAP) -> dict:
+    """One session, as turns a page can render. Raises `TranscriptError` if unknown."""
+    path, root = _find(agent, session_id)
     if path.stat().st_size > FILE_CAP:
         raise TranscriptError(f"{session_id} is {path.stat().st_size // 1_000_000} MB — too large")
 

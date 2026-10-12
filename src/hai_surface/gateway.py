@@ -568,6 +568,9 @@ class Gateway:
         elif kind == "transcript":
             await self.private(connection, "transcript.read", lambda: transcripts.read(
                 str(message.get("agent") or ""), str(message.get("id") or "")))
+        elif kind == "transcript.delete":
+            await self.private(connection, "transcript.deleted", lambda: self.delete_transcript(
+                client, str(message.get("agent") or ""), str(message.get("id") or "")))
         elif kind == "note":
             await self.private(connection, "note.read",
                                lambda: notes.read(str(message.get("path") or "")))
@@ -1067,6 +1070,12 @@ class Gateway:
         if not isinstance(text, str) or not isinstance(base, str):
             raise ValueError("journal.save needs a text and its base")
         return day.save(text, base, reflection=brief.reflection(), work=brief.work_cached())
+
+    def delete_transcript(self, client: _Client, agent: str, session_id: str) -> dict:
+        # A coding agent holds the surface token too: only the cockpit throws a session away.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not delete a session")
+        return transcripts.trash(agent, session_id)
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None

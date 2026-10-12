@@ -6,7 +6,10 @@
    the text over while the pointer is on the element: it parks `title` in
    `data-tip` (which is what stops the native tooltip from showing), draws the
    text in #tip, and puts `title` back when the pointer leaves, so anything
-   that sets or reads `title` outside a hover sees it untouched.
+   that sets or reads `title` outside a hover sees it untouched. Every titled
+   ancestor is parked too: WebKitGTK falls back to the nearest one, so a
+   button in a panel heading would otherwise draw the heading's description as
+   a native tooltip beside its own.
 
    #tip is a manual popover so it sits in the top layer, above an open
    <dialog> (the reader, the palette) that would otherwise cover it. */
@@ -16,7 +19,7 @@
   tip.id = "tip";
   tip.setAttribute("role", "tooltip");
   if (tip.showPopover) tip.popover = "manual";
-  let host = null, timer = 0;
+  let host = null, parked = [], timer = 0;
 
   const place = () => {
     const r = host.getBoundingClientRect(), t = tip.getBoundingClientRect();
@@ -45,11 +48,13 @@
 
   const release = () => {
     hide();
-    if (!host) return;
     // A `title` set while hovered (a live status line) wins over the parked one.
-    if (!host.getAttribute("title")) host.setAttribute("title", host.dataset.tip);
-    delete host.dataset.tip;
+    for (const el of parked) {
+      if (!el.getAttribute("title")) el.setAttribute("title", el.dataset.tip);
+      delete el.dataset.tip;
+    }
     host = null;
+    parked = [];
   };
 
   document.addEventListener("pointerover", (e) => {
@@ -58,8 +63,11 @@
     release();
     if (!el || !el.getAttribute("title")) return;
     host = el;
-    host.dataset.tip = host.getAttribute("title");
-    host.removeAttribute("title");
+    for (let a = el; a; a = a.parentElement?.closest("[title]:not([title=''])")) {
+      a.dataset.tip = a.getAttribute("title");
+      a.removeAttribute("title");
+      parked.push(a);
+    }
     timer = setTimeout(show, DELAY_MS);
   });
   document.addEventListener("pointerout", (e) => {

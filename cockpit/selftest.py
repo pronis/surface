@@ -207,6 +207,8 @@ TRANSCRIPT_LIST = {"sessions": [
 TRANSCRIPT_ASKS: list[dict] = []
 TRANSCRIPT_LIST_ASKS: list[dict] = []
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
+#: Every message the fake terminal socket received that carried a `launch` or a `cd`.
+TERMINAL_LAUNCH_MSGS: list[dict] = []
 HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
                 ".map(r => [r.classList.contains('subagent'),"
                 " r.querySelector('.session-title').textContent])")
@@ -1216,6 +1218,8 @@ class Handler(BaseHTTPRequestHandler):
             if size:
                 with TERMINAL_LOCK:
                     TERMINAL_SIZES.append(list(size))
+            if "launch" in msg or "cd" in msg:
+                TERMINAL_LAUNCH_MSGS.append(msg)
             if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
                     "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
@@ -4883,6 +4887,23 @@ def main() -> int:
                 history_shot = shot.with_name("cockpit-history.png")
                 history_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # The ▶ resumes in a terminal: one real press at its centre.
+                play = cdp.evaluate(
+                    "(() => { const b = document.querySelector('#history .session-play');"
+                    " if (!b) return null; const r = b.getBoundingClientRect();"
+                    " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
+                if not play or not play["hit"]:
+                    return fail(f"the past session's resume button is missing or covered: {play}")
+                del TERMINAL_LAUNCH_MSGS[:]
+                cdp.click(play["x"], play["y"])
+                until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
+                      lambda v: len(v) == 1, 5)
+                launch = next(m for m in TERMINAL_LAUNCH_MSGS if "launch" in m)
+                cd = next((m["cd"] for m in TERMINAL_LAUNCH_MSGS if "cd" in m), None)
+                if launch.get("launch") != "claude" or launch.get("resume") != "f8503e97" \
+                        or cd != "/home/someone/code":
+                    return fail(f"the ▶ did not launch a resume: {TERMINAL_LAUNCH_MSGS}")
                 # The × deletes in two real presses at its centre: the first only arms.
                 at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-del');"
@@ -4906,7 +4927,7 @@ def main() -> int:
                                 f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
-                      "the × arms, then deletes", flush=True)
+                      "the ▶ launches a resume; the × arms, then deletes", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

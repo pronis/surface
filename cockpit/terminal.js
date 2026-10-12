@@ -369,15 +369,19 @@
     })));
   }
 
-  function launchNew(key) {
+  function launchNew(key, opts = {}) {
     const tab = makeTab(null, key, key);
     screen(tab);
     activate(tab);
     connectTab(tab, (s) => {
       // A fresh socket knows nothing of where browsing had gotten to; tell
       // it before the launch it is about to run.
-      if (cwd) s.send(JSON.stringify({ cd: cwd }));
-      s.send(JSON.stringify({ launch: key, cols: tab.term.cols, rows: tab.term.rows }));
+      const dir = opts.cd || cwd;
+      if (dir) s.send(JSON.stringify({ cd: dir }));
+      s.send(JSON.stringify({
+        launch: key, cols: tab.term.cols, rows: tab.term.rows,
+        ...(opts.resume ? { resume: opts.resume } : {}),
+      }));
     });
   }
 
@@ -772,9 +776,9 @@
   // button (app.js) is the first. The key is one of the gateway's own
   // allowlist entries, the same thing a launcher button sends: nothing here
   // widens what may be started.
-  window.startTerminal = (key) => {
+  window.startTerminal = (key, opts) => {
     showPanel();
-    launchNew(key);
+    launchNew(key, opts);
   };
   window.openTerminal = (name) => {
     const tab = openTabs.find((t) => t.name === name);

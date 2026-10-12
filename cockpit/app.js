@@ -937,10 +937,16 @@ function renderHistory() {
         socket.send(JSON.stringify({ type: "transcript.delete", agent: session.agent, id: session.id }));
       }
     };
+    const play = node("button", "session-play", "\u25b6");
+    play.type = "button";
+    play.title = "Resume this session in a terminal";
+    play.onclick = () => window.startTerminal?.(
+      session.agent === "claude-code" ? "claude" : "omp",
+      { cd: session.project, resume: session.id });
     const children = session.subagents || [];
     const group = node("div", "session-group");
     if (!children.length) {
-      group.append(row, del);
+      group.append(row, play, del);
       el.history.append(group);
       continue;
     }
@@ -956,7 +962,7 @@ function renderHistory() {
       if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
       renderHistory();
     };
-    group.append(fold, row, del);
+    group.append(fold, row, play, del);
     el.history.append(group);
     if (!open) continue;
     for (const child of children) {

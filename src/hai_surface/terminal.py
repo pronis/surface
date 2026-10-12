@@ -42,7 +42,9 @@ from it.
 
 Wire protocol, several live terminals, one socket attached to at most one:
 
-    up    {"launch": "<key>", "cols": n, "rows": n}   start a session, attach
+    up    {"launch": "<key>", "cols": n, "rows": n}   start a session, attach;
+              an optional "resume": "<session id>" reopens that past Claude Code
+              or oh-my-pi conversation (id checked, never a command line)
           {"attach": "<name>", "cols": n, "rows": n}   attach an existing one
           {"stop": "<name>"}   end a session outright, whoever is attached
           {"input": "<text>"}   {"resize": [cols, rows]}   {"cd": "<path>"}
@@ -115,6 +117,7 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
+from hai_surface import transcripts
 from hai_surface.sources import read_dial
 
 logger = logging.getLogger(__name__)
@@ -916,6 +919,23 @@ def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool)
     return []
 
 
+def _launch_args(key: str, name: str, record: dict[str, Any], resume: Any) -> list[str]:
+    """`_resume_args` for a fresh launch, or for a launch that reopens a past
+    session. The id is validated and only ever becomes an argv element."""
+    if resume is None:
+        return _resume_args(key, name, record, resuming=False)
+    if not isinstance(resume, str) or not transcripts.SAFE_ID.match(resume):
+        raise TerminalError("not a session id")
+    if key in CLAUDE_KEYS:
+        # The restore path resumes record["session_id"], so the tab outlives a restart.
+        record["session_id"] = resume
+        return ["--resume", resume]
+    if key in OMP_KEYS:
+        path, _ = transcripts._find("oh-my-pi", resume)
+        return [*_resume_args(key, name, record, resuming=False), "--resume", str(path)]
+    raise TerminalError(f"{key!r} cannot resume a session")
+
+
 def restore_sessions(
     table: dict[str, dict[str, Any]],
     token: str,
@@ -1252,10 +1272,14 @@ async def serve(
                 cols, rows = msg.get("cols", 80), msg.get("rows", 24)
                 record: dict[str, Any] = {"key": key, "cwd": str(cwd)}
                 try:
+                    extra = _launch_args(key, name, record, msg.get("resume"))
+                except (TerminalError, transcripts.TranscriptError) as exc:
+                    await connection.send(json.dumps({"error": f"cannot resume: {exc}"}))
+                    continue
+                try:
                     _create_session(
                         name, spec, token, str(cwd), cols, rows,
-                        key=key, dream_toml=dream_toml,
-                        extra=_resume_args(key, name, record, resuming=False),
+                        key=key, dream_toml=dream_toml, extra=extra,
                     )
                 except TerminalError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))

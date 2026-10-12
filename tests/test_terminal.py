@@ -1383,3 +1383,64 @@ def test_no_key_reaches_a_pane_the_dialog_has_left(tmp_path):
     assert terminal.answer_held_message("not-a-cockpit-session", "approve") is False
     time.sleep(0.3)
     assert not typed.exists() or typed.read_text() == ""
+
+
+# Resuming a past session: the id is the only thing the page supplies.
+
+async def _resume(table, key, resume):
+    conn = FakeConnection({"launch": key, "resume": resume, "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    await asyncio.wait_for(asyncio.sleep(0.5), 5)
+    conn.hang_up()
+    await served
+    return conn
+
+
+def _resume_table(tmp_path):
+    return terminal.load_table(_write_table(tmp_path))
+
+
+def _write_table(tmp_path):
+    path = tmp_path / "resume.toml"
+    path.write_text('[terminals.claude]\nargv = ["/bin/cat"]\ncwd = "/tmp"\n'
+                    '[terminals.omp]\nargv = ["/bin/cat"]\ncwd = "/tmp"\n'
+                    '[terminals.cat]\nargv = ["/bin/cat"]\ncwd = "/tmp"\n')
+    return path
+
+
+async def test_a_claude_resume_passes_the_id_and_records_it(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(terminal, "_create_session",
+                        lambda *a, **kw: seen.update(extra=kw["extra"]))
+    monkeypatch.setattr(terminal, "_remember", lambda name, record: seen.update(record=record))
+    conn = await _resume(_resume_table(tmp_path), "claude", "f8503e97")
+    assert seen["extra"] == ["--resume", "f8503e97"]
+    assert seen["record"]["session_id"] == "f8503e97"
+    assert conn.of_type("started")
+
+
+async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_path, monkeypatch):
+    root = tmp_path / "omp"
+    (root / "proj").mkdir(parents=True)
+    log = root / "proj" / "abc123.jsonl"
+    log.write_text("{}\n")
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
+    seen = {}
+    monkeypatch.setattr(terminal, "_create_session",
+                        lambda *a, **kw: seen.update(extra=kw["extra"]))
+    await _resume(_resume_table(tmp_path), "omp", "abc123")
+    assert seen["extra"][-2:] == ["--resume", str(log)]
+
+
+@pytest.mark.parametrize("key,resume", [
+    ("cat", "f8503e97"), ("claude", "../x"), ("claude", "-rf"), ("claude", 7),
+    ("omp", "nosuchid"),
+])
+async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
+        tmp_path, monkeypatch, key, resume):
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "empty"))
+    started = []
+    monkeypatch.setattr(terminal, "_create_session", lambda *a, **kw: started.append(1))
+    conn = await _resume(_resume_table(tmp_path), key, resume)
+    assert conn.of_type("error") and not conn.of_type("started")
+    assert not started

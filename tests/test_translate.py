@@ -325,6 +325,21 @@ def test_speaking_wins_over_working():
     assert only(t.speaking(False), AG.STATE_DELTA)["delta"][0]["value"] == "working"
 
 
+def test_the_reply_finishing_before_its_voice_keeps_the_mode_speaking():
+    """The text streams in seconds and the voice reads it for tens more: a run
+    finishing (or a new one starting) under the voice must not lower the mode,
+    or a page connecting then gets a snapshot that hides its stop button."""
+    t = Translator()
+    t.chat_start("chatcmpl-one")
+    t.speaking(True)
+    t.chat_chunk(chunk("chatcmpl-one", content="Said aloud."))
+    t.chat_chunk(chunk("chatcmpl-one", finish="stop"))
+    assert t._avatar_mode == "speaking"
+    t.chat_start("chatcmpl-two")
+    assert t._avatar_mode == "speaking"
+    assert only(t.speaking(False), AG.STATE_DELTA)["delta"][0]["value"] == "thinking"
+
+
 def _budget_frame(dial: str, *, fraction: float) -> dict:
     """The two live bodies, with the day's spend moved to `fraction` of the allowance."""
     daily = sources.DAILY_TOKENS[dial]

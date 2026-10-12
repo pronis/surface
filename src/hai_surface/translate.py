@@ -142,6 +142,11 @@ class Translator:
         """`avatar.mode` is global — INFERENCE_START carries no agent key."""
         if mode == self._avatar_mode:
             return []
+        # The voice outlasts the turn it reads by tens of seconds: until
+        # `speaking(False)` the mode stays put, since a page connecting in that
+        # gap reads its stop button off this mode (`avatar/link.js`).
+        if self._speaking and mode != "speaking":
+            return []
         self._avatar_mode = mode
         return [
             event(

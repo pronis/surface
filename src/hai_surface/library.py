@@ -37,7 +37,6 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,7 +92,6 @@ _SELF = "This box runs on"
 _DOCS = "How it is put together"
 _GUIDES = "Step by step"
 _PAGES = "Written as pages"
-_JOBS = "Background jobs read"
 _PROSPECTING = "Prospecting reads"
 
 MANIFEST: tuple[Entry, ...] = (
@@ -140,8 +138,6 @@ MANIFEST: tuple[Entry, ...] = (
           "background/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-engine", "EvolveJarvis", "The engine fork",
           "EvolveJarvis/CLAUDE.md", INSTRUCTIONS, _AGENT),
-    Entry("prospect", "prospect.toml", "What prospecting looks for, and how sure it must be",
-          "hai-research/config/prospect.toml", INSTRUCTIONS, _JOBS, kind="text"),
     Entry("readme", "README.md", "What HAI OS is",
           "README.md", DOCUMENTATION, _DOCS),
     Entry("system", "SYSTEM.md", "The processes and what each one owns",
@@ -356,13 +352,6 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
                 "middle would be truncated out of every turn"
             )
         soul.check(text)  # refuses before anything reaches disk
-    if entry.relative.endswith(".toml"):
-        # Its job parses this file on every run; a typo would stop that job,
-        # not this save, so the save is where it gets refused.
-        try:
-            tomllib.loads(text)
-        except tomllib.TOMLDecodeError as exc:
-            raise LibraryError(f"{entry.title} is not valid TOML: {exc}") from exc
     target = path_of(entry)
     if not target.is_file():
         # The index leaves a missing file out; a save must not create one.
@@ -381,10 +370,10 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
 
 def job_config(job_id: str) -> dict | None:
     """The file a background job is configured by, for that job's row: its
-    library id to open it with, and its `interests` list if it keeps one.
+    library id to open it with, and the list under the note's focus heading.
 
     None when no entry names the job or its file is not on this box. A file
-    that does not parse still names itself, with no focus, so the row keeps
+    that cannot be read still names itself, with no focus, so the row keeps
     its way to the file that needs fixing.
     """
     entry = next((e for e in MANIFEST if e.job == job_id), None)
@@ -392,9 +381,8 @@ def job_config(job_id: str) -> dict | None:
         return None
     try:
         text = path_of(entry).read_text(encoding="utf-8")
-        focus = (_bullets(text, entry.focus) if entry.relative.endswith(".md")
-                 else tomllib.loads(text).get("interests"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        focus = _bullets(text, entry.focus)
+    except (OSError, UnicodeDecodeError):
         focus = None
     if not isinstance(focus, list):
         focus = []

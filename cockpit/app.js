@@ -509,8 +509,8 @@ const NOTICE_ICON = {
 
 /* The filter beside the sort: every row, the messages alone, every notice, or
    the agents' rows (the engine's runs, steps, tool calls and replies, approvals,
-   and a notice from a cockpit terminal). A row outside it is .out (style.css);
-   the count follows what shows. */
+   and a notice from a cockpit terminal). style.css hides the rest by
+   #stream[data-filter]; the count follows. */
 const STREAM_FILTER = "hai.activity-filter";
 const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice",
   agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
@@ -520,20 +520,13 @@ const FILTER_ICON = { all: svg("M3 4.5h10 M3 8h10 M3 11.5h10"),
   agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
 let streamFilter = "all";
 try { const kept = localStorage.getItem(STREAM_FILTER); if (kept in FILTERS) streamFilter = kept; } catch { /* private mode */ }
-function countStream() {
-  let shown = 0;
-  for (const r of el.stream.children) {
-    const on = r.matches(FILTERS[streamFilter]);
-    r.classList.toggle("out", !on);
-    shown += on;
-  }
-  el.streamCount.textContent = shown;
-}
+const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
 function filterStream() {
   const btn = $("stream-filter");
   btn.innerHTML = FILTER_ICON[streamFilter];
   btn.title = `Showing ${streamFilter === "all" ? "every row" : streamFilter}; click for all, messages, notices, agents`;
   btn.setAttribute("aria-label", `Filter: ${streamFilter}`);
+  el.stream.dataset.filter = streamFilter;
   btn.setAttribute("aria-pressed", String(streamFilter !== "all"));
   countStream();
 }

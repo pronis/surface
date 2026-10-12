@@ -2489,6 +2489,17 @@ def main() -> int:
         if ("app1:seen" not in (read or []) or "app2" not in read or len(notice_opens) != 1
                 or "id" in notice_opens[0] or not notice_opens[0].get("key")):
             return fail(f"clicking a notice did not mark it read: {read} {notice_opens}")
+        # Mark all read: every notice dims at once, and one frame carries the
+        # keys of those not yet seen, never an id (no app is clicked).
+        unseen = [n for n in read if not n.endswith(":seen")]
+        cdp.evaluate("document.getElementById('stream-read').click()")
+        all_read = until(lambda: cdp.evaluate(notices),
+                         lambda v: v and all(n.endswith(":seen") for n in v), 5)
+        until(lambda: len(notice_opens) > 1, bool, 5)
+        last = notice_opens[-1] if len(notice_opens) > 1 else {}
+        if (not unseen or not all_read or not all(n.endswith(":seen") for n in all_read)
+                or "id" in last or len(last.get("keys") or []) != len(unseen)):
+            return fail(f"mark all read left a notice or sent the wrong keys: {all_read} {last}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"

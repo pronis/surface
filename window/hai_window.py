@@ -577,6 +577,10 @@ def main(argv=None):
         except hypr.HyprError as exc:
             print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
         try:
+            hypr.no_initial_focus("hai-window")
+        except hypr.HyprError as exc:
+            print(f"hai-window: could not map without focus: {exc}", file=sys.stderr)
+        try:
             hypr.popup_rule(TOAST_TITLE, ASK_TITLE)
         except hypr.HyprError as exc:
             print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)

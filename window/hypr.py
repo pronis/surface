@@ -317,6 +317,27 @@ def no_blur(window_class: str, run=None) -> None:
     lua(_no_blur_lua(window_class), run=run)
 
 
+def _no_initial_focus_lua(window_class: str) -> str:
+    return (
+        f"hl.window_rule({{match = {{class = '{window_class}'}}, no_initial_focus = true}}) "
+        "return 'ok'"
+    )
+
+
+def no_initial_focus(window_class: str, run=None) -> None:
+    """Map every window of `window_class` without taking focus.
+
+    Omarchy sets `misc:on_focus_under_fullscreen = 1`: a window that takes
+    focus on a workspace held fullscreen takes the fullscreen over. Started
+    while a video played fullscreen, the avatar mapped focused and filled the
+    screen, and a fullscreen window cannot be pinned. Its own rule, apart from
+    `no_blur`, for the same reason that one carries a single field.
+    """
+    if not window_class.replace("-", "").replace("_", "").replace(".", "").isalnum():
+        raise HyprError(f"refusing to build a rule from {window_class!r}")
+    lua(_no_initial_focus_lua(window_class), run=run)
+
+
 def _bind_lua(keys: str, command: str, description: str) -> str:
     return (
         f"hl.unbind('{keys}') "

@@ -151,6 +151,19 @@ def test_the_blur_opt_out_is_a_rule_and_names_the_class():
     assert code.count("=") == 3
 
 
+def test_the_avatar_maps_without_taking_focus():
+    # Under Omarchy's `on_focus_under_fullscreen = 1` a window mapped with
+    # focus over a fullscreen video takes the fullscreen: the avatar, restarted
+    # mid-video, filled the screen. One field, as with the blur rule.
+    run = FakeRun(stdout="ok")
+    hypr.no_initial_focus("hai-window", run=run)
+    code = run.calls[0][-1]
+    assert code.startswith("hl.window_rule(")
+    assert "class = 'hai-window'" in code
+    assert "no_initial_focus = true" in code
+    assert code.count("=") == 3
+
+
 def test_a_class_that_could_carry_lua_is_refused():
     run = FakeRun(stdout="ok")
     with pytest.raises(hypr.HyprError):

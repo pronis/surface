@@ -49,6 +49,8 @@ def box(tmp_path, monkeypatch):
     (docs / "research.md").write_text("# Research\n")
     (docs / "run-ledger.md").write_text("# The run ledger\n")
     (docs / "terminal.md").write_text("# The terminal\n")
+    (docs / "how-to").mkdir()
+    (docs / "how-to" / "back-up-and-restore.md").write_text("# Back up and restore\n")
     vault = tmp_path / "vault"
     (vault / library.soul.RULEBOOK_NOTE).parent.mkdir(parents=True)
     engine = tmp_path / "openjarvis"
@@ -69,10 +71,11 @@ def test_the_root_is_found_from_the_constitution(box):
     assert library.root() == box
 
 
-def test_the_index_is_two_tabs_and_names_only(box):
+def test_the_index_is_three_tabs_how_to_first_and_names_only(box):
     index = library.index()
 
-    assert [tab["title"] for tab in index["tabs"]] == ["Instructions", "Documentation"]
+    assert [tab["title"] for tab in index["tabs"]] == ["How-to", "Documentation", "Instructions"]
+    assert set(entries(index, library.HOW_TO)) == {"backup"}
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "facts", "claude"}
     assert set(entries(index, library.DOCUMENTATION)) == {
         "readme", "handbook", "coding-lane", "dreaming", "research", "run-ledger",

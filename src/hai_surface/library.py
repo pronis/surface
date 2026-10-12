@@ -27,8 +27,9 @@ Two things shape what this module is:
     `USER.md` are gitignored on purpose (they describe one person) and so stay
     on the box, reported as not committed.
 
-The two tabs are the same split the owner reads them by: what an agent is
-handed (Instructions) against what a person goes looking for (Documentation).
+The three tabs are the order a person reaches for them: the step-by-step
+guides first (How-to), then how the composition is put together
+(Documentation), and last what an agent is handed (Instructions).
 """
 
 from __future__ import annotations
@@ -50,8 +51,9 @@ USER_MAX_CHARS = 3000
 #: the wrong tool for it either way.
 MAX_BYTES = 512 * 1024
 
-INSTRUCTIONS = "instructions"
+HOW_TO = "how-to"
 DOCUMENTATION = "documentation"
+INSTRUCTIONS = "instructions"
 
 
 class LibraryError(LookupError):
@@ -152,22 +154,22 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",)),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
-          "docs/tutorials/first-box.md", DOCUMENTATION, _GUIDES),
+          "docs/tutorials/first-box.md", HOW_TO, _GUIDES),
     Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
-          "docs/how-to/find-out-what-is-broken.md", DOCUMENTATION, _GUIDES,
+          "docs/how-to/find-out-what-is-broken.md", HOW_TO, _GUIDES,
           panels=("system",)),
     Entry("panel-text", "Give a panel text from the local model",
           "Declare its stages, run them, keep their notes",
-          "docs/how-to/give-a-panel-text-from-the-local-model.md", DOCUMENTATION, _GUIDES),
+          "docs/how-to/give-a-panel-text-from-the-local-model.md", HOW_TO, _GUIDES),
     Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
-          "docs/how-to/back-up-and-restore.md", DOCUMENTATION, _GUIDES),
+          "docs/how-to/back-up-and-restore.md", HOW_TO, _GUIDES),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
-          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", DOCUMENTATION, _GUIDES),
+          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _GUIDES),
     Entry("tailscale", "Share it over Tailscale", "The repos on a private git server",
-          "docs/how-to/share-hai-os-over-tailscale.md", DOCUMENTATION, _GUIDES),
+          "docs/how-to/share-hai-os-over-tailscale.md", HOW_TO, _GUIDES),
     Entry("connect-apps", "Connect your messaging apps",
           "What a bridge risks, connecting one, and enabling them by setup",
-          "docs/how-to/how-to-connect-your-messaging-apps.md", DOCUMENTATION, _GUIDES,
+          "docs/how-to/how-to-connect-your-messaging-apps.md", HOW_TO, _GUIDES,
           panels=("messages",)),
     Entry("handbook", "HAI OS — Documentation", "The documentation page, rendered",
           "docs/HAI-OS.html", DOCUMENTATION, _PAGES, kind="html"),
@@ -195,7 +197,8 @@ def index() -> dict:
     sidecar is a normal state here, not something the reader should report.
     """
     tabs = []
-    for tab, title in ((INSTRUCTIONS, "Instructions"), (DOCUMENTATION, "Documentation")):
+    for tab, title in ((HOW_TO, "How-to"), (DOCUMENTATION, "Documentation"),
+                       (INSTRUCTIONS, "Instructions")):
         groups: list[dict] = []
         for entry in MANIFEST:
             if entry.tab != tab or not path_of(entry).is_file():

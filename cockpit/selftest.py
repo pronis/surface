@@ -301,12 +301,10 @@ CLAUDE_VIEW = {
              "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"),
 }
 LIBRARY_INDEX = {"tabs": [
-    {"id": "instructions", "title": "Instructions", "groups": [
-        {"title": "This box runs on", "entries": [
-            {"id": "soul", "title": "SOUL.md", "blurb": "The constitution", "editable": True},
-        ]},
-        {"title": "Coding agents run on", "entries": [
-            {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
+    {"id": "how-to", "title": "How-to", "groups": [
+        {"title": "Step by step", "entries": [
+            {"id": "backup", "title": "Back up and restore", "blurb": "What to save",
+             "editable": True},
         ]},
     ]},
     {"id": "documentation", "title": "Documentation", "groups": [
@@ -331,6 +329,14 @@ LIBRARY_INDEX = {"tabs": [
         {"title": "Written as pages", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
              "editable": True, "kind": "html"},
+        ]},
+    ]},
+    {"id": "instructions", "title": "Instructions", "groups": [
+        {"title": "This box runs on", "entries": [
+            {"id": "soul", "title": "SOUL.md", "blurb": "The constitution", "editable": True},
+        ]},
+        {"title": "Coding agents run on", "entries": [
+            {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
 ]}
@@ -2360,7 +2366,7 @@ def main() -> int:
         # The face is the handle on what the box runs under. `library.py` and
         # `soul.py` are graded against the disk by the unit tests; what only a
         # browser can grade is that a click on the avatar opens the index, that
-        # the two tabs show and hide their own groups, that a CLAUDE.md renders
+        # the three tabs show and hide their own groups, that a CLAUDE.md renders
         # rather than opening a textarea until Edit is pressed, and that Save
         # puts the typed text on the wire.
         # hai_window.py takes Escape off the toplevel unless the page claims the
@@ -2376,12 +2382,10 @@ def main() -> int:
                       lambda v: v == "claim", 5)
         if claim != "claim":
             return fail(f"the open reader never claimed Escape from the window: {claim!r}")
-        if not index or index.get("tabs") != ["Instructions", "Documentation"]:
+        if not index or index.get("tabs") != ["How-to", "Documentation", "Instructions"]:
             return fail(f"a click on the face did not open the library: {index}")
-        if index.get("active") != ["Instructions"] or "SOUL.md" not in index.get("rows", []):
-            return fail(f"the library did not open on the instructions it hands an agent: {index}")
-        if "README.md" in index.get("rows", []):
-            return fail("the documentation tab's rows were visible under Instructions")
+        if index.get("active") != ["How-to"] or index.get("rows") != ["Back up and restore"]:
+            return fail(f"the library did not open on the how-to guides alone: {index}")
         # Whether the index is readable — the rows one line each, nothing
         # overlapping the tab strip — is a question only an image answers.
         time.sleep(0.3)  # the dialog's own fade, settled before the shot
@@ -2489,7 +2493,7 @@ def main() -> int:
         if missed:
             return fail(missed)
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
-        if not back or "SOUL.md" not in back.get("rows", []):
+        if not back or back.get("tabs") != ["How-to", "Documentation", "Instructions"]:
             return fail(f"the way back did not return to the library: {back}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))

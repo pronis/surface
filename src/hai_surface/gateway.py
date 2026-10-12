@@ -230,6 +230,9 @@ class Gateway:
         self._clients: set[_Client] = set()
         # Unread Matrix messages (matrix_notify.py), told to every cockpit socket.
         self.matrix_unread = 0
+        # Matrix event id -> the timestamp of its Messages notice, until it is read.
+        # shortcut: an event never read stays for the run; prune if a run ever lasts months.
+        self._matrix_notices: dict[str, float] = {}
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -1214,9 +1217,11 @@ class Gateway:
             if client.principal == COCKPIT:
                 client.offer(self._unread_frame())
 
-    async def announce_message(self, who: str, summary: str, body: str) -> None:
+    async def announce_message(self, who: str, summary: str, body: str,
+                               event_id: str = "") -> None:
         """A Messages notice whose text only the cockpit sees (`_view`): every other
-        reader, the session log included, gets the sender's localpart and "New message"."""
+        reader, the session log included, gets the sender's localpart and "New message".
+        `event_id` is remembered so `matrix_read` can let the notice go."""
         data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1}
         events = self.translator.bus({"type": "notification", "data": data})
         if (summary, body) != (who, matrix_notify.UNREAD):
@@ -1225,6 +1230,16 @@ class Gateway:
             for ev in events:
                 ev["redacted"] = plain
         await self.emit(events)
+        if event_id:
+            self._matrix_notices[event_id] = events[0]["timestamp"]
+
+    async def matrix_read(self, event_ids: set[str]) -> None:
+        """Messages the owner read in another client (Cinny, the phone): their notices
+        are seen, by the same `notification.seen` key a click on the row sends."""
+        for eid in sorted(event_ids & self._matrix_notices.keys()):
+            key = self._matrix_notices.pop(eid)
+            await self.emit([event(AG.CUSTOM, self.translator.session_id,
+                                   name="notification.seen", value={"key": key})])
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

@@ -23,9 +23,11 @@ Contract (the cockpit page relies on exactly this):
 - A notice (app "Messages") is raised once per message: summary = the room's name
   (the sender's display name for a direct chat), body = the text, cut to 200
   characters and prefixed "<sender>: " in a named room; "New message" when the
-  text could not be read. `on_message(who, summary, body)` gets the sender's
+  text could not be read. `on_message(who, summary, body, event_id)` gets the sender's
   localpart as well, which is all a socket other than the cockpit's is shown
-  (gateway `announce_message`). The first poll after a start only sets the
+  (gateway `announce_message`). Each poll hands `on_read` the event ids the server
+  now reports read (the owner's receipt from Cinny or a phone), so the gateway lets
+  those notices go (`matrix_read`). The first poll after a start only sets the
   watermark, so a restart does not replay old notices.
 - Room names and display names are fetched with the owner's token and cached for
   the run. No text, name or key is logged.
@@ -78,6 +80,12 @@ def step(state: State, owner: str, response: dict) -> tuple[list[dict], int]:
     state.watermark = max([mark] + [n.get("ts", 0) for n in items])
     return [{**n["event"], "room_id": n.get("room_id") or n["event"].get("room_id", "")}
             for n in fresh], len(unread)
+
+
+def read_ids(response: dict) -> set[str]:
+    """Event ids of the notifications the owner has read since they arrived."""
+    return {n["event"].get("event_id", "") for n in response.get("notifications") or []
+            if n.get("read") and isinstance(n.get("event"), dict)} - {""}
 
 
 def localpart(user_id: str) -> str:
@@ -160,8 +168,9 @@ async def notices(http: httpx.AsyncClient, base: str, events: list[dict],
     return out
 
 
-async def run(on_message: Callable[[str, str, str], Awaitable[None]],
-              on_count: Callable[[int], Awaitable[None]]) -> None:
+async def run(on_message: Callable[[str, str, str, str], Awaitable[None]],
+              on_count: Callable[[int], Awaitable[None]],
+              on_read: Callable[[set[str]], Awaitable[None]]) -> None:
     state, owner, cache = State(), "", {}
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
@@ -180,10 +189,13 @@ async def run(on_message: Callable[[str, str, str], Awaitable[None]],
                 got = await http.get(f"{base}{PREFIX}v3/notifications", params={"limit": 50})
                 if got.status_code != 200:
                     continue
-                fresh, count = step(state, owner, got.json())
+                response = got.json()
+                fresh, count = step(state, owner, response)
+                read = read_ids(response)
                 told = await notices(http, base, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
             continue  # server down or a reply we cannot read: quiet until the next tick
-        for who, summary, body in told:
-            await on_message(who, summary, body)
+        for e, (who, summary, body) in zip(fresh, told, strict=True):
+            await on_message(who, summary, body, e.get("event_id", ""))
+        await on_read(read)
         await on_count(count)

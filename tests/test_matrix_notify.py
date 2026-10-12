@@ -77,19 +77,27 @@ def served(tmp_path, monkeypatch):
 async def test_the_loop_announces_a_new_message_and_reports_counts(served):
     said, counts = [], []
 
-    async def on_message(who, summary, body):
-        said.append((who, summary, body))
+    read = []
+
+    async def on_message(who, summary, body, event_id):
+        said.append((who, summary, body, event_id))
 
     async def on_count(c):
         counts.append(c)
 
-    task = asyncio.create_task(matrix_notify.run(on_message, on_count))
+    async def on_read(ids):
+        read.append(ids)
+
+    task = asyncio.create_task(matrix_notify.run(on_message, on_count, on_read))
     await asyncio.sleep(0.1)
     served["notes"] = [n(20, "@sam:box"), n(10)]
     await asyncio.sleep(0.1)
+    served["notes"] = [n(20, "@sam:box", read=True), n(10)]
+    await asyncio.sleep(0.1)
     task.cancel()
-    assert said == [("sam", "sam", "New message")]
-    assert counts[0] == 1 and counts[-1] == 2
+    assert said == [("sam", "sam", "New message", "$e20")]
+    assert counts[0] == 1 and counts[-1] == 1
+    assert read[0] == set() and read[-1] == {"$e20"}
     assert set(served["auth"]) == {"Bearer tok"}
 
 
@@ -101,7 +109,7 @@ async def test_no_token_means_no_request(tmp_path, monkeypatch):
     async def on_count(c):
         calls.append(c)
 
-    task = asyncio.create_task(matrix_notify.run(None, on_count))
+    task = asyncio.create_task(matrix_notify.run(None, on_count, None))
     await asyncio.sleep(0.05)
     task.cancel()
     assert calls == []
@@ -234,6 +242,21 @@ async def test_the_gateway_shows_the_text_to_the_cockpit_alone():
     assert "secret words" in json.dumps(gw._resume(COCKPIT))
     assert "secret words" not in json.dumps(gw._resume(SURFACE))
     assert "redacted" not in json.dumps(gw._resume(COCKPIT))
+
+
+async def test_a_message_read_in_another_client_lets_its_notice_go():
+    gw = Gateway(config())
+    cockpit = _Client(COCKPIT)
+    gw._clients.add(cockpit)
+    await gw.announce_message("friend", "a friend D", "hi", "$e1")
+    key = cockpit.queue.get_nowait()["timestamp"]
+    await gw.matrix_read({"$e9"})
+    assert cockpit.queue.empty()
+    await gw.matrix_read({"$e1"})
+    seen = cockpit.queue.get_nowait()
+    assert (seen["name"], seen["value"]) == ("notification.seen", {"key": key})
+    await gw.matrix_read({"$e1"})  # told once
+    assert cockpit.queue.empty()
 
 
 async def test_an_unreadable_message_is_the_same_for_everyone():

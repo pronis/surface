@@ -552,13 +552,7 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .stream > .row > .tag > svg { display: block; margin: auto; }
 /* The heading's filter (app.js FILTERS): only the rows it names stay. */
 #stream[data-filter="messages"] > .row:not([data-notice="message"]),
-#stream[data-filter="notices"] > .row:not(.kind-notice),
-#stream[data-filter="agents"] > .row:not(.kind-run, .kind-step, .kind-tool, .kind-say,
-  .kind-approval, [data-notice="terminal"]) { display: none; }
-/* A notice's icon stands for its app, so the name is left to the icon's hover. */
-.stream > .kind-notice { grid-template-columns: auto auto minmax(0, 1fr); }
-.stream > .kind-notice > .label { display: none; }
-.stream-sort > svg { display: block; }
+#stream[data-filter="notices"] > .row:not(.kind-notice) { display: none; }
 /* Seen where it was sent (app.js terminalSeen, notification.seen): the colour stays, much dimmer. */
 .stream .row.seen > * { opacity: .35; font-weight: normal; }
 .tag {
@@ -974,6 +968,10 @@ button[disabled] { cursor: default; opacity: .5; }
 .md-inline { background: var(--layer-3); border-radius: 3px; padding: 0 4px; }
 .md-wiki { color: var(--note); }
 .md-rule { border: 0; border-top: 1px solid var(--hair); margin: 14px 0; }
+.md-table-wrap { margin: 8px 0; overflow-x: auto; max-width: 100%; }
+.md-table { border-collapse: collapse; font-size: var(--fs-2); }
+.md-table th, .md-table td { border: 1px solid var(--hair); padding: 4px 8px; text-align: left; vertical-align: top; }
+.md-table th { background: var(--layer-2); color: var(--ink); }
 
 /* Past sessions: a list of things to open, so each row is a target and reads
    title-first — the agent and the project are how you tell two apart, not what

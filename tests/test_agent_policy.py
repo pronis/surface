@@ -154,6 +154,3 @@ async def test_only_the_cockpit_may_clear_or_click_a_notice(monkeypatch):
     assert clicked == [4]
     assert [v.get("key") for v in seen()] == [1.5, 2.5, None]
     assert seen()[-1]["before"] > 0
-    # "Mark all read": every key at once, nothing that is not a timestamp, no app clicked.
-    await gateway.notice_seen(owner, {"type": "notification.open", "keys": [1.5, True, "x", 3]})
-    assert clicked == [4] and seen()[-1] == {"keys": [1.5, 3]}

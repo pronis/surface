@@ -299,9 +299,11 @@ CLAUDE_VIEW = {
     "id": "claude", "editable": True, "path": "/tmp/CLAUDE.md", "title": "CLAUDE.md",
     "max_chars": 0, "drift": False,
     # Hard-wrapped the way the real files are: one paragraph over two lines, a
-    # code span broken across them, and a bullet with an indented continuation.
+    # code span broken across them, a bullet with an indented continuation,
+    # and a table right under the bullet.
     "text": ("# hai-os\n\nCompose, never import. The engine's `[memory]\n"
-             "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"),
+             "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"
+             "| Job | Model |\n| --- | :-: |\n| `prospect-event` | sonnet |\n| news | local |\n"),
 }
 LIBRARY_INDEX = {"tabs": [
     {"id": "how-to", "title": "How-to", "groups": [
@@ -2489,17 +2491,6 @@ def main() -> int:
         if ("app1:seen" not in (read or []) or "app2" not in read or len(notice_opens) != 1
                 or "id" in notice_opens[0] or not notice_opens[0].get("key")):
             return fail(f"clicking a notice did not mark it read: {read} {notice_opens}")
-        # Mark all read: every notice dims at once, and one frame carries the
-        # keys of those not yet seen, never an id (no app is clicked).
-        unseen = [n for n in read if not n.endswith(":seen")]
-        cdp.evaluate("document.getElementById('stream-read').click()")
-        all_read = until(lambda: cdp.evaluate(notices),
-                         lambda v: v and all(n.endswith(":seen") for n in v), 5)
-        until(lambda: len(notice_opens) > 1, bool, 5)
-        last = notice_opens[-1] if len(notice_opens) > 1 else {}
-        if (not unseen or not all_read or not all(n.endswith(":seen") for n in all_read)
-                or "id" in last or len(last.get("keys") or []) != len(unseen)):
-            return fail(f"mark all read left a notice or sent the wrong keys: {all_read} {last}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"
@@ -2612,8 +2603,11 @@ def main() -> int:
                 " const p = r.querySelectorAll('.md-p');"
                 " return {md: !!r.querySelector('.md-h'), edit: !!r.querySelector('.reader-edit'),"
                 " back: !!r.querySelector('.reader-back'), paras: p.length,"
-                " code: [...r.querySelectorAll('.md-inline')].map((c) => c.textContent),"
+                " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent),"
                 " items: [...r.querySelectorAll('.md-list li')].map((li) => li.textContent),"
+                " table: [...r.querySelectorAll('.md-table tr')].map((tr) =>"
+                "   [...tr.cells].map((c) => c.tagName + ':' + c.textContent)),"
+                " cellCode: r.querySelectorAll('.md-table td .md-inline').length,"
                 " width: p.length ? p[0].getBoundingClientRect().width : 0,"
                 " room: r.clientWidth - 37}; })()"),
             lambda v: bool(v and v.get("md")), 5)
@@ -2625,6 +2619,9 @@ def main() -> int:
             return fail(f"a wrapped paragraph rendered line by line: {read_only}")
         if read_only.get("items") != ["one bullet wrapped onto two"]:
             return fail(f"a wrapped bullet split from its continuation: {read_only}")
+        if read_only.get("table") != [["TH:Job", "TH:Model"], ["TD:prospect-event", "TD:sonnet"],
+                                      ["TD:news", "TD:local"]] or read_only.get("cellCode") != 1:
+            return fail(f"a Markdown table did not render as a table: {read_only}")
         if read_only.get("width", 0) < read_only.get("room", 0):
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):

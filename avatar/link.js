@@ -267,8 +267,7 @@ function handle(ev) {
       } else if (ev.name === "notification.seen") {
         const v = ev.value || {};
         notices = notices.filter((n) => (v.before ? n.key > v.before
-          : v.id ? n.nid !== v.id || n.thread !== ev.threadId
-          : v.keys ? !v.keys.includes(n.key) : n.key !== v.key));
+          : v.id ? n.nid !== v.id || n.thread !== ev.threadId : n.key !== v.key));
         showNotice();
       }
       // A question waiting on him stays on the card until it is answered —

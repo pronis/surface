@@ -165,7 +165,7 @@ function summarise(ev) {
 /* -- a vault note ----------------------------------------------------------
    Enough Markdown to read a note by, and no library: the page ships no
    dependency and loads nothing from a CDN, and a note is headings, lists,
-   checkboxes, code and links. What is not handled renders as its own source
+   checkboxes, code, links and tables. What is not handled renders as its own source
    line, which is still readable — that is the whole reason to prefer this
    over a parser that throws. */
 export function renderMarkdown(host, text) {
@@ -180,6 +180,10 @@ export function renderMarkdown(host, text) {
     el.replaceChildren(...lead, inline(text));
   };
   let fence = null;
+  // The table a run of `| a | b |` rows builds; the `|---|` row under the
+  // first one makes that one its header.
+  let table = null;
+  const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
   for (const raw of lines) {
     if (raw.trimStart().startsWith("```")) {
       if (fence) { host.append(fence); fence = null; } else { fence = node("pre", "md-code"); }
@@ -190,12 +194,41 @@ export function renderMarkdown(host, text) {
     const line = raw.trimEnd();
     // Source is hard-wrapped at ~80 columns: a plain line under a paragraph or
     // an indented one under a bullet continues it, as Markdown reads it.
-    const plain = line.trim() && !/^\s*([-*+]\s|\d+\.\s|#{1,6}\s|>|(-{3,}|\*{3,})\s*$)/.test(line);
+    const plain = line.trim() && !/^\s*([-*+]\s|\d+\.\s|#{1,6}\s|>|\||(-{3,}|\*{3,})\s*$)/.test(line);
     if (plain && open && (!list || /^\s/.test(line))) {
       grow(open.el, open.lead, `${open.text} ${line.trim()}`);
       continue;
     }
     open = null;
+    if (/^\s*\|/.test(line)) {
+      list = null;
+      if (!table) {
+        table = node("table", "md-table");
+        // The wrapper scrolls a table wider than the reader, not the reader.
+        const wrap = node("div", "md-table-wrap");
+        wrap.append(table);
+        host.append(wrap);
+      }
+      if (/^\s*\|[\s:|-]+\|?\s*$/.test(line) && table.rows.length === 1 && !table.tHead) {
+        const first = table.rows[0];
+        const head = table.createTHead().insertRow();
+        for (const td of [...first.cells]) {
+          const th = node("th");
+          th.append(...td.childNodes);
+          head.append(th);
+        }
+        first.remove();
+        continue;
+      }
+      const tr = (table.tBodies[0] || table.createTBody()).insertRow();
+      for (const cell of cells(line)) {
+        const td = node("td");
+        td.append(inline(cell));
+        tr.append(td);
+      }
+      continue;
+    }
+    table = null;
     const bullet = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line);
     if (bullet) {
       if (!list) { list = node("ul", "md-list"); host.append(list); }

@@ -26,16 +26,6 @@ def test_the_feed_round_trips_and_the_cache_is_taken_once(tmp_path):
     assert not cache.exists()
 
 
-def test_a_messenger_notice_saved_before_the_flag_gets_it_back(tmp_path):
-    cache = tmp_path / "feed.json"
-    old = {"type": "CUSTOM", "name": "notification", "timestamp": 2.0,
-           "value": {"app": "Messages", "summary": "Collab2", "body": "hi"}}
-    cache.write_text(json.dumps([NOTICE, old]))
-    state = SurfaceState()
-    state.load_feed(cache)
-    assert [ev["value"].get("message") for ev in state.feed] == [None, True]
-
-
 def test_a_corrupt_cache_is_dropped_not_fatal(tmp_path):
     cache = tmp_path / "feed.json"
     cache.write_text("{not json")

@@ -22,7 +22,6 @@ closed, the number the owner accepted when this was agreed.
 from __future__ import annotations
 
 import functools
-import http.server
 import importlib.util
 import os
 import pathlib
@@ -48,13 +47,18 @@ PROBE = """<script>(() => {
   say("load id=" + id + " vis=" + document.visibilityState);
   document.addEventListener("visibilitychange", () =>
     say("vis=" + document.visibilityState + " keep=" + window.__keep + " id=" + id
-        + " active=" + (document.activeElement && (document.activeElement.id || document.activeElement.tagName + "." + document.activeElement.className))
+        + " active=" + (document.activeElement && (document.activeElement.id
+            || document.activeElement.tagName + "." + document.activeElement.className))
         + " dialog=" + Boolean(document.querySelector("dialog[open]"))
-        + " inTerm=" + Boolean(document.getElementById("terminal-screen")?.contains(document.activeElement))));
+        + " inTerm=" + Boolean(document.getElementById("terminal-screen")
+            ?.contains(document.activeElement))));
   // terminal.js assigns window.openTerminal after this runs: catch the assignment.
   let real = null;
   Object.defineProperty(window, "openTerminal", { configurable: true,
-    get: () => (name) => { say("openTerminal " + name + " id=" + id); return real ? real(name) : false; },
+    get: () => (name) => {
+      say("openTerminal " + name + " id=" + id);
+      return real ? real(name) : false;
+    },
     set: (fn) => { real = fn; } });
   let chat = null;
   Object.defineProperty(window, "openMessages", { configurable: true,
@@ -70,7 +74,8 @@ class Handler(st.QuietHandler):
     def do_GET(self):
         if self.path.split("?")[0] == "/index.html":
             st.QuietHandler.paths.append(self.path)
-            body = (HERE.parent / "cockpit" / "index.html").read_text().replace("</head>", PROBE + "</head>", 1)
+            body = (HERE.parent / "cockpit" / "index.html").read_text()
+            body = body.replace("</head>", PROBE + "</head>", 1)
             data = body.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -98,7 +103,8 @@ def webkit_pss_mb(root_pid):
             try:
                 name = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0].decode()
                 rollup = pathlib.Path(f"/proc/{pid}/smaps_rollup").read_text()
-                found[f"{pid} {os.path.basename(name)}"] = int(re.search(r"Pss:\s+(\d+) kB", rollup)[1]) / 1024
+                pss_kb = int(re.search(r"Pss:\s+(\d+) kB", rollup)[1])
+                found[f"{pid} {os.path.basename(name)}"] = pss_kb / 1024
             except (OSError, TypeError):
                 pass
     return found
@@ -135,7 +141,8 @@ def main():
     proc = subprocess.Popen(
         [sys.executable, script, "--url", url,
          "--cockpit-url", f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
-                          f"?gw=ws://127.0.0.1:{gateway.port}", "--size", f"{st.SIZE[0]}x{st.SIZE[1]}",
+                          f"?gw=ws://127.0.0.1:{gateway.port}",
+         "--size", f"{st.SIZE[0]}x{st.SIZE[1]}",
          "--margin", str(st.MARGIN), "--dashboard-size", "1000x700",
          "--exit-after", "150", "--mute", "--token-file", str(token_file)],
         stdout=log, stderr=subprocess.STDOUT,
@@ -188,7 +195,8 @@ def main():
         first = until(lambda: next((p for p in probes() if p.startswith("load ")), None))
         st.check(first is not None, f"the cockpit page loaded: {first}")
         marker = re.search(r"id=(\w+)", first)[1]
-        until(lambda: any(p.startswith("vis=visible") for p in probes()) or "vis=visible" in first, 5)
+        until(lambda: any(p.startswith("vis=visible") for p in probes())
+              or "vis=visible" in first, 5)
         time.sleep(3)  # past the page's own settling, so the cockpit is as heavy as it gets
 
         escape()
@@ -197,7 +205,8 @@ def main():
         time.sleep(3)
         pss = webkit_pss_mb(proc.pid)
         print("PSS with the cockpit closed (MB): "
-              + ", ".join(f"{k}={v:.0f}" for k, v in pss.items()) + f" total={sum(pss.values()):.0f}")
+              + ", ".join(f"{k}={v:.0f}" for k, v in pss.items())
+              + f" total={sum(pss.values()):.0f}")
         st.check(hidden is not None and f"keep={marker}" in hidden,
                  f"the closed cockpit page saw itself hidden, marker intact: {hidden}")
 
@@ -222,14 +231,17 @@ def main():
         def toast():
             gateway.send(note)
             time.sleep(1)
-            return st.run("xdotool", "search", "--onlyvisible", "--name", st.hai_window.TOAST_TITLE).stdout.split()
+            return st.run("xdotool", "search", "--onlyvisible", "--name",
+                          st.hai_window.TOAST_TITLE).stdout.split()
 
         ids = until(toast, 30)
         st.check(bool(ids), "a terminal's notification drew a card beside the orb")
         t = st.geometry(ids[0])
-        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20), "click", "1")
+        st.run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
+               "click", "1")
         st.check(until(lambda: size_is((1000, 700))), "the card opened the cockpit")
-        said = until(lambda: next((p for p in probes() if p.startswith("openTerminal hai-claude-1")), None))
+        said = until(lambda: next(
+            (p for p in probes() if p.startswith("openTerminal hai-claude-1")), None))
         st.check(said is not None and f"id={marker}" in said,
                  f"the loaded page was asked to open the tab: {said}")
         st.check(len(loads()) == 1, f"no second cockpit load: {loads()}")

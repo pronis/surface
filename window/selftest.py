@@ -653,8 +653,8 @@ def main():
             ask_ids = run("xdotool", "search", "--onlyvisible", "--name",
                           hai_window.ASK_TITLE).stdout.split()
         check(bool(ask_ids), "the question raised a card beside the orb")
-        # That toast is in the stack under the question right now: they pile up rather than replacing each
-        # other, and the toast is the one that leaves on its own.
+        # That toast is in the stack under the question right now: they pile up rather
+        # than replacing each other, and the toast is the one that leaves on its own.
         piled = geometry(ask_ids[0])
         time.sleep(hai_window.TOAST_MS / 1000 + 1)
         a, g = geometry(ask_ids[0]), geometry(wid)

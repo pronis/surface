@@ -147,7 +147,8 @@ def reaction_rule(owner: str) -> dict:
 
 
 def plain_text(content: dict) -> dict | None:
-    """The same shape `decrypt` answers with, for an unencrypted `m.room.message` or `m.reaction`."""
+    """The same shape `decrypt` answers with, for an unencrypted `m.room.message`
+    or `m.reaction`."""
     rel = content.get("m.relates_to")
     if isinstance(rel, dict) and rel.get("rel_type") == "m.annotation" \
             and isinstance(rel.get("key"), str):

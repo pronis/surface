@@ -2,9 +2,9 @@
 """HAI OS always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
 One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
-(the avatar page and, once first opened, the cockpit), anchored to the top-right of a monitor's work area and
-transparent wherever the toolkit allows it (an RGBA visual under a running
-compositor, plus a transparent WebKit background).
+(the avatar page and, once first opened, the cockpit), anchored to the top-right
+of a monitor's work area and transparent wherever the toolkit allows it (an RGBA
+visual under a running compositor, plus a transparent WebKit background).
 
 Two placement backends, picked from the session rather than from a flag:
 

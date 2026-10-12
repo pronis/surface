@@ -32,7 +32,8 @@ fi
 # nothing here needs it — the page renders in software.
 xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
 # Messages (Cinny) keeps its storage across a window restart (cinnycheck.py).
-xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 cinnycheck.py
+[ -x ../.venv/bin/python ] || { echo "FAIL: ../.venv/bin/python missing — run uv sync in hai-surface"; exit 1; }
+xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" ../.venv/bin/python cinnycheck.py
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
 ./keepcheck.sh

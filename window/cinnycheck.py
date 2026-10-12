@@ -22,7 +22,9 @@ Cinny view (only its length is reported, never the text), and the sign-in hand-o
 reaches the start page from the gateway's `/matrix` socket (only whether the token
 matched is reported).
 
-Launched by check.sh under xvfb-run with the system python3 (the one with GTK).
+Launched by check.sh under xvfb-run, with this repo's .venv interpreter (the
+gateway socket needs `websockets`); the window runs under the system python3,
+which is the one with GTK.
 """
 
 from __future__ import annotations
@@ -194,7 +196,7 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
         page += "&" + urllib.parse.urlencode({"messages": messages})
     log = open(state / f"{name}.log", "w")  # noqa: SIM115 - outlives this call
     proc = subprocess.Popen(
-        [sys.executable, str(ROOT / "window" / "hai_window.py"),
+        ["python3", str(ROOT / "window" / "hai_window.py"),
          "--url", f"{base}/avatar/index.html", "--cockpit-url", page,
          "--token-file", str(token_file),
          "--size", f"{SIZE[0]}x{SIZE[1]}", "--margin", "0", "--mute",

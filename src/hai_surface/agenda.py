@@ -18,6 +18,9 @@ Thunderbird stores a recurring series once, with its rule in
 `recurrence_id`. `_occurs()` expands the plain rules a personal calendar uses
 (DAILY, WEEKLY with BYDAY, MONTHLY, YEARLY, INTERVAL, UNTIL, EXDATE).
 
+The calendars HAI OS keeps itself (`calendars.py`, added from the Agenda panel) are merged
+into `days()`, so a box with no Thunderbird profile still has a calendar.
+
 Tasks are the open `- [ ]` lines of `HAI_TASKS_FILE` (the owner's Focus point
 note) dated `@YYYY-MM-DD` today or earlier: the list is a backlog, and only
 the lines whose day has come belong on a day's page.
@@ -35,6 +38,8 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from . import calendars as kept  # `calendars()` below is Thunderbird's registry
+
 TASKS_ENV = "HAI_TASKS_FILE"
 TASK = re.compile(r"^\s*- \[ \] (.*?@(\d{4}-\d{2}-\d{2}).*)$", re.M)
 REGISTRY = re.compile(r'^user_pref\("calendar\.registry\.([^."]+)\.([^"]+)",\s*(.*?)\);\s*$', re.M)
@@ -46,7 +51,11 @@ MAX_TASKS = 8
 
 def read(profile: Path | None, today: date | None = None) -> dict:
     today = today or date.today()
-    return {"events": events(profile, today) if profile else [], "tasks": tasks(today)}
+    try:
+        listed = {"calendars": kept.listing()}
+    except kept.CalendarError as exc:
+        listed = {"calendars": [], "calendars_error": str(exc)}
+    return {"events": events(profile, today), "tasks": tasks(today), **listed}
 
 
 def tasks(today: date) -> list[dict]:
@@ -97,13 +106,22 @@ def unreadable(profile: Path | None) -> list[str]:
                   and not c.get("cache.enabled"))
 
 
-def events(profile: Path, today: date) -> list[dict]:
+def events(profile: Path | None, today: date) -> list[dict]:
     return days(profile, [today])[today]
 
 
-def days(profile: Path, wanted: Iterable[date]) -> dict[date, list[dict]]:
-    """The events of each day in `wanted`, off one copy of the cache database."""
+def days(profile: Path | None, wanted: Iterable[date]) -> dict[date, list[dict]]:
+    """The events of each day in `wanted`: Thunderbird's (when there is a profile) and the
+    calendars HAI OS keeps."""
     wanted = list(wanted)
+    out = _thunderbird(profile, wanted) if profile else {day: [] for day in wanted}
+    for day, more in kept.events_on(wanted).items():
+        out[day] = sorted([*out[day], *more], key=lambda e: (not e["all_day"], e["start"] or ""))
+    return out
+
+
+def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
+    """The events of each day in `wanted`, off one copy of the cache database."""
     out: dict[date, list[dict]] = {day: [] for day in wanted}
     if not wanted:
         return out

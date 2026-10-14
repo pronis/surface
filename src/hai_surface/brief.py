@@ -273,7 +273,7 @@ def _mail(now: datetime) -> str:
 def _calendar(now: datetime) -> str:
     try:
         profile = morning.find_profile(morning.THUNDERBIRD.expanduser())
-        events = agenda.events(profile, now.date()) if profile else []
+        events = agenda.events(profile, now.date())
     except (OSError, ValueError, sqlite3.Error):
         return ""
     return "\n".join(("all day" if e["all_day"] else f"{e['start']}-{e['end']}")

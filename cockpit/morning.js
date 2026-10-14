@@ -10,7 +10,8 @@
                                           offline, synced, messages:[{from, subject, date, read, body,
                                                      mark?}]}]},
                                today:{events:[{title, all_day, start, end}],
-                                      tasks:[{text, due, overdue}]},
+                                      tasks:[{text, due, overdue}],
+                                      calendars:[{id, name, host, fetched, error}]},
                                weather:{temp, sky, high, low, rain, sunset}|null,
                                inbox:{waiting, threads:[{id, app, who, since, preview}]}}
    `inbox` is the Inbox's waiting threads (at most 8), drawn above the mail as
@@ -78,6 +79,7 @@
 
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
+import { initCalendars, renderCalendars } from "./calendars.js";
 import { initNewsDrawer } from "./prospects.js";
 
 const $ = (id) => document.getElementById(id);
@@ -716,6 +718,7 @@ function renderAgenda(today) {
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
   if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing on the calendar that day." : "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
+  renderCalendars(today?.calendars);
 }
 
 // -- suggestions and links -------------------------------------------------------
@@ -850,6 +853,7 @@ function applyPhase() {
   const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk && !viewDate;
+  $("cal-manage").hidden = $("agenda-list").hidden;
   if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";
   $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;
@@ -1207,6 +1211,7 @@ export function initMorning(sendFn) {
   renderNav();
   $("dawn-clock").onclick = wake;
   initNewsDrawer(send);
+  initCalendars(send);
   $("dawn-clock").title = "Run the morning sequence again";
 
   const entry = $("journal-entry");

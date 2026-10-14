@@ -19,6 +19,7 @@
 <link rel="modulepreload" href="chat.js">
 <link rel="modulepreload" href="gate.js">
 <link rel="modulepreload" href="proposals.js">
+<link rel="modulepreload" href="calendars.js">
 <link rel="modulepreload" href="morning.js">
 <link rel="modulepreload" href="inbox.js">
 <link rel="stylesheet" href="vendor/xterm.css">
@@ -699,6 +700,20 @@ try {
   <section class="panel mail agenda" data-surface="agenda">
     <h2>Agenda</h2>
     <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
+    <!-- The calendars HAI OS keeps beside Thunderbird's (calendars.js, calendars.py). -->
+    <div id="cal-manage" class="cal-manage">
+      <div class="cal-head">
+        <span>Calendars</span>
+        <button id="cal-plus" type="button" class="cal-plus" title="Add a calendar by its iCal address" aria-expanded="false">+</button>
+      </div>
+      <form id="cal-form" class="cal-form" autocomplete="off" hidden>
+        <input id="cal-name" name="name" required maxlength="60" placeholder="Name" aria-label="Calendar name">
+        <input name="address" required maxlength="2000" placeholder="iCal address (https:// or webcal://)" aria-label="iCal address">
+        <button type="submit" class="cal-go">Add</button>
+      </form>
+      <p id="cal-status" class="cal-status" aria-live="polite"></p>
+      <ul id="cal-list" class="cal-list"></ul>
+    </div>
     <!-- Under the day: events prospect-event found, apart from the calendar, each
          to accept or refuse; then the accepted ones still to come (prospects.py). -->
     <ol id="suggest-list" class="mail-list suggest-list" hidden></ol>

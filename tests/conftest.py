@@ -22,6 +22,13 @@ def prospects_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def state_in_tmp(monkeypatch, tmp_path):
+    """The agenda reads the calendars HAI OS keeps (calendars.py) from the state folder:
+    never the owner's, and no test fetches the network for one."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+
+
+@pytest.fixture(autouse=True)
 def dnd_in_tmp(monkeypatch, tmp_path):
     """The gateway reads do not disturb at start and writes it on a change: never the owner's."""
     monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json")

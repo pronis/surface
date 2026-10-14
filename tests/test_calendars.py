@@ -1,0 +1,194 @@
+"""calendars.py: the calendars HAI OS keeps beside Thunderbird's, merged by agenda.days."""
+
+from __future__ import annotations
+
+import json
+import stat
+import threading
+import time
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
+
+import httpx
+import pytest
+
+from hai_surface import agenda, calendars
+from tests.test_gateway import ask_over_the_socket
+
+TOKEN_IN_URL = "SECRETTOKEN123"
+ADDRESS = f"https://calendar.example/private/{TOKEN_IN_URL}/basic.ics"
+DAYS = [date(2026, 9, 30) + timedelta(days=n) for n in range(22)]  # 30 Sep .. 21 Oct 2026
+
+ICS = "\r\n".join([
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    # A plain event, its title folded across two lines and carrying an escaped comma.
+    "BEGIN:VEVENT", "UID:plain", "DTSTART:20261008T103000", "DTEND:20261008T110000",
+    "SUMMARY:Dentist\\, Rue", "  Royale", "END:VEVENT",
+    # A weekly series (Wednesdays) with one EXDATE: 14 Oct is skipped.
+    "BEGIN:VEVENT", "UID:weekly", "DTSTART:20260930T090000", "DTEND:20260930T091500",
+    "SUMMARY:Standup", "RRULE:FREQ=WEEKLY", "EXDATE:20261014T090000", "END:VEVENT",
+    # The same series' 21 Oct moved to the afternoon.
+    "BEGIN:VEVENT", "UID:weekly", "RECURRENCE-ID:20261021T090000", "DTSTART:20261021T150000",
+    "DTEND:20261021T151500", "SUMMARY:Standup (late)", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:gone", "DTSTART:20261008T140000", "DTEND:20261008T150000",
+    "SUMMARY:Cancelled", "STATUS:CANCELLED", "END:VEVENT",
+    # An all-day event over 12 and 13 Oct (DTEND is the day after the last).
+    "BEGIN:VEVENT", "UID:trip", "DTSTART;VALUE=DATE:20261012", "DTEND;VALUE=DATE:20261014",
+    "SUMMARY:Trip", "END:VEVENT",
+    # A series ending after two occurrences.
+    "BEGIN:VEVENT", "UID:two", "DTSTART:20261001T180000", "DTEND:20261001T190000",
+    "SUMMARY:Twice", "RRULE:FREQ=DAILY;COUNT=2", "END:VEVENT",
+    "END:VCALENDAR", ""])
+
+
+def keep(body: str = ICS, *, attempted: float | None = None, cal_id: str = "abcd0123") -> str:
+    """A calendar on disk as the fetch leaves it, tried just now so nothing refetches."""
+    calendars._edit(lambda found: found.append(
+        {"id": cal_id, "name": "Work", "url": ADDRESS, "fetched": "2026-10-14T08:00:00+00:00",
+         "attempted": time.time() if attempted is None else attempted, "error": None}))
+    calendars._body(cal_id).parent.mkdir(parents=True, exist_ok=True)
+    calendars._body(cal_id).write_text(body, encoding="utf-8")
+    return cal_id
+
+
+def test_a_kept_calendar_is_merged_with_no_thunderbird_profile():
+    keep()
+    got = agenda.days(None, DAYS)
+    shown = {d.isoformat(): [(e["title"], e["start"], e["end"]) for e in evs]
+             for d, evs in got.items() if evs}
+    assert shown == {
+        "2026-09-30": [("Standup", "09:00", "09:15")],
+        "2026-10-01": [("Twice", "18:00", "19:00")],
+        "2026-10-02": [("Twice", "18:00", "19:00")],
+        "2026-10-07": [("Standup", "09:00", "09:15")],
+        "2026-10-08": [("Dentist, Rue Royale", "10:30", "11:00")],
+        "2026-10-12": [("Trip", None, None)],
+        "2026-10-13": [("Trip", None, None)],
+        "2026-10-21": [("Standup (late)", "15:00", "15:15")],
+    }  # no Cancelled; no Standup on 14 Oct (EXDATE) nor at 09:00 on 21 Oct (moved); Twice stops
+
+
+def test_a_utc_time_is_shown_as_local_wall_time():
+    keep("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261008T080000Z\nDTEND:20261008T090000Z\n"
+         "SUMMARY:Call\nEND:VEVENT\nEND:VCALENDAR\n")
+    local = datetime(2026, 10, 8, 8, tzinfo=UTC).astimezone()
+    got = agenda.days(None, [local.date()])[local.date()]
+    assert [(e["start"], e["end"]) for e in got] == [
+        (local.strftime("%H:%M"), (local + timedelta(hours=1)).strftime("%H:%M"))]
+
+
+def test_the_list_never_carries_the_address(monkeypatch):
+    monkeypatch.setattr(calendars, "_download", lambda url: ICS.encode())
+    listed = calendars.add("cockpit", "Work", ADDRESS)
+    assert len(listed) == 1 and listed[0]["host"] == "calendar.example"
+    for seen in (listed, calendars.listing(), agenda.read(None, date(2026, 10, 8))):
+        assert TOKEN_IN_URL not in json.dumps(seen)
+    assert set(listed[0]) == {"id", "name", "host", "fetched", "error"}
+    # The state file is the one place the address lives, and only the owner reads it.
+    assert TOKEN_IN_URL in calendars._file().read_text()
+    assert stat.S_IMODE(calendars._file().stat().st_mode) == 0o600
+    assert calendars._body(listed[0]["id"]).read_text().startswith("BEGIN:VCALENDAR")
+
+
+def test_a_failed_fetch_stores_no_address(monkeypatch):
+    def refused(method, url, **kwargs):
+        raise httpx.ConnectError(f"cannot reach {url}")
+
+    monkeypatch.setattr(httpx, "stream", refused)
+    listed = calendars.add("cockpit", "Work", ADDRESS)
+    assert listed[0]["error"] == "the fetch failed (ConnectError)" and listed[0]["fetched"] is None
+    assert TOKEN_IN_URL not in json.dumps(listed)
+
+
+def test_a_file_over_the_cap_or_not_ical_is_refused(monkeypatch):
+    @contextmanager
+    def stream(chunks, status=200):
+        yield type("R", (), {"status_code": status, "iter_bytes": lambda self: iter(chunks)})()
+
+    big = [b"BEGIN:VCALENDAR" + b"x" * calendars.MAX_BYTES]
+    for chunks, status, said in ((big, 200, "over 5 MB"), ([b"<html>"], 200, "iCal file"),
+                                 ([b""], 404, "answered 404")):
+        monkeypatch.setattr(httpx, "stream", lambda *a, chunks=chunks, status=status, **k:
+                            stream(chunks, status))
+        with pytest.raises(calendars.CalendarError, match=said):
+            calendars._download(ADDRESS)
+
+
+def test_webcal_is_https_and_other_schemes_are_refused():
+    assert calendars.check_url(" webcal://c.example/a.ics ") == "https://c.example/a.ics"
+    for bad in ("file:///etc/passwd", "ftp://c.example/a.ics", "https://", "", None, 5):
+        with pytest.raises(calendars.CalendarError, match="http"):
+            calendars.check_url(bad)
+
+
+def test_removing_a_calendar_deletes_its_list_entry_and_its_file():
+    cal_id = keep()
+    assert calendars.remove("cockpit", cal_id) == []
+    assert not calendars._body(cal_id).exists() and agenda.days(None, DAYS)[DAYS[0]] == []
+    with pytest.raises(calendars.CalendarError):
+        calendars.remove("cockpit", "../../x")
+
+
+def test_a_corrupt_list_is_loud_not_empty():
+    calendars._file().parent.mkdir(parents=True)
+    calendars._file().write_text("{nope")
+    with pytest.raises(calendars.CalendarError, match="does not parse"):
+        calendars.listing()
+
+
+def test_a_read_never_waits_on_the_fetch_and_one_runs_at_a_time(monkeypatch):
+    cal_id = keep(attempted=0)  # long overdue
+    started, release, calls = threading.Event(), threading.Event(), []
+
+    def slow(which):
+        calls.append(which)
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(calendars, "fetch", slow)
+    first = time.monotonic()
+    got = agenda.days(None, DAYS)
+    agenda.days(None, DAYS)  # a second read while the first fetch is still running
+    assert time.monotonic() - first < 2 and started.wait(5)
+    # The last file is served at once.
+    assert got[date(2026, 10, 8)][0]["title"] == "Dentist, Rue Royale"
+    release.set()
+    for _ in range(100):
+        if cal_id not in calendars._running:
+            break
+        time.sleep(0.05)
+    assert calls == [cal_id]
+
+
+@pytest.mark.parametrize(("token", "allowed"), [("tok", True), ("surface-secret", False)])
+async def test_only_the_cockpit_adds_or_removes_a_calendar(monkeypatch, token, allowed):
+    """An agent holding the surface token must not make the box fetch an address."""
+    from tests import test_gateway
+    monkeypatch.setattr(calendars, "_download", lambda url: ICS.encode())
+    asks = [{"type": "calendars.add", "name": "Work", "address": ADDRESS}]
+    answer = await ask_over_the_socket(asks[0], token=test_gateway.TOKEN if allowed else token)
+    assert answer["name"] == "calendars.list"
+    assert TOKEN_IN_URL not in json.dumps(answer)
+    if allowed:
+        assert [c["name"] for c in answer["value"]["calendars"]] == ["Work"]
+        return
+    assert "may not change the calendars" in answer["value"]["error"]
+    assert not calendars._file().exists()
+    cal_id = keep()
+    refused = await ask_over_the_socket({"type": "calendars.remove", "id": cal_id}, token=token)
+    assert "may not change the calendars" in refused["value"]["error"]
+    assert [c["id"] for c in calendars.listing()] == [cal_id]
+
+
+def test_the_clash_check_and_the_drawer_see_a_kept_calendar_with_no_profile():
+    """A box with no Thunderbird: the suggestion clash rule and the 14-day drawer still read it."""
+    from hai_surface import prospects, prospects_panel
+    keep()
+    pending = [{"title": "Other", "date": "2026-10-08", "start": "10:45", "end": "11:30"},
+               {"title": "Dentist, Rue Royale", "date": "2026-10-08", "start": "10:30"}]
+    assert prospects.apply_calendar(pending, None) == [
+        {**pending[0], "clash": "Dentist, Rue Royale 10:30"}]
+    drawer = prospects_panel.calendar(date(2026, 10, 7))
+    assert drawer["profile"] is True
+    assert [e["title"] for d in drawer["days"] for e in d["events"]] == [
+        "Standup", "Dentist, Rue Royale", "Trip", "Trip"]

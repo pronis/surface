@@ -24,6 +24,7 @@ from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
     brief,
+    calendars,
     caps,
     coding,
     day,
@@ -714,6 +715,14 @@ class Gateway:
             # parsing, so beside the socket's other messages, not ahead of them.
             self._background(self.private(
                 connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
+        elif kind in ("calendars.add", "calendars.remove"):
+            # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
+            # address (up to 10 s), so in the background like the morning's.
+            self._background(self.private(connection, "calendars.list", lambda: {
+                "calendars": (calendars.add(client.principal, message.get("name"),
+                                            message.get("address"))
+                              if kind == "calendars.add"
+                              else calendars.remove(client.principal, message.get("id")))}))
         elif kind == "mail.connect":
             # One more account for the mail panel, connected through the engine
             # (sources.connect_mail); its login takes seconds, so in the background.

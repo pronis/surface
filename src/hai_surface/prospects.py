@@ -120,11 +120,11 @@ def clash_with(e: dict, day: list[dict]) -> str:
 
 def apply_calendar(pending: list[dict], profile: Path | None) -> list[dict]:
     """Drop the suggestions the calendar already holds (same title, same day: the owner is
-    going) and mark `clash` on those overlapping an event of their day. No profile, no change.
+    going) and mark `clash` on those overlapping an event of their day. No calendar, no change.
 
     shortcut: a title must match whole (case and punctuation aside), and a suggestion with no
     end is taken to last an hour; loosen either when a real calendar shows a miss."""
-    if not profile or not pending:
+    if not pending:
         return pending
     try:
         wanted = sorted({date.fromisoformat(str(e["date"])) for e in pending})

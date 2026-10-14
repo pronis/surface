@@ -207,6 +207,35 @@ body[data-phase="dusk"] .dawn {
 }
 .mail-add-status { line-height: 1.5; }
 
+/* -- the calendars HAI OS keeps (calendars.js) -------------------------------
+   24px in on the right: WebKitGTK's overlay scrollbar takes the last 21px of a scrolling panel. */
+.cal-manage { flex: none; max-height: 70%; overflow: auto; margin: 6px 24px 8px 12px; font-size: var(--fs-1); color: var(--dim); }
+.cal-manage[hidden], .cal-form[hidden] { display: none; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; letter-spacing: var(--track-tight); }
+.cal-plus, .cal-del {
+  width: 24px; height: 24px; padding: 0; border-radius: var(--r-s); cursor: pointer;
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink); font: 500 var(--fs-2) var(--sans);
+}
+.cal-del.armed { width: auto; padding: 0 8px; color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
+.cal-del.armed::after { content: " remove?"; font-size: var(--fs-1); }
+.cal-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.cal-form input {
+  padding: 6px 8px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-2); color: var(--ink); font: 400 var(--fs-2) var(--sans);
+}
+.cal-go {
+  align-self: flex-start; padding: 5px 12px; border-radius: var(--r-s); cursor: pointer;
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink); font: 500 var(--fs-2) var(--sans);
+}
+.cal-status { margin: 4px 0 0; line-height: 1.5; }
+.cal-status:empty { display: none; }
+.cal-status.bad, .cal-error { color: var(--bad); }
+.cal-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.cal-row { margin: 0 0 6px; }
+.cal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-name { color: var(--ink); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.cal-meta, .cal-error { overflow-wrap: anywhere; line-height: 1.4; }
+
 /* -- the wake sequence (morning.js wake) -------------------------------------
    Classes on body for four seconds; the global reduced-motion rule in
    style.css turns every one of these off. */

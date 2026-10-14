@@ -112,7 +112,8 @@ def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
     monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
     monkeypatch.delenv("HAI_WEATHER_LAT", raising=False)
     assert morning.read() == {"owner": "Ada", "mail": {"profile": False, "accounts": []},
-                              "today": {"events": [], "tasks": []}, "weather": None,
+                              "today": {"events": [], "tasks": [], "calendars": []},
+                              "weather": None,
                               "prospects": {"pending": [], "accepted": []},
                               "links": [{"label": "Calendar", "drawer": "calendar"}]}
 

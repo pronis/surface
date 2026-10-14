@@ -28,6 +28,7 @@ import { initResearch, researchList, researchRead, researchStarted, researchDone
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
+import { calendarsListed } from "./calendars.js";
 import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
@@ -2304,6 +2305,8 @@ function custom(ev) {
     inboxOpened(value);
   } else if (ev.name === "morning.read") {
     morningRead(value);
+  } else if (ev.name === "calendars.list") {
+    calendarsListed(value);
   } else if (ev.name === "prospects.read") {
     prospectsRead(value);
   } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news" || ev.name === "prospects.calendar") {

@@ -508,7 +508,9 @@ MORNING_VIEW = {
     "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
                          {"title": "<i>Standup</i>", "all_day": False,
                           "start": "09:00", "end": "09:15"}],
-              "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}]},
+              "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}],
+              # The calendars HAI OS keeps: the fake gateway edits this list in place.
+              "calendars": []},
     "weather": {"temp": 18, "sky": "drizzle", "high": 23, "low": 15, "rain": 100,
                 "sunset": "19:07"},
     # prospects.read's shape: a model's markup and a hostile link prove both render inert.
@@ -606,6 +608,7 @@ DAY_VIEW = {
 JOURNAL_SAVES: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
+CALENDAR_ASKS: list[dict] = []
 #: The messages the page asked the fake gateway to mark read ({type:"mail.seen"}).
 MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
@@ -923,6 +926,7 @@ class Handler(BaseHTTPRequestHandler):
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
         "/coder.js": "coder.js",
+        "/calendars.js": "calendars.js",
         "/morning.js": "morning.js",
         "/morning.css": "morning.css",
         "/proposals.js": "proposals.js",
@@ -1222,6 +1226,20 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "mail.seen":
                 MAIL_SEEN.append(message)
+                continue
+            if message.get("type") in ("calendars.add", "calendars.remove"):
+                CALENDAR_ASKS.append(message)
+                kept = MORNING_VIEW["today"]["calendars"]
+                if message["type"] == "calendars.add":
+                    bad = "broken" in message["address"]
+                    kept.append({"id": f"c0ffee{len(CALENDAR_ASKS):02d}", "name": message["name"],
+                                 "host": "calendar.example",
+                                 "fetched": None if bad else "2026-10-14T08:05:00+00:00",
+                                 "error": "the server answered 404" if bad else None})
+                else:
+                    kept[:] = [c for c in kept if c["id"] != message["id"]]
+                reply = {"type": "CUSTOM", "name": "calendars.list", "value": {"calendars": kept}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "prospects.answer":
                 PROSPECT_ANSWERS.append((message["id"], message["status"]))
@@ -4491,6 +4509,79 @@ def main() -> int:
             return fail(f"the agenda did not list the day's events and due tasks: {dawn}")
         if not dawn["agenda_whole"]:
             return fail("the agenda's last row is hidden under the suggestions")
+        # The "+" under the agenda opens the form for a calendar HAI OS keeps itself; an add
+        # lists it with its host and fetch time, a failed fetch shows its error, and a remove
+        # arms on the first click and goes on the second. Reaching each control is graded by
+        # elementFromPoint, and nothing may cross the panel's right edge (the scrollbar strip).
+        cal_js = (
+            "(() => { const q = (s) => document.querySelector(s);"
+            " const hit = (el) => { el.scrollIntoView({block: 'center', behavior: 'instant'});"
+            "  const r = el.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint("
+            "  r.x + r.width / 2, r.y + r.height / 2) === el; };"
+            " const panel = q('[data-surface=\"agenda\"]').getBoundingClientRect();"
+            " const inside = [...document.querySelectorAll('#cal-manage *')].filter((e) => e.checkVisibility())"
+            "  .every((e) => e.getBoundingClientRect().right <= panel.right - 21);"
+            " return {plus: hit(q('#cal-plus')), form: !q('#cal-form').hidden, inside,"
+            "  go: q('#cal-form').hidden ? null : hit(q('.cal-go')),"
+            "  rows: [...document.querySelectorAll('#cal-list .cal-row')].map((r) => r.textContent),"
+            "  dels: [...document.querySelectorAll('#cal-list .cal-del')].map(hit),"
+            "  status: q('#cal-status').textContent}; })()")
+        opened = until(lambda: cdp.evaluate(cal_js), lambda c: c["plus"], 5)
+        if not opened["plus"] or opened["form"]:
+            return fail(f"the calendar '+' is missing or its form starts open: {opened}")
+        cdp.evaluate("document.getElementById('cal-plus').click()")
+        opened = until(lambda: cdp.evaluate(cal_js), lambda c: c["form"] and c["go"], 5)
+        if not (opened["form"] and opened["go"] and opened["inside"]):
+            return fail(f"the calendar form did not open usable inside the panel: {opened}")
+        for name, address in (("Work", "https://calendar.example/work.ics"),
+                              ("Broken", "webcal://calendar.example/broken.ics")):
+            cdp.evaluate(
+                "(() => { if (document.getElementById('cal-form').hidden)"
+                " document.getElementById('cal-plus').click();"
+                " const f = document.getElementById('cal-form').elements;"
+                f" f.name.value = {json.dumps(name)}; f.address.value = {json.dumps(address)};"
+                " document.querySelector('.cal-go').click(); })()")
+            listed = until(lambda: cdp.evaluate(cal_js), lambda c, n=name: any(
+                r.startswith(n) for r in c["rows"]), 5)
+            if not any(r.startswith(name) for r in listed["rows"]):
+                return fail(f"the added calendar {name!r} is not listed: {listed}")
+        want = [{"type": "calendars.add", "name": "Work", "address": "https://calendar.example/work.ics"},
+                {"type": "calendars.add", "name": "Broken", "address": "webcal://calendar.example/broken.ics"}]
+        if CALENDAR_ASKS != want or listed["form"]:
+            return fail(f"the add form did not send its two adds and close: {CALENDAR_ASKS} {listed}")
+        if (listed["rows"] != ["Work×calendar.example · fetched "
+                               + listed["rows"][0].rsplit("fetched ", 1)[1],
+                               "Broken×calendar.example · not fetched yetthe server answered 404"]
+                or not all(listed["dels"]) or not listed["inside"]):
+            return fail(f"the calendar rows are wrong, covered or cross the panel edge: {listed}")
+        agenda_shot = shot.with_name("cockpit-agenda-calendars.png")
+        cdp.evaluate("document.getElementById('cal-manage').scrollTop = 0")
+        box = cdp.evaluate("(() => { const r = document.querySelector('[data-surface=\"agenda\"]')"
+                           ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                           " height: r.height, scale: 1}; })()")
+        agenda_shot.write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        cdp.evaluate("document.getElementById('cal-plus').click()")
+        cdp.evaluate("document.getElementById('cal-manage').scrollTop = 0")
+        form_shot = shot.with_name("cockpit-agenda-calendars-form.png")
+        form_shot.write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        cdp.evaluate("document.getElementById('cal-plus').click()")
+        cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
+        armed = until(lambda: cdp.evaluate(
+            "document.querySelectorAll('#cal-list .cal-del.armed').length"), lambda n: n == 1, 5)
+        if armed != 1 or len(CALENDAR_ASKS) != 2:
+            return fail(f"the first click on a remove did not just arm it: {armed} {CALENDAR_ASKS}")
+        cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
+        gone = until(lambda: cdp.evaluate(cal_js), lambda c: len(c["rows"]) == 1, 5)
+        if CALENDAR_ASKS[2:] != [{"type": "calendars.remove", "id": "c0ffee01"}] or len(gone["rows"]) != 1:
+            return fail(f"the second click did not remove the calendar: {CALENDAR_ASKS} {gone}")
+        cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
+        cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
+        empty = until(lambda: cdp.evaluate(cal_js), lambda c: not c["rows"], 5)
+        if empty["rows"]:
+            return fail(f"the last calendar was not removed: {empty}")
+        print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.
         suggest = until(lambda: cdp.evaluate(

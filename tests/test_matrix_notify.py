@@ -476,3 +476,69 @@ async def test_a_quiet_message_reaches_the_event_and_its_redacted_twin():
     assert cockpit.queue.get_nowait() == {"type": "inbox.changed", "waiting": 1}
     await gw.announce_message("friend", "a friend D", "hello", "$e2", "", False)
     assert "quiet" not in cockpit.queue.get_nowait()["value"]
+
+
+def test_a_route_gives_its_room_back():
+    for head in ({"!r:box": {"!space:box"}}, {}):
+        path = matrix_notify.route("!r:box", "$e1", head, {"!r:box"})
+        assert matrix_notify.room_of(path) == "!r:box"
+    assert matrix_notify.room_of("") == ""
+
+
+@pytest.fixture
+def room(tmp_path, monkeypatch):
+    """A bridged chat on a fake server, newest event first as /messages answers."""
+    (tmp_path / "matrix-owner-token").write_text("tok")
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    chunk = [
+        {"type": "m.room.encrypted", "sender": "@signal_ana:box", "origin_server_ts": 5000,
+         "content": {}},  # one the bridge's keys cannot open
+        {"type": "m.room.message", "sender": "@signal_ana:box", "origin_server_ts": 4000,
+         "content": {"msgtype": "m.text", "body": "* see you at 8",
+                     "m.relates_to": {"rel_type": "m.replace", "event_id": "$x"}}},
+        {"type": "m.reaction", "sender": ME, "origin_server_ts": 3500,
+         "content": {"m.relates_to": {"rel_type": "m.annotation", "key": "👍"}}},
+        {"type": "m.room.encrypted", "sender": ME, "origin_server_ts": 3000, "content": {}},
+        {"type": "m.room.member", "sender": ME, "origin_server_ts": 2500, "content": {}},
+        {"type": "m.room.message", "sender": "@signal_ana:box", "origin_server_ts": 2000,
+         "content": {"msgtype": "m.text", "body": "dinner\n Friday?"}},
+    ]
+    names = {"@signal_ana:box": "Ana"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/whoami"):
+            return httpx.Response(200, json={"user_id": ME})
+        if path.endswith("/messages"):
+            assert request.url.params["dir"] == "b"
+            return httpx.Response(200, json={"chunk": chunk})
+        if "/state/m.room.member/" in path:
+            who = path.rsplit("/", 1)[1]
+            return httpx.Response(200, json={"displayname": names[who]}) if who in names \
+                else httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+
+
+async def test_history_reads_both_sides_of_a_bridged_chat(room, tmp_path, monkeypatch):
+    # The two encrypted events, oldest first: the owner's reply opens, the last does not.
+    fake_cli(tmp_path, monkeypatch, '[{"body": "yes, 7?", "msgtype": "m.text"}, null]')
+
+    got = await matrix_notify.history("!r:box")
+
+    # Edits, reactions, membership and what no key opens are not messages.
+    assert got == [{"at": 2.0, "text": "dinner Friday?", "who": "Ana"},
+                   {"at": 3.0, "text": "yes, 7?", "who": "alex", "from_me": True}]
+    assert await matrix_notify.history("!r:box", limit=1) == got[-1:]
+
+
+async def test_history_is_empty_when_it_cannot_be_read(room, tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, "not json", code=1)
+    plain = await matrix_notify.history("!r:box")
+    assert [m["text"] for m in plain] == ["dinner Friday?"]
+    assert await matrix_notify.history("") == []
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path / "nowhere"))
+    assert await matrix_notify.history("!r:box") == []

@@ -63,7 +63,7 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -235,6 +235,64 @@ def route(room: str, event: str, parents: dict[str, set[str]], direct: set[str])
     head = (f"/{quote(min(roots), safe='')}/" if roots
             else "/direct/" if room in direct else "/home/")
     return f"{head}{quote(room, safe='')}/" + (f"{quote(event, safe='')}/" if event else "")
+
+
+def room_of(path: str) -> str:
+    """The room a `route` path names, or "": its head is a space, `direct` or `home`."""
+    parts = path.strip("/").split("/")
+    return unquote(parts[1]) if len(parts) >= 2 and parts[1] else ""
+
+
+#: How far back `history` reads a room, in events of every kind: reactions, edits
+#: and membership changes are among them, so this is more than the messages wanted.
+HISTORY_EVENTS = 100
+
+
+async def history(room: str, limit: int = 30) -> list[dict]:
+    """The room's newest `limit` messages, oldest first, as `{at, text, from_me, who}`:
+    both sides of a bridged chat, the owner's replies from his phone included (the
+    bridge puppets him), read with his token and decrypted on this box like the
+    notices. [] when the server or the keys do not answer; the caller then keeps what
+    the notifications gave it."""
+    token = _read("matrix-owner-token")
+    if not token or not room:
+        return []
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=10.0,
+                                     headers={"Authorization": f"Bearer {token}"}) as http:
+            who = await http.get(f"{base}{PREFIX}v3/account/whoami")
+            owner = who.json().get("user_id", "") if who.status_code == 200 else ""
+            got = await http.get(f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/messages",
+                                 params={"dir": "b", "limit": HISTORY_EVENTS})
+            if not owner or got.status_code != 200:
+                return []
+            events = [e for e in got.json().get("chunk") or []
+                      if isinstance(e, dict) and e.get("type") in KINDS[:2]
+                      and not _edit(e.get("content") or {})][::-1]
+            encrypted = [e for e in events if e["type"] == "m.room.encrypted"]
+            read = iter(await decrypt(encrypted))
+            out, cache = [], {}
+            for e in events:
+                got_text = (next(read) if e["type"] == "m.room.encrypted"
+                            else plain_text(e.get("content") or {}))
+                text = " ".join((got_text or {}).get("body", "").split())
+                if not text or (got_text or {}).get("msgtype") == "m.reaction":
+                    continue
+                sender = e.get("sender") or ""
+                name = await _state(http, base, cache, room, "m.room.member", sender,
+                                    "displayname") or localpart(sender)
+                out.append({"at": (e.get("origin_server_ts") or 0) / 1000, "text": text,
+                            "who": name, **({"from_me": True} if sender == owner else {})})
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return []
+    return out[-limit:]
+
+
+def _edit(content: dict) -> bool:
+    """An edit repeats a message as "* new text"; the message it edits is enough."""
+    rel = content.get("m.relates_to")
+    return isinstance(rel, dict) and rel.get("rel_type") == "m.replace"
 
 
 def quiet(room: str, direct: set[str], loud: set[str]) -> bool:

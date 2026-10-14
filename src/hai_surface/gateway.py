@@ -1503,6 +1503,12 @@ class Gateway:
                     await asyncio.sleep(INBOX_SETTLE_S - job["quiet_s"])
                     self._inbox_more = True
                 elif job is not None:
+                    # A Messages chat is read from the room itself, both sides: what
+                    # the owner sent from his phone never raised a notification here.
+                    room = matrix_notify.room_of(job["cinny"]) if job["cinny"] else ""
+                    told = await matrix_notify.history(room, inbox.DRAFT_MESSAGES)
+                    if told:
+                        job["messages"] = inbox.recent(told)
                     ask = functools.partial(inbox.chat, token_for(self.config.tokens, SURFACE))
                     await asyncio.to_thread(self.inbox.draft, job, ask)
                     await self._inbox_push()

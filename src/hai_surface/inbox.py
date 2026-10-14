@@ -320,7 +320,8 @@ def draft_prompt(app: str, who: str, messages: list[dict], owner: str | None,
     lines = []
     for m in messages:
         stamp = time.strftime("%a %H:%M", time.localtime(m["at"]))
-        lines.append(f"[{stamp}] {'You' if m.get('from_me') else who}: {m['text']}")
+        sender = "You" if m.get("from_me") else m.get("who") or who
+        lines.append(f"[{stamp}] {sender}: {clean(m['text']).replace(chr(10), ' ')}")
     head = f"App: {app}. Conversation: {who}."
     if owner:
         head += f" The owner, who will send the reply, is {owner}."
@@ -534,7 +535,7 @@ class Inbox:
         prefs = self.prefs()
         with self._db() as db:
             rows = db.execute(
-                "SELECT t.id, t.app, t.who, t.drafted_upto, t.last_at, "
+                "SELECT t.id, t.app, t.who, t.drafted_upto, t.last_at, t.cinny, "
                 "(SELECT MAX(id) FROM messages WHERE thread = t.id) AS newest "
                 "FROM threads t WHERE t.state = 'waiting' AND t.edited = 0 "
                 "ORDER BY t.first_at").fetchall()
@@ -546,6 +547,8 @@ class Inbox:
                 return {"id": row["id"], "app": row["app"], "who": row["who"],
                         "upto": row["newest"], "quiet_s": self._clock() - row["last_at"],
                         "messages": recent(self._messages(db, row["id"], DRAFT_MESSAGES)),
+                        # A Messages chat's route: the gateway reads its history there.
+                        "cinny": row["cinny"] or "",
                         "about": self.abouts().get(_about_key(row["who"]), ""),
                         "known": self.known(row["who"])}
         return None

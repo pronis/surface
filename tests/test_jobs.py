@@ -199,3 +199,13 @@ def test_a_tier_out_of_the_catalogue_or_for_a_modelless_job_is_refused(picked, c
     with pytest.raises(JobsError):
         save(jobs, dream, change)
     assert open(jobs).read() == before
+
+
+def test_read_carries_a_jobs_description_and_empty_when_absent(files):
+    jobs, dream = files
+    text = open(jobs).read().replace(
+        "[jobs.observe]\n", '[jobs.observe]\ndescription = "Writes the snapshot."\n')
+    open(jobs, "w").write(text)
+    by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
+    assert by_id["observe"]["description"] == "Writes the snapshot."
+    assert by_id["dream-tick"]["description"] == ""

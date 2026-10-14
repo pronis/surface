@@ -5,6 +5,7 @@
 
    Wire shapes (src/hai_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
+        a job's `description` ("" when the manifest has none) is the muted line under its head
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
      -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|priority?|model?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
@@ -104,7 +105,9 @@ function jobRow(job, gates, tiers) {
                node("span", "job-floor", "at most every"), floor,
                node("span", "job-ran", ran ? `last ran ${ran}` : "never ran"));
   if (job.model != null) chips.append(node("span", "job-floor", "model"), modelPick(job, tiers));
-  row.append(head, chips);
+  row.append(head);
+  if (job.description) row.append(node("div", "job-desc", job.description));
+  row.append(chips);
   if (job.config) row.append(focusLine(job.config));
   return row;
 }

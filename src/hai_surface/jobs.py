@@ -88,6 +88,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "min_interval": spec.get("min_interval") or "",
             "priority": _priority(spec.get("priority")),
             # Absent for a job that calls no model; the panel offers no picker then.
+            "description": spec["description"] if isinstance(spec.get("description"), str) else "",
             "model": spec.get("model") if isinstance(spec.get("model"), str) else None,
             "status": seen.get("status"),
             "at": seen.get("at"),

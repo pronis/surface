@@ -2614,8 +2614,8 @@ def main() -> int:
         # A quiet notice (a group, mail, do not disturb) is the Activity row and
         # nothing more: no toast through the avatar's bridge, no orange line at
         # the top. A loud one sent first proves both would have shown.
-        cdp.evaluate("window.__toasts = []; window.showToast = (...a) => window.__toasts.push(a[1]);"
-                     " null")
+        cdp.evaluate("window.__toasts = [];"
+                     " window.showToast = (...a) => window.__toasts.push(a[1]); null")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "Messages", "summary": "Loud", "body": "Ana: pop up",

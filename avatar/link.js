@@ -262,6 +262,7 @@ function handle(ev) {
       }
       else if (ev.name === "notification") {
         const v = ev.value || {};
+        if (v.quiet) return; // no orange line under the orb
         const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
         const text = `${v.app || "hai"}: ${said}`;
         // The same notice sent again is one notice, the newest (as the cockpit's row).

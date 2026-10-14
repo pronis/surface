@@ -161,6 +161,10 @@ h1 span { color: var(--dim); }
 .head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* Do not disturb on: lit, and amber like the other "the box is holding something back" state. */
+.head-btn.dnd .glyph-slash { display: none; }
+.head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
+.head-btn.dnd.on .glyph-slash { display: inline; }
 /* The box is talking: the button stops it, whatever the music is doing. */
 .head-btn.music.speaking .glyph-play, .head-btn.music.speaking .glyph-pause { display: none; }
 .head-btn.music.speaking .glyph-stop { display: inline; }

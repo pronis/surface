@@ -275,6 +275,8 @@ voice_frames: list[dict] = []
 # Every shutdown.* frame the fake gateway receives, and whether it is armed:
 # the power button's leg asserts the first click asks and sends nothing.
 shutdown_frames: list[dict] = []
+# Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
+dnd_frames: list[dict] = []
 SHUTDOWN_BUSY = "hai-claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -982,6 +984,13 @@ class Handler(BaseHTTPRequestHandler):
                           "seconds_left": None} if armed else {"armed": False, "minutes": 5})
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "dnd.set":
+                dnd_frames.append(message)
+                value = {"on": bool(message.get("on"))}
+                for reply in ({"type": "CUSTOM", "name": "dnd.read", "value": value},
+                              {"type": "dnd", "on": value["on"]}):
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
                 view = SETUP_VIEW
@@ -2015,6 +2024,15 @@ POWER_STATE = """(() => {
           clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
           color: getComputedStyle(l).color};
 })()"""
+TOASTS_AND_SAY = "[window.__toasts, document.getElementById('dock-say').textContent]"
+DND_STATE = """(() => {
+  const b = document.getElementById('head-dnd'), r = b.getBoundingClientRect();
+  const hit = (id) => { const o = document.getElementById(id).getBoundingClientRect();
+    return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom; };
+  return {cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width,
+          on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'),
+          touches: {music: hit('head-music'), power: hit('head-power')}};
+})()"""
 HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
                    ".classList.contains('recording')}))()")
 #: The line under the face, which is where a recording is read from across the
@@ -2593,6 +2611,30 @@ def main() -> int:
         routed = until(lambda: cdp.evaluate("window.__opened || null"), bool, 5)
         if routed != "/home/":
             return fail(f"double-clicking a routeless Messages row did not open Messages: {routed}")
+        # A quiet notice (a group, mail, do not disturb) is the Activity row and
+        # nothing more: no toast through the avatar's bridge, no orange line at
+        # the top. A loud one sent first proves both would have shown.
+        cdp.evaluate("window.__toasts = []; window.showToast = (...a) => window.__toasts.push(a[1]);"
+                     " null")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Loud", "body": "Ana: pop up",
+                       "message": True, "importance": 3}}).encode(), mask=False)
+        loud = until(lambda: cdp.evaluate(TOASTS_AND_SAY),
+                     lambda v: "Loud" in v[0], 5)
+        if not loud or "Loud" not in loud[1]:
+            return fail(f"a loud notice did not toast and take the top line: {loud}")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Hush", "body": "Ana: group chatter",
+                       "message": True, "importance": 3, "quiet": True}}).encode(), mask=False)
+        row = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#stream .kind-notice')]"
+            ".some((r) => r._line === 'Messages: Hush \u2014 Ana: group chatter')"), bool, 5)
+        after = cdp.evaluate(TOASTS_AND_SAY)
+        if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
+            return fail(f"a quiet notice popped up or took the top line, or lost its row: "
+                        f"row={row} {after}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"
@@ -2963,6 +3005,30 @@ def main() -> int:
         off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
         if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:
             return fail(f"a click while armed did not cancel: {shutdown_frames} {off}")
+
+        # Do not disturb: the button sits clear of the music and power buttons, a
+        # click asks the gateway for the flip and lights from the gateway's answer,
+        # and a second click turns it off again.
+        def dnd_state() -> dict:
+            return cdp.evaluate(DND_STATE)
+        dnd = dnd_state()
+        crowded = [n for n in ("music", "power") if dnd["touches"][n]]
+        if crowded or not dnd["w"]:
+            return fail(f"the do-not-disturb button overlaps {crowded} or has no size: {dnd}")
+        cdp.click(dnd["cx"], dnd["cy"])
+        lit = until(dnd_state, lambda d: d["on"], 5)
+        if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
+            return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
+        # The header with the button lit, graded by eye: overlap is not text.
+        head = cdp.evaluate("(() => { const r = document.querySelector('header')"
+                            ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                            " height: r.height + 40, scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-header-dnd.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=head)["data"]))
+        cdp.click(dnd["cx"], dnd["cy"])
+        unlit = until(dnd_state, lambda d: not d["on"], 5)
+        if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
+            return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])

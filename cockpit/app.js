@@ -59,7 +59,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"),
-  headPower: $("head-power"), headPowerLabel: $("head-power-label"),
+  headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
@@ -1555,7 +1555,8 @@ function showTopNotice(arrived = false) {
   if (!arrived && !el.dockSay.classList.contains("notice")) return;
   let top = null;
   for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
-    if (Date.now() - li._at > NOTICE_HOLD_MS) continue;
+    // A quiet notice (a group, mail, do not disturb) keeps its row, never the line.
+    if (li._quiet || Date.now() - li._at > NOTICE_HOLD_MS) continue;
     if (!top || li._rank > top._rank || (li._rank === top._rank && li._at > top._at)) top = li;
   }
   showSaid(top?._line || "", !!top);
@@ -1691,6 +1692,16 @@ el.headPower.onclick = () => {
 };
 setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
 
+// Do not disturb (index.html #head-dnd). The gateway keeps it (dnd.py); the page
+// asks for the flip and draws what comes back, so a reload and the orb agree.
+function renderDnd(on) {
+  el.headDnd.classList.toggle("on", !!on);
+  el.headDnd.setAttribute("aria-pressed", String(!!on));
+  el.headDnd.title = on ? "Do not disturb is on: click to allow popups again"
+    : "Do not disturb: no popups, no orange line";
+}
+el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;
@@ -1760,7 +1771,8 @@ function connect() {
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
-    // The gateway sends the unread count on connect only while it is above 0.
+    // The gateway sends do not disturb and the unread count on connect only while on / above 0.
+    renderDnd(false);
     $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
   };
@@ -1904,6 +1916,9 @@ function handle(ev) {
     }
     case "CUSTOM":
       custom(ev);
+      break;
+    case "dnd": // dnd.py: the box's do not disturb switch
+      renderDnd(ev.on);
       break;
     case "matrix.unread": // matrix_notify.py: messages from other people not seen here yet
       // One that lands while Messages is on screen is seen already.
@@ -2076,9 +2091,10 @@ function custom(ev) {
     tag.setAttribute("aria-label", tag.title);
     countStream();
     Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,
-      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}` });
+      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
+      _quiet: !!value.quiet });
     fromTerminal(row, value.terminal, ev.timestamp);
-    showTopNotice(!row.classList.contains("seen"));
+    showTopNotice(!value.quiet && !row.classList.contains("seen"));
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
        terminal, and the gateway answers it with keys into that pane. Only a
@@ -2215,6 +2231,8 @@ function custom(ev) {
     codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
+  } else if (ev.name === "dnd.read") {
+    if (!value.error) renderDnd(value.on);
   } else if (ev.name === "shutdown.read") {
     renderShutdown(value);
   } else if (ev.name === "tailnet.read") {

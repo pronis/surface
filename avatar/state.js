@@ -74,7 +74,8 @@ export function createAvatarBridge() {
       // stack, with its answer on it and no timer taking it away.
       call("fireCue", "uncertainty");
     } else if (name === "notification") {
-      if (ev.replay) return;
+      // Quiet (a group, mail, do not disturb): its Activity row is all it gets.
+      if (ev.replay || value.quiet) return;
       // What a click on the card hands back (link.js's openNotice): which
       // notice was seen, and the daemon's id when its app takes a click; a
       // Messages notice's Cinny route, which the window opens the cockpit on.

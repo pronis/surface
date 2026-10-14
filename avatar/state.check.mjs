@@ -60,3 +60,19 @@ const last = () => seen[seen.length - 1];
 }
 
 console.log("state.js: ok");
+
+// A quiet notice (a group chat, mail, do not disturb) is its Activity row alone:
+// no toast and no cue. The same notice without `quiet` gets both.
+{
+  const calls = [];
+  globalThis.window = { showToast: (...a) => calls.push(["toast", a[1]]),
+                        fireCue: (c) => calls.push(["cue", c]) };
+  const b = createAvatarBridge();
+  const notice = (value) => ({ type: "CUSTOM", name: "notification",
+    value: { app: "Messages", summary: "Team", body: "hi", urgency: 1, ...value } });
+  b.feed(notice({}));
+  assert.deepEqual(calls.map((c) => c[0]), ["toast", "cue"], "a loud notice toasts and cues");
+  calls.length = 0;
+  b.feed(notice({ quiet: true }));
+  assert.deepEqual(calls, [], "a quiet notice must not toast or cue");
+}

@@ -187,13 +187,13 @@ h1 span { color: var(--dim); }
 /* Under its own button, not beside the strip: beside, the question was cut off
    by the strip's own width. Absolute, so it costs the header no height (a
    taller header refits every rows:N page). One line lower than the music deck,
-   which hangs at the same spot under the controls, and on the controls' own
-   background so the page under it cannot run through the text. */
+   which hangs at the same spot under the controls. Drawn like the hover tip
+   (#tip): the same solid panel, edge and shadow, so it reads over any page. */
 .power-wrap { position: relative; display: flex; }
 .head-power-label { position: absolute; top: calc(100% + 26px); right: 0; z-index: 30;
-  padding: 2px 8px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-1);
-  font-size: 12px; color: #d97757; white-space: nowrap; }
+  padding: 5px 8px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
+  background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
+  font: var(--fs-1)/1.45 var(--mono); color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and

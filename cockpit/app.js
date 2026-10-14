@@ -1699,9 +1699,7 @@ function renderShutdown(v) {
     label.textContent = `Shut down once every tab is quiet for ${v.minutes} min? Click again`;
   } else if (!v.armed) {
     label.textContent = "";
-  } else if (v.busy && v.busy.length) {
-    label.textContent = `shutdown waits on ${v.busy.join(", ")}`;
-  } else if (v.seconds_left != null) {
+  } else if (v.seconds_left != null && !(v.busy && v.busy.length)) {
     const s = Math.ceil(v.seconds_left);
     label.textContent = `shutdown in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   } else {

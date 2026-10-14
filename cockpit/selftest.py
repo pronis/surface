@@ -2081,12 +2081,13 @@ POWER_STATE = """(() => {
   const br = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
   const hit = l.hidden ? null
     : document.elementFromPoint(lr.x + lr.width / 2, lr.y + lr.height / 2);
-  return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom},
+  return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom,
+                   right: br.right},
           label: {top: lr.top, left: lr.left, right: lr.right},
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
           clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
-          color: getComputedStyle(l).color};
+          color: getComputedStyle(l).color, fill: getComputedStyle(l).backgroundColor};
 })()"""
 TOASTS_AND_SAY = "[window.__toasts, document.getElementById('dock-say').textContent]"
 DND_STATE = """(() => {
@@ -3053,6 +3054,10 @@ def main() -> int:
             problems.append(f"the question runs off the page: {asked['label']}")
         if not asked["onTop"]:
             problems.append("something covers the question")
+        if abs(asked["label"]["right"] - asked["button"]["right"]) > 1:
+            problems.append(f"the question does not hang from its button: {asked}")
+        if asked["fill"] in ("transparent", "rgba(0, 0, 0, 0)"):
+            problems.append("the question has no background of its own")
         if asked["color"] != "rgb(217, 119, 87)":
             problems.append(f"the question is not orange: {asked['color']}")
         if shutdown_frames:
@@ -3060,11 +3065,17 @@ def main() -> int:
         if problems:
             return fail("; ".join(problems), asked)
         cdp.click(power["button"]["cx"], power["button"]["cy"])
-        armed = until(power_state, lambda p: p["armed"] and SHUTDOWN_BUSY in p["text"], 5)
+        armed = until(power_state, lambda p: p["armed"] and p["text"] == "shutdown armed", 5)
         if [f["type"] for f in shutdown_frames] != ["shutdown.arm"] or not armed["armed"]:
             return fail(f"the second click did not arm: {shutdown_frames} {armed}")
-        if SHUTDOWN_BUSY not in armed["text"]:
-            return fail(f"armed, the label does not name the tab it waits on: {armed['text']!r}")
+        if armed["text"] != "shutdown armed":
+            return fail(f"armed with a tab busy, the label is not a plain 'shutdown armed': "
+                        f"{armed['text']!r}")
+        # The label against its button, graded by eye: where it hangs is not text.
+        (Path(tempfile.gettempdir()) / "cockpit-header-power.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": armed["button"]["right"] - 420, "y": 0, "width": 440,
+                "height": armed["button"]["bottom"] + 60, "scale": 1})["data"]))
         cdp.click(power["button"]["cx"], power["button"]["cy"])
         off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
         if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:

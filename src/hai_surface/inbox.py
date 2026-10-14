@@ -58,7 +58,7 @@ MAX_TEXT = 2000
 CONTEXT_MESSAGES = 10
 #: What the model is shown of one conversation when it drafts: the newest
 #: messages up to this many, and no more text than this in all. 12,000 characters
-#: is about 3,000 tokens, a fifth of the 16k window llama-server serves here.
+#: is about 3,000 tokens: room to spare in a 16k window, the smallest a box serves.
 DRAFT_MESSAGES = 30
 DRAFT_CHARS = 12_000
 #: The owner's own note about a contact, and the remembered facts naming them.
@@ -85,6 +85,22 @@ PREVIEW_CHARS = 120
 MESSAGES_APP = "Messages"
 #: A Messages notice whose text could not be read (`matrix_notify.UNREAD`).
 UNREADABLE = "New message"
+#: The bridges the owner enabled (hai-os `machine/install/messages_choice.py`), one key
+#: per network, the same file `install.sh --bridges` writes. `HAI_BRIDGES_FILE` moves it.
+BRIDGES_FILE = "~/.config/hai/bridges"
+#: A bridge's network as the Inbox names it: the desktop app's own name, so a
+#: conversation reached both ways is one thread (hai-texting's bridge catalogue).
+NETWORKS = {
+    "whatsapp": "WhatsApp", "signal": "Signal", "telegram": "Telegram",
+    "gmessages": "Google Messages", "gvoice": "Google Voice", "meta": "Messenger",
+    "discord": "Discord", "slack": "Slack", "googlechat": "Google Chat",
+    "linkedin": "LinkedIn", "twitter": "X", "bluesky": "Bluesky", "zulip": "Zulip",
+    "irc": "IRC",
+}
+#: A network whose bridge delivered within this long is live: its desktop app's
+#: notifications are then copies and are dropped. Past it, or before the bridge's
+#: first message (its QR not scanned yet), the desktop app is the source again.
+BRIDGE_LIVE_S = 7 * 86400
 #: Desktop-entry categories that make an app a messaging one.
 MESSAGING_CATEGORIES = {"instantmessaging", "chat", "email", "telephony"}
 #: Names that make an app a messaging one where its entry does not say so: web
@@ -113,6 +129,7 @@ _LEAD = re.compile(r"^\s*(?:reply|draft|answer|response)\s*:\s*", re.IGNORECASE)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS apps_seen (
     name TEXT PRIMARY KEY, seen INTEGER NOT NULL, last_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS bridges_seen (network TEXT PRIMARY KEY, last_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS threads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     app TEXT NOT NULL, who TEXT NOT NULL,
@@ -136,6 +153,28 @@ def inbox_dir() -> Path:
         return Path(explicit).expanduser()
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
     return Path(base).expanduser() / "hai" / "inbox"
+
+
+def enabled_bridges() -> set[str]:
+    """The network keys the owner enabled; none when the file is absent."""
+    path = Path(os.environ.get("HAI_BRIDGES_FILE") or BRIDGES_FILE).expanduser()
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {k for k in re.split(r"[\s,]+", raw.lower()) if k in NETWORKS}
+
+
+def bridged_sender(localpart: str, enabled: set[str]) -> tuple[str, bool] | None:
+    """(network key, is the bridge's bot) for a Matrix sender a mautrix bridge
+    owns: its ghosts are `<key>_…` and its bot `<key>bot` (each bridge's
+    registration claims them exclusively on this server)."""
+    for key in enabled:
+        if localpart == f"{key}bot":
+            return key, True
+        if localpart.startswith(f"{key}_"):
+            return key, False
+    return None
 
 
 def _norm(name: str) -> str:
@@ -411,24 +450,50 @@ class Inbox:
 
     # -- intake -----------------------------------------------------------
 
+    def _bridge_live(self, db, network: str, now: float) -> bool:
+        row = db.execute("SELECT last_at FROM bridges_seen WHERE network = ?",
+                         (network,)).fetchone()
+        return bool(row) and now - row["last_at"] < BRIDGE_LIVE_S
+
     def take(self, data: dict) -> int | None:
-        """Note one notification; the thread it was filed in, or None."""
+        """Note one notification; the thread it was filed in, or None.
+
+        A Messages notice from a bridge's ghost is that network's message, filed
+        under the network's name; once a bridge delivers, the same network's
+        desktop notifications are copies and are dropped (`BRIDGE_LIVE_S`)."""
         app = str(data.get("app_name") or data.get("app") or "").strip()[:MAX_PERSON]
         if not app:
             return None
         now = self._clock()
+        enabled = enabled_bridges()
+        sender = str(data.get("sender") or "")
+        bridged = bridged_sender(sender, enabled) if app == MESSAGES_APP and sender else None
+        if bridged and bridged[1]:
+            return None  # the bridge's bot: sign-in codes and status, not a conversation
+        if bridged:
+            app = NETWORKS[bridged[0]]
+        who = clean(data.get("summary")).replace("\n", " ")[:MAX_PERSON] or app
+        text = clean(data.get("body"))
+        # A Messages notice the bridge's keys could not open says only "New message".
+        unreadable = data.get("app_name") == MESSAGES_APP and text.endswith(UNREADABLE)
         with self._db() as db:
             db.execute(
                 "INSERT INTO apps_seen (name, seen, last_at) VALUES (?, 1, ?) "
                 "ON CONFLICT(name) DO UPDATE SET seen = seen + 1, last_at = excluded.last_at",
                 (app, now))
+            # Only a delivery with its text counts: a bridge whose messages cannot be
+            # read must never silence the desktop copies that can.
+            if bridged and text and not unreadable:
+                db.execute("INSERT INTO bridges_seen (network, last_at) VALUES (?, ?) "
+                           "ON CONFLICT(network) DO UPDATE SET last_at = excluded.last_at",
+                           (bridged[0], now))
+            elif not bridged and _norm(app) in enabled and self._bridge_live(db, _norm(app), now):
+                return None
         prefs = self.prefs()
-        who = clean(data.get("summary")).replace("\n", " ")[:MAX_PERSON] or app
-        text = clean(data.get("body"))
         on, _draft = self._choice(app, prefs)
         if not (on or self._person(who, prefs)):
             return None
-        if not text or (app == MESSAGES_APP and text.endswith(UNREADABLE)):
+        if not text or unreadable:
             return None
         cinny = str(data.get("cinny") or "")[:500] or None
         with self._db() as db:
@@ -586,7 +651,7 @@ class Inbox:
         """Where the app of a thread opens: the Messages view, or a desktop entry."""
         with self._db() as db:
             row = self._thread(db, thread_id)
-        if row["app"] == MESSAGES_APP:
+        if row["app"] == MESSAGES_APP or row["cinny"]:
             return {"kind": "messages", "cinny": row["cinny"] or ""}
         found = match_app(row["app"], self.installed())
         return {"kind": "desktop", "desktop": found.desktop_id} if found else {"kind": None}
@@ -662,7 +727,7 @@ class Inbox:
                 "draft_enabled": draft_enabled}
 
     def _open_of(self, row) -> dict:
-        if row["app"] == MESSAGES_APP:
+        if row["app"] == MESSAGES_APP or row["cinny"]:
             return {"kind": "messages", "cinny": row["cinny"] or ""}
         return {"kind": "desktop" if match_app(row["app"], self.installed()) else None}
 

@@ -573,8 +573,10 @@ class Gateway:
             # answered privately, and never an event, so never in the session log.
             await self.private(connection, "inbox.read",
                                lambda: self.inbox_act(client, message))
-            await self._inbox_push()
-            self._inbox_kick()
+            # A plain read changes nothing: pushing after it made the page read again, forever.
+            if kind != "inbox":
+                await self._inbox_push()
+                self._inbox_kick()
         elif kind == "inbox.open":
             await self.private_async(connection, "inbox.opened",
                                      lambda: self.inbox_open(client, message.get("id")))

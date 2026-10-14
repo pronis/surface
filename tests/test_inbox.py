@@ -452,6 +452,21 @@ async def test_the_cockpit_is_told_what_waits_and_reads_it(url):
         assert (await frame(ws, lambda f: f.get("type") == "inbox.changed"))["waiting"] == 1
 
 
+async def test_a_plain_read_is_not_answered_by_a_change(url):
+    """The page reads again on every inbox.changed: a change sent after a read looped the
+    gateway at a full core while the cockpit was open."""
+    _, address = url
+    async with connect(address, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+        await read_until(ws, AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "inbox"}))
+        await frame(ws, lambda f: f.get("name") == "inbox.read")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(frame(ws, lambda f: f.get("type") == "inbox.changed"), 0.5)
+        # A real change still tells the page.
+        await ws.send(json.dumps({"type": "inbox.about", "who": "Ana", "text": "a friend"}))
+        assert (await frame(ws, lambda f: f.get("type") == "inbox.changed"))["waiting"] == 0
+
+
 async def test_a_bridged_chat_is_drafted_from_the_whole_room(tmp_path, monkeypatch):
     """What the owner sent from his phone raised no notification here, yet the draft
     must know it: a Messages chat is read from its room."""

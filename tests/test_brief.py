@@ -426,3 +426,22 @@ def test_a_past_day_reads_its_kept_text_and_never_asks_the_model(box, monkeypatc
     assert set(brief.cached("2026-10-06")) == {"dusk"}
     with pytest.raises(ValueError, match="brief part"):
         brief.past("noon", past)
+
+
+def _put_many(key):
+    for i in range(300):
+        brief._put("2026-10-07", key, {"i": i})
+
+
+def test_the_surface_and_the_job_writing_the_cache_at_once_keep_both_parts(box):
+    # The work-summary job writes "work" while the surface writes a part: two processes.
+    import multiprocessing
+
+    ctx = multiprocessing.get_context("fork")
+    writers = [ctx.Process(target=_put_many, args=(key,)) for key in ("work", "dusk")]
+    for w in writers:
+        w.start()
+    for w in writers:
+        w.join()
+    assert [w.exitcode for w in writers] == [0, 0]
+    assert brief.cached("2026-10-07") == {"work": {"i": 299}, "dusk": {"i": 299}}

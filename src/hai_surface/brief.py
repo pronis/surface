@@ -30,6 +30,7 @@ published text.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import logging
@@ -165,11 +166,14 @@ def _store(date: str, part: str, text: str) -> None:
 def _put(date: str, key: str, value: dict) -> None:
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    entry = {**cached(date), key: value}
-    path = _cache_file(date)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
-    temp.replace(path)
+    # The surface and the work-summary job both write the day's file: one at a time.
+    with open(folder / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        entry = {**cached(date), key: value}
+        path = _cache_file(date)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
 
 
 def reflection(now: datetime | None = None) -> str | None:

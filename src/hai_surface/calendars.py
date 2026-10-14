@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import json
+import logging
 import os
 import re
 import secrets
@@ -51,6 +52,16 @@ ID = re.compile(r"^[0-9a-f]{8}$")
 
 _running: set[str] = set()
 _guard = threading.Lock()
+#: Set on the thread while it fetches: httpx logs each request's full URL at INFO.
+_fetching = threading.local()
+
+
+class _NoAddress(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not getattr(_fetching, "on", False)
+
+
+logging.getLogger("httpx").addFilter(_NoAddress())
 
 
 class CalendarError(Exception):
@@ -158,6 +169,7 @@ def remove(principal: str, cal_id: object) -> list[dict]:
 
 def _download(url: str) -> bytes:
     """The body, at most `MAX_BYTES`; anything else raises `CalendarError` with a safe text."""
+    _fetching.on = True
     try:
         with httpx.stream("GET", url, timeout=FETCH_TIMEOUT_S, follow_redirects=False) as r:
             if r.status_code != 200:
@@ -170,6 +182,8 @@ def _download(url: str) -> bytes:
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         # Not str(exc): httpx puts the request's address in its messages.
         raise CalendarError(f"the fetch failed ({exc.__class__.__name__})") from None
+    finally:
+        _fetching.on = False
     if b"BEGIN:VCALENDAR" not in body[:4096]:
         raise CalendarError("the address did not return an iCal file")
     return body

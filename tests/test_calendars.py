@@ -192,3 +192,29 @@ def test_the_clash_check_and_the_drawer_see_a_kept_calendar_with_no_profile():
     assert drawer["profile"] is True
     assert [e["title"] for d in drawer["days"] for e in d["events"]] == [
         "Standup", "Dentist, Rue Royale", "Trip", "Trip"]
+
+
+def test_a_real_fetch_logs_no_address(caplog):
+    # httpx logs every request's full URL at INFO, and the surface logs at INFO to the journal.
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Serve(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(ICS.encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Serve)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    caplog.set_level("DEBUG")
+    try:
+        address = f"http://127.0.0.1:{server.server_port}/private/{TOKEN_IN_URL}/basic.ics"
+        listed = calendars.add("cockpit", "Work", address)
+    finally:
+        server.shutdown()
+    assert listed[0]["fetched"] and listed[0]["error"] is None
+    assert caplog.records, "the capture saw no log record at all"
+    assert TOKEN_IN_URL not in caplog.text

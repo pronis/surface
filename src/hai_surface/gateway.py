@@ -694,7 +694,8 @@ class Gateway:
             # cockpit's alone, like the mail the same page reads.
             await self.private(connection, "prospects.read", lambda: self.answer_prospect(
                 client, message.get("id"), message.get("status")))
-        elif kind in ("prospects.sources", "prospects.log", "prospects.news"):
+        elif kind in ("prospects.sources", "prospects.log", "prospects.news",
+                      "prospects.calendar"):
             # The Prospects page's reads (prospects_panel.py), answered to the asker only.
             await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
         elif kind in prospects_panel.WRITES:

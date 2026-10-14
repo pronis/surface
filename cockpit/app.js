@@ -644,7 +644,6 @@ function fromTerminal(row, terminal, ts) {
 const approvalTerminal = new Map();
 let lastNotice = null; // the newest notice row, which the next one from the same sender joins
 
-
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
 function setPreview(li, v) {
   li._full = text(v);
@@ -2297,7 +2296,7 @@ function custom(ev) {
     morningRead(value);
   } else if (ev.name === "prospects.read") {
     prospectsRead(value);
-  } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news") {
+  } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news" || ev.name === "prospects.calendar") {
     prospectsFrame(ev.name, value);
   } else if (ev.name === "brief.read") {
     briefRead(value);

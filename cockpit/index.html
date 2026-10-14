@@ -309,6 +309,13 @@ try {
       </div>
       <p id="prospects-status" class="reader-note" aria-live="polite"></p>
       <div id="prospects-sources" class="prospects-tab">
+        <details id="prospects-login" class="prospects-help" open>
+          <summary>Logging a site in (Meetup, Luma)</summary>
+          <p>A public Meetup group page or a Luma calendar page needs no login: it is read through its iCal feed.</p>
+          <p>A page you only see when signed in (your own Meetup or Luma account pages) is added with the kind <code>browser</code>, then signed in once. In a terminal, from the hai-os folder, run:</p>
+          <pre id="prospects-login-cmd" class="prospects-cmd">EvolveJarvis/.venv/bin/python background/prospect_login.py &lt;the page's address&gt;</pre>
+          <p>A Chromium window opens on a profile of its own (not your everyday browser's); sign in there and close it. Run it between the jobs, because Chromium will not start twice on one profile. The session is then reused by the headless reads. If a site logs the headless browser out, its source shows up empty in the log: sign in again.</p>
+        </details>
         <form id="prospects-add" class="prospects-add" autocomplete="off">
           <input id="prospects-add-url" class="prospects-input" type="text" maxlength="2000"
                  placeholder="https:// event site or feed" aria-label="Address of the source">
@@ -609,12 +616,28 @@ try {
       </figure>
     </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
-    <aside id="news-drawer" class="news-drawer" aria-label="Graded news" hidden>
+    <!-- The prospecting drawer (prospects.js): Events to answer and the scored log, the graded News,
+         and the Calendar of the next fortnight. -->
+    <aside id="news-drawer" class="news-drawer" aria-label="Prospects" hidden>
       <div class="news-head">
-        <b>News</b><span id="news-day" class="news-day"></span>
-        <button id="news-close" type="button" class="news-close" title="Close" aria-label="Close the news">×</button>
+        <div id="drawer-tabs" class="reader-tabs" role="tablist">
+          <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="events">Events</button>
+          <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="news">News</button>
+          <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="calendar">Calendar</button>
+        </div>
+        <button id="news-close" type="button" class="news-close" title="Close" aria-label="Close the drawer">×</button>
       </div>
-      <ol id="news-list" class="news-list"><li class="empty">Reading the news…</li></ol>
+      <div id="drawer-events" class="drawer-pane">
+        <ol id="drawer-suggest" class="news-list"><li class="empty">Reading the events…</li></ol>
+      </div>
+      <div id="drawer-news" class="drawer-pane" hidden>
+        <p id="news-day" class="news-day"></p>
+        <ol id="news-list" class="news-list"><li class="empty">Reading the news…</li></ol>
+      </div>
+      <div id="drawer-calendar" class="drawer-pane" hidden>
+        <p id="drawer-unreadable" class="drawer-note" hidden></p>
+        <ol id="drawer-days" class="news-list"><li class="empty">Reading the calendar…</li></ol>
+      </div>
     </aside>
     <!-- The evening's reflection, written by the local model; above the journal. -->
     <div id="reflection" class="brief" aria-live="polite" hidden>

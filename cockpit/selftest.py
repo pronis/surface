@@ -444,8 +444,9 @@ MORNING_VIEW = {
          "date": "2026-10-25", "score": 7, "status": "pending"}],
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
                       "date": "2026-10-30", "status": "accepted"}]},
-    "links": [{"label": "Prospects", "href": "obsidian://open?vault=v&file=Prospects"},
+    "links": [{"label": "Prospects", "drawer": "events"},
               {"label": "Sources", "library": "instructions"},
+              {"label": "Calendar", "drawer": "calendar"},
               {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
 }
 #: The answers the page sent the fake gateway ({type:"prospects.answer"}).
@@ -472,13 +473,23 @@ PROSPECT_LOG = {"total": 3, "events": [
     {"id": "e1", "title": "<b>Jazz</b> night", "url": "https://jazz.example/", "date": "2026-10-20",
      "start": "21:00", "end": "23:00", "where": "Brussels", "score": 9, "category": "music",
      "why": "<i>your</i> taste", "kept": True, "source": "https://agenda.example/events",
-     "status": "pending", "clash": "Dinner 20:00"},
+     "status": "pending", "upcoming": True, "clash": "Dinner 20:00"},
     {"id": "e2", "title": "Hostile", "url": "", "date": "2026-10-22", "start": "", "end": "",
      "where": "", "score": 6, "category": "tech", "why": "meh", "kept": True, "source": "",
-     "status": "accepted"},
+     "status": "accepted", "upcoming": True},
     {"id": "e3", "title": "Low score", "url": "https://low.example/", "date": "2026-10-23",
      "start": "", "end": "", "where": "", "score": 2, "category": "", "why": "off topic",
-     "kept": False, "source": "", "status": ""}]}
+     "kept": False, "source": "", "status": "", "upcoming": True}]}
+#: prospects_panel.calendar's shape: a calendar event, a suggestion accepted into it, an empty day.
+PROSPECT_CALENDAR = {"profile": True, "unreadable": ["Work <b>live</b>"], "days": [
+    {"date": "2026-10-20", "events": [
+        {"title": "<b>Dinner</b>", "all_day": False, "start": "18:30", "end": "20:00",
+         "suggested": False},
+        {"title": "Royal Palace", "all_day": False, "start": "19:00", "end": "21:00",
+         "suggested": True, "url": "https://palace.example/", "clash": "Dinner 18:30"}]},
+    {"date": "2026-10-21", "events": []},
+    {"date": "2026-10-22", "events": [
+        {"title": "Holiday", "all_day": True, "start": None, "end": None, "suggested": False}]}]}
 PROSPECT_NEWS = {"total": 3, "feeds": [
     {"url": "https://feed.example/rss", "graded": 12, "kept": 2, "average": 5.5, "status": "kept"}],
     "items": [
@@ -1129,10 +1140,12 @@ class Handler(BaseHTTPRequestHandler):
                          "value": {**MORNING_VIEW["prospects"], "pending": left}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("prospects.sources", "prospects.log", "prospects.news"):
+            if message.get("type") in ("prospects.sources", "prospects.log", "prospects.news",
+                                       "prospects.calendar"):
                 reply = {"type": "CUSTOM", "name": message["type"], "value": {
                     "prospects.sources": PROSPECT_SOURCES, "prospects.log": PROSPECT_LOG,
-                    "prospects.news": PROSPECT_NEWS}[message["type"]]}
+                    "prospects.news": PROSPECT_NEWS,
+                    "prospects.calendar": PROSPECT_CALENDAR}[message["type"]]}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if str(message.get("type")).startswith("prospects.source.") \
@@ -4236,7 +4249,7 @@ def main() -> int:
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Prospects", "Sources", "Focus point"]):
+                or suggest["links"] != ["Prospects", "Sources", "Calendar", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -5337,14 +5350,15 @@ def main() -> int:
                 cdp.click(handle["x"], handle["y"])
                 drawer = until(lambda: cdp.evaluate(
                     "(() => { const d = document.getElementById('news-drawer');"
-                    " const l = d.querySelectorAll('.news-title');"
+                    " const l = document.querySelectorAll('#news-list .news-title');"
                     " const c = document.getElementById('news-close').getBoundingClientRect();"
                     " return {open: !d.hidden && d.checkVisibility(),"
                     "  titles: [...l].map((a) => a.textContent),"
                     "  hrefs: [...l].map((a) => a.getAttribute('href')),"
-                    "  injected: d.querySelectorAll('.news-list b, .news-list i').length,"
+                    "  injected: d.querySelectorAll('#news-list b, #news-list i').length,"
                     "  day: document.getElementById('news-day').textContent,"
-                    "  scores: [...d.querySelectorAll('.news-score')].map((s) => s.textContent),"
+                    "  scores: [...document.querySelectorAll('#news-list .news-score')]"
+                    "   .map((s) => s.textContent),"
                     "  closeHit: document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)"
                     "   === document.getElementById('news-close'),"
                     "  booting: document.body.classList.contains('dawn-boot')}; })()"),
@@ -5358,12 +5372,109 @@ def main() -> int:
                 morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
                 morning_drawer_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # Calendar tab: the fortnight, an accepted suggestion with its clash, the
+                # calendars that are not on disk named with how to fix it; all text.
+                cdp.evaluate("document.querySelector('#drawer-tabs [data-tab=\"calendar\"]')"
+                             ".click()")
+                cal = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.getElementById('drawer-calendar');"
+                    " const n = document.getElementById('drawer-unreadable');"
+                    " return {shown: !p.hidden && p.checkVisibility(),"
+                    "  newsHidden: document.getElementById('drawer-news').hidden,"
+                    "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
+                    "  hrefs: [...p.querySelectorAll('a.news-title')].map((a) => a.getAttribute('href')),"
+                    "  times: [...p.querySelectorAll('.drawer-time')].map((a) => a.textContent),"
+                    "  facts: [...p.querySelectorAll('.news-feed')].map((a) => a.textContent),"
+                    "  empty: [...p.querySelectorAll('.drawer-none')].length,"
+                    "  injected: p.querySelectorAll('b, i').length,"
+                    "  note: n.hidden ? null : n.textContent}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not cal["shown"] or not cal["newsHidden"]
+                        or cal["titles"] != ["<b>Dinner</b>", "Royal Palace", "Holiday"]
+                        or cal["hrefs"] != ["https://palace.example/"]
+                        or cal["times"] != ["18:30", "19:00", "all day"]
+                        or cal["facts"] != ["from Prospects · clashes with Dinner 18:30"]
+                        or cal["empty"] != 1 or cal["injected"]
+                        or cal["note"] != "These calendars are not on disk: Work <b>live</b>. In "
+                        "Thunderbird, right-click the calendar → Properties → tick Offline support."):
+                    return fail(f"the Calendar tab did not render the fortnight as text: {cal}")
+                drawer_calendar_shot = shot.with_name("cockpit-selftest-drawer-calendar.png")
+                drawer_calendar_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.getElementById('news-close').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
+                             bool, 5):
+                    return fail("the news drawer's close button did not close it")
+                # The Prospects link under the clock opens the drawer on Events: the suggestion
+                # to answer, then the scored log; ✓ answers it and ↶ takes it back.
+                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
+                             ".find((a) => a.textContent === 'Prospects').click()")
+                ev = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.getElementById('drawer-events');"
+                    " const d = document.getElementById('news-drawer');"
+                    " const c = document.getElementById('dawn-clock').getBoundingClientRect();"
+                    " const r = d.getBoundingClientRect();"
+                    " return {open: !d.hidden && p.checkVisibility(),"
+                    "  on: document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                    "  sections: [...p.querySelectorAll('.mail-section')].map((s) => s.textContent),"
+                    "  todo: [...p.querySelectorAll('li.news-item')].filter((l) =>"
+                    "   l.querySelector('.suggest-yes')).map((l) => l.dataset.id),"
+                    "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
+                    "  injected: p.querySelectorAll('b, i').length,"
+                    "  clock: c.right > r.left && c.left < r.right && c.bottom > r.top"
+                    "   && c.top < r.bottom}; })()"),
+                    lambda d: d["open"] and d["titles"], 5)
+                if (not ev["open"] or ev["on"] != "Events" or ev["todo"] != ["e1"]
+                        or ev["sections"] != ["To answer", "Scored by the job, best first"]
+                        or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
+                        or ev["injected"]):
+                    return fail(f"the Prospects link did not open the drawer on Events: {ev}")
+                drawer_events_shot = shot.with_name("cockpit-selftest-drawer-events.png")
+                drawer_events_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if ev["clock"]:
+                    return fail(f"the open drawer covers the clock: {ev}")
+                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                             ".suggest-yes').click()")
+                taken = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-undo')"
+                    " !== null"), bool, 5)
+                if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
+                    return fail(f"answering in the drawer did not reach the gateway: "
+                                f"{PROSPECT_ANSWERS}")
+                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                             ".suggest-undo').click()")
+                back = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-yes')"
+                    " !== null"), bool, 5)
+                if not back or PROSPECT_ANSWERS[-1] != ("e1", "pending"):
+                    return fail(f"the drawer's undo did not take the answer back: "
+                                f"{PROSPECT_ANSWERS}")
+                # The Calendar link and the News handle open their own tabs.
+                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
+                             ".find((a) => a.textContent === 'Calendar').click()")
+                tabs = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
+                    lambda t: t == "Calendar", 5)
+                if tabs != "Calendar":
+                    return fail(f"the Calendar link did not open the Calendar tab: {tabs}")
+                cdp.evaluate("document.getElementById('news-close').click()")
+                cdp.evaluate("document.getElementById('news-open').click()")
+                tabs = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
+                    lambda t: t == "News", 5)
+                if tabs != "News":
+                    return fail(f"the News handle did not open the News tab: {tabs}")
                 cdp.evaluate("document.getElementById('news-close').click()")
                 if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
                              bool, 5):
                     return fail("the news drawer's close button did not close it")
                 print("ok news      drawer opened beside the clock on today's items by score, "
-                      "inert text, closed again, the clock untouched", flush=True)
+                      "inert text, closed again, the clock untouched; the Prospects link "
+                      "opens it on Events (answered, taken back), the Calendar tab draws the "
+                      "fortnight and names the calendars not on disk "
+                      f"({morning_drawer_shot}, {drawer_events_shot}, {drawer_calendar_shot})",
+                      flush=True)
             elif b["mode"] == "prospects":
                 P = '[data-surface="prospects"]'
                 rows_js = ("[...document.querySelectorAll('#prospects-sources-list tbody tr')]"
@@ -5383,6 +5494,17 @@ def main() -> int:
                         or first["injected"] or first["cats"] != ["music", "new"]
                         or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
                     return fail(f"the Sources tab did not render the fixture as text: {first}")
+                # The login help: what needs no login, the `browser` kind, the exact command.
+                help_ = cdp.evaluate(
+                    "(() => { const d = document.getElementById('prospects-login');"
+                    " return {shown: d.open && d.checkVisibility(),"
+                    "  text: d.textContent,"
+                    "  cmd: document.getElementById('prospects-login-cmd').textContent}; })()")
+                if (not help_["shown"] or "iCal feed" not in help_["text"]
+                        or "browser" not in help_["text"]
+                        or not help_["cmd"].startswith(
+                            "EvolveJarvis/.venv/bin/python background/prospect_login.py ")):
+                    return fail(f"the Sources tab does not explain logging in: {help_}")
                 # The approvals float over any page's top-right corner (#notify-stack); the
                 # controls under them are graded with the cards out of the way.
                 cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")

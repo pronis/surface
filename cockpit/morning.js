@@ -770,9 +770,20 @@ function libraryLink(l) {
   return a;
 }
 
+// A link naming a drawer tab opens the prospecting drawer there (prospects.js).
+function drawerLink(l) {
+  const a = node("a", "dawn-link", l.label);
+  a.href = "#";
+  a.onclick = (e) => {
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent("hai:prospects-drawer", { detail: l.drawer }));
+  };
+  return a;
+}
+
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
+  nav.replaceChildren(...(links || []).map((l) => l.drawer ? drawerLink(l) : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
   nav.hidden = !nav.childElementCount;
 }
 

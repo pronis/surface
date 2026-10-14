@@ -696,7 +696,11 @@ def main(argv=None):
     # account's, and the owner's other Matrix account's, made when first asked for), and
     # "hai" is the only one that may ever be signed in by the cockpit.
     cinny = {"view": None, "views": {}, "hai": None, "ready": False, "hash": None,
-             "stale": False, "rect": None}
+             "stale": False, "rect": None, "retry": {}}
+    # A Messages view whose page could not load is retried after this many seconds,
+    # doubling up to the cap: the window can start before hai-cinny does (a boot, an
+    # install), and a box with Messages off has no Cinny at all, so it stays quiet.
+    CINNY_RETRY_S, CINNY_RETRY_MAX_S = 5, 300
 
     def shown():
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
@@ -1519,14 +1523,45 @@ def main(argv=None):
             ".postMessage({cinny: {off: 'The cockpit has not loaded yet; reopen Messages.'}})",
             None, None, None)
 
+    def served(v):
+        """Whether the view holds a page the server sent. A failed load is followed by
+        a second, clean-looking load of WebKit's own error page, which has no response."""
+        resource = v.get_main_resource()
+        response = resource.get_response() if resource is not None else None
+        return response is not None and 0 < response.get_status_code() < 400
+
     def on_cinny_load(v, event):
+        if event == WebKit2.LoadEvent.FINISHED and served(v):
+            if cinny["retry"].pop(v, None) is not None:
+                print(f"hai-window: the Messages view loaded {v.get_uri()}", flush=True)
         if v is not cinny["view"]:
             return
         if event == WebKit2.LoadEvent.STARTED:
             cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
-            cinny["ready"] = urllib.parse.urlsplit(v.get_uri() or "").path == "/"
+            cinny["ready"] = served(v) and urllib.parse.urlsplit(v.get_uri() or "").path == "/"
             cinny_apply_hash()
+
+    def on_cinny_failed(v, _event, uri, error):
+        """Cinny not answering yet leaves WebKit's "connection refused" page in the view
+        for good: nothing reloads it until the window restarts (seen 2026-10-14, when
+        Messages was installed after the window had started). Load it again, backing
+        off, and at once when Messages is next opened (`on_cinny`)."""
+        if error.matches(WebKit2.NetworkError.quark(), WebKit2.NetworkError.CANCELLED):
+            return False  # a newer load replaced it: not a failure
+        delay = cinny["retry"].get(v)
+        if delay is None:
+            print(f"hai-window: the Messages view could not load {uri} ({error.message});"
+                  " trying again until it answers", flush=True)
+        delay = min(CINNY_RETRY_MAX_S, (delay or CINNY_RETRY_S / 2) * 2)
+        cinny["retry"][v] = delay
+
+        def again():
+            if cinny["retry"].get(v) == delay and not v.is_loading():
+                v.load_uri(uri)
+            return False
+        GLib.timeout_add_seconds(int(delay), again)
+        return False
 
     def on_cinny_gone(v, reason, base):
         # A dead web process leaves the view its bare background, a black panel that
@@ -1552,6 +1587,7 @@ def main(argv=None):
         v.connect("decide-policy", on_policy)
         v.connect("context-menu", lambda *_: True)
         v.connect("load-changed", on_cinny_load)
+        v.connect("load-failed", on_cinny_failed)
         v.set_no_show_all(True)
         overlay.add_overlay(v)
         cinny["views"][base] = v
@@ -1609,6 +1645,8 @@ def main(argv=None):
                 cinny["rect"] = tuple(int(round(n / win.get_scale_factor())) for n in rect)
                 cinny_place()
                 if not v.get_visible():
+                    if v in cinny["retry"] and not v.is_loading():
+                        v.load_uri(f"{base}/hai-start.html" if v is cinny["hai"] else f"{base}/")
                     if cinny["stale"] and cinny_path() == "/hai-start.html":
                         cinny["stale"] = False
                         v.reload()

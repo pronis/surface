@@ -149,6 +149,12 @@ function showAsk() {
    and the music's state is asked for again: a state request posted while hidden
    was dropped too, and without one the button has nothing to show. */
 window.haiShown = () => {
+  // The cockpit's #head-theme may have been flipped while this page was hidden,
+  // and index.html reads it only at load: the orb kept the old theme until a restart.
+  try {
+    if (localStorage.getItem("hai-theme") === "light-blue") document.documentElement.dataset.theme = "light-blue";
+    else delete document.documentElement.dataset.theme;
+  } catch (_) { /* blocked storage: keep what load chose */ }
   reportDock(); reportHole(); showAsk();
   window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
 };

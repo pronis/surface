@@ -4354,6 +4354,7 @@ def main() -> int:
             " #memory-archive, #proposals-list')].filter((b) => b.checkVisibility()).length,"
             " note: document.getElementById('journal-entry').value,"
             " read_only: document.getElementById('journal-entry').readOnly,"
+            " hint: document.getElementById('journal-entry').placeholder,"
             " status: document.getElementById('journal-status').textContent,"
             " mail_shown: !document.getElementById('mail-list').hidden,"
             " day: [...document.querySelectorAll('#day-list .mail-section,"
@@ -4367,7 +4368,7 @@ def main() -> int:
         past = until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
         if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
                 or past["direction_shown"] or past["buttons"] or past["mail_shown"]
-                or past["note"] != PAST_NOTE or not past["read_only"]
+                or past["note"] != PAST_NOTE or not past["read_only"] or past["hint"]
                 or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
                 or past["agenda"] != ["Past standup"]):
             return fail(f"previous did not show yesterday as it was stored: {past}")
@@ -4396,7 +4397,7 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["label"] == "Today" and v["reflection"] == mine, 5)
         if (not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE
-                or not back["day"]):
+                or not back["day"] or not back["hint"]):
             return fail(f"next did not bring today back with its own journal box: {back}")
         print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, "
               "next is off on today", flush=True)

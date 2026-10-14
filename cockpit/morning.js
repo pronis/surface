@@ -804,6 +804,7 @@ function applyPhase() {
   $("memory-archive").hidden = !!viewDate;
   for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-status")) el.hidden = !!viewDate;
   $("journal-entry").readOnly = !!viewDate;
+  $("journal-entry").placeholder = viewDate ? "" : "A few lines for the Daily Journal";
   $("journal-ask").textContent = viewDate ? "The journal for that day" : "How was today?";
   if (dusk && send) askDay();
   follow(document.body.dataset.mode);

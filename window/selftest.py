@@ -245,7 +245,7 @@ class StubGateway:
                 # Answers only: the page also sends its token and a `setup`
                 # query on connect, and a wait for "an answer" that counted
                 # those returned before the popup's own had arrived.
-                if message.get("type") in ("approval", "voice.hush"):
+                if message.get("type") in ("approval", "voice.hush", "dnd.set"):
                     self.answers.append(message)
 
     @staticmethod
@@ -572,6 +572,31 @@ def main():
         t = geometry(toast_ids[0])
         check(t["HEIGHT"] == one["HEIGHT"],
               f"the same notice sent twice more kept one card: {one['HEIGHT']} -> {t['HEIGHT']}")
+        # A right click puts the card away and opens nothing, well inside the
+        # card's own TOAST_MS: it was sent two seconds ago.
+        run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
+            "click", "3")
+        deadline = time.time() + 3
+        while time.time() < deadline and run("xdotool", "search", "--onlyvisible", "--name",
+                                             hai_window.TOAST_TITLE).stdout.split():
+            time.sleep(0.2)
+        left = run("xdotool", "search", "--onlyvisible", "--name", hai_window.TOAST_TITLE).stdout
+        g = geometry(wid)
+        check(not left.split() and (g["WIDTH"], g["HEIGHT"]) == SIZE,
+              f"a right click dismissed the card and left the orb closed: "
+              f"cards {left.split()}, {g['WIDTH']}x{g['HEIGHT']}")
+        # Off the stack first: a card mapped under a pointer that never moves
+        # gets no enter event under Xvfb, and the next click there is lost.
+        run("xdotool", "mousemove", "--sync", "5", "5")
+        toast_ids = []
+        deadline = time.time() + 20
+        while time.time() < deadline and not toast_ids:
+            gateway.send(from_terminal)
+            time.sleep(1)
+            toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
+                            hai_window.TOAST_TITLE).stdout.split()
+        check(bool(toast_ids), "the notification sent again opened a card again")
+        t = geometry(toast_ids[0])
         QuietHandler.paths.clear()
         # The top of the stack: newest first.
         run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),
@@ -752,6 +777,25 @@ def main():
         g = geometry(wid)
         check((g["WIDTH"], g["HEIGHT"]) == SIZE,
               f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+
+        # The do not disturb bell mirrors the stop square in the ring's
+        # bottom-left corner, over the orb too: its click is the page's, and
+        # it asks the gateway to turn the switch on.
+        answered = len(gateway.answers)
+        g = geometry(wid)
+        run("xdotool", "mousemove", "--sync", str(g["X"] + round(23 * 1.5)),
+            str(g["Y"] + ORB_BOTTOM - round(16 * 1.5)), "click", "1")
+        deadline = time.time() + 10
+        while time.time() < deadline and len(gateway.answers) == answered:
+            time.sleep(0.2)
+        check(gateway.answers[answered:] == [{"type": "dnd.set", "on": True}],
+              f"the bell sent dnd.set on: {gateway.answers[answered:]}")
+        time.sleep(2)
+        g = geometry(wid)
+        check((g["WIDTH"], g["HEIGHT"]) == SIZE,
+              f"a click on the bell left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+        if shutil.which("import"):
+            run("import", "-window", "root", str(shots / "window-dnd.png"))
 
         # Before noon the cockpit opened above runs the morning wake, which asks
         # the window to play; a --mute window must open no sound stream at all.

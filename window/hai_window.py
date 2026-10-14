@@ -666,9 +666,9 @@ def main(argv=None):
         # page reports the real number once it has laid out; until then this is
         # the size the window was built at, so the first click is never dead.
         "orb": args.size[1] - DOCK_STRIP,
-        # A button the page draws over the orb, (x, y, w, h): its clicks are
-        # the page's. Reported by the page, like `orb`, never guessed here.
-        "hole": None,
+        # The buttons the page draws over the orb, each (x, y, w, h): their
+        # clicks are the page's. Reported by the page, like `orb`, never guessed here.
+        "hole": [],
         "size": args.size,
         "inset": (args.margin, args.margin),
         "dragged": False,
@@ -1009,34 +1009,38 @@ def main(argv=None):
             label.set_visible(False)
         terminal = said.get("terminal")
         notice = said.get("open")
-        if terminal or notice:
-            # Sent from inside a cockpit terminal: the whole card leads back to
-            # it. A Box has no window to take a click, so it is wrapped, in an
-            # input-only one that paints nothing round the card's corners.
-            wrapped = Gtk.EventBox()
-            wrapped.set_visible_window(False)
-            wrapped.add(card)
-            # On idle: opening the cockpit clears the stack, and this card must
-            # not be destroyed inside its own signal handler.
-            if terminal:
-                wrapped.set_tooltip_text("Open this terminal")
-                wrapped.connect(
-                    "button-release-event",
-                    lambda _w, _e, name=terminal: GLib.idle_add(open_terminal, name) and True,
-                )
-            else:
+        # A Box has no window to take a click, so every card is wrapped, in an
+        # input-only one that paints nothing round the card's corners. A right
+        # click puts any card away; a left click opens what it came from.
+        wrapped = Gtk.EventBox()
+        wrapped.set_visible_window(False)
+        wrapped.add(card)
+
+        # On idle: opening the cockpit clears the stack, and this card must
+        # not be destroyed inside its own signal handler.
+        def on_card_click(w, event, name=terminal, n=notice):
+            if event.button == 3:
+                GLib.idle_add(drop_card, w)
+            elif event.button != 1:
+                return False
+            elif name:
+                # Sent from inside a cockpit terminal: the card leads back to it.
+                GLib.idle_add(open_terminal, name)
+            elif n:
                 # Anything else: the page marks it seen and, when its app took
                 # a default action, hands the click to that app (link.js).
-                wrapped.set_tooltip_text("Open it" if notice.get("id") or notice.get("cinny")
-                                         else "Seen")
-                wrapped.connect(
-                    "button-release-event",
-                    lambda w, _e, n=notice: GLib.idle_add(open_notice, n, w) and True,
-                )
+                GLib.idle_add(open_notice, n, w)
+            return True
+
+        wrapped.connect("button-release-event", on_card_click)
+        if terminal or notice:
+            wrapped.set_tooltip_text(
+                "Open this terminal" if terminal
+                else "Open it" if notice.get("id") or notice.get("cinny") else "Seen")
             wrapped.connect("realize", lambda w: w.get_window().set_cursor(
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
-            wrapped.show()
-            card = wrapped
+        wrapped.show()
+        card = wrapped
         toast_text[card] = same
         stack.pack_start(card, False, False, 0)
         # Newest on top, but never above a question: that one is what he has to
@@ -1393,9 +1397,7 @@ def main(argv=None):
     press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False}
 
     def on_orb(event):
-        hole = ui["hole"]
-        if (hole and hole[0] <= event.x < hole[0] + hole[2]
-                and hole[1] <= event.y < hole[1] + hole[3]):
+        if any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
             return False
         return ui["orb"] is not None and event.y <= ui["orb"]
 
@@ -1614,7 +1616,7 @@ def main(argv=None):
 
     # The page asks for the cockpit; the window is what can grow to hold it.
     # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
-    # and {"hole": [x, y, w, h] | null} for its button drawn over the orb,
+    # and {"hole": [[x, y, w, h], ...]} for its buttons drawn over the orb,
     # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
     # grip, `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
     # terminal takes and gives up focus, and `cockpit/layout.js` posts
@@ -1640,10 +1642,12 @@ def main(argv=None):
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = asked["orb"] / win.get_scale_factor()
         elif "hole" in asked:
-            hole = asked["hole"]
-            ok = (isinstance(hole, list) and len(hole) == 4
-                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole))
-            ui["hole"] = [v / win.get_scale_factor() for v in hole] if ok else None
+            holes = asked["hole"] if isinstance(asked["hole"], list) else []
+            ui["hole"] = [
+                [v / win.get_scale_factor() for v in hole] for hole in holes
+                if isinstance(hole, list) and len(hole) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole)
+            ]
         elif isinstance(asked.get("dock"), (int, float)):
             grow_dock(asked["dock"] / win.get_scale_factor())
         elif "ask" in asked:

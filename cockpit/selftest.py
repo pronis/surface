@@ -4380,7 +4380,8 @@ def main() -> int:
         gone = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]
                      and v["reflection"] == "No brief was kept for that day.", 5)
-        if gone["reflection"] != "No brief was kept for that day." or gone["note"] or gone["agenda"]:
+        if (gone["reflection"] != "No brief was kept for that day."
+                or gone["note"] or gone["agenda"]):
             return fail(f"a day with nothing kept did not say so: {gone}")
         asked = {(a["type"], a["date"]) for a in PAST_ASKS}
         if not {("morning", YESTERDAY), ("day", YESTERDAY), ("brief", YESTERDAY),
@@ -4394,10 +4395,11 @@ def main() -> int:
             cdp.evaluate("document.getElementById('day-next').click()")
         back = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["label"] == "Today" and v["reflection"] == mine, 5)
-        if not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE or not back["day"]:
+        if (not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE
+                or not back["day"]):
             return fail(f"next did not bring today back with its own journal box: {back}")
-        print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, next is off on today",
-              flush=True)
+        print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, "
+              "next is off on today", flush=True)
         # The reconnect hands back the gateway's feed: a notice this page drew
         # live comes back marked `replay` and must not be drawn twice, while
         # one it missed while away is drawn once.
@@ -5190,7 +5192,8 @@ def main() -> int:
                                 f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
-                      "the ▶ launches a resume, then reads ↗ with the bin off while that tab is open; "
+                      "the ▶ launches a resume, then reads ↗ with the bin off while that tab "
+                      "is open; "
                       "the bin arms, then deletes", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened

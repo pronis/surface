@@ -453,6 +453,32 @@ def gdk_backend(env):
     return "x11,wayland" if env.get("DISPLAY") else "x11"
 
 
+def mesa_egl_vendor(sys_root, glvnd_dirs):
+    """The Mesa EGL vendor file, when an NVIDIA card sits beside a display GPU Mesa drives.
+
+    glvnd hands WebKit's EGL to NVIDIA's library whenever it is installed, so the web
+    processes held the discrete GPU awake while the display ran on the integrated
+    one; `WEBKIT_WEB_RENDER_DEVICE_FILE` did not move them. None when the boot
+    display is NVIDIA's, or there is no NVIDIA card, or no Mesa vendor file.
+    """
+    drivers, display = set(), None
+    for card in pathlib.Path(sys_root, "class/drm").glob("card[0-9]*"):
+        driver = card / "device/driver"
+        if not driver.exists():
+            continue
+        drivers.add(driver.resolve().name)
+        vga = card / "device/boot_vga"
+        if vga.is_file() and vga.read_text().strip() == "1":
+            display = driver.resolve().name
+    if "nvidia" not in drivers or display in (None, "nvidia"):
+        return None
+    for d in glvnd_dirs:
+        found = sorted(pathlib.Path(d).glob("*mesa*.json"))
+        if found:
+            return str(found[0])
+    return None
+
+
 def main(argv=None):
     args = parse_args(argv)
 
@@ -463,6 +489,9 @@ def main(argv=None):
         # while typing in Messages and the keys queued behind it; shared memory
         # measured 5-30%. Inherited by the web processes; an explicit value wins.
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+        mesa = mesa_egl_vendor("/sys", ("/etc/glvnd/egl_vendor.d", "/usr/share/glvnd/egl_vendor.d"))
+        if mesa:
+            os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
 
     import gi
 

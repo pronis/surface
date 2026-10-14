@@ -337,3 +337,31 @@ def test_a_cinny_view_loads_only_a_loopback_http_origin():
     for refused in ("https://127.0.0.1:18708", "http://example.org:18709", "http://127.0.0.1.evil.test",
                     "file:///etc/passwd", "", None, 18709):
         assert hai_window.loopback_base(refused) is None
+
+
+def _drm(root, cards):
+    """A fake /sys with one DRM card per (driver, boot_vga) pair."""
+    for i, (driver, vga) in enumerate(cards):
+        dev = root / f"devices/pci{i}"
+        (root / "bus/pci/drivers" / driver).mkdir(parents=True, exist_ok=True)
+        dev.mkdir(parents=True)
+        (dev / "driver").symlink_to(root / "bus/pci/drivers" / driver)
+        (dev / "boot_vga").write_text(f"{vga}\n")
+        (root / "class/drm" / f"card{i}").mkdir(parents=True)
+        (root / "class/drm" / f"card{i}" / "device").symlink_to(dev)
+
+
+def test_mesa_egl_only_when_nvidia_is_beside_another_display_gpu(tmp_path):
+    glvnd = tmp_path / "glvnd"
+    glvnd.mkdir()
+    (glvnd / "10_nvidia.json").write_text("{}")
+    (glvnd / "50_mesa.json").write_text("{}")
+    hybrid, nvidia_only, intel_only = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    _drm(hybrid, [("i915", 1), ("nvidia", 0)])
+    _drm(nvidia_only, [("nvidia", 1)])
+    _drm(intel_only, [("i915", 1)])
+    found = hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none", glvnd])
+    assert found == str(glvnd / "50_mesa.json")
+    assert hai_window.mesa_egl_vendor(nvidia_only, [glvnd]) is None
+    assert hai_window.mesa_egl_vendor(intel_only, [glvnd]) is None
+    assert hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none"]) is None

@@ -61,6 +61,17 @@
 .inbox-msg-head { display: flex; gap: 8px; font-size: var(--fs-0); color: var(--dim); }
 .inbox-msg-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Who the contact is to the owner: a quiet one-line note above the messages. */
+.inbox-about { display: flex; flex-direction: column; gap: 2px; }
+.inbox-about-note {
+  font: inherit; font-size: var(--fs-1); color: var(--dim); background: transparent;
+  border: 1px solid transparent; border-radius: var(--r-s); padding: 2px 6px;
+}
+.inbox-about-note:hover { border-color: var(--hair); }
+.inbox-about-note:focus { outline: 0; color: var(--ink); border-color: rgba(var(--teal), .5); }
+.inbox-known { font-size: var(--fs-0); color: var(--dim); padding-left: 6px; }
+.inbox-known ul { margin: 2px 0 0; padding-left: 16px; }
+
 .inbox-reply {
   resize: vertical; font: inherit; font-size: var(--fs-3); background: var(--layer-1); color: var(--ink);
   border: 1px solid var(--hair); border-radius: var(--r-s); padding: 6px 8px;

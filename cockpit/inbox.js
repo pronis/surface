@@ -189,6 +189,34 @@ function messages(thread) {
   return list;
 }
 
+/* Who this contact is to the owner: his own note, which the draft reads for its
+   tone, and the remembered facts that name them, shown so he sees what it read.
+   The note commits when the field lets go of it, like the reply. */
+function aboutLine(thread) {
+  const box = node("div", "inbox-about");
+  const field = node("input", "inbox-about-note");
+  field.type = "text";
+  field.maxLength = 500;
+  field.value = thread.about || "";
+  field.placeholder = `Who is ${thread.who} to you? The draft takes its tone from this.`;
+  field.setAttribute("aria-label", `About ${thread.who}`);
+  field.onchange = () => {
+    if (field.value.trim() === (thread.about || "")) return;
+    ask({ type: "inbox.about", who: thread.who, text: field.value });
+  };
+  box.append(field);
+  const known = thread.known || [];
+  if (known.length) {
+    const more = node("details", "inbox-known");
+    more.append(node("summary", null, `Remembered: ${known.length}`));
+    const list = node("ul");
+    for (const fact of known) list.append(node("li", null, fact));
+    more.append(list);
+    box.append(more);
+  }
+  return box;
+}
+
 function card(thread) {
   const el = node("article", "inbox-card" + (thread.priority ? " priority" : ""));
   el.dataset.id = String(thread.id);
@@ -200,7 +228,7 @@ function card(thread) {
     head.append(star);
   }
   head.append(node("time", "inbox-age", ago(thread.last_at)));
-  el.append(head, messages(thread));
+  el.append(head, aboutLine(thread), messages(thread));
 
   const reply = node("textarea", "inbox-reply");
   reply.rows = 3;

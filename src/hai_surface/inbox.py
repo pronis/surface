@@ -41,7 +41,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import stages
+from hai_surface import facts, stages
 from hai_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
@@ -54,8 +54,16 @@ TIMEOUT_S = 300.0
 MAX_OUT_TOKENS = 220
 #: One notification's text as kept: enough for a chat message, not a document.
 MAX_TEXT = 2000
-#: What the model is shown, and what the panel lists, of one conversation.
+#: What the panel lists of one conversation.
 CONTEXT_MESSAGES = 10
+#: What the model is shown of one conversation when it drafts: the newest
+#: messages up to this many, and no more text than this in all. 12,000 characters
+#: is about 3,000 tokens, a fifth of the 16k window llama-server serves here.
+DRAFT_MESSAGES = 30
+DRAFT_CHARS = 12_000
+#: The owner's own note about a contact, and the remembered facts naming them.
+MAX_ABOUT = 500
+KNOWN_FACTS = 5
 #: Older messages of a thread are dropped past this many.
 KEPT_MESSAGES = 50
 #: The same text again in the same thread within this window is the app
@@ -132,6 +140,11 @@ def inbox_dir() -> Path:
 
 def _norm(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _about_key(who: str) -> str:
+    """One contact across apps: "Ana", "ana " and "Ana" on WhatsApp share a note."""
+    return " ".join(who.lower().split())
 
 
 def clean(text: object) -> str:
@@ -241,16 +254,44 @@ def chat(token: str, system: str, user: str) -> str:
     return str(response.json()["choices"][0]["message"].get("content") or "")
 
 
-def draft_prompt(app: str, who: str, messages: list[dict], owner: str | None) -> str:
+def contact_names(who: str) -> list[str]:
+    """The names a contact goes by in the facts: "Ana Silva (work)" is "Ana Silva"
+    and "Ana"; "Bob <bob@x.org>" is "Bob". Only the name, never the address."""
+    name = re.sub(r"\([^)]*\)|<[^>]*>", "", who).strip(" :-,")
+    names = [name] if name else []
+    first = name.split(" ")[0] if " " in name else ""
+    if len(first) >= 3:
+        names.append(first)
+    return names
+
+
+def recent(messages: list[dict], limit_chars: int = DRAFT_CHARS) -> list[dict]:
+    """The newest messages whose text fits in `limit_chars`, oldest first."""
+    kept, used = [], 0
+    for m in reversed(messages):
+        used += len(m["text"])
+        if kept and used > limit_chars:
+            break
+        kept.append(m)
+    return kept[::-1]
+
+
+def draft_prompt(app: str, who: str, messages: list[dict], owner: str | None,
+                 about: str = "", known: Iterable[str] = ()) -> str:
     lines = []
     for m in messages:
-        stamp = time.strftime("%H:%M", time.localtime(m["at"]))
+        stamp = time.strftime("%a %H:%M", time.localtime(m["at"]))
         lines.append(f"[{stamp}] {'You' if m.get('from_me') else who}: {m['text']}")
     head = f"App: {app}. Conversation: {who}."
     if owner:
         head += f" The owner, who will send the reply, is {owner}."
-    return "\n".join([head, "Write the owner's next message.",
-                      stages.data("conversation", "\n".join(lines))])
+    parts = [head]
+    who_notes = [*([f"The owner's own note: {about}"] if about else []), *known]
+    if who_notes:
+        parts.append(f"What the owner knows about {who}; use it for tone, never quote it:")
+        parts.append(stages.data("about", "\n".join(who_notes)))
+    parts += ["Write the owner's next message.", stages.data("conversation", "\n".join(lines))]
+    return "\n".join(parts)
 
 
 def _unquote(text: str) -> str:
@@ -268,10 +309,13 @@ def tidy_reply(text: str) -> str:
 class Inbox:
     def __init__(self, root: Path | None = None, *,
                  scan: Callable[[], list[DesktopApp]] = installed_apps,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 recall: Callable[[list[str]], list[str]] | None = None) -> None:
         self.root = root or inbox_dir()
         self._scan = scan
         self._clock = clock
+        # Looked up per call, so a suite that replaces `facts.about` is obeyed.
+        self._recall = recall or (lambda names: facts.about(names, KNOWN_FACTS))
         self._installed: tuple[float, list[DesktopApp]] | None = None
 
     # -- storage ----------------------------------------------------------
@@ -300,6 +344,45 @@ class Inbox:
         apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
         people = [p for p in raw.get("people") or [] if isinstance(p, str)]
         return {"apps": apps, "people": people}
+
+    def _about_path(self) -> Path:
+        return self.root / "about.json"
+
+    def abouts(self) -> dict[str, str]:
+        """The owner's notes, by contact (`_about_key`)."""
+        try:
+            raw = json.loads(self._about_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)}
+
+    def save_about(self, who: object, text: object) -> None:
+        """The owner's note about one contact; an empty one removes it. A waiting
+        conversation with them that he has not edited is drafted again with it."""
+        if not isinstance(who, str) or not who.strip() or not isinstance(text, str):
+            raise ValueError("inbox.about needs a contact and a note")
+        notes = self.abouts()
+        key = _about_key(who)
+        if text.strip():
+            notes[key] = " ".join(text.split())[:MAX_ABOUT]
+        else:
+            notes.pop(key, None)
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = self._about_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self._about_path())
+        with self._db() as db:
+            for row in db.execute("SELECT id, who FROM threads WHERE state = 'waiting' "
+                                  "AND edited = 0").fetchall():
+                if _about_key(row["who"]) == key:
+                    db.execute("UPDATE threads SET drafted_upto = 0, draft_error = NULL "
+                               "WHERE id = ?", (row["id"],))
+
+    def known(self, who: str) -> list[str]:
+        try:
+            return self._recall(contact_names(who))
+        except OSError:
+            return []
 
     def installed(self) -> list[DesktopApp]:
         """The scan, kept a minute: the panel asks on every change."""
@@ -397,15 +480,18 @@ class Inbox:
                     continue
                 return {"id": row["id"], "app": row["app"], "who": row["who"],
                         "upto": row["newest"], "quiet_s": self._clock() - row["last_at"],
-                        "messages": self._messages(db, row["id"], CONTEXT_MESSAGES)}
+                        "messages": recent(self._messages(db, row["id"], DRAFT_MESSAGES)),
+                        "about": self.abouts().get(_about_key(row["who"]), ""),
+                        "known": self.known(row["who"])}
         return None
 
     def draft(self, job: dict, ask: Callable[[str, str], str]) -> None:
         """Ask for one reply and file it, or file why there is none."""
         owner = os.environ.get(OWNER_ENV, "").strip() or None
         try:
-            text = tidy_reply(ask(DRAFT_SYSTEM, draft_prompt(job["app"], job["who"],
-                                                              job["messages"], owner)))
+            text = tidy_reply(ask(DRAFT_SYSTEM, draft_prompt(
+                job["app"], job["who"], job["messages"], owner,
+                job.get("about", ""), job.get("known", ()))))
             error = None if text else "the local model answered with nothing"
         except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as exc:
             text, error = "", f"the local model could not be reached: {exc}"
@@ -539,6 +625,7 @@ class Inbox:
 
     def view(self, draft_enabled: bool = True) -> dict:
         prefs = self.prefs()
+        notes = self.abouts()
         now = self._clock()
         self.forget_old()
         with self._db() as db:
@@ -558,6 +645,8 @@ class Inbox:
                 threads.append({
                     "id": row["id"], "app": row["app"], "who": row["who"], "state": row["state"],
                     "priority": self._person(row["who"], prefs),
+                    "about": notes.get(_about_key(row["who"]), ""),
+                    "known": self.known(row["who"]) if is_waiting else [],
                     "messages": messages, "draft": row["draft"],
                     "drafting": bool(is_waiting and draft_on and draft_enabled
                                      and not row["edited"] and row["drafted_upto"] < newest),

@@ -21,8 +21,10 @@ def prospects_in_tmp(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def inbox_in_tmp(monkeypatch, tmp_path):
     """Every notification a test raises is offered to the Inbox (inbox.py): never the
-    owner's store, never the live model, and a due draft is not waited for."""
+    owner's store or remembered facts, never the live model, and a due draft is not
+    waited for."""
     monkeypatch.setenv("HAI_INBOX_DIR", str(tmp_path / "inbox"))
+    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 0.0)
 
     def no_model(*_args, **_kwargs):

@@ -72,7 +72,7 @@ CLIENT_QUEUE = 256
 STREAM_DRAIN_S = 5.0
 # What the Inbox panel may ask; each is answered with the panel's whole view.
 INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
-                 "inbox.reopen")
+                 "inbox.reopen", "inbox.about")
 # How long a conversation must stay quiet before its reply is drafted, so a burst
 # of messages is answered once rather than once per message.
 INBOX_SETTLE_S = 5.0
@@ -1432,6 +1432,8 @@ class Gateway:
             self.inbox.done(thread, message.get("how"), message.get("text"))
         elif kind == "inbox.reopen":
             self.inbox.reopen(thread)
+        elif kind == "inbox.about":
+            self.inbox.save_about(message.get("who"), message.get("text"))
         return self.inbox.view()
 
     def inbox_open(self, client: _Client, thread: object) -> dict:

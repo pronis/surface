@@ -94,6 +94,26 @@ def read() -> str:
     return "".join(_line(r) + "\n" for r in _records())
 
 
+def about(names: list[str], limit: int = 5) -> list[str]:
+    """The newest facts that name one of `names` as a whole word, for the Inbox's
+    drafts (inbox.py). A quarantined fact is left out, as the engine never recalls
+    one either; the store is only read, never locked, like `read`."""
+    patterns = [re.compile(rf"(?<!\w){re.escape(n)}(?!\w)", re.IGNORECASE)
+                for n in names if len(n) >= 3]
+    if not patterns:
+        return []
+    found = []
+    for record in reversed(_records()):
+        if record.get("trust") == "untrusted":
+            continue
+        text = " ".join(str(record["text"]).split())
+        if any(p.search(text) for p in patterns) and text not in found:
+            found.append(text[:LONG_FACT])
+            if len(found) == limit:
+                break
+    return found
+
+
 def write(text: str, base: str) -> str:
     """Apply what changed between `base` and `text` to the store; return the
     store as it now reads."""

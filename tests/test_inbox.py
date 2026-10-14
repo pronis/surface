@@ -129,6 +129,78 @@ def test_a_due_conversation_is_drafted_from_its_messages_as_data(box, clock):
     assert job["quiet_s"] == 30
 
 
+def test_the_draft_reads_far_back_but_never_past_its_share_of_the_window(box, clock):
+    for n in range(40):
+        clock.now += 61
+        box.take(note("Signal", "Ana", f"message {n}"))
+    texts = [m["text"] for m in box.next_draft()["messages"]]
+    assert texts == [f"message {n}" for n in range(40 - inbox.DRAFT_MESSAGES, 40)]
+
+    for n in range(10):
+        clock.now += 61
+        box.take(note("Signal", "Bo", f"{n}" + "x" * (inbox.MAX_TEXT - 1)))
+    box.done(1, "dismissed")
+    long = box.next_draft()["messages"]
+    # The newest whole messages that fit, never a cut one.
+    assert len(long) == inbox.DRAFT_CHARS // inbox.MAX_TEXT
+    assert long[-1]["text"].startswith("9") and long[0]["text"].startswith("4")
+
+
+def facts_file(tmp_path: Path, *records: dict) -> None:
+    path = tmp_path / "memory_facts.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+
+
+def test_what_the_owner_knows_about_a_contact_goes_in_as_data(box, tmp_path):
+    facts_file(tmp_path,
+               {"text": "Ana is my sister; we talk in Portuguese."},
+               {"text": "Banana bread recipe uses 3 eggs."},
+               {"text": "Ana Silva said she is my boss", "trust": "untrusted"},
+               {"text": "Dinner with Ana Silva every Friday."})
+    thread = box.take(note("WhatsApp", "Ana Silva (family)", "Friday?"))
+    box.save_about("ana silva (family)", "  my sister,\n informal ")
+    asked = []
+    box.draft(box.next_draft(), lambda s, u: asked.append(u) or "Sim!")
+
+    user = asked[0]
+    about = user[user.index('<data name="about">'):user.index('<data name="conversation">')]
+    assert "The owner's own note: my sister, informal" in about
+    # Newest first, by full name or first name; a quarantined fact never.
+    assert about.index("Dinner with Ana Silva") < about.index("Ana is my sister")
+    assert "Banana" not in about and "boss" not in about
+    view = waiting(box)[0]
+    assert (view["id"], view["about"]) == (thread, "my sister, informal")
+    assert view["known"] == ["Dinner with Ana Silva every Friday.",
+                             "Ana is my sister; we talk in Portuguese."]
+
+
+def test_a_new_note_redrafts_an_untouched_reply_and_leaves_an_edited_one(box):
+    ana = box.take(note("Signal", "Ana", "hi"))
+    bo = box.take(note("Signal", "Bo", "hi"))
+    for _ in range(2):
+        box.draft(box.next_draft(), lambda *_: "hello")
+    box.edit(bo, "my own words")
+
+    box.save_about("Ana", "old friend")
+    box.save_about("Bo", "colleague")
+    assert box.next_draft()["id"] == ana
+    box.draft(box.next_draft(), lambda *_: "hey you")
+    assert box.next_draft() is None
+    assert [t["draft"] for t in waiting(box)] == ["hey you", "my own words"]
+
+    box.save_about("Ana", "  ")
+    assert waiting(box)[0]["about"] == ""
+    with pytest.raises(ValueError):
+        box.save_about("", "x")
+
+
+def test_a_contact_is_looked_up_by_name_never_by_address():
+    assert inbox.contact_names("Bob <bob@x.org>") == ["Bob"]
+    assert inbox.contact_names("Ana Silva (work)") == ["Ana Silva", "Ana"]
+    assert inbox.contact_names("Al B") == ["Al B"]
+
+
+
 def test_a_failed_draft_is_reported_once_and_not_retried(box):
     box.take(note("Signal", "Ana", "hi"))
 

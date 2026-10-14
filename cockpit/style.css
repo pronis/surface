@@ -1027,6 +1027,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .session-del { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .session-del svg { width: 14px; height: 14px; pointer-events: none; }
 .session-del.armed::after { content: "delete?"; font-size: var(--fs-1); }
+.session-del:disabled { opacity: .35; cursor: not-allowed; pointer-events: none; }
 .chip {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 6px; font-size: var(--fs-0);
   letter-spacing: var(--track-tight);

@@ -948,13 +948,17 @@ function renderHistory() {
     );
     row.append(meta);
     row.onclick = () => openSession(session);
+    // An open session's log is still being written: its bin is off, and play
+    // jumps to the tab it runs in rather than resuming it a second time.
+    const tab = window.terminalFor?.(session.id);
     // A bin, two clicks like edit mode's ×: confirm() would freeze WebKitGTK. The
     // log goes to the desktop Trash, its subagents with it.
     const del = node("button", "session-del");
     del.innerHTML = svg("M2.5 4.5h11 M6.5 4.5V2.5h3v2 M4 4.5l.75 9h6.5l.75-9 M6.75 7v4 M9.25 7v4");
     del.setAttribute("aria-label", "Delete session");
     del.type = "button";
-    del.title = "Move this session to the Trash";
+    del.title = tab ? "Open in a terminal tab; close it there to delete" : "Move this session to the Trash";
+    del.disabled = !!tab;
     del.onclick = () => {
       if (!del.classList.contains("armed")) {
         del.classList.add("armed");
@@ -966,10 +970,10 @@ function renderHistory() {
         socket.send(JSON.stringify({ type: "transcript.delete", agent: session.agent, id: session.id }));
       }
     };
-    const play = node("button", "session-play", "\u25b6");
+    const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");
     play.type = "button";
-    play.title = "Resume this session in a terminal";
-    play.onclick = () => window.startTerminal?.(
+    play.title = tab ? "Go to the tab this session is open in" : "Resume this session in a terminal";
+    play.onclick = () => tab ? window.openTerminal?.(tab) : window.startTerminal?.(
       session.agent === "claude-code" ? "claude" : "omp",
       { cd: session.project, resume: session.id });
     const children = session.subagents || [];
@@ -1011,6 +1015,7 @@ function renderHistory() {
 }
 
 const expandedSessions = new Set();
+document.addEventListener("hai:terminal-sessions", renderHistory);
 
 el.historyCount.onclick = () => {
   model.historyLimit = model.historyLimit === 50 ? 100 : 50;

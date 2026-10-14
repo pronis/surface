@@ -786,6 +786,8 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "shells": state == "done" and dead != "1" and runs_shell(pid),
             "since": since,
             "cwd": cwd,
+            # The conversation the pane reports, so Past sessions can tell an open one.
+            "session_id": session_id,
         })
     _record_reported_ids(reported)
     return {"sessions": sessions}

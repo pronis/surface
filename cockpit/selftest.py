@@ -1278,6 +1278,9 @@ class Handler(BaseHTTPRequestHandler):
                     # dot to draw (terminal.py's `state`).
                     TERMINAL_STATE.append({"name": name, "key": key, "title": key,
                                            "state": "waiting", "cwd": TERMINAL_DIRS["cwd"]})
+                    if msg.get("resume"):
+                        # What the resumed pane reports back (`@hai_session`).
+                        TERMINAL_STATE[-1]["session_id"] = msg["resume"]
                 send_frame(self.connection, json.dumps(
                     {"started": key, "session": name, "title": key}
                 ).encode(), mask=False)
@@ -5040,6 +5043,33 @@ def main() -> int:
                 if launch.get("launch") != "claude" or launch.get("resume") != "f8503e97" \
                         or cd != "/home/someone/code":
                     return fail(f"the ▶ did not launch a resume: {TERMINAL_LAUNCH_MSGS}")
+                # Now open in a tab: the ▶ turns into a jump there and the bin is off.
+                open_row = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.querySelector('#history .session-play');"
+                    " const d = document.querySelector('#history .session-del');"
+                    " return [p?.textContent, d?.disabled]; })()"),
+                    lambda v: v == ["↗", True], 5)
+                if open_row != ["↗", True]:
+                    return fail(f"an open session still offers resume and delete: {open_row}")
+                with TERMINAL_LOCK:
+                    resumed = next(s["name"] for s in TERMINAL_STATE
+                                   if s.get("session_id") == "f8503e97")
+                del TERMINAL_LAUNCH_MSGS[:]
+                cdp.evaluate("document.querySelector('#history .session-play').click()")
+                jumped = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#terminal-tabs .active')].length"),
+                    lambda v: v == 1, 5)
+                if jumped != 1 or any("launch" in m for m in TERMINAL_LAUNCH_MSGS):
+                    return fail(f"the ↗ launched again or selected no tab: "
+                                f"{TERMINAL_LAUNCH_MSGS}, active {jumped}")
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
+                _terminal_broadcast()
+                closed = until(lambda: cdp.evaluate(
+                    "document.querySelector('#history .session-del')?.disabled"),
+                    lambda v: v is False, 5)
+                if closed is not False:
+                    return fail("closing the tab left the session's bin greyed out")
                 # The bin deletes in two real presses at its centre: the first only arms.
                 at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-del');"
@@ -5063,7 +5093,8 @@ def main() -> int:
                                 f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
-                      "the ▶ launches a resume; the bin arms, then deletes", flush=True)
+                      "the ▶ launches a resume, then reads ↗ with the bin off while that tab is open; "
+                      "the bin arms, then deletes", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

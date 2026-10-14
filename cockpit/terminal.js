@@ -60,6 +60,9 @@
   // Once per load: a restore must never pull a tab out from under someone who
   // has already picked one, and `reconcileTabs` runs on every broadcast.
   let restored = false;
+  // Conversation id -> tab name, from the panes' own reports: Past sessions
+  // reads it to swap an open session's play for a jump to its tab.
+  let conversations = new Map();
   let controlSocket = null;
   // Where the next launch starts. Held here, not per-socket, because every
   // launch opens its own fresh socket and has nothing else to tell it.
@@ -418,6 +421,11 @@
   // refresh only its title and state, which the gateway re-sends as they move.
   function reconcileTabs(sessions) {
     const names = new Set(sessions.map((s) => s.name));
+    const live = new Map(sessions.filter((s) => s.session_id).map((s) => [s.session_id, s.name]));
+    if ([...live].join() !== [...conversations].join()) {
+      conversations = live;
+      document.dispatchEvent(new CustomEvent("hai:terminal-sessions"));
+    }
     // A session gone from the list takes its seen mark with it.
     const map = seenMap();
     if (Object.keys(map).some((n) => !names.has(n))) {
@@ -780,6 +788,7 @@
     showPanel();
     launchNew(key, opts);
   };
+  window.terminalFor = (sessionId) => conversations.get(sessionId);
   window.openTerminal = (name) => {
     const tab = openTabs.find((t) => t.name === name);
     if (!tab) return false;

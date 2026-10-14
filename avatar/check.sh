@@ -32,10 +32,21 @@ PORT=$(free_port)
 python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
 trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
+# One headless run, bounded. A --dump-dom run with a virtual-time budget can
+# hang for good when the box is busy (seen beside the cockpit leg in the full
+# gate, 2026-10-15), and an unbounded one held the gate for 40 minutes: each
+# run gets two minutes and one retry, so a hang is at worst a failure.
+chrome() {
+  timeout 120 "$B" "$@" && return 0
+  rc=$?
+  [ "$rc" -eq 124 ] || return "$rc"
+  timeout 120 "$B" "$@"
+}
+
 
 dump() {
   # $1 = query string, $2 = virtual-time-budget ms
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
     --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
@@ -44,7 +55,7 @@ dump() {
 
 dumpAsk() {
   # Same shape again, reading what the page hands the window as its question.
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
     --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
@@ -53,7 +64,7 @@ dumpAsk() {
 
 dumpToast() {
   # Same shape as dump(), reading the toast's own diagnostics pre instead.
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
     --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
@@ -62,7 +73,7 @@ dumpToast() {
 
 dumpNotice() {
   # The orange line under the orb: the notice he has not seen yet.
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
     --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
@@ -113,7 +124,7 @@ ASK2_Q="events=$(enc "$ASK2")&step=50"
 mkdir -p shots
 shoot() {
   # $1 = state name -> shots/$1.png, $2 = query string
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,320 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
     --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \
@@ -124,7 +135,7 @@ shoot() {
 # so the shot shows what the owner sees: a question with its buttons under it,
 # not the top of one cut off by the closed window's own strip.
 shoot_tall() {
-  "$B" --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
+  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,460 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
     --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \

@@ -5382,7 +5382,8 @@ def main() -> int:
                     " return {shown: !p.hidden && p.checkVisibility(),"
                     "  newsHidden: document.getElementById('drawer-news').hidden,"
                     "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
-                    "  hrefs: [...p.querySelectorAll('a.news-title')].map((a) => a.getAttribute('href')),"
+                    "  hrefs: [...p.querySelectorAll('a.news-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
                     "  times: [...p.querySelectorAll('.drawer-time')].map((a) => a.textContent),"
                     "  facts: [...p.querySelectorAll('.news-feed')].map((a) => a.textContent),"
                     "  empty: [...p.querySelectorAll('.drawer-none')].length,"
@@ -5396,7 +5397,8 @@ def main() -> int:
                         or cal["facts"] != ["from Prospects · clashes with Dinner 18:30"]
                         or cal["empty"] != 1 or cal["injected"]
                         or cal["note"] != "These calendars are not on disk: Work <b>live</b>. In "
-                        "Thunderbird, right-click the calendar → Properties → tick Offline support."):
+                        "Thunderbird, right-click the calendar → Properties → "
+                        "tick Offline support."):
                     return fail(f"the Calendar tab did not render the fortnight as text: {cal}")
                 drawer_calendar_shot = shot.with_name("cockpit-selftest-drawer-calendar.png")
                 drawer_calendar_shot.write_bytes(base64.b64decode(
@@ -5416,7 +5418,8 @@ def main() -> int:
                     " const r = d.getBoundingClientRect();"
                     " return {open: !d.hidden && p.checkVisibility(),"
                     "  on: document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
-                    "  sections: [...p.querySelectorAll('.mail-section')].map((s) => s.textContent),"
+                    "  sections: [...p.querySelectorAll('.mail-section')]"
+                    "   .map((s) => s.textContent),"
                     "  todo: [...p.querySelectorAll('li.news-item')].filter((l) =>"
                     "   l.querySelector('.suggest-yes')).map((l) => l.dataset.id),"
                     "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"

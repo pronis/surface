@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import inbox
+from hai_surface import gateway, inbox
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
 from hai_surface.inbox import DesktopApp, Inbox
@@ -450,3 +450,48 @@ async def test_the_cockpit_is_told_what_waits_and_reads_it(url):
     # A page that connects while something waits is told at once.
     async with connect(address, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
         assert (await frame(ws, lambda f: f.get("type") == "inbox.changed"))["waiting"] == 1
+
+
+async def test_a_bridged_chat_is_drafted_from_the_whole_room(tmp_path, monkeypatch):
+    """What the owner sent from his phone raised no notification here, yet the draft
+    must know it: a Messages chat is read from its room."""
+    (tmp_path / "bridges").write_text("signal\n")
+    asked: list[str] = []
+    rooms: list[str] = []
+
+    async def history(room, limit=30):
+        rooms.append(room)
+        return [{"at": 1.0, "text": "dinner Friday?", "who": "Ana"},
+                {"at": 2.0, "text": "yes, 7 at mine", "who": "friend", "from_me": True},
+                {"at": 3.0, "text": "can I bring Bo?", "who": "Ana"}]
+
+    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    monkeypatch.setattr(inbox, "chat", lambda token, system, user: asked.append(user) or "Sure!")
+    gw = Gateway(config())
+    await gw.announce_message("signal_ana", "Ana", "can I bring Bo?", "$e3",
+                              "/direct/%21r%3Abox/%24e3/")
+    for _ in range(100):
+        if asked:
+            break
+        await asyncio.sleep(0.02)
+
+    assert rooms == ["!r:box"]
+    assert "You: yes, 7 at mine" in asked[0] and "Ana: dinner Friday?" in asked[0]
+    assert waiting(gw.inbox)[0]["draft"] == "Sure!"
+
+
+async def test_a_chat_whose_room_cannot_be_read_keeps_its_notified_messages(monkeypatch):
+    asked: list[str] = []
+
+    async def history(room, limit=30):
+        return []
+
+    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    monkeypatch.setattr(inbox, "chat", lambda token, system, user: asked.append(user) or "ok")
+    gw = Gateway(config())
+    await gw.ingest_bus({"type": "notification", "data": note("Signal", "Ana", "hi there")})
+    for _ in range(100):
+        if asked:
+            break
+        await asyncio.sleep(0.02)
+    assert "Ana: hi there" in asked[0]

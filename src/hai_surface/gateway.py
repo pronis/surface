@@ -40,6 +40,7 @@ from hai_surface import (
     notes,
     proposals,
     prospects,
+    prospects_panel,
     research,
     setup,
     shutdown,
@@ -693,6 +694,14 @@ class Gateway:
             # cockpit's alone, like the mail the same page reads.
             await self.private(connection, "prospects.read", lambda: self.answer_prospect(
                 client, message.get("id"), message.get("status")))
+        elif kind in ("prospects.sources", "prospects.log", "prospects.news"):
+            # The Prospects page's reads (prospects_panel.py), answered to the asker only.
+            await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
+        elif kind in prospects_panel.WRITES:
+            # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
+            await self.private_async(
+                connection, "prospects.sources",
+                lambda: prospects_panel.change(client.principal, kind, message))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
@@ -1042,7 +1051,8 @@ class Gateway:
     def answer_prospect(self, client, event_id, status):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not answer a suggestion")
-        return prospects.answer(event_id, status)
+        return prospects.answer(event_id, status,
+                                morning.find_profile(morning.THUNDERBIRD.expanduser()))
 
     def read_day(self, client, when=None):
         if client.principal != COCKPIT:

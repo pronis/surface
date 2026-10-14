@@ -25,7 +25,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
-from . import notes
+from . import agenda, notes
 
 LINKS_ENV = "HAI_MORNING_LINKS"
 #: The view of the clippings, written beside them on first read.
@@ -95,14 +95,55 @@ def _load() -> dict:
     return store
 
 
-def read(today: date | None = None) -> dict:
+def _norm(title: object) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(title).lower()).strip()
+
+
+def _minutes(clock: object) -> int | None:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(clock or ""))
+    return int(m[1]) * 60 + int(m[2]) if m else None
+
+
+def apply_calendar(pending: list[dict], profile: Path | None) -> list[dict]:
+    """Drop the suggestions the calendar already holds (same title, same day: the owner is
+    going) and mark `clash` on those overlapping an event of their day. No profile, no change.
+
+    shortcut: a title must match whole (case and punctuation aside), and a suggestion with no
+    end is taken to last an hour; loosen either when a real calendar shows a miss."""
+    if not profile or not pending:
+        return pending
+    try:
+        wanted = sorted({date.fromisoformat(str(e["date"])) for e in pending})
+    except ValueError:
+        return pending
+    on = agenda.days(profile, wanted)
+    out = []
+    for e in pending:
+        day = on.get(date.fromisoformat(str(e["date"])), [])
+        if any(_norm(c["title"]) == _norm(e.get("title")) for c in day):
+            continue
+        start = _minutes(e.get("start"))
+        end = _minutes(e.get("end"))
+        if start is not None:
+            end = end if end is not None and end > start else start + 60
+            for c in day:
+                c_start, c_end = _minutes(c["start"]), _minutes(c["end"])
+                if c_start is not None and c_end is not None and start < c_end and c_start < end:
+                    e = {**e, "clash": f"{c['title']} {c['start']}"}
+                    break
+        out.append(e)
+    return out
+
+
+def read(today: date | None = None, profile: Path | None = None) -> dict:
     """The pending suggestions and the accepted events still to come, by id."""
     day = (today or date.today()).isoformat()
     store = _load()
     upcoming = [{"id": k, **e} for k, e in store.items()
                 if isinstance(e, dict) and str(e.get("date", "")) >= day]
     pending = sorted((e for e in upcoming if e.get("status") == "pending"),
-                     key=lambda e: (e["date"], -int(e.get("score") or 0)))[:MAX_PENDING]
+                     key=lambda e: (e["date"], -int(e.get("score") or 0)))
+    pending = apply_calendar(pending, profile)[:MAX_PENDING]
     accepted = sorted((e for e in upcoming if e.get("status") == "accepted"),
                       key=lambda e: (e["date"], e.get("start") or ""))
     return {"pending": pending, "accepted": accepted}
@@ -124,7 +165,7 @@ def today_events(day: date) -> list[dict]:
     return out
 
 
-def answer(event_id: object, status: object) -> dict:
+def answer(event_id: object, status: object, profile: Path | None = None) -> dict:
     """The owner's answer to one suggestion; `pending` takes an answer back."""
     if not isinstance(event_id, str) or not isinstance(status, str) or status not in STATUSES:
         raise ProspectsError(f"an answer is an event id and one of {STATUSES}")
@@ -139,7 +180,7 @@ def answer(event_id: object, status: object) -> dict:
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_text(json.dumps(store, indent=1, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
-    return read()
+    return read(profile=profile)
 
 
 def folder() -> Path:

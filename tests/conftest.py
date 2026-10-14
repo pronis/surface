@@ -1,6 +1,6 @@
 import pytest
 
-from hai_surface import dnd, talks
+from hai_surface import dnd, morning, talks
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +16,9 @@ def prospects_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
     monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path / "prospect"))
     monkeypatch.delenv("HAI_MORNING_LINKS", raising=False)
+    # The clash rule reads the calendar cache of the first Thunderbird profile it finds.
+    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "thunderbird")
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)

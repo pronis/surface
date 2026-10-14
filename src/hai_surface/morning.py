@@ -101,7 +101,7 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
                 "weather": None, "prospects": {"pending": [], "accepted": []},
                 "links": prospects.links()}
     try:
-        suggested = prospects.read()
+        suggested = prospects.read(profile=profile)
     except prospects.ProspectsError as exc:
         suggested = {"error": str(exc), "pending": [], "accepted": []}
     return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),

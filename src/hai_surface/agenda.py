@@ -26,6 +26,7 @@ import re
 import shutil
 import sqlite3
 import tempfile
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -62,9 +63,16 @@ def _copy(source: Path, into: Path) -> Path:
 
 
 def events(profile: Path, today: date) -> list[dict]:
+    return days(profile, [today])[today]
+
+
+def days(profile: Path, wanted: Iterable[date]) -> dict[date, list[dict]]:
+    """The events of each day in `wanted`, off one copy of the cache database."""
+    wanted = list(wanted)
+    out: dict[date, list[dict]] = {day: [] for day in wanted}
     db = profile / "calendar-data" / "cache.sqlite"
-    if not db.is_file():
-        return []
+    if not db.is_file() or not wanted:
+        return out
     with tempfile.TemporaryDirectory() as tmp:
         con = sqlite3.connect(_copy(db, Path(tmp)))
         try:
@@ -75,28 +83,29 @@ def events(profile: Path, today: date) -> list[dict]:
                 "  WHERE r.item_id = e.id AND r.cal_id = e.cal_id)"
                 " FROM cal_events e WHERE coalesce(e.ical_status, '') != 'CANCELLED'").fetchall()
         except sqlite3.DatabaseError:
-            return []
+            return out
         finally:
             con.close()
     # An edited occurrence replaces the series' own on that day.
     moved = {(r[0], _day(r[5], r[4])) for r in rows if r[5] is not None}
-    out = []
-    for item, title, start, end, tz, rec_id, rules in rows:
-        if start is None:
-            continue
-        first = _when(start, tz)
-        length = _when(end, tz) - first if end else timedelta(0)
-        if rec_id is not None or not rules or "RRULE" not in rules:
-            if first.date() != today:
+    for today in wanted:
+        for item, title, start, end, tz, rec_id, rules in rows:
+            if start is None:
                 continue
-        elif (item, today) in moved or not _occurs(rules, first, today):
-            continue
-        at = datetime.combine(today, first.time())
-        all_day = tz == "floating"
-        out.append({"title": title or "(no title)", "all_day": all_day,
-                    "start": None if all_day else at.strftime("%H:%M"),
-                    "end": None if all_day else (at + length).strftime("%H:%M")})
-    return sorted(out, key=lambda e: (not e["all_day"], e["start"] or ""))
+            first = _when(start, tz)
+            length = _when(end, tz) - first if end else timedelta(0)
+            if rec_id is not None or not rules or "RRULE" not in rules:
+                if first.date() != today:
+                    continue
+            elif (item, today) in moved or not _occurs(rules, first, today):
+                continue
+            at = datetime.combine(today, first.time())
+            all_day = tz == "floating"
+            out[today].append({"title": title or "(no title)", "all_day": all_day,
+                               "start": None if all_day else at.strftime("%H:%M"),
+                               "end": None if all_day else (at + length).strftime("%H:%M")})
+        out[today].sort(key=lambda e: (not e["all_day"], e["start"] or ""))
+    return out
 
 
 def _when(us: int, tz: str | None) -> datetime:

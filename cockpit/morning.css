@@ -101,7 +101,9 @@ body[data-phase="dusk"] .dawn {
   background: var(--layer-2); color: var(--ink); font: 400 var(--fs-3)/1.5 var(--sans);
 }
 .journal textarea:focus-visible { outline: 1px solid rgba(var(--violet), .7); outline-offset: 1px; }
-.journal-foot { display: flex; align-items: center; gap: 10px; }
+/* The status shares the question's row, right-aligned, so a save never moves the box. */
+.journal-head { display: flex; align-items: baseline; gap: 10px; }
+.journal-head .journal-status { text-align: right; }
 .journal-status { flex: 1; min-width: 0; font-size: var(--fs-1); color: var(--dim); }
 .journal-save {
   flex: none; padding: 6px 14px; border-radius: var(--r-s); cursor: pointer; font: 500 var(--fs-2) var(--sans);

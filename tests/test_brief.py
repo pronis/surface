@@ -396,3 +396,20 @@ def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, monkeypat
     brief.read("tok", part, force=True, now=datetime(2026, 10, 9, 8, 0).astimezone())
     [call] = box.of(final)
     assert "Friday 9 October 2026" in call["system"] and "weekend" in call["system"]
+
+
+def test_a_past_day_reads_its_kept_text_and_never_asks_the_model(box, monkeypatch):
+    past = day.noon(datetime(2026, 10, 6).date())
+    brief._put("2026-10-06", "dusk", {"text": "It moved.", "at": "2026-10-06T22:00:00+00:00"})
+
+    def never(*args, **kwargs):
+        raise AssertionError("a past day must not reach the model")
+
+    monkeypatch.setattr(brief, "chat", never)
+    assert brief.past("dusk", past) == {
+        "part": "dusk", "date": "2026-10-06", "text": "It moved.", "cached": True}
+    assert brief.past("dawn", past) == {"part": "dawn", "date": "2026-10-06", "absent": True}
+    # Nothing was written for the part that was absent.
+    assert set(brief.cached("2026-10-06")) == {"dusk"}
+    with pytest.raises(ValueError, match="brief part"):
+        brief.past("noon", past)

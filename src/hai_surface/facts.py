@@ -195,12 +195,15 @@ def _suggest(record: dict, older: list[dict]) -> dict:
 
 
 def review(now: float | None = None) -> dict:
-    """Today's facts (local midnight on), each with a suggestion; the older facts no
-    review has shown yet (`backlog`, oldest first, one page of `backlog_total`); and
-    the load the whole store puts on every prompt (quarantined facts are never recalled)."""
+    """Today's facts (local midnight to midnight; `now` names another day), each with
+    a suggestion; the older facts no review has shown yet (`backlog`, oldest first, one
+    page of `backlog_total`); and the load the whole store puts on every prompt
+    (quarantined facts are never recalled)."""
     now = time.time() if now is None else now
     day = time.localtime(now)
     start = time.mktime(day[:3] + (0, 0, 0, 0, 0, -1))
+    # mktime normalises day 32, so this is the next local midnight: a past day ends there.
+    end = time.mktime((day[0], day[1], day[2] + 1, 0, 0, 0, 0, 0, -1))
     with _locked():
         records = _records()
         seen = _reviewed()
@@ -214,7 +217,7 @@ def review(now: float | None = None) -> dict:
                 "source": r.get("source"), "trust": r.get("trust"),
                 **_suggest(r, ordered[:i])}
 
-    new = [i for i, r in enumerate(ordered) if float(r.get("created_at") or 0) >= start]
+    new = [i for i, r in enumerate(ordered) if start <= float(r.get("created_at") or 0) < end]
     old = [i for i, r in enumerate(ordered) if float(r.get("created_at") or 0) < start
            and _key(str(r["text"])) not in seen]
     return {"today": [row(i) for i in new], "backlog": [row(i) for i in old[:BACKLOG_PAGE]],

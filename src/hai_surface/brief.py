@@ -449,6 +449,21 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     return {**out, "text": text, "cached": False}
 
 
+def past(part: str, now: datetime) -> dict:
+    """A past day's text as it was kept. Nothing is written for a day that is over,
+    so the cache is all there is: no model is asked, and a day without one is `absent`."""
+    if part not in PARTS:
+        raise ValueError(f"brief part must be one of {PARTS}")
+    date = f"{now:%Y-%m-%d}"
+    try:
+        text = (cached(date).get(part) or {}).get("text")
+    except (OSError, ValueError) as exc:
+        return {"part": part, "date": date,
+                "error": f"the kept brief cannot be read ({type(exc).__name__})"}
+    return {"part": part, "date": date,
+            **({"text": text, "cached": True} if text else {"absent": True})}
+
+
 def _to_note(text: str, now: datetime) -> str | None:
     """The morning's direction into the day's journal note; a vault that cannot be
     written leaves the page's brief standing."""

@@ -678,7 +678,7 @@ class Gateway:
             # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
             # parsing, so beside the socket's other messages, not ahead of them.
             self._background(self.private(
-                connection, "morning.read", lambda: self.read_morning(client)))
+                connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
         elif kind == "mail.connect":
             # One more account for the mail panel, connected through the engine
             # (sources.connect_mail); its login takes seconds, so in the background.
@@ -696,10 +696,12 @@ class Gateway:
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
-            self._background(self.private(connection, "day.read", lambda: self.read_day(client)))
+            self._background(self.private(
+                connection, "day.read", lambda: self.read_day(client, message.get("date"))))
         elif kind == "memory.review":
             # The evening's look at what the fact store adds to every prompt.
-            await self.private(connection, "memory.reviewed", lambda: self.review_memory(client))
+            await self.private(connection, "memory.reviewed",
+                               lambda: self.review_memory(client, message.get("date")))
         elif kind == "memory.archive":
             await self.private(connection, "memory.archived", lambda: self.archive_memory(
                 client, message.get("texts"), message.get("restore") is True,
@@ -714,7 +716,8 @@ class Gateway:
             # (brief.py). Slow, so it runs beside the socket's other messages.
             self._background(self.private(
                 connection, "brief.read",
-                lambda: self.read_brief(client, message.get("part"), message.get("force"))))
+                lambda: self.read_brief(client, message.get("part"), message.get("force"),
+                                        message.get("date"))))
         elif kind == "brief.edit":
             # The owner's rewrite of that text; answered as the text itself.
             await self.private(connection, "brief.read", lambda: self.edit_brief(
@@ -722,7 +725,7 @@ class Gateway:
         elif kind == "work":
             # One local-model summary per repository committed to today (brief.work).
             self._background(self.private(
-                connection, "work.read", lambda: self.read_work(client)))
+                connection, "work.read", lambda: self.read_work(client, message.get("date"))))
         elif kind == "mail.rank":
             # Which mail the local model would show first (brief.important).
             self._background(self.private(
@@ -1001,11 +1004,15 @@ class Gateway:
         # the turn's speaker task run ahead of `run_chat` returning.
         talks.save(self._talk_id, list(self.state.messages))
 
-    def read_morning(self, client: _Client) -> dict:
+    def read_morning(self, client: _Client, when=None) -> dict:
         # Every coding agent's child holds the surface token and reaches this
         # socket: the owner's inbox is not theirs to read.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the mail")
+        past = day.parse_date(when)
+        if past:
+            # Mail has no history: a past day never asks the engine for it.
+            return morning.read(past=past)
         try:
             engine = sources.engine_mail(self.config)
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
@@ -1037,14 +1044,18 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not answer a suggestion")
         return prospects.answer(event_id, status)
 
-    def read_day(self, client):
+    def read_day(self, client, when=None):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the day")
-        return day.read()
+        past = day.parse_date(when)
+        return day.read(day.noon(past) if past else None)
 
-    def review_memory(self, client):
+    def review_memory(self, client, when=None):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not review the facts")
+        past = day.parse_date(when)
+        if past:
+            return {"date": past.isoformat(), **facts.review(day.noon(past).timestamp())}
         return facts.review()
 
     def archive_memory(self, client, texts, restore, seen=None):
@@ -1072,10 +1083,13 @@ class Gateway:
             return proposals.listing()
         return proposals.act(message.get("id"), message.get("action"))
 
-    def read_brief(self, client, part, force):
+    def read_brief(self, client, part, force, when=None):
         # The model reads the owner's private files and mail: the cockpit alone.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the brief")
+        if past := day.parse_date(when):
+            # A day that is over is read from the cache and never written: no model call.
+            return brief.past(part, day.noon(past))
         return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
 
     def edit_brief(self, client, part, text):
@@ -1084,10 +1098,15 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not edit the brief")
         return brief.edit(part, text)
 
-    def read_work(self, client):
+    def read_work(self, client, when=None):
         # Commit text is the owner's, and it spends the local model: the cockpit alone.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the work")
+        if past := day.parse_date(when):
+            # The summaries a past day kept; the model is not asked for the rest.
+            kept = brief.work_cached(day.noon(past)) or {}
+            return {"date": past.isoformat(), "repos": kept.get("repos") or {},
+                    "overall": kept.get("overall") or ""}
         return brief.work(token_for(self.config.tokens, SURFACE))
 
     def rank_mail(self, client):

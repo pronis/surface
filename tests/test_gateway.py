@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date
 
 import pytest
 from websockets.asyncio.client import connect
@@ -999,3 +1000,58 @@ async def test_only_the_cockpit_answers_a_suggested_event(tmp_path, monkeypatch,
         assert [e["id"] for e in answer["value"]["accepted"]] == ["e1"] and stored == "accepted"
     else:
         assert "may not answer a suggestion" in answer["value"]["error"] and stored == "pending"
+
+
+async def ask_over_the_socket(message, token=TOKEN):
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps(message))
+            return json.loads(await asyncio.wait_for(ws.recv(), 5))
+
+
+@pytest.mark.parametrize("kind", ["morning", "day", "brief", "memory.review", "work"])
+@pytest.mark.parametrize(("date", "refusal"), [
+    ("7/10/2026", "YYYY-MM-DD"), ("2026-02-30", "not a day"),
+    ("2999-01-01", "in the future"), (20261007, "YYYY-MM-DD")])
+async def test_a_bad_date_is_refused_before_anything_is_read(monkeypatch, kind, date, refusal):
+    """The date is a client's word: a bad one never reaches a reader or the model."""
+    def never(*args, **kwargs):
+        raise AssertionError("a refused date must not read anything")
+
+    for module, name in ((day, "read"), (brief, "read"), (brief, "past"), (brief, "work"),
+                         (morning, "read"), (facts, "review"), (sources, "engine_mail")):
+        monkeypatch.setattr(module, name, never)
+    answer = await ask_over_the_socket({"type": kind, "part": "dusk", "date": date})
+    assert refusal in answer["value"]["error"]
+
+
+async def test_a_past_day_is_read_from_the_cache_and_asks_no_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    brief._put("2026-10-07", "dusk", {"text": "Kept.", "at": "2026-10-07T22:00:00+00:00"})
+
+    def never(*args, **kwargs):
+        raise AssertionError("a past day must not generate")
+
+    monkeypatch.setattr(brief, "read", never)
+    monkeypatch.setattr(brief, "work", never)
+    monkeypatch.setattr(brief, "chat", never)
+    monkeypatch.setattr(sources, "engine_mail", never)
+    answer = await ask_over_the_socket({"type": "brief", "part": "dusk", "date": "2026-10-07"})
+    assert answer["value"] == {"part": "dusk", "date": "2026-10-07", "text": "Kept.",
+                               "cached": True}
+    answer = await ask_over_the_socket({"type": "work", "date": "2026-10-07"})
+    assert answer["value"] == {"date": "2026-10-07", "repos": {}, "overall": ""}
+
+
+async def test_a_past_morning_leaves_the_mail_out(monkeypatch):
+    seen = []
+    monkeypatch.setattr(morning, "read", lambda *args, **kwargs: seen.append(kwargs) or {"ok": 1})
+    monkeypatch.setattr(sources, "engine_mail", lambda config: pytest.fail("mail has no history"))
+    answer = await ask_over_the_socket({"type": "morning", "date": "2026-10-07"})
+    assert answer["value"] == {"ok": 1}
+    assert seen == [{"past": date(2026, 10, 7)}]

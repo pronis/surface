@@ -12,32 +12,41 @@
           "surface": "dawn",
           "x": 0,
           "y": 0,
-          "w": 5,
-          "h": 12
-        },
-        {
-          "surface": "inbox",
-          "x": 5,
-          "y": 0,
-          "w": 4,
+          "w": 7,
           "h": 12
         },
         {
           "surface": "mail",
-          "x": 9,
+          "x": 7,
           "y": 0,
-          "w": 3,
+          "w": 5,
           "h": 7
         },
         {
           "surface": "agenda",
-          "x": 9,
+          "x": 7,
           "y": 7,
-          "w": 3,
+          "w": 5,
           "h": 5
         }
       ],
-      "description": "Where the day starts: the clock and greeting, what waits on you in the Inbox, the night's mail and today's agenda."
+      "description": "Where the day starts: the clock and greeting, the night's mail with what waits on you in the Inbox, and today's agenda."
+    },
+    {
+      "id": "inbox",
+      "title": "Inbox",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "inbox",
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 12
+        }
+      ],
+      "description": "The conversations waiting on you, side by side, each with a reply the local model drafted for you to edit, copy and send yourself."
     },
     {
       "id": "setup",

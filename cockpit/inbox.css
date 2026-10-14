@@ -5,8 +5,14 @@
 
 .inbox { font-size: var(--fs-2); }
 .inbox .reader-note:empty { display: none; }
-.inbox-list, .inbox-done { display: flex; flex-direction: column; gap: 8px; margin: 0 21px 0 0; padding: 0; list-style: none; }
-.inbox-list .empty { margin: 4px 0; }
+/* The waiting cards sit side by side as the page allows, each at least 380px
+   wide, so several conversations are read at once rather than scrolled through. */
+.inbox-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  align-items: start; gap: 8px; margin: 0 21px 0 0;
+}
+.inbox-done { display: flex; flex-direction: column; gap: 8px; margin: 0 21px 0 0; padding: 0; list-style: none; }
+.inbox-list .empty { grid-column: 1 / -1; margin: 4px 0; }
 
 .inbox-prefs, .inbox-handled { margin: 0 21px 8px 0; }
 .inbox-handled { margin-top: 10px; }

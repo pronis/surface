@@ -198,7 +198,9 @@ function aboutLine(thread) {
   field.type = "text";
   field.maxLength = 500;
   field.value = thread.about || "";
-  field.placeholder = `Who is ${thread.who} to you? The draft takes its tone from this.`;
+  field.placeholder = `Who is ${thread.who} to you?`;
+  field.title = "A note for the draft's tone, e.g. 'my manager, keep it short'."
+    + " One note covers this name in every app.";
   field.setAttribute("aria-label", `About ${thread.who}`);
   field.onchange = () => {
     if (field.value.trim() === (thread.about || "")) return;

@@ -34,6 +34,7 @@ def inbox_in_tmp(monkeypatch, tmp_path):
     waited for."""
     monkeypatch.setenv("HAI_INBOX_DIR", str(tmp_path / "inbox"))
     monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    monkeypatch.setenv("HAI_BRIDGES_FILE", str(tmp_path / "bridges"))
     monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 0.0)
 
     def no_model(*_args, **_kwargs):

@@ -1416,7 +1416,8 @@ class Gateway:
             self._matrix_notices[event_id] = events[0]["timestamp"]
             self._matrix_dot.add(event_id)
             await self.set_matrix_unread(len(self._matrix_dot))
-        await self._inbox_take({**data, "summary": summary, "body": body})
+        # `who` is the sender's localpart: a bridge's ghost names its network (inbox.py).
+        await self._inbox_take({**data, "summary": summary, "body": body, "sender": who})
 
     async def matrix_opened(self, client: _Client) -> None:
         """The owner opened Messages: everything until now counts as seen for the dot.

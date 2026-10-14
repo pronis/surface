@@ -392,6 +392,75 @@ JOBS_VIEW = {
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0},
 }
+#: What the fake gateway answers {type:"inbox"} with (inbox.py's View): a waiting
+#: thread from someone the owner put first with a draft, one the model is still
+#: drafting, and one already handled. Markup in a message proves it renders as
+#: text. `inbox_frames` is every inbox.* request the page sent; the fake applies
+#: drafts, done and reopen to INBOX_STATE so the next answer shows them.
+_NOW = time.time()
+INBOX_VIEW = {
+    "waiting": 2,
+    "threads": [
+        {"id": 7, "app": "Signal", "who": "Grace", "state": "waiting", "priority": True,
+         "messages": [{"at": _NOW - 3600, "text": "Are we still on for <b>Friday</b>?"},
+                      {"at": _NOW - 3000, "text": "Thursday works too.", "from_me": True},
+                      {"at": _NOW - 600, "text": "Great, see you then <img src=x onerror=alert(1)>"}],
+         "draft": "See you Friday!", "drafting": False, "edited": False, "draft_error": None,
+         "stale": False, "replied_text": None, "first_at": _NOW - 3600, "last_at": _NOW - 600,
+         "open": {"kind": "desktop"}},
+        {"id": 8, "app": "Signal", "who": "Book club", "state": "waiting", "priority": False,
+         "messages": [{"at": _NOW - 300, "text": "Who brings the cake?"}],
+         "draft": None, "drafting": True, "edited": False, "draft_error": None,
+         "stale": False, "replied_text": None, "first_at": _NOW - 300, "last_at": _NOW - 300,
+         "open": {"kind": "desktop"}},
+        {"id": 3, "app": "Thunderbird Mail", "who": "Linus", "state": "replied",
+         "priority": False, "messages": [{"at": _NOW - 86400, "text": "Patch attached."}],
+         "draft": None, "drafting": False, "edited": False, "draft_error": None,
+         "stale": False, "replied_text": "Thanks, merged.", "first_at": _NOW - 86400,
+         "last_at": _NOW - 80000, "open": {"kind": None}},
+    ],
+    "apps": [
+        {"name": "HAI OS", "on": False, "draft": False, "installed": False, "messaging": False,
+         "seen": 12, "last_at": _NOW - 60},
+        {"name": "Thunderbird Mail", "on": True, "draft": False, "installed": True,
+         "messaging": False, "seen": 4, "last_at": _NOW - 80000},
+        {"name": "Signal", "on": True, "draft": True, "installed": True, "messaging": True,
+         "seen": 9, "last_at": _NOW - 300},
+    ],
+    "people": ["Grace"],
+    "draft_enabled": True,
+}
+INBOX_STATE = json.loads(json.dumps(INBOX_VIEW))
+inbox_frames: list[dict] = []
+
+
+def inbox_answer(message: dict) -> tuple[str, dict]:
+    """The fake gateway's inbox.*: the request applied to INBOX_STATE, answered."""
+    kind = message["type"]
+    if kind != "inbox":
+        inbox_frames.append(message)
+    if kind == "inbox.open":
+        return "inbox.opened", {"ok": True, "how": "desktop"}
+    threads = {t["id"]: t for t in INBOX_STATE["threads"]}
+    thread = threads.get(message.get("id"))
+    if kind == "inbox.prefs":
+        INBOX_STATE["apps"] = [{**a, **next((p for p in message["apps"] if p["name"] == a["name"]), {})}
+                               for a in INBOX_STATE["apps"]]
+        INBOX_STATE["people"] = list(message["people"])
+    elif kind == "inbox.draft" and thread:
+        thread.update(draft=message["text"], edited=True)
+    elif kind == "inbox.redraft" and thread:
+        thread.update(drafting=True, draft=None)
+    elif kind == "inbox.done" and thread:
+        thread.update(state=message["how"], replied_text=message.get("text"))
+    elif kind == "inbox.reopen" and thread:
+        thread.update(state="waiting", replied_text=None)
+    elif kind != "inbox":
+        return "inbox.read", {"error": f"no such thread {message.get('id')!r}"}
+    INBOX_STATE["waiting"] = sum(t["state"] == "waiting" for t in INBOX_STATE["threads"])
+    return "inbox.read", json.loads(json.dumps(INBOX_STATE))
+
+
 def _ago(hours: float) -> str:
     return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
 
@@ -437,6 +506,12 @@ MORNING_VIEW = {
     "links": [{"label": "Prospects", "href": "obsidian://open?vault=v&file=Prospects"},
               {"label": "Sources", "library": "instructions"},
               {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
+    # morning.py's `inbox`: the Inbox's waiting threads, as "Waiting on you" lists them.
+    "inbox": {"waiting": 2, "threads": [
+        {"id": 7, "app": "Signal", "who": "Grace", "since": _NOW - 3600,
+         "preview": "Great, see you then <img src=x onerror=alert(1)>"},
+        {"id": 8, "app": "Signal", "who": "Book club", "since": _NOW - 300,
+         "preview": "Who brings the cake?"}]},
 }
 #: The answers the page sent the fake gateway ({type:"prospects.answer"}).
 PROSPECT_ANSWERS: list[tuple[str, str]] = []
@@ -725,6 +800,8 @@ class Handler(BaseHTTPRequestHandler):
         "/morning.css": "morning.css",
         "/proposals.js": "proposals.js",
         "/proposals.css": "proposals.css",
+        "/inbox.js": "inbox.js",
+        "/inbox.css": "inbox.css",
         "/chat.js": "chat.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
@@ -904,6 +981,12 @@ class Handler(BaseHTTPRequestHandler):
                 LAYOUT_GATE.wait(20)
                 reply = {"type": "CUSTOM", "name": "layout.read",
                          "value": {"layout": LAYOUT_ANSWER[0]}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft",
+                                       "inbox.done", "inbox.reopen", "inbox.open"):
+                name, value = inbox_answer(message)
+                reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("jobs", "jobs.save"):
@@ -2132,7 +2215,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen", "research-list", "jobs-list"]
+            "terminal-screen", "research-list", "jobs-list", "inbox-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -3253,6 +3336,116 @@ def main() -> int:
         if not explained or "quiet work" not in explained:
             return fail(f"How dreaming works did not open the dreaming page: {explained!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
+        # The Inbox: the fixture's threads as cards (strangers' markup as text,
+        # the owner's own reply marked), an edit leaving once as inbox.draft, and
+        # the approve button copying the edited reply, sending inbox.done and
+        # opening the app. A push asks again; a Morning row lands on the card.
+        inbox_js = ("(() => ({cards: [...document.querySelectorAll('#inbox-list .inbox-card')]"
+                    ".map(c => c.querySelector('.inbox-who').textContent),"
+                    " handled: [...document.querySelectorAll('#inbox-handled-list .inbox-who')]"
+                    ".map(w => w.textContent),"
+                    " count: document.getElementById('inbox-count').textContent,"
+                    " injected: document.querySelectorAll('#inbox img, #inbox-list b b').length,"
+                    " texts: [...document.querySelectorAll('#inbox-list .inbox-msg-text')]"
+                    ".map(t => t.textContent),"
+                    " mine: [...document.querySelectorAll('#inbox-list .inbox-msg.me .inbox-msg-who')]"
+                    ".map(w => w.textContent),"
+                    " replies: [...document.querySelectorAll('#inbox-list .inbox-reply')]"
+                    ".map(r => [r.value, r.placeholder, r.readOnly]),"
+                    " approve: [...document.querySelectorAll('#inbox-list .inbox-approve')]"
+                    ".map(b => [b.textContent, b.disabled]),"
+                    " apps: [...document.querySelectorAll('#inbox-apps .inbox-switch b')]"
+                    ".map(b => b.textContent),"
+                    " waiting: [...document.querySelectorAll('#waiting-list .waiting-row .mail-from')]"
+                    ".map(w => w.textContent),"
+                    " tab: document.querySelector('#modes button[data-mode=\"board\"]')"
+                    "?.dataset.waiting || null}))()")
+        inbox = until(lambda: cdp.evaluate(inbox_js), lambda v: v["cards"] == ["Grace", "Book club"], 5)
+        if inbox["cards"] != ["Grace", "Book club"] or inbox["handled"] != ["Linus"] \
+                or inbox["count"] != "2":
+            return fail(f"the inbox panel did not list the fixture's threads: {inbox}")
+        if inbox["injected"] or "Great, see you then <img src=x onerror=alert(1)>" not in inbox["texts"]:
+            return fail(f"a message's markup was rendered as HTML in the inbox: {inbox}")
+        if inbox["mine"] != ["You"]:
+            return fail(f"the owner's own earlier reply is not marked as his: {inbox}")
+        if inbox["replies"] != [["See you Friday!", "Write a reply…", False],
+                                ["", "Drafting with the local model…", True]]:
+            return fail(f"the drafts are not in their reply boxes: {inbox['replies']}")
+        if inbox["approve"] != [["Copy reply & open Signal", False], ["Copy reply & open Signal", True]]:
+            return fail(f"the approve buttons are not armed by their drafts: {inbox['approve']}")
+        if inbox["apps"][:1] != ["Signal"] or sorted(inbox["apps"]) != ["HAI OS", "Signal", "Thunderbird Mail"]:
+            return fail(f"the inbox's app list is not messaging apps first: {inbox['apps']}")
+        if inbox["waiting"] != ["Grace", "Book club"] or inbox["tab"] != "2":
+            return fail(f"the waiting count or Waiting on you did not follow the inbox: {inbox}")
+        cdp.evaluate("[...document.querySelectorAll('#inbox-apps .inbox-pref')]"
+                     ".find(r => r.querySelector('b').textContent === 'HAI OS')"
+                     ".querySelector('.inbox-switch input').click()")
+        prefs = until(lambda: [f for f in inbox_frames if f["type"] == "inbox.prefs"], bool, 5)
+        hai_os = next((a for a in (prefs[-1]["apps"] if prefs else []) if a["name"] == "HAI OS"), None)
+        if not prefs or hai_os != {"name": "HAI OS", "on": True, "draft": False} \
+                or prefs[-1]["people"] != ["Grace"]:
+            return fail(f"switching HAI OS on sent no inbox.prefs: {prefs}")
+        edited = "See you Friday at 8 <3"
+        cdp.evaluate("(() => { const r = document.querySelector('#inbox-list .inbox-card[data-id=\"7\"]"
+                     " .inbox-reply'); r.value = " + json.dumps(edited) + ";"
+                     " r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); })()")
+        drafts = until(lambda: [f for f in inbox_frames if f["type"] == "inbox.draft"], bool, 5)
+        if drafts != [{"type": "inbox.draft", "id": 7, "text": edited}]:
+            return fail(f"editing the draft did not leave once as inbox.draft: {drafts}")
+        cdp.evaluate("(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard',"
+                     " {configurable: true, value: {writeText: (t) => { window.__copied.push(t);"
+                     " return Promise.resolve(); }}}); })()")
+        until(lambda: cdp.evaluate("document.querySelector('#inbox-list .inbox-card[data-id=\"7\"]"
+                                   " .inbox-reply')?.value"), lambda v: v == edited, 5)
+        cdp.evaluate("document.querySelector('#inbox-list .inbox-card[data-id=\"7\"] .inbox-approve')"
+                     ".click()")
+        done = until(lambda: [f for f in inbox_frames if f["type"] in ("inbox.done", "inbox.open")],
+                     lambda v: len(v) == 2, 5)
+        if done != [{"type": "inbox.done", "id": 7, "how": "replied", "text": edited},
+                    {"type": "inbox.open", "id": 7}]:
+            return fail(f"approving did not send inbox.done with the edited reply, then open: {done}")
+        copied = cdp.evaluate("window.__copied")
+        if copied != [edited]:
+            return fail(f"approving did not copy the edited reply: {copied}")
+        after = until(lambda: cdp.evaluate(inbox_js), lambda v: v["cards"] == ["Book club"], 5)
+        if after["cards"] != ["Book club"] or "Grace" not in after["handled"] \
+                or after["waiting"] != ["Book club"] or after["tab"] != "1":
+            return fail(f"the replied thread did not move under Handled: {after}")
+        asked = page_frames[-1].count("inbox")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "inbox.changed", "waiting": 1}).encode(),
+                   mask=False)
+        if until(lambda: page_frames[-1].count("inbox"), lambda n: n > asked, 5) <= asked:
+            return fail("an inbox.changed push did not ask for the inbox again")
+        # From the Morning page's row to the card, on the page that holds the panel.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
+        cdp.evaluate("document.querySelector('#waiting-list .waiting-row').click()")
+        landed = until(lambda: cdp.evaluate(
+            "({mode: document.body.dataset.mode, found: !!document.querySelector("
+            "'#inbox-list .inbox-card[data-id=\"8\"].found')})"),
+            lambda v: v["mode"] == "board" and v["found"], 5)
+        if landed != {"mode": "board", "found": True}:
+            return fail(f"a Waiting on you row did not open its thread in the Inbox: {landed}")
+        cdp.evaluate("[...document.querySelectorAll('#inbox-handled-list .inbox-done-row')]"
+                     ".find(r => r.querySelector('.inbox-who').textContent === 'Grace')"
+                     ".querySelector('.inbox-reopen').click()")
+        reopened = until(lambda: cdp.evaluate(inbox_js), lambda v: v["cards"] == ["Grace", "Book club"], 5)
+        if reopened["cards"] != ["Grace", "Book club"] or inbox_frames[-1] != {"type": "inbox.reopen", "id": 7}:
+            return fail(f"Reopen did not put the thread back with the waiting ones: {reopened}")
+        cdp.evaluate("document.getElementById('inbox-prefs').open = true;"
+                     " document.getElementById('inbox-handled').open = true;"
+                     " document.querySelector('[data-surface=\"inbox\"]').scrollIntoView()")
+        time.sleep(0.3)
+        inbox_shot = shot.with_name("cockpit-selftest-inbox.png")
+        inbox_shot.write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.getElementById('inbox-prefs').open = false;"
+                     " document.getElementById('inbox-handled').open = false;"
+                     " document.querySelector('main').scrollTop = 0")
+        print("ok inbox     2 waiting cards + 1 handled, prefs saved, edit sent as inbox.draft, "
+              "approve copied it, sent inbox.done replied and opened Signal, a push re-asked, "
+              f"a Waiting on you row landed on its card, Reopen put it back ({inbox_shot})",
+              flush=True)
         # A panel the library names (`panels` in library.py) carries a button on
         # its heading that opens that document in the same reader.
         doc_btn = until(lambda: cdp.evaluate(

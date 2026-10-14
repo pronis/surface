@@ -199,6 +199,13 @@
           "y": 39,
           "w": 4,
           "h": 5
+        },
+        {
+          "surface": "inbox",
+          "x": 4,
+          "y": 39,
+          "w": 8,
+          "h": 8
         }
       ],
       "description": "How the whole box is doing: its parts, its models, its memory and what it spent."
@@ -478,6 +485,7 @@
     "audit": "Rules the engine saw fire, by type; empty is the intended state.",
     "dawn": "The day's opening: the clock, a greeting, the day's direction and, in the evening, the journal.",
     "mail": "Mail that arrived, read from Thunderbird.",
+    "inbox": "Messages from the apps and people you picked, each with a reply the local model drafted for you to edit, copy and send yourself.",
     "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
     "messages": "Messages with people over the box's own chat server."
   }

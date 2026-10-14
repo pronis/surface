@@ -12,25 +12,32 @@
           "surface": "dawn",
           "x": 0,
           "y": 0,
-          "w": 7,
+          "w": 5,
+          "h": 12
+        },
+        {
+          "surface": "inbox",
+          "x": 5,
+          "y": 0,
+          "w": 4,
           "h": 12
         },
         {
           "surface": "mail",
-          "x": 7,
+          "x": 9,
           "y": 0,
-          "w": 5,
+          "w": 3,
           "h": 7
         },
         {
           "surface": "agenda",
-          "x": 7,
+          "x": 9,
           "y": 7,
-          "w": 5,
+          "w": 3,
           "h": 5
         }
       ],
-      "description": "Where the day starts: the clock and greeting, the night's mail and today's agenda."
+      "description": "Where the day starts: the clock and greeting, what waits on you in the Inbox, the night's mail and today's agenda."
     },
     {
       "id": "setup",
@@ -286,6 +293,7 @@
     "audit": "Rules the engine saw fire, by type; empty is the intended state.",
     "dawn": "The day's opening: the clock, a greeting, the day's direction and, in the evening, the journal.",
     "mail": "Mail that arrived, read from Thunderbird.",
+    "inbox": "Messages from the apps and people you picked, each with a reply the local model drafted for you to edit, copy and send yourself.",
     "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
     "messages": "Messages with people over the box's own chat server."
   }

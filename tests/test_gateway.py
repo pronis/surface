@@ -735,7 +735,7 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert answer["name"] == "morning.read"
     if allowed:
-        assert answer["value"] == {"owner": "Ada", "mail": {}}
+        assert answer["value"]["owner"] == "Ada" and answer["value"]["mail"] == {}
     else:
         assert "may not read the mail" in answer["value"]["error"]
 

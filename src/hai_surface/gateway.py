@@ -6,10 +6,12 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import functools
 import hmac
 import json
 import logging
 import re
+import sqlite3
 import time
 import uuid
 from collections import deque
@@ -28,6 +30,7 @@ from hai_surface import (
     dbus_daemon,
     dial,
     facts,
+    inbox,
     jobs,
     layout,
     library,
@@ -67,6 +70,12 @@ CLIENT_QUEUE = 256
 # once the recording stops. It is a fraction of a second of work; past this the
 # process is not answering and the batch engine takes the utterance instead.
 STREAM_DRAIN_S = 5.0
+# What the Inbox panel may ask; each is answered with the panel's whole view.
+INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
+                 "inbox.reopen")
+# How long a conversation must stay quiet before its reply is drafted, so a burst
+# of messages is answered once rather than once per message.
+INBOX_SETTLE_S = 5.0
 
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
@@ -284,11 +293,20 @@ class Gateway:
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
+        # The Inbox (inbox.py): the owner's chosen conversations, kept until handled.
+        # One drafting task at a time, since the local model serves one slot;
+        # `_inbox_more` is a kick that landed while it was finishing.
+        self.inbox = inbox.Inbox()
+        self._inbox_task: asyncio.Task | None = None
+        self._inbox_more = False
 
     # -- ingest -------------------------------------------------------------
 
     async def ingest_bus(self, payload: dict) -> list[dict]:
-        return await self.emit(self.translator.bus(payload))
+        events = await self.emit(self.translator.bus(payload))
+        if payload.get("type") == "notification" and isinstance(payload.get("data"), dict):
+            await self._inbox_take(payload["data"])
+        return events
 
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
         return await self.emit(self.translator.chat_chunk(chunk))
@@ -466,6 +484,12 @@ class Gateway:
                 await connection.send(json.dumps(ev))
             if client.principal == COCKPIT and self.matrix_unread:
                 await connection.send(json.dumps(self._unread_frame()))
+            if client.principal == COCKPIT:
+                # Like the Messages dot: only while something waits, so a page assumes 0.
+                frame = await self._inbox_frame()
+                if frame["waiting"]:
+                    await connection.send(json.dumps(frame))
+                self._inbox_kick()
             pump = asyncio.create_task(self._pump(connection, client))
             try:
                 async for raw in connection:
@@ -531,6 +555,16 @@ class Gateway:
             client.offer({"type": "RESYNC"})
         elif kind == "chat" and self._chat is not None:
             await self.run_chat(message)
+        elif kind in INBOX_ACTIONS:
+            # The owner's conversations and his replies to them: the cockpit's alone,
+            # answered privately, and never an event, so never in the session log.
+            await self.private(connection, "inbox.read",
+                               lambda: self.inbox_act(client, message))
+            await self._inbox_push()
+            self._inbox_kick()
+        elif kind == "inbox.open":
+            await self.private(connection, "inbox.opened",
+                               lambda: self.inbox_open(client, message.get("id")))
         elif kind == "approval":
             await self.resolve_approval(message)
         elif kind == "held.answer":
@@ -969,7 +1003,11 @@ class Gateway:
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             # The engine down or refusing leaves Thunderbird's accounts on the page.
             engine = {"error": str(exc)}
-        return morning.read(engine)
+        try:
+            waiting = self.inbox.morning()
+        except (OSError, sqlite3.Error) as exc:
+            waiting = {"error": str(exc), "waiting": 0, "threads": []}
+        return {**morning.read(engine), "inbox": waiting}
 
     def connect_mail(self, client: _Client, message: dict) -> dict:
         # The same principal as the read: an agent holding the surface token must
@@ -1302,6 +1340,7 @@ class Gateway:
             self._matrix_notices[event_id] = events[0]["timestamp"]
             self._matrix_dot.add(event_id)
             await self.set_matrix_unread(len(self._matrix_dot))
+        await self._inbox_take({**data, "summary": summary, "body": body})
 
     async def matrix_opened(self, client: _Client) -> None:
         """The owner opened Messages: everything until now counts as seen for the dot.
@@ -1319,6 +1358,87 @@ class Gateway:
                                    name="notification.seen", value={"key": key})])
         self._matrix_dot -= event_ids
         await self.set_matrix_unread(len(self._matrix_dot))
+
+    # -- the Inbox (inbox.py) -----------------------------------------------
+
+    async def _inbox_take(self, data: dict) -> None:
+        """File one notification in the Inbox, if its app or sender is chosen. A
+        broken store must never cost the notification itself, which already went out."""
+        try:
+            thread = await asyncio.to_thread(self.inbox.take, data)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("inbox: notification not filed: %s", exc)
+            return
+        if thread is not None:
+            await self._inbox_push()
+            self._inbox_kick()
+
+    async def _inbox_frame(self) -> dict:
+        try:
+            waiting = await asyncio.to_thread(self.inbox.waiting_count)
+        except (OSError, sqlite3.Error):
+            waiting = 0
+        return {"type": "inbox.changed", "waiting": waiting}
+
+    async def _inbox_push(self) -> None:
+        """The waiting count to every cockpit socket. Not `emit`: a badge, not something
+        that happened, and the conversations it counts stay out of the log."""
+        frame = await self._inbox_frame()
+        for client in self._clients:
+            if client.principal == COCKPIT:
+                client.offer(frame)
+
+    def _inbox_kick(self) -> None:
+        self._inbox_more = True
+        if self._inbox_task is None or self._inbox_task.done():
+            self._inbox_task = asyncio.create_task(self._inbox_drafts())
+
+    async def _inbox_drafts(self) -> None:
+        """Draft every reply that is due, one at a time, then stop. A conversation
+        still moving is waited out first, so a burst is answered once. A kick that
+        lands while this runs is seen before it returns: nothing between the last
+        look and the return yields to the loop."""
+        while True:
+            self._inbox_more = False
+            try:
+                job = await asyncio.to_thread(self.inbox.next_draft)
+                if job is not None and job["quiet_s"] < INBOX_SETTLE_S:
+                    await asyncio.sleep(INBOX_SETTLE_S - job["quiet_s"])
+                    self._inbox_more = True
+                elif job is not None:
+                    ask = functools.partial(inbox.chat, token_for(self.config.tokens, SURFACE))
+                    await asyncio.to_thread(self.inbox.draft, job, ask)
+                    await self._inbox_push()
+                    self._inbox_more = True
+            except (OSError, sqlite3.Error, KeyError) as exc:
+                logger.warning("inbox: drafting stopped: %s", exc)
+                return
+            if not self._inbox_more:
+                return
+
+    def inbox_act(self, client: _Client, message: dict) -> dict:
+        # A coding agent holds the surface token and reaches this socket: the owner's
+        # conversations, and what he answers in them, are not its to read or write.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not use the inbox")
+        kind, thread = message.get("type"), message.get("id")
+        if kind == "inbox.prefs":
+            self.inbox.save_prefs(message.get("apps"), message.get("people"))
+        elif kind == "inbox.draft":
+            self.inbox.edit(thread, message.get("text"))
+        elif kind == "inbox.redraft":
+            self.inbox.redraft(thread)
+        elif kind == "inbox.done":
+            self.inbox.done(thread, message.get("how"), message.get("text"))
+        elif kind == "inbox.reopen":
+            self.inbox.reopen(thread)
+        return self.inbox.view()
+
+    def inbox_open(self, client: _Client, thread: object) -> dict:
+        # It starts a program on the owner's desktop: the cockpit's alone.
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not open an app")
+        return self.inbox.open_app(thread)
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

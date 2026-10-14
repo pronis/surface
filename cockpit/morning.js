@@ -11,7 +11,10 @@
                                                      mark?}]}]},
                                today:{events:[{title, all_day, start, end}],
                                       tasks:[{text, due, overdue}]},
-                               weather:{temp, sky, high, low, rain, sunset}|null}
+                               weather:{temp, sky, high, low, rain, sunset}|null,
+                               inbox:{waiting, threads:[{id, app, who, since, preview}]}}
+   `inbox` is the Inbox's waiting threads (at most 8), drawn above the mail as
+   "Waiting on you"; a row opens its thread in the Inbox panel (inbox.js).
    Mail is strangers' text: textContent only, never innerHTML. A row opens its
    body (plain text, cut by the gateway) in the reader overlay; an unread one
    with `mark` (an engine account) is marked read on its server as it opens:
@@ -155,6 +158,8 @@ let journalPending = 0;
 // Set by a conflict: only typing again saves over the Obsidian edit.
 let journalConflict = false;
 let journalTimer = 0;
+// Set once inbox.js has announced a thread list: fresher than morning.read's `inbox`.
+let inboxLive = false;
 const JOURNAL_IDLE_MS = 1500;
 const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
@@ -615,6 +620,41 @@ function renderMail(mail) {
   ].filter(Boolean).join(" ");
 }
 
+/* "Waiting on you": the Inbox's threads nobody has answered yet, one line each
+   (app · who · how long · the last message), above the mail. morning.read
+   carries them as `inbox`; inbox.js re-announces them on every change (hai:inbox)
+   so the list never waits for this page's own refresh. A click opens the
+   thread in the Inbox panel, on whichever page holds it. Strangers' text:
+   textContent only. Nothing waiting draws nothing. */
+function renderWaiting(inbox) {
+  const list = $("waiting-list");
+  const threads = inbox?.threads || [];
+  list.hidden = !(inbox?.waiting > 0) || !threads.length;
+  if (list.hidden) { list.replaceChildren(); return; }
+  const more = inbox.waiting - threads.length;
+  const items = [node("li", "mail-section", `Waiting on you · ${inbox.waiting}`)];
+  threads.forEach((t, i) => {
+    const li = node("li", "mail-row new waiting-row");
+    li.style.setProperty("--i", String(i));
+    const top = node("div", "mail-top");
+    const since = Number.isFinite(t.since) ? ago(Date.now() - t.since * 1000) : "";
+    top.append(node("span", "mail-acct waiting-app", t.app), node("b", "mail-from", t.who),
+      node("time", "mail-when", since));
+    const bottom = node("div", "mail-bottom");
+    bottom.append(node("span", "mail-subject", t.preview || ""));
+    li.append(top, bottom);
+    li.tabIndex = 0;
+    li.setAttribute("role", "button");
+    li.title = "Open it in the Inbox";
+    const go = () => document.dispatchEvent(new CustomEvent("hai:inbox-focus", { detail: { id: t.id } }));
+    li.onclick = go;
+    li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+    items.push(li);
+  });
+  if (more > 0) items.push(node("li", "mail-note", `and ${more} more in the Inbox`));
+  list.replaceChildren(...items);
+}
+
 // shortcut: a refused mark shows nothing; the row turns unread again on the next
 // refresh. Answer mail.marked in app.js if that ever needs saying.
 function openMail(m, li) {
@@ -1030,6 +1070,9 @@ export function initMorning(sendFn) {
   new ResizeObserver(sizeRing).observe(ring.canvas.parentElement);
   sizeRing();
   requestAnimationFrame(draw);
+  // The Inbox's own answers keep "Waiting on you" current; once one has come,
+  // morning.read's copy (cached for its refresh) never paints over it.
+  document.addEventListener("hai:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
 
   const slider = $("deck-volume");
   slider.value = String(volume());
@@ -1121,6 +1164,7 @@ export function morningRead(value) {
   remember("morning", value);
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
   renderMail(value.mail);
+  if (value.inbox && !inboxLive) renderWaiting(value.inbox);
   send({ type: "mail.rank" });
   renderAgenda(value.today);
   renderProspects(value.prospects);

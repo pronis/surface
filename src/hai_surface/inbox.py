@@ -1,0 +1,614 @@
+"""The Inbox: messages from the apps and people the owner chose, kept until he
+has handled them, each with a reply the local model drafts for him to edit.
+
+Every desktop notification reaches the gateway (`dbus_daemon` / `dbus_notify`),
+and every Messages notice too (`matrix_notify`, through `announce_message`).
+`Inbox.take` sees each one. It records which app sent it, so the panel can
+offer every app the box has heard from beside the messaging apps installed
+here, and files it in a thread when its app is switched on or its sender is
+one of the owner's people. A thread is one conversation, keyed by app and the
+notification's summary (the contact or the group), and it stays `waiting`
+until the owner replies or dismisses it. That is the reminder: the Inbox panel
+and the Morning page show what is waiting for as long as it waits.
+
+A draft is one completion on the local model through hai-context as the
+`surface` principal with no `x-hai-escalate` header, the same road
+`brief.py` takes. The proxy only escalates on that header, so nothing anyone
+wrote to the owner ever reaches a paid or cloud model from here. The messages
+go in as `<data>` (`stages.data`) and the model is told they are never
+orders. Its answer is only ever text in an editable box: nothing here sends
+anything. The owner copies the reply and opens the app himself
+(`docs/inbox.md`, hai-os DECISIONS "The Inbox drafts, the owner sends").
+
+State lives in `$HAI_INBOX_DIR`, by default `$XDG_STATE_HOME/hai/inbox`:
+`inbox.db` (threads, messages, the apps heard from) and `prefs.json` (the
+owner's choices). Neither is synced: message text stays on the box that got it.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import html
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+from hai_surface import stages
+from hai_surface.terminal import _desktop_env
+
+DIR_ENV = "HAI_INBOX_DIR"
+OWNER_ENV = "HAI_OWNER_NAME"
+CONTEXT_URL = "http://127.0.0.1:18701"
+#: `hai-local` is the name every local caller routes by (RULES.md).
+MODEL = "hai-local"
+#: A sleeping llama-server loads its model on the first request.
+TIMEOUT_S = 300.0
+MAX_OUT_TOKENS = 220
+#: One notification's text as kept: enough for a chat message, not a document.
+MAX_TEXT = 2000
+#: What the model is shown, and what the panel lists, of one conversation.
+CONTEXT_MESSAGES = 10
+#: Older messages of a thread are dropped past this many.
+KEPT_MESSAGES = 50
+#: The same text again in the same thread within this window is the app
+#: re-raising its notification, not a second message.
+REPEAT_S = 60.0
+#: Handled threads the panel lists, and how far back.
+HANDLED_SHOWN = 20
+HANDLED_DAYS = 7
+#: Handled threads older than this are deleted with their messages.
+FORGET_DAYS = 30
+MAX_PERSON = 80
+MAX_PEOPLE = 50
+MAX_REPLY = 4000
+#: Waiting threads the Morning page lists.
+MORNING_SHOWN = 8
+PREVIEW_CHARS = 120
+
+#: The app name the gateway's Messages notices carry (`Gateway.announce_message`).
+MESSAGES_APP = "Messages"
+#: A Messages notice whose text could not be read (`matrix_notify.UNREAD`).
+UNREADABLE = "New message"
+#: Desktop-entry categories that make an app a messaging one.
+MESSAGING_CATEGORIES = {"instantmessaging", "chat", "email", "telephony"}
+#: Names that make an app a messaging one where its entry does not say so: web
+#: apps (a Mint or Brave web app is filed under Network) and the HAI Messages.
+MESSAGING_NAMES = {
+    "messages", "signal", "whatsapp", "telegram", "slack", "discord", "element",
+    "messenger", "teams", "microsoftteams", "skype", "matrix", "instagram", "wire",
+    "threema", "zulip", "mattermost", "rocketchat", "thunderbird", "thunderbirdmail",
+    "mail", "gmail", "outlook", "evolution", "geary", "kmail", "fractal", "nheko",
+}
+
+DRAFT_SYSTEM = (
+    "You draft a reply the owner may send in a chat. Write only the reply itself, short "
+    "and natural, in the language of the messages and as the owner would write it: no "
+    "quotes, no signature, no explanation, no options. If nothing needs answering, write "
+    "a brief friendly acknowledgement." + stages.DATA_RULE
+)
+
+# The markup the notification spec allows in a body (`body-markup`), and nothing
+# else: "Bob <bob@x.org>" or a "<" someone typed is text, not a tag.
+_TAG = re.compile(r"</?(?:b|i|u|s|em|strong|p|span)>|<a\s+href=[^<>]{0,300}>|</a>"
+                  r"|<img\s[^<>]{0,300}>|<br\s*/?>", re.IGNORECASE)
+_SPACES = re.compile(r"[ \t]+")
+_LEAD = re.compile(r"^\s*(?:reply|draft|answer|response)\s*:\s*", re.IGNORECASE)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS apps_seen (
+    name TEXT PRIMARY KEY, seen INTEGER NOT NULL, last_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS threads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app TEXT NOT NULL, who TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    draft TEXT, drafted_upto INTEGER NOT NULL DEFAULT 0,
+    edited INTEGER NOT NULL DEFAULT 0, draft_error TEXT,
+    replied_text TEXT, cinny TEXT,
+    first_at REAL NOT NULL, last_at REAL NOT NULL, handled_at REAL,
+    UNIQUE (app, who));
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    at REAL NOT NULL, text TEXT NOT NULL, from_me INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread, id);
+"""
+
+
+def inbox_dir() -> Path:
+    explicit = os.environ.get(DIR_ENV)
+    if explicit:
+        return Path(explicit).expanduser()
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "hai" / "inbox"
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def clean(text: object) -> str:
+    """A notification's text as plain lines: some apps send markup (the spec's
+    `body-markup`), and none of it may reach the page as anything but text."""
+    plain = html.unescape(_TAG.sub("", str(text or "")))
+    lines = [_SPACES.sub(" ", line).strip() for line in plain.splitlines()]
+    return "\n".join(line for line in lines if line)[:MAX_TEXT]
+
+
+@dataclass(frozen=True)
+class DesktopApp:
+    name: str
+    desktop_id: str
+    messaging: bool
+
+
+def _data_dirs() -> list[Path]:
+    home = Path(os.environ.get("XDG_DATA_HOME") or "~/.local/share").expanduser()
+    system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    extra = ["~/.local/share/flatpak/exports/share", "/var/lib/flatpak/exports/share",
+             "/var/lib/snapd/desktop"]
+    return [home, *(Path(p).expanduser() for p in [*system.split(":"), *extra] if p)]
+
+
+def _entry(path: Path) -> dict[str, str]:
+    """The `[Desktop Entry]` group's unlocalised keys."""
+    found: dict[str, str] = {}
+    group = ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        line = line.strip()
+        if line.startswith("["):
+            group = line
+            continue
+        if group == "[Desktop Entry]" and "=" in line and "[" not in line.split("=", 1)[0]:
+            key, _, value = line.partition("=")
+            found.setdefault(key.strip(), value.strip())
+    return found
+
+
+def is_messaging(name: str, categories: Iterable[str] = ()) -> bool:
+    cats = {c.strip().lower() for c in categories if c.strip()}
+    if cats & MESSAGING_CATEGORIES:
+        return True
+    key = _norm(name)
+    return key in MESSAGING_NAMES or _norm(name.split(" ")[0]) in MESSAGING_NAMES
+
+
+def installed_apps(dirs: Iterable[Path] | None = None) -> list[DesktopApp]:
+    """Every application installed for this user, from its desktop entries; the
+    first directory holding an id wins, as in the XDG lookup order."""
+    seen: dict[str, DesktopApp] = {}
+    for root in _data_dirs() if dirs is None else dirs:
+        folder = root / "applications"
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.desktop")):
+            desktop_id = path.name
+            if desktop_id in seen:
+                continue
+            entry = _entry(path)
+            if (entry.get("Type", "Application") != "Application"
+                    or entry.get("NoDisplay") == "true" or entry.get("Hidden") == "true"
+                    or not entry.get("Name")):
+                continue
+            seen[desktop_id] = DesktopApp(
+                entry["Name"], desktop_id,
+                is_messaging(entry["Name"], entry.get("Categories", "").split(";")))
+    return list(seen.values())
+
+
+def match_app(name: str, installed: Iterable[DesktopApp]) -> DesktopApp | None:
+    """The desktop entry a notification's app name stands for: its name, the first
+    word of its name ("Thunderbird" for "Thunderbird Mail"), or its id ("signal"
+    for `signal-desktop.desktop`)."""
+    key = _norm(name)
+    if not key:
+        return None
+    for app in installed:
+        stem = _norm(app.desktop_id.removesuffix(".desktop").removesuffix("-desktop"))
+        if key in (_norm(app.name), _norm(app.name.split(" ")[0]), stem):
+            return app
+    return None
+
+
+def chat(token: str, system: str, user: str) -> str:
+    """One completion through hai-context on the local model. The seam tests replace."""
+    response = httpx.post(
+        f"{CONTEXT_URL}/v1/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "model": MODEL,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "stream": False,
+            "max_tokens": MAX_OUT_TOKENS,
+            "temperature": 0.6,
+            # With thinking on, the model can answer into reasoning_content alone.
+            "chat_template_kwargs": {"enable_thinking": False},
+        },
+        timeout=TIMEOUT_S,
+    )
+    response.raise_for_status()
+    return str(response.json()["choices"][0]["message"].get("content") or "")
+
+
+def draft_prompt(app: str, who: str, messages: list[dict], owner: str | None) -> str:
+    lines = []
+    for m in messages:
+        stamp = time.strftime("%H:%M", time.localtime(m["at"]))
+        lines.append(f"[{stamp}] {'You' if m.get('from_me') else who}: {m['text']}")
+    head = f"App: {app}. Conversation: {who}."
+    if owner:
+        head += f" The owner, who will send the reply, is {owner}."
+    return "\n".join([head, "Write the owner's next message.",
+                      stages.data("conversation", "\n".join(lines))])
+
+
+def _unquote(text: str) -> str:
+    if len(text) >= 2 and (text[0], text[-1]) in (('"', '"'), ("'", "'"), ("“", "”")):
+        return text[1:-1].strip()
+    return text
+
+
+def tidy_reply(text: str) -> str:
+    """The model's answer as a reply: no "Reply:" label, no wrapping quotes, on
+    either side of the label."""
+    return _unquote(_LEAD.sub("", _unquote(text.strip())))[:MAX_REPLY]
+
+
+class Inbox:
+    def __init__(self, root: Path | None = None, *,
+                 scan: Callable[[], list[DesktopApp]] = installed_apps,
+                 clock: Callable[[], float] = time.time) -> None:
+        self.root = root or inbox_dir()
+        self._scan = scan
+        self._clock = clock
+        self._installed: tuple[float, list[DesktopApp]] | None = None
+
+    # -- storage ----------------------------------------------------------
+
+    @contextlib.contextmanager
+    def _db(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.root / "inbox.db", timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            conn.executescript(SCHEMA)
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _prefs_path(self) -> Path:
+        return self.root / "prefs.json"
+
+    def prefs(self) -> dict:
+        try:
+            raw = json.loads(self._prefs_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = {}
+        apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
+        people = [p for p in raw.get("people") or [] if isinstance(p, str)]
+        return {"apps": apps, "people": people}
+
+    def installed(self) -> list[DesktopApp]:
+        """The scan, kept a minute: the panel asks on every change."""
+        now = self._clock()
+        if self._installed is None or now - self._installed[0] > 60:
+            self._installed = (now, self._scan())
+        return self._installed[1]
+
+    def _messaging(self, name: str) -> bool:
+        if _norm(name) == _norm(MESSAGES_APP):
+            return True
+        found = match_app(name, self.installed())
+        return found.messaging if found else is_messaging(name)
+
+    def _choice(self, name: str, prefs: dict) -> tuple[bool, bool]:
+        """(on, draft) for an app: the owner's own, else on for a messaging app."""
+        own = prefs["apps"].get(name)
+        if isinstance(own, dict):
+            return own.get("on") is True, own.get("draft") is True
+        messaging = self._messaging(name)
+        return messaging, messaging
+
+    def _person(self, who: str, prefs: dict) -> bool:
+        low = who.lower()
+        return any(p.strip().lower() in low for p in prefs["people"] if len(p.strip()) >= 2)
+
+    # -- intake -----------------------------------------------------------
+
+    def take(self, data: dict) -> int | None:
+        """Note one notification; the thread it was filed in, or None."""
+        app = str(data.get("app_name") or data.get("app") or "").strip()[:MAX_PERSON]
+        if not app:
+            return None
+        now = self._clock()
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO apps_seen (name, seen, last_at) VALUES (?, 1, ?) "
+                "ON CONFLICT(name) DO UPDATE SET seen = seen + 1, last_at = excluded.last_at",
+                (app, now))
+        prefs = self.prefs()
+        who = clean(data.get("summary")).replace("\n", " ")[:MAX_PERSON] or app
+        text = clean(data.get("body"))
+        on, _draft = self._choice(app, prefs)
+        if not (on or self._person(who, prefs)):
+            return None
+        if not text or (app == MESSAGES_APP and text.endswith(UNREADABLE)):
+            return None
+        cinny = str(data.get("cinny") or "")[:500] or None
+        with self._db() as db:
+            row = db.execute("SELECT id FROM threads WHERE app = ? AND who = ?",
+                             (app, who)).fetchone()
+            if row is None:
+                thread = db.execute(
+                    "INSERT INTO threads (app, who, cinny, first_at, last_at) VALUES (?,?,?,?,?)",
+                    (app, who, cinny, now, now)).lastrowid
+            else:
+                thread = row["id"]
+                last = db.execute(
+                    "SELECT text, at FROM messages WHERE thread = ? AND from_me = 0 "
+                    "ORDER BY id DESC LIMIT 1", (thread,)).fetchone()
+                if last and last["text"] == text and now - last["at"] < REPEAT_S:
+                    return thread
+                # A new message reopens a handled conversation, as a fresh wait.
+                db.execute(
+                    "UPDATE threads SET last_at = ?, cinny = COALESCE(?, cinny), "
+                    "first_at = CASE WHEN state = 'waiting' THEN first_at ELSE ? END, "
+                    "state = 'waiting', handled_at = NULL, draft_error = NULL, "
+                    "draft = CASE WHEN state = 'waiting' THEN draft ELSE NULL END, "
+                    "edited = CASE WHEN state = 'waiting' THEN edited ELSE 0 END "
+                    "WHERE id = ?", (now, cinny, now, thread))
+            db.execute("INSERT INTO messages (thread, at, text) VALUES (?,?,?)",
+                       (thread, now, text))
+            db.execute(
+                "DELETE FROM messages WHERE thread = ? AND id NOT IN "
+                "(SELECT id FROM messages WHERE thread = ? ORDER BY id DESC LIMIT ?)",
+                (thread, thread, KEPT_MESSAGES))
+        return thread
+
+    # -- drafting ---------------------------------------------------------
+
+    def next_draft(self) -> dict | None:
+        """The oldest waiting thread whose newest message has no draft yet, with how
+        many seconds that conversation has been quiet (`quiet_s`)."""
+        prefs = self.prefs()
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT t.id, t.app, t.who, t.drafted_upto, t.last_at, "
+                "(SELECT MAX(id) FROM messages WHERE thread = t.id) AS newest "
+                "FROM threads t WHERE t.state = 'waiting' AND t.edited = 0 "
+                "ORDER BY t.first_at").fetchall()
+            for row in rows:
+                if not row["newest"] or row["drafted_upto"] >= row["newest"]:
+                    continue
+                if not self._choice(row["app"], prefs)[1]:
+                    continue
+                return {"id": row["id"], "app": row["app"], "who": row["who"],
+                        "upto": row["newest"], "quiet_s": self._clock() - row["last_at"],
+                        "messages": self._messages(db, row["id"], CONTEXT_MESSAGES)}
+        return None
+
+    def draft(self, job: dict, ask: Callable[[str, str], str]) -> None:
+        """Ask for one reply and file it, or file why there is none."""
+        owner = os.environ.get(OWNER_ENV, "").strip() or None
+        try:
+            text = tidy_reply(ask(DRAFT_SYSTEM, draft_prompt(job["app"], job["who"],
+                                                              job["messages"], owner)))
+            error = None if text else "the local model answered with nothing"
+        except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as exc:
+            text, error = "", f"the local model could not be reached: {exc}"
+        with self._db() as db:
+            # Only if nothing moved meanwhile: an edit or a handled thread wins.
+            if error:
+                db.execute("UPDATE threads SET drafted_upto = ?, draft_error = ? "
+                           "WHERE id = ? AND edited = 0 AND state = 'waiting'",
+                           (job["upto"], error, job["id"]))
+            else:
+                db.execute("UPDATE threads SET drafted_upto = ?, draft = ?, draft_error = NULL "
+                           "WHERE id = ? AND edited = 0 AND state = 'waiting'",
+                           (job["upto"], text, job["id"]))
+
+    # -- the owner's actions ----------------------------------------------
+
+    def _thread(self, db, thread_id: object) -> sqlite3.Row:
+        if not isinstance(thread_id, int) or isinstance(thread_id, bool):
+            raise ValueError("an inbox action needs a thread id")
+        row = db.execute("SELECT * FROM threads WHERE id = ?", (thread_id,)).fetchone()
+        if row is None:
+            raise LookupError(f"no inbox thread {thread_id}")
+        return row
+
+    def edit(self, thread_id: object, text: object) -> None:
+        if not isinstance(text, str):
+            raise ValueError("inbox.draft needs the text")
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+            newest = db.execute("SELECT MAX(id) FROM messages WHERE thread = ?",
+                                (row["id"],)).fetchone()[0] or 0
+            db.execute("UPDATE threads SET draft = ?, edited = 1, drafted_upto = ?, "
+                       "draft_error = NULL WHERE id = ?",
+                       (text[:MAX_REPLY], newest, row["id"]))
+
+    def redraft(self, thread_id: object) -> None:
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+            db.execute("UPDATE threads SET edited = 0, drafted_upto = 0, draft_error = NULL, "
+                       "state = 'waiting', handled_at = NULL WHERE id = ?", (row["id"],))
+
+    def done(self, thread_id: object, how: object, text: object = None) -> None:
+        if how not in ("replied", "dismissed"):
+            raise ValueError("inbox.done is 'replied' or 'dismissed'")
+        now = self._clock()
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+            reply = text[:MAX_REPLY].strip() if isinstance(text, str) else ""
+            if how == "replied" and reply:
+                db.execute("INSERT INTO messages (thread, at, text, from_me) VALUES (?,?,?,1)",
+                           (row["id"], now, reply))
+            db.execute("UPDATE threads SET state = ?, handled_at = ?, replied_text = ?, "
+                       "draft = NULL, edited = 0, draft_error = NULL, "
+                       "drafted_upto = "
+                       "(SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread = ?) "
+                       "WHERE id = ?",
+                       (how, now, (reply or None) if how == "replied" else None,
+                        row["id"], row["id"]))
+
+    def reopen(self, thread_id: object) -> None:
+        """Back to waiting, drafted again, unless the last word was the owner's own
+        reply: a draft answering himself would be no use."""
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+            last = db.execute("SELECT from_me FROM messages WHERE thread = ? "
+                              "ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+            redraft = not (last and last["from_me"])
+            db.execute("UPDATE threads SET state = 'waiting', handled_at = NULL, first_at = ?, "
+                       "drafted_upto = CASE WHEN ? THEN 0 ELSE drafted_upto END WHERE id = ?",
+                       (self._clock(), redraft, row["id"]))
+
+    def save_prefs(self, apps: object, people: object) -> None:
+        if not isinstance(apps, list) or not isinstance(people, list):
+            raise ValueError("inbox.prefs needs apps and people lists")
+        chosen = {}
+        for app in apps:
+            if isinstance(app, dict) and isinstance(app.get("name"), str) and app["name"].strip():
+                chosen[app["name"].strip()[:MAX_PERSON]] = {
+                    "on": app.get("on") is True, "draft": app.get("draft") is True}
+        names = []
+        for person in people:
+            if isinstance(person, str) and person.strip() and person.strip() not in names:
+                names.append(person.strip()[:MAX_PERSON])
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self._prefs_path()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"apps": chosen, "people": names[:MAX_PEOPLE]}, indent=2),
+                       encoding="utf-8")
+        tmp.replace(path)
+
+    def target(self, thread_id: object) -> dict:
+        """Where the app of a thread opens: the Messages view, or a desktop entry."""
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+        if row["app"] == MESSAGES_APP:
+            return {"kind": "messages", "cinny": row["cinny"] or ""}
+        found = match_app(row["app"], self.installed())
+        return {"kind": "desktop", "desktop": found.desktop_id} if found else {"kind": None}
+
+    def open_app(self, thread_id: object) -> dict:
+        """Bring the thread's app up on the desktop. The id comes from the scan,
+        never from the page, so nothing the page sends can launch anything else."""
+        where = self.target(thread_id)
+        if where["kind"] != "desktop":
+            return {"ok": False, "how": where["kind"],
+                    "error": None if where["kind"] else "no installed app matches this one"}
+        env = {**os.environ, **_desktop_env()}
+        done = subprocess.run(["gtk-launch", where["desktop"].removesuffix(".desktop")],
+                              env=env, capture_output=True, text=True, timeout=15, check=False)
+        if done.returncode:
+            return {"ok": False, "how": "desktop",
+                    "error": done.stderr.strip() or f"gtk-launch exited {done.returncode}"}
+        return {"ok": True, "how": "desktop"}
+
+    # -- reading ----------------------------------------------------------
+
+    def _messages(self, db, thread_id: int, limit: int) -> list[dict]:
+        rows = db.execute("SELECT at, text, from_me FROM messages WHERE thread = ? "
+                          "ORDER BY id DESC LIMIT ?", (thread_id, limit)).fetchall()
+        return [{"at": r["at"], "text": r["text"], **({"from_me": True} if r["from_me"] else {})}
+                for r in reversed(rows)]
+
+    def waiting_count(self) -> int:
+        with self._db() as db:
+            return db.execute("SELECT COUNT(*) FROM threads WHERE state = 'waiting'").fetchone()[0]
+
+    def forget_old(self) -> None:
+        cutoff = self._clock() - FORGET_DAYS * 86400
+        with self._db() as db:
+            db.execute("DELETE FROM threads WHERE state != 'waiting' AND handled_at < ?", (cutoff,))
+
+    def view(self, draft_enabled: bool = True) -> dict:
+        prefs = self.prefs()
+        now = self._clock()
+        self.forget_old()
+        with self._db() as db:
+            waiting = db.execute("SELECT * FROM threads WHERE state = 'waiting'").fetchall()
+            handled = db.execute(
+                "SELECT * FROM threads WHERE state != 'waiting' AND handled_at >= ? "
+                "ORDER BY handled_at DESC LIMIT ?",
+                (now - HANDLED_DAYS * 86400, HANDLED_SHOWN)).fetchall()
+            seen = {r["name"]: r for r in db.execute("SELECT * FROM apps_seen")}
+            threads = []
+            for row in [*waiting, *handled]:
+                messages = self._messages(db, row["id"], CONTEXT_MESSAGES)
+                newest = db.execute("SELECT MAX(id) FROM messages WHERE thread = ?",
+                                    (row["id"],)).fetchone()[0] or 0
+                draft_on = self._choice(row["app"], prefs)[1]
+                is_waiting = row["state"] == "waiting"
+                threads.append({
+                    "id": row["id"], "app": row["app"], "who": row["who"], "state": row["state"],
+                    "priority": self._person(row["who"], prefs),
+                    "messages": messages, "draft": row["draft"],
+                    "drafting": bool(is_waiting and draft_on and draft_enabled
+                                     and not row["edited"] and row["drafted_upto"] < newest),
+                    "edited": bool(row["edited"]), "draft_error": row["draft_error"],
+                    "stale": bool(is_waiting and row["edited"] and row["drafted_upto"] < newest),
+                    "replied_text": row["replied_text"],
+                    "first_at": row["first_at"], "last_at": row["last_at"],
+                    "open": self._open_of(row)})
+        threads[:len(waiting)] = sorted(threads[:len(waiting)],
+                                        key=lambda t: (not t["priority"], t["first_at"]))
+        return {"waiting": len(waiting), "threads": threads,
+                "apps": self._apps(prefs, seen), "people": prefs["people"],
+                "draft_enabled": draft_enabled}
+
+    def _open_of(self, row) -> dict:
+        if row["app"] == MESSAGES_APP:
+            return {"kind": "messages", "cinny": row["cinny"] or ""}
+        return {"kind": "desktop" if match_app(row["app"], self.installed()) else None}
+
+    def _apps(self, prefs: dict, seen: dict) -> list[dict]:
+        installed = self.installed()
+        names: dict[str, None] = {}
+        for app in installed:
+            if app.messaging:
+                names[app.name] = None
+        for name in [*seen, *prefs["apps"]]:
+            entry = match_app(name, installed)
+            # A seen app that is an installed one is listed once, under the name it notifies with.
+            if entry and entry.name in names and entry.name != name:
+                del names[entry.name]
+            names[name] = None
+        rows = []
+        for name in names:
+            on, draft = self._choice(name, prefs)
+            hit = seen.get(name)
+            rows.append({"name": name, "on": on, "draft": draft,
+                         "installed": match_app(name, installed) is not None,
+                         "messaging": self._messaging(name),
+                         "seen": hit["seen"] if hit else 0,
+                         "last_at": hit["last_at"] if hit else None})
+        return sorted(rows, key=lambda a: (not a["messaging"], not a["on"], a["name"].lower()))
+
+    def morning(self) -> dict:
+        """What the Morning page lists: the waiting threads, oldest first."""
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM threads WHERE state = 'waiting' "
+                              "ORDER BY first_at").fetchall()
+            out = []
+            for row in rows[:MORNING_SHOWN]:
+                last = self._messages(db, row["id"], 1)
+                preview = last[0]["text"].replace("\n", " ") if last else ""
+                out.append({"id": row["id"], "app": row["app"], "who": row["who"],
+                            "since": row["first_at"], "preview": preview[:PREVIEW_CHARS]})
+        return {"waiting": len(rows), "threads": out}

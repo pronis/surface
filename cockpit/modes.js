@@ -56,6 +56,8 @@
       void el.offsetWidth; // restart the animation when jumped twice in a row
       el.classList.add("jump");
     }
+    // Another module's way in (the Morning page's "Waiting on you" rows).
+    document.addEventListener("hai:jump", (e) => { if (e.detail?.surface) jump(e.detail.surface); });
 
     // -- the ⌘K palette ----------------------------------------------------
     const palette = $("palette");
@@ -103,6 +105,9 @@
     }
 
     function pick(it) {
+      // Chrome can leave the focus in the closed dialog's field, where the
+      // next digit key would be typed rather than pick a page.
+      input.blur();
       palette.close();
       if (it.kind === "mode") apply(it.key); else jump(it.key);
     }

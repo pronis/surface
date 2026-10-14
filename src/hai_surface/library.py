@@ -169,6 +169,8 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/memory.md", DOCUMENTATION, _DOCS, panels=("memory", "knowledge", "vault")),
     Entry("morning", "The Morning page", "The start of the day and its end: mail, journal, review",
           "docs/morning.md", DOCUMENTATION, _DOCS, panels=("dawn", "mail", "agenda")),
+    Entry("inbox", "The Inbox", "The apps and people that matter, and replies drafted for you",
+          "docs/inbox.md", DOCUMENTATION, _DOCS, panels=("inbox",)),
     Entry("prospects", "Prospecting", "Events to accept, reading clipped into the vault",
           "docs/prospects.md", DOCUMENTATION, _DOCS),
     Entry("local-model", "Small questions, then one answer",

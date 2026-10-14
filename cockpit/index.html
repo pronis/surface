@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="morning.css">
 <link rel="stylesheet" href="proposals.css">
+<link rel="stylesheet" href="inbox.css">
 <script>
 // Applied before the body paints, so a reload never flashes the wrong theme.
 // localStorage is per-origin, and the avatar page (avatar/index.html) is
@@ -403,6 +404,23 @@ try {
     <p id="jobs-note" class="reader-note"></p>
     <div id="jobs-list" class="jobs"><p class="empty">Asking the gateway for the jobs…</p></div>
   </section>
+  <!-- The Inbox (inbox.js, src/hai_surface/inbox.py): notifications from the
+       apps and people the owner picked, each with a reply the local model
+       drafted. Approving copies the reply and opens the app; nothing is sent. -->
+  <section id="inbox" class="panel inbox" data-surface="inbox">
+    <h2>Inbox <span id="inbox-count" class="count">0</span></h2>
+    <p id="inbox-note" class="reader-note"></p>
+    <details id="inbox-prefs" class="inbox-prefs">
+      <summary>Apps &amp; people</summary>
+      <ol id="inbox-apps" class="inbox-apps"></ol>
+      <div id="inbox-people" class="inbox-people"></div>
+    </details>
+    <div id="inbox-list" class="inbox-list"><p class="empty">Asking the gateway for the inbox…</p></div>
+    <details id="inbox-handled" class="inbox-handled" hidden>
+      <summary>Handled <span id="inbox-handled-count" class="count"></span></summary>
+      <ol id="inbox-handled-list" class="inbox-done"></ol>
+    </details>
+  </section>
   <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
   <section class="panel" data-surface="replay">
     <h2>Replay</h2>
@@ -553,6 +571,9 @@ try {
        Thunderbird's offline store for the rest (morning.py). -->
   <section class="panel mail" data-surface="mail">
     <h2>Mail <span id="mail-synced" class="mail-synced"></span></h2>
+    <!-- The Inbox's threads still waiting on the owner (morning.read's `inbox`,
+         kept fresh by inbox.js); a row opens that thread in the Inbox panel. -->
+    <ol id="waiting-list" class="mail-list waiting-list" hidden></ol>
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
     <ol id="day-list" class="mail-list day-list" hidden></ol>
     <p id="mail-note" class="mail-note"></p>

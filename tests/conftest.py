@@ -1,6 +1,6 @@
 import pytest
 
-from hai_surface import talks
+from hai_surface import gateway, inbox, talks
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +16,16 @@ def prospects_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
     monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path / "prospect"))
     monkeypatch.delenv("HAI_MORNING_LINKS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def inbox_in_tmp(monkeypatch, tmp_path):
+    """Every notification a test raises is offered to the Inbox (inbox.py): never the
+    owner's store, never the live model, and a due draft is not waited for."""
+    monkeypatch.setenv("HAI_INBOX_DIR", str(tmp_path / "inbox"))
+    monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 0.0)
+
+    def no_model(*_args, **_kwargs):
+        raise RuntimeError("no local model in the suite")
+
+    monkeypatch.setattr(inbox, "chat", no_model)

@@ -27,6 +27,7 @@ import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
+import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
@@ -1747,6 +1748,8 @@ function connect() {
     socket.send(JSON.stringify({ type: "policy" }));
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
     socket.send(JSON.stringify({ type: "jobs" }));
+    // The Inbox's threads and the owner's picks; inbox.changed asks again.
+    socket.send(JSON.stringify({ type: "inbox" }));
     // Whether install.sh ever finished here — asked on open, and again from
     // the banner's own button after a run.
     socket.send(JSON.stringify({ type: "setup" }));
@@ -1912,6 +1915,9 @@ function handle(ev) {
         break;
       }
       $("chat-toggle").toggleAttribute("data-unread", ev.count > 0);
+      break;
+    case "inbox.changed": // inbox.py: a message, a draft or a state change; sent on connect only above 0
+      inboxChanged(ev);
       break;
     default:
       break;
@@ -2226,6 +2232,10 @@ function custom(ev) {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {
     jobsSaved(value);
+  } else if (ev.name === "inbox.read") {
+    inboxRead(value);
+  } else if (ev.name === "inbox.opened") {
+    inboxOpened(value);
   } else if (ev.name === "morning.read") {
     morningRead(value);
   } else if (ev.name === "prospects.read") {
@@ -2262,6 +2272,7 @@ initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
+initInbox(sendQuiet);
 initChat();
 // Messages opened: the gateway lets the unread dot go (matrix_notify.py).
 $("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));

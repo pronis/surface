@@ -423,7 +423,11 @@ date from `src/hai_surface/quotes.json`, public-domain wording only (Long's
 Marcus Aurelius and Epictetus, Gummere's Seneca, Thoreau, Emerson). In the
 evening the same model writes a short reflection on the day above the journal
 box; saving the journal writes it into a new note as its own section, `##
-Reflection #llmwritten`, between *The day* and *Journal*. Each text is written
+Reflection #llmwritten`, between *The day* and *Journal*. The evening's Work
+list is one local-model summary per repository committed to that day; it is
+first written at 17:00 and brought up to date at most once an hour after that,
+since each run wakes the model (`HAI_WORK_FROM_HOUR`, `HAI_WORK_EVERY_MINUTES`
+in `~/.config/hai/surface.env`). Each text is written
 once per day and cached in `~/.local/state/hai/brief/YYYY-MM-DD.json`
 (`XDG_STATE_HOME` respected); the page shows "Thinking about today…" meanwhile
 (about ten seconds on this box once the model is loaded), one plain line when

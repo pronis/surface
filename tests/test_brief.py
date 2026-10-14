@@ -7,6 +7,8 @@ import pytest
 from hai_surface import brief, day
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
+#: The day's work is summarised from 17:00 (brief.WORK_FROM_ENV).
+EVENING = NOW.replace(hour=18)
 
 
 class Calls(list):
@@ -264,7 +266,7 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     repos = [_repo("hai-os/hai-surface", ["feat: a", "fix: b", "docs: c"]),
              _repo("loci", ["deploy 2026-10-07"])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
-    out = brief.work("tok", NOW)
+    out = brief.work("tok", EVENING)
     # One call for the repository with three commits, one for the day; a single
     # commit is its own summary.
     assert [c["system"] for c in box] == [brief.WORK_SYSTEM, brief.WORK_ALL_SYSTEM]
@@ -272,12 +274,38 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     assert out["repos"] == {"hai-os/hai-surface": "Start with the gate.",
                             "loci": "deploy 2026-10-07"}
     assert out["overall"] == "Start with the gate." and "error" not in out
-    assert brief.work("tok", NOW) == out and len(box) == 2  # cached
+    later = EVENING.replace(hour=19)
+    assert brief.work("tok", later) == out and len(box) == 2  # cached
     # A new commit in one repository re-runs that one and the day, nothing else.
     repos[1] = _repo("loci", ["deploy 2", "deploy 2026-10-07"])
-    brief.work("tok", NOW)
+    brief.work("tok", later.replace(hour=20))
     assert len(box) == 4 and "deploy 2" in box[2]["user"]
     assert brief.work_cached(NOW)["repos"]["loci"] == "Start with the gate."
+
+
+def test_work_is_summarised_from_five_then_at_most_hourly(box, monkeypatch):
+    repos = [_repo("proj", ["feat: a", "fix: b"])]
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
+    at = lambda h, m=0: NOW.replace(hour=h, minute=m)  # noqa: E731
+    # Before 17:00 the model is not asked, however often the page asks.
+    assert brief.work("tok", at(16, 59))["repos"] == {} and len(box) == 0
+    brief.work("tok", at(17))
+    assert len(box) == 1
+    # A new commit within the hour waits for the hour.
+    repos[0] = _repo("proj", ["feat: c", "feat: a", "fix: b"])
+    assert brief.work("tok", at(17, 59))["repos"] == {"proj": "Start with the gate."}
+    assert len(box) == 1
+    brief.work("tok", at(18))
+    assert len(box) == 2 and "feat: c" in box[1]["user"]
+    # The hours are settings.
+    monkeypatch.setenv(brief.WORK_FROM_ENV, "19")
+    repos[0] = _repo("proj", ["feat: d", "feat: c", "feat: a", "fix: b"])
+    brief.work("tok", at(19, 30).replace(day=8))
+    assert len(box) == 3
+    monkeypatch.setenv(brief.WORK_EVERY_ENV, "10")
+    repos[0] = _repo("proj", ["feat: e", "feat: d", "feat: c", "feat: a", "fix: b"])
+    brief.work("tok", at(19, 41).replace(day=8))
+    assert len(box) == 4
 
 
 def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
@@ -288,15 +316,18 @@ def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
         raise OSError("refused")
 
     monkeypatch.setattr(brief, "chat", down)
-    out = brief.work("tok", NOW)
+    out = brief.work("tok", EVENING)
     assert out["repos"] == {"one": "a"} and out["overall"] == ""
     assert out["error"] == "the local model did not answer (OSError)"
+    # A failed run starts no hour: the next ask tries again.
+    monkeypatch.setattr(brief, "chat", lambda token, system, user: "Both.")
+    assert brief.work("tok", EVENING.replace(minute=5))["repos"]["two"] == "Both."
 
 
 def test_the_reflection_reads_the_summaries_and_offers_rather_than_orders(box, monkeypatch):
     repos = [_repo("proj", [f"change {i}" for i in range(5)])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
-    brief.read("tok", "dusk", now=NOW)
+    brief.read("tok", "dusk", now=EVENING)
     [dusk] = box.of(brief.DUSK_SYSTEM)
     assert "  Start with the gate." in dusk["user"] and "change 3" not in dusk["user"]
     assert "'you could'" in dusk["system"] and "no 'should'" in dusk["system"]

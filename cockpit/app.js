@@ -565,7 +565,7 @@ $("stream-read").addEventListener("click", () => {
   const keys = [];
   for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
     li.classList.add("seen");
-    if (li._key) keys.push(li._key);
+    keys.push(...(li._keys || [li._key]).filter(Boolean));
   }
   showTopNotice();
   if (keys.length && socket?.readyState === WebSocket.OPEN) {
@@ -642,6 +642,8 @@ function fromTerminal(row, terminal, ts) {
 /* An approval's terminal by its id: resolving one deletes it from the
    model, and its resolved row still came from that terminal. */
 const approvalTerminal = new Map();
+let lastNotice = null; // the newest notice row, which the next one from the same sender joins
+
 
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
 function setPreview(li, v) {
@@ -661,7 +663,9 @@ el.stream.addEventListener("click", (e) => {
   if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
     li.classList.add("seen");
     showTopNotice();
-    if (li._key && socket?.readyState === WebSocket.OPEN) {
+    if (li._keys?.length > 1 && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "notification.open", keys: li._keys }));
+    } else if (li._key && socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "notification.open", key: li._key }));
     }
   }
@@ -2112,8 +2116,19 @@ function custom(ev) {
     // An app that sends the same notice again (a device plugged, a site nagging
     // every second) gets one row, the newest, not one per send.
     const same = `${value.app || "hai"}\n${said}`;
+    /* A run of notices from one sender (a messenger's summary is the person or
+       the room) is one row, newest text first, until a notice from anyone else
+       lands; the run's keys ride along so a click reads all of them. */
+    const group = `${value.app || "hai"}\n${value.summary || ""}\n${value.terminal || ""}`;
+    const run = lastNotice?.isConnected && lastNotice._group === group ? lastNotice : null;
+    const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
+    const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
+    run?.remove();
     for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
-    const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
+    const shown = bodies.length > 1
+      ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
+    const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
+    lastNotice = row;
     const sender = value.message ? "message" : value.terminal ? "terminal" : "notice";
     const tag = row.querySelector(".tag");
     row.dataset.notice = sender;
@@ -2122,7 +2137,9 @@ function custom(ev) {
     tag.title = `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
     tag.setAttribute("aria-label", tag.title);
     countStream();
-    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,
+    // A run's row is never a repeat to drop: that would take its earlier messages with it.
+    Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
+      _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
       _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
       _quiet: !!value.quiet });
     fromTerminal(row, value.terminal, ev.timestamp);

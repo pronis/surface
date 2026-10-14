@@ -1652,7 +1652,7 @@ REPLAY_ROWS = """(() => {
   const n = {};
   for (const r of document.querySelectorAll('#stream .kind-notice')) {
     if (r.querySelector('.label').textContent !== 'Replay') continue;
-    const k = r._full + (r.classList.contains('seen') ? ' (seen)' : '');
+    const k = r._bodies.join(' / ') + (r.classList.contains('seen') ? ' (seen)' : '');
     n[k] = (n[k] || 0) + 1;
   }
   return n;
@@ -2779,6 +2779,28 @@ def main() -> int:
         if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
             return fail(f"a quiet notice popped up or took the top line, or lost its row: "
                         f"row={row} {after}")
+        # A run from one sender is one row, newest first, until someone else
+        # writes: Sal three times, Xav once, Sal again is three rows, not five.
+        for who, body in (("Sal", "a"), ("Sal", "b"), ("Sal", "c"), ("Xav", "x"), ("Sal", "d")):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": {"app": "Messages", "summary": who, "body": body,
+                           "message": True, "importance": 3, "quiet": True}}).encode(), mask=False)
+        runs = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                ".filter((r) => ['Sal', 'Xav'].includes(r._group?.split('\\n')[1]))"
+                ".map((r) => r._full)")
+        want = ["Sal — d", "Xav — x", "Sal ×3 — c\nb\na"]
+        grouped = until(lambda: cdp.evaluate(runs), lambda v: v == want, 5)
+        if grouped != want:
+            return fail(f"a run of notices from one sender did not become one row: {grouped}")
+        # Clicking the run reads every message in it: one frame with all three keys.
+        sent = len(notice_opens)
+        cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                     ".find((r) => r._full.startsWith('Sal ×3')).click()")
+        until(lambda: len(notice_opens) > sent, bool, 5)
+        opened = notice_opens[-1] if len(notice_opens) > sent else {}
+        if len(opened.get("keys") or []) != 3:
+            return fail(f"clicking a run did not read all of its messages: {opened}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"
@@ -4505,7 +4527,8 @@ def main() -> int:
         def notice(seq, body, thread="session-replay", nid=None, **extra):
             return json.dumps({"type": "CUSTOM", "name": "notification",
                                "threadId": thread, "seq": seq, "timestamp": time.time(),
-                               "value": {"app": "Replay", "body": body, "id": nid},
+                               # Its own sender each, or the notices run together into one row.
+                               "value": {"app": "Replay", "summary": body, "body": body, "id": nid},
                                **extra}).encode()
         send_frame(PAGE_SOCKET[0], notice(7, "drawn live"), mask=False)
         until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("drawn live") == 1, 5)

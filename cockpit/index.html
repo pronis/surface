@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hai cockpit</title>
+<!-- app.js's imports, fetched beside it rather than after it: a module's
+     imports are found only once it has been fetched and parsed, which on a
+     cold open came after the classic scripts below had run. -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="avatar/state.js">
+<link rel="modulepreload" href="avatar/mic.js">
+<link rel="modulepreload" href="reader.js">
+<link rel="modulepreload" href="talk.js">
+<link rel="modulepreload" href="research.js">
+<link rel="modulepreload" href="coder.js">
+<link rel="modulepreload" href="jobs.js">
+<link rel="modulepreload" href="chat.js">
+<link rel="modulepreload" href="gate.js">
+<link rel="modulepreload" href="proposals.js">
+<link rel="modulepreload" href="morning.js">
 <link rel="stylesheet" href="vendor/xterm.css">
 <!-- GridStack places every panel: the layout is a JSON document (LAYOUT.md),
      not a grid-template in style.css. Vendored beside xterm for the same

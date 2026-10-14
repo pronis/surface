@@ -4516,14 +4516,17 @@ def main() -> int:
         cal_js = (
             "(() => { const q = (s) => document.querySelector(s);"
             " const hit = (el) => { el.scrollIntoView({block: 'center', behavior: 'instant'});"
-            "  const r = el.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint("
+            "  const r = el.getBoundingClientRect();"
+            "  return r.width > 0 && document.elementFromPoint("
             "  r.x + r.width / 2, r.y + r.height / 2) === el; };"
             " const panel = q('[data-surface=\"agenda\"]').getBoundingClientRect();"
-            " const inside = [...document.querySelectorAll('#cal-manage *')].filter((e) => e.checkVisibility())"
+            " const inside = [...document.querySelectorAll('#cal-manage *')]"
+            "  .filter((e) => e.checkVisibility())"
             "  .every((e) => e.getBoundingClientRect().right <= panel.right - 21);"
             " return {plus: hit(q('#cal-plus')), form: !q('#cal-form').hidden, inside,"
             "  go: q('#cal-form').hidden ? null : hit(q('.cal-go')),"
-            "  rows: [...document.querySelectorAll('#cal-list .cal-row')].map((r) => r.textContent),"
+            "  rows: [...document.querySelectorAll('#cal-list .cal-row')]"
+            "   .map((r) => r.textContent),"
             "  dels: [...document.querySelectorAll('#cal-list .cal-del')].map(hit),"
             "  status: q('#cal-status').textContent}; })()")
         opened = until(lambda: cdp.evaluate(cal_js), lambda c: c["plus"], 5)
@@ -4548,7 +4551,8 @@ def main() -> int:
         want = [{"type": "calendars.add", "name": "Work", "address": "https://calendar.example/work.ics"},
                 {"type": "calendars.add", "name": "Broken", "address": "webcal://calendar.example/broken.ics"}]
         if CALENDAR_ASKS != want or listed["form"]:
-            return fail(f"the add form did not send its two adds and close: {CALENDAR_ASKS} {listed}")
+            return fail(f"the add form did not send its two adds and close: "
+                        f"{CALENDAR_ASKS} {listed}")
         if (listed["rows"] != ["Work×calendar.example · fetched "
                                + listed["rows"][0].rsplit("fetched ", 1)[1],
                                "Broken×calendar.example · not fetched yetthe server answered 404"]
@@ -4574,7 +4578,8 @@ def main() -> int:
             return fail(f"the first click on a remove did not just arm it: {armed} {CALENDAR_ASKS}")
         cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
         gone = until(lambda: cdp.evaluate(cal_js), lambda c: len(c["rows"]) == 1, 5)
-        if CALENDAR_ASKS[2:] != [{"type": "calendars.remove", "id": "c0ffee01"}] or len(gone["rows"]) != 1:
+        want_remove = [{"type": "calendars.remove", "id": "c0ffee01"}]
+        if CALENDAR_ASKS[2:] != want_remove or len(gone["rows"]) != 1:
             return fail(f"the second click did not remove the calendar: {CALENDAR_ASKS} {gone}")
         cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
         cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")

@@ -254,7 +254,9 @@ function card(thread) {
     el.append(stale);
   }
 
-  const app = thread.app;
+  // A chat that lives in Messages (a bridged Signal or WhatsApp) is answered there,
+  // inside the cockpit: the buttons say so rather than naming the desktop app.
+  const app = thread.open?.kind === "messages" ? "Messages" : thread.app;
   const opens = thread.open?.kind === "desktop" || thread.open?.kind === "messages";
   const approve = button(opens ? `Copy reply & open ${app}` : "Copy reply", "approve inbox-approve", () => {
     const text = reply.value.trim();
@@ -402,6 +404,11 @@ export function inboxRead(value) {
 }
 
 export function inboxOpened(value) {
+  // A card a desktop app raised for a bridged network: the gateway found its chat in
+  // Messages, and it opens there instead of the desktop app.
+  if (value.how === "messages" && typeof value.cinny === "string" && window.openMessages) {
+    window.openMessages(value.cinny);
+  }
   if (value.error || value.ok === false) note(value.error || "The app could not be opened.");
 }
 

@@ -650,6 +650,24 @@ class Inbox:
                        encoding="utf-8")
         tmp.replace(path)
 
+    def route_wanted(self, thread_id: object) -> tuple[str, str] | None:
+        """(network key, chat name) for a card a desktop app raised for a network
+        whose bridge is enabled, while it has no Messages chat yet: the chat to look
+        up (`matrix_notify.find_chat`) so it opens in Messages, not the desktop app."""
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+        key = _norm(row["app"])
+        if row["cinny"] or key not in enabled_bridges():
+            return None
+        return key, row["who"]
+
+    def set_route(self, thread_id: object, path: str) -> None:
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise ValueError("a Messages route starts with /")
+        with self._db() as db:
+            row = self._thread(db, thread_id)
+            db.execute("UPDATE threads SET cinny = ? WHERE id = ?", (path[:500], row["id"]))
+
     def target(self, thread_id: object) -> dict:
         """Where the app of a thread opens: the Messages view, or a desktop entry."""
         with self._db() as db:

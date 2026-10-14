@@ -295,6 +295,46 @@ def _edit(content: dict) -> bool:
     return isinstance(rel, dict) and rel.get("rel_type") == "m.replace"
 
 
+async def find_chat(network: str, who: str) -> str:
+    """Messages' route to the chat a desktop notification named, or "".
+
+    A desktop app names a chat by the group's name or, one to one, by the contact's,
+    and so does a mautrix bridge: its portal room's name, or its one ghost's display
+    name. Only rooms that bridge's ghosts (`<network>_…`) are in are looked at, and
+    only an exact, unambiguous match (case aside) counts: two chats answering to one
+    name, or none, is "", and the card keeps its desktop app."""
+    token = _read("matrix-owner-token")
+    want = " ".join(who.split()).casefold()
+    if not token or not want:
+        return ""
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=10.0,
+                                     headers={"Authorization": f"Bearer {token}"}) as http:
+            got = await http.get(f"{base}{PREFIX}v3/account/whoami")
+            owner = got.json().get("user_id", "") if got.status_code == 200 else ""
+            rooms = (await http.get(f"{base}{PREFIX}v3/joined_rooms")).json()["joined_rooms"]
+            found, cache = [], {}
+            for room in rooms:
+                got = await http.get(f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}"
+                                     "/joined_members")
+                members = got.json().get("joined") or {} if got.status_code == 200 else {}
+                ghosts = [u for u in members if localpart(u).startswith(f"{network}_")]
+                if not ghosts:
+                    continue
+                names = {await _state(http, base, cache, room, "m.room.name", "", "name")}
+                if len(ghosts) == 1:
+                    names.add((members[ghosts[0]] or {}).get("display_name"))
+                if want in {" ".join(n.split()).casefold() for n in names if isinstance(n, str)}:
+                    found.append(room)
+            if not owner or len(found) != 1:
+                return ""
+            (path, _), = await where(http, base, owner, [{"room_id": found[0]}], cache)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return path
+
+
 def quiet(room: str, direct: set[str], loud: set[str]) -> bool:
     """A group the owner has not set to All Messages: `loud` holds the rooms whose own
     push rule notifies, `direct` the one-to-one chats."""

@@ -542,3 +542,49 @@ async def test_history_is_empty_when_it_cannot_be_read(room, tmp_path, monkeypat
     assert await matrix_notify.history("") == []
     monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path / "nowhere"))
     assert await matrix_notify.history("!r:box") == []
+
+
+@pytest.fixture
+def chats(tmp_path, monkeypatch):
+    """Five rooms: a Signal DM, a Signal group, a WhatsApp DM, and two Signal chats
+    answering to one name."""
+    (tmp_path / "matrix-owner-token").write_text("tok")
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    rooms = {
+        "!dm:box": ({ME: {}, "@signal_1:box": {"display_name": "Ana Silva"},
+                     "@signalbot:box": {}}, None),
+        "!group:box": ({ME: {}, "@signal_1:box": {}, "@signal_2:box": {}}, "Book club"),
+        "!wa:box": ({ME: {}, "@whatsapp_1:box": {"display_name": "Bo"}}, None),
+        "!twin1:box": ({ME: {}, "@signal_3:box": {"display_name": "Sam"}}, None),
+        "!twin2:box": ({ME: {}, "@signal_4:box": {"display_name": "Sam"}}, None),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/whoami"):
+            return httpx.Response(200, json={"user_id": ME})
+        if path.endswith("/joined_rooms"):
+            return httpx.Response(200, json={"joined_rooms": list(rooms)})
+        for room, (members, name) in rooms.items():
+            if f"/rooms/{room}/joined_members" in path:
+                return httpx.Response(200, json={"joined": members})
+            if f"/rooms/{room}/state/m.room.name" in path and name:
+                return httpx.Response(200, json={"name": name})
+        if path.endswith("/pushrules/"):
+            return httpx.Response(200, json={"global": {"room": []}})
+        return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+
+
+async def test_a_desktop_notifications_chat_is_found_in_messages_by_name(chats):
+    assert matrix_notify.room_of(await matrix_notify.find_chat("signal", "ana  silva")) \
+        == "!dm:box"
+    assert matrix_notify.room_of(await matrix_notify.find_chat("signal", "Book club")) \
+        == "!group:box"
+    # Another bridge's chat, an ambiguous name, an unknown one: nothing.
+    assert await matrix_notify.find_chat("signal", "Bo") == ""
+    assert await matrix_notify.find_chat("signal", "Sam") == ""
+    assert await matrix_notify.find_chat("signal", "Nobody") == ""

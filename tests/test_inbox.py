@@ -495,3 +495,45 @@ async def test_a_chat_whose_room_cannot_be_read_keeps_its_notified_messages(monk
             break
         await asyncio.sleep(0.02)
     assert "Ana: hi there" in asked[0]
+
+
+def test_a_desktop_card_of_a_bridged_network_asks_for_its_chat_in_messages(box, bridges):
+    signal = box.take(note("Signal", "Ana", "hi"))
+    other = box.take(note("Thunderbird", "Bob", "invoice"))
+
+    assert box.route_wanted(signal) == ("signal", "Ana")
+    assert box.route_wanted(other) is None
+    box.set_route(signal, "/!space/%21dm/")
+    assert box.route_wanted(signal) is None
+    assert box.target(signal) == {"kind": "messages", "cinny": "/!space/%21dm/"}
+    with pytest.raises(ValueError):
+        box.set_route(signal, "javascript:alert(1)")
+
+
+async def test_opening_a_bridged_card_goes_to_messages_never_the_desktop_app(
+        tmp_path, monkeypatch):
+    (tmp_path / "bridges").write_text("signal\n")
+    found = {"Ana": "/!space/%21dm/"}
+
+    async def find_chat(network, who):
+        return found.get(who, "")
+
+    monkeypatch.setattr(gateway.matrix_notify, "find_chat", find_chat)
+    launched = []
+    monkeypatch.setattr(Inbox, "open_app", lambda self, t: launched.append(t) or {"ok": True})
+    gw = Gateway(config())
+    cockpit = gateway._Client(gateway.COCKPIT)
+    ana = gw.inbox.take(note("Signal", "Ana", "hi"))
+    lost = gw.inbox.take(note("Signal", "Nobody", "hi"))
+    mail = gw.inbox.take(note("Thunderbird", "Bob", "invoice"))
+
+    assert await gw.inbox_open(cockpit, ana) == {"ok": True, "how": "messages",
+                                                 "cinny": "/!space/%21dm/"}
+    missing = await gw.inbox_open(cockpit, lost)
+    assert (missing["how"], missing["cinny"], missing["ok"]) == ("messages", "/home/", False)
+    assert launched == []
+    await gw.inbox_open(cockpit, mail)
+    assert launched == [mail]
+    # A desktop notification arriving for a found chat gets its route at once.
+    await gw.ingest_bus({"type": "notification", "data": note("Signal", "Ana", "again")})
+    assert waiting(gw.inbox)[0]["open"] == {"kind": "messages", "cinny": "/!space/%21dm/"}

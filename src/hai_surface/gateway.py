@@ -576,8 +576,8 @@ class Gateway:
             await self._inbox_push()
             self._inbox_kick()
         elif kind == "inbox.open":
-            await self.private(connection, "inbox.opened",
-                               lambda: self.inbox_open(client, message.get("id")))
+            await self.private_async(connection, "inbox.opened",
+                                     lambda: self.inbox_open(client, message.get("id")))
         elif kind == "approval":
             await self.resolve_approval(message)
         elif kind == "held.answer":
@@ -1467,8 +1467,22 @@ class Gateway:
             logger.warning("inbox: notification not filed: %s", exc)
             return
         if thread is not None:
+            await self._inbox_route(thread)
             await self._inbox_push()
             self._inbox_kick()
+
+    async def _inbox_route(self, thread: object) -> str:
+        """Give a card a desktop app raised its chat in Messages, when that app's
+        network is bridged: the owner answers there, without leaving the cockpit."""
+        try:
+            want = await asyncio.to_thread(self.inbox.route_wanted, thread)
+            path = await matrix_notify.find_chat(*want) if want else ""
+            if path:
+                await asyncio.to_thread(self.inbox.set_route, thread, path)
+            return path
+        except (OSError, sqlite3.Error, LookupError) as exc:
+            logger.warning("inbox: no Messages chat looked up: %s", exc)
+            return ""
 
     async def _inbox_frame(self) -> dict:
         try:
@@ -1539,11 +1553,26 @@ class Gateway:
             self.inbox.save_about(message.get("who"), message.get("text"))
         return self.inbox.view()
 
-    def inbox_open(self, client: _Client, thread: object) -> dict:
+    async def inbox_open(self, client: _Client, thread: object) -> dict:
         # It starts a program on the owner's desktop: the cockpit's alone.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not open an app")
-        return self.inbox.open_app(thread)
+        # A bridged network's chat opens in Messages, inside the cockpit; the desktop
+        # app only for a network with no bridge. A card from before the bridge is
+        # looked up now.
+        want = await asyncio.to_thread(self.inbox.route_wanted, thread)
+        if want is None:
+            where = await asyncio.to_thread(self.inbox.target, thread)
+            if where["kind"] == "messages":
+                return {"ok": True, "how": "messages", "cinny": where["cinny"]}
+            return await asyncio.to_thread(self.inbox.open_app, thread)
+        path = await self._inbox_route(thread)
+        if path:
+            await self._inbox_push()
+            return {"ok": True, "how": "messages", "cinny": path}
+        return {"ok": False, "how": "messages", "cinny": "/home/",
+                "error": f"No chat named {want[1]} was found in Messages, so it opened on "
+                         "your chats: pick it there."}
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",

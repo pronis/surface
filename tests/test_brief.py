@@ -7,7 +7,6 @@ import pytest
 from hai_surface import brief, day
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
-#: The day's work is summarised from 17:00 (brief.WORK_FROM_ENV).
 EVENING = NOW.replace(hour=18)
 
 
@@ -283,31 +282,6 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     assert brief.work_cached(NOW)["repos"]["loci"] == "Start with the gate."
 
 
-def test_work_is_summarised_from_five_then_at_most_hourly(box, monkeypatch):
-    repos = [_repo("proj", ["feat: a", "fix: b"])]
-    monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
-    at = lambda h, m=0: NOW.replace(hour=h, minute=m)  # noqa: E731
-    # Before 17:00 the model is not asked, however often the page asks.
-    assert brief.work("tok", at(16, 59))["repos"] == {} and len(box) == 0
-    brief.work("tok", at(17))
-    assert len(box) == 1
-    # A new commit within the hour waits for the hour.
-    repos[0] = _repo("proj", ["feat: c", "feat: a", "fix: b"])
-    assert brief.work("tok", at(17, 59))["repos"] == {"proj": "Start with the gate."}
-    assert len(box) == 1
-    brief.work("tok", at(18))
-    assert len(box) == 2 and "feat: c" in box[1]["user"]
-    # The hours are settings.
-    monkeypatch.setenv(brief.WORK_FROM_ENV, "19")
-    repos[0] = _repo("proj", ["feat: d", "feat: c", "feat: a", "fix: b"])
-    brief.work("tok", at(19, 30).replace(day=8))
-    assert len(box) == 3
-    monkeypatch.setenv(brief.WORK_EVERY_ENV, "10")
-    repos[0] = _repo("proj", ["feat: e", "feat: d", "feat: c", "feat: a", "fix: b"])
-    brief.work("tok", at(19, 41).replace(day=8))
-    assert len(box) == 4
-
-
 def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
         _repo("one", ["a"]), _repo("two", ["b", "c"])])
@@ -319,14 +293,22 @@ def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
     out = brief.work("tok", EVENING)
     assert out["repos"] == {"one": "a"} and out["overall"] == ""
     assert out["error"] == "the local model did not answer (OSError)"
-    # A failed run starts no hour: the next ask tries again.
+    # The next run tries again.
     monkeypatch.setattr(brief, "chat", lambda token, system, user: "Both.")
     assert brief.work("tok", EVENING.replace(minute=5))["repos"]["two"] == "Both."
+
+
+def test_the_reflection_never_summarises_the_work_itself(box, monkeypatch):
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("proj", ["a", "b"])])
+    brief.read("tok", "dusk", now=EVENING)
+    assert box.of(brief.WORK_SYSTEM) == [] and box.of(brief.WORK_ALL_SYSTEM) == []
 
 
 def test_the_reflection_reads_the_summaries_and_offers_rather_than_orders(box, monkeypatch):
     repos = [_repo("proj", [f"change {i}" for i in range(5)])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
+    brief.work("tok", EVENING)  # the work-summary job's part
     brief.read("tok", "dusk", now=EVENING)
     [dusk] = box.of(brief.DUSK_SYSTEM)
     assert "  Start with the gate." in dusk["user"] and "change 3" not in dusk["user"]

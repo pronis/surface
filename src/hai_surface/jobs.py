@@ -33,6 +33,7 @@ GATES = ("afk", "change", "battery", "signed-in", "soft-budget")
 
 #: `runner.parse_duration`'s shape: one integer, one unit.
 _INTERVAL = re.compile(r"^[1-9]\d*[smhd]$")
+_START = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 #: How far a job's rank may be moved from the default 0. A rank is only ever
 #: compared with another rank, so the range exists to keep a fat-fingered
@@ -86,6 +87,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "enabled": spec.get("enabled", True) is not False,
             "gates": [g for g in spec.get("gates") or [] if isinstance(g, str)],
             "min_interval": spec.get("min_interval") or "",
+            "start": spec.get("start") or "",
             "priority": _priority(spec.get("priority")),
             # Absent for a job that calls no model; the panel offers no picker then.
             "description": spec["description"] if isinstance(spec.get("description"), str) else "",
@@ -109,7 +111,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
 def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
-    `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?,
+    `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?, "start"?,
     "priority"?, "model"?}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
@@ -144,6 +146,14 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
                 todo.append((table, "min_interval", floor))
             else:
                 raise JobsError("min_interval is one whole number and a unit: 30m, 12h, 7d")
+        if "start" in change:
+            at = change["start"]
+            if at == "" or at is None:
+                todo.append((table, "start", None))
+            elif isinstance(at, str) and _START.match(at):
+                todo.append((table, "start", at))
+            else:
+                raise JobsError("start is a local time of day as HH:MM, e.g. 17:00")
         if "priority" in change:
             rank = change["priority"]
             low, high = PRIORITY_RANGE

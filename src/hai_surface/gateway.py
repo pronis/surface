@@ -1110,7 +1110,7 @@ class Gateway:
         return brief.edit(part, text)
 
     def read_work(self, client, when=None):
-        # Commit text is the owner's, and it spends the local model: the cockpit alone.
+        # Commit text is the owner's: the cockpit alone. Summaries come from the work-summary job.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the work")
         if past := day.parse_date(when):
@@ -1118,7 +1118,9 @@ class Gateway:
             kept = brief.work_cached(day.noon(past)) or {}
             return {"date": past.isoformat(), "repos": kept.get("repos") or {},
                     "overall": kept.get("overall") or ""}
-        return brief.work(token_for(self.config.tokens, SURFACE))
+        kept = brief.work_cached() or {}
+        return {"date": time.strftime("%Y-%m-%d"), "repos": kept.get("repos") or {},
+                "overall": kept.get("overall") or ""}
 
     def rank_mail(self, client):
         # Mail is the owner's and strangers' text: the cockpit alone.

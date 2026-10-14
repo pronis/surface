@@ -98,6 +98,12 @@ def test_gates_and_floor_rewrite_only_their_lines(files):
     save(jobs, dream, {"job": "dream-tick", "min_interval": ""})
     assert "min_interval" not in open(jobs).read()
 
+    view = save(jobs, dream, {"job": "dream-tick", "start": "17:00"})
+    assert 'start = "17:00"' in open(jobs).read()
+    assert {j["id"]: j["start"] for j in view["jobs"]}["dream-tick"] == "17:00"
+    save(jobs, dream, {"job": "dream-tick", "start": ""})
+    assert "start" not in open(jobs).read()
+
 
 def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     jobs, dream = files
@@ -117,6 +123,8 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "gates": ["afk", "rm -rf"]},
     {"job": "observe", "gates": "afk"},
     {"job": "observe", "min_interval": "7 days"},
+    {"job": "observe", "start": "5pm"},
+    {"job": "observe", "start": "24:00"},
     {"job": "observe", "priority": "high"},
     {"job": "observe", "priority": 1.5},
     {"job": "observe", "priority": True},

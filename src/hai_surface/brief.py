@@ -52,12 +52,6 @@ FILES_ENV = "HAI_BRIEF_FILES"
 #: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
 WEEKEND_ENV = "HAI_WEEKEND_DAYS"
 DEFAULT_WEEKEND = "6,7"
-#: The hour the day's work is first summarised, and the least time between two runs:
-#: the page asks every five minutes, and each run wakes the local model.
-WORK_FROM_ENV = "HAI_WORK_FROM_HOUR"
-DEFAULT_WORK_FROM = 17
-WORK_EVERY_ENV = "HAI_WORK_EVERY_MINUTES"
-DEFAULT_WORK_EVERY = 60
 CONTEXT_URL = "http://127.0.0.1:18701"
 #: `hai-local` is the name every local caller routes by (RULES.md).
 MODEL = "hai-local"
@@ -356,11 +350,6 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December")
 
 
-def _setting(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip()
-    return int(raw) if raw.isdigit() else default
-
-
 def weekend_days() -> set[int]:
     raw = os.environ.get(WEEKEND_ENV) or DEFAULT_WEEKEND
     return {int(d) for d in re.findall(r"[1-7]", raw)}
@@ -426,9 +415,6 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
             return {**out, "text": hit, "cached": True}
-    # The reflection reads the day's work summaries; they take the lock per model call.
-    if part == "dusk":
-        work(token, now)
     # One generation at a time: a second ask for the same part waits, then hits the cache.
     with _lock:
         hit = None if force else (cached(date).get(part) or {}).get("text")
@@ -505,9 +491,9 @@ def work(token: str, now: datetime | None = None) -> dict:
     Each runs as its own local-model call, so a small model reads one
     repository's commits at a time. Cached per day on each repository's commit
     subjects: a repository runs again only when it gained commits. One commit
-    is its own summary and costs no call. Nothing runs before `HAI_WORK_FROM_HOUR`
-    (17), nor within `HAI_WORK_EVERY_MINUTES` (60) of the last run: the cached
-    summaries answer. Returns {date, repos, overall, error?}.
+    is its own summary and costs no call. Run by the `work-summary` background job
+    (hai-os `background/jobs.toml`), never by the page. Returns
+    {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()
     date = f"{now:%Y-%m-%d}"
@@ -516,12 +502,6 @@ def work(token: str, now: datetime | None = None) -> dict:
             kept = cached(date).get("work") or {}
         except (OSError, ValueError):
             kept = {}
-        ran = kept.get("at")
-        every = timedelta(minutes=_setting(WORK_EVERY_ENV, DEFAULT_WORK_EVERY))
-        if now.hour < _setting(WORK_FROM_ENV, DEFAULT_WORK_FROM) or (
-                ran and now - datetime.fromisoformat(ran) < every):
-            return {"date": date, "repos": dict(kept.get("repos") or {}),
-                    "overall": kept.get("overall") or ""}
         repos = day.commits(day.code_root(), day.midnight(now))
         of, texts = dict(kept.get("of") or {}), dict(kept.get("repos") or {})
         error = None
@@ -558,8 +538,7 @@ def work(token: str, now: datetime | None = None) -> dict:
             overall = ""
         entry = {"of": of, "repos": texts, "overall": overall,
                  "overall_of": whole if overall else None}
-        # A failed run leaves no time, so the next ask tries again.
-        _put(date, "work", {**entry, **({} if error else {"at": now.isoformat()})})
+        _put(date, "work", entry)
     return {"date": date, "repos": texts, "overall": overall,
             **({"error": error} if error else {})}
 

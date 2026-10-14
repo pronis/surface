@@ -394,8 +394,9 @@ JOBS_VIEW = {
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
-         "min_interval": "7d", "priority": 0, "status": "", "at": None, "ran_at": None,
-         "model": "sonnet", "description": "Weekly, finds events worth your time."},
+         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "",
+         "at": None, "ran_at": None, "model": "sonnet",
+         "description": "Weekly, finds events worth your time."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
@@ -1038,6 +1039,8 @@ class Handler(BaseHTTPRequestHandler):
                             job["enabled"] = change["enabled"]
                         if "priority" in change:
                             job["priority"] = change["priority"]
+                        if "start" in change:
+                            job["start"] = change["start"]
                         if "model" in change:
                             job["model"] = change["model"]
                     # jobs.py answers in running order, so the page must take the
@@ -3474,6 +3477,37 @@ def main() -> int:
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
             lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
+        # The start time sits beside the interval, shows the manifest's value,
+        # and a change leaves as a jobs.save naming it.
+        starts = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
+                              ".map(r => [r.querySelector('b').textContent,"
+                              " r.querySelector('input[placeholder=\"any time\"]').value])")
+        if sorted(starts) != [["dream-tick", ""], ["observe", ""], ["prospect-event", "17:00"]]:
+            return fail(f"the jobs panel did not show each job's start time: {starts}")
+        cdp.evaluate("""(() => {
+          const row = [...document.querySelectorAll('#jobs-list .job')]
+            .find(r => r.querySelector('b').textContent === 'prospect-event');
+          const at = row.querySelector('input[placeholder="any time"]');
+          at.value = '18:30';
+          at.dispatchEvent(new Event('change'));
+        })()""")
+        want_start = {"job": "prospect-event", "start": "18:30"}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_start, 5)
+        if jobs_frames[-1].get("change") != want_start:
+            return fail(f"setting a start time sent no jobs.save: {jobs_frames[-1]}")
+        # Graded by eye: the start field's place beside the interval is layout, not text.
+        # The panel sits on one page only: open each in turn until it has a box.
+        box = cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');
+          for (const b of document.querySelectorAll('#modes button[data-mode]')) {
+            if (p.getClientRects().length) break;
+            b.click();
+          }
+          p.scrollIntoView({block: 'center'}); const r = p.getBoundingClientRect();
+          return {x: r.x, y: r.y, width: r.width, height: Math.min(r.height, 520)}; })()""")
+        shot.with_name("cockpit-jobs-start.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
+        cdp.key("2", "Digit2", text="2")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The tier picker: shown only on the job that declares a model, and a pick
         # leaves as a jobs.save naming that tier.
         pickers = cdp.evaluate("[...document.querySelectorAll('#jobs-list select.job-model')]"

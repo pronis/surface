@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from datetime import date
 
 import pytest
@@ -930,10 +931,17 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
-async def test_only_the_cockpit_has_the_work_summarised(monkeypatch, token, allowed):
-    """It hands the owner's commits to the model and spends its time: no coding agent may ask."""
+async def test_only_the_cockpit_reads_the_work_cache(monkeypatch, token, allowed):
+    """The owner's commit summaries are the cockpit's alone; the page reads the job's cache."""
     asked = []
-    monkeypatch.setattr(brief, "work", lambda *args: asked.append(args) or {"repos": {}})
+
+    def never(*args):
+        raise AssertionError("the page must not summarise: the work-summary job does")
+
+    monkeypatch.setattr(brief, "work", never)
+    monkeypatch.setattr(brief, "chat", never)
+    monkeypatch.setattr(brief, "work_cached",
+                        lambda *args: asked.append(args) or {"repos": {"a": "b"}})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -945,8 +953,9 @@ async def test_only_the_cockpit_has_the_work_summarised(monkeypatch, token, allo
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert answer["name"] == "work.read"
     if allowed:
-        assert answer["value"] == {"repos": {}}
-        assert asked == [("surface-secret",)]
+        assert answer["value"] == {"date": time.strftime("%Y-%m-%d"), "repos": {"a": "b"},
+                                   "overall": ""}
+        assert asked == [()]
     else:
         assert "may not read the work" in answer["value"]["error"]
         assert asked == []

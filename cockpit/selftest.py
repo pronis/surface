@@ -393,7 +393,7 @@ JOBS_VIEW = {
         # A job that declares a model gets the tier picker (jobs.py's `model`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
          "min_interval": "7d", "priority": 0, "status": "", "at": None, "ran_at": None,
-         "model": "sonnet"},
+         "model": "sonnet", "description": "Weekly, finds events worth your time."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
@@ -3375,6 +3375,12 @@ def main() -> int:
             return fail(f"picking a tier sent no jobs.save naming it: {picked}")
         if ranked != ["observe", "dream-tick", "prospect-event"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
+        # What a job does shows under its name, and only on a job that says.
+        descs = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-desc')]"
+                             ".map(d => [d.closest('.job').querySelector('b').textContent,"
+                             " d.textContent])")
+        if descs != [["prospect-event", "Weekly, finds events worth your time."]]:
+            return fail(f"the jobs panel did not show what prospect-event does: {descs}")
         # A job steered by a config file says what it looks for, and its Edit
         # opens that file as source in the library's own editor.
         focus = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"

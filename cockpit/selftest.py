@@ -3651,11 +3651,12 @@ def main() -> int:
             " n.querySelector('button').textContent])")
         if running_rows != [["observe", True, "Stop"]]:
             return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
-        before = len(jobs_frames)
+        # Not `before`: the strip leg's result goes by that name until the closing lines.
+        jobs_sent = len(jobs_frames)
         click_stop = ("document.querySelector('#jobs-list .job-running button').click();"
                       " document.querySelector('#jobs-list .job-running button').textContent")
         armed_text = cdp.evaluate(click_stop)
-        if armed_text != "Click again to stop" or len(jobs_frames) != before:
+        if armed_text != "Click again to stop" or len(jobs_frames) != jobs_sent:
             return fail(f"the first Stop click did not only arm: {armed_text!r}")
         cdp.evaluate("document.querySelector('#jobs-list .job-running button').click()")
         stopped = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.stop", 5)
@@ -4881,7 +4882,11 @@ def main() -> int:
             " kept: Object.keys(localStorage).filter((k) => k.startsWith('hai.morning.last.'))"
             "  .map((k) => localStorage.getItem(k)).join('')}))()")
         cdp.evaluate("document.getElementById('day-prev').click()")
-        past = until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
+        # The reflection and the agenda come from two answers: wait for both, or the
+        # agenda is read while it still shows today's (it failed runs that way).
+        past = until(lambda: cdp.evaluate(PAST_VIEW),
+                     lambda v: v["reflection"] == PAST_TEXT and v["agenda"] == ["Past standup"],
+                     5)
         if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
                 or past["direction_shown"] or past["buttons"] or past["mail_shown"]
                 or past["note"] != PAST_NOTE or not past["read_only"] or past["hint"]
@@ -6288,12 +6293,16 @@ def main() -> int:
         if not after["focused"]:
             return fail(f"Approve left the keyboard on {after['active']}, not the terminal")
         # Up close, the terminal covers the page, and a parked call must still
-        # float over it: the agent in that terminal is what is waiting on it.
-        cdp.click(term["mx"], term["my"])
+        # float over it: the agent in that terminal is what is waiting on it. The
+        # button is read again before each click: the heading's "?" lands when the
+        # library answers and pushes it left, and maximising moves it again.
+        grow = cdp.evaluate(TERM_FOCUS)
+        cdp.click(grow["mx"], grow["my"])
         up_close = until(lambda: cdp.evaluate(NOTICES), lambda n: len(n.get("approve", [])) == 1, 5)
         left = up_close["approve"][0]
         covered = cdp.evaluate(TOPMOST % (left["x"], left["y"]))
-        cdp.click(term["mx"], term["my"])
+        shrink = cdp.evaluate(TERM_FOCUS)
+        cdp.click(shrink["mx"], shrink["my"])
         if not covered or "approve" not in (covered.get("cls") or ""):
             return fail(f"the maximised terminal covers the floated Approve: {covered}")
         notice_line = (f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left, "

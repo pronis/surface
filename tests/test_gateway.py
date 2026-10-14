@@ -687,8 +687,9 @@ async def test_only_the_cockpit_stops_a_running_job(tmp_path):
     argv = [sys.executable, "-c", "import time; time.sleep(60)"]
     child = subprocess.Popen(argv)
     runs = tmp_path / "runs.jsonl"
-    runs.write_text(json.dumps({"id": "r1", "job": "work-summary", "at": "2026-10-14T20:00:00+00:00",
-                                "status": "running", "pid": child.pid, "argv": argv}) + "\n")
+    runs.write_text(json.dumps({"id": "r1", "job": "work-summary",
+                                "at": "2026-10-14T20:00:00+00:00", "status": "running",
+                                "pid": child.pid, "argv": argv}) + "\n")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
                              dream_toml=str(tmp_path / "dream.toml"), job_runs=str(runs)))

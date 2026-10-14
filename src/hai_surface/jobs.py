@@ -289,4 +289,5 @@ def _priority(raw: object) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
-__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save", "set_key", "stop"]
+__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save",
+           "set_key", "stop"]

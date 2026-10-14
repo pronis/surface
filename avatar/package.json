@@ -1,0 +1,4 @@
+{
+  "//": "The avatar's .js files are ES modules. Node 22 infers that; Node 18 (Ubuntu 24.04's) needs it said, or avatar/state.check.mjs cannot import state.js. The browser ignores this file.",
+  "type": "module"
+}

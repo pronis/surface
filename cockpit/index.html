@@ -529,6 +529,12 @@ try {
         <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
     </div>
+    <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
+    <nav class="day-nav" aria-label="Day">
+      <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
+      <span id="day-label" class="day-label" aria-live="polite">Today</span>
+      <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
+    </nav>
     <p id="dawn-hello" class="dawn-hello"></p>
     <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
          his own HAI_MORNING_LINKS (prospects.py links()). -->
@@ -553,7 +559,7 @@ try {
     <!-- The evening's journal (morning.js, day.py): shown from 17:00. -->
     <form id="journal" class="journal" hidden>
       <div class="journal-head">
-        <label for="journal-entry" class="journal-ask">How was today?</label>
+        <label id="journal-ask" for="journal-entry" class="journal-ask">How was today?</label>
         <span id="journal-status" class="journal-status" aria-live="polite"></span>
       </div>
       <textarea id="journal-entry" rows="4" maxlength="20000" placeholder="A few lines for the Daily Journal"></textarea>

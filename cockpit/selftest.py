@@ -511,6 +511,39 @@ BRIEF = {
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
 }
 BRIEF_ASKS: list[dict] = []
+#: Earlier days (the arrows under the clock): the fake keeps something for yesterday only,
+#: so the day before has nothing kept. `PAST_ASKS` is every request that named a date.
+PAST_KINDS = {"morning": "morning.read", "day": "day.read", "brief": "brief.read",
+              "work": "work.read", "memory.review": "memory.reviewed"}
+PAST_ASKS: list[dict] = []
+YESTERDAY = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+TWO_DAYS_AGO = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+PAST_TEXT = "Yesterday <b>held</b> the gate."
+PAST_NOTE = "Kept <i>that</i> night."
+
+
+def past_view(message: dict) -> dict:
+    """The fake gateway's answer for a request carrying a `date` (gateway.py's past-day shapes)."""
+    when, kept = message["date"], message["date"] == YESTERDAY
+    kind = message["type"]
+    if kind == "morning":
+        return {**MORNING_VIEW, "date": when, "mail": {"profile": False, "accounts": []},
+                "weather": None, "prospects": {"pending": [], "accepted": []},
+                "today": {"events": [{"title": "Past standup", "all_day": True, "start": None,
+                                      "end": None}] if kept else [], "tasks": []}}
+    if kind == "day":
+        return {**DAY_VIEW, "date": when, "journal": {"on": True, "written": kept,
+                                                      "text": PAST_NOTE if kept else ""},
+                "commits": [{"repo": "hai-os", "subjects": ["past: one"], "notes": [""],
+                             "changed": {"files": 1, "added": 2, "removed": 0}}] if kept else [],
+                "activity": None, "runs": {"count": 0, "cost_usd": 0}}
+    if kind == "brief":
+        if kept and message["part"] == "dusk":
+            return {"part": "dusk", "date": when, "text": PAST_TEXT, "cached": True}
+        return {"part": message["part"], "date": when, "absent": True}
+    if kind == "work":
+        return {"date": when, "repos": {}, "overall": ""}
+    return {**MEMORY_VIEW, "date": when, "today": []}
 #: The texts the owner rewrote a part to ({type:"brief.edit"}), as sent.
 BRIEF_EDITS: list[dict] = []
 
@@ -1020,6 +1053,12 @@ class Handler(BaseHTTPRequestHandler):
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("date") and message.get("type") in PAST_KINDS:
+                PAST_ASKS.append(message)
+                reply = {"type": "CUSTOM", "name": PAST_KINDS[message["type"]],
+                         "value": past_view(message)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("morning", "brief") and MORNING_HELD.is_set():
@@ -4301,6 +4340,64 @@ def main() -> int:
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Earlier days: "previous" shows yesterday as it was stored (the kept reflection, the
+        # day's note read-only, its commits and calendar, no mail), the day before that says
+        # nothing was kept, and neither is written into the page's same-day copy.
+        PAST_VIEW = (
+            "(() => ({date: document.getElementById('day-label').dataset.date,"
+            " label: document.getElementById('day-label').textContent,"
+            " next_off: document.getElementById('day-next').disabled,"
+            " reflection: document.getElementById('reflection-text').textContent,"
+            " reflection_shown: !document.getElementById('reflection').hidden,"
+            " direction_shown: !document.getElementById('direction').hidden,"
+            " buttons: [...document.querySelectorAll('#reflection button, #direction button,"
+            " #memory-archive, #proposals-list')].filter((b) => b.checkVisibility()).length,"
+            " note: document.getElementById('journal-entry').value,"
+            " read_only: document.getElementById('journal-entry').readOnly,"
+            " status: document.getElementById('journal-status').textContent,"
+            " mail_shown: !document.getElementById('mail-list').hidden,"
+            " day: [...document.querySelectorAll('#day-list .mail-section,"
+            " #day-list .day-repo-head')]"
+            "  .map((e) => e.textContent),"
+            " agenda: [...document.querySelectorAll('#agenda-list .mail-from')]"
+            "  .map((e) => e.textContent),"
+            " kept: Object.keys(localStorage).filter((k) => k.startsWith('hai.morning.last.'))"
+            "  .map((k) => localStorage.getItem(k)).join('')}))()")
+        cdp.evaluate("document.getElementById('day-prev').click()")
+        past = until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
+        if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
+                or past["direction_shown"] or past["buttons"] or past["mail_shown"]
+                or past["note"] != PAST_NOTE or not past["read_only"]
+                or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
+                or past["agenda"] != ["Past standup"]):
+            return fail(f"previous did not show yesterday as it was stored: {past}")
+        if (YESTERDAY[:4] not in past["label"] or str(int(YESTERDAY[8:])) not in past["label"]
+                or past["label"] == "Today"):
+            return fail(f"the page does not say which day it is on: {past['label']!r}")
+        if PAST_TEXT in past["kept"] or PAST_NOTE in past["kept"] or "past: one" in past["kept"]:
+            return fail("an earlier day was written into the page's same-day copy")
+        cdp.evaluate("document.getElementById('day-prev').click()")
+        gone = until(lambda: cdp.evaluate(PAST_VIEW),
+                     lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]
+                     and v["reflection"] == "No brief was kept for that day.", 5)
+        if gone["reflection"] != "No brief was kept for that day." or gone["note"] or gone["agenda"]:
+            return fail(f"a day with nothing kept did not say so: {gone}")
+        asked = {(a["type"], a["date"]) for a in PAST_ASKS}
+        if not {("morning", YESTERDAY), ("day", YESTERDAY), ("brief", YESTERDAY),
+                ("brief", TWO_DAYS_AGO)} <= asked or {a["type"] for a in PAST_ASKS} & {"mail.rank"}:
+            return fail(f"the page did not name the day in its requests: {PAST_ASKS}")
+        cdp.evaluate("document.getElementById('day-label').scrollIntoView({block: 'center'})")
+        time.sleep(0.3)
+        (shot.with_name("cockpit-selftest-past-day.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        for _ in range(2):
+            cdp.evaluate("document.getElementById('day-next').click()")
+        back = until(lambda: cdp.evaluate(PAST_VIEW),
+                     lambda v: v["label"] == "Today" and v["reflection"] == mine, 5)
+        if not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE or not back["day"]:
+            return fail(f"next did not bring today back with its own journal box: {back}")
+        print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, next is off on today",
+              flush=True)
         # The reconnect hands back the gateway's feed: a notice this page drew
         # live comes back marked `replay` and must not be drawn twice, while
         # one it missed while away is drawn once.

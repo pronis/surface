@@ -103,11 +103,15 @@ ASK_TITLE = "HAI OS asks"
 TOAST_CSS = b"""
 .hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
   border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 14px; }
+.hai-toast label { color: #e8ebee; }
 .hai-toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
 .hai-toast .summary { font-weight: 600; }
 .hai-toast .body { opacity: 0.82; }
 .hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
   color: #16324a; }
+/* The popup never takes focus, and a theme's `label:backdrop` colours every
+   label itself, beating the colour the card hands down: the labels need their own. */
+.hai-toast.light label { color: #16324a; }
 .hai-toast.light .app { color: #0f766e; }
 .hai-ask .what { font-weight: 600; color: #f59e0b; }
 .hai-ask .more { opacity: 0.7; font-size: 12px; }

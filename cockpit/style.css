@@ -1328,6 +1328,9 @@ body[data-edit] .doc-btn { margin-right: 0; }
 }
 body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 .modes button .edit-del-page:hover { color: var(--bad); }
+/* Seven pages with an x each run the strip into the model menu at 1440px; the digits are
+   the shortcut's hint, not a control, so edit mode (where pages are being moved) drops them. */
+body[data-edit] .modes kbd { display: none; }
 /* Armed by a first click (edit.js armed()): it must read as waiting for a
    second one, the same shape as the terminal stop button. */
 .modes button .edit-del-page.armed,

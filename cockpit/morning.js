@@ -75,6 +75,7 @@
 
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
+import { initNewsDrawer } from "./prospects.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -712,7 +713,8 @@ function renderProspects(value) {
     top.append(link(e.url, e.title, "mail-from suggest-title"),
       node("span", "mail-when", `${shortDay(e.date)}${e.start ? ` ${e.start}` : ""}`));
     const bottom = node("div", "mail-bottom");
-    const facts = [e.where, e.cost, e.deadline && `book by ${e.deadline}`].filter(Boolean).join(" · ");
+    const facts = [e.where, e.cost, e.deadline && `book by ${e.deadline}`,
+      e.clash && `clashes with ${e.clash}`].filter(Boolean).join(" · ");
     bottom.append(node("span", "mail-subject", facts || e.category || ""),
       node("span", "suggest-score", `${e.score ?? "?"}/10`));
     const why = node("p", "suggest-why", e.why || "");
@@ -1150,6 +1152,7 @@ export function initMorning(sendFn) {
   $("day-next").onclick = () => shiftDay(1);
   renderNav();
   $("dawn-clock").onclick = wake;
+  initNewsDrawer(send);
   $("dawn-clock").title = "Run the morning sequence again";
 
   const entry = $("journal-entry");

@@ -27,6 +27,7 @@ import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
+import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
@@ -1779,6 +1780,7 @@ function connect() {
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     socket.send(JSON.stringify({ type: "research.list" }));
+    prospectsOpen();
     // The Talk panel's past conversations (talks.py), same treatment.
     socket.send(JSON.stringify({ type: "talk.list" }));
     // The coder panel's past runs, read off the disk by the gateway (coding.py).
@@ -2278,6 +2280,8 @@ function custom(ev) {
     morningRead(value);
   } else if (ev.name === "prospects.read") {
     prospectsRead(value);
+  } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news") {
+    prospectsFrame(ev.name, value);
   } else if (ev.name === "brief.read") {
     briefRead(value);
   } else if (ev.name === "mail.ranked") {
@@ -2308,6 +2312,7 @@ renderReplaySessions();
 renderHistory();
 initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
+initProspects(sendQuiet);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initChat();

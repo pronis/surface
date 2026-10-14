@@ -327,6 +327,8 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
             {"id": "research", "title": "Research", "blurb": "Web questions into cited pages",
              "editable": True, "panels": ["research"]},
+            {"id": "prospects", "title": "Prospecting", "blurb": "Events and news it found",
+             "editable": True, "panels": ["prospects"]},
             {"id": "memory", "title": "Memory", "blurb": "What the box remembers",
              "editable": True, "panels": ["memory", "knowledge", "vault"]},
             {"id": "trust", "title": "Trust", "blurb": "What asks, what costs",
@@ -436,7 +438,8 @@ MORNING_VIEW = {
     "prospects": {"pending": [
         {"id": "p1", "title": "<b>BruSec</b> meetup", "url": "https://brusec.example/",
          "date": "2026-10-20", "start": "19:00", "where": "Brussels", "cost": "free",
-         "score": 9, "why": "<i>your</i> meetup", "status": "pending"},
+         "score": 9, "why": "<i>your</i> meetup", "status": "pending",
+         "clash": "Dinner 18:30"},
         {"id": "p2", "title": "Serres Royales", "url": "javascript:alert(1)",
          "date": "2026-10-25", "score": 7, "status": "pending"}],
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
@@ -447,6 +450,50 @@ MORNING_VIEW = {
 }
 #: The answers the page sent the fake gateway ({type:"prospects.answer"}).
 PROSPECT_ANSWERS: list[tuple[str, str]] = []
+
+#: The Prospects page's canned answers (prospects_panel.py's shapes): a model's markup and a
+#: hostile link prove both render inert; the edits the page sends land in PROSPECT_ASKS and
+#: change PROSPECT_SOURCES the way the real files would.
+PROSPECT_SOURCES = {
+    "sources": [
+        {"id": "s1aaaa11", "url": "https://agenda.example/events", "kind": "page", "for": "events",
+         "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
+        {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
+         "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
+         "error": "<b>boom</b>"}],
+    "categories": {"music": {"reserved": 2, "threshold": 6}},
+    "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
+               "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
+                            "kind": "page", "outcome": "fetched", "error": None, "chunks": 3,
+                            "candidates": 6, "new": 2}],
+               "searches": [{"query": "jazz Brussels", "results": 8, "pages": 3, "candidates": 4}],
+               "notes": ["search was capped at 10 queries"]}}
+PROSPECT_LOG = {"total": 3, "events": [
+    {"id": "e1", "title": "<b>Jazz</b> night", "url": "https://jazz.example/", "date": "2026-10-20",
+     "start": "21:00", "end": "23:00", "where": "Brussels", "score": 9, "category": "music",
+     "why": "<i>your</i> taste", "kept": True, "source": "https://agenda.example/events",
+     "status": "pending", "clash": "Dinner 20:00"},
+    {"id": "e2", "title": "Hostile", "url": "", "date": "2026-10-22", "start": "", "end": "",
+     "where": "", "score": 6, "category": "tech", "why": "meh", "kept": True, "source": "",
+     "status": "accepted"},
+    {"id": "e3", "title": "Low score", "url": "https://low.example/", "date": "2026-10-23",
+     "start": "", "end": "", "where": "", "score": 2, "category": "", "why": "off topic",
+     "kept": False, "source": "", "status": ""}]}
+PROSPECT_NEWS = {"total": 3, "feeds": [
+    {"url": "https://feed.example/rss", "graded": 12, "kept": 2, "average": 5.5, "status": "kept"}],
+    "items": [
+    {"url": "https://n.example/a", "title": "<b>Big</b> story", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-14", "score": 9, "why": "<i>fits</i> you", "kept": True,
+     "same_as": ""},
+    {"url": "javascript:alert(1)", "title": "Again", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-14", "score": 6, "why": "same", "kept": False,
+     "same_as": "Big story"},
+    {"url": "https://n.example/old", "title": "Older", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-12", "score": 4, "why": "meh", "kept": False,
+     "same_as": ""}]}
+PROSPECT_NEWS["drawer"] = {"day": "2026-10-14", "today": True,
+                           "items": PROSPECT_NEWS["items"][:2]}
+PROSPECT_ASKS: list[dict] = []
 
 
 #: What the fake gateway answers {type:"setup"} with: a box whose installer
@@ -776,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
         "/research.js": "research.js",
+        "/prospects.js": "prospects.js",
+        "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
@@ -1072,9 +1121,39 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "prospects.answer":
                 PROSPECT_ANSWERS.append((message["id"], message["status"]))
+                for e in PROSPECT_LOG["events"]:
+                    if e["id"] == message["id"]:
+                        e["status"] = message["status"]
                 left = [e for e in MORNING_VIEW["prospects"]["pending"] if e["id"] != message["id"]]
                 reply = {"type": "CUSTOM", "name": "prospects.read",
                          "value": {**MORNING_VIEW["prospects"], "pending": left}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("prospects.sources", "prospects.log", "prospects.news"):
+                reply = {"type": "CUSTOM", "name": message["type"], "value": {
+                    "prospects.sources": PROSPECT_SOURCES, "prospects.log": PROSPECT_LOG,
+                    "prospects.news": PROSPECT_NEWS}[message["type"]]}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if str(message.get("type")).startswith("prospects.source.") \
+                    or message.get("type") == "prospects.categories.update":
+                PROSPECT_ASKS.append(message)
+                listed = PROSPECT_SOURCES["sources"]
+                if message["type"] == "prospects.source.add":
+                    listed.append({"id": "s3cccc33", "url": message["url"], "kind": "page",
+                                   "for": message["for"], "tag": message["tag"],
+                                   "last_checked": None, "last_new": 0, "total_new": 0,
+                                   "error": None})
+                elif message["type"] == "prospects.source.update":
+                    next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
+                elif message["type"] == "prospects.source.remove":
+                    listed[:] = [s for s in listed if s["id"] != message["id"]]
+                elif message.get("remove"):
+                    PROSPECT_SOURCES["categories"].pop(message["name"], None)
+                else:
+                    PROSPECT_SOURCES["categories"][message["name"]] = {
+                        "reserved": message["reserved"], "threshold": message["threshold"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -2223,7 +2302,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen", "research-list", "jobs-list"]
+            "terminal-screen", "research-list", "jobs-list", "prospects-sources-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -2759,7 +2838,7 @@ def main() -> int:
         docs = cdp.evaluate(LIBRARY_OPEN)
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
-        if docs.get("rows") != ["README.md", "Research", "Memory", "Trust",
+        if docs.get("rows") != ["README.md", "Research", "Prospecting", "Memory", "Trust",
                                 "The terminal", "Messages", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
@@ -4001,7 +4080,7 @@ def main() -> int:
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["morning", "board", "setup", "coding", "research", "cockpit"]:
+        if strip != ["morning", "board", "setup", "coding", "research", "cockpit", "prospects"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
@@ -4124,6 +4203,7 @@ def main() -> int:
             " titles: [...l.querySelectorAll('.suggest-title')].map((a) => a.textContent),"
             " hrefs: [...l.querySelectorAll('.suggest-title')].map((a) => a.getAttribute('href')),"
             " injected: l.querySelectorAll('b, i').length,"
+            " clash: l.querySelector('.suggest[data-id=\"p1\"] .mail-subject').textContent,"
             " sections: [...l.querySelectorAll('.mail-section')].map((s) => s.textContent),"
             " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === yes,"
             " links: [...document.querySelectorAll('#dawn-links a')]"
@@ -4132,6 +4212,7 @@ def main() -> int:
         if (not suggest["shown"] or not suggest["hit"] or suggest["injected"]
                 or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
+                or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
                 or suggest["links"] != ["Prospects", "Sources", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
@@ -5213,6 +5294,199 @@ def main() -> int:
                       "the ▶ launches a resume, then reads ↗ with the bin off while that tab "
                       "is open; "
                       "the bin arms, then deletes", flush=True)
+            elif b["mode"] == "morning":
+                # The news drawer: a handle beside the clock opens it, the clock's own
+                # click (the morning sequence) is untouched, the items are text.
+                handle = cdp.evaluate(
+                    "(() => { const b = document.getElementById('news-open');"
+                    " const r = b.getBoundingClientRect();"
+                    " return {x: r.x + r.width / 2, y: r.y + r.height / 2,"
+                    "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
+                    "   === b}; })()")
+                if not handle["hit"]:
+                    return fail(f"the news handle is missing or covered: {handle}")
+                covered = cdp.evaluate(COVERED % json.dumps("#news-open, #dawn-clock"))
+                overlapping = cdp.evaluate(OVERLAPPING % json.dumps("#news-open, #dawn-clock"))
+                if covered["seen"] != 2 or covered["out"] or overlapping["seen"] != 2 \
+                        or overlapping["out"]:
+                    return fail(f"the news handle and the clock are not apart: "
+                                f"{covered} {overlapping}")
+                cdp.click(handle["x"], handle["y"])
+                drawer = until(lambda: cdp.evaluate(
+                    "(() => { const d = document.getElementById('news-drawer');"
+                    " const l = d.querySelectorAll('.news-title');"
+                    " const c = document.getElementById('news-close').getBoundingClientRect();"
+                    " return {open: !d.hidden && d.checkVisibility(),"
+                    "  titles: [...l].map((a) => a.textContent),"
+                    "  hrefs: [...l].map((a) => a.getAttribute('href')),"
+                    "  injected: d.querySelectorAll('.news-list b, .news-list i').length,"
+                    "  day: document.getElementById('news-day').textContent,"
+                    "  scores: [...d.querySelectorAll('.news-score')].map((s) => s.textContent),"
+                    "  closeHit: document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)"
+                    "   === document.getElementById('news-close'),"
+                    "  booting: document.body.classList.contains('dawn-boot')}; })()"),
+                    lambda d: d["open"] and d["titles"], 5)
+                if (not drawer["open"] or drawer["titles"] != ["<b>Big</b> story", "Again"]
+                        or drawer["hrefs"] != ["https://n.example/a", None]
+                        or drawer["injected"] or drawer["day"] != "Graded today"
+                        or drawer["scores"] != ["9", "6"] or not drawer["closeHit"]
+                        or drawer["booting"]):
+                    return fail(f"the news drawer did not open on today's items: {drawer}")
+                morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
+                morning_drawer_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.getElementById('news-close').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
+                             bool, 5):
+                    return fail("the news drawer's close button did not close it")
+                print("ok news      drawer opened beside the clock on today's items by score, "
+                      "inert text, closed again, the clock untouched", flush=True)
+            elif b["mode"] == "prospects":
+                P = '[data-surface="prospects"]'
+                rows_js = ("[...document.querySelectorAll('#prospects-sources-list tbody tr')]"
+                           ".map((r) => r.dataset.id)")
+                first = until(lambda rows_js=rows_js, P=P: cdp.evaluate(
+                    "(() => ({rows: " + rows_js + ","
+                    " error: document.querySelector('#prospects-sources-list .prospects-error')"
+                    "  ?.textContent,"
+                    " injected: document.querySelector('" + P + "')"
+                    "  .querySelectorAll('b, i').length,"
+                    " cats: [...document.querySelectorAll('#prospects-categories tbody tr')]"
+                    "  .map((r) => r.firstChild.textContent || 'new'),"
+                    " report: document.querySelector('#prospects-report .prospects-sum')"
+                    "  ?.textContent}))()"),
+                    lambda d: len(d["rows"]) == 2 and d["report"], 5)
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                        or first["injected"] or first["cats"] != ["music", "new"]
+                        or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
+                    return fail(f"the Sources tab did not render the fixture as text: {first}")
+                # The approvals float over any page's top-right corner (#notify-stack); the
+                # controls under them are graded with the cards out of the way.
+                cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
+                sel = f"{P} button, {P} select, {P} input"
+                covered = cdp.evaluate(COVERED % json.dumps(sel))
+                overlapping = cdp.evaluate(OVERLAPPING % json.dumps(sel))
+                if covered["seen"] < 12 or covered["out"] or overlapping["out"]:
+                    return fail(f"a Prospects control is covered or overlapped: "
+                                f"{covered} {overlapping}")
+                sources_shot = shot.with_name("cockpit-selftest-prospects.png")
+                sources_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # Add a source: typed into the field, sent by the real button.
+                cdp.evaluate("document.getElementById('prospects-add-url').focus()")
+                cdp.call("Input.insertText", text="https://new.example/agenda")
+                add_at = cdp.evaluate(
+                    "(() => { const r = document.getElementById('prospects-add-go')"
+                    ".getBoundingClientRect();"
+                    " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(add_at["x"], add_at["y"])
+                added = until(lambda rows_js=rows_js: cdp.evaluate(rows_js),
+                              lambda r: len(r) == 3, 5)
+                if added != ["s1aaaa11", "s2bbbb22", "s3cccc33"] or PROSPECT_ASKS != [
+                        {"type": "prospects.source.add", "url": "https://new.example/agenda",
+                         "for": "events", "tag": "MEDIUM"}]:
+                    return fail(f"adding a source did not reach the gateway: {added} "
+                                f"{PROSPECT_ASKS}")
+                if cdp.evaluate("document.getElementById('prospects-add-url').value") != "":
+                    return fail("the add form kept the address after it was added")
+                # Change its tag.
+                cdp.evaluate("(() => { const s = document.querySelector("
+                             "'#prospects-sources-list tr[data-id=\"s3cccc33\"] select');"
+                             " s.value = 'LOW'; s.dispatchEvent(new Event('change')); })()")
+                tagged = until(lambda: cdp.evaluate(
+                    "document.querySelector('#prospects-sources-list "
+                    "tr[data-id=\"s3cccc33\"] select').value"), lambda v: v == "LOW", 5)
+                if tagged != "LOW" or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
+                    return fail(f"changing a tag did not reach the gateway: {tagged} "
+                                f"{PROSPECT_ASKS}")
+                # Remove it: the first press arms, the second removes.
+                del_js = ("(() => { const b = document.querySelector("
+                          "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
+                          " const r = b.getBoundingClientRect(); return {x: r.x + r.width / 2,"
+                          " y: r.y + r.height / 2, armed: b.classList.contains('armed')}; })()")
+                at = cdp.evaluate(del_js)
+                cdp.click(at["x"], at["y"])
+                armed = until(lambda del_js=del_js: cdp.evaluate(del_js), lambda v: v["armed"], 5)
+                if (not armed or not armed["armed"]
+                        or PROSPECT_ASKS[-1]["type"] != "prospects.source.update"):
+                    return fail(f"the first press on remove did not only arm: {armed} "
+                                f"{PROSPECT_ASKS}")
+                cdp.click(armed["x"], armed["y"])
+                gone = until(lambda rows_js=rows_js: cdp.evaluate(rows_js),
+                             lambda r: len(r) == 2, 5)
+                if gone != ["s1aaaa11", "s2bbbb22"] or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.remove", "id": "s3cccc33"}:
+                    return fail(f"the second press did not remove the source: {gone} "
+                                f"{PROSPECT_ASKS}")
+                # A reserved category.
+                cdp.evaluate("document.getElementById('prospects-category-name').focus()")
+                cdp.call("Input.insertText", text="food")
+                cdp.evaluate("document.getElementById('prospects-category-add').click()")
+                cats = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#prospects-categories tbody tr')]"
+                    ".map((r) => r.dataset.name)"), lambda c: "food" in c, 5)
+                if "food" not in cats or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.categories.update", "name": "food", "reserved": 1,
+                        "threshold": 6}:
+                    return fail(f"adding a category did not reach the gateway: {cats} "
+                                f"{PROSPECT_ASKS}")
+                # Events: every event the job scored, best first, answered through the same kind.
+                cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"events\"]')"
+                             ".click()")
+                events = until(lambda: cdp.evaluate(
+                    "(() => { const t = document.getElementById('prospects-events');"
+                    " return {shown: !t.hidden && t.checkVisibility(),"
+                    "  titles: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.textContent),"
+                    "  hrefs: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
+                    "  flags: [...t.querySelectorAll('.prospects-flag')].map((f) => f.textContent),"
+                    "  injected: t.querySelectorAll('b, i').length,"
+                    "  hidden: document.getElementById('prospects-sources').hidden}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not events["shown"] or not events["hidden"]
+                        or events["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
+                        or events["hrefs"] != ["https://jazz.example/", None, "https://low.example/"]
+                        or events["flags"] != ["clashes with Dinner 20:00"] or events["injected"]):
+                    return fail(f"the Events tab did not render the log as text: {events}")
+                cdp.evaluate("document.querySelector('#prospects-events "
+                             "tr[data-id=\"e1\"] .suggest-yes').click()")
+                taken = until(lambda: cdp.evaluate(
+                    "document.querySelector('#prospects-events tr[data-id=\"e1\"] "
+                    ".suggest-undo') !== null"), bool, 5)
+                if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
+                    return fail(f"accepting an event did not answer it: {PROSPECT_ANSWERS}")
+                covered = cdp.evaluate(COVERED % json.dumps(f"{P} #prospects-events button"))
+                if covered["seen"] < 2 or covered["out"]:
+                    return fail(f"an Events control is covered: {covered}")
+                events_shot = shot.with_name("cockpit-selftest-prospects-events.png")
+                events_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # News: every graded item, a merged story named, then the feed record.
+                cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]')"
+                             ".click()")
+                news = until(lambda: cdp.evaluate(
+                    "(() => { const t = document.getElementById('prospects-news');"
+                    " return {shown: !t.hidden && t.checkVisibility(),"
+                    "  titles: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.textContent),"
+                    "  hrefs: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
+                    "  flags: [...t.querySelectorAll('.prospects-flag')].map((f) => f.textContent),"
+                    "  feeds: [...t.querySelectorAll('table.feeds tbody tr')]"
+                    "   .map((r) => r.textContent),"
+                    "  injected: t.querySelectorAll('b, i').length}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not news["shown"] or news["titles"] != ["<b>Big</b> story", "Again", "Older"]
+                        or news["hrefs"] != ["https://n.example/a", None, "https://n.example/old"]
+                        or news["flags"] != ["same story as Big story"] or news["injected"]
+                        or news["feeds"] != ["feed.example/rss125.52kept"]):
+                    return fail(f"the News tab did not render the items as text: {news}")
+                cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
+                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                      "Events and News as text with links only for http(s), an answer sent "
+                      f"({sources_shot})", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

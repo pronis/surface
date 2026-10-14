@@ -13,6 +13,7 @@
 <link rel="modulepreload" href="reader.js">
 <link rel="modulepreload" href="talk.js">
 <link rel="modulepreload" href="research.js">
+<link rel="modulepreload" href="prospects.js">
 <link rel="modulepreload" href="coder.js">
 <link rel="modulepreload" href="jobs.js">
 <link rel="modulepreload" href="chat.js">
@@ -27,6 +28,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="morning.css">
 <link rel="stylesheet" href="proposals.css">
+<link rel="stylesheet" href="prospects.css">
 <script>
 // Applied before the body paints, so a reload never flashes the wrong theme.
 // localStorage is per-origin, and the avatar page (avatar/index.html) is
@@ -294,6 +296,44 @@ try {
       </div>
     </div>
   </section>
+  <!-- What the prospecting jobs looked at, and the lists that steer them
+       (prospects.js, prospects_panel.py): the source list and the reserved
+       categories, every event scored, every news item graded. -->
+  <section class="panel" data-surface="prospects">
+    <h2>Prospects</h2>
+    <div class="prospects">
+      <div id="prospects-tabs" class="reader-tabs" role="tablist">
+        <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="sources">Sources</button>
+        <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="events">Events</button>
+        <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="news">News</button>
+      </div>
+      <p id="prospects-status" class="reader-note" aria-live="polite"></p>
+      <div id="prospects-sources" class="prospects-tab">
+        <form id="prospects-add" class="prospects-add" autocomplete="off">
+          <input id="prospects-add-url" class="prospects-input" type="text" maxlength="2000"
+                 placeholder="https:// event site or feed" aria-label="Address of the source">
+          <select id="prospects-add-for" aria-label="What it is for">
+            <option value="events">events</option><option value="news">news</option>
+          </select>
+          <select id="prospects-add-tag" aria-label="Priority">
+            <option>HIGH</option><option selected>MEDIUM</option><option>LOW</option>
+          </select>
+          <button id="prospects-add-go" type="submit">Add</button>
+        </form>
+        <div id="prospects-sources-list"><p class="empty">Reading the source list…</p></div>
+        <h3 class="prospects-sub">Reserved categories</h3>
+        <div id="prospects-categories"></div>
+        <h3 class="prospects-sub">Last event run</h3>
+        <div id="prospects-report"></div>
+      </div>
+      <div id="prospects-events" class="prospects-tab" hidden>
+        <div id="prospects-events-list"><p class="empty">Reading the events…</p></div>
+      </div>
+      <div id="prospects-news" class="prospects-tab" hidden>
+        <div id="prospects-news-list"><p class="empty">Reading the news…</p></div>
+      </div>
+    </div>
+  </section>
   <!-- hai-os's coding lane (background/coder.py --goal), spawned by the gateway
        (coding.py): opus plans the goal, each task runs on the tier the plan
        names, and what is kept lands on its own hai-coder/<run> branch, never in
@@ -542,6 +582,8 @@ try {
       <canvas id="dawn-ring" aria-hidden="true"></canvas>
       <div class="dawn-core">
         <button id="dawn-clock" class="dawn-clock" type="button">--:--</button>
+        <!-- The graded news of the day, beside the clock (prospects.js); the clock's own click is the morning sequence. -->
+        <button id="news-open" class="news-open" type="button" aria-expanded="false" aria-controls="news-drawer" title="Today's graded news">News</button>
         <p id="dawn-date" class="dawn-date"></p>
         <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
@@ -567,6 +609,13 @@ try {
       </figure>
     </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
+    <aside id="news-drawer" class="news-drawer" aria-label="Graded news" hidden>
+      <div class="news-head">
+        <b>News</b><span id="news-day" class="news-day"></span>
+        <button id="news-close" type="button" class="news-close" title="Close" aria-label="Close the news">×</button>
+      </div>
+      <ol id="news-list" class="news-list"><li class="empty">Reading the news…</li></ol>
+    </aside>
     <!-- The evening's reflection, written by the local model; above the journal. -->
     <div id="reflection" class="brief" aria-live="polite" hidden>
       <p class="brief-text"><span id="reflection-text"></span>

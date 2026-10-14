@@ -223,10 +223,12 @@ def test_a_prospecting_note_saves_into_the_vault_and_is_never_committed(box, pro
     assert saved["commit"] is None and saved["not_committed"] == ""
 
 
-def test_a_prospecting_job_row_shows_the_sites_it_looks_at_first(box, profile):
+def test_a_prospecting_job_row_shows_what_it_is_into_first(box, profile):
+    (profile / "interests.md").write_text("# Interests\n\n## Into\n\n- security meetups\n"
+                                          "- [BSides](https://bsides.example/) talks\n")
     assert library.job_config("prospect-event") == {
-        "id": "prospect-events", "title": "Where events are looked for",
-        "focus": ["stuut.info", "BSides Amsterdam"]}
+        "id": "prospect-interests", "title": "What you're into",
+        "focus": ["security meetups", "bsides.example"]}
     assert library.job_config("prospect-news")["focus"] == ["krebsonsecurity.com"]
     assert library.job_config("prospect-web") is None
 

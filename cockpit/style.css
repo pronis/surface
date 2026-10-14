@@ -859,6 +859,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; padding-right: 24px; }
 .connect[hidden] { display: none; }
 .connect h3 { margin: 6px 0; font-size: var(--fs-4); }
+.connect-briefing h5 { margin: 12px 0 0; font-size: var(--fs-2); color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.connect-briefing p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .connect-note, .connect-warning { color: var(--dim); line-height: 1.5; margin: 8px 0; }
 .connect-warning { color: var(--ink); }
 .connect-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }

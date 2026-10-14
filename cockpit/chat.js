@@ -103,6 +103,12 @@ window.haiChat = { signIn: async () => toWindow(await mint()) };
 
 const RISK = { low: "Low risk", medium: "Medium risk", high: "High risk", unavailable: "Unavailable" };
 
+/** The B9 briefing's headings, in the order the owner reads them before Install. */
+const BRIEFING = [
+  ["sees", "What the service sees"], ["bans", "Reported bans"], ["triggers", "What triggers trouble"],
+  ["we_do", "What HAI OS does"], ["stored", "What is kept on this box"], ["if_wrong", "If it goes wrong"],
+];
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -231,6 +237,24 @@ function initConnect(root, frame) {
     if (rows.some((r) => r.state === "installing")) again();
   }
 
+  /** One labelled section per briefing key. Text only; an http(s) URL becomes a link element. */
+  function briefing(b) {
+    const box = el("div", "connect-briefing");
+    for (const [key, heading] of BRIEFING) {
+      if (!b?.[key]) continue;
+      const p = el("p", "connect-warning");
+      for (const part of b[key].split(/(https?:\/\/[^\s),]*[^\s),.])/)) {
+        if (/^https?:\/\//.test(part)) {
+          const a = el("a", null, part);
+          a.href = part; a.target = "_blank"; a.rel = "noopener";
+          p.append(a);
+        } else p.append(part);
+      }
+      box.append(el("h5", null, heading), p);
+    }
+    return box;
+  }
+
   function detail(r) {
     clearTimeout(timer);
     mode = "detail";
@@ -242,7 +266,7 @@ function initConnect(root, frame) {
     const link = el("a", null, "The terms this rests on");
     link.href = r.source; link.target = "_blank"; link.rel = "noopener";
     view.replaceChildren(back, el("h3", null, r.name), el("span", `risk risk-${r.risk}`, RISK[r.risk] || r.risk),
-      el("p", "connect-warning", r.warning), link, el("h4", null, "Before you link"), safety());
+      el("p", "connect-warning", r.warning), link, briefing(r.briefing), el("h4", null, "Before you link"), safety());
     if (r.note) view.append(el("p", "connect-note", r.note));
     if (r.needs) view.append(el("p", "connect-note", r.needs));
     if (r.enabled || r.state === "installing") {

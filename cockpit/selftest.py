@@ -569,7 +569,15 @@ BRIDGE_ROWS = [
      "installable": True, "login_command": "login", "enabled": True, "bot": "@signalbot:box"},
     {"key": "discord", "name": "Discord", "risk": "high", "warning": "Accounts get banned.",
      "source": "https://discord.com/terms", "note": "", "needs": "", "reason": "",
-     "installable": True, "login_command": "login", "enabled": False, "bot": ""},
+     "installable": True, "login_command": "login", "enabled": False, "bot": "",
+     "briefing": {
+         "sees": "Discord would see automated activity on your user account.",
+         "bans": "Discord's help article says automating a user account is against its rules "
+                 "(https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots).",
+         "triggers": "Any automation of a user account.",
+         "we_do": "The bridge listens only on this box and logs only warnings.",
+         "stored": "The bridge keeps its database, bridge.db, in the bridges folder.",
+         "if_wrong": "Run <b>hai-texting matrix bridges disable discord</b> on this box."}},
     {"key": "imessage", "name": "iMessage", "risk": "unavailable", "warning": "x",
      "source": "https://example.test", "note": "", "needs": "", "reason": "its bridge needs a Mac",
      "installable": False, "login_command": "login", "enabled": False, "bot": ""},
@@ -3342,6 +3350,20 @@ def main() -> int:
                             " link.target, link.rel]; })()")
         if gate != [True, False, "_blank", "noopener"]:
             return fail(f"the high-risk Connect is not gated by its checkbox: {gate!r}")
+        # The briefing (B9): six labelled sections before Install, a URL in the text becomes
+        # a link element, and markup in the text stays text.
+        brief = cdp.evaluate("(() => { const b = document.querySelector('.connect-briefing');"
+                             " return [[...b.querySelectorAll('h5')].map(h => h.textContent),"
+                             " [...b.querySelectorAll('a')].map(a => a.href),"
+                             " b.querySelectorAll('b').length,"
+                             " b.textContent.includes('<b>hai-texting')]; })()")
+        if brief != [["What the service sees", "Reported bans", "What triggers trouble",
+                      "What HAI OS does", "What is kept on this box", "If it goes wrong"],
+                     ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
+                     0, True]:
+            return fail(f"the connect detail view does not show the briefing: {brief!r}")
+        shot.with_name("cockpit-selftest-briefing.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # Cinny is not served here: the dialog's only job on open is to point its
         # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
         chat_src = until(

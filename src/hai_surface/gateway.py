@@ -692,10 +692,13 @@ class Gateway:
             # hai-os's background jobs, read off disk for the panel that edits
             # them — private for the reason a dial click is.
             await self.private(connection, "jobs.read", lambda: jobs.read(
-                self.config.jobs_toml, self.config.dream_toml))
+                self.config.jobs_toml, self.config.dream_toml, self.config.job_runs))
         elif kind == "jobs.save":
             await self.private(connection, "jobs.saved", lambda: jobs.save(
-                self.config.jobs_toml, self.config.dream_toml, message.get("change")))
+                self.config.jobs_toml, self.config.dream_toml, message.get("change"),
+                self.config.job_runs))
+        elif kind == "jobs.stop":
+            await self.private(connection, "jobs.saved", lambda: self.stop_job(client, message))
         elif kind == "policy":
             # What the metered coding agent's tool calls are judged against —
             # read for the client that asked, like a layout, never broadcast.
@@ -1022,6 +1025,14 @@ class Gateway:
         await connection.send(json.dumps(
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
+
+    def stop_job(self, client: _Client, message: dict) -> dict:
+        """End a background job's running child. The cockpit's principal only: an
+        agent holding the surface token must not be able to kill the owner's jobs."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not stop a job")
+        jobs.stop(message.get("job"), self.config.job_runs)
+        return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
 
     def talk_listing(self, client: _Client) -> dict:
         # The owner's conversations: not for a coding agent holding the surface token.

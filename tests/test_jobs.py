@@ -217,3 +217,31 @@ def test_read_carries_a_jobs_description_and_empty_when_absent(files):
     by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
     assert by_id["observe"]["description"] == "Writes the snapshot."
     assert by_id["dream-tick"]["description"] == ""
+
+
+def test_running_needs_a_live_pid_whose_argv_is_the_recorded_one(files, tmp_path):
+    import subprocess
+    import sys
+    jobs, dream = files
+    argv = [sys.executable, "-c", "import time; time.sleep(60)"]
+    child = subprocess.Popen(argv)
+    runs = tmp_path / "runs.jsonl"
+    row = {"id": "a", "job": "observe", "at": "2026-10-14T20:00:00+00:00", "status": "running"}
+
+    def write(*rows):
+        runs.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    try:
+        write({**row, "pid": child.pid, "argv": argv})
+        seen = {j["id"]: j["running"] for j in read(jobs, dream, runs)["jobs"]}
+        assert seen["observe"] == {"run": "a", "since": row["at"], "pid": child.pid}
+        assert seen["dream-tick"] is None
+        write({**row, "pid": child.pid, "argv": argv}, {**row, "status": "done"})  # finished
+        assert read(jobs, dream, runs)["jobs"][1]["running"] is None
+        write({**row, "pid": child.pid, "argv": ["something", "else"]})  # a reused pid
+        assert read(jobs, dream, runs)["jobs"][1]["running"] is None
+    finally:
+        child.kill()
+        child.wait()
+    write({**row, "pid": child.pid, "argv": argv})  # dead now
+    assert read(jobs, dream, runs)["jobs"][1]["running"] is None

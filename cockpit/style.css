@@ -1461,8 +1461,9 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job.off b { color: var(--dim); text-decoration: line-through; }
 .job-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .job-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.job-status, .job-ran, .job-floor, .job-knob, .job-desc { color: var(--dim); font-size: var(--fs-1); }
+.job-status, .job-ran, .job-floor, .job-knob, .job-desc, .job-running { color: var(--dim); font-size: var(--fs-1); }
 .job-status.bad { color: var(--bad); }
+.job-running { display: flex; align-items: center; gap: 6px; }
 .job-gates, .job-dream { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .job-gates .chip { cursor: pointer; }
 .job-dream h3 { width: 100%; margin: 4px 0 0; }

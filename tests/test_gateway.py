@@ -676,6 +676,47 @@ async def test_the_agents_own_token_cannot_set_a_cap(tmp_path):
     assert not (tmp_path / "cloud-caps.json").exists()
 
 
+async def test_only_the_cockpit_stops_a_running_job(tmp_path):
+    """`jobs.stop` signals the pid the runner recorded, after /proc agrees it is
+    still that job's child; the agent's own token is refused and the child lives."""
+    import subprocess
+    import sys
+    jobs_toml = tmp_path / "jobs.toml"
+    jobs_toml.write_text('[jobs.work-summary]\nrepo = "x"\nentrypoint = "o.py"\ntrigger = "idle"\n')
+    (tmp_path / "dream.toml").write_text('[operator.gates]\ndial = "observer"\n')
+    argv = [sys.executable, "-c", "import time; time.sleep(60)"]
+    child = subprocess.Popen(argv)
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text(json.dumps({"id": "r1", "job": "work-summary", "at": "2026-10-14T20:00:00+00:00",
+                                "status": "running", "pid": child.pid, "argv": argv}) + "\n")
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
+                             dream_toml=str(tmp_path / "dream.toml"), job_runs=str(runs)))
+    try:
+        async with gateway.serve() as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+
+            async def ask(token):
+                async with connect(f"ws://127.0.0.1:{port}",
+                                   additional_headers={"x-hai-token": token}) as ws:
+                    await read_until(ws, AG.MESSAGES_SNAPSHOT)
+                    await ws.send(json.dumps({"type": "jobs.stop", "job": "work-summary"}))
+                    return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
+
+            refused = await ask("surface-secret")
+            assert "may not stop a job" in refused["error"]
+            assert child.poll() is None
+            stopped = await ask(TOKEN)
+            assert child.wait(5) == -15
+            assert "jobs" in stopped
+            again = await ask(TOKEN)
+            assert "is not running" in again["error"]
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.

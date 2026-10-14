@@ -390,6 +390,7 @@ JOBS_VIEW = {
          "at": None, "ran_at": None},
         {"id": "observe", "trigger": "idle", "enabled": True, "gates": [],
          "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None,
+         "running": {"run": "observe-1", "since": "2026-10-14T20:05:00+00:00", "pid": 1},
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`).
@@ -1120,9 +1121,12 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("jobs", "jobs.save"):
+            if message.get("type") in ("jobs", "jobs.save", "jobs.stop"):
                 view = json.loads(json.dumps(JOBS_VIEW))
                 name = "jobs.read"
+                if message["type"] == "jobs.stop":
+                    jobs_frames.append(message)
+                    name = "jobs.saved"
                 if message["type"] == "jobs.save":
                     jobs_frames.append(message)
                     change = message.get("change") or {}
@@ -3638,6 +3642,25 @@ def main() -> int:
                              " d.textContent])")
         if descs != [["prospect-event", "Weekly, finds events worth your time."]]:
             return fail(f"the jobs panel did not show what prospect-event does: {descs}")
+        # A running job says since when and stops in two clicks: the first only
+        # arms the button, nothing leaves the page until the second.
+        running_rows = cdp.evaluate(
+            "[...document.querySelectorAll('#jobs-list .job-running')]"
+            ".map(n => [n.closest('.job').querySelector('b').textContent,"
+            " /^running since \\d\\d:\\d\\d/.test(n.textContent),"
+            " n.querySelector('button').textContent])")
+        if running_rows != [["observe", True, "Stop"]]:
+            return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
+        before = len(jobs_frames)
+        click_stop = ("document.querySelector('#jobs-list .job-running button').click();"
+                      " document.querySelector('#jobs-list .job-running button').textContent")
+        armed_text = cdp.evaluate(click_stop)
+        if armed_text != "Click again to stop" or len(jobs_frames) != before:
+            return fail(f"the first Stop click did not only arm: {armed_text!r}")
+        cdp.evaluate("document.querySelector('#jobs-list .job-running button').click()")
+        stopped = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.stop", 5)
+        if stopped != {"type": "jobs.stop", "job": "observe"}:
+            return fail(f"the second Stop click did not send jobs.stop: {stopped}")
         # A job steered by a config file says what it looks for, and its Edit
         # opens that file as source in the library's own editor.
         focus = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"

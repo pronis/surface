@@ -20,7 +20,9 @@ the trust panel (`dial.py`), not to this one.
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import tomllib
 from pathlib import Path
 
@@ -59,7 +61,58 @@ TIERS_FILE = "tiers.toml"
 JobsError = dreamfile.DreamFileError
 
 
-def read(jobs_toml: str, dream_toml: str) -> dict:
+#: `runner.py`'s run record (`JOB_RUNS`): the `running` line carries the child's pid and argv.
+JOB_RUNS = Path.home() / ".local" / "state" / "hai" / "jobs" / "runs.jsonl"
+
+
+def running(runs: str | Path | None = None) -> dict[str, dict]:
+    """Job id -> `{run, since, pid}` for every job whose child is alive right now.
+
+    A run's last line wins, as in `runs.py`. A `running` line whose process is
+    gone (the runner was killed, the box rebooted) is not running: the pid must
+    be live and its `/proc` argv must be the one the runner recorded, since a
+    pid alone could have been reused by something else.
+    """
+    last: dict[str, dict] = {}
+    try:
+        text = Path(runs or JOB_RUNS).read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and isinstance(row.get("id"), str):
+            last[row["id"]] = row
+    alive: dict[str, dict] = {}
+    for row in last.values():
+        pid, argv = row.get("pid"), row.get("argv")
+        if row.get("status") != "running" or isinstance(pid, bool) or not isinstance(pid, int):
+            continue
+        try:
+            live = Path(f"/proc/{pid}/cmdline").read_bytes().decode().rstrip("\0").split("\0")
+        except OSError:
+            continue
+        if live == argv and isinstance(row.get("job"), str):
+            alive[row["job"]] = {"run": row["id"], "since": row.get("at"), "pid": pid}
+    return alive
+
+
+def stop(job_id: object, runs: str | Path | None = None) -> None:
+    """End a job's running child by pid with SIGTERM. The runner sees the exit
+    and records the run as failed; its next pass offers the job again by its own
+    gates and cadence floor, so a stop is not a disable."""
+    now = running(runs).get(job_id) if isinstance(job_id, str) else None
+    if now is None:
+        raise JobsError(f"{job_id} is not running")
+    try:
+        os.kill(now["pid"], signal.SIGTERM)
+    except OSError as exc:
+        raise JobsError(f"could not stop {job_id}: {exc}") from exc
+
+
+def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dict:
     """Every job in running order, its last pass, and the dream tick's numbers.
 
     Running order is `runner.load_jobs`'s: highest `priority` first, manifest
@@ -79,6 +132,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
     if not isinstance(status, dict):
         status = {}
     rows = []
+    live = running(runs)
     for job_id, spec in manifest.items():
         seen = status.get(job_id) if isinstance(status.get(job_id), dict) else {}
         rows.append({
@@ -95,6 +149,8 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
+            # Set only while the job's child is alive: `{run, since, pid}`.
+            "running": live.get(job_id),
             # The file this job is steered by, if the library carries one.
             "config": library.job_config(job_id),
         })
@@ -108,7 +164,7 @@ def read(jobs_toml: str, dream_toml: str) -> dict:
     }
 
 
-def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
+def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | None = None) -> dict:
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
     `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?, "start"?,
@@ -193,7 +249,7 @@ def save(jobs_toml: str, dream_toml: str, change: object) -> dict:
         _save(path, text)
     for key, value in knob_edits:
         dreamfile.write(dream_toml, "operator.gates", key, value)
-    return read(jobs_toml, dream_toml)
+    return read(jobs_toml, dream_toml, runs)
 
 
 def _tiers(jobs_path: Path) -> list[str]:
@@ -233,4 +289,4 @@ def _priority(raw: object) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
-__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "save", "set_key"]
+__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save", "set_key", "stop"]

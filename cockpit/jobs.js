@@ -9,6 +9,8 @@
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
      -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
+        a job's `running` ({run, since, pid} or null) is set while its child process is alive
+     -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
      -> {"type":"jobs.save","change":{dream:{afk_minutes?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
    Nothing paints ahead of the write: every control shows what the gateway
@@ -33,6 +35,8 @@ const KNOBS = [
 
 let send = null;
 let last = null;
+// The job whose Stop has been clicked once; the second click sends it.
+let armed = null;
 
 function ago(iso) {
   const t = Date.parse(iso);
@@ -79,6 +83,7 @@ function jobRow(job, gates, tiers) {
   status.title = when ? `runner's last pass over this job: ${when}` : "";
   if (job.status === "FAILED") status.classList.add("bad");
   head.append(label, status);
+  if (job.running) head.append(runningNote(job));
 
   const chips = node("div", "job-gates");
   for (const g of gates) {
@@ -113,6 +118,32 @@ function jobRow(job, gates, tiers) {
   row.append(chips);
   if (job.config) row.append(focusLine(job.config));
   return row;
+}
+
+// "running since 22:00" and a Stop that takes two clicks: a confirm() would
+// freeze WebKitGTK's renderer. The first click arms it, a second sends it.
+function runningNote(job) {
+  const since = new Date(job.running.since);
+  const clock = Number.isNaN(since.getTime()) ? "?"
+    : since.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const stop = node("button", "chip" + (armed === job.id ? " bad" : ""),
+    armed === job.id ? "Click again to stop" : "Stop");
+  stop.type = "button";
+  stop.title = "end this run's process; the job is offered again by its own gates";
+  stop.onclick = () => {
+    if (armed !== job.id) {
+      armed = job.id;
+      render(last);
+      return;
+    }
+    armed = null;
+    $("jobs-note").textContent = "stopping…";
+    send({ type: "jobs.stop", job: job.id });
+    setTimeout(() => send({ type: "jobs" }), 1500);
+  };
+  const note = node("span", "job-running");
+  note.append(node("span", null, `running since ${clock}`), stop);
+  return note;
 }
 
 // The tier the job's model calls run on (background/tiers.toml). A tier the
@@ -192,6 +223,8 @@ export function jobsRead(value) {
     return;
   }
   last = value;
+  // A run that ended since the click leaves nothing armed.
+  if (!value.jobs?.some((j) => j.id === armed && j.running)) armed = null;
   $("jobs-note").textContent = "";
   render(value);
 }

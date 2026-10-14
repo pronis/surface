@@ -87,6 +87,7 @@ class Config:
     dream_toml: str = DEFAULT_DREAM_TOML
     caps_file: str = DEFAULT_CAPS_FILE
     jobs_toml: str = DEFAULT_JOBS_TOML
+    job_runs: str = ""  # empty: `jobs.JOB_RUNS`; a test aims it at a tmp file
     voice_double_shot: bool = DEFAULT_DOUBLE_SHOT
     voice_prewarm: bool = DEFAULT_VOICE_PREWARM
     speak: bool = DEFAULT_SPEAK

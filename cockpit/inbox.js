@@ -131,7 +131,8 @@ function appRow(app, view) {
   dbox.checked = !!app.draft;
   dbox.disabled = !app.on;
   dbox.onchange = () => savePrefs(view.apps.map((a) => (a === app ? { ...a, draft: dbox.checked } : a)), view.people || []);
-  draft.append(dbox, node("span", null, "draft replies"));
+  draft.title = "Draft a reply the moment a message arrives. Off, the inbox-drafts background job can still draft it.";
+  draft.append(dbox, node("span", null, "Instant draft"));
   const hint = [app.messaging ? "messaging" : "", app.installed ? "installed" : "",
     app.seen ? `seen ${app.seen}×` : ""].filter(Boolean).join(" · ");
   const hintEl = node("span", "inbox-hint", hint);

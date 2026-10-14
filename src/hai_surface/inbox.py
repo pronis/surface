@@ -27,7 +27,9 @@ owner's choices). Neither is synced: message text stays on the box that got it.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import functools
 import html
 import json
 import os
@@ -41,7 +43,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import facts, stages
+from hai_surface import facts, matrix_notify, stages
 from hai_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
@@ -293,6 +295,17 @@ def chat(token: str, system: str, user: str) -> str:
     return str(response.json()["choices"][0]["message"].get("content") or "")
 
 
+async def draft_thread(box: Inbox, job: dict, token: str) -> None:
+    """Draft one job from `next_draft`, the gateway's instant path and the background
+    job alike. A Messages chat is read from the room itself, both sides: what the owner
+    sent from his phone never raised a notification here."""
+    room = matrix_notify.room_of(job["cinny"]) if job["cinny"] else ""
+    told = await matrix_notify.history(room, DRAFT_MESSAGES)
+    if told:
+        job["messages"] = recent(told)
+    await asyncio.to_thread(box.draft, job, functools.partial(chat, token))
+
+
 def contact_names(who: str) -> list[str]:
     """The names a contact goes by in the facts: "Ana Silva (work)" is "Ana Silva"
     and "Ana"; "Bob <bob@x.org>" is "Bob". Only the name, never the address."""
@@ -438,12 +451,12 @@ class Inbox:
         return found.messaging if found else is_messaging(name)
 
     def _choice(self, name: str, prefs: dict) -> tuple[bool, bool]:
-        """(on, draft) for an app: the owner's own, else on for a messaging app."""
+        """(on, draft) for an app: the owner's own. With none, collection is on for a
+        messaging app and the instant draft is off: the background job drafts instead."""
         own = prefs["apps"].get(name)
         if isinstance(own, dict):
             return own.get("on") is True, own.get("draft") is True
-        messaging = self._messaging(name)
-        return messaging, messaging
+        return self._messaging(name), False
 
     def _person(self, who: str, prefs: dict) -> bool:
         low = who.lower()
@@ -529,9 +542,11 @@ class Inbox:
 
     # -- drafting ---------------------------------------------------------
 
-    def next_draft(self) -> dict | None:
+    def next_draft(self, collected: bool = False, skip: Iterable[int] = ()) -> dict | None:
         """The oldest waiting thread whose newest message has no draft yet, with how
-        many seconds that conversation has been quiet (`quiet_s`)."""
+        many seconds that conversation has been quiet (`quiet_s`). Only an app whose
+        Instant draft is on, or with `collected` any app the owner collects; `skip`
+        names threads the caller has already had its turn with."""
         prefs = self.prefs()
         with self._db() as db:
             rows = db.execute(
@@ -542,7 +557,7 @@ class Inbox:
             for row in rows:
                 if not row["newest"] or row["drafted_upto"] >= row["newest"]:
                     continue
-                if not self._choice(row["app"], prefs)[1]:
+                if row["id"] in skip or not self._choice(row["app"], prefs)[0 if collected else 1]:
                     continue
                 return {"id": row["id"], "app": row["app"], "who": row["who"],
                         "upto": row["newest"], "quiet_s": self._clock() - row["last_at"],

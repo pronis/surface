@@ -392,6 +392,9 @@ def main():
         user_time = prop(wid, "_NET_WM_USER_TIME") or ""
         check(user_time.endswith("= 0"),
               f"maps without taking focus: {user_time or 'no user time'}")
+        # KWin window rules match the class, which Gtk freezes at import.
+        wm_class = prop(wid, "WM_CLASS") or ""
+        check(wm_class.endswith('"hai-window", "Hai-window"'), f"class matches a rule: {wm_class}")
 
         motif = prop(wid, "_MOTIF_WM_HINTS")
         check(motif is not None, "asks for decorations explicitly (_MOTIF_WM_HINTS set)")

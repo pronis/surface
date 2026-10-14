@@ -498,6 +498,11 @@ def main(argv=None):
             os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
 
     import gi
+    from gi.repository import GLib
+
+    # Before Gtk is imported: its init freezes the X11 res_class from the
+    # prgname, and the class is what a KDE window rule matches.
+    GLib.set_prgname("hai-window")
 
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
@@ -512,7 +517,6 @@ def main(argv=None):
         )
         return 2
 
-    GLib.set_prgname("hai-window")  # the WM_CLASS a KDE window rule would match
     if args.size is None:
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None

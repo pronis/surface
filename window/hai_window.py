@@ -186,6 +186,18 @@ def external_url(uri):
     return uri if scheme in ("http", "https", "obsidian") else None
 
 
+def loopback_base(base):
+    """`base` as a loopback http origin, or None. Cinny's views carry (HAI's) or sit beside
+    (the other account's) a window-side message handler, so only this box's own server
+    is loaded into one."""
+    if not isinstance(base, str):
+        return None
+    parts = urllib.parse.urlsplit(base)
+    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
+        return None
+    return f"http://{parts.hostname}:{parts.port}" if parts.port else f"http://{parts.hostname}"
+
+
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
     """The cockpit's own token file, or the pre-migration shared one.
 
@@ -634,7 +646,11 @@ def main(argv=None):
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
-    cinny = {"view": None, "ready": False, "hash": None, "stale": False}
+    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
+    # account's, and the owner's other Matrix account's, made when first asked for), and
+    # "hai" is the only one that may ever be signed in by the cockpit.
+    cinny = {"view": None, "views": {}, "hai": None, "ready": False, "hash": None,
+             "stale": False}
 
     def shown():
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
@@ -1200,8 +1216,8 @@ def main(argv=None):
         else:
             cockpit_view.set_zoom_level(1.0)
             win.unfullscreen()
-        if cinny["view"] is not None:
-            cinny["view"].set_zoom_level(cockpit_view.get_zoom_level())
+        for v in cinny["views"].values():
+            v.set_zoom_level(cockpit_view.get_zoom_level())
 
     def show(level, terminal=None, messages=None):
         """Switch to `level`. The cockpit is loaded by its first open only
@@ -1404,12 +1420,14 @@ def main(argv=None):
     # the sign-in answer. The view is made hidden when the window starts (on the
     # cockpit URL's `cinny` base, as chat.js reads it), then only shown and hidden, so
     # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
-    # the dialog closed or the window an orb.
-    def cinny_path():
-        return urllib.parse.urlsplit(cinny["view"].get_uri() or "").path
+    # the dialog closed or the window an orb. The owner's other Matrix account (B11) is
+    # a second view on its own origin, so both stay signed in and switching is instant;
+    # it is made on first use, has no `haiCinny` handler and is never handed a token.
+    def cinny_path(v=None):
+        return urllib.parse.urlsplit((v or cinny["view"]).get_uri() or "").path
 
-    def cinny_js(source):
-        cinny["view"].run_javascript(source, None, None, None)
+    def cinny_js(source, v=None):
+        (v or cinny["view"]).run_javascript(source, None, None, None)
 
     def cinny_hide():
         v = cinny["view"]
@@ -1423,16 +1441,18 @@ def main(argv=None):
             cinny["hash"] = None
 
     def cinny_answer(token=None, off=None):
-        """Hand the sign-in answer to the start page, and only while it is the page."""
-        if cinny["view"] is None or cinny_path() != "/hai-start.html":
+        """Hand the sign-in answer to the HAI view's start page, and only while it is the
+        page. Never to any other view: the token signs in the owner's HAI account."""
+        hai = cinny["hai"]
+        if hai is None or cinny_path(hai) != "/hai-start.html":
             return
         if isinstance(token, str):
-            cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
+            cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})", hai)
         else:
             # Asked before the cockpit could sign it in (it loads at window start): the
             # start page asks again when Messages is next shown.
             cinny["stale"] = True
-            cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
+            cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})", hai)
 
     def on_cinny_message(_manager, message):
         """The start page asks to be signed in; the cockpit page holds the means to."""
@@ -1440,8 +1460,9 @@ def main(argv=None):
             asked = json.loads(message.get_js_value().to_json(0))
         except (ValueError, AttributeError):
             return
+        hai = cinny["hai"]
         if not (isinstance(asked, dict) and asked.get("login") is True
-                and cinny_path() == "/hai-start.html"):
+                and hai is not None and cinny_path(hai) == "/hai-start.html"):
             return
         if ui["level"] != 1:
             return cinny_answer(off="Open the cockpit to sign Messages in.")
@@ -1451,6 +1472,8 @@ def main(argv=None):
             None, None, None)
 
     def on_cinny_load(v, event):
+        if v is not cinny["view"]:
+            return
         if event == WebKit2.LoadEvent.STARTED:
             cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -1462,13 +1485,15 @@ def main(argv=None):
         # never recovers on its own: say why in the journal, then load Cinny again.
         print(f"hai-window: the Messages view's web process ended ({reason.value_nick}); "
               "reloading it", flush=True)
-        cinny["ready"] = False
-        v.load_uri(f"{base}/hai-start.html")
+        if v is cinny["view"]:
+            cinny["ready"] = False
+        v.load_uri(f"{base}/hai-start.html" if v is cinny["hai"] else f"{base}/")
 
-    def make_cinny(base):
+    def make_cinny(base, hai):
         manager = WebKit2.UserContentManager()
-        manager.register_script_message_handler("haiCinny")
-        manager.connect("script-message-received::haiCinny", on_cinny_message)
+        if hai:  # only this view may ask to be signed in
+            manager.register_script_message_handler("haiCinny")
+            manager.connect("script-message-received::haiCinny", on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=context, user_content_manager=manager)
         v.set_is_muted(args.mute)
@@ -1483,8 +1508,21 @@ def main(argv=None):
         v.set_valign(Gtk.Align.START)
         v.set_no_show_all(True)
         overlay.add_overlay(v)
+        cinny["views"][base] = v
+        if hai:
+            cinny["hai"] = cinny["view"] = v
+        v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
+        return v
+
+    def cinny_activate(v):
+        """Make `v` the view Messages shows; the one it replaces goes."""
+        old = cinny["view"]
+        if v is old:
+            return
+        if old is not None and old.get_visible():
+            old.hide()
         cinny["view"] = v
-        v.load_uri(f"{base}/hai-start.html")
+        cinny["ready"] = not v.is_loading() and cinny_path(v) == "/"
 
     def on_cinny(asked):
         if ui["level"] != 1:
@@ -1496,15 +1534,14 @@ def main(argv=None):
             elif (isinstance(rect, list) and len(rect) == 4 and isinstance(base, str)
                   and all(isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0
                           for n in rect)):
-                # Loopback only: this view carries a window-side message handler.
-                parts = urllib.parse.urlsplit(base)
-                if cinny["view"] is None:
-                    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
-                        return
-                    make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
-                               else f"http://{parts.hostname}")
+                base = loopback_base(base)
+                if base is None:
+                    return
+                # The HAI view is made at window start; any other base is the owner's
+                # other account, made now and never signed in by us.
+                v = cinny["views"].get(base) or make_cinny(base, False)
+                cinny_activate(v)
                 x, y, w, h = (int(round(n / win.get_scale_factor())) for n in rect)
-                v = cinny["view"]
                 v.set_margin_start(x)
                 v.set_margin_top(y)
                 v.set_size_request(w, h)
@@ -1735,11 +1772,10 @@ def main(argv=None):
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
-    parts = urllib.parse.urlsplit(urllib.parse.parse_qs(urllib.parse.urlsplit(
+    hai_base = loopback_base(urllib.parse.parse_qs(urllib.parse.urlsplit(
         cockpit_url or "").query).get("cinny", ["http://127.0.0.1:18708"])[0])
-    if parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost"):
-        make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
-                   else f"http://{parts.hostname}")
+    if hai_base:
+        make_cinny(hai_base, True)
     Gtk.main()
     return 0
 

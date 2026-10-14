@@ -250,6 +250,11 @@ policy_frames: list[dict] = []
 setup_apply_frames: list[dict] = []
 # Every {type:"setup.messages"} the page sends: the owner's Messages answer.
 setup_messages_frames: list[dict] = []
+# Every {type:"setup.other"} the page sends: "Do you already have a Matrix account?" (B11).
+setup_other_frames: list[dict] = []
+#: Set once the owner has chosen their own server: the check then asks the Matrix-account
+#: question, and `other` carries the answer once given (setup_state._messages).
+SETUP_OWN = {"on": False, "other": None}
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
 POLICY_VIEW = {
@@ -548,6 +553,17 @@ SETUP_VIEW = {
          ]},
     ],
 }
+
+def own_view():
+    """SETUP_VIEW on a box that chose its own server (setup_state._messages)."""
+    answered = SETUP_OWN["other"] is not None
+    step = {"id": "messages", "label": "messages", "ok": answered,
+            "missing": [] if answered else ["an answer"],
+            "detail": "your own chat server", "blocking": False, "fix": None,
+            "chosen": None, "other": SETUP_OWN["other"],
+            "options": SETUP_VIEW["steps"][-1]["options"]}
+    return {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"][:-1], step]}
+
 
 #: Set while the fake gateway leaves the morning's mail and texts unanswered,
 #: so what a reload shows can only be the copy the page kept from before.
@@ -954,6 +970,12 @@ class Handler(BaseHTTPRequestHandler):
                          "value": {**SETUP_VIEW, "chosen": message.get("choice")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "setup.other":
+                setup_other_frames.append(message)
+                SETUP_OWN["other"] = message.get("choice") == "yes"
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": own_view()}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "setup.apply":
                 setup_apply_frames.append(message)
                 applied = {"applied": message.get("keys"), "gateway": "restarting"}
@@ -993,7 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
-                view = SETUP_VIEW
+                view = own_view() if SETUP_OWN["on"] else SETUP_VIEW
                 if SETUP_FINISHED.is_set():
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
@@ -3799,6 +3821,27 @@ def main() -> int:
         if not said or "messages: off" not in said:
             return fail(f"the card did not say what was chosen: {said}")
         print("ok messages  the setup card asked, and Off was sent alone", flush=True)
+
+        # B11: with the own server chosen the card asks "Do you already have a
+        # Matrix account?"; Yes is sent alone and Messages then offers the switcher.
+        if cdp.evaluate("document.getElementById('chat-account')?.hidden") is not True:
+            return fail("the switcher is offered before the owner has an account")
+        SETUP_OWN["on"] = True
+        cdp.evaluate("document.querySelector('#setup .setup-again').click()")
+        asks = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-matrix-other .setup-pick')]"
+            ".map(b => b.dataset.other)"), lambda v: bool(v), 5)
+        if asks != ["yes", "no"]:
+            return fail(f"the Matrix-account question is not asked as Yes / No: {asks}")
+        cdp.evaluate("document.querySelector('#setup .setup-pick[data-other=yes]').click()")
+        shown = until(lambda: cdp.evaluate("document.getElementById('chat-account')?.hidden"),
+                      lambda v: v is False, 5)
+        if [f.get("choice") for f in setup_other_frames] != ["yes"] or shown is not False:
+            return fail(f"Yes did not reach Messages as a switcher: {setup_other_frames} {shown}")
+        if cdp.evaluate("document.querySelector('#setup .setup-matrix-other')"):
+            return fail("the Matrix-account question is asked again after an answer")
+        print("ok messages  the Matrix-account question was asked once; Yes showed the switcher",
+              flush=True)
 
         # A dial click the engine only half made names the bar it kept, and the
         # budget repaint right behind the answer must not wipe that; a clean

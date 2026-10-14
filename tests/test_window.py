@@ -328,3 +328,12 @@ def test_only_http_links_leave_the_window_for_the_browser():
     for uri in ("file:///etc/passwd", "javascript:alert(1)", "about:blank", "", None,
                 "data:text/html,x", "smb://host/share"):
         assert hai_window.external_url(uri) is None, uri
+
+
+def test_a_cinny_view_loads_only_a_loopback_http_origin():
+    assert hai_window.loopback_base("http://127.0.0.1:18708") == "http://127.0.0.1:18708"
+    assert hai_window.loopback_base("http://localhost:18709/x?y=1") == "http://localhost:18709"
+    assert hai_window.loopback_base("http://127.0.0.1") == "http://127.0.0.1"
+    for refused in ("https://127.0.0.1:18708", "http://example.org:18709", "http://127.0.0.1.evil.test",
+                    "file:///etc/passwd", "", None, 18709):
+        assert hai_window.loopback_base(refused) is None

@@ -746,6 +746,10 @@ class Gateway:
             # box runs a server others can reach, so the cockpit's alone.
             await self.private_async(connection, "setup.read",
                                      lambda: self.choose_messages(client, message.get("choice")))
+        elif kind == "setup.other":
+            # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
+            await self.private_async(connection, "setup.read",
+                                     lambda: self.choose_other(client, message.get("choice")))
         elif kind == "shutdown":
             await self.private(connection, "shutdown.read",
                                lambda: self.shutdown.status(time.time()))
@@ -849,6 +853,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not choose Messages")
         return await setup.choose_messages(value)
+
+    async def choose_other(self, client: _Client, value: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not answer for Messages")
+        return await setup.choose_other(value)
 
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.

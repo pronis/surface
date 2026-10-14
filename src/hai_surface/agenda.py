@@ -1,9 +1,13 @@
 """The Morning page's "Today" panel: the calendar's events for today, and the
 owner's task lines whose date has come.
 
-Events are read off Thunderbird's own calendar cache (`calendar-data/
-cache.sqlite` in the profile morning.py finds), for the reason mail is: it is
-already on disk and costs no credential. The database is copied with its
+Events are read off Thunderbird's own calendar files (`calendar-data/
+cache.sqlite`, the offline copy of the network calendars, and `local.sqlite`,
+the local "Home" calendar, in the profile morning.py finds), for the reason mail
+is: they are already on disk and cost no credential. A calendar `prefs.js` marks
+disabled is skipped; a network calendar with no offline copy is not on disk at
+all, and `unreadable()` names it so the page can say how to turn the
+copy on. A database is copied with its
 write-ahead log into a temporary directory and opened there, because
 Thunderbird holds it open and its newest rows live in the `-wal` until a
 checkpoint; opening the original read-only would miss them, and opening it
@@ -21,6 +25,7 @@ the lines whose day has come belong on a day's page.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -32,6 +37,9 @@ from pathlib import Path
 
 TASKS_ENV = "HAI_TASKS_FILE"
 TASK = re.compile(r"^\s*- \[ \] (.*?@(\d{4}-\d{2}-\d{2}).*)$", re.M)
+REGISTRY = re.compile(r'^user_pref\("calendar\.registry\.([^."]+)\.([^"]+)",\s*(.*?)\);\s*$', re.M)
+DATABASES = ("cache.sqlite", "local.sqlite")
+NETWORK = ("caldav", "ics")
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 MAX_TASKS = 8
 
@@ -62,6 +70,33 @@ def _copy(source: Path, into: Path) -> Path:
     return into / source.name
 
 
+def calendars(profile: Path) -> dict[str, dict]:
+    """Each calendar `prefs.js` registers, by id, with its pref keys (name, type, disabled,
+    cache.enabled). Its address is never read: it can carry a secret token."""
+    try:
+        text = (profile / "prefs.js").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    found: dict[str, dict] = {}
+    for cal, key, raw in REGISTRY.findall(text):
+        if key not in ("name", "type", "disabled", "cache.enabled"):
+            continue
+        try:
+            found.setdefault(cal, {})[key] = json.loads(raw)
+        except ValueError:
+            continue
+    return found
+
+
+def unreadable(profile: Path | None) -> list[str]:
+    """Names of the enabled network calendars with no offline copy on disk."""
+    if not profile:
+        return []
+    return sorted(str(c.get("name") or "(unnamed)") for c in calendars(profile).values()
+                  if c.get("type") in NETWORK and not c.get("disabled")
+                  and not c.get("cache.enabled"))
+
+
 def events(profile: Path, today: date) -> list[dict]:
     return days(profile, [today])[today]
 
@@ -70,26 +105,33 @@ def days(profile: Path, wanted: Iterable[date]) -> dict[date, list[dict]]:
     """The events of each day in `wanted`, off one copy of the cache database."""
     wanted = list(wanted)
     out: dict[date, list[dict]] = {day: [] for day in wanted}
-    db = profile / "calendar-data" / "cache.sqlite"
-    if not db.is_file() or not wanted:
+    if not wanted:
         return out
+    off = {cal for cal, c in calendars(profile).items() if c.get("disabled")}
+    rows = []
     with tempfile.TemporaryDirectory() as tmp:
-        con = sqlite3.connect(_copy(db, Path(tmp)))
-        try:
-            rows = con.execute(
-                "SELECT e.id, e.title, e.event_start, e.event_end, e.event_start_tz,"
-                " e.recurrence_id,"
-                " (SELECT group_concat(icalString, char(10)) FROM cal_recurrence r"
-                "  WHERE r.item_id = e.id AND r.cal_id = e.cal_id)"
-                " FROM cal_events e WHERE coalesce(e.ical_status, '') != 'CANCELLED'").fetchall()
-        except sqlite3.DatabaseError:
-            return out
-        finally:
-            con.close()
+        for name in DATABASES:
+            db = profile / "calendar-data" / name
+            if not db.is_file():
+                continue
+            con = sqlite3.connect(_copy(db, Path(tmp)))
+            try:
+                rows += con.execute(
+                    "SELECT e.id, e.title, e.event_start, e.event_end, e.event_start_tz,"
+                    " e.recurrence_id,"
+                    " (SELECT group_concat(icalString, char(10)) FROM cal_recurrence r"
+                    "  WHERE r.item_id = e.id AND r.cal_id = e.cal_id), e.cal_id"
+                    " FROM cal_events e WHERE coalesce(e.ical_status, '') != 'CANCELLED'"
+                ).fetchall()
+            except sqlite3.DatabaseError:
+                continue
+            finally:
+                con.close()
+    rows = [r for r in rows if r[7] not in off]
     # An edited occurrence replaces the series' own on that day.
-    moved = {(r[0], _day(r[5], r[4])) for r in rows if r[5] is not None}
+    moved = {(r[7], r[0], _day(r[5], r[4])) for r in rows if r[5] is not None}
     for today in wanted:
-        for item, title, start, end, tz, rec_id, rules in rows:
+        for item, title, start, end, tz, rec_id, rules, cal in rows:
             if start is None:
                 continue
             first = _when(start, tz)
@@ -97,7 +139,7 @@ def days(profile: Path, wanted: Iterable[date]) -> dict[date, list[dict]]:
             if rec_id is not None or not rules or "RRULE" not in rules:
                 if first.date() != today:
                     continue
-            elif (item, today) in moved or not _occurs(rules, first, today):
+            elif (cal, item, today) in moved or not _occurs(rules, first, today):
                 continue
             at = datetime.combine(today, first.time())
             all_day = tz == "floating"

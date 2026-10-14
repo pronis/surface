@@ -803,6 +803,10 @@ class Handler(BaseHTTPRequestHandler):
             + b"\r\n\r\n"
         )
         self.wfile.flush()
+        # Entry and socket are published together, so the newest entry is the
+        # newest socket's: a check that drops PAGE_SOCKET[0] knows whose frames to read.
+        seen: list[str] = []
+        page_frames.append(seen)
         PAGE_SOCKET[0] = self.connection
         translator = Translator("thread-selftest")
         state = SurfaceState()
@@ -821,8 +825,6 @@ class Handler(BaseHTTPRequestHandler):
         # R8: a fake stand-in for the gateway's session log — one session, the
         # exact sequence just sent, so the replay panel has something real to load.
         session_log = {translator.session_id: out}
-        seen: list[str] = []
-        page_frames.append(seen)
         while True:
             frame = recv_frame(self.rfile)
             if frame is None or frame[0] == 0x8:
@@ -4178,15 +4180,16 @@ def main() -> int:
         # A page opened in the evening (every right click reloads it) asks for
         # the day and the memory as soon as its socket opens, not on the 5 min
         # refresh: drop the socket and read what the new connection asks for.
-        # app.js reconnects after 1 s (backoff 500 doubled on close), but that
-        # timer runs on the page's main thread, which the swiftshader screenshot
-        # above leaves busy: under load the timer fired 9.3 s late. 30 s covers it.
-        connections = len(page_frames)
-        PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
-        reopened = until(lambda: list(page_frames[-1]) if len(page_frames) > connections else [],
-                         lambda f: "day" in f and "memory.review" in f, 30)
+        # app.js reconnects after 1 s (backoff 500 doubled on close). The socket
+        # shut is the live page's own, and only a connection opened after it counts.
+        old_socket, known = PAGE_SOCKET[0], len(page_frames)
+        old_socket.shutdown(socket.SHUT_RDWR)
+        reopened = until(
+            lambda: next((list(f) for f in page_frames[known:]
+                          if PAGE_SOCKET[0] is not old_socket and "day" in f and "memory.review" in f), []),
+            bool, 30)
         if "day" not in reopened or "memory.review" not in reopened:
-            return fail(f"an evening page did not ask for the day and memory on open: {reopened}")
+            return fail(f"an evening page did not ask for the day and memory on open: {[list(f) for f in page_frames[known:]]}")
         send_frame(PAGE_SOCKET[0], notice(7, "drawn live", replay=True), mask=False)
         send_frame(PAGE_SOCKET[0], notice(8, "missed", replay=True), mask=False)
         replayed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("missed") == 1, 5)

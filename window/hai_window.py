@@ -638,10 +638,14 @@ def main(argv=None):
             hypr.no_initial_focus("hai-window")
         except hypr.HyprError as exc:
             print(f"hai-window: could not map without focus: {exc}", file=sys.stderr)
+        # The avatar too: mapped tiled, WebKit paints a tile-sized frame, and
+        # when the dispatch shrinks it before the page repaints, Hyprland keeps
+        # squeezing that frame into 120x188 (seen at boot and after the
+        # screensaver, whose fullscreen hides and re-maps the avatar).
         try:
-            hypr.popup_rule(TOAST_TITLE, ASK_TITLE)
+            hypr.popup_rule(TOAST_TITLE, ASK_TITLE, TITLE)
         except hypr.HyprError as exc:
-            print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)
+            print(f"hai-window: could not float the avatar and its stack: {exc}", file=sys.stderr)
 
     def bind_voice():
         """The page's own keydown only hears the key while this window has

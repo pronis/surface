@@ -12,6 +12,7 @@ own rules are in `../CLAUDE.md`.
 - Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
 - A binding made at runtime (`hypr.bind`) is dropped by every config reload, and Hyprland reloads whenever a config file is saved: re-ask on the `configreloaded` event, and `hl.unbind` first or the key runs its command twice.
+- A window floated by dispatch after it maps is tiled for its first frames, and a tile-sized WebKit frame stays squeezed into the shrunk window until the page repaints: every title the window maps with goes in `popup_rule`, the avatar's included.
 - `action = 'set'` toggles rather than sets in Hyprland 0.56.2's `hl.dsp.window.float`: guard every layout dispatch on the state it asks for, or the second placement undoes the first.
 - A transparent window on Omarchy is a grey slab until its class is opted out of `decoration.blur` — judge any desktop surface from a `grim` capture, never from the page in a browser.
 - Size a window in the monitor's logical pixels (`get_geometry()`), never times `get_scale_factor()`: GTK rounds a fractional scale up (1.25 reads as 2).

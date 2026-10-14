@@ -377,9 +377,10 @@ def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
         "set-option", "-p", "-t", name, terminal.SESSION_ID_OPTION, "what-it-is-really-in",
     )
 
-    terminal._sessions_frame(table)
+    [session] = terminal._sessions_frame(table)["sessions"]
 
     assert terminal._records()[name]["session_id"] == "what-it-is-really-in"
+    assert session["session_id"] == "what-it-is-really-in"
 
 
 def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):

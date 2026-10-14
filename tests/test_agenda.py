@@ -1,5 +1,6 @@
 """agenda.py: today's calendar events off Thunderbird's cache, and dated tasks."""
 
+import json
 import sqlite3
 from datetime import UTC, date, datetime
 
@@ -14,15 +15,16 @@ def _us(text: str, floating: bool = False) -> int:
     return int(moment.timestamp() * 1_000_000)
 
 
-def _calendar(profile, rows, rules):
-    (profile / "calendar-data").mkdir(parents=True)
-    con = sqlite3.connect(profile / "calendar-data" / "cache.sqlite")
+def _calendar(profile, rows, rules, db="cache.sqlite", cal="c"):
+    (profile / "calendar-data").mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(profile / "calendar-data" / db)
     con.execute("CREATE TABLE cal_events (cal_id TEXT, id TEXT, title TEXT, ical_status TEXT,"
                 " event_start INTEGER, event_end INTEGER, event_start_tz TEXT,"
                 " recurrence_id INTEGER)")
     con.execute("CREATE TABLE cal_recurrence (item_id TEXT, cal_id TEXT, icalString TEXT)")
-    con.executemany("INSERT INTO cal_events VALUES ('c', ?, ?, ?, ?, ?, ?, ?)", rows)
-    con.executemany("INSERT INTO cal_recurrence VALUES (?, 'c', ?)", rules)
+    con.executemany("INSERT INTO cal_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(cal, *r) for r in rows])
+    con.executemany("INSERT INTO cal_recurrence VALUES (?, ?, ?)", [(i, cal, r) for i, r in rules])
     con.commit()
     con.close()
 
@@ -81,3 +83,40 @@ def test_weather_is_off_unset_and_shaped_from_open_meteo(monkeypatch):
                      "precipitation_probability_max": [100], "sunset": ["2026-10-07T19:07"]}}
     assert weather.shape(raw) == {"temp": 18, "sky": "drizzle", "high": 23, "low": 15,
                                   "rain": 100, "sunset": "19:07"}
+
+
+def _prefs(profile, calendars):
+    lines = [f'user_pref("calendar.registry.{cal}.{key}", {json.dumps(value)});'
+             for cal, keys in calendars.items() for key, value in keys.items()]
+    (profile / "prefs.js").write_text("\n".join(["// header", *lines, 'user_pref("x.y", 1);']))
+
+
+def test_the_local_calendar_is_read_beside_the_cache_and_a_disabled_one_is_skipped(tmp_path):
+    tz = "Europe/Brussels"
+    at = lambda h: (_us(f"2026-10-07T{h}:00"), _us(f"2026-10-07T{h}:30"))  # noqa: E731
+    _calendar(tmp_path, [("n", "Network", None, *at("09"), tz, None),
+                         ("m", "Late", None, *at("12"), tz, None)], [], cal="net")
+    _calendar(tmp_path, [("h", "Home thing", None, *at("10"), tz, None)], [],
+              db="local.sqlite", cal="home")
+    _prefs(tmp_path, {"net": {"name": "Net", "type": "caldav", "cache.enabled": True},
+                      "home": {"name": "Home", "type": "storage"}})
+    assert [e["title"] for e in agenda.events(tmp_path, TODAY)] == ["Network", "Home thing", "Late"]
+    _prefs(tmp_path, {"net": {"name": "Net", "type": "caldav", "cache.enabled": True,
+                              "disabled": True},
+                      "home": {"name": "Home", "type": "storage"}})
+    assert [e["title"] for e in agenda.events(tmp_path, TODAY)] == ["Home thing"]
+
+
+def test_unreadable_names_only_enabled_network_calendars_with_no_offline_copy(tmp_path):
+    _prefs(tmp_path, {
+        "a": {"name": "Cached", "type": "caldav", "cache.enabled": True},
+        "b": {"name": "Live only", "type": "ics", "cache.enabled": False,
+              "uri": "https://cal.example/?token=secret"},
+        "c": {"name": "Live no pref", "type": "caldav"},
+        "d": {"name": "Off", "type": "ics", "disabled": True},
+        "e": {"name": "Home", "type": "storage"}})
+    got = agenda.unreadable(tmp_path)
+    assert got == ["Live no pref", "Live only"]
+    assert "secret" not in repr(got)
+    assert agenda.unreadable(tmp_path / "none") == []
+    assert agenda.unreadable(None) == []

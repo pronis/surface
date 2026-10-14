@@ -1,6 +1,6 @@
 import pytest
 
-from hai_surface import gateway, inbox, talks
+from hai_surface import dnd, gateway, inbox, morning, talks
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +16,15 @@ def prospects_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
     monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path / "prospect"))
     monkeypatch.delenv("HAI_MORNING_LINKS", raising=False)
+    # The clash rule reads the calendar cache of the first Thunderbird profile it finds.
+    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "thunderbird")
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def dnd_in_tmp(monkeypatch, tmp_path):
+    """The gateway reads do not disturb at start and writes it on a change: never the owner's."""
+    monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json")
 
 
 @pytest.fixture(autouse=True)

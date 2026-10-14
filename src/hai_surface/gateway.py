@@ -29,6 +29,7 @@ from hai_surface import (
     day,
     dbus_daemon,
     dial,
+    dnd,
     facts,
     inbox,
     jobs,
@@ -42,6 +43,7 @@ from hai_surface import (
     notes,
     proposals,
     prospects,
+    prospects_panel,
     research,
     setup,
     shutdown,
@@ -245,6 +247,8 @@ class Gateway:
         # Messages is opened, or the server reports it read.
         self.matrix_unread = 0
         self._matrix_dot: set[str] = set()
+        # Do not disturb (`dnd.py`): every notification is marked quiet while it is on.
+        self.dnd = dnd.read()
         # Matrix event id -> the timestamp of its Messages notice, until it is read.
         # shortcut: an event never read stays for the run; prune if a run ever lasts months.
         self._matrix_notices: dict[str, float] = {}
@@ -405,6 +409,10 @@ class Gateway:
             return []
         async with self._lock:
             for ev in events:
+                if self.dnd and ev.get("name") == "notification":
+                    ev["value"]["quiet"] = True
+                    if "redacted" in ev:
+                        ev["redacted"]["quiet"] = True
                 self.stamp(ev)
                 self.state.apply(ev)
                 self.log.append(self.translator.session_id, self._view(ev, None))
@@ -482,6 +490,8 @@ class Gateway:
         try:
             for ev in snapshot:
                 await connection.send(json.dumps(ev))
+            if client.principal == COCKPIT and self.dnd:  # a page assumes off
+                await connection.send(json.dumps(self._dnd_frame()))
             if client.principal == COCKPIT and self.matrix_unread:
                 await connection.send(json.dumps(self._unread_frame()))
             if client.principal == COCKPIT:
@@ -535,6 +545,8 @@ class Gateway:
                     resync = self._resume(client.principal)
                 for item in resync:
                     await connection.send(json.dumps(item))
+                if client.principal == COCKPIT and self.dnd:
+                    await connection.send(json.dumps(self._dnd_frame()))
                 if client.principal == COCKPIT and self.matrix_unread:
                     await connection.send(json.dumps(self._unread_frame()))
                 continue
@@ -701,7 +713,7 @@ class Gateway:
             # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
             # parsing, so beside the socket's other messages, not ahead of them.
             self._background(self.private(
-                connection, "morning.read", lambda: self.read_morning(client)))
+                connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
         elif kind == "mail.connect":
             # One more account for the mail panel, connected through the engine
             # (sources.connect_mail); its login takes seconds, so in the background.
@@ -716,13 +728,24 @@ class Gateway:
             # cockpit's alone, like the mail the same page reads.
             await self.private(connection, "prospects.read", lambda: self.answer_prospect(
                 client, message.get("id"), message.get("status")))
+        elif kind in ("prospects.sources", "prospects.log", "prospects.news",
+                      "prospects.calendar"):
+            # The Prospects page's reads (prospects_panel.py), answered to the asker only.
+            await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
+        elif kind in prospects_panel.WRITES:
+            # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
+            await self.private_async(
+                connection, "prospects.sources",
+                lambda: prospects_panel.change(client.principal, kind, message))
         elif kind == "day":
             # The evening half of that page (day.py): commits, desk time, runs.
             # ~2 s of git subprocesses: in the background like the morning's.
-            self._background(self.private(connection, "day.read", lambda: self.read_day(client)))
+            self._background(self.private(
+                connection, "day.read", lambda: self.read_day(client, message.get("date"))))
         elif kind == "memory.review":
             # The evening's look at what the fact store adds to every prompt.
-            await self.private(connection, "memory.reviewed", lambda: self.review_memory(client))
+            await self.private(connection, "memory.reviewed",
+                               lambda: self.review_memory(client, message.get("date")))
         elif kind == "memory.archive":
             await self.private(connection, "memory.archived", lambda: self.archive_memory(
                 client, message.get("texts"), message.get("restore") is True,
@@ -737,7 +760,8 @@ class Gateway:
             # (brief.py). Slow, so it runs beside the socket's other messages.
             self._background(self.private(
                 connection, "brief.read",
-                lambda: self.read_brief(client, message.get("part"), message.get("force"))))
+                lambda: self.read_brief(client, message.get("part"), message.get("force"),
+                                        message.get("date"))))
         elif kind == "brief.edit":
             # The owner's rewrite of that text; answered as the text itself.
             await self.private(connection, "brief.read", lambda: self.edit_brief(
@@ -745,7 +769,7 @@ class Gateway:
         elif kind == "work":
             # One local-model summary per repository committed to today (brief.work).
             self._background(self.private(
-                connection, "work.read", lambda: self.read_work(client)))
+                connection, "work.read", lambda: self.read_work(client, message.get("date"))))
         elif kind == "mail.rank":
             # Which mail the local model would show first (brief.important).
             self._background(self.private(
@@ -769,12 +793,19 @@ class Gateway:
             # box runs a server others can reach, so the cockpit's alone.
             await self.private_async(connection, "setup.read",
                                      lambda: self.choose_messages(client, message.get("choice")))
+        elif kind == "setup.other":
+            # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
+            await self.private_async(connection, "setup.read",
+                                     lambda: self.choose_other(client, message.get("choice")))
         elif kind == "shutdown":
             await self.private(connection, "shutdown.read",
                                lambda: self.shutdown.status(time.time()))
         elif kind in ("shutdown.arm", "shutdown.cancel"):
             await self.private(connection, "shutdown.read",
                                lambda: self.set_shutdown(client, kind == "shutdown.arm"))
+        elif kind == "dnd.set":
+            await self.private_async(connection, "dnd.read",
+                                     lambda: self.set_dnd(client, message.get("on")))
         elif kind == "research.list":
             # A CLI spawn, 0.3 s at best: off the queue like `models`.
             self._background(self.private_async(connection, "research.list", research.listing))
@@ -841,6 +872,25 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not arm the shutdown")
         return shutdown.arm(self.shutdown) if armed else shutdown.cancel(self.shutdown)
 
+    async def set_dnd(self, client: _Client, on: object) -> dict:
+        """Turn do not disturb on or off and tell every cockpit page. The cockpit's
+        principal only: an agent holding the surface token must not be able to silence
+        the owner's notifications."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not set do not disturb")
+        if not isinstance(on, bool):
+            raise ValueError("dnd.set needs on: true or false")
+        if on != self.dnd:
+            await asyncio.to_thread(dnd.write, on)
+            self.dnd = on
+            for peer in self._clients:
+                if peer.principal == COCKPIT:
+                    peer.offer(self._dnd_frame())
+        return {"on": self.dnd}
+
+    def _dnd_frame(self) -> dict:
+        return {"type": "dnd", "on": self.dnd}
+
     async def apply_setup(self, client: _Client, ids: object) -> dict:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not edit the engine config")
@@ -850,6 +900,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not choose Messages")
         return await setup.choose_messages(value)
+
+    async def choose_other(self, client: _Client, value: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not answer for Messages")
+        return await setup.choose_other(value)
 
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.
@@ -993,11 +1048,15 @@ class Gateway:
         # the turn's speaker task run ahead of `run_chat` returning.
         talks.save(self._talk_id, list(self.state.messages))
 
-    def read_morning(self, client: _Client) -> dict:
+    def read_morning(self, client: _Client, when=None) -> dict:
         # Every coding agent's child holds the surface token and reaches this
         # socket: the owner's inbox is not theirs to read.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the mail")
+        past = day.parse_date(when)
+        if past:
+            # Mail has no history: a past day never asks the engine for it.
+            return morning.read(past=past)
         try:
             engine = sources.engine_mail(self.config)
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
@@ -1031,16 +1090,21 @@ class Gateway:
     def answer_prospect(self, client, event_id, status):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not answer a suggestion")
-        return prospects.answer(event_id, status)
+        return prospects.answer(event_id, status,
+                                morning.find_profile(morning.THUNDERBIRD.expanduser()))
 
-    def read_day(self, client):
+    def read_day(self, client, when=None):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the day")
-        return day.read()
+        past = day.parse_date(when)
+        return day.read(day.noon(past) if past else None)
 
-    def review_memory(self, client):
+    def review_memory(self, client, when=None):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not review the facts")
+        past = day.parse_date(when)
+        if past:
+            return {"date": past.isoformat(), **facts.review(day.noon(past).timestamp())}
         return facts.review()
 
     def archive_memory(self, client, texts, restore, seen=None):
@@ -1068,10 +1132,13 @@ class Gateway:
             return proposals.listing()
         return proposals.act(message.get("id"), message.get("action"))
 
-    def read_brief(self, client, part, force):
+    def read_brief(self, client, part, force, when=None):
         # The model reads the owner's private files and mail: the cockpit alone.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the brief")
+        if past := day.parse_date(when):
+            # A day that is over is read from the cache and never written: no model call.
+            return brief.past(part, day.noon(past))
         return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
 
     def edit_brief(self, client, part, text):
@@ -1080,11 +1147,18 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not edit the brief")
         return brief.edit(part, text)
 
-    def read_work(self, client):
-        # Commit text is the owner's, and it spends the local model: the cockpit alone.
+    def read_work(self, client, when=None):
+        # Commit text is the owner's: the cockpit alone. Summaries come from the work-summary job.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the work")
-        return brief.work(token_for(self.config.tokens, SURFACE))
+        if past := day.parse_date(when):
+            # The summaries a past day kept; the model is not asked for the rest.
+            kept = brief.work_cached(day.noon(past)) or {}
+            return {"date": past.isoformat(), "repos": kept.get("repos") or {},
+                    "overall": kept.get("overall") or ""}
+        kept = brief.work_cached() or {}
+        return {"date": time.strftime("%Y-%m-%d"), "repos": kept.get("repos") or {},
+                "overall": kept.get("overall") or ""}
 
     def rank_mail(self, client):
         # Mail is the owner's and strangers' text: the cockpit alone.
@@ -1320,19 +1394,21 @@ class Gateway:
                 client.offer(self._unread_frame())
 
     async def announce_message(self, who: str, summary: str, body: str,
-                               event_id: str = "", path: str = "") -> None:
+                               event_id: str = "", path: str = "", quiet: bool = False) -> None:
         """A Messages notice whose text only the cockpit sees (`_view`): every other
         reader, the session log included, gets the sender's localpart and "New message".
         `event_id` is remembered so `matrix_read` can let the notice go; `path` is the
-        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too."""
-        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1}
+        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too.
+        `quiet` (a group, `matrix_notify.quiet`) leaves it at its Activity row."""
+        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1,
+                "quiet": quiet}
         if path:
             data["cinny"] = path
         events = self.translator.bus({"type": "notification", "data": data})
         if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
             plain = self.translator.bus({"type": "notification", "data": {
                 "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
-                "urgency": 1}})[0]["value"]
+                "urgency": 1, "quiet": quiet}})[0]["value"]
             for ev in events:
                 ev["redacted"] = plain
         await self.emit(events)

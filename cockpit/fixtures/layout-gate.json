@@ -448,6 +448,22 @@
         }
       ],
       "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
+    },
+    {
+      "id": "prospects",
+      "title": "Prospects",
+      "rows": 12,
+      "cellHeight": 62,
+      "items": [
+        {
+          "surface": "prospects",
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 12
+        }
+      ],
+      "description": "What the prospecting jobs looked at and kept: the sources and reserved categories that steer them, every event scored, every news item graded."
     }
   ],
   "descriptions": {
@@ -487,6 +503,7 @@
     "mail": "Mail that arrived, read from Thunderbird.",
     "inbox": "Messages from the apps and people you picked, each with a reply the local model drafted for you to edit, copy and send yourself.",
     "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
-    "messages": "Messages with people over the box's own chat server."
+    "messages": "Messages with people over the box's own chat server.",
+    "prospects": "The prospecting jobs' sources and reserved categories, every event they scored and every news item they graded."
   }
 }

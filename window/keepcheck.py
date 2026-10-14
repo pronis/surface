@@ -269,7 +269,13 @@ def main():
         # A pull moved HEAD while the cockpit was closed: the kept page is stale,
         # so this open loads it again instead of showing it.
         # Messages is up and Cinny's view has the keyboard: the first Escape
-        # closes Messages, the next closes the cockpit.
+        # closes Messages, the next closes the cockpit. The page tells the window
+        # where Messages sits only once the reveal shows it, which an Escape sent
+        # straight after the open beat by ~40 ms and closed the cockpit instead.
+        st.check(bool(until(lambda: any(p.startswith("vis=visible") and "dialog=true" in p
+                                        for p in probes()))),
+                 "the page showed with Messages open")
+        time.sleep(1)
         escape()
         time.sleep(2)
         st.check(size_is((1000, 700)), "the first Escape closed Messages, not the cockpit")

@@ -103,11 +103,15 @@ ASK_TITLE = "HAI OS asks"
 TOAST_CSS = b"""
 .hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
   border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 14px; }
+.hai-toast label { color: #e8ebee; }
 .hai-toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
 .hai-toast .summary { font-weight: 600; }
 .hai-toast .body { opacity: 0.82; }
 .hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
   color: #16324a; }
+/* The popup never takes focus, and a theme's `label:backdrop` colours every
+   label itself, beating the colour the card hands down: the labels need their own. */
+.hai-toast.light label { color: #16324a; }
 .hai-toast.light .app { color: #0f766e; }
 .hai-ask .what { font-weight: 600; color: #f59e0b; }
 .hai-ask .more { opacity: 0.7; font-size: 12px; }
@@ -184,6 +188,18 @@ def external_url(uri):
     """
     scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
     return uri if scheme in ("http", "https", "obsidian") else None
+
+
+def loopback_base(base):
+    """`base` as a loopback http origin, or None. Cinny's views carry (HAI's) or sit beside
+    (the other account's) a window-side message handler, so only this box's own server
+    is loaded into one."""
+    if not isinstance(base, str):
+        return None
+    parts = urllib.parse.urlsplit(base)
+    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
+        return None
+    return f"http://{parts.hostname}:{parts.port}" if parts.port else f"http://{parts.hostname}"
 
 
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
@@ -441,6 +457,32 @@ def gdk_backend(env):
     return "x11,wayland" if env.get("DISPLAY") else "x11"
 
 
+def mesa_egl_vendor(sys_root, glvnd_dirs):
+    """The Mesa EGL vendor file, when an NVIDIA card sits beside a display GPU Mesa drives.
+
+    glvnd hands WebKit's EGL to NVIDIA's library whenever it is installed, so the web
+    processes held the discrete GPU awake while the display ran on the integrated
+    one; `WEBKIT_WEB_RENDER_DEVICE_FILE` did not move them. None when the boot
+    display is NVIDIA's, or there is no NVIDIA card, or no Mesa vendor file.
+    """
+    drivers, display = set(), None
+    for card in pathlib.Path(sys_root, "class/drm").glob("card[0-9]*"):
+        driver = card / "device/driver"
+        if not driver.exists():
+            continue
+        drivers.add(driver.resolve().name)
+        vga = card / "device/boot_vga"
+        if vga.is_file() and vga.read_text().strip() == "1":
+            display = driver.resolve().name
+    if "nvidia" not in drivers or display in (None, "nvidia"):
+        return None
+    for d in glvnd_dirs:
+        found = sorted(pathlib.Path(d).glob("*mesa*.json"))
+        if found:
+            return str(found[0])
+    return None
+
+
 def main(argv=None):
     args = parse_args(argv)
 
@@ -451,8 +493,16 @@ def main(argv=None):
         # while typing in Messages and the keys queued behind it; shared memory
         # measured 5-30%. Inherited by the web processes; an explicit value wins.
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+        mesa = mesa_egl_vendor("/sys", ("/etc/glvnd/egl_vendor.d", "/usr/share/glvnd/egl_vendor.d"))
+        if mesa:
+            os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
 
     import gi
+    from gi.repository import GLib
+
+    # Before Gtk is imported: its init freezes the X11 res_class from the
+    # prgname, and the class is what a KDE window rule matches.
+    GLib.set_prgname("hai-window")
 
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
@@ -467,7 +517,6 @@ def main(argv=None):
         )
         return 2
 
-    GLib.set_prgname("hai-window")  # the WM_CLASS a KDE window rule would match
     if args.size is None:
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
@@ -491,6 +540,11 @@ def main(argv=None):
     # the client message either way; with none (xvfb) it only writes
     # _NET_WM_STATE itself, from the pre-map state, as the window is mapped.
     win.set_keep_above(True)
+    # KWin activates a window that maps with no user time, and an activated
+    # keep-above window drops a fullscreen video under it: every restart
+    # (git_sync's included) put the avatar over the owner's film. The
+    # Hyprland twin of this is `hypr.no_initial_focus`.
+    win.set_focus_on_map(False)
     win.set_app_paintable(True)  # skips the theme's opaque background
     win.set_size_request(width, height)
     win.set_default_size(width, height)
@@ -584,10 +638,14 @@ def main(argv=None):
             hypr.no_initial_focus("hai-window")
         except hypr.HyprError as exc:
             print(f"hai-window: could not map without focus: {exc}", file=sys.stderr)
+        # The avatar too: mapped tiled, WebKit paints a tile-sized frame, and
+        # when the dispatch shrinks it before the page repaints, Hyprland keeps
+        # squeezing that frame into 120x188 (seen at boot and after the
+        # screensaver, whose fullscreen hides and re-maps the avatar).
         try:
-            hypr.popup_rule(TOAST_TITLE, ASK_TITLE)
+            hypr.popup_rule(TOAST_TITLE, ASK_TITLE, TITLE)
         except hypr.HyprError as exc:
-            print(f"hai-window: could not float the notification stack: {exc}", file=sys.stderr)
+            print(f"hai-window: could not float the avatar and its stack: {exc}", file=sys.stderr)
 
     def bind_voice():
         """The page's own keydown only hears the key while this window has
@@ -616,9 +674,9 @@ def main(argv=None):
         # page reports the real number once it has laid out; until then this is
         # the size the window was built at, so the first click is never dead.
         "orb": args.size[1] - DOCK_STRIP,
-        # A button the page draws over the orb, (x, y, w, h): its clicks are
-        # the page's. Reported by the page, like `orb`, never guessed here.
-        "hole": None,
+        # The buttons the page draws over the orb, each (x, y, w, h): their
+        # clicks are the page's. Reported by the page, like `orb`, never guessed here.
+        "hole": [],
         "size": args.size,
         "inset": (args.margin, args.margin),
         "dragged": False,
@@ -634,7 +692,11 @@ def main(argv=None):
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
-    cinny = {"view": None, "ready": False, "hash": None, "stale": False}
+    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
+    # account's, and the owner's other Matrix account's, made when first asked for), and
+    # "hai" is the only one that may ever be signed in by the cockpit.
+    cinny = {"view": None, "views": {}, "hai": None, "ready": False, "hash": None,
+             "stale": False, "rect": None}
 
     def shown():
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
@@ -955,34 +1017,38 @@ def main(argv=None):
             label.set_visible(False)
         terminal = said.get("terminal")
         notice = said.get("open")
-        if terminal or notice:
-            # Sent from inside a cockpit terminal: the whole card leads back to
-            # it. A Box has no window to take a click, so it is wrapped, in an
-            # input-only one that paints nothing round the card's corners.
-            wrapped = Gtk.EventBox()
-            wrapped.set_visible_window(False)
-            wrapped.add(card)
-            # On idle: opening the cockpit clears the stack, and this card must
-            # not be destroyed inside its own signal handler.
-            if terminal:
-                wrapped.set_tooltip_text("Open this terminal")
-                wrapped.connect(
-                    "button-release-event",
-                    lambda _w, _e, name=terminal: GLib.idle_add(open_terminal, name) and True,
-                )
-            else:
+        # A Box has no window to take a click, so every card is wrapped, in an
+        # input-only one that paints nothing round the card's corners. A right
+        # click puts any card away; a left click opens what it came from.
+        wrapped = Gtk.EventBox()
+        wrapped.set_visible_window(False)
+        wrapped.add(card)
+
+        # On idle: opening the cockpit clears the stack, and this card must
+        # not be destroyed inside its own signal handler.
+        def on_card_click(w, event, name=terminal, n=notice):
+            if event.button == 3:
+                GLib.idle_add(drop_card, w)
+            elif event.button != 1:
+                return False
+            elif name:
+                # Sent from inside a cockpit terminal: the card leads back to it.
+                GLib.idle_add(open_terminal, name)
+            elif n:
                 # Anything else: the page marks it seen and, when its app took
                 # a default action, hands the click to that app (link.js).
-                wrapped.set_tooltip_text("Open it" if notice.get("id") or notice.get("cinny")
-                                         else "Seen")
-                wrapped.connect(
-                    "button-release-event",
-                    lambda w, _e, n=notice: GLib.idle_add(open_notice, n, w) and True,
-                )
+                GLib.idle_add(open_notice, n, w)
+            return True
+
+        wrapped.connect("button-release-event", on_card_click)
+        if terminal or notice:
+            wrapped.set_tooltip_text(
+                "Open this terminal" if terminal
+                else "Open it" if notice.get("id") or notice.get("cinny") else "Seen")
             wrapped.connect("realize", lambda w: w.get_window().set_cursor(
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
-            wrapped.show()
-            card = wrapped
+        wrapped.show()
+        card = wrapped
         toast_text[card] = same
         stack.pack_start(card, False, False, 0)
         # Newest on top, but never above a question: that one is what he has to
@@ -1200,8 +1266,8 @@ def main(argv=None):
         else:
             cockpit_view.set_zoom_level(1.0)
             win.unfullscreen()
-        if cinny["view"] is not None:
-            cinny["view"].set_zoom_level(cockpit_view.get_zoom_level())
+        for v in cinny["views"].values():
+            v.set_zoom_level(cockpit_view.get_zoom_level())
 
     def show(level, terminal=None, messages=None):
         """Switch to `level`. The cockpit is loaded by its first open only
@@ -1339,9 +1405,7 @@ def main(argv=None):
     press = {"x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False}
 
     def on_orb(event):
-        hole = ui["hole"]
-        if (hole and hole[0] <= event.x < hole[0] + hole[2]
-                and hole[1] <= event.y < hole[1] + hole[3]):
+        if any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
             return False
         return ui["orb"] is not None and event.y <= ui["orb"]
 
@@ -1404,12 +1468,14 @@ def main(argv=None):
     # the sign-in answer. The view is made hidden when the window starts (on the
     # cockpit URL's `cinny` base, as chat.js reads it), then only shown and hidden, so
     # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
-    # the dialog closed or the window an orb.
-    def cinny_path():
-        return urllib.parse.urlsplit(cinny["view"].get_uri() or "").path
+    # the dialog closed or the window an orb. The owner's other Matrix account (B11) is
+    # a second view on its own origin, so both stay signed in and switching is instant;
+    # it is made on first use, has no `haiCinny` handler and is never handed a token.
+    def cinny_path(v=None):
+        return urllib.parse.urlsplit((v or cinny["view"]).get_uri() or "").path
 
-    def cinny_js(source):
-        cinny["view"].run_javascript(source, None, None, None)
+    def cinny_js(source, v=None):
+        (v or cinny["view"]).run_javascript(source, None, None, None)
 
     def cinny_hide():
         v = cinny["view"]
@@ -1423,16 +1489,18 @@ def main(argv=None):
             cinny["hash"] = None
 
     def cinny_answer(token=None, off=None):
-        """Hand the sign-in answer to the start page, and only while it is the page."""
-        if cinny["view"] is None or cinny_path() != "/hai-start.html":
+        """Hand the sign-in answer to the HAI view's start page, and only while it is the
+        page. Never to any other view: the token signs in the owner's HAI account."""
+        hai = cinny["hai"]
+        if hai is None or cinny_path(hai) != "/hai-start.html":
             return
         if isinstance(token, str):
-            cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
+            cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})", hai)
         else:
             # Asked before the cockpit could sign it in (it loads at window start): the
             # start page asks again when Messages is next shown.
             cinny["stale"] = True
-            cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
+            cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})", hai)
 
     def on_cinny_message(_manager, message):
         """The start page asks to be signed in; the cockpit page holds the means to."""
@@ -1440,8 +1508,9 @@ def main(argv=None):
             asked = json.loads(message.get_js_value().to_json(0))
         except (ValueError, AttributeError):
             return
+        hai = cinny["hai"]
         if not (isinstance(asked, dict) and asked.get("login") is True
-                and cinny_path() == "/hai-start.html"):
+                and hai is not None and cinny_path(hai) == "/hai-start.html"):
             return
         if ui["level"] != 1:
             return cinny_answer(off="Open the cockpit to sign Messages in.")
@@ -1451,6 +1520,8 @@ def main(argv=None):
             None, None, None)
 
     def on_cinny_load(v, event):
+        if v is not cinny["view"]:
+            return
         if event == WebKit2.LoadEvent.STARTED:
             cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -1462,13 +1533,15 @@ def main(argv=None):
         # never recovers on its own: say why in the journal, then load Cinny again.
         print(f"hai-window: the Messages view's web process ended ({reason.value_nick}); "
               "reloading it", flush=True)
-        cinny["ready"] = False
-        v.load_uri(f"{base}/hai-start.html")
+        if v is cinny["view"]:
+            cinny["ready"] = False
+        v.load_uri(f"{base}/hai-start.html" if v is cinny["hai"] else f"{base}/")
 
-    def make_cinny(base):
+    def make_cinny(base, hai):
         manager = WebKit2.UserContentManager()
-        manager.register_script_message_handler("haiCinny")
-        manager.connect("script-message-received::haiCinny", on_cinny_message)
+        if hai:  # only this view may ask to be signed in
+            manager.register_script_message_handler("haiCinny")
+            manager.connect("script-message-received::haiCinny", on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=context, user_content_manager=manager)
         v.set_is_muted(args.mute)
@@ -1479,12 +1552,42 @@ def main(argv=None):
         v.connect("decide-policy", on_policy)
         v.connect("context-menu", lambda *_: True)
         v.connect("load-changed", on_cinny_load)
-        v.set_halign(Gtk.Align.START)
-        v.set_valign(Gtk.Align.START)
         v.set_no_show_all(True)
         overlay.add_overlay(v)
+        cinny["views"][base] = v
+        if hai:
+            cinny["hai"] = cinny["view"] = v
+        v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
+        return v
+
+    def cinny_place(*_):
+        """Pin the shown view to the rect on all four sides. Aligned to the start with a
+        size request, a view that had been laid out larger kept its natural size and
+        spilled past the dialog (2026-10-14)."""
+        v, rect = cinny["view"], cinny["rect"]
+        if v is None or rect is None:
+            return
+        x, y, w, h = rect
+        want = (x, y, max(0, overlay.get_allocated_width() - x - w),
+                max(0, overlay.get_allocated_height() - y - h))
+        if (v.get_margin_start(), v.get_margin_top(), v.get_margin_end(),
+                v.get_margin_bottom()) != want:
+            v.set_margin_start(want[0])
+            v.set_margin_top(want[1])
+            v.set_margin_end(want[2])
+            v.set_margin_bottom(want[3])
+
+    overlay.connect("size-allocate", cinny_place)
+
+    def cinny_activate(v):
+        """Make `v` the view Messages shows; the one it replaces goes."""
+        old = cinny["view"]
+        if v is old:
+            return
+        if old is not None and old.get_visible():
+            old.hide()
         cinny["view"] = v
-        v.load_uri(f"{base}/hai-start.html")
+        cinny["ready"] = not v.is_loading() and cinny_path(v) == "/"
 
     def on_cinny(asked):
         if ui["level"] != 1:
@@ -1496,18 +1599,15 @@ def main(argv=None):
             elif (isinstance(rect, list) and len(rect) == 4 and isinstance(base, str)
                   and all(isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0
                           for n in rect)):
-                # Loopback only: this view carries a window-side message handler.
-                parts = urllib.parse.urlsplit(base)
-                if cinny["view"] is None:
-                    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
-                        return
-                    make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
-                               else f"http://{parts.hostname}")
-                x, y, w, h = (int(round(n / win.get_scale_factor())) for n in rect)
-                v = cinny["view"]
-                v.set_margin_start(x)
-                v.set_margin_top(y)
-                v.set_size_request(w, h)
+                base = loopback_base(base)
+                if base is None:
+                    return
+                # The HAI view is made at window start; any other base is the owner's
+                # other account, made now and never signed in by us.
+                v = cinny["views"].get(base) or make_cinny(base, False)
+                cinny_activate(v)
+                cinny["rect"] = tuple(int(round(n / win.get_scale_factor())) for n in rect)
+                cinny_place()
                 if not v.get_visible():
                     if cinny["stale"] and cinny_path() == "/hai-start.html":
                         cinny["stale"] = False
@@ -1524,7 +1624,7 @@ def main(argv=None):
 
     # The page asks for the cockpit; the window is what can grow to hold it.
     # `avatar/link.js` posts {"open": "cockpit"} on the dock's own button,
-    # and {"hole": [x, y, w, h] | null} for its button drawn over the orb,
+    # and {"hole": [[x, y, w, h], ...]} for its buttons drawn over the orb,
     # Phase 4's `cockpit/edit.js` posts {"resize": "corner"} on its resize
     # grip, `cockpit/terminal.js` posts {"keyboard": "claim"|"free"} as a
     # terminal takes and gives up focus, and `cockpit/layout.js` posts
@@ -1550,10 +1650,12 @@ def main(argv=None):
         elif isinstance(asked.get("orb"), (int, float)):
             ui["orb"] = asked["orb"] / win.get_scale_factor()
         elif "hole" in asked:
-            hole = asked["hole"]
-            ok = (isinstance(hole, list) and len(hole) == 4
-                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole))
-            ui["hole"] = [v / win.get_scale_factor() for v in hole] if ok else None
+            holes = asked["hole"] if isinstance(asked["hole"], list) else []
+            ui["hole"] = [
+                [v / win.get_scale_factor() for v in hole] for hole in holes
+                if isinstance(hole, list) and len(hole) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole)
+            ]
         elif isinstance(asked.get("dock"), (int, float)):
             grow_dock(asked["dock"] / win.get_scale_factor())
         elif "ask" in asked:
@@ -1735,11 +1837,10 @@ def main(argv=None):
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
-    parts = urllib.parse.urlsplit(urllib.parse.parse_qs(urllib.parse.urlsplit(
+    hai_base = loopback_base(urllib.parse.parse_qs(urllib.parse.urlsplit(
         cockpit_url or "").query).get("cinny", ["http://127.0.0.1:18708"])[0])
-    if parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost"):
-        make_cinny(f"http://{parts.hostname}:{parts.port}" if parts.port
-                   else f"http://{parts.hostname}")
+    if hai_base:
+        make_cinny(hai_base, True)
     Gtk.main()
     return 0
 

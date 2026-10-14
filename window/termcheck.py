@@ -171,7 +171,9 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
         stdout=log, stderr=subprocess.STDOUT,
         env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
                  WEBKIT_DISABLE_DMABUF_RENDERER="1",
-                 HAI_WINDOW_STATE=str(state / f"window-{session}.json")),
+                 HAI_WINDOW_STATE=str(state / f"window-{session}.json"),
+                 # WebKit keeps page storage under these; the live window's are left alone
+                 XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache")),
     )
     wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)
     if not wid:

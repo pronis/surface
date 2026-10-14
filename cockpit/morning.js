@@ -68,10 +68,17 @@
      -> {"type":"mail.rank"}
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
    The direction (dawn, with the day's quote) sits under the greeting; the
-   reflection (dusk) above the journal form. Model text is textContent too. */
+   reflection (dusk) above the journal form. Model text is textContent too.
+
+   The arrows under the clock go back a day at a time (`viewDate`). Each of morning, day,
+   brief, work and memory.review then carries {date:"YYYY-MM-DD"}, and the gateway answers
+   from what was stored for that day (the kept brief, the day's note, its commits, the
+   calendar), never from the model; the mail is left out. A past day is laid out as the
+   evening, read-only, and is never written into the page's same-day copy (`remember`). */
 
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
+import { initNewsDrawer } from "./prospects.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -164,6 +171,14 @@ const JOURNAL_IDLE_MS = 1500;
 const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
 const briefs = { dawn: null, dusk: null };
+// The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`
+// is every earlier day opened this load: an answer for one of them that lands after the
+// page is back on today is dropped.
+let viewDate = null;
+const viewed = new Set();
+// An answer carries the day it is for; one for a day that is no longer on screen is stale.
+const onScreen = (value) => !value.date || (viewDate ? value.date === viewDate : !viewed.has(value.date));
+const ask = (type, extra = {}) => send({ type, ...(viewDate ? { date: viewDate } : {}), ...extra });
 
 function stored(key) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -177,6 +192,8 @@ const today = () => new Date().toDateString();
 // at once and the fresh answer replaces it. Mail subjects sit in the profile.
 const LAST_KEY = "hai.morning.last.";
 function remember(name, value) {
+  // Only today is kept: a past day is read from the gateway each time.
+  if (viewDate) return;
   store(LAST_KEY + name, JSON.stringify({ day: today(), value }));
 }
 function recall(name) {
@@ -188,6 +205,7 @@ function recall(name) {
 
 // Time-based for now: the evening runs from DUSK_HOUR until 04:00.
 function phase() {
+  if (viewDate) return "dusk";
   const pinned = stored(PHASE_KEY);
   if (pinned === "dawn" || pinned === "dusk") return pinned;
   const h = new Date().getHours();
@@ -696,7 +714,7 @@ function renderAgenda(today) {
   for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`, e.suggested ? " suggested" : "");
   if (tasks.length) items.push(node("li", "mail-section", "Due"));
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
-  if (!items.length) items.push(node("li", "empty", "Nothing on the calendar and nothing due today."));
+  if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing on the calendar that day." : "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
 }
 
@@ -735,7 +753,8 @@ function renderProspects(value) {
     top.append(link(e.url, e.title, "mail-from suggest-title"),
       node("span", "mail-when", `${shortDay(e.date)}${e.start ? ` ${e.start}` : ""}`));
     const bottom = node("div", "mail-bottom");
-    const facts = [e.where, e.cost, e.deadline && `book by ${e.deadline}`].filter(Boolean).join(" · ");
+    const facts = [e.where, e.cost, e.deadline && `book by ${e.deadline}`,
+      e.clash && `clashes with ${e.clash}`].filter(Boolean).join(" · ");
     bottom.append(node("span", "mail-subject", facts || e.category || ""),
       node("span", "suggest-score", `${e.score ?? "?"}/10`));
     const why = node("p", "suggest-why", e.why || "");
@@ -791,9 +810,20 @@ function libraryLink(l) {
   return a;
 }
 
+// A link naming a drawer tab opens the prospecting drawer there (prospects.js).
+function drawerLink(l) {
+  const a = node("a", "dawn-link", l.label);
+  a.href = "#";
+  a.onclick = (e) => {
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent("hai:prospects-drawer", { detail: l.drawer }));
+  };
+  return a;
+}
+
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
+  nav.replaceChildren(...(links || []).map((l) => l.drawer ? drawerLink(l) : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
   nav.hidden = !nav.childElementCount;
 }
 
@@ -819,16 +849,29 @@ function applyPhase() {
   const agenda = document.querySelector('[data-surface="agenda"] h2');
   const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
-  $("agenda-list").hidden = dusk;
+  $("agenda-list").hidden = dusk && !viewDate;
+  if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";
   $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;
-  if (dusk && send) { send({ type: "day" }); send({ type: "memory.review" }); askProposals(); }
+  // A past day's facts are looked at, not acted on, and its changes are not listed.
+  $("memory-archive").hidden = !!viewDate;
+  for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-status")) el.hidden = !!viewDate;
+  $("journal-entry").readOnly = !!viewDate;
+  $("journal-entry").placeholder = viewDate ? "" : "A few lines for the Daily Journal";
+  $("journal-ask").textContent = viewDate ? "The journal for that day" : "How was today?";
+  if (dusk && send) askDay();
   follow(document.body.dataset.mode);
   renderBrief();
   // Drawn for the new phase even when the text is cached and askBrief() sends
   // nothing: the quote is the morning's only.
   renderGenerated();
   askBrief();
+}
+
+function askDay() {
+  ask("day");
+  ask("memory.review");
+  if (!viewDate) askProposals();
 }
 
 // -- the day's remembered facts -------------------------------------------------
@@ -848,6 +891,7 @@ function renderMemory(value) {
     const box = node("input");
     box.type = "checkbox";
     box.checked = picks.has(f.text) ? picks.get(f.text) : f.action === "archive";
+    box.disabled = !!viewDate;
     box.onchange = () => picks.set(f.text, box.checked);
     const label = node("label", "memory-pick");
     label.append(box, node("span", "memory-text", f.text));
@@ -857,7 +901,7 @@ function renderMemory(value) {
     li.append(label, note);
     return li;
   });
-  if (!(value.today || []).length) rows.unshift(node("li", "empty", "Nothing was remembered today."));
+  if (!(value.today || []).length) rows.unshift(node("li", "empty", viewDate ? "Nothing was remembered that day." : "Nothing was remembered today."));
   if (backlog.length) {
     const more = value.backlog_total > backlog.length ? ` — ${backlog.length} shown` : "";
     rows.splice(Math.max((value.today || []).length, 1), 0,
@@ -868,6 +912,7 @@ function renderMemory(value) {
 }
 
 export function memoryRead(value, archived = false) {
+  if (!onScreen(value)) return;
   if (value.error) {
     $("memory-status").textContent = value.error;
     return;
@@ -881,24 +926,43 @@ export function memoryRead(value, archived = false) {
 // Asks for the current phase's text once; the gateway caches it per day, so
 // asking again is cheap. `force` writes it again.
 function askBrief(force = false) {
-  const part = phase();
+  // A past day has no phase of its own: whatever was kept for either part.
+  for (const part of viewDate ? ["dusk", "dawn"] : [phase()]) askPart(part, force && !viewDate);
+}
+
+function askPart(part, force) {
   const have = briefs[part];
   // A page left open past midnight holds yesterday's text: ask again.
-  const fresh = have === "pending" || (have && have.date === localDate() && !have.recalled);
+  const fresh = have === "pending" || (have && have.date === (viewDate || localDate()) && !have.recalled);
   if (!send || (fresh && !force)) return;
-  if (!send({ type: "brief", part, force })) return;
+  if (!ask("brief", { part, force })) return;
   // A painted text stays up until the answer replaces it.
   if (have && have.recalled && !force) return;
   briefs[part] = "pending";
   renderGenerated();
 }
 
-const localDate = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const localDate = () => isoDate(new Date());
+
+// A past day: the texts as they were kept, or the plain fact that none was.
+function renderPast() {
+  const [dusk, dawn] = [briefs.dusk, briefs.dawn];
+  const pending = dusk === "pending" || dawn === "pending";
+  const kept = (v) => v && v !== "pending" && v.text;
+  $("reflection-text").textContent = pending ? "Looking for what was kept for that day…"
+    : kept(dusk) ? dusk.text
+      : dusk?.error ? `The kept reflection could not be read: ${dusk.error}.`
+        : kept(dawn) ? "No evening reflection was kept for that day." : "No brief was kept for that day.";
+  $("reflection").classList.toggle("quiet", !kept(dusk));
+  $("direction").hidden = !kept(dawn);
+  $("direction-text").textContent = kept(dawn) ? dawn.text : "";
+  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit"]) $(id).hidden = true;
+  $("direction-quote").hidden = true;
+}
 
 function renderGenerated() {
+  if (viewDate) return renderPast();
   const dusk = phase() === "dusk";
   const part = dusk ? "dusk" : "dawn";
   const value = briefs[part];
@@ -1053,15 +1117,67 @@ function renderDay(d) {
     items.push(node("li", "mail-section", "Agents"));
     row(`${d.runs.count} coding and research run${d.runs.count === 1 ? "" : "s"}`, `$${d.runs.cost_usd.toFixed(2)}`);
   }
-  if (last?.mail) {
+  if (!viewDate && last?.mail) {
     items.push(node("li", "mail-section", "Mail"));
     row(`${mailToday(last.mail)} arrived today`, "");
   }
-  if (!items.length) items.push(node("li", "empty", "Nothing recorded today."));
+  if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing recorded for that day." : "Nothing recorded today."));
   $("day-list").replaceChildren(...items);
 }
 
 // -- wiring ------------------------------------------------------------------
+
+// A reload paints the day's last answers before the socket is even up.
+function restoreToday() {
+  for (const part of Object.keys(briefs)) {
+    const kept = recall(part);
+    if (kept) briefs[part] = { ...kept, recalled: true };
+  }
+  renderGenerated();
+  lastWork = recall("work");
+  const keptDay = recall("day");
+  if (keptDay) { lastDay = keptDay; renderBrief(); renderDay(keptDay); }
+  const kept = recall("morning");
+  if (kept) morningRead(kept);
+}
+
+// Show `date` (an earlier day) or, with null, today again.
+function setView(date) {
+  saveJournal();
+  viewDate = date;
+  if (date) viewed.add(date);
+  last = lastDay = lastWork = null;
+  workAskedFor = -1;
+  briefs.dawn = briefs.dusk = null;
+  openRepos.clear();
+  memoryToday = [];
+  $("day-list").replaceChildren();
+  $("memory-list").replaceChildren();
+  $("memory-status").textContent = "";
+  $("journal-status").textContent = "";
+  // Today's box is the draft in the page; an earlier day's is that day's note, read-only.
+  $("journal-entry").value = date ? "" : (stored(DRAFT_KEY) || stored(BASE_KEY) || "");
+  renderNav();
+  applyPhase();
+  if (!date) restoreToday();
+  ask("morning");
+}
+
+function renderNav() {
+  const iso = viewDate || localDate();
+  $("day-label").dataset.date = iso;
+  $("day-label").textContent = viewDate
+    ? new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    : "Today";
+  $("day-next").disabled = !viewDate;
+}
+
+function shiftDay(by) {
+  const d = new Date(`${viewDate || localDate()}T12:00:00`);
+  d.setDate(d.getDate() + by);
+  const iso = isoDate(d);
+  setView(iso >= localDate() ? null : iso);
+}
 
 export function initMorning(sendFn) {
   send = sendFn;
@@ -1086,7 +1202,11 @@ export function initMorning(sendFn) {
   $("reflection-again").onclick = () => askBrief(true);
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
+  $("day-prev").onclick = () => shiftDay(-1);
+  $("day-next").onclick = () => shiftDay(1);
+  renderNav();
   $("dawn-clock").onclick = wake;
+  initNewsDrawer(send);
   $("dawn-clock").title = "Run the morning sequence again";
 
   const entry = $("journal-entry");
@@ -1123,17 +1243,7 @@ export function initMorning(sendFn) {
   };
 
   applyPhase();
-  // A reload paints the day's last answers before the socket is even up.
-  for (const part of Object.keys(briefs)) {
-    const kept = recall(part);
-    if (kept) briefs[part] = { ...kept, recalled: true };
-  }
-  renderGenerated();
-  lastWork = recall("work");
-  const keptDay = recall("day");
-  if (keptDay) { lastDay = keptDay; renderBrief(); renderDay(keptDay); }
-  const kept = recall("morning");
-  if (kept) morningRead(kept);
+  restoreToday();
   trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
   showTrack();
   // A page opened while the window plays: show it playing, not stopped.
@@ -1141,6 +1251,8 @@ export function initMorning(sendFn) {
   tick();
   setInterval(tick, 1000);
   setInterval(() => {
+    // A past day is stored and does not change: only today is read again.
+    if (viewDate) return;
     const dusk = phase() === "dusk";
     send({ type: dusk ? "day" : "morning" });
     if (dusk) { send({ type: "memory.review" }); askProposals(); }
@@ -1156,6 +1268,7 @@ export function initMorning(sendFn) {
 }
 
 export function morningRead(value) {
+  if (!onScreen(value)) return;
   if (value.error) {
     $("mail-note").textContent = value.error;
     return;
@@ -1165,7 +1278,7 @@ export function morningRead(value) {
   if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(value.owner);
   renderMail(value.mail);
   if (value.inbox && !inboxLive) renderWaiting(value.inbox);
-  send({ type: "mail.rank" });
+  if (!viewDate) send({ type: "mail.rank" });
   renderAgenda(value.today);
   renderProspects(value.prospects);
   renderLinks(value.links);
@@ -1175,6 +1288,7 @@ export function morningRead(value) {
 }
 
 export function workRead(value) {
+  if (!onScreen(value)) return;
   if (value.error) console.warn("morning: work not summarised:", value.error);
   // A partial answer (the model stopped half way) still carries what it wrote.
   lastWork = value;
@@ -1189,6 +1303,7 @@ export function mailRanked(value) {
 }
 
 export function briefRead(value) {
+  if (!onScreen(value)) return;
   // A refused edit is the only answer without a part: its text goes back.
   if (value.error && !value.part && edited) {
     console.warn("morning: the edit was not kept:", value.error);
@@ -1206,11 +1321,13 @@ export function briefRead(value) {
 // up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
-  if (phase() === "dusk") { send({ type: "day" }); send({ type: "memory.review" }); askProposals(); }
+  if (phase() === "dusk") askDay();
+  if (viewDate) ask("morning");
   askBrief();
 }
 
 export function dayRead(value) {
+  if (!onScreen(value)) return;
   if (value.error) {
     $("dawn-brief").textContent = value.error;
     return;
@@ -1220,7 +1337,13 @@ export function dayRead(value) {
   renderBrief();
   renderDay(value);
   const commits = value.commits.reduce((n, r) => n + r.subjects.length, 0);
-  if (commits && commits !== workAskedFor && send({ type: "work" })) workAskedFor = commits;
+  if (commits && commits !== workAskedFor && ask("work")) workAskedFor = commits;
+  if (viewDate) {
+    $("journal-entry").value = value.journal.text || "";
+    $("journal-status").textContent = !value.journal.on ? "" : value.journal.written ? ""
+      : "No note was written for that day.";
+    return;
+  }
   // The box follows the note unless it holds edits not saved yet.
   const draft = (stored(DRAFT_KEY) || "").trim();
   if (!draft || draft === (stored(BASE_KEY) || "")) {
@@ -1234,6 +1357,7 @@ export function dayRead(value) {
 // note's journal as it was; send "" too if clearing from the cockpit is wanted.
 function saveJournal() {
   clearTimeout(journalTimer);
+  if (viewDate) return;
   const text = $("journal-entry").value;
   if (!text.trim() || text.trim() === (stored(BASE_KEY) || "") || journalConflict) return;
   if (Date.now() - journalPending < JOURNAL_ANSWER_MS) return;

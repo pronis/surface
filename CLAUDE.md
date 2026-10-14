@@ -12,6 +12,7 @@ own rules are in `../CLAUDE.md`.
 - Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.
 - A binding made at runtime (`hypr.bind`) is dropped by every config reload, and Hyprland reloads whenever a config file is saved: re-ask on the `configreloaded` event, and `hl.unbind` first or the key runs its command twice.
+- A window floated by dispatch after it maps is tiled for its first frames, and a tile-sized WebKit frame stays squeezed into the shrunk window until the page repaints: every title the window maps with goes in `popup_rule`, the avatar's included.
 - `action = 'set'` toggles rather than sets in Hyprland 0.56.2's `hl.dsp.window.float`: guard every layout dispatch on the state it asks for, or the second placement undoes the first.
 - A transparent window on Omarchy is a grey slab until its class is opted out of `decoration.blur` — judge any desktop surface from a `grim` capture, never from the page in a browser.
 - Size a window in the monitor's logical pixels (`get_geometry()`), never times `get_scale_factor()`: GTK rounds a fractional scale up (1.25 reads as 2).
@@ -21,6 +22,7 @@ own rules are in `../CLAUDE.md`.
 - `set_resizable(False)` pins the min and max size hints together, and a window manager honours those over a `begin_resize_drag` request.
 - `hai-window.service` runs `window/hai_window.py` straight from this checkout, so an uncommitted edit goes live on the next restart or reboot: change the window in a git worktree and land it only when finished, and never log key events or typed text.
 - The avatar and the cockpit are one GTK window at three sizes, skip-taskbar and skip-pager, so the orb is its only handle: nothing may destroy it (`delete-event` collapses to the orb) and `Restart=on-failure` never brings an exit 0 back.
+- KWin activates an X11 window that maps with no `_NET_WM_USER_TIME`, and an active keep-above window drops a fullscreen one beneath it: every window here maps with `set_focus_on_map(False)`, which writes 0 (`window/selftest.py` reads it).
 - The orb's dock reports the height it needs to the window as `{dock: px}`, and `grow_dock` is what sizes the closed window to it (`window/hai_window.py`).
 
 ## The notification stack beside the orb

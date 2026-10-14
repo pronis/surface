@@ -161,6 +161,10 @@ h1 span { color: var(--dim); }
 .head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* Do not disturb on: lit, and amber like the other "the box is holding something back" state. */
+.head-btn.dnd .glyph-slash { display: none; }
+.head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
+.head-btn.dnd.on .glyph-slash { display: inline; }
 /* The box is talking: the button stops it, whatever the music is doing. */
 .head-btn.music.speaking .glyph-play, .head-btn.music.speaking .glyph-pause { display: none; }
 .head-btn.music.speaking .glyph-stop { display: inline; }
@@ -180,12 +184,16 @@ h1 span { color: var(--dim); }
 /* Armed or asking: the power button lit, and the line beside it saying what
    the shutdown is waiting for. */
 .head-btn.power.asking, .head-btn.power.armed { color: var(--ink); border-color: rgba(var(--teal), .8); }
-/* Under the controls, not beside them: beside, the question was cut off by the
-   strip's own width. Absolute, so it costs the header no height (a taller
-   header refits every rows:N page). One line lower than the music deck, which
-   hangs at the same spot under the controls. */
-.head-power-label { position: absolute; top: calc(100% + 28px); right: 0; z-index: 30;
-  font-size: 12px; color: #d97757; white-space: nowrap; }
+/* Under its own button, not beside the strip: beside, the question was cut off
+   by the strip's own width. Absolute, so it costs the header no height (a
+   taller header refits every rows:N page). One line lower than the music deck,
+   which hangs at the same spot under the controls. Drawn like the hover tip
+   (#tip): the same solid panel, edge and shadow, so it reads over any page. */
+.power-wrap { position: relative; display: flex; }
+.head-power-label { position: absolute; top: calc(100% + 26px); right: 0; z-index: 30;
+  padding: 5px 8px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
+  background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
+  font: var(--fs-1)/1.45 var(--mono); color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and
@@ -859,6 +867,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; padding-right: 24px; }
 .connect[hidden] { display: none; }
 .connect h3 { margin: 6px 0; font-size: var(--fs-4); }
+.connect-briefing h5 { margin: 12px 0 0; font-size: var(--fs-2); color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.connect-briefing p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .connect-note, .connect-warning { color: var(--dim); line-height: 1.5; margin: 8px 0; }
 .connect-warning { color: var(--ink); }
 .connect-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
@@ -1021,6 +1031,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .session-del { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .session-del svg { width: 14px; height: 14px; pointer-events: none; }
 .session-del.armed::after { content: "delete?"; font-size: var(--fs-1); }
+.session-del:disabled { opacity: .35; cursor: not-allowed; pointer-events: none; }
 .chip {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 6px; font-size: var(--fs-0);
   letter-spacing: var(--track-tight);
@@ -1317,6 +1328,9 @@ body[data-edit] .doc-btn { margin-right: 0; }
 }
 body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 .modes button .edit-del-page:hover { color: var(--bad); }
+/* Seven pages with an x each run the strip into the model menu at 1440px; the digits are
+   the shortcut's hint, not a control, so edit mode (where pages are being moved) drops them. */
+body[data-edit] .modes kbd { display: none; }
 /* Armed by a first click (edit.js armed()): it must read as waiting for a
    second one, the same shape as the terminal stop button. */
 .modes button .edit-del-page.armed,
@@ -1447,7 +1461,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job.off b { color: var(--dim); text-decoration: line-through; }
 .job-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .job-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.job-status, .job-ran, .job-floor, .job-knob { color: var(--dim); font-size: var(--fs-1); }
+.job-status, .job-ran, .job-floor, .job-knob, .job-desc { color: var(--dim); font-size: var(--fs-1); }
 .job-status.bad { color: var(--bad); }
 .job-gates, .job-dream { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .job-gates .chip { cursor: pointer; }

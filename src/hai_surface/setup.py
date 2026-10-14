@@ -111,6 +111,23 @@ async def choose_messages(value: object, argv: list[str] | None = None,
     return state
 
 
+async def choose_other(value: object, argv: list[str] | None = None,
+                       check: list[str] | None = None) -> dict:
+    """Store "Do you already have a Matrix account?" (B11), and answer with the check re-run.
+
+    The card step carries it as `other`; yes shows the second account in Messages."""
+    if value not in ("yes", "no"):
+        raise SetupError("setup.other needs yes or no")
+    base = argv or command(env="HAI_SETUP_MESSAGES_CLI", default=MESSAGES_COMMAND)
+    try:
+        await _json([*base, "choose-other", str(value)])
+    except SetupError as exc:
+        state = await read(check)
+        state["apply_error"] = str(exc)
+        return state
+    return await read(check)
+
+
 async def _json(argv: list[str]) -> dict:
     """One subprocess, one JSON object on its stdout."""
     try:

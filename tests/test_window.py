@@ -6,6 +6,11 @@ lazily so this test works on a box with no GTK at all.
 
 import importlib.util
 import pathlib
+import shutil
+import subprocess
+import sys
+
+import pytest
 
 SPEC = importlib.util.spec_from_file_location(
     "hai_window", pathlib.Path(__file__).resolve().parents[1] / "window" / "hai_window.py"
@@ -328,3 +333,99 @@ def test_only_http_links_leave_the_window_for_the_browser():
     for uri in ("file:///etc/passwd", "javascript:alert(1)", "about:blank", "", None,
                 "data:text/html,x", "smb://host/share"):
         assert hai_window.external_url(uri) is None, uri
+
+
+def test_a_cinny_view_loads_only_a_loopback_http_origin():
+    assert hai_window.loopback_base("http://127.0.0.1:18708") == "http://127.0.0.1:18708"
+    assert hai_window.loopback_base("http://localhost:18709/x?y=1") == "http://localhost:18709"
+    assert hai_window.loopback_base("http://127.0.0.1") == "http://127.0.0.1"
+    for refused in ("https://127.0.0.1:18708", "http://example.org:18709", "http://127.0.0.1.evil.test",
+                    "file:///etc/passwd", "", None, 18709):
+        assert hai_window.loopback_base(refused) is None
+
+
+def _drm(root, cards):
+    """A fake /sys with one DRM card per (driver, boot_vga) pair."""
+    for i, (driver, vga) in enumerate(cards):
+        dev = root / f"devices/pci{i}"
+        (root / "bus/pci/drivers" / driver).mkdir(parents=True, exist_ok=True)
+        dev.mkdir(parents=True)
+        (dev / "driver").symlink_to(root / "bus/pci/drivers" / driver)
+        (dev / "boot_vga").write_text(f"{vga}\n")
+        (root / "class/drm" / f"card{i}").mkdir(parents=True)
+        (root / "class/drm" / f"card{i}" / "device").symlink_to(dev)
+
+
+def test_mesa_egl_only_when_nvidia_is_beside_another_display_gpu(tmp_path):
+    glvnd = tmp_path / "glvnd"
+    glvnd.mkdir()
+    (glvnd / "10_nvidia.json").write_text("{}")
+    (glvnd / "50_mesa.json").write_text("{}")
+    hybrid, nvidia_only, intel_only = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    _drm(hybrid, [("i915", 1), ("nvidia", 0)])
+    _drm(nvidia_only, [("nvidia", 1)])
+    _drm(intel_only, [("i915", 1)])
+    found = hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none", glvnd])
+    assert found == str(glvnd / "50_mesa.json")
+    assert hai_window.mesa_egl_vendor(nvidia_only, [glvnd]) is None
+    assert hai_window.mesa_egl_vendor(intel_only, [glvnd]) is None
+    assert hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none"]) is None
+
+
+# Run on the system interpreter: the window runs there, and this venv has no gi.
+TOAST_COLOURS = """
+import importlib.util, sys
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+spec = importlib.util.spec_from_file_location("hw", sys.argv[1])
+hw = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hw)
+for card in (["hai-toast"], ["hai-toast", "light"]):
+    for line in ("app", "summary", "body"):
+        path = Gtk.WidgetPath()
+        path.append_type(Gtk.Box)
+        for name in card:
+            path.iter_add_class(0, name)
+        path.append_type(Gtk.Label)
+        path.iter_set_object_name(1, "label")
+        path.iter_add_class(1, line)
+        ctx = Gtk.StyleContext()
+        ctx.set_path(path)
+        theme, ours = Gtk.CssProvider(), Gtk.CssProvider()
+        theme.load_from_data(b"label:backdrop { color: #d3dae3; }")
+        ours.load_from_data(hw.TOAST_CSS)
+        ctx.add_provider(theme, Gtk.STYLE_PROVIDER_PRIORITY_THEME)
+        ctx.add_provider(ours, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        ctx.set_state(Gtk.StateFlags.BACKDROP)
+        print(" ".join(card), line, ctx.get_color(Gtk.StateFlags.BACKDROP).to_string())
+"""
+
+
+def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
+    """Light cards read pale grey on white (reported 2026-10-14).
+
+    The popup never takes focus, and Breeze-Dark's `label:backdrop` gives every
+    label its own colour, which beats the colour a card hands down.
+    """
+    xvfb = shutil.which("xvfb-run")
+    if not xvfb:
+        pytest.skip("no xvfb-run: a style context needs a display, never the desktop's")
+    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    window = pathlib.Path(hai_window.__file__)
+    run = subprocess.run([xvfb, "-a", python, "-c", TOAST_COLOURS, str(window)],
+                         capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "GDK_BACKEND": "x11"})
+    if "No module named 'gi'" in run.stderr:
+        pytest.skip("no PyGObject on this box")
+    assert run.returncode == 0, run.stderr
+    seen = dict(line.rsplit(" ", 1) for line in run.stdout.splitlines())
+    assert len(seen) == 6, seen
+    assert seen == {
+        "hai-toast app": "rgb(143,216,204)",
+        "hai-toast summary": "rgb(232,235,238)",
+        "hai-toast body": "rgb(232,235,238)",
+        "hai-toast light app": "rgb(15,118,110)",
+        "hai-toast light summary": "rgb(22,50,74)",
+        "hai-toast light body": "rgb(22,50,74)",
+    }

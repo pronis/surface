@@ -24,6 +24,12 @@
    when Messages is off or anything failed). A token is minted only on request, never
    logged, and the socket is closed straight after.
 
+   A second Cinny (B11, the owner's own Matrix account) runs on its own origin, default
+   http://127.0.0.1:18709 (`?cinny_other=` overrides): no hai-start.html, so no sign-in
+   is ever handed to it, a free homeserver field, and in the window a view of its own so
+   both stay signed in. A switcher in the dialog shows only once setup says the owner has
+   such an account (`window.haiChat.setOther`); the choice persists in localStorage.
+
    The frame loads on the first open of the dialog, never at page start. Only a
    message whose source is the frame's window and whose origin is Cinny's is believed.
    The unread dot on #chat-toggle is the gateway's (`matrix.unread`, app.js): messages
@@ -44,6 +50,13 @@ const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const cinnyBase = (qs.get("cinny") || "http://127.0.0.1:18708").replace(/\/$/, "");
 const cinnyOrigin = new URL(cinnyBase, location.href).origin;
+// The other account's origin is the same host one port up (18709 beside 18708).
+const otherBase = (qs.get("cinny_other") || (() => {
+  const u = new URL(cinnyBase, location.href);
+  u.port = "18709";
+  return u.origin;
+})()).replace(/\/$/, "");
+const ACCOUNT_KEY = "hai.messages.account";
 
 /** One frame over a fresh `/matrix` socket; resolves with the gateway's reply frame. */
 function send(frame) {
@@ -99,9 +112,29 @@ async function signInFrame(frame) {
 }
 
 /** Called by the window when Cinny's start page asks to be signed in. */
-window.haiChat = { signIn: async () => toWindow(await mint()) };
+const chatState = { other: false, account: "hai", onChange: () => {} };
+try { if (localStorage.getItem(ACCOUNT_KEY) === "other") chatState.account = "other"; } catch { /* private window */ }
+window.haiChat = {
+  signIn: async () => toWindow(await mint()),
+  /** Setup's answer to "Do you already have a Matrix account?". */
+  setOther: (on) => { chatState.other = Boolean(on); chatState.onChange(); },
+};
+/** The account whose Cinny is showing: the other only while setup says it exists. */
+const setAccount = (account) => {
+  if (chatState.account === account) return;
+  chatState.account = account;
+  try { localStorage.setItem(ACCOUNT_KEY, account); } catch { /* private window */ }
+  chatState.onChange();
+};
+const activeBase = () => (chatState.other && chatState.account === "other" ? otherBase : cinnyBase);
 
 const RISK = { low: "Low risk", medium: "Medium risk", high: "High risk", unavailable: "Unavailable" };
+
+/** The B9 briefing's headings, in the order the owner reads them before Install. */
+const BRIEFING = [
+  ["sees", "What the service sees"], ["bans", "Reported bans"], ["triggers", "What triggers trouble"],
+  ["we_do", "What HAI OS does"], ["stored", "What is kept on this box"], ["if_wrong", "If it goes wrong"],
+];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -133,6 +166,7 @@ function initConnect(root, frame) {
   let mode = "list", timer = 0, shown = "", flash = "";
   const show = (on) => { view.hidden = !on; frame.hidden = on; toggle.textContent = on ? "Back to messages" : "Connect a network"; };
   const openPath = (path) => {
+    setAccount("hai"); // the bridges' rooms are the HAI account's
     if (hosted) toWindow({ hash: path }); else frame.src = `${cinnyBase}/#${path}`;
     show(false);
   };
@@ -231,6 +265,24 @@ function initConnect(root, frame) {
     if (rows.some((r) => r.state === "installing")) again();
   }
 
+  /** One labelled section per briefing key. Text only; an http(s) URL becomes a link element. */
+  function briefing(b) {
+    const box = el("div", "connect-briefing");
+    for (const [key, heading] of BRIEFING) {
+      if (!b?.[key]) continue;
+      const p = el("p", "connect-warning");
+      for (const part of b[key].split(/(https?:\/\/[^\s),]*[^\s),.])/)) {
+        if (/^https?:\/\//.test(part)) {
+          const a = el("a", null, part);
+          a.href = part; a.target = "_blank"; a.rel = "noopener";
+          p.append(a);
+        } else p.append(part);
+      }
+      box.append(el("h5", null, heading), p);
+    }
+    return box;
+  }
+
   function detail(r) {
     clearTimeout(timer);
     mode = "detail";
@@ -242,7 +294,7 @@ function initConnect(root, frame) {
     const link = el("a", null, "The terms this rests on");
     link.href = r.source; link.target = "_blank"; link.rel = "noopener";
     view.replaceChildren(back, el("h3", null, r.name), el("span", `risk risk-${r.risk}`, RISK[r.risk] || r.risk),
-      el("p", "connect-warning", r.warning), link, el("h4", null, "Before you link"), safety());
+      el("p", "connect-warning", r.warning), link, briefing(r.briefing), el("h4", null, "Before you link"), safety());
     if (r.note) view.append(el("p", "connect-note", r.note));
     if (r.needs) view.append(el("p", "connect-note", r.needs));
     if (r.enabled || r.state === "installing") {
@@ -305,8 +357,32 @@ export function initChat() {
     const key = JSON.stringify(rect);
     if (key === placed) return;
     placed = key;
-    toWindow({ base: cinnyBase, rect });
+    toWindow({ base: activeBase(), rect });
   };
+  // The switcher (B11): one button naming the account it would switch to.
+  const switcher = el("button", null, "");
+  switcher.type = "button";
+  switcher.id = "chat-account";
+  $("chat-connect")?.before(switcher);
+  let shownBase = activeBase();
+  chatState.onChange = () => {
+    const on = activeBase() === otherBase;
+    switcher.hidden = !chatState.other;
+    switcher.textContent = on ? "HAI account" : "My other Matrix account";
+    switcher.title = on ? "Switch back to the HAI account" : "Switch to your own Matrix account";
+    if (activeBase() === shownBase) return;
+    shownBase = activeBase();
+    placed = "";
+    place();
+    // A plain browser has one frame: point it at the other origin, which has no start page.
+    if (!hosted && frame.getAttribute("src")) {
+      frame.src = on ? `${otherBase}/` : `${cinnyBase}/hai-start.html`;
+    }
+  };
+  switcher.addEventListener("click", () => {
+    setAccount(activeBase() === otherBase ? "hai" : "other");
+  });
+  chatState.onChange();
   new ResizeObserver(place).observe(frame);
   window.addEventListener("resize", place);
   root.addEventListener("close", place);
@@ -318,7 +394,9 @@ export function initChat() {
   $("chat-toggle")?.addEventListener("click", () => {
     if (!root.open) { root.showModal(); resume(); }
     if (hosted) place();
-    else if (!frame.getAttribute("src")) frame.src = `${cinnyBase}/hai-start.html`;
+    else if (!frame.getAttribute("src")) {
+      frame.src = activeBase() === otherBase ? `${otherBase}/` : `${cinnyBase}/hai-start.html`;
+    }
   });
   /** A Messages notice clicked (its toast, or its Activity row): Messages, on that
       message. `path` is matrix_notify's Cinny route, a hash path only. */

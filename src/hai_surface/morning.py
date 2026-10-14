@@ -80,21 +80,28 @@ GROUP_SIZE = 3
 _ENGINE: dict | None = None
 
 
-def read(engine: dict | None = None) -> dict:
+def read(engine: dict | None = None, past: date | None = None) -> dict:
     """`engine` is the engine's `/v1/mail/recent` answer (`sources.engine_mail`),
-    or `{"error": ...}`; absent, the last one given is used."""
+    or `{"error": ...}`; absent, the last one given is used. `past` is an earlier
+    day: its calendar and accepted events only. Mail, the weather and the
+    suggestions have no history, so they are left empty rather than read as of now."""
     global _ENGINE
     if engine is not None:
         _ENGINE = engine
     owner = os.environ.get(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
-    mail = read_mail(profile) if profile else {"profile": False, "accounts": []}
-    today = agenda.read(profile)
+    mail = {"profile": False, "accounts": []} if past else (
+        read_mail(profile) if profile else {"profile": False, "accounts": []})
+    today = agenda.read(profile, past)
     # An accepted suggestion is on the day's agenda like a calendar event.
-    today["events"] = sorted([*today["events"], *prospects.today_events(date.today())],
+    today["events"] = sorted([*today["events"], *prospects.today_events(past or date.today())],
                              key=lambda e: (not e["all_day"], e["start"] or ""))
+    if past:
+        return {"date": past.isoformat(), "owner": owner, "mail": mail, "today": today,
+                "weather": None, "prospects": {"pending": [], "accepted": []},
+                "links": prospects.links()}
     try:
-        suggested = prospects.read()
+        suggested = prospects.read(profile=profile)
     except prospects.ProspectsError as exc:
         suggested = {"error": str(exc), "pending": [], "accepted": []}
     return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),

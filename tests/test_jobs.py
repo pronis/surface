@@ -98,6 +98,12 @@ def test_gates_and_floor_rewrite_only_their_lines(files):
     save(jobs, dream, {"job": "dream-tick", "min_interval": ""})
     assert "min_interval" not in open(jobs).read()
 
+    view = save(jobs, dream, {"job": "dream-tick", "start": "17:00"})
+    assert 'start = "17:00"' in open(jobs).read()
+    assert {j["id"]: j["start"] for j in view["jobs"]}["dream-tick"] == "17:00"
+    save(jobs, dream, {"job": "dream-tick", "start": ""})
+    assert "start" not in open(jobs).read()
+
 
 def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     jobs, dream = files
@@ -117,6 +123,8 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "gates": ["afk", "rm -rf"]},
     {"job": "observe", "gates": "afk"},
     {"job": "observe", "min_interval": "7 days"},
+    {"job": "observe", "start": "5pm"},
+    {"job": "observe", "start": "24:00"},
     {"job": "observe", "priority": "high"},
     {"job": "observe", "priority": 1.5},
     {"job": "observe", "priority": True},
@@ -199,3 +207,13 @@ def test_a_tier_out_of_the_catalogue_or_for_a_modelless_job_is_refused(picked, c
     with pytest.raises(JobsError):
         save(jobs, dream, change)
     assert open(jobs).read() == before
+
+
+def test_read_carries_a_jobs_description_and_empty_when_absent(files):
+    jobs, dream = files
+    text = open(jobs).read().replace(
+        "[jobs.observe]\n", '[jobs.observe]\ndescription = "Writes the snapshot."\n')
+    open(jobs, "w").write(text)
+    by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
+    assert by_id["observe"]["description"] == "Writes the snapshot."
+    assert by_id["dream-tick"]["description"] == ""

@@ -7,6 +7,7 @@ import pytest
 from hai_surface import brief, day
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
+EVENING = NOW.replace(hour=18)
 
 
 class Calls(list):
@@ -264,7 +265,7 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     repos = [_repo("hai-os/hai-surface", ["feat: a", "fix: b", "docs: c"]),
              _repo("loci", ["deploy 2026-10-07"])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
-    out = brief.work("tok", NOW)
+    out = brief.work("tok", EVENING)
     # One call for the repository with three commits, one for the day; a single
     # commit is its own summary.
     assert [c["system"] for c in box] == [brief.WORK_SYSTEM, brief.WORK_ALL_SYSTEM]
@@ -272,10 +273,11 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     assert out["repos"] == {"hai-os/hai-surface": "Start with the gate.",
                             "loci": "deploy 2026-10-07"}
     assert out["overall"] == "Start with the gate." and "error" not in out
-    assert brief.work("tok", NOW) == out and len(box) == 2  # cached
+    later = EVENING.replace(hour=19)
+    assert brief.work("tok", later) == out and len(box) == 2  # cached
     # A new commit in one repository re-runs that one and the day, nothing else.
     repos[1] = _repo("loci", ["deploy 2", "deploy 2026-10-07"])
-    brief.work("tok", NOW)
+    brief.work("tok", later.replace(hour=20))
     assert len(box) == 4 and "deploy 2" in box[2]["user"]
     assert brief.work_cached(NOW)["repos"]["loci"] == "Start with the gate."
 
@@ -288,15 +290,26 @@ def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
         raise OSError("refused")
 
     monkeypatch.setattr(brief, "chat", down)
-    out = brief.work("tok", NOW)
+    out = brief.work("tok", EVENING)
     assert out["repos"] == {"one": "a"} and out["overall"] == ""
     assert out["error"] == "the local model did not answer (OSError)"
+    # The next run tries again.
+    monkeypatch.setattr(brief, "chat", lambda token, system, user: "Both.")
+    assert brief.work("tok", EVENING.replace(minute=5))["repos"]["two"] == "Both."
+
+
+def test_the_reflection_never_summarises_the_work_itself(box, monkeypatch):
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("proj", ["a", "b"])])
+    brief.read("tok", "dusk", now=EVENING)
+    assert box.of(brief.WORK_SYSTEM) == [] and box.of(brief.WORK_ALL_SYSTEM) == []
 
 
 def test_the_reflection_reads_the_summaries_and_offers_rather_than_orders(box, monkeypatch):
     repos = [_repo("proj", [f"change {i}" for i in range(5)])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
-    brief.read("tok", "dusk", now=NOW)
+    brief.work("tok", EVENING)  # the work-summary job's part
+    brief.read("tok", "dusk", now=EVENING)
     [dusk] = box.of(brief.DUSK_SYSTEM)
     assert "  Start with the gate." in dusk["user"] and "change 3" not in dusk["user"]
     assert "'you could'" in dusk["system"] and "no 'should'" in dusk["system"]
@@ -396,3 +409,39 @@ def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, monkeypat
     brief.read("tok", part, force=True, now=datetime(2026, 10, 9, 8, 0).astimezone())
     [call] = box.of(final)
     assert "Friday 9 October 2026" in call["system"] and "weekend" in call["system"]
+
+
+def test_a_past_day_reads_its_kept_text_and_never_asks_the_model(box, monkeypatch):
+    past = day.noon(datetime(2026, 10, 6).date())
+    brief._put("2026-10-06", "dusk", {"text": "It moved.", "at": "2026-10-06T22:00:00+00:00"})
+
+    def never(*args, **kwargs):
+        raise AssertionError("a past day must not reach the model")
+
+    monkeypatch.setattr(brief, "chat", never)
+    assert brief.past("dusk", past) == {
+        "part": "dusk", "date": "2026-10-06", "text": "It moved.", "cached": True}
+    assert brief.past("dawn", past) == {"part": "dawn", "date": "2026-10-06", "absent": True}
+    # Nothing was written for the part that was absent.
+    assert set(brief.cached("2026-10-06")) == {"dusk"}
+    with pytest.raises(ValueError, match="brief part"):
+        brief.past("noon", past)
+
+
+def _put_many(key):
+    for i in range(300):
+        brief._put("2026-10-07", key, {"i": i})
+
+
+def test_the_surface_and_the_job_writing_the_cache_at_once_keep_both_parts(box):
+    # The work-summary job writes "work" while the surface writes a part: two processes.
+    import multiprocessing
+
+    ctx = multiprocessing.get_context("fork")
+    writers = [ctx.Process(target=_put_many, args=(key,)) for key in ("work", "dusk")]
+    for w in writers:
+        w.start()
+    for w in writers:
+        w.join()
+    assert [w.exitcode for w in writers] == [0, 0]
+    assert brief.cached("2026-10-07") == {"work": {"i": 299}, "dusk": {"i": 299}}

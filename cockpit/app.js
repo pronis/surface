@@ -28,6 +28,7 @@ import { initResearch, researchList, researchRead, researchStarted, researchDone
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
+import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
 import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
@@ -60,7 +61,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"),
-  headPower: $("head-power"), headPowerLabel: $("head-power-label"),
+  headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
@@ -269,6 +270,9 @@ function setupSignature(short) {
 
 function renderSetup() {
   const state = model.setup;
+  // B11: a yes to "Do you already have a Matrix account?" shows the second account in Messages.
+  const messagesStep = state?.steps?.find((s) => s.id === "messages");
+  if (messagesStep) window.haiChat?.setOther(messagesStep.other === true);
   el.setup.replaceChildren();
   // Nothing asked yet, or a gateway that cannot reach the check: no claim is
   // better than a wrong one, and the strip already says the gateway is down.
@@ -414,6 +418,30 @@ function renderSetup() {
     box.append(row);
     el.setup.append(box);
   }
+  // B11: asked once the own server is set up; Yes shows the owner's other Matrix
+  // account in Messages (a second Cinny that never gets the HAI sign-in).
+  const other = short.find((s) => s.id === "messages" && s.missing?.includes("an answer"));
+  if (other) {
+    const box = node("div", "setup-options setup-matrix-other");
+    box.append(node("p", "setup-note", "Do you already have a Matrix account?"));
+    const row = node("div", "setup-buttons");
+    for (const [choice, label] of [["yes", "Yes"], ["no", "No"]]) {
+      const pick = node("button", "setup-pick", label);
+      pick.type = "button";
+      pick.dataset.other = choice;
+      pick.title = choice === "yes" ? "Messages gets a switcher to sign in to it" : "Messages shows the HAI account only";
+      pick.onclick = () => {
+        if (sendQuiet({ type: "setup.other", choice })) {
+          for (const b of row.querySelectorAll("button")) b.disabled = true;
+          model.setupNote = "saving…";
+          noteLine.textContent = model.setupNote;
+        }
+      };
+      row.append(pick);
+    }
+    box.append(row);
+    el.setup.append(box);
+  }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);
   const buttons = node("div", "setup-buttons");
@@ -538,7 +566,7 @@ $("stream-read").addEventListener("click", () => {
   const keys = [];
   for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
     li.classList.add("seen");
-    if (li._key) keys.push(li._key);
+    keys.push(...(li._keys || [li._key]).filter(Boolean));
   }
   showTopNotice();
   if (keys.length && socket?.readyState === WebSocket.OPEN) {
@@ -615,6 +643,7 @@ function fromTerminal(row, terminal, ts) {
 /* An approval's terminal by its id: resolving one deletes it from the
    model, and its resolved row still came from that terminal. */
 const approvalTerminal = new Map();
+let lastNotice = null; // the newest notice row, which the next one from the same sender joins
 
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
 function setPreview(li, v) {
@@ -634,7 +663,9 @@ el.stream.addEventListener("click", (e) => {
   if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
     li.classList.add("seen");
     showTopNotice();
-    if (li._key && socket?.readyState === WebSocket.OPEN) {
+    if (li._keys?.length > 1 && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "notification.open", keys: li._keys }));
+    } else if (li._key && socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "notification.open", key: li._key }));
     }
   }
@@ -922,13 +953,17 @@ function renderHistory() {
     );
     row.append(meta);
     row.onclick = () => openSession(session);
+    // An open session's log is still being written: its bin is off, and play
+    // jumps to the tab it runs in rather than resuming it a second time.
+    const tab = window.terminalFor?.(session.id);
     // A bin, two clicks like edit mode's ×: confirm() would freeze WebKitGTK. The
     // log goes to the desktop Trash, its subagents with it.
     const del = node("button", "session-del");
     del.innerHTML = svg("M2.5 4.5h11 M6.5 4.5V2.5h3v2 M4 4.5l.75 9h6.5l.75-9 M6.75 7v4 M9.25 7v4");
     del.setAttribute("aria-label", "Delete session");
     del.type = "button";
-    del.title = "Move this session to the Trash";
+    del.title = tab ? "Open in a terminal tab; close it there to delete" : "Move this session to the Trash";
+    del.disabled = !!tab;
     del.onclick = () => {
       if (!del.classList.contains("armed")) {
         del.classList.add("armed");
@@ -940,10 +975,10 @@ function renderHistory() {
         socket.send(JSON.stringify({ type: "transcript.delete", agent: session.agent, id: session.id }));
       }
     };
-    const play = node("button", "session-play", "\u25b6");
+    const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");
     play.type = "button";
-    play.title = "Resume this session in a terminal";
-    play.onclick = () => window.startTerminal?.(
+    play.title = tab ? "Go to the tab this session is open in" : "Resume this session in a terminal";
+    play.onclick = () => tab ? window.openTerminal?.(tab) : window.startTerminal?.(
       session.agent === "claude-code" ? "claude" : "omp",
       { cd: session.project, resume: session.id });
     const children = session.subagents || [];
@@ -985,6 +1020,7 @@ function renderHistory() {
 }
 
 const expandedSessions = new Set();
+document.addEventListener("hai:terminal-sessions", renderHistory);
 
 el.historyCount.onclick = () => {
   model.historyLimit = model.historyLimit === 50 ? 100 : 50;
@@ -1556,7 +1592,8 @@ function showTopNotice(arrived = false) {
   if (!arrived && !el.dockSay.classList.contains("notice")) return;
   let top = null;
   for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
-    if (Date.now() - li._at > NOTICE_HOLD_MS) continue;
+    // A quiet notice (a group, mail, do not disturb) keeps its row, never the line.
+    if (li._quiet || Date.now() - li._at > NOTICE_HOLD_MS) continue;
     if (!top || li._rank > top._rank || (li._rank === top._rank && li._at > top._at)) top = li;
   }
   showSaid(top?._line || "", !!top);
@@ -1667,9 +1704,7 @@ function renderShutdown(v) {
     label.textContent = `Shut down once every tab is quiet for ${v.minutes} min? Click again`;
   } else if (!v.armed) {
     label.textContent = "";
-  } else if (v.busy && v.busy.length) {
-    label.textContent = `shutdown waits on ${v.busy.join(", ")}`;
-  } else if (v.seconds_left != null) {
+  } else if (v.seconds_left != null && !(v.busy && v.busy.length)) {
     const s = Math.ceil(v.seconds_left);
     label.textContent = `shutdown in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   } else {
@@ -1691,6 +1726,16 @@ el.headPower.onclick = () => {
   renderShutdown(shutdown);
 };
 setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
+
+// Do not disturb (index.html #head-dnd). The gateway keeps it (dnd.py); the page
+// asks for the flip and draws what comes back, so a reload and the orb agree.
+function renderDnd(on) {
+  el.headDnd.classList.toggle("on", !!on);
+  el.headDnd.setAttribute("aria-pressed", String(!!on));
+  el.headDnd.title = on ? "Do not disturb is on: click to allow popups again"
+    : "Do not disturb: no popups, no orange line";
+}
+el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
 
 // -- the socket -------------------------------------------------------------
 
@@ -1739,6 +1784,7 @@ function connect() {
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     socket.send(JSON.stringify({ type: "research.list" }));
+    prospectsOpen();
     // The Talk panel's past conversations (talks.py), same treatment.
     socket.send(JSON.stringify({ type: "talk.list" }));
     // The coder panel's past runs, read off the disk by the gateway (coding.py).
@@ -1763,7 +1809,8 @@ function connect() {
     socket.send(JSON.stringify({ type: "shutdown" }));
     // The library's index, for the doc buttons on the panels it names.
     socket.send(JSON.stringify({ type: "library" }));
-    // The gateway sends the unread count on connect only while it is above 0.
+    // The gateway sends do not disturb and the unread count on connect only while on / above 0.
+    renderDnd(false);
     $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
   };
@@ -1907,6 +1954,9 @@ function handle(ev) {
     }
     case "CUSTOM":
       custom(ev);
+      break;
+    case "dnd": // dnd.py: the box's do not disturb switch
+      renderDnd(ev.on);
       break;
     case "matrix.unread": // matrix_notify.py: messages from other people not seen here yet
       // One that lands while Messages is on screen is seen already.
@@ -2071,8 +2121,19 @@ function custom(ev) {
     // An app that sends the same notice again (a device plugged, a site nagging
     // every second) gets one row, the newest, not one per send.
     const same = `${value.app || "hai"}\n${said}`;
+    /* A run of notices from one sender (a messenger's summary is the person or
+       the room) is one row, newest text first, until a notice from anyone else
+       lands; the run's keys ride along so a click reads all of them. */
+    const group = `${value.app || "hai"}\n${value.summary || ""}\n${value.terminal || ""}`;
+    const run = lastNotice?.isConnected && lastNotice._group === group ? lastNotice : null;
+    const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
+    const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
+    run?.remove();
     for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
-    const row = pushRow("notice", value.app || "hai", said, ev.timestamp, undefined, rank);
+    const shown = bodies.length > 1
+      ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
+    const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
+    lastNotice = row;
     const sender = value.message ? "message" : value.terminal ? "terminal" : "notice";
     const tag = row.querySelector(".tag");
     row.dataset.notice = sender;
@@ -2081,10 +2142,13 @@ function custom(ev) {
     tag.title = `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
     tag.setAttribute("aria-label", tag.title);
     countStream();
-    Object.assign(row, { _key: ev.timestamp, _nid: value.id, _thread: ev.threadId, _same: same,
-      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}` });
+    // A run's row is never a repeat to drop: that would take its earlier messages with it.
+    Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
+      _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
+      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
+      _quiet: !!value.quiet });
     fromTerminal(row, value.terminal, ev.timestamp);
-    showTopNotice(!row.classList.contains("seen"));
+    showTopNotice(!value.quiet && !row.classList.contains("seen"));
     /* Claude Code holding a peer session's message: a question with no hook
        behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
        terminal, and the gateway answers it with keys into that pane. Only a
@@ -2221,6 +2285,8 @@ function custom(ev) {
     codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
+  } else if (ev.name === "dnd.read") {
+    if (!value.error) renderDnd(value.on);
   } else if (ev.name === "shutdown.read") {
     renderShutdown(value);
   } else if (ev.name === "tailnet.read") {
@@ -2240,6 +2306,8 @@ function custom(ev) {
     morningRead(value);
   } else if (ev.name === "prospects.read") {
     prospectsRead(value);
+  } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news" || ev.name === "prospects.calendar") {
+    prospectsFrame(ev.name, value);
   } else if (ev.name === "brief.read") {
     briefRead(value);
   } else if (ev.name === "mail.ranked") {
@@ -2270,6 +2338,7 @@ renderReplaySessions();
 renderHistory();
 initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
+initProspects(sendQuiet);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initInbox(sendQuiet);

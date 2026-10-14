@@ -70,6 +70,8 @@ def served(tmp_path, monkeypatch):
             return httpx.Response(200, json={"joined_rooms": []})
         if "/account_data/" in request.url.path:
             return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        if request.url.path.endswith("/pushrules/"):
+            return httpx.Response(200, json={"global": {"room": box.get("room_rules", [])}})
         if "/pushrules/" in request.url.path:
             box["rules"].append((request.method, request.url.path.split("/pushrules/global/")[1],
                                  json.loads(request.content) if request.content else None))
@@ -87,8 +89,8 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
 
     read = []
 
-    async def on_message(who, summary, body, event_id, path):
-        said.append((who, summary, body, event_id, path))
+    async def on_message(who, summary, body, event_id, path, quiet):
+        said.append((who, summary, body, event_id, path, quiet))
 
     async def on_read(ids):
         read.append(ids)
@@ -100,8 +102,9 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
     served["notes"] = [n(20, "@sam:box", read=True), n(10)]
     await asyncio.sleep(0.1)
     task.cancel()
-    # the fake server lists no joined rooms, so the room is neither a space's nor direct
-    assert said == [("sam", "sam", "New message", "$e20", "/home/%21r%3Abox/%24e20/")]
+    # the fake server lists no joined rooms, so the room is neither a space's nor direct:
+    # a group with no rule, hence quiet
+    assert said == [("sam", "sam", "New message", "$e20", "/home/%21r%3Abox/%24e20/", True)]
     assert read[0] == set() and read[-1] == {"$e20"}
     assert set(served["auth"]) == {"Bearer tok"}
 
@@ -390,8 +393,9 @@ def test_a_reaction_lands_on_the_message_it_reacts_to():
                                  "content": {"m.relates_to": {"event_id": "$y"}}}) == "$x"
 
 
-def homeserver(rooms, spaces, children, direct):
-    """joined_rooms, create types, space state and m.direct, as a server answers them."""
+def homeserver(rooms, spaces, children, direct, room_rules=()):
+    """joined_rooms, create types, space state, m.direct and room push rules, as a server
+    answers them."""
     base = "/_matrix/client/v3"
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -408,6 +412,8 @@ def homeserver(rooms, spaces, children, direct):
                     {"type": "m.space.child", "state_key": "!gone:b", "content": {}}])
         if path == f"{base}/user/{ME}/account_data/m.direct":
             return httpx.Response(200, json=direct)
+        if path == f"{base}/pushrules/":
+            return httpx.Response(200, json={"global": {"room": list(room_rules)}})
         return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
 
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -418,14 +424,15 @@ async def test_where_reads_spaces_and_m_direct_from_the_server():
     async with homeserver(["!sp:b", "!wa:b", "!dm:b", "!x:b"], {"!sp:b"},
                           {"!sp:b": ["!wa:b"]}, {"@friend:b": ["!dm:b"]}) as http:
         got = await matrix_notify.where(http, "http://hs", ME, events, {})
-    assert got == ["/%21sp%3Ab/%21wa%3Ab/%24e/", "/direct/%21dm%3Ab/%24e/",
-                   "/home/%21gone%3Ab/%24e/", "/home/%21x%3Ab/%24e/"]
+    assert [p for p, _ in got] == ["/%21sp%3Ab/%21wa%3Ab/%24e/", "/direct/%21dm%3Ab/%24e/",
+                                   "/home/%21gone%3Ab/%24e/", "/home/%21x%3Ab/%24e/"]
 
 
 async def test_where_says_nothing_when_the_server_cannot_answer():
     async with httpx.AsyncClient(transport=httpx.MockTransport(
             lambda _r: httpx.Response(500, text="no"))) as http:
-        assert await matrix_notify.where(http, "http://hs", ME, [{"room_id": "!r:b"}], {}) == [""]
+        got = await matrix_notify.where(http, "http://hs", ME, [{"room_id": "!r:b"}], {})
+    assert got == [("", False)]  # a failed lookup silences nothing
 
 
 async def test_the_route_reaches_the_cockpit_alone():
@@ -436,3 +443,36 @@ async def test_the_route_reaches_the_cockpit_alone():
     assert cockpit.queue.get_nowait()["value"]["cinny"] == "/home/%21r%3Ab/%24e1/"
     assert "cinny" not in surface.queue.get_nowait()["value"]
     assert "%21r%3Ab" not in json.dumps(gw.log.replay(gw.translator.session_id))
+
+
+def rule(room, actions, enabled=True):
+    return {"rule_id": room, "actions": actions, "enabled": enabled}
+
+
+async def test_which_messages_are_quiet():
+    """A direct chat pops up; a group is quiet, unless set to All Messages; a muted one is quiet."""
+    rooms = ["!dm:b", "!group:b", "!loud:b", "!muted:b"]
+    events = [{"room_id": r, "event_id": "$e"} for r in rooms]
+    rules = [rule("!loud:b", ["notify"]), rule("!muted:b", []), rule("!off:b", ["notify"], False)]
+    async with homeserver(rooms, set(), {}, {"@friend:b": ["!dm:b"]}, rules) as http:
+        got = await matrix_notify.where(http, "http://hs", ME, events, {})
+    assert [q for _, q in got] == [False, True, False, True]
+
+
+async def test_a_disabled_all_messages_rule_does_not_make_a_group_loud():
+    async with homeserver(["!off:b"], set(), {}, {}, [rule("!off:b", ["notify"], False)]) as h:
+        got = await matrix_notify.where(h, "http://hs", ME, [{"room_id": "!off:b"}], {})
+    assert [q for _, q in got] == [True]
+
+
+async def test_a_quiet_message_reaches_the_event_and_its_redacted_twin():
+    gw = Gateway(config())
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gw._clients |= {cockpit, surface}
+    await gw.announce_message("friend", "Team", "friend: secret", "$e1", "", True)
+    assert cockpit.queue.get_nowait()["value"]["quiet"] is True
+    assert surface.queue.get_nowait()["value"]["quiet"] is True
+    cockpit.queue.get_nowait()  # the unread count
+    assert cockpit.queue.get_nowait() == {"type": "inbox.changed", "waiting": 1}
+    await gw.announce_message("friend", "a friend D", "hello", "$e2", "", False)
+    assert "quiet" not in cockpit.queue.get_nowait()["value"]

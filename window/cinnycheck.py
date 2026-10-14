@@ -22,6 +22,14 @@ Cinny view (only its length is reported, never the text), and the sign-in hand-o
 reaches the start page from the gateway's `/matrix` socket (only whether the token
 matched is reported).
 
+B11, the owner's other Matrix account: a second probe on a port of its own (chat.js's
+`?cinny_other=`) stands in for the second Cinny: Cinny's login page with a homeserver
+field that is editable. The stand-in cockpit says the owner has such an account and
+clicks chat.js's real switcher button on command. The check proves the second view is
+made only when first asked for, shows that page (typing reaches the field), is never
+given the HAI login token and has no `haiCinny` handler to ask for one, and that
+switching back lands on the same HAI document (what was typed there is still in it).
+
 Launched by check.sh under xvfb-run, with this repo's .venv interpreter (the
 gateway socket needs `websockets`); the window runs under the system python3,
 which is the one with GTK.
@@ -65,6 +73,11 @@ COCKPIT = b"""<!doctype html><html><head><meta charset="utf-8">
 <iframe id="chat-frame"></iframe></section></dialog>
 <script src="keyboard.js"></script>
 <script type="module">import { initChat } from "./chat.js"; initChat();
+window.haiChat.setOther(true);
+// Test hook only: the check asks for a click on chat.js's real switcher button.
+setInterval(() => fetch("/cmd").then((r) => r.text()).then((c) => {
+  if (c === "switch") document.getElementById("chat-account").click();
+}), 150);
 window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });</script>
 </body></html>"""
 
@@ -89,12 +102,30 @@ idb.onsuccess = () => {
 };
 document.getElementById("t").addEventListener("input",
   (e) => report(`/typed?len=${e.target.value.length}`));
+const size = () => report(`/size?w=${innerWidth}&h=${innerHeight}`);
+size(); addEventListener("resize", size);
 window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`)
   .then(() => fetch("/go")).then((r) => r.text())
   .then((go) => { if (go === "yes") location.replace("/"); });
 window.haiCinnyOff = () => report("/token?ok=off");
 window.webkit?.messageHandlers?.haiCinny?.postMessage({ login: true });
 </script></body></html>""" % LOGIN_TOKEN.encode()
+
+#: The other account's Cinny: its login page with a free homeserver field. It would take a
+#: HAI token if one were ever handed over, and would ask for one if it could.
+OTHER = b"""<!doctype html><html><body style="background:#322">
+<input id="hs" value="matrix.org" autofocus>
+<script>
+const report = (path) => fetch(path).catch(() => {});
+const hs = document.getElementById("hs");
+report(`/other-report?editable=${!hs.readOnly && !hs.disabled}&value=${hs.value}`);
+hs.addEventListener("input", () => report(`/other-typed?len=${hs.value.length}`));
+window.haiCinnyToken = () => report("/other-token");
+if (window.webkit?.messageHandlers?.haiCinny) {
+  report("/other-handler");
+  window.webkit.messageHandlers.haiCinny.postMessage({ login: true });
+}
+</script></body></html>"""
 
 #: Cinny's root once signed in: reports its hash, as loaded and as the window changes it.
 ROOT_PAGE = b"""<!doctype html><html><body><script>
@@ -106,6 +137,8 @@ say(); addEventListener("hashchange", say);
 #: the first types into the start page itself).
 GO = {"root": False}
 seen: dict = {}
+#: The next command the stand-in cockpit page fetches (`switch`: click the switcher).
+CMD = {"next": ""}
 failures: list[str] = []
 
 
@@ -136,6 +169,13 @@ class Cockpit(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(COCKPIT)
             return
+        if self.path == "/cmd":
+            body, CMD["next"] = CMD["next"].encode(), ""
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         super().do_GET()
 
     def log_message(self, *_args):
@@ -164,6 +204,18 @@ class Probe(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class OtherProbe(Probe):
+    def do_GET(self):  # noqa: N802 - the stdlib's name
+        if urllib.parse.urlsplit(self.path).path == "/":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(OTHER)))
+            self.end_headers()
+            self.wfile.write(OTHER)
+            return
+        super().do_GET()
+
+
 def start_gateway() -> int:
     """The gateway's `/matrix` socket, reduced to minting one login token."""
     ready: dict = {}
@@ -186,12 +238,12 @@ def start_gateway() -> int:
 
 
 def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: str,
-                messages: str = ""):
+                messages: str = "", other: int = 0):
     token_file = state / "token"
     token_file.write_text("cinnycheck")
     base = f"http://127.0.0.1:{cockpit}"
     page = (f"{base}/cinnycheck.html?gw=ws://127.0.0.1:{gw}"
-            f"&cinny=http://127.0.0.1:{probe}")
+            f"&cinny=http://127.0.0.1:{probe}&cinny_other=http://127.0.0.1:{other}")
     if messages:
         page += "&" + urllib.parse.urlencode({"messages": messages})
     log = open(state / f"{name}.log", "w")  # noqa: SIM115 - outlives this call
@@ -245,12 +297,45 @@ def open_messages(x: int, y: int) -> None:
     run("xdotool", "mousemove", "--sync", str(x + 40), str(y + 25), "click", "1")
 
 
+def check_other_account() -> None:
+    """Run 1, Messages open on the HAI start page: switch to the other account and back."""
+    check(not [k for k in seen if k.startswith("/other")],
+          "the other account's view is not made before it is asked for")
+    # Typed into the HAI page now, so that "same document" is visible after the round trip.
+    held = int(seen["/typed"][-1]["len"])
+    run("xdotool", "type", "--delay", "40", "xy")
+    check(bool(until(lambda: seen["/typed"][-1]["len"] == str(held + 2), 5)),
+          f"the HAI start page holds what was typed: {seen.get('/typed')}")
+    CMD["next"] = "switch"
+    first = until(lambda: seen.get("/other-report"), 20)
+    check(bool(first) and first[0] == {"editable": "true", "value": "matrix.org"},
+          f"switching shows the other Cinny, whose homeserver field is editable: {first}")
+    time.sleep(1.5)  # the new view takes the focus
+    run("xdotool", "type", "--delay", "40", "abc")
+    typed = until(lambda: seen.get("/other-typed") and seen["/other-typed"][-1]["len"] == "13", 5)
+    check(bool(typed),
+          f"typing reaches the other account's homeserver field: {seen.get('/other-typed')}")
+    time.sleep(1)
+    check("/other-token" not in seen and "/other-handler" not in seen,
+          f"the other origin got no HAI token and has no way to ask for one: "
+          f"{[k for k in seen if k.startswith('/other-')]}")
+    CMD["next"] = "switch"
+    time.sleep(2)
+    run("xdotool", "type", "--delay", "40", "z")
+    back = until(lambda: seen["/typed"][-1]["len"] == str(held + 3), 5)
+    check(bool(back),
+          f"switching back lands on the same HAI document, still signed in: {seen['/typed'][-3:]}")
+    check(len(seen.get("/other-report", [])) == 1,
+          "switching back and forth made the other view once, not again")
+
+
 def main() -> int:
     state = pathlib.Path(tempfile.mkdtemp(prefix="cinnycheck-"))
     cockpit = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(Cockpit, directory=str(ROOT / "cockpit")))
     probe = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Probe)
-    for s in (cockpit, probe):
+    other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), OtherProbe)
+    for s in (cockpit, probe, other):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     gw = start_gateway()
     counts = []
@@ -259,7 +344,7 @@ def main() -> int:
         GO["root"] = n == 2
         proc, x, y = open_window(
             state, cockpit.server_address[1], probe.server_address[1], gw, f"run{n}",
-            ROUTE if n == 2 else "")
+            ROUTE if n == 2 else "", other.server_address[1])
         try:
             got = seen.get("/report")
             counts.append((got[0]["ls"], got[0]["idb"]) if got else None)
@@ -277,6 +362,12 @@ def main() -> int:
                 tok = until(lambda: [t for t in seen.get("/token", []) if t["ok"] != "off"], 5)
                 check(bool(tok) and tok[0]["ok"] == "true",
                       f"the sign-in hand-off reached the start page with the minted token: {tok}")
+                # Laid out full-size while hidden at start, the view kept that size and
+                # spilled past the dialog once shown (2026-10-14).
+                fits = until(lambda: seen.get("/size", [{}])[-1] == {"w": "560", "h": "280"}, 5)
+                check(bool(fits), f"the Messages view is the frame's size, 560x280: "
+                                  f"{seen.get('/size', [])[-1:]}")
+                check_other_account()
                 # A dead web process left a black panel until the window restarted.
                 killed = web_processes(proc.pid)
                 check(bool(killed), f"the window runs WebKit web processes: {killed}")

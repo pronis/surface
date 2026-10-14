@@ -250,6 +250,11 @@ policy_frames: list[dict] = []
 setup_apply_frames: list[dict] = []
 # Every {type:"setup.messages"} the page sends: the owner's Messages answer.
 setup_messages_frames: list[dict] = []
+# Every {type:"setup.other"} the page sends: "Do you already have a Matrix account?" (B11).
+setup_other_frames: list[dict] = []
+#: Set once the owner has chosen their own server: the check then asks the Matrix-account
+#: question, and `other` carries the answer once given (setup_state._messages).
+SETUP_OWN = {"on": False, "other": None}
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
 POLICY_VIEW = {
@@ -275,6 +280,8 @@ voice_frames: list[dict] = []
 # Every shutdown.* frame the fake gateway receives, and whether it is armed:
 # the power button's leg asserts the first click asks and sends nothing.
 shutdown_frames: list[dict] = []
+# Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
+dnd_frames: list[dict] = []
 SHUTDOWN_BUSY = "hai-claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -320,6 +327,8 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
             {"id": "research", "title": "Research", "blurb": "Web questions into cited pages",
              "editable": True, "panels": ["research"]},
+            {"id": "prospects", "title": "Prospecting", "blurb": "Events and news it found",
+             "editable": True, "panels": ["prospects"]},
             {"id": "memory", "title": "Memory", "blurb": "What the box remembers",
              "editable": True, "panels": ["memory", "knowledge", "vault"]},
             {"id": "trust", "title": "Trust", "blurb": "What asks, what costs",
@@ -385,8 +394,9 @@ JOBS_VIEW = {
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
-         "min_interval": "7d", "priority": 0, "status": "", "at": None, "ran_at": None,
-         "model": "sonnet"},
+         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "",
+         "at": None, "ran_at": None, "model": "sonnet",
+         "description": "Weekly, finds events worth your time."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
@@ -505,13 +515,15 @@ MORNING_VIEW = {
     "prospects": {"pending": [
         {"id": "p1", "title": "<b>BruSec</b> meetup", "url": "https://brusec.example/",
          "date": "2026-10-20", "start": "19:00", "where": "Brussels", "cost": "free",
-         "score": 9, "why": "<i>your</i> meetup", "status": "pending"},
+         "score": 9, "why": "<i>your</i> meetup", "status": "pending",
+         "clash": "Dinner 18:30"},
         {"id": "p2", "title": "Serres Royales", "url": "javascript:alert(1)",
          "date": "2026-10-25", "score": 7, "status": "pending"}],
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
                       "date": "2026-10-30", "status": "accepted"}]},
-    "links": [{"label": "Prospects", "href": "obsidian://open?vault=v&file=Prospects"},
+    "links": [{"label": "Prospects", "drawer": "events"},
               {"label": "Sources", "library": "instructions"},
+              {"label": "Calendar", "drawer": "calendar"},
               {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
     # morning.py's `inbox`: the Inbox's waiting threads, as "Waiting on you" lists them.
     "inbox": {"waiting": 2, "threads": [
@@ -522,6 +534,60 @@ MORNING_VIEW = {
 }
 #: The answers the page sent the fake gateway ({type:"prospects.answer"}).
 PROSPECT_ANSWERS: list[tuple[str, str]] = []
+
+#: The Prospects page's canned answers (prospects_panel.py's shapes): a model's markup and a
+#: hostile link prove both render inert; the edits the page sends land in PROSPECT_ASKS and
+#: change PROSPECT_SOURCES the way the real files would.
+PROSPECT_SOURCES = {
+    "sources": [
+        {"id": "s1aaaa11", "url": "https://agenda.example/events", "kind": "page", "for": "events",
+         "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
+        {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
+         "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
+         "error": "<b>boom</b>"}],
+    "categories": {"music": {"reserved": 2, "threshold": 6}},
+    "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
+               "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
+                            "kind": "page", "outcome": "fetched", "error": None, "chunks": 3,
+                            "candidates": 6, "new": 2}],
+               "searches": [{"query": "jazz Brussels", "results": 8, "pages": 3, "candidates": 4}],
+               "notes": ["search was capped at 10 queries"]}}
+PROSPECT_LOG = {"total": 3, "events": [
+    {"id": "e1", "title": "<b>Jazz</b> night", "url": "https://jazz.example/", "date": "2026-10-20",
+     "start": "21:00", "end": "23:00", "where": "Brussels", "score": 9, "category": "music",
+     "why": "<i>your</i> taste", "kept": True, "source": "https://agenda.example/events",
+     "status": "pending", "upcoming": True, "clash": "Dinner 20:00"},
+    {"id": "e2", "title": "Hostile", "url": "", "date": "2026-10-22", "start": "", "end": "",
+     "where": "", "score": 6, "category": "tech", "why": "meh", "kept": True, "source": "",
+     "status": "accepted", "upcoming": True},
+    {"id": "e3", "title": "Low score", "url": "https://low.example/", "date": "2026-10-23",
+     "start": "", "end": "", "where": "", "score": 2, "category": "", "why": "off topic",
+     "kept": False, "source": "", "status": "", "upcoming": True}]}
+#: prospects_panel.calendar's shape: a calendar event, a suggestion accepted into it, an empty day.
+PROSPECT_CALENDAR = {"profile": True, "unreadable": ["Work <b>live</b>"], "days": [
+    {"date": "2026-10-20", "events": [
+        {"title": "<b>Dinner</b>", "all_day": False, "start": "18:30", "end": "20:00",
+         "suggested": False},
+        {"title": "Royal Palace", "all_day": False, "start": "19:00", "end": "21:00",
+         "suggested": True, "url": "https://palace.example/", "clash": "Dinner 18:30"}]},
+    {"date": "2026-10-21", "events": []},
+    {"date": "2026-10-22", "events": [
+        {"title": "Holiday", "all_day": True, "start": None, "end": None, "suggested": False}]}]}
+PROSPECT_NEWS = {"total": 3, "feeds": [
+    {"url": "https://feed.example/rss", "graded": 12, "kept": 2, "average": 5.5, "status": "kept"}],
+    "items": [
+    {"url": "https://n.example/a", "title": "<b>Big</b> story", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-14", "score": 9, "why": "<i>fits</i> you", "kept": True,
+     "same_as": ""},
+    {"url": "javascript:alert(1)", "title": "Again", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-14", "score": 6, "why": "same", "kept": False,
+     "same_as": "Big story"},
+    {"url": "https://n.example/old", "title": "Older", "feed": "https://feed.example/rss",
+     "published": "", "graded": "2026-10-12", "score": 4, "why": "meh", "kept": False,
+     "same_as": ""}]}
+PROSPECT_NEWS["drawer"] = {"day": "2026-10-14", "today": True,
+                           "items": PROSPECT_NEWS["items"][:2]}
+PROSPECT_ASKS: list[dict] = []
 
 
 #: What the fake gateway answers {type:"setup"} with: a box whose installer
@@ -586,6 +652,39 @@ BRIEF = {
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
 }
 BRIEF_ASKS: list[dict] = []
+#: Earlier days (the arrows under the clock): the fake keeps something for yesterday only,
+#: so the day before has nothing kept. `PAST_ASKS` is every request that named a date.
+PAST_KINDS = {"morning": "morning.read", "day": "day.read", "brief": "brief.read",
+              "work": "work.read", "memory.review": "memory.reviewed"}
+PAST_ASKS: list[dict] = []
+YESTERDAY = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+TWO_DAYS_AGO = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+PAST_TEXT = "Yesterday <b>held</b> the gate."
+PAST_NOTE = "Kept <i>that</i> night."
+
+
+def past_view(message: dict) -> dict:
+    """The fake gateway's answer for a request carrying a `date` (gateway.py's past-day shapes)."""
+    when, kept = message["date"], message["date"] == YESTERDAY
+    kind = message["type"]
+    if kind == "morning":
+        return {**MORNING_VIEW, "date": when, "mail": {"profile": False, "accounts": []},
+                "weather": None, "prospects": {"pending": [], "accepted": []},
+                "today": {"events": [{"title": "Past standup", "all_day": True, "start": None,
+                                      "end": None}] if kept else [], "tasks": []}}
+    if kind == "day":
+        return {**DAY_VIEW, "date": when, "journal": {"on": True, "written": kept,
+                                                      "text": PAST_NOTE if kept else ""},
+                "commits": [{"repo": "hai-os", "subjects": ["past: one"], "notes": [""],
+                             "changed": {"files": 1, "added": 2, "removed": 0}}] if kept else [],
+                "activity": None, "runs": {"count": 0, "cost_usd": 0}}
+    if kind == "brief":
+        if kept and message["part"] == "dusk":
+            return {"part": "dusk", "date": when, "text": PAST_TEXT, "cached": True}
+        return {"part": message["part"], "date": when, "absent": True}
+    if kind == "work":
+        return {"date": when, "repos": {}, "overall": ""}
+    return {**MEMORY_VIEW, "date": when, "today": []}
 #: The texts the owner rewrote a part to ({type:"brief.edit"}), as sent.
 BRIEF_EDITS: list[dict] = []
 
@@ -629,6 +728,17 @@ SETUP_VIEW = {
     ],
 }
 
+def own_view():
+    """SETUP_VIEW on a box that chose its own server (setup_state._messages)."""
+    answered = SETUP_OWN["other"] is not None
+    step = {"id": "messages", "label": "messages", "ok": answered,
+            "missing": [] if answered else ["an answer"],
+            "detail": "your own chat server", "blocking": False, "fix": None,
+            "chosen": None, "other": SETUP_OWN["other"],
+            "options": SETUP_VIEW["steps"][-1]["options"]}
+    return {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"][:-1], step]}
+
+
 #: Set while the fake gateway leaves the morning's mail and texts unanswered,
 #: so what a reload shows can only be the copy the page kept from before.
 MORNING_HELD = threading.Event()
@@ -651,7 +761,15 @@ BRIDGE_ROWS = [
      "installable": True, "login_command": "login", "enabled": True, "bot": "@signalbot:box"},
     {"key": "discord", "name": "Discord", "risk": "high", "warning": "Accounts get banned.",
      "source": "https://discord.com/terms", "note": "", "needs": "", "reason": "",
-     "installable": True, "login_command": "login", "enabled": False, "bot": ""},
+     "installable": True, "login_command": "login", "enabled": False, "bot": "",
+     "briefing": {
+         "sees": "Discord would see automated activity on your user account.",
+         "bans": "Discord's help article says automating a user account is against its rules "
+                 "(https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots).",
+         "triggers": "Any automation of a user account.",
+         "we_do": "The bridge listens only on this box and logs only warnings.",
+         "stored": "The bridge keeps its database, bridge.db, in the bridges folder.",
+         "if_wrong": "Run <b>hai-texting matrix bridges disable discord</b> on this box."}},
     {"key": "imessage", "name": "iMessage", "risk": "unavailable", "warning": "x",
      "source": "https://example.test", "note": "", "needs": "", "reason": "its bridge needs a Mac",
      "installable": False, "login_command": "login", "enabled": False, "bot": ""},
@@ -799,6 +917,8 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
         "/research.js": "research.js",
+        "/prospects.js": "prospects.js",
+        "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",
         "/jobs.js": "jobs.js",
         "/gate.js": "gate.js",
@@ -1009,6 +1129,8 @@ class Handler(BaseHTTPRequestHandler):
                             job["enabled"] = change["enabled"]
                         if "priority" in change:
                             job["priority"] = change["priority"]
+                        if "start" in change:
+                            job["start"] = change["start"]
                         if "model" in change:
                             job["model"] = change["model"]
                     # jobs.py answers in running order, so the page must take the
@@ -1032,6 +1154,12 @@ class Handler(BaseHTTPRequestHandler):
                 setup_messages_frames.append(message)
                 reply = {"type": "CUSTOM", "name": "setup.read",
                          "value": {**SETUP_VIEW, "chosen": message.get("choice")}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "setup.other":
+                setup_other_frames.append(message)
+                SETUP_OWN["other"] = message.get("choice") == "yes"
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": own_view()}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.apply":
@@ -1065,12 +1193,25 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "dnd.set":
+                dnd_frames.append(message)
+                value = {"on": bool(message.get("on"))}
+                for reply in ({"type": "CUSTOM", "name": "dnd.read", "value": value},
+                              {"type": "dnd", "on": value["on"]}):
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "setup":
-                view = SETUP_VIEW
+                view = own_view() if SETUP_OWN["on"] else SETUP_VIEW
                 if SETUP_FINISHED.is_set():
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("date") and message.get("type") in PAST_KINDS:
+                PAST_ASKS.append(message)
+                reply = {"type": "CUSTOM", "name": PAST_KINDS[message["type"]],
+                         "value": past_view(message)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("morning", "brief") and MORNING_HELD.is_set():
@@ -1084,9 +1225,41 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "prospects.answer":
                 PROSPECT_ANSWERS.append((message["id"], message["status"]))
+                for e in PROSPECT_LOG["events"]:
+                    if e["id"] == message["id"]:
+                        e["status"] = message["status"]
                 left = [e for e in MORNING_VIEW["prospects"]["pending"] if e["id"] != message["id"]]
                 reply = {"type": "CUSTOM", "name": "prospects.read",
                          "value": {**MORNING_VIEW["prospects"], "pending": left}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("prospects.sources", "prospects.log", "prospects.news",
+                                       "prospects.calendar"):
+                reply = {"type": "CUSTOM", "name": message["type"], "value": {
+                    "prospects.sources": PROSPECT_SOURCES, "prospects.log": PROSPECT_LOG,
+                    "prospects.news": PROSPECT_NEWS,
+                    "prospects.calendar": PROSPECT_CALENDAR}[message["type"]]}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if str(message.get("type")).startswith("prospects.source.") \
+                    or message.get("type") == "prospects.categories.update":
+                PROSPECT_ASKS.append(message)
+                listed = PROSPECT_SOURCES["sources"]
+                if message["type"] == "prospects.source.add":
+                    listed.append({"id": "s3cccc33", "url": message["url"], "kind": "page",
+                                   "for": message["for"], "tag": message["tag"],
+                                   "last_checked": None, "last_new": 0, "total_new": 0,
+                                   "error": None})
+                elif message["type"] == "prospects.source.update":
+                    next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
+                elif message["type"] == "prospects.source.remove":
+                    listed[:] = [s for s in listed if s["id"] != message["id"]]
+                elif message.get("remove"):
+                    PROSPECT_SOURCES["categories"].pop(message["name"], None)
+                else:
+                    PROSPECT_SOURCES["categories"][message["name"]] = {
+                        "reserved": message["reserved"], "threshold": message["threshold"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -1329,6 +1502,9 @@ class Handler(BaseHTTPRequestHandler):
                     # dot to draw (terminal.py's `state`).
                     TERMINAL_STATE.append({"name": name, "key": key, "title": key,
                                            "state": "waiting", "cwd": TERMINAL_DIRS["cwd"]})
+                    if msg.get("resume"):
+                        # What the resumed pane reports back (`@hai_session`).
+                        TERMINAL_STATE[-1]["session_id"] = msg["resume"]
                 send_frame(self.connection, json.dumps(
                     {"started": key, "session": name, "title": key}
                 ).encode(), mask=False)
@@ -1582,7 +1758,7 @@ REPLAY_ROWS = """(() => {
   const n = {};
   for (const r of document.querySelectorAll('#stream .kind-notice')) {
     if (r.querySelector('.label').textContent !== 'Replay') continue;
-    const k = r._full + (r.classList.contains('seen') ? ' (seen)' : '');
+    const k = r._bodies.join(' / ') + (r.classList.contains('seen') ? ' (seen)' : '');
     n[k] = (n[k] || 0) + 1;
   }
   return n;
@@ -2090,12 +2266,22 @@ POWER_STATE = """(() => {
   const br = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
   const hit = l.hidden ? null
     : document.elementFromPoint(lr.x + lr.width / 2, lr.y + lr.height / 2);
-  return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom},
+  return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom,
+                   right: br.right},
           label: {top: lr.top, left: lr.left, right: lr.right},
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
           clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
-          color: getComputedStyle(l).color};
+          color: getComputedStyle(l).color, fill: getComputedStyle(l).backgroundColor};
+})()"""
+TOASTS_AND_SAY = "[window.__toasts, document.getElementById('dock-say').textContent]"
+DND_STATE = """(() => {
+  const b = document.getElementById('head-dnd'), r = b.getBoundingClientRect();
+  const hit = (id) => { const o = document.getElementById(id).getBoundingClientRect();
+    return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom; };
+  return {cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width,
+          on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'),
+          touches: {music: hit('head-music'), power: hit('head-power')}};
 })()"""
 HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
                    ".classList.contains('recording')}))()")
@@ -2222,7 +2408,8 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen", "research-list", "jobs-list", "inbox-list"]
+            "terminal-screen", "research-list", "jobs-list", "prospects-sources-list",
+            "inbox-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -2675,6 +2862,52 @@ def main() -> int:
         routed = until(lambda: cdp.evaluate("window.__opened || null"), bool, 5)
         if routed != "/home/":
             return fail(f"double-clicking a routeless Messages row did not open Messages: {routed}")
+        # A quiet notice (a group, mail, do not disturb) is the Activity row and
+        # nothing more: no toast through the avatar's bridge, no orange line at
+        # the top. A loud one sent first proves both would have shown.
+        cdp.evaluate("window.__toasts = [];"
+                     " window.showToast = (...a) => window.__toasts.push(a[1]); null")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Loud", "body": "Ana: pop up",
+                       "message": True, "importance": 3}}).encode(), mask=False)
+        loud = until(lambda: cdp.evaluate(TOASTS_AND_SAY),
+                     lambda v: "Loud" in v[0], 5)
+        if not loud or "Loud" not in loud[1]:
+            return fail(f"a loud notice did not toast and take the top line: {loud}")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Hush", "body": "Ana: group chatter",
+                       "message": True, "importance": 3, "quiet": True}}).encode(), mask=False)
+        row = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#stream .kind-notice')]"
+            ".some((r) => r._line === 'Messages: Hush \u2014 Ana: group chatter')"), bool, 5)
+        after = cdp.evaluate(TOASTS_AND_SAY)
+        if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
+            return fail(f"a quiet notice popped up or took the top line, or lost its row: "
+                        f"row={row} {after}")
+        # A run from one sender is one row, newest first, until someone else
+        # writes: Sal three times, Xav once, Sal again is three rows, not five.
+        for who, body in (("Sal", "a"), ("Sal", "b"), ("Sal", "c"), ("Xav", "x"), ("Sal", "d")):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": {"app": "Messages", "summary": who, "body": body,
+                           "message": True, "importance": 3, "quiet": True}}).encode(), mask=False)
+        runs = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                ".filter((r) => ['Sal', 'Xav'].includes(r._group?.split('\\n')[1]))"
+                ".map((r) => r._full)")
+        want = ["Sal — d", "Xav — x", "Sal ×3 — c\nb\na"]
+        grouped = until(lambda: cdp.evaluate(runs), lambda v: v == want, 5)
+        if grouped != want:
+            return fail(f"a run of notices from one sender did not become one row: {grouped}")
+        # Clicking the run reads every message in it: one frame with all three keys.
+        sent = len(notice_opens)
+        cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                     ".find((r) => r._full.startsWith('Sal ×3')).click()")
+        until(lambda: len(notice_opens) > sent, bool, 5)
+        opened = notice_opens[-1] if len(notice_opens) > sent else {}
+        if len(opened.get("keys") or []) != 3:
+            return fail(f"clicking a run did not read all of its messages: {opened}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"
@@ -2734,7 +2967,7 @@ def main() -> int:
         docs = cdp.evaluate(LIBRARY_OPEN)
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
-        if docs.get("rows") != ["README.md", "Research", "Memory", "Trust",
+        if docs.get("rows") != ["README.md", "Research", "Prospecting", "Memory", "Trust",
                                 "The terminal", "Messages", "HAI OS — Blueprint"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
 
@@ -3029,6 +3262,10 @@ def main() -> int:
             problems.append(f"the question runs off the page: {asked['label']}")
         if not asked["onTop"]:
             problems.append("something covers the question")
+        if abs(asked["label"]["right"] - asked["button"]["right"]) > 1:
+            problems.append(f"the question does not hang from its button: {asked}")
+        if asked["fill"] in ("transparent", "rgba(0, 0, 0, 0)"):
+            problems.append("the question has no background of its own")
         if asked["color"] != "rgb(217, 119, 87)":
             problems.append(f"the question is not orange: {asked['color']}")
         if shutdown_frames:
@@ -3036,15 +3273,45 @@ def main() -> int:
         if problems:
             return fail("; ".join(problems), asked)
         cdp.click(power["button"]["cx"], power["button"]["cy"])
-        armed = until(power_state, lambda p: p["armed"] and SHUTDOWN_BUSY in p["text"], 5)
+        armed = until(power_state, lambda p: p["armed"] and p["text"] == "shutdown armed", 5)
         if [f["type"] for f in shutdown_frames] != ["shutdown.arm"] or not armed["armed"]:
             return fail(f"the second click did not arm: {shutdown_frames} {armed}")
-        if SHUTDOWN_BUSY not in armed["text"]:
-            return fail(f"armed, the label does not name the tab it waits on: {armed['text']!r}")
+        if armed["text"] != "shutdown armed":
+            return fail(f"armed with a tab busy, the label is not a plain 'shutdown armed': "
+                        f"{armed['text']!r}")
+        # The label against its button, graded by eye: where it hangs is not text.
+        (Path(tempfile.gettempdir()) / "cockpit-header-power.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": armed["button"]["right"] - 420, "y": 0, "width": 440,
+                "height": armed["button"]["bottom"] + 60, "scale": 1})["data"]))
         cdp.click(power["button"]["cx"], power["button"]["cy"])
         off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
         if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:
             return fail(f"a click while armed did not cancel: {shutdown_frames} {off}")
+
+        # Do not disturb: the button sits clear of the music and power buttons, a
+        # click asks the gateway for the flip and lights from the gateway's answer,
+        # and a second click turns it off again.
+        def dnd_state() -> dict:
+            return cdp.evaluate(DND_STATE)
+        dnd = dnd_state()
+        crowded = [n for n in ("music", "power") if dnd["touches"][n]]
+        if crowded or not dnd["w"]:
+            return fail(f"the do-not-disturb button overlaps {crowded} or has no size: {dnd}")
+        cdp.click(dnd["cx"], dnd["cy"])
+        lit = until(dnd_state, lambda d: d["on"], 5)
+        if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
+            return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
+        # The header with the button lit, graded by eye: overlap is not text.
+        head = cdp.evaluate("(() => { const r = document.querySelector('header')"
+                            ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                            " height: r.height + 40, scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-header-dnd.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=head)["data"]))
+        cdp.click(dnd["cx"], dnd["cy"])
+        unlit = until(dnd_state, lambda d: not d["on"], 5)
+        if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
+            return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])
@@ -3301,6 +3568,37 @@ def main() -> int:
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
             lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
+        # The start time sits beside the interval, shows the manifest's value,
+        # and a change leaves as a jobs.save naming it.
+        starts = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
+                              ".map(r => [r.querySelector('b').textContent,"
+                              " r.querySelector('input[placeholder=\"any time\"]').value])")
+        if sorted(starts) != [["dream-tick", ""], ["observe", ""], ["prospect-event", "17:00"]]:
+            return fail(f"the jobs panel did not show each job's start time: {starts}")
+        cdp.evaluate("""(() => {
+          const row = [...document.querySelectorAll('#jobs-list .job')]
+            .find(r => r.querySelector('b').textContent === 'prospect-event');
+          const at = row.querySelector('input[placeholder="any time"]');
+          at.value = '18:30';
+          at.dispatchEvent(new Event('change'));
+        })()""")
+        want_start = {"job": "prospect-event", "start": "18:30"}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_start, 5)
+        if jobs_frames[-1].get("change") != want_start:
+            return fail(f"setting a start time sent no jobs.save: {jobs_frames[-1]}")
+        # Graded by eye: the start field's place beside the interval is layout, not text.
+        # The panel sits on one page only: open each in turn until it has a box.
+        box = cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');
+          for (const b of document.querySelectorAll('#modes button[data-mode]')) {
+            if (p.getClientRects().length) break;
+            b.click();
+          }
+          p.scrollIntoView({block: 'center'}); const r = p.getBoundingClientRect();
+          return {x: r.x, y: r.y, width: r.width, height: Math.min(r.height, 520)}; })()""")
+        shot.with_name("cockpit-jobs-start.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
+        cdp.key("2", "Digit2", text="2")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The tier picker: shown only on the job that declares a model, and a pick
         # leaves as a jobs.save naming that tier.
         pickers = cdp.evaluate("[...document.querySelectorAll('#jobs-list select.job-model')]"
@@ -3316,6 +3614,12 @@ def main() -> int:
             return fail(f"picking a tier sent no jobs.save naming it: {picked}")
         if ranked != ["observe", "dream-tick", "prospect-event"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
+        # What a job does shows under its name, and only on a job that says.
+        descs = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-desc')]"
+                             ".map(d => [d.closest('.job').querySelector('b').textContent,"
+                             " d.textContent])")
+        if descs != [["prospect-event", "Weekly, finds events worth your time."]]:
+            return fail(f"the jobs panel did not show what prospect-event does: {descs}")
         # A job steered by a config file says what it looks for, and its Edit
         # opens that file as source in the library's own editor.
         focus = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
@@ -3571,6 +3875,20 @@ def main() -> int:
                             " link.target, link.rel]; })()")
         if gate != [True, False, "_blank", "noopener"]:
             return fail(f"the high-risk Connect is not gated by its checkbox: {gate!r}")
+        # The briefing (B9): six labelled sections before Install, a URL in the text becomes
+        # a link element, and markup in the text stays text.
+        brief = cdp.evaluate("(() => { const b = document.querySelector('.connect-briefing');"
+                             " return [[...b.querySelectorAll('h5')].map(h => h.textContent),"
+                             " [...b.querySelectorAll('a')].map(a => a.href),"
+                             " b.querySelectorAll('b').length,"
+                             " b.textContent.includes('<b>hai-texting')]; })()")
+        if brief != [["What the service sees", "Reported bans", "What triggers trouble",
+                      "What HAI OS does", "What is kept on this box", "If it goes wrong"],
+                     ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
+                     0, True]:
+            return fail(f"the connect detail view does not show the briefing: {brief!r}")
+        shot.with_name("cockpit-selftest-briefing.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # Cinny is not served here: the dialog's only job on open is to point its
         # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
         chat_src = until(
@@ -3941,6 +4259,27 @@ def main() -> int:
             return fail(f"the card did not say what was chosen: {said}")
         print("ok messages  the setup card asked, and Off was sent alone", flush=True)
 
+        # B11: with the own server chosen the card asks "Do you already have a
+        # Matrix account?"; Yes is sent alone and Messages then offers the switcher.
+        if cdp.evaluate("document.getElementById('chat-account')?.hidden") is not True:
+            return fail("the switcher is offered before the owner has an account")
+        SETUP_OWN["on"] = True
+        cdp.evaluate("document.querySelector('#setup .setup-again').click()")
+        asks = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-matrix-other .setup-pick')]"
+            ".map(b => b.dataset.other)"), lambda v: bool(v), 5)
+        if asks != ["yes", "no"]:
+            return fail(f"the Matrix-account question is not asked as Yes / No: {asks}")
+        cdp.evaluate("document.querySelector('#setup .setup-pick[data-other=yes]').click()")
+        shown = until(lambda: cdp.evaluate("document.getElementById('chat-account')?.hidden"),
+                      lambda v: v is False, 5)
+        if [f.get("choice") for f in setup_other_frames] != ["yes"] or shown is not False:
+            return fail(f"Yes did not reach Messages as a switcher: {setup_other_frames} {shown}")
+        if cdp.evaluate("document.querySelector('#setup .setup-matrix-other')"):
+            return fail("the Matrix-account question is asked again after an answer")
+        print("ok messages  the Matrix-account question was asked once; Yes showed the switcher",
+              flush=True)
+
         # A dial click the engine only half made names the bar it kept, and the
         # budget repaint right behind the answer must not wipe that; a clean
         # click after it clears the line back to the mode word.
@@ -4040,7 +4379,7 @@ def main() -> int:
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["morning", "board", "setup", "coding", "research", "cockpit"]:
+        if strip != ["morning", "board", "setup", "coding", "research", "cockpit", "prospects"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
@@ -4163,6 +4502,7 @@ def main() -> int:
             " titles: [...l.querySelectorAll('.suggest-title')].map((a) => a.textContent),"
             " hrefs: [...l.querySelectorAll('.suggest-title')].map((a) => a.getAttribute('href')),"
             " injected: l.querySelectorAll('b, i').length,"
+            " clash: l.querySelector('.suggest[data-id=\"p1\"] .mail-subject').textContent,"
             " sections: [...l.querySelectorAll('.mail-section')].map((s) => s.textContent),"
             " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === yes,"
             " links: [...document.querySelectorAll('#dawn-links a')]"
@@ -4171,8 +4511,9 @@ def main() -> int:
         if (not suggest["shown"] or not suggest["hit"] or suggest["injected"]
                 or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
+                or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Prospects", "Sources", "Focus point"]):
+                or suggest["links"] != ["Prospects", "Sources", "Calendar", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -4396,13 +4737,75 @@ def main() -> int:
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Earlier days: "previous" shows yesterday as it was stored (the kept reflection, the
+        # day's note read-only, its commits and calendar, no mail), the day before that says
+        # nothing was kept, and neither is written into the page's same-day copy.
+        PAST_VIEW = (
+            "(() => ({date: document.getElementById('day-label').dataset.date,"
+            " label: document.getElementById('day-label').textContent,"
+            " next_off: document.getElementById('day-next').disabled,"
+            " reflection: document.getElementById('reflection-text').textContent,"
+            " reflection_shown: !document.getElementById('reflection').hidden,"
+            " direction_shown: !document.getElementById('direction').hidden,"
+            " buttons: [...document.querySelectorAll('#reflection button, #direction button,"
+            " #memory-archive, #proposals-list')].filter((b) => b.checkVisibility()).length,"
+            " note: document.getElementById('journal-entry').value,"
+            " read_only: document.getElementById('journal-entry').readOnly,"
+            " hint: document.getElementById('journal-entry').placeholder,"
+            " status: document.getElementById('journal-status').textContent,"
+            " mail_shown: !document.getElementById('mail-list').hidden,"
+            " day: [...document.querySelectorAll('#day-list .mail-section,"
+            " #day-list .day-repo-head')]"
+            "  .map((e) => e.textContent),"
+            " agenda: [...document.querySelectorAll('#agenda-list .mail-from')]"
+            "  .map((e) => e.textContent),"
+            " kept: Object.keys(localStorage).filter((k) => k.startsWith('hai.morning.last.'))"
+            "  .map((k) => localStorage.getItem(k)).join('')}))()")
+        cdp.evaluate("document.getElementById('day-prev').click()")
+        past = until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
+        if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
+                or past["direction_shown"] or past["buttons"] or past["mail_shown"]
+                or past["note"] != PAST_NOTE or not past["read_only"] or past["hint"]
+                or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
+                or past["agenda"] != ["Past standup"]):
+            return fail(f"previous did not show yesterday as it was stored: {past}")
+        if (YESTERDAY[:4] not in past["label"] or str(int(YESTERDAY[8:])) not in past["label"]
+                or past["label"] == "Today"):
+            return fail(f"the page does not say which day it is on: {past['label']!r}")
+        if PAST_TEXT in past["kept"] or PAST_NOTE in past["kept"] or "past: one" in past["kept"]:
+            return fail("an earlier day was written into the page's same-day copy")
+        cdp.evaluate("document.getElementById('day-prev').click()")
+        gone = until(lambda: cdp.evaluate(PAST_VIEW),
+                     lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]
+                     and v["reflection"] == "No brief was kept for that day.", 5)
+        if (gone["reflection"] != "No brief was kept for that day."
+                or gone["note"] or gone["agenda"]):
+            return fail(f"a day with nothing kept did not say so: {gone}")
+        asked = {(a["type"], a["date"]) for a in PAST_ASKS}
+        if not {("morning", YESTERDAY), ("day", YESTERDAY), ("brief", YESTERDAY),
+                ("brief", TWO_DAYS_AGO)} <= asked or {a["type"] for a in PAST_ASKS} & {"mail.rank"}:
+            return fail(f"the page did not name the day in its requests: {PAST_ASKS}")
+        cdp.evaluate("document.getElementById('day-label').scrollIntoView({block: 'center'})")
+        time.sleep(0.3)
+        (shot.with_name("cockpit-selftest-past-day.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        for _ in range(2):
+            cdp.evaluate("document.getElementById('day-next').click()")
+        back = until(lambda: cdp.evaluate(PAST_VIEW),
+                     lambda v: v["label"] == "Today" and v["reflection"] == mine, 5)
+        if (not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE
+                or not back["day"] or not back["hint"]):
+            return fail(f"next did not bring today back with its own journal box: {back}")
+        print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, "
+              "next is off on today", flush=True)
         # The reconnect hands back the gateway's feed: a notice this page drew
         # live comes back marked `replay` and must not be drawn twice, while
         # one it missed while away is drawn once.
         def notice(seq, body, thread="session-replay", nid=None, **extra):
             return json.dumps({"type": "CUSTOM", "name": "notification",
                                "threadId": thread, "seq": seq, "timestamp": time.time(),
-                               "value": {"app": "Replay", "body": body, "id": nid},
+                               # Its own sender each, or the notices run together into one row.
+                               "value": {"app": "Replay", "summary": body, "body": body, "id": nid},
                                **extra}).encode()
         send_frame(PAGE_SOCKET[0], notice(7, "drawn live"), mask=False)
         until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("drawn live") == 1, 5)
@@ -4415,10 +4818,12 @@ def main() -> int:
         old_socket.shutdown(socket.SHUT_RDWR)
         reopened = until(
             lambda: next((list(f) for f in page_frames[known:]
-                          if PAGE_SOCKET[0] is not old_socket and "day" in f and "memory.review" in f), []),
+                          if PAGE_SOCKET[0] is not old_socket
+                          and "day" in f and "memory.review" in f), []),
             bool, 30)
         if "day" not in reopened or "memory.review" not in reopened:
-            return fail(f"an evening page did not ask for the day and memory on open: {[list(f) for f in page_frames[known:]]}")
+            later = [list(f) for f in page_frames[known:]]
+            return fail(f"an evening page did not ask for the day and memory on open: {later}")
         send_frame(PAGE_SOCKET[0], notice(7, "drawn live", replay=True), mask=False)
         send_frame(PAGE_SOCKET[0], notice(8, "missed", replay=True), mask=False)
         replayed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("missed") == 1, 5)
@@ -5136,6 +5541,33 @@ def main() -> int:
                 if launch.get("launch") != "claude" or launch.get("resume") != "f8503e97" \
                         or cd != "/home/someone/code":
                     return fail(f"the ▶ did not launch a resume: {TERMINAL_LAUNCH_MSGS}")
+                # Now open in a tab: the ▶ turns into a jump there and the bin is off.
+                open_row = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.querySelector('#history .session-play');"
+                    " const d = document.querySelector('#history .session-del');"
+                    " return [p?.textContent, d?.disabled]; })()"),
+                    lambda v: v == ["↗", True], 5)
+                if open_row != ["↗", True]:
+                    return fail(f"an open session still offers resume and delete: {open_row}")
+                with TERMINAL_LOCK:
+                    resumed = next(s["name"] for s in TERMINAL_STATE
+                                   if s.get("session_id") == "f8503e97")
+                del TERMINAL_LAUNCH_MSGS[:]
+                cdp.evaluate("document.querySelector('#history .session-play').click()")
+                jumped = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#terminal-tabs .active')].length"),
+                    lambda v: v == 1, 5)
+                if jumped != 1 or any("launch" in m for m in TERMINAL_LAUNCH_MSGS):
+                    return fail(f"the ↗ launched again or selected no tab: "
+                                f"{TERMINAL_LAUNCH_MSGS}, active {jumped}")
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
+                _terminal_broadcast()
+                closed = until(lambda: cdp.evaluate(
+                    "document.querySelector('#history .session-del')?.disabled"),
+                    lambda v: v is False, 5)
+                if closed is not False:
+                    return fail("closing the tab left the session's bin greyed out")
                 # The bin deletes in two real presses at its centre: the first only arms.
                 at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-del');"
@@ -5159,7 +5591,314 @@ def main() -> int:
                                 f"rows {gone}")
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
-                      "the ▶ launches a resume; the bin arms, then deletes", flush=True)
+                      "the ▶ launches a resume, then reads ↗ with the bin off while that tab "
+                      "is open; "
+                      "the bin arms, then deletes", flush=True)
+            elif b["mode"] == "morning":
+                # The news drawer: a handle beside the clock opens it, the clock's own
+                # click (the morning sequence) is untouched, the items are text.
+                handle = cdp.evaluate(
+                    "(() => { const b = document.getElementById('news-open');"
+                    " const r = b.getBoundingClientRect();"
+                    " return {x: r.x + r.width / 2, y: r.y + r.height / 2,"
+                    "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
+                    "   === b}; })()")
+                if not handle["hit"]:
+                    return fail(f"the news handle is missing or covered: {handle}")
+                covered = cdp.evaluate(COVERED % json.dumps("#news-open, #dawn-clock"))
+                overlapping = cdp.evaluate(OVERLAPPING % json.dumps("#news-open, #dawn-clock"))
+                if covered["seen"] != 2 or covered["out"] or overlapping["seen"] != 2 \
+                        or overlapping["out"]:
+                    return fail(f"the news handle and the clock are not apart: "
+                                f"{covered} {overlapping}")
+                cdp.click(handle["x"], handle["y"])
+                drawer = until(lambda: cdp.evaluate(
+                    "(() => { const d = document.getElementById('news-drawer');"
+                    " const l = document.querySelectorAll('#news-list .news-title');"
+                    " const c = document.getElementById('news-close').getBoundingClientRect();"
+                    " return {open: !d.hidden && d.checkVisibility(),"
+                    "  titles: [...l].map((a) => a.textContent),"
+                    "  hrefs: [...l].map((a) => a.getAttribute('href')),"
+                    "  injected: d.querySelectorAll('#news-list b, #news-list i').length,"
+                    "  day: document.getElementById('news-day').textContent,"
+                    "  scores: [...document.querySelectorAll('#news-list .news-score')]"
+                    "   .map((s) => s.textContent),"
+                    "  closeHit: document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)"
+                    "   === document.getElementById('news-close'),"
+                    "  booting: document.body.classList.contains('dawn-boot')}; })()"),
+                    lambda d: d["open"] and d["titles"], 5)
+                if (not drawer["open"] or drawer["titles"] != ["<b>Big</b> story", "Again"]
+                        or drawer["hrefs"] != ["https://n.example/a", None]
+                        or drawer["injected"] or drawer["day"] != "Graded today"
+                        or drawer["scores"] != ["9", "6"] or not drawer["closeHit"]
+                        or drawer["booting"]):
+                    return fail(f"the news drawer did not open on today's items: {drawer}")
+                morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
+                morning_drawer_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # Calendar tab: the fortnight, an accepted suggestion with its clash, the
+                # calendars that are not on disk named with how to fix it; all text.
+                cdp.evaluate("document.querySelector('#drawer-tabs [data-tab=\"calendar\"]')"
+                             ".click()")
+                cal = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.getElementById('drawer-calendar');"
+                    " const n = document.getElementById('drawer-unreadable');"
+                    " return {shown: !p.hidden && p.checkVisibility(),"
+                    "  newsHidden: document.getElementById('drawer-news').hidden,"
+                    "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
+                    "  hrefs: [...p.querySelectorAll('a.news-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
+                    "  times: [...p.querySelectorAll('.drawer-time')].map((a) => a.textContent),"
+                    "  facts: [...p.querySelectorAll('.news-feed')].map((a) => a.textContent),"
+                    "  empty: [...p.querySelectorAll('.drawer-none')].length,"
+                    "  injected: p.querySelectorAll('b, i').length,"
+                    "  note: n.hidden ? null : n.textContent}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not cal["shown"] or not cal["newsHidden"]
+                        or cal["titles"] != ["<b>Dinner</b>", "Royal Palace", "Holiday"]
+                        or cal["hrefs"] != ["https://palace.example/"]
+                        or cal["times"] != ["18:30", "19:00", "all day"]
+                        or cal["facts"] != ["from Prospects · clashes with Dinner 18:30"]
+                        or cal["empty"] != 1 or cal["injected"]
+                        or cal["note"] != "These calendars are not on disk: Work <b>live</b>. In "
+                        "Thunderbird, right-click the calendar → Properties → "
+                        "tick Offline support."):
+                    return fail(f"the Calendar tab did not render the fortnight as text: {cal}")
+                drawer_calendar_shot = shot.with_name("cockpit-selftest-drawer-calendar.png")
+                drawer_calendar_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.getElementById('news-close').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
+                             bool, 5):
+                    return fail("the news drawer's close button did not close it")
+                # The Prospects link under the clock opens the drawer on Events: the suggestion
+                # to answer, then the scored log; ✓ answers it and ↶ takes it back.
+                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
+                             ".find((a) => a.textContent === 'Prospects').click()")
+                ev = until(lambda: cdp.evaluate(
+                    "(() => { const p = document.getElementById('drawer-events');"
+                    " const d = document.getElementById('news-drawer');"
+                    " const c = document.getElementById('dawn-clock').getBoundingClientRect();"
+                    " const r = d.getBoundingClientRect();"
+                    " return {open: !d.hidden && p.checkVisibility(),"
+                    "  on: document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                    "  sections: [...p.querySelectorAll('.mail-section')]"
+                    "   .map((s) => s.textContent),"
+                    "  todo: [...p.querySelectorAll('li.news-item')].filter((l) =>"
+                    "   l.querySelector('.suggest-yes')).map((l) => l.dataset.id),"
+                    "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
+                    "  injected: p.querySelectorAll('b, i').length,"
+                    "  clock: c.right > r.left && c.left < r.right && c.bottom > r.top"
+                    "   && c.top < r.bottom}; })()"),
+                    lambda d: d["open"] and d["titles"], 5)
+                if (not ev["open"] or ev["on"] != "Events" or ev["todo"] != ["e1"]
+                        or ev["sections"] != ["To answer", "Scored by the job, best first"]
+                        or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
+                        or ev["injected"]):
+                    return fail(f"the Prospects link did not open the drawer on Events: {ev}")
+                drawer_events_shot = shot.with_name("cockpit-selftest-drawer-events.png")
+                drawer_events_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if ev["clock"]:
+                    return fail(f"the open drawer covers the clock: {ev}")
+                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                             ".suggest-yes').click()")
+                taken = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-undo')"
+                    " !== null"), bool, 5)
+                if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
+                    return fail(f"answering in the drawer did not reach the gateway: "
+                                f"{PROSPECT_ANSWERS}")
+                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                             ".suggest-undo').click()")
+                back = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-yes')"
+                    " !== null"), bool, 5)
+                if not back or PROSPECT_ANSWERS[-1] != ("e1", "pending"):
+                    return fail(f"the drawer's undo did not take the answer back: "
+                                f"{PROSPECT_ANSWERS}")
+                # The Calendar link and the News handle open their own tabs.
+                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
+                             ".find((a) => a.textContent === 'Calendar').click()")
+                tabs = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
+                    lambda t: t == "Calendar", 5)
+                if tabs != "Calendar":
+                    return fail(f"the Calendar link did not open the Calendar tab: {tabs}")
+                cdp.evaluate("document.getElementById('news-close').click()")
+                cdp.evaluate("document.getElementById('news-open').click()")
+                tabs = until(lambda: cdp.evaluate(
+                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
+                    lambda t: t == "News", 5)
+                if tabs != "News":
+                    return fail(f"the News handle did not open the News tab: {tabs}")
+                cdp.evaluate("document.getElementById('news-close').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
+                             bool, 5):
+                    return fail("the news drawer's close button did not close it")
+                print("ok news      drawer opened beside the clock on today's items by score, "
+                      "inert text, closed again, the clock untouched; the Prospects link "
+                      "opens it on Events (answered, taken back), the Calendar tab draws the "
+                      "fortnight and names the calendars not on disk "
+                      f"({morning_drawer_shot}, {drawer_events_shot}, {drawer_calendar_shot})",
+                      flush=True)
+            elif b["mode"] == "prospects":
+                P = '[data-surface="prospects"]'
+                rows_js = ("[...document.querySelectorAll('#prospects-sources-list tbody tr')]"
+                           ".map((r) => r.dataset.id)")
+                first = until(lambda rows_js=rows_js, P=P: cdp.evaluate(
+                    "(() => ({rows: " + rows_js + ","
+                    " error: document.querySelector('#prospects-sources-list .prospects-error')"
+                    "  ?.textContent,"
+                    " injected: document.querySelector('" + P + "')"
+                    "  .querySelectorAll('b, i').length,"
+                    " cats: [...document.querySelectorAll('#prospects-categories tbody tr')]"
+                    "  .map((r) => r.firstChild.textContent || 'new'),"
+                    " report: document.querySelector('#prospects-report .prospects-sum')"
+                    "  ?.textContent}))()"),
+                    lambda d: len(d["rows"]) == 2 and d["report"], 5)
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                        or first["injected"] or first["cats"] != ["music", "new"]
+                        or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
+                    return fail(f"the Sources tab did not render the fixture as text: {first}")
+                # The login help: what needs no login, the `browser` kind, the exact command.
+                help_ = cdp.evaluate(
+                    "(() => { const d = document.getElementById('prospects-login');"
+                    " return {shown: d.open && d.checkVisibility(),"
+                    "  text: d.textContent,"
+                    "  cmd: document.getElementById('prospects-login-cmd').textContent}; })()")
+                if (not help_["shown"] or "iCal feed" not in help_["text"]
+                        or "browser" not in help_["text"]
+                        or not help_["cmd"].startswith(
+                            "EvolveJarvis/.venv/bin/python background/prospect_login.py ")):
+                    return fail(f"the Sources tab does not explain logging in: {help_}")
+                # The approvals float over any page's top-right corner (#notify-stack); the
+                # controls under them are graded with the cards out of the way.
+                cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
+                sel = f"{P} button, {P} select, {P} input"
+                covered = cdp.evaluate(COVERED % json.dumps(sel))
+                overlapping = cdp.evaluate(OVERLAPPING % json.dumps(sel))
+                if covered["seen"] < 12 or covered["out"] or overlapping["out"]:
+                    return fail(f"a Prospects control is covered or overlapped: "
+                                f"{covered} {overlapping}")
+                sources_shot = shot.with_name("cockpit-selftest-prospects.png")
+                sources_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # Add a source: typed into the field, sent by the real button.
+                cdp.evaluate("document.getElementById('prospects-add-url').focus()")
+                cdp.call("Input.insertText", text="https://new.example/agenda")
+                add_at = cdp.evaluate(
+                    "(() => { const r = document.getElementById('prospects-add-go')"
+                    ".getBoundingClientRect();"
+                    " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(add_at["x"], add_at["y"])
+                added = until(lambda rows_js=rows_js: cdp.evaluate(rows_js),
+                              lambda r: len(r) == 3, 5)
+                if added != ["s1aaaa11", "s2bbbb22", "s3cccc33"] or PROSPECT_ASKS != [
+                        {"type": "prospects.source.add", "url": "https://new.example/agenda",
+                         "for": "events", "tag": "MEDIUM"}]:
+                    return fail(f"adding a source did not reach the gateway: {added} "
+                                f"{PROSPECT_ASKS}")
+                if cdp.evaluate("document.getElementById('prospects-add-url').value") != "":
+                    return fail("the add form kept the address after it was added")
+                # Change its tag.
+                cdp.evaluate("(() => { const s = document.querySelector("
+                             "'#prospects-sources-list tr[data-id=\"s3cccc33\"] select');"
+                             " s.value = 'LOW'; s.dispatchEvent(new Event('change')); })()")
+                tagged = until(lambda: cdp.evaluate(
+                    "document.querySelector('#prospects-sources-list "
+                    "tr[data-id=\"s3cccc33\"] select').value"), lambda v: v == "LOW", 5)
+                if tagged != "LOW" or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
+                    return fail(f"changing a tag did not reach the gateway: {tagged} "
+                                f"{PROSPECT_ASKS}")
+                # Remove it: the first press arms, the second removes.
+                del_js = ("(() => { const b = document.querySelector("
+                          "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
+                          " const r = b.getBoundingClientRect(); return {x: r.x + r.width / 2,"
+                          " y: r.y + r.height / 2, armed: b.classList.contains('armed')}; })()")
+                at = cdp.evaluate(del_js)
+                cdp.click(at["x"], at["y"])
+                armed = until(lambda del_js=del_js: cdp.evaluate(del_js), lambda v: v["armed"], 5)
+                if (not armed or not armed["armed"]
+                        or PROSPECT_ASKS[-1]["type"] != "prospects.source.update"):
+                    return fail(f"the first press on remove did not only arm: {armed} "
+                                f"{PROSPECT_ASKS}")
+                cdp.click(armed["x"], armed["y"])
+                gone = until(lambda rows_js=rows_js: cdp.evaluate(rows_js),
+                             lambda r: len(r) == 2, 5)
+                if gone != ["s1aaaa11", "s2bbbb22"] or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.remove", "id": "s3cccc33"}:
+                    return fail(f"the second press did not remove the source: {gone} "
+                                f"{PROSPECT_ASKS}")
+                # A reserved category.
+                cdp.evaluate("document.getElementById('prospects-category-name').focus()")
+                cdp.call("Input.insertText", text="food")
+                cdp.evaluate("document.getElementById('prospects-category-add').click()")
+                cats = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#prospects-categories tbody tr')]"
+                    ".map((r) => r.dataset.name)"), lambda c: "food" in c, 5)
+                if "food" not in cats or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.categories.update", "name": "food", "reserved": 1,
+                        "threshold": 6}:
+                    return fail(f"adding a category did not reach the gateway: {cats} "
+                                f"{PROSPECT_ASKS}")
+                # Events: every event the job scored, best first, answered through the same kind.
+                cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"events\"]')"
+                             ".click()")
+                events = until(lambda: cdp.evaluate(
+                    "(() => { const t = document.getElementById('prospects-events');"
+                    " return {shown: !t.hidden && t.checkVisibility(),"
+                    "  titles: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.textContent),"
+                    "  hrefs: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
+                    "  flags: [...t.querySelectorAll('.prospects-flag')].map((f) => f.textContent),"
+                    "  injected: t.querySelectorAll('b, i').length,"
+                    "  hidden: document.getElementById('prospects-sources').hidden}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not events["shown"] or not events["hidden"]
+                        or events["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
+                        or events["hrefs"] != ["https://jazz.example/", None, "https://low.example/"]
+                        or events["flags"] != ["clashes with Dinner 20:00"] or events["injected"]):
+                    return fail(f"the Events tab did not render the log as text: {events}")
+                cdp.evaluate("document.querySelector('#prospects-events "
+                             "tr[data-id=\"e1\"] .suggest-yes').click()")
+                taken = until(lambda: cdp.evaluate(
+                    "document.querySelector('#prospects-events tr[data-id=\"e1\"] "
+                    ".suggest-undo') !== null"), bool, 5)
+                if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
+                    return fail(f"accepting an event did not answer it: {PROSPECT_ANSWERS}")
+                covered = cdp.evaluate(COVERED % json.dumps(f"{P} #prospects-events button"))
+                if covered["seen"] < 2 or covered["out"]:
+                    return fail(f"an Events control is covered: {covered}")
+                events_shot = shot.with_name("cockpit-selftest-prospects-events.png")
+                events_shot.write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # News: every graded item, a merged story named, then the feed record.
+                cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]')"
+                             ".click()")
+                news = until(lambda: cdp.evaluate(
+                    "(() => { const t = document.getElementById('prospects-news');"
+                    " return {shown: !t.hidden && t.checkVisibility(),"
+                    "  titles: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.textContent),"
+                    "  hrefs: [...t.querySelectorAll('.prospects-title')]"
+                    "   .map((a) => a.getAttribute('href')),"
+                    "  flags: [...t.querySelectorAll('.prospects-flag')].map((f) => f.textContent),"
+                    "  feeds: [...t.querySelectorAll('table.feeds tbody tr')]"
+                    "   .map((r) => r.textContent),"
+                    "  injected: t.querySelectorAll('b, i').length}; })()"),
+                    lambda d: d["shown"] and d["titles"], 5)
+                if (not news["shown"] or news["titles"] != ["<b>Big</b> story", "Again", "Older"]
+                        or news["hrefs"] != ["https://n.example/a", None, "https://n.example/old"]
+                        or news["flags"] != ["same story as Big story"] or news["injected"]
+                        or news["feeds"] != ["feed.example/rss125.52kept"]):
+                    return fail(f"the News tab did not render the items as text: {news}")
+                cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
+                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                      "Events and News as text with links only for http(s), an answer sent "
+                      f"({sources_shot})", flush=True)
             elif b["mode"] == "research":
                 # research.js asked for the list the moment the socket opened
                 # (same page, same connection as everything graded above), so

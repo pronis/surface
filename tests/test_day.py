@@ -1,6 +1,6 @@
 import sqlite3
 import subprocess
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -21,7 +21,7 @@ def quiet_day(monkeypatch, tmp_path):
     """A day with no repositories, no ActivityWatch and no runs."""
     monkeypatch.setenv("HAI_CODE_ROOT", str(tmp_path / "code"))
     monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
-    monkeypatch.setattr(day, "activity", lambda start: None)
+    monkeypatch.setattr(day, "activity", lambda start, end=None: None)
     monkeypatch.setattr(day.runs, "read", lambda: [])
     return tmp_path / "Daily Journal"
 
@@ -199,3 +199,54 @@ def test_the_note_tells_a_repository_by_its_summary_when_it_has_one():
     assert text.splitlines() == ["- 3 commits in 2 repositories: The day moved.",
                                  "  - a (2): A moved.", "  - b: z"]
     assert day.summary(view).splitlines()[1] == "  - a: x; y"
+
+
+PAST = date(2026, 10, 7)
+
+
+def test_a_date_is_a_real_day_no_later_than_today_and_today_is_the_live_path():
+    today = date(2026, 10, 14)
+    assert day.parse_date(None, today) is None
+    assert day.parse_date("2026-10-14", today) is None
+    assert day.parse_date("2026-10-07", today) == PAST
+    for bad in ("7/10/2026", "2026-1-7", "2026-10-07T00:00", "tomorrow", "", 20261007):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            day.parse_date(bad, today)
+    with pytest.raises(ValueError, match="not a day"):
+        day.parse_date("2026-02-30", today)
+    with pytest.raises(ValueError, match="in the future"):
+        day.parse_date("2026-10-15", today)
+
+
+def test_a_past_day_shows_only_that_day(quiet_day, tmp_path, monkeypatch):
+    repo = tmp_path / "code" / "proj"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "me@example.com")
+    git(repo, "config", "user.name", "Me")
+    for subject, when in (("the day before", "2026-10-06T23:30:00"),
+                          ("that day", "2026-10-07T09:00:00"),
+                          ("the day after", "2026-10-08T00:30:00")):
+        git(repo, "commit", "-q", "--allow-empty", "-m", subject, when=when)
+    at = lambda stamp: {"lane": "coder", "at": stamp, "cost_usd": 0.5}  # noqa: E731
+    monkeypatch.setattr(day.runs, "read", lambda: [
+        at("2026-10-06T23:30:00"), at("2026-10-07T09:00:00"), at("2026-10-07T23:59:00"),
+        at("2026-10-08T00:30:00")])
+    seen = []
+    monkeypatch.setattr(day, "activity", lambda start, end=None: seen.append(end))
+    (tmp_path / "Daily Journal").mkdir()
+    (tmp_path / "Daily Journal" / "2026-10-07.md").write_text(
+        "## Morning\n\nGo.\n\n## Journal\n\nThat day's note.\n")
+    found = day.read(day.noon(PAST))
+    assert found["date"] == "2026-10-07"
+    assert [r["subjects"] for r in found["commits"]] == [["that day"]]
+    assert found["runs"] == {"count": 2, "cost_usd": 1.0}
+    assert found["journal"]["text"] == "That day's note."
+    assert [e.date() for e in seen] == [date(2026, 10, 8)]
+
+
+def test_today_has_no_end_bound(quiet_day, monkeypatch):
+    seen = []
+    monkeypatch.setattr(day, "activity", lambda start, end=None: seen.append(end))
+    day.read()
+    assert seen == [None]

@@ -30,6 +30,7 @@ published text.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import logging
@@ -165,11 +166,14 @@ def _store(date: str, part: str, text: str) -> None:
 def _put(date: str, key: str, value: dict) -> None:
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    entry = {**cached(date), key: value}
-    path = _cache_file(date)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
-    temp.replace(path)
+    # The surface and the work-summary job both write the day's file: one at a time.
+    with open(folder / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        entry = {**cached(date), key: value}
+        path = _cache_file(date)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
 
 
 def reflection(now: datetime | None = None) -> str | None:
@@ -415,9 +419,6 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
             return {**out, "text": hit, "cached": True}
-    # The reflection reads the day's work summaries; they take the lock per model call.
-    if part == "dusk":
-        work(token, now)
     # One generation at a time: a second ask for the same part waits, then hits the cache.
     with _lock:
         hit = None if force else (cached(date).get(part) or {}).get("text")
@@ -447,6 +448,21 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     if part == "dawn":
         out["note"] = _to_note(text, now)
     return {**out, "text": text, "cached": False}
+
+
+def past(part: str, now: datetime) -> dict:
+    """A past day's text as it was kept. Nothing is written for a day that is over,
+    so the cache is all there is: no model is asked, and a day without one is `absent`."""
+    if part not in PARTS:
+        raise ValueError(f"brief part must be one of {PARTS}")
+    date = f"{now:%Y-%m-%d}"
+    try:
+        text = (cached(date).get(part) or {}).get("text")
+    except (OSError, ValueError) as exc:
+        return {"part": part, "date": date,
+                "error": f"the kept brief cannot be read ({type(exc).__name__})"}
+    return {"part": part, "date": date,
+            **({"text": text, "cached": True} if text else {"absent": True})}
 
 
 def _to_note(text: str, now: datetime) -> str | None:
@@ -479,16 +495,18 @@ def work(token: str, now: datetime | None = None) -> dict:
     Each runs as its own local-model call, so a small model reads one
     repository's commits at a time. Cached per day on each repository's commit
     subjects: a repository runs again only when it gained commits. One commit
-    is its own summary and costs no call. Returns {date, repos, overall, error?}.
+    is its own summary and costs no call. Run by the `work-summary` background job
+    (hai-os `background/jobs.toml`), never by the page. Returns
+    {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()
     date = f"{now:%Y-%m-%d}"
     with _work_lock:
-        repos = day.commits(day.code_root(), day.midnight(now))
         try:
             kept = cached(date).get("work") or {}
         except (OSError, ValueError):
             kept = {}
+        repos = day.commits(day.code_root(), day.midnight(now))
         of, texts = dict(kept.get("of") or {}), dict(kept.get("repos") or {})
         error = None
         for r in repos:
@@ -524,8 +542,7 @@ def work(token: str, now: datetime | None = None) -> dict:
             overall = ""
         entry = {"of": of, "repos": texts, "overall": overall,
                  "overall_of": whole if overall else None}
-        if entry != {k: kept.get(k) for k in entry}:
-            _put(date, "work", entry)
+        _put(date, "work", entry)
     return {"date": date, "repos": texts, "overall": overall,
             **({"error": error} if error else {})}
 

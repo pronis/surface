@@ -149,6 +149,12 @@ function showAsk() {
    and the music's state is asked for again: a state request posted while hidden
    was dropped too, and without one the button has nothing to show. */
 window.haiShown = () => {
+  // The cockpit's #head-theme may have been flipped while this page was hidden,
+  // and index.html reads it only at load: the orb kept the old theme until a restart.
+  try {
+    if (localStorage.getItem("hai-theme") === "light-blue") document.documentElement.dataset.theme = "light-blue";
+    else delete document.documentElement.dataset.theme;
+  } catch (_) { /* blocked storage: keep what load chose */ }
   reportDock(); reportHole(); showAsk();
   window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
 };
@@ -252,6 +258,9 @@ function handle(ev) {
       showSaid(text);
       break;
     }
+    case "dnd":
+      showDnd(ev.on);
+      break;
     case "CUSTOM":
       // A notification is the system addressing its owner, so it belongs on
       // the same line as a reply, marked — the toast says it once and goes.
@@ -260,8 +269,11 @@ function handle(ev) {
         setupShort = value.error ? null : (value.steps || []).filter((s) => !s.ok);
         showLink();
       }
-      else if (ev.name === "notification") {
+      else if (ev.name === "dnd.read") {
+        if (!(ev.value || {}).error) showDnd(ev.value.on);
+      } else if (ev.name === "notification") {
         const v = ev.value || {};
+        if (v.quiet) return; // no orange line under the orb
         const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
         const text = `${v.app || "hai"}: ${said}`;
         // The same notice sent again is one notice, the newest (as the cockpit's row).
@@ -401,16 +413,26 @@ function showHush() {
   reportHole();
 }
 
-/* The button sits over the orb, where every press is the window's "open the
-   cockpit": the window leaves this rectangle to the page. Device pixels, as
+/* The buttons sit over the orb, where every press is the window's "open the
+   cockpit": the window leaves these rectangles to the page. Device pixels, as
    `orb` below. A message on mousedown instead arrived after a quick click's
    release, which had already opened the cockpit. */
 function reportHole() {
-  const button = $("hush");
-  const r = button && !button.hidden ? button.getBoundingClientRect() : null;
-  window.webkit?.messageHandlers?.hai?.postMessage({
-    hole: r && [r.left, r.top, r.width, r.height].map((v) => Math.round(v * devicePixelRatio)),
-  });
+  const rects = ["hush", "dnd"].map($).filter((b) => b && !b.hidden)
+    .map((b) => b.getBoundingClientRect())
+    .map((r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * devicePixelRatio)));
+  window.webkit?.messageHandlers?.hai?.postMessage({ hole: rects });
+}
+
+/* Do not disturb, as the cockpit's #head-dnd: the gateway keeps the switch
+   (dnd.py) and says it on connect only while it is on, so a page assumes off. */
+function showDnd(on) {
+  const button = $("dnd");
+  if (!button) return;
+  button.classList.toggle("on", !!on);
+  button.setAttribute("aria-pressed", String(!!on));
+  button.title = on ? "Do not disturb is on: click to allow popups again"
+    : "Do not disturb: no popups, no orange line";
 }
 
 function hush() {
@@ -448,6 +470,7 @@ function connect() {
     socket.send(JSON.stringify({ token: qs.get("token") || "" }));
     setLink("live");
     backoff = 500;
+    showDnd(false);
     // Whether install.sh ever finished here: the third fact the dot is, and the
     // only one that does not arrive on its own. Asked again on every reconnect,
     // because a run of the installer is exactly what a reconnect follows.
@@ -578,6 +601,14 @@ export function attachLink() {
     reportHole();
     window.haiMusic = (state) => { music = state; showHush(); };
     window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
+  }
+  const dndButton = $("dnd");
+  if (dndButton) {
+    dndButton.onclick = () => {
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "dnd.set", on: !dndButton.classList.contains("on") }));
+      }
+    };
   }
   showDoing();
   showAsk();

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
-from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance, is_message
+from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance, is_mail, is_message
 from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, bus, chunk
 
 AGENT = "agent-uuid-1"
@@ -261,6 +263,27 @@ def test_notification_importance_puts_a_direct_message_above_a_group():
     assert cases
     for args, want in cases:
         assert importance(*args) == want, args
+
+
+@pytest.mark.parametrize("app", ["Thunderbird", "Brave", "Evolution", "KMail", "Geary", "Outlook",
+                                 "Proton Mail", "Gmail"])
+def test_is_mail_names_each_default_mail_client(app):
+    body = "mail.google.com\n\nNew mail" if app == "Brave" else "New mail"
+    assert is_mail(app, body)
+
+
+def test_is_mail_leaves_other_apps_alone_and_the_setting_replaces_the_list(monkeypatch):
+    assert not is_mail("Signal", "hi") and not is_mail("Brave", "shop.example\n\n50% off")
+    monkeypatch.setenv("HAI_MAIL_APPS", "mutt")
+    assert is_mail("mutt", "x") and not is_mail("Thunderbird", "x")
+
+
+def test_a_mail_notification_is_quiet_and_a_marked_one_too():
+    t = Translator()
+    quiet = lambda data: t.bus({"type": "notification", "data": data})[0]["value"].get("quiet")  # noqa: E731
+    assert quiet({"app_name": "Thunderbird", "summary": "s", "body": "b"}) is True
+    assert quiet({"app_name": "Messages", "summary": "s", "body": "b", "quiet": True}) is True
+    assert quiet({"app_name": "Signal", "summary": "s", "body": "b"}) is None
 
 
 def test_is_message_names_a_messenger_by_app_or_web_origin():

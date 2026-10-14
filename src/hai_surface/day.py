@@ -33,7 +33,7 @@ import tempfile
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -71,15 +71,41 @@ def midnight(now: datetime | None = None) -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def parse_date(value: object, today: date | None = None) -> date | None:
+    """A socket message's `date` as a day, never trusted: None when absent, an
+    error unless it is a real YYYY-MM-DD no later than today. Today is returned
+    as None, so it takes the live path."""
+    if value is None:
+        return None
+    today = today or date.today()
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("date must be YYYY-MM-DD")
+    try:
+        found = date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{value} is not a day") from None
+    if found > today:
+        raise ValueError(f"{value} is in the future")
+    return None if found == today else found
+
+
+def noon(found: date) -> datetime:
+    """A moment inside `found`, local time: what the readers that take a `now` are given."""
+    return datetime.combine(found, datetime.min.time()).replace(hour=12).astimezone()
+
+
 def read(now: datetime | None = None) -> dict:
     start = midnight(now)
+    # A past day is cut at its own midnight; today runs to now.
+    end = midnight(start + timedelta(hours=36)) if start < midnight() else None
     folder = journal_dir()
     note = folder / f"{start:%Y-%m-%d}.md" if folder else None
     return {
-        "commits": commits(code_root(), start),
-        "activity": activity(start),
-        "runs": agent_runs(start),
-        "browsing": browsing(start),
+        "date": f"{start:%Y-%m-%d}",
+        "commits": commits(code_root(), start, end),
+        "activity": activity(start, end),
+        "runs": agent_runs(start, end),
+        "browsing": browsing(start, end),
         "journal": {"on": folder is not None, "written": bool(note and note.is_file()),
                     "text": journal_text(note.read_text(encoding="utf-8"))
                     if note and note.is_file() else ""},
@@ -147,19 +173,19 @@ def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | Non
             "notes": notes, "changed": changed}
 
 
-def browsing(start: datetime) -> dict | None:
+def browsing(start: datetime, end: datetime | None = None) -> dict | None:
     """What the owner browsed: `tabs`, the active tab titles with seconds from
     ActivityWatch's window bucket (like `activity`, not cut by afk time), and
     from Brave's History the `sites` by visits and the `titles` visited, which
     stand in for `tabs` when ActivityWatch is down. None when neither exists."""
-    web = _history(start) or {"visits": 0, "sites": [], "titles": []}
-    web["tabs"] = _tabs(start)
+    web = _history(start, end) or {"visits": 0, "sites": [], "titles": []}
+    web["tabs"] = _tabs(start, end)
     return web if web["tabs"] or web["sites"] else None
 
 
-def _tabs(start: datetime) -> list[list]:
+def _tabs(start: datetime, end: datetime | None = None) -> list[list]:
     try:
-        windows = _events(f"aw-watcher-window_{socket.gethostname()}", start)
+        windows = _events(f"aw-watcher-window_{socket.gethostname()}", start, end)
     except (OSError, ValueError):
         return []
     seconds = Counter()
@@ -172,13 +198,14 @@ def _tabs(start: datetime) -> list[list]:
     return [[t, round(s)] for t, s in seconds.most_common(MAX_TABS) if s >= 1]
 
 
-def _history(start: datetime) -> dict | None:
+def _history(start: datetime, end: datetime | None = None) -> dict | None:
     """Brave's History since `start`. Brave holds the file locked, so a copy
     (with its -wal) is read and dropped. None when there is no such file."""
     source = Path(os.environ.get("HAI_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
     if not source.is_file():
         return None
     since = int((start.timestamp() + CHROME_EPOCH_S) * 1_000_000)
+    until = int((end.timestamp() + CHROME_EPOCH_S) * 1_000_000) if end else 2**62
     try:
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "History"
@@ -189,7 +216,8 @@ def _history(start: datetime) -> dict | None:
             try:
                 rows = db.execute(
                     "SELECT u.url, u.title FROM visits v JOIN urls u ON u.id = v.url "
-                    "WHERE v.visit_time >= ? ORDER BY v.visit_time DESC", (since,)).fetchall()
+                    "WHERE v.visit_time >= ? AND v.visit_time < ? ORDER BY v.visit_time DESC",
+                    (since, until)).fetchall()
             finally:
                 db.close()
     except (OSError, sqlite3.Error):
@@ -238,10 +266,11 @@ def activity(start: datetime, end: datetime | None = None) -> dict | None:
             "titles": [[t, round(s)] for t, s in titles.most_common(8) if s >= 60]}
 
 
-def agent_runs(start: datetime) -> dict:
+def agent_runs(start: datetime, end: datetime | None = None) -> dict:
     # A lane may write a naive time; it is the box's local time.
     today = [r for r in runs.read() if r["lane"] in AGENT_LANES and r.get("at")
-             and datetime.fromisoformat(r["at"]).astimezone() >= start]
+             and start <= (at := datetime.fromisoformat(r["at"]).astimezone())
+             and (end is None or at < end)]
     return {"count": len(today), "cost_usd": round(sum(r.get("cost_usd") or 0 for r in today), 2)}
 
 

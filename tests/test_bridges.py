@@ -13,9 +13,10 @@ from hai_surface import bridges
 from tests.test_matrix_tunnel import TOKEN, fake, recv, tunnel  # noqa: F401 - fake is a fixture
 
 BOT = "@whatsappbot:box"
+BRIEFING = {k: f"{k} text" for k in ("sees", "bans", "triggers", "we_do", "stored", "if_wrong")}
 ROWS = [
     {"key": "whatsapp", "name": "WhatsApp", "installable": True, "reason": "", "enabled": False,
-     "bot": BOT, "login_command": "login qr", "risk": "medium"},
+     "bot": BOT, "login_command": "login qr", "risk": "medium", "briefing": BRIEFING},
     {"key": "imessage", "name": "iMessage", "installable": False, "reason": "needs a Mac",
      "enabled": False, "bot": "", "login_command": "login", "risk": "unavailable"},
 ]
@@ -94,6 +95,11 @@ async def op(token: str, **frame) -> dict:
 async def test_list_passes_the_catalogue_through(world):
     r = await op("c" * 64, op="bridges.list")
     assert [x["key"] for x in r["result"]] == ["whatsapp", "imessage"]
+
+
+async def test_a_listed_row_carries_its_briefing(world):
+    r = await op("c" * 64, op="bridges.list")
+    assert r["result"][0]["briefing"] == BRIEFING
 
 
 async def settle():

@@ -40,6 +40,7 @@ own rules are in `../CLAUDE.md`.
 
 - WebKitGTK hands a key the page did not use back to the toplevel, so one press arrives twice; guard a window-level key handler on `event.time`.
 - WebKitGTK keeps a cross-origin frame's localStorage and IndexedDB in memory only: a page whose storage must survive a restart (Cinny) is a top-level view in the same web context, as Messages does (`hai_window.py` `make_cinny`, `chat.js` `place()`; D.81). `window/cinnycheck.py` is its proof.
+- Under XWayland the window sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` (`hai_window.main`): the DMA-BUF path saturated Xwayland and made typing in Messages lag; judge a rendering change by Xwayland's CPU while typing.
 - WebKitGTK keeps media capture off: set `enable-media-stream` and answer `permission-request`, or `getUserMedia` rejects with no visible error.
 - The window holds two `WebKit2.WebView`s in one `Gtk.Stack` on the default `WebContext`: the orb's page and the cockpit's, the cockpit loaded on its first open and only shown or hidden after. A hidden view is unmapped and WebKit reports `visibilityState: "hidden"` to its page, which is what stops a hidden cockpit from dimming a notification (`window/keepcheck.py`).
 - Only the view on screen speaks for the window: `on_page_message` drops a hidden page's messages, so a page that must be heard on return says it again (`window.haiShown` in `avatar/link.js`, `window.haiKeyboard.refresh()` in the cockpit).

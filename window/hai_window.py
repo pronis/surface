@@ -447,6 +447,10 @@ def main(argv=None):
     backend = gdk_backend(os.environ)
     if backend:  # before gi opens the display
         os.environ["GDK_BACKEND"] = backend
+        # Under XWayland the DMA-BUF renderer kept Xwayland at 80-100% of a core
+        # while typing in Messages and the keys queued behind it; shared memory
+        # measured 5-30%. Inherited by the web processes; an explicit value wins.
+        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
     import gi
 

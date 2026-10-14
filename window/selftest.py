@@ -387,6 +387,10 @@ def main():
         state = prop(wid, "_NET_WM_STATE")
         check("_NET_WM_STATE_ABOVE" in state, f"always on top: {state.split('=', 1)[1].strip()}")
         check("_NET_WM_STATE_SKIP_TASKBAR" in state, "skips the taskbar")
+        # User time 0 is what tells KWin not to activate the window as it maps:
+        # activated, a restarted avatar took a fullscreen video's top layer.
+        user_time = prop(wid, "_NET_WM_USER_TIME") or ""
+        check(user_time.endswith("= 0"), f"maps without taking focus: {user_time or 'no user time'}")
 
         motif = prop(wid, "_MOTIF_WM_HINTS")
         check(motif is not None, "asks for decorations explicitly (_MOTIF_WM_HINTS set)")

@@ -536,6 +536,11 @@ def main(argv=None):
     # the client message either way; with none (xvfb) it only writes
     # _NET_WM_STATE itself, from the pre-map state, as the window is mapped.
     win.set_keep_above(True)
+    # KWin activates a window that maps with no user time, and an activated
+    # keep-above window drops a fullscreen video under it: every restart
+    # (git_sync's included) put the avatar over the owner's film. The
+    # Hyprland twin of this is `hypr.no_initial_focus`.
+    win.set_focus_on_map(False)
     win.set_app_paintable(True)  # skips the theme's opaque background
     win.set_size_request(width, height)
     win.set_default_size(width, height)

@@ -679,7 +679,7 @@ def main(argv=None):
     # account's, and the owner's other Matrix account's, made when first asked for), and
     # "hai" is the only one that may ever be signed in by the cockpit.
     cinny = {"view": None, "views": {}, "hai": None, "ready": False, "hash": None,
-             "stale": False}
+             "stale": False, "rect": None}
 
     def shown():
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
@@ -1533,8 +1533,6 @@ def main(argv=None):
         v.connect("decide-policy", on_policy)
         v.connect("context-menu", lambda *_: True)
         v.connect("load-changed", on_cinny_load)
-        v.set_halign(Gtk.Align.START)
-        v.set_valign(Gtk.Align.START)
         v.set_no_show_all(True)
         overlay.add_overlay(v)
         cinny["views"][base] = v
@@ -1542,6 +1540,25 @@ def main(argv=None):
             cinny["hai"] = cinny["view"] = v
         v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
         return v
+
+    def cinny_place(*_):
+        """Pin the shown view to the rect on all four sides. Aligned to the start with a
+        size request, a view that had been laid out larger kept its natural size and
+        spilled past the dialog (2026-10-14)."""
+        v, rect = cinny["view"], cinny["rect"]
+        if v is None or rect is None:
+            return
+        x, y, w, h = rect
+        want = (x, y, max(0, overlay.get_allocated_width() - x - w),
+                max(0, overlay.get_allocated_height() - y - h))
+        if (v.get_margin_start(), v.get_margin_top(), v.get_margin_end(),
+                v.get_margin_bottom()) != want:
+            v.set_margin_start(want[0])
+            v.set_margin_top(want[1])
+            v.set_margin_end(want[2])
+            v.set_margin_bottom(want[3])
+
+    overlay.connect("size-allocate", cinny_place)
 
     def cinny_activate(v):
         """Make `v` the view Messages shows; the one it replaces goes."""
@@ -1570,10 +1587,8 @@ def main(argv=None):
                 # other account, made now and never signed in by us.
                 v = cinny["views"].get(base) or make_cinny(base, False)
                 cinny_activate(v)
-                x, y, w, h = (int(round(n / win.get_scale_factor())) for n in rect)
-                v.set_margin_start(x)
-                v.set_margin_top(y)
-                v.set_size_request(w, h)
+                cinny["rect"] = tuple(int(round(n / win.get_scale_factor())) for n in rect)
+                cinny_place()
                 if not v.get_visible():
                     if cinny["stale"] and cinny_path() == "/hai-start.html":
                         cinny["stale"] = False

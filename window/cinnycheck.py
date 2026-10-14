@@ -102,6 +102,8 @@ idb.onsuccess = () => {
 };
 document.getElementById("t").addEventListener("input",
   (e) => report(`/typed?len=${e.target.value.length}`));
+const size = () => report(`/size?w=${innerWidth}&h=${innerHeight}`);
+size(); addEventListener("resize", size);
 window.haiCinnyToken = (t) => report(`/token?ok=${t === "%s"}`)
   .then(() => fetch("/go")).then((r) => r.text())
   .then((go) => { if (go === "yes") location.replace("/"); });
@@ -360,6 +362,11 @@ def main() -> int:
                 tok = until(lambda: [t for t in seen.get("/token", []) if t["ok"] != "off"], 5)
                 check(bool(tok) and tok[0]["ok"] == "true",
                       f"the sign-in hand-off reached the start page with the minted token: {tok}")
+                # Laid out full-size while hidden at start, the view kept that size and
+                # spilled past the dialog once shown (2026-10-14).
+                fits = until(lambda: seen.get("/size", [{}])[-1] == {"w": "560", "h": "280"}, 5)
+                check(bool(fits), f"the Messages view is the frame's size, 560x280: "
+                                  f"{seen.get('/size', [])[-1:]}")
                 check_other_account()
                 # A dead web process left a black panel until the window restarted.
                 killed = web_processes(proc.pid)

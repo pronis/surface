@@ -76,6 +76,10 @@ def _preview(value: Any) -> str:
 # browser puts at the top of the body. HAI_MESSAGING_APPS replaces the list.
 MESSAGING = ("whatsapp", "signal", "telegram", "zapzap", "element", "discord",
              "messenger", "messages", "slack", "teams")
+# A mail client, matched the same way. Its notices get only their Activity line
+# (`quiet`). HAI_MAIL_APPS replaces the list.
+MAIL = ("thunderbird", "mail.google.com", "gmail", "outlook", "evolution", "kmail",
+        "geary", "proton")
 # A group chat names its sender in front of the text ("Ana: call at 4?"); a
 # one-to-one chat puts the sender in the summary and the text alone in the body.
 _SENDER = re.compile(r"^[^:\n]{1,40}: ")
@@ -102,13 +106,22 @@ def importance(app: str, summary: str, body: str, urgency: int) -> int:
     return 2 if _SENDER.match(text) else 3
 
 
-def is_message(app: str, body: str) -> bool:
-    """Whether a notification comes from a messenger (MESSAGING), by app or web origin."""
+def _matches(app: str, body: str, env: str, default: tuple[str, ...]) -> bool:
     origin = _ORIGIN.match(body or "")
-    names = os.environ.get("HAI_MESSAGING_APPS")
-    apps = [a.strip().lower() for a in names.split(",") if a.strip()] if names else MESSAGING
+    names = os.environ.get(env)
+    apps = [a.strip().lower() for a in names.split(",") if a.strip()] if names else default
     where = f"{app} {origin.group(1) if origin else ''}".lower()
     return any(a in where for a in apps)
+
+
+def is_message(app: str, body: str) -> bool:
+    """Whether a notification comes from a messenger (MESSAGING), by app or web origin."""
+    return _matches(app, body, "HAI_MESSAGING_APPS", MESSAGING)
+
+
+def is_mail(app: str, body: str) -> bool:
+    """Whether a notification comes from a mail client (MAIL), by app or web origin."""
+    return _matches(app, body, "HAI_MAIL_APPS", MAIL)
 
 
 class Translator:
@@ -245,6 +258,10 @@ class Translator:
             # A messenger's notice: the cockpit marks it with a bubble and can list it alone.
             if is_message(value["app"], value["body"]):
                 value["message"] = True
+            # No popup and no orange line, only the Activity row: mail, and a
+            # Messages notice the gateway marked (a group, `announce_message`).
+            if data.get("quiet") or is_mail(value["app"], value["body"]):
+                value["quiet"] = True
             # The cockpit terminal it came from, when the daemon could tell
             # (dbus_daemon.py): what a click on the notification opens.
             if data.get("terminal"):

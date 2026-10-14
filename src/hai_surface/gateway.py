@@ -27,6 +27,7 @@ from hai_surface import (
     day,
     dbus_daemon,
     dial,
+    dnd,
     facts,
     jobs,
     layout,
@@ -236,6 +237,8 @@ class Gateway:
         # Messages is opened, or the server reports it read.
         self.matrix_unread = 0
         self._matrix_dot: set[str] = set()
+        # Do not disturb (`dnd.py`): every notification is marked quiet while it is on.
+        self.dnd = dnd.read()
         # Matrix event id -> the timestamp of its Messages notice, until it is read.
         # shortcut: an event never read stays for the run; prune if a run ever lasts months.
         self._matrix_notices: dict[str, float] = {}
@@ -387,6 +390,10 @@ class Gateway:
             return []
         async with self._lock:
             for ev in events:
+                if self.dnd and ev.get("name") == "notification":
+                    ev["value"]["quiet"] = True
+                    if "redacted" in ev:
+                        ev["redacted"]["quiet"] = True
                 self.stamp(ev)
                 self.state.apply(ev)
                 self.log.append(self.translator.session_id, self._view(ev, None))
@@ -464,6 +471,8 @@ class Gateway:
         try:
             for ev in snapshot:
                 await connection.send(json.dumps(ev))
+            if client.principal == COCKPIT and self.dnd:  # a page assumes off
+                await connection.send(json.dumps(self._dnd_frame()))
             if client.principal == COCKPIT and self.matrix_unread:
                 await connection.send(json.dumps(self._unread_frame()))
             pump = asyncio.create_task(self._pump(connection, client))
@@ -511,6 +520,8 @@ class Gateway:
                     resync = self._resume(client.principal)
                 for item in resync:
                     await connection.send(json.dumps(item))
+                if client.principal == COCKPIT and self.dnd:
+                    await connection.send(json.dumps(self._dnd_frame()))
                 if client.principal == COCKPIT and self.matrix_unread:
                     await connection.send(json.dumps(self._unread_frame()))
                 continue
@@ -741,6 +752,9 @@ class Gateway:
         elif kind in ("shutdown.arm", "shutdown.cancel"):
             await self.private(connection, "shutdown.read",
                                lambda: self.set_shutdown(client, kind == "shutdown.arm"))
+        elif kind == "dnd.set":
+            await self.private_async(connection, "dnd.read",
+                                     lambda: self.set_dnd(client, message.get("on")))
         elif kind == "research.list":
             # A CLI spawn, 0.3 s at best: off the queue like `models`.
             self._background(self.private_async(connection, "research.list", research.listing))
@@ -806,6 +820,25 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not arm the shutdown")
         return shutdown.arm(self.shutdown) if armed else shutdown.cancel(self.shutdown)
+
+    async def set_dnd(self, client: _Client, on: object) -> dict:
+        """Turn do not disturb on or off and tell every cockpit page. The cockpit's
+        principal only: an agent holding the surface token must not be able to silence
+        the owner's notifications."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not set do not disturb")
+        if not isinstance(on, bool):
+            raise ValueError("dnd.set needs on: true or false")
+        if on != self.dnd:
+            await asyncio.to_thread(dnd.write, on)
+            self.dnd = on
+            for peer in self._clients:
+                if peer.principal == COCKPIT:
+                    peer.offer(self._dnd_frame())
+        return {"on": self.dnd}
+
+    def _dnd_frame(self) -> dict:
+        return {"type": "dnd", "on": self.dnd}
 
     async def apply_setup(self, client: _Client, ids: object) -> dict:
         if client.principal != COCKPIT:
@@ -1282,19 +1315,21 @@ class Gateway:
                 client.offer(self._unread_frame())
 
     async def announce_message(self, who: str, summary: str, body: str,
-                               event_id: str = "", path: str = "") -> None:
+                               event_id: str = "", path: str = "", quiet: bool = False) -> None:
         """A Messages notice whose text only the cockpit sees (`_view`): every other
         reader, the session log included, gets the sender's localpart and "New message".
         `event_id` is remembered so `matrix_read` can let the notice go; `path` is the
-        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too."""
-        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1}
+        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too.
+        `quiet` (a group, `matrix_notify.quiet`) leaves it at its Activity row."""
+        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1,
+                "quiet": quiet}
         if path:
             data["cinny"] = path
         events = self.translator.bus({"type": "notification", "data": data})
         if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
             plain = self.translator.bus({"type": "notification", "data": {
                 "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
-                "urgency": 1}})[0]["value"]
+                "urgency": 1, "quiet": quiet}})[0]["value"]
             for ev in events:
                 ev["redacted"] = plain
         await self.emit(events)

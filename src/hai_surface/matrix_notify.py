@@ -31,12 +31,18 @@ Contract (the cockpit page relies on exactly this):
 - A notice (app "Messages") is raised once per message: summary = the room's name
   (the sender's display name for a direct chat), body = the text, cut to 200
   characters and prefixed "<sender>: " in a named room; "New message" when the
-  text could not be read. `on_message(who, summary, body, event_id, path)` gets the sender's
+  text could not be read. `on_message(who, summary, body, event_id, path, quiet)` gets the sender's
   localpart as well, which is all a socket other than the cockpit's is shown
   (gateway `announce_message`). Each poll hands `on_read` the event ids the server
   now reports read (the owner's receipt from Cinny or a phone), so the gateway lets
   those notices go (`matrix_read`). The first poll after a start only sets the
   watermark, so a restart does not replay old notices.
+- A message from a group is quiet (`quiet`): its room is not in the owner's `m.direct`
+  and has no push rule `global/room/<room>` whose first action is `notify` (Cinny's "All
+  Messages", which is how a group is made to pop up again; a muted room's rule has no
+  actions). A quiet notice keeps its Activity line and counts for the Messages dot, but
+  gets no popup and no orange line. `on_message` gets it as its sixth argument; when the
+  server cannot say, it is False, so nothing is silenced by a failed lookup.
 - `on_message` also gets `path`: where Cinny shows that message, as its hash route
   (`/<space>/<room>/<event>/`, `/direct/…` or `/home/…`, ids URI-encoded), chosen the
   way Cinny's own `navigateRoom` does: a top-level joined space holding the room, else
@@ -231,13 +237,21 @@ def route(room: str, event: str, parents: dict[str, set[str]], direct: set[str])
     return f"{head}{quote(room, safe='')}/" + (f"{quote(event, safe='')}/" if event else "")
 
 
+def quiet(room: str, direct: set[str], loud: set[str]) -> bool:
+    """A group the owner has not set to All Messages: `loud` holds the rooms whose own
+    push rule notifies, `direct` the one-to-one chats."""
+    return room not in direct and room not in loud
+
+
 async def where(http: httpx.AsyncClient, base: str, owner: str,
-                events: list[dict], cache: dict) -> list[str]:
-    """`route` for each event, from the owner's joined spaces and `m.direct` as of now.
+                events: list[dict], cache: dict) -> list[tuple[str, bool]]:
+    """(`route`, `quiet`) for each event, from the owner's joined spaces, `m.direct` and
+    room push rules as of now.
 
     A room's create event never changes, so which rooms are spaces is cached for the
-    run; their children and `m.direct` are read again on each call. Any failure is
-    "" for every event: Messages then opens without choosing a chat."""
+    run; their children, `m.direct` and the push rules are read again on each call. Any
+    failure is ("", False) for every event: Messages then opens without choosing a chat
+    and nothing is silenced."""
     try:
         joined = (await http.get(f"{base}{PREFIX}v3/joined_rooms")).json()["joined_rooms"]
         spaces = [r for r in joined if await _state(
@@ -252,12 +266,17 @@ async def where(http: httpx.AsyncClient, base: str, owner: str,
                              "/account_data/m.direct")
         mapping = got.json() if got.status_code == 200 else {}
         direct = {r for rooms in mapping.values() if isinstance(rooms, list) for r in rooms}
+        got = await http.get(f"{base}{PREFIX}v3/pushrules/")
+        got.raise_for_status()
+        loud = {r["rule_id"] for r in got.json()["global"].get("room", [])
+                if r.get("enabled", True) and (r.get("actions") or [""])[0] == "notify"}
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-        return [""] * len(events)
-    return [route(e.get("room_id") or "", target(e), parents, direct) for e in events]
+        return [("", False)] * len(events)
+    return [(route(e.get("room_id") or "", target(e), parents, direct),
+             quiet(e.get("room_id") or "", direct, loud)) for e in events]
 
 
-async def run(on_message: Callable[[str, str, str, str, str], Awaitable[None]],
+async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[None]],
               on_read: Callable[[set[str]], Awaitable[None]]) -> None:
     state, owner, cache, ruled = State(), "", {}, False
     while True:
@@ -295,6 +314,6 @@ async def run(on_message: Callable[[str, str, str, str, str], Awaitable[None]],
                 paths = await where(http, base, owner, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
             continue  # server down or a reply we cannot read: quiet until the next tick
-        for e, (who, summary, body), path in zip(fresh, told, paths, strict=True):
-            await on_message(who, summary, body, e.get("event_id", ""), path)
+        for e, (who, summary, body), (path, hush) in zip(fresh, told, paths, strict=True):
+            await on_message(who, summary, body, e.get("event_id", ""), path, hush)
         await on_read(read)

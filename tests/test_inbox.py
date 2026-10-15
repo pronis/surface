@@ -647,3 +647,89 @@ async def test_the_job_leaves_a_thread_still_moving_for_the_next_run(box, monkey
     monkeypatch.setattr(inbox, "chat", lambda *a: pytest.fail("drafted a moving thread"))
     assert await _job().run(box, "t") == 1
     assert waiting(box)[0]["draft"] is None
+
+
+# -- answered elsewhere ---------------------------------------------------
+
+def _routed(gw, text="hi", room="/direct/%21r%3Abox/"):
+    """A waiting Signal thread with a Messages route; its id and last_at."""
+    tid = gw.inbox.take(note("Signal", "Ana", text, cinny=room))
+    return tid, gw.inbox.waiting_rooms()[0][2]
+
+
+def _room(monkeypatch, *messages):
+    async def history(room, limit=30):
+        return list(messages)
+
+    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+
+
+async def test_an_answer_from_the_phone_closes_the_thread_and_tells_the_cockpit(monkeypatch):
+    gw = Gateway(config())
+    _tid, last = _routed(gw)
+    _room(monkeypatch, {"at": last - 5, "text": "hi", "who": "Ana"},
+          {"at": last + 5, "text": "on my way", "who": "friend", "from_me": True})
+    sent = []
+    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
+    assert await gw.inbox_replies_once() == 1
+    assert waiting(gw.inbox) == [] and sent == [1]
+    assert [t["state"] for t in gw.inbox.view()["threads"]] == ["replied"]
+
+
+async def test_an_answer_older_than_the_last_message_keeps_the_thread_waiting(monkeypatch):
+    gw = Gateway(config())
+    _tid, last = _routed(gw)
+    _room(monkeypatch, {"at": last - 5, "text": "ok", "who": "friend", "from_me": True})
+    assert await gw.inbox_replies_once() == 0
+    assert len(waiting(gw.inbox)) == 1
+
+
+async def test_a_room_whose_newest_message_is_the_contacts_stays_waiting(monkeypatch):
+    gw = Gateway(config())
+    _tid, last = _routed(gw)
+    _room(monkeypatch, {"at": last + 1, "text": "ok", "who": "friend", "from_me": True},
+          {"at": last + 9, "text": "and?", "who": "Ana"})
+    assert await gw.inbox_replies_once() == 0
+    assert len(waiting(gw.inbox)) == 1
+
+
+async def test_a_thread_without_a_messages_route_is_never_looked_up(monkeypatch):
+    gw = Gateway(config())
+    gw.inbox.take(note("Signal", "Ana", "hi"))
+    asked = []
+
+    async def history(room, limit=30):
+        asked.append(room)
+        return [{"at": 9e12, "text": "x", "who": "friend", "from_me": True}]
+
+    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    assert await gw.inbox_replies_once() == 0
+    assert asked == [] and len(waiting(gw.inbox)) == 1
+
+
+async def test_a_look_that_closes_nothing_pushes_nothing(monkeypatch):
+    gw = Gateway(config())
+    _routed(gw)
+    _room(monkeypatch)  # the server did not answer
+    sent = []
+    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
+    assert await gw.inbox_replies_once() == 0
+    assert sent == []
+
+
+def test_a_thread_that_moved_on_meanwhile_is_not_closed(box, clock):
+    tid = box.take(note("Signal", "Ana", "hi", cinny="/direct/%21r/"))
+    last = box.waiting_rooms()[0][2]
+    clock.now += 10
+    box.take(note("Signal", "Ana", "also this", cinny="/direct/%21r/"))
+    assert box.replied_elsewhere(tid, last) is False
+    box.done(tid, "dismissed")
+    assert box.replied_elsewhere(tid, last) is False
+
+
+def test_the_reply_check_interval_is_a_setting(monkeypatch):
+    assert inbox.reply_check_s() == 60.0
+    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "90")
+    assert inbox.reply_check_s() == 90.0
+    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "soon")
+    assert inbox.reply_check_s() == 60.0

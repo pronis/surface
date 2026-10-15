@@ -1528,6 +1528,35 @@ class Gateway:
             if not self._inbox_more:
                 return
 
+    async def inbox_replies_once(self) -> int:
+        """Close each waiting bridged thread whose room's newest message is the owner's
+        own and newer than the thread's last incoming one (he answered on his phone or
+        in Messages). Pushes only when something closed: a push on a plain look would
+        make the cockpit read again, which is the loop 860afc4 ended."""
+        closed = 0
+        try:
+            rooms = await asyncio.to_thread(self.inbox.waiting_rooms)
+            for thread, path, last_at in rooms:
+                room = matrix_notify.room_of(path)
+                newest = (await matrix_notify.history(room, 5) or [None])[-1] if room else None
+                if (newest and newest.get("from_me") and newest.get("at", 0) > last_at
+                        and await asyncio.to_thread(
+                            self.inbox.replied_elsewhere, thread, last_at)):
+                    closed += 1
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("inbox: reply check stopped: %s", exc)
+        if closed:
+            await self._inbox_push()
+        return closed
+
+    async def watch_inbox_replies(self) -> None:
+        while True:
+            await asyncio.sleep(inbox.reply_check_s())
+            try:
+                await self.inbox_replies_once()
+            except Exception as exc:  # noqa: BLE001 - one bad room must not end the gateway's gather
+                logger.warning("inbox: reply check failed: %s", type(exc).__name__)
+
     def inbox_act(self, client: _Client, message: dict) -> dict:
         # A coding agent holds the surface token and reaches this socket: the owner's
         # conversations, and what he answers in them, are not its to read or write.

@@ -112,7 +112,7 @@ async def run(config: Config) -> None:
             config.notifications_route,
         )
         pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs(),
-                 watch_shutdown(), watch_matrix()]
+                 watch_shutdown(), watch_matrix(), gateway.watch_inbox_replies()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

@@ -23,6 +23,12 @@ anything. The owner copies the reply and opens the app himself
 State lives in `$HAI_INBOX_DIR`, by default `$XDG_STATE_HOME/hai/inbox`:
 `inbox.db` (threads, messages, the apps heard from) and `prefs.json` (the
 owner's choices). Neither is synced: message text stays on the box that got it.
+
+A bridged thread (one with a Messages route) is also closed when the owner answers
+it somewhere else: every `$HAI_INBOX_REPLY_CHECK_S` seconds (default 60, read each
+time) the gateway looks at the newest message of each waiting thread's room, and a
+message of his own newer than the thread's last incoming one marks it replied. A
+read receipt alone closes nothing.
 """
 
 from __future__ import annotations
@@ -77,6 +83,7 @@ HANDLED_DAYS = 7
 #: Handled threads older than this are deleted with their messages.
 FORGET_DAYS = 30
 MAX_PERSON = 80
+REPLY_CHECK_ENV = "HAI_INBOX_REPLY_CHECK_S"
 MAX_PEOPLE = 50
 MAX_REPLY = 4000
 #: Waiting threads the Morning page lists.
@@ -186,6 +193,14 @@ def _norm(name: str) -> str:
 def _about_key(who: str) -> str:
     """One contact across apps: "Ana", "ana " and "Ana" on WhatsApp share a note."""
     return " ".join(who.lower().split())
+
+
+def reply_check_s() -> float:
+    """Seconds between looks for replies sent elsewhere; the default on a bad value."""
+    try:
+        return max(float(os.environ.get(REPLY_CHECK_ENV) or 60.0), 5.0)
+    except ValueError:
+        return 60.0
 
 
 def clean(text: object) -> str:
@@ -633,6 +648,25 @@ class Inbox:
                        "WHERE id = ?",
                        (how, now, (reply or None) if how == "replied" else None,
                         row["id"], row["id"]))
+
+    def waiting_rooms(self) -> list[tuple[int, str, float]]:
+        """(id, Messages route, last incoming time) of each waiting thread that has a route."""
+        with self._db() as db:
+            return [(r["id"], r["cinny"], r["last_at"]) for r in db.execute(
+                "SELECT id, cinny, last_at FROM threads WHERE state = 'waiting' "
+                "AND cinny IS NOT NULL AND cinny != ''")]
+
+    def replied_elsewhere(self, thread_id: int, last_at: float) -> bool:
+        """Close a thread the owner answered in another app. Only a thread still waiting
+        and still at the `last_at` the caller looked at: a message that arrived since,
+        or an action of his own, wins. True when it closed."""
+        with self._db() as db:
+            return db.execute(
+                "UPDATE threads SET state = 'replied', handled_at = ?, replied_text = NULL, "
+                "draft = NULL, edited = 0, draft_error = NULL, drafted_upto = "
+                "(SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread = ?) "
+                "WHERE id = ? AND state = 'waiting' AND last_at = ?",
+                (self._clock(), thread_id, thread_id, last_at)).rowcount == 1
 
     def reopen(self, thread_id: object) -> None:
         """Back to waiting, drafted again, unless the last word was the owner's own

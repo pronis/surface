@@ -200,8 +200,9 @@ try {
         </svg>
       </button>
       <!-- Tailscale, asked by the gateway (tailnet.py): the server node, then
-           anyone else on the tailnet. The tooltip names who. -->
-      <span id="tailnet" class="tailnet" hidden><i id="tailnet-server"></i><i id="tailnet-others"></i></span>
+           anyone else on the tailnet. The tooltip names who; a click opens that
+           person's activity on Forgejo in the default browser. -->
+      <span id="tailnet" class="tailnet" hidden><a id="tailnet-server" target="_blank" rel="noopener"></a><a id="tailnet-others" target="_blank" rel="noopener"></a></span>
     </div>
   </div>
   <!-- Two lines under the strip, and they answer different questions: what the

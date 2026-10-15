@@ -274,9 +274,11 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .dock-face .tailnet[hidden] { display: none; }
 .dock-face .tailnet { position: absolute; top: 42px; left: -14px; display: flex; gap: 3px;
   padding: 0; border: 0; background: none; }
-.tailnet i { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); box-shadow: 0 0 0 1.5px var(--bg); }
-.tailnet i.on#tailnet-server { background: var(--ok); }
-.tailnet i.on#tailnet-others { background: var(--note); }
+.tailnet a { width: 7px; height: 7px; border-radius: 50%; background: var(--hair); box-shadow: 0 0 0 1.5px var(--bg); }
+.tailnet a[href] { cursor: pointer; }
+.tailnet a[href]:hover { box-shadow: 0 0 0 1.5px var(--ink); }
+.tailnet a.on#tailnet-server { background: var(--ok); }
+.tailnet a.on#tailnet-others { background: var(--note); }
 /* Messages (D.73): immediately left of the tailnet dots, same row — but its
    own sibling, not nested inside that [hidden] span, so it stays visible with
    no tailnet partner around. head-btn's hover/focus states, scaled to the

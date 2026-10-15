@@ -1157,7 +1157,15 @@ function send(message) {
   return false;
 }
 
+// A dot's link, or none: an <a> without href is not a link at all.
+function setHref(a, url) {
+  if (url) a.href = url;
+  else a.removeAttribute("href");
+}
+
 // The two dots under the face (index.html #tailnet), re-asked every minute.
+// A click opens the person's Forgejo activity (tailnet.py): the owner for the
+// server dot, and for the other one whoever is online, else the newest committer.
 function renderTailnet(v) {
   const box = $("tailnet");
   box.hidden = !v || !!v.error;
@@ -1176,6 +1184,8 @@ function renderTailnet(v) {
   const commits = (v.commits || []).map((c) =>
     `${c.who} committed ${sinceEpoch(Date.parse(c.at) / 1000)} in ${c.repo}: ${c.subject}`);
   others.title = [...nodes, ...commits].join("\n");
+  setHref(server, v.server.forgejo);
+  setHref(others, (v.others.find((n) => n.online) || (v.commits || [])[0] || v.others[0])?.forgejo);
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
 

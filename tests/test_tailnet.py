@@ -62,3 +62,23 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
          "subject": "old"},
     ]
 
+
+
+def test_forgejo_base_is_the_web_root_of_the_remote():
+    from hai_surface.tailnet import forgejo_base
+    assert forgejo_base("https://git.example/hai/hai-os.git\n") == "https://git.example"
+    assert forgejo_base("http://box:3000/forge/hai/hai-os") == "http://box:3000/forge"
+    assert forgejo_base("git@git.example:hai/hai-os.git") is None
+    assert forgejo_base("") is None
+
+
+def test_a_mapped_person_opens_their_activity_and_anyone_else_the_user_search():
+    from hai_surface.tailnet import parse_people, profile
+    people = parse_people(" a friend = friend ,friend-login=friend,broken,=x,y=")
+    assert people == {"friend": "friend", "friend-login": "friend"}
+    base = "https://git.example"
+    assert profile(base, "PEER", people) == "https://git.example/friend?tab=activity"
+    assert profile(base, "friend-login", people) == "https://git.example/friend?tab=activity"
+    assert profile(base, "Eve Doe", people) == "https://git.example/explore/users?q=Eve%20Doe"
+    assert profile(None, "a friend", people) is None
+    assert profile(base, "", people) is None

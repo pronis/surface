@@ -255,6 +255,18 @@ setup_other_frames: list[dict] = []
 #: Set once the owner has chosen their own server: the check then asks the Matrix-account
 #: question, and `other` carries the answer once given (setup_state._messages).
 SETUP_OWN = {"on": False, "other": None}
+# tailnet.read, answered only once the dots' leg turns it on: the Messages leg
+# before it grades the button with no tailnet partner around.
+TAILNET = {"on": False}
+TAILNET_VIEW = {
+    "server": {"name": "hai", "known": True, "online": True, "last_seen": None,
+               "forgejo": "https://forge.test/owner?tab=activity"},
+    "others": [{"who": "away", "host": "lap", "online": False, "last_seen": None,
+                "forgejo": "https://forge.test/away?tab=activity"},
+               {"who": "here", "host": "pc", "online": True, "last_seen": None,
+                "forgejo": "https://forge.test/here?tab=activity"}],
+    "commits": [],
+}
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
 POLICY_VIEW = {
@@ -1200,6 +1212,11 @@ class Handler(BaseHTTPRequestHandler):
                           "seconds_left": None} if armed else {"armed": False, "minutes": 5})
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "tailnet":
+                if TAILNET["on"]:
+                    reply = {"type": "CUSTOM", "name": "tailnet.read", "value": TAILNET_VIEW}
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "dnd.set":
                 dnd_frames.append(message)
@@ -6128,6 +6145,21 @@ def main() -> int:
                       and st.get("stored") == "research", 5)
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
+
+        # The tailnet dots link to each person's Forgejo activity: the server dot
+        # to the owner's, the other to whoever is online, not the first listed.
+        TAILNET["on"] = True
+        cdp.call("Page.navigate",
+                 url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                     "&token=selftest&mode=research")
+        dots = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tailnet');"
+            " return t && !t.hidden ? [...t.querySelectorAll('a')].map((a) =>"
+            " [a.id, a.getAttribute('href'), a.target]) : null; })()"), bool, 5)
+        TAILNET["on"] = False
+        if dots != [["tailnet-server", "https://forge.test/owner?tab=activity", "_blank"],
+                    ["tailnet-others", "https://forge.test/here?tab=activity", "_blank"]]:
+            return fail(f"the tailnet dots do not link to Forgejo activity: {dots!r}")
 
         # The second open of the cockpit paints the layout the gateway last
         # confirmed straight from the browser's copy, before the gateway has

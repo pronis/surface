@@ -17,6 +17,11 @@
 .dawn > h2 { align-self: stretch; text-align: left; }
 .dawn.playing { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 -40px 60px -40px rgba(var(--amber), .18); }
 
+/* The stage grows into the room, capped at the ring's own height (morning.js sizeRing
+   sets its max-height), and the panel centres everything under its heading: no void
+   between the ring and the greeting, and the evening's journal takes its room from
+   the ring, never from the page. */
+.dawn > .panel-body { justify-content: center; }
 .dawn-stage { position: relative; flex: 1; align-self: stretch; min-height: 0; }
 .dawn-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .dawn-core {
@@ -138,6 +143,12 @@ body[data-phase="dusk"] .dawn {
 /* A grid item has no padding of its own (gridstack.min.css outranks .panel),
    so the list and the note carry the inset. */
 .mail-list { list-style: none; margin: 0; padding: 0 0 0 10px; overflow: auto; flex: 1; min-height: 0; }
+/* Waiting on you above the mail: its own rows, at most half the panel, and a hairline
+   before the mail's first section so the two never read as one list cut in two. */
+.mail .waiting-list { flex: 0 1 auto; max-height: 50%; }
+.mail .waiting-list:not([hidden]) ~ .mail-list:not([hidden]) {
+  margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--hair);
+}
 .mail-section {
   margin: 10px 0 4px; font-size: var(--fs-1); color: var(--dim); letter-spacing: var(--track-tight);
 }

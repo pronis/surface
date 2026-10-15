@@ -364,7 +364,14 @@ draws the music playing, a greeting, one line about the mail that arrived since
 last night, a music deck, and the mail itself. The first time the cockpit opens
 before noon it lands here (`hai.dawn` in `localStorage` holds the day) and runs
 its wake sequence — the ring sweeps in, the greeting types itself, the mail lands
-line by line and the music fades up. Click the clock to run it again. The music
+line by line and the music fades up. Click the clock to run it again. The ring
+sits right of centre with the day's quote on its left and the three drawer
+handles (Prospects, News, Calendar) beside it; it takes the largest radius the
+panel's width and height allow, its stage is no taller than the ring itself, and
+the greeting, links and direction sit right under it, the whole block centred
+under the heading. The evening's reflection and journal take their room from
+the ring, which shrinks to fit. With no music playing the ring repaints 20 times
+a second, every frame while music plays or the sequence sweeps in. The music
 follows the page: Coding and Research switch to their own playlists
 (`cockpit/music/`: the nexus prototype's tracks under the Pixabay licence, and
 Kevin MacLeod's from incompetech.com under CC BY 4.0).

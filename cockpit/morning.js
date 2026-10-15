@@ -434,42 +434,59 @@ function maybeWake() {
 
 // -- the ring ------------------------------------------------------------------
 
-const ring = { canvas: null, ctx: null, w: 0, h: 0, levels: new Float32Array(BARS) };
-
-function sizeRing() {
-  const c = ring.canvas;
-  const box = c.parentElement.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  ring.w = box.width;
-  ring.h = box.height;
-  c.width = Math.max(1, Math.round(box.width * dpr));
-  c.height = Math.max(1, Math.round(box.height * dpr));
-  ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // The clock sits inside the ring, sized from the same radius and centred on it.
-  c.parentElement.style.setProperty("--ring-r", `${radius()}px`);
-  c.parentElement.style.setProperty("--ring-d", `${centreY() * 2}px`);
-  c.parentElement.style.setProperty("--ring-x", `${centreX()}px`);
-}
+const ring = { canvas: null, ctx: null, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
 
 const drawerOpen = () => $("dawn").classList.contains("drawer-open");
-// As big as the stage's height allows (the outer arcs reach 1.46r), and narrow enough
-// to leave the handles their column and, with the drawer shut, the quote ~30% of it.
-const radius = () => Math.max(40, Math.min((ring.h - 16) / 2.92,
-  (ring.w * (drawerOpen() ? 1 : 0.7) - 200) / 3));
-const centreY = () => ring.h / 2;
-// Right of centre, leaving the quote the left and the handles (1.5r out, ~170px wide)
-// their column; an open drawer hides the quote, so the ring centres in what is left.
-const centreX = () => (drawerOpen() ? ring.w / 2 : Math.max(ring.w / 2, ring.w - radius() * 1.5 - 190));
+
+// The ring's outer arcs reach 1.46r. Sized from the room the stage is offered: tall
+// enough for the arcs plus 8px, and narrow enough to leave the handles their column
+// (8px off the ring, 12px off the edge) and, with the drawer shut, the quote 30% of
+// the width on the left. The stage then keeps only the height the ring needs, so the
+// greeting sits right under it and the panel centres the lot; an open drawer hides the
+// quote and the ring and handles centre together in what is left.
+function sizeRing() {
+  const c = ring.canvas;
+  const stage = c.parentElement;
+  stage.style.maxHeight = ""; // the whole room is offered again, or it could never grow back
+  const box = stage.getBoundingClientRect();
+  const hw = $("drawer-handles").offsetWidth;
+  const open = drawerOpen();
+  const r = Math.max(40, Math.min((box.height - 16) / 2.92,
+    (open ? box.width - 32 - hw : 0.7 * box.width - 44 - hw) / 3));
+  const need = r * 2.92 + 16;
+  stage.style.maxHeight = `${Math.ceil(need)}px`;
+  const dpr = window.devicePixelRatio || 1;
+  ring.r = r;
+  ring.w = box.width;
+  ring.h = Math.min(box.height, need);
+  ring.cx = open ? (box.width - 8 - hw) / 2 : box.width - 20 - hw - 1.5 * r;
+  c.width = Math.max(1, Math.round(ring.w * dpr));
+  c.height = Math.max(1, Math.round(ring.h * dpr));
+  ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // The clock sits inside the ring, sized from the same radius and centred on it.
+  stage.style.setProperty("--ring-r", `${r}px`);
+  stage.style.setProperty("--ring-d", `${ring.h}px`);
+  stage.style.setProperty("--ring-x", `${ring.cx}px`);
+}
+
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+// With no music the ring only turns slowly and ticks the second: 20 frames a second
+// carry that, the orb's own idle rate (avatar/body.js IDLE_TICK_MS), and under XWayland
+// every presented frame costs a copy of the whole window whatever it draws (CLAUDE.md).
+// Music and the wake sweep draw every frame.
+const IDLE_FRAME_MS = 48;
+let drawnAt = 0;
 
 function draw(now) {
   requestAnimationFrame(draw);
   if (!ring.ctx || !visible(ring.canvas) || document.hidden) return;
-  const { ctx, w, h, levels } = ring;
-  const cx = centreX();
-  const cy = centreY();
-  const r = radius();
+  const sweeping = bootAt && now - bootAt < 1400;
+  if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
+  drawnAt = now;
+  const { ctx, w, h, levels, r, cx } = ring;
+  const cy = h / 2;
   const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
   ctx.clearRect(0, 0, w, h);
 

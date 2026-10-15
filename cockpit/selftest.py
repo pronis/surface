@@ -2458,6 +2458,29 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
 # names the layout item, and the pages that carry that surface are what
 # 'visible' is checked against. Visible means it has a box: hidden panels
 # keep their content and their id but no layout.
+#: How the Today panel's ring sits (morning.js sizeRing): `r` the radius, `tall` the
+#: ring filling its stage, `capped` the stage no taller than the ring's own height
+#: (2.92r + 16, the outer arcs plus 8px: no void under it), `centred` the block under
+#: the heading centred to within 24px (the stage's top gap against the last shown
+#: row's bottom gap), `clear` the handles outside the arcs and inside the stage with
+#: the quote stopping left of the arcs.
+DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
+  b = st.getBoundingClientRect(), css = getComputedStyle(st),
+  r = parseFloat(css.getPropertyValue('--ring-r')),
+  x = parseFloat(css.getPropertyValue('--ring-x')),
+  hd = document.getElementById('drawer-handles').getBoundingClientRect(),
+  q = document.getElementById('direction-quote').getBoundingClientRect(),
+  body = st.parentElement.getBoundingClientRect(),
+  shown = [...st.parentElement.children].filter((c) => c.checkVisibility()
+    && getComputedStyle(c).position !== 'absolute'),
+  last = shown[shown.length - 1].getBoundingClientRect(),
+  above = b.top - body.top, below = body.bottom - last.bottom;
+  return {r, h: b.height, w: b.width, above, below, tall: r * 2.92 >= b.height * 0.5,
+   capped: b.height <= r * 2.92 + 17, centred: Math.abs(above - below) <= 24,
+   clear: hd.left - b.left >= x + r * 1.46 && hd.right <= b.right + 1
+    && q.right - b.left <= x - r * 1.46}; })()"""
+
+
 MODE_TABLE = """(() => {
   const ids = """ + json.dumps(MODE_IDS) + """;
   const pages = window.HaiLayout.pages;
@@ -4485,17 +4508,11 @@ def main() -> int:
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
             "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
             " ring: document.getElementById('dawn-ring').width,"
-            # The ring fills the stage's height, the handles stand clear of its outer
-            # arcs (1.46r) and inside the stage, and the quote stops short of them.
-            " fit: (() => { const st = document.querySelector('.dawn-stage'),"
-            "  b = st.getBoundingClientRect(), css = getComputedStyle(st),"
-            "  r = parseFloat(css.getPropertyValue('--ring-r')),"
-            "  x = parseFloat(css.getPropertyValue('--ring-x')),"
-            "  hd = document.getElementById('drawer-handles').getBoundingClientRect(),"
-            "  q = document.getElementById('direction-quote').getBoundingClientRect();"
-            "  return {r, h: b.height, w: b.width, tall: r * 2.92 >= b.height * 0.5,"
-            "   clear: hd.left - b.left >= x + r * 1.46 && hd.right <= b.right + 1"
-            "    && q.right - b.left <= x - r * 1.46}; })(),"
+            # The ring fills its stage and the stage is no taller than the ring (no void
+            # under it), the block under the heading sits centred, the handles stand
+            # clear of the outer arcs (1.46r) and inside the stage, and the quote stops
+            # short of them.
+            " fit: " + DAWN_FIT + ","
             " head_music: document.getElementById('head-music').title,"
             " head_wired: typeof document.getElementById('head-music').onclick === 'function'"
             "  && document.getElementById('head-music').closest('#head-controls') !== null"
@@ -4508,9 +4525,20 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
-        if not (dawn["fit"]["tall"] and dawn["fit"]["clear"]):
-            return fail(f"the ring does not fill its stage, or the handles or the quote"
-                        f" overlap it: {dawn['fit']}")
+        if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
+            return fail(f"the ring does not fill its stage, the stage holds a void, the block"
+                        f" is off centre, or the handles or the quote overlap: {dawn['fit']}")
+        # Idle, the ring presents about 20 frames a second (every third rAF tick), not
+        # 60: under XWayland each presented frame copies the whole window whatever it
+        # draws, and at 60 the keys queued behind it. Alive, though, so never under 10.
+        cdp.evaluate("window.__ringDraws = 0; const c = CanvasRenderingContext2D.prototype;"
+                     " const o = c.clearRect; c.clearRect = function (...a) {"
+                     " if (this.canvas.id === 'dawn-ring') window.__ringDraws++;"
+                     " return o.apply(this, a); }")
+        time.sleep(2)
+        draws = cdp.evaluate("window.__ringDraws")
+        if not 10 <= draws <= 60:
+            return fail(f"an idle Morning ring drew {draws} times in 2s, wanted 10 to 60")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \
@@ -4912,6 +4940,15 @@ def main() -> int:
         if opened != SOUL_VIEW["text"]:
             return fail(f"the memory review's SOUL.md did not open its editor: {opened!r}")
         cdp.evaluate(CLOSE_READER)
+        # The evening's journal takes its room from the ring, never from the page: the
+        # box stays whole inside the panel and the ring still fills a stage with no void.
+        dusk_fit = cdp.evaluate(
+            "(() => { const f = " + DAWN_FIT + ", j = document.getElementById('journal')"
+            " .getBoundingClientRect(),"
+            " p = document.getElementById('dawn').getBoundingClientRect();"
+            " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1}; })()")
+        if not all(dusk_fit[k] for k in ("tall", "capped", "centred", "journal")):
+            return fail(f"the evening's ring or journal does not fit the Today panel: {dusk_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -5871,7 +5908,9 @@ def main() -> int:
                     "  injected: p.querySelectorAll('b, i').length,"
                     "  clock: c.right > r.left && c.left < r.right && c.bottom > r.top"
                     "   && c.top < r.bottom}; })()"),
-                    lambda d: d["open"] and d["titles"], 5)
+                    # The ring moves off the drawer in the resize observer, a frame after
+                    # the class flips: wait for the settle, not the click.
+                    lambda d: d["open"] and d["titles"] and not d["clock"], 5)
                 if (not ev["open"] or ev["on"] != "Events" or ev["todo"] != ["e1"]
                         or ev["sections"] != ["To answer", "Scored by the job, best first"]
                         or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]

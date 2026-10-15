@@ -180,7 +180,8 @@ rearranges it from edit mode are `cockpit/LAYOUT.md`.
 * **session replay** (R8) — the logged event sequence for an auto-picked
   session, Load fetches it and the scrubber walks it;
 * **past sessions** — every coding session this box has left behind, both
-  agents, newest first: title, project, size and when. Picking one reads it
+  agents, newest first: title (the agent's own, or the first prompt when it
+  never wrote one), project, size and when. Picking one reads it
   over the socket and opens it in the reader, with what the session cost
   according to its own log — replies, tokens, the price where the provider
   quoted one, thinking time, tool calls, failures;

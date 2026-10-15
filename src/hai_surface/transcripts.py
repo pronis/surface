@@ -25,6 +25,7 @@ which record types carry a turn.
 from __future__ import annotations
 
 import json
+import mmap
 import os
 import re
 import shutil
@@ -49,6 +50,12 @@ TURN_CAP = 400
 #: Past this a file is not read at all. The cap is deliberately generous — it
 #: is here to stop a runaway log, not to trim a long day.
 FILE_CAP = 48 * 1024 * 1024
+#: A session Claude Code never titled is named by the owner's first prompt, cut here.
+PROMPT_TITLE_CAP = 70
+#: How far in that prompt is looked for: hooks write ~40 KB of context ahead of it.
+PROMPT_BYTES = 256 * 1024
+#: What the harness writes into a user turn; none of it is the owner speaking.
+INJECTED = re.compile(r"<([\w-]+)>.*?</\1>", re.DOTALL)
 
 
 class TranscriptError(LookupError):
@@ -71,11 +78,14 @@ def roots() -> dict[str, Path]:
 def _summary(path: Path) -> tuple[str | None, str | None]:
     """The session's own name for itself and the directory it ran in.
 
-    A title an agent chose is a title; the opening words of a prompt are not,
-    and a list of them reads like a list of half-sentences — so a session with
-    no title record reports none. The working directory is read the same way,
-    from the records that carry it, because it is the only unambiguous answer
-    to "which project was this": the directory a log sits in encodes the path
+    A title an agent chose wins, wherever in the log it was written. A session
+    that never got one is named by the owner's first prompt, cut short: 7 of the
+    newest 50 here showed "(untitled session)" (2026-10-15): Claude Code never
+    titled six, and wrote the seventh's only title mid-file.
+
+    The working directory is read from the records that carry it, because it is
+    the only unambiguous answer to "which project was this": the directory a log
+    sits in encodes the path
     lossily, and for a subagent it does not encode it at all.
     """
     size = path.stat().st_size
@@ -109,7 +119,63 @@ def _summary(path: Path) -> tuple[str | None, str | None]:
                 custom = record["customTitle"].strip()
             if cwd is None and isinstance(record.get("cwd"), str):
                 cwd = record["cwd"]
+    if not (custom or title) and size > HEAD_BYTES:
+        # Claude Code can stop rewriting `ai-title` (one 20 MB session wrote it once,
+        # 276 KB in): find the last title record anywhere, scanning bytes, not lines.
+        title = _last_title(path)
+    prompt = None if custom or title else _first_prompt(path)
+    if prompt:
+        cut = " ".join(prompt.split())
+        title = cut if len(cut) <= PROMPT_TITLE_CAP else cut[: PROMPT_TITLE_CAP - 1].rstrip() + "…"
     return custom or title, cwd
+
+
+def _first_prompt(path: Path) -> str | None:
+    with path.open("rb") as handle:
+        while handle.tell() < PROMPT_BYTES:
+            line = handle.readline()
+            if not line:
+                break
+            try:
+                record = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
+                continue
+            found = _prompt(record) if isinstance(record, dict) else None
+            if found:
+                return found
+    return None
+
+
+def _prompt(record: dict) -> str | None:
+    """The owner's own words in a user turn, with what the harness injected taken out."""
+    message = record.get("message")
+    if record.get("type") != "user" or not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    parts = [content] if isinstance(content, str) else [
+        p.get("text", "") for p in content or () if isinstance(p, dict) and p.get("type") == "text"]
+    text = INJECTED.sub("", "\n".join(p for p in parts if isinstance(p, str))).strip()
+    return text or None
+
+
+def _last_title(path: Path) -> str | None:
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        for key in (b'"customTitle"', b'"aiTitle"'):
+            at = data.rfind(key)
+            if at < 0:
+                continue
+            start = data.rfind(b"\n", 0, at) + 1
+            end = data.find(b"\n", at)
+            try:
+                record = json.loads(data[start : end if end >= 0 else len(data)])
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            name = record.get("customTitle") or record.get("aiTitle")
+            if isinstance(name, str) and name.strip():
+                return name.strip()
+    return None
 
 
 def _project(agent: str, path: Path, root: Path, cwd: str | None) -> str:

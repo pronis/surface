@@ -460,6 +460,31 @@ def test_a_symlink_out_of_the_store_is_not_trashed(stores, tmp_path, monkeypatch
     assert outside.exists()
 
 
+def test_a_title_written_mid_session_is_found_past_the_head_and_tail(stores):
+    # Claude Code wrote one ai-title 276 KB into a 20 MB session and never again.
+    claude, _ = stores
+    filler = {"type": "attachment", "blob": "x" * 4000}
+    write_jsonl(claude / "a" / "f8503e97.jsonl", [filler] * 10
+                + [{"type": "ai-title", "aiTitle": "Home page clock frame bug"}] + [filler] * 60)
+    assert transcripts.sessions()[0]["title"] == "Home page clock frame bug"
+
+
+def test_a_session_claude_never_titled_is_named_by_its_first_prompt(stores):
+    claude, _ = stores
+    write_jsonl(claude / "a" / "f8503e97.jsonl", [
+        {"type": "user", "message": {"role": "user", "content":
+            "<command-message>login</command-message>\n<command-args></command-args>"}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "text", "text": "<system-reminder>harness</system-reminder>"},
+            {"type": "text", "text": "  is there a way to secure this system so that people cannot "
+                                     "use a local model that is obliterated"}]}},
+        {"type": "user", "message": {"role": "user", "content": "a later prompt"}},
+    ])
+    title = transcripts.sessions()[0]["title"]
+    assert title.startswith("is there a way to secure this system")
+    assert len(title) <= transcripts.PROMPT_TITLE_CAP
+
+
 def test_a_rename_outranks_the_ai_title_written_after_it(stores):
     claude, _ = stores
     path = claude_session(claude, "a", "f8503e97")

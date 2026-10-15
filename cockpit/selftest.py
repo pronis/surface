@@ -4720,6 +4720,15 @@ def main() -> int:
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:
             return fail(f"the regenerate button did not ask for a new text: {BRIEF_ASKS}")
+        # The regenerate's answer redraws the reflection, box and all: wait until it
+        # has landed (the pencil hides while the text is pending) or, on a busy box,
+        # it arrives after the pencil's click and takes the open box away.
+        settled = until(lambda: cdp.evaluate(
+            "(() => !document.getElementById('reflection-edit').hidden"
+            " && document.getElementById('reflection-text').textContent)()"),
+            lambda v: v == BRIEF["dusk"]["text"], 10)
+        if settled != BRIEF["dusk"]["text"]:
+            return fail(f"the regenerated reflection never came back: {settled!r}")
         # The pencil opens the model's words in a box; Enter sends the owner's own,
         # Shift+Enter is a line break inside them, and markup stays text.
         cdp.evaluate("document.getElementById('reflection-edit').click()")

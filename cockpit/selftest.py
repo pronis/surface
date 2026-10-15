@@ -4558,8 +4558,8 @@ def main() -> int:
             " const inside = [...document.querySelectorAll('#cal-manage *')]"
             "  .filter((e) => e.checkVisibility())"
             "  .every((e) => e.getBoundingClientRect().right <= panel.right - 21);"
-            " return {plus: hit(q('#cal-plus')), form: !q('#cal-form').hidden, inside,"
-            "  go: q('#cal-form').hidden ? null : hit(q('.cal-go')),"
+            " return {plus: hit(q('#cal-plus')), form: !q('#cal-manage').hidden, inside,"
+            "  name: q('#cal-name').value, go: q('#cal-manage').hidden ? null : hit(q('.cal-go')),"
             "  rows: [...document.querySelectorAll('#cal-list .cal-row')]"
             "   .map((r) => r.textContent),"
             "  dels: [...document.querySelectorAll('#cal-list .cal-del')].map(hit),"
@@ -4574,7 +4574,7 @@ def main() -> int:
         for name, address in (("Work", "https://calendar.example/work.ics"),
                               ("Broken", "webcal://calendar.example/broken.ics")):
             cdp.evaluate(
-                "(() => { if (document.getElementById('cal-form').hidden)"
+                "(() => { if (document.getElementById('cal-manage').hidden)"
                 " document.getElementById('cal-plus').click();"
                 " const f = document.getElementById('cal-form').elements;"
                 f" f.name.value = {json.dumps(name)}; f.address.value = {json.dumps(address)};"
@@ -4585,25 +4585,28 @@ def main() -> int:
                 return fail(f"the added calendar {name!r} is not listed: {listed}")
         want = [{"type": "calendars.add", "name": "Work", "address": "https://calendar.example/work.ics"},
                 {"type": "calendars.add", "name": "Broken", "address": "webcal://calendar.example/broken.ics"}]
-        if CALENDAR_ASKS != want or listed["form"]:
-            return fail(f"the add form did not send its two adds and close: "
+        if CALENDAR_ASKS != want or not listed["form"] or listed["name"]:
+            return fail(f"the add form did not send its two adds and stay open, emptied: "
                         f"{CALENDAR_ASKS} {listed}")
         if (listed["rows"] != ["Work×calendar.example · fetched "
                                + listed["rows"][0].rsplit("fetched ", 1)[1],
                                "Broken×calendar.example · not fetched yetthe server answered 404"]
                 or not all(listed["dels"]) or not listed["inside"]):
             return fail(f"the calendar rows are wrong, covered or cross the panel edge: {listed}")
-        agenda_shot = shot.with_name("cockpit-agenda-calendars.png")
+        form_shot = shot.with_name("cockpit-agenda-calendars-form.png")
         cdp.evaluate("document.getElementById('cal-manage').scrollTop = 0")
         box = cdp.evaluate("(() => { const r = document.querySelector('[data-surface=\"agenda\"]')"
                            ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
                            " height: r.height, scale: 1}; })()")
-        agenda_shot.write_bytes(base64.b64decode(
-            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
-        cdp.evaluate("document.getElementById('cal-plus').click()")
-        cdp.evaluate("document.getElementById('cal-manage').scrollTop = 0")
-        form_shot = shot.with_name("cockpit-agenda-calendars-form.png")
         form_shot.write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        # Closed, the calendars take no line: only the + in the heading.
+        cdp.evaluate("document.getElementById('cal-plus').click()")
+        closed = cdp.evaluate(cal_js)
+        if closed["form"] or not closed["plus"]:
+            return fail(f"the + did not close the calendars box: {closed}")
+        agenda_shot = shot.with_name("cockpit-agenda-calendars.png")
+        agenda_shot.write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
         cdp.evaluate("document.getElementById('cal-plus').click()")
         cdp.evaluate("document.querySelector('#cal-list .cal-del').click()")
@@ -4621,6 +4624,8 @@ def main() -> int:
         empty = until(lambda: cdp.evaluate(cal_js), lambda c: not c["rows"], 5)
         if empty["rows"]:
             return fail(f"the last calendar was not removed: {empty}")
+        # Open, the box takes the panel's height from the day under it; the owner shuts it.
+        cdp.evaluate("document.getElementById('cal-plus').click()")
         print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.
@@ -4781,7 +4786,8 @@ def main() -> int:
         memory = until(lambda: cdp.evaluate(
             "(() => ({shown: !document.getElementById('memory').hidden,"
             " agenda: !document.getElementById('agenda-list').hidden,"
-            " heading: document.querySelector('[data-surface=\"agenda\"] h2').textContent.trim(),"
+            " heading: document.querySelector('[data-surface=\"agenda\"] h2')"
+            ".firstChild.textContent.trim(),"
             " load: document.getElementById('memory-load').textContent,"
             " texts: [...document.querySelectorAll('#memory-list .memory-text')]"
             "  .map((e) => e.textContent),"

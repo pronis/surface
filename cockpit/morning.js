@@ -721,7 +721,6 @@ function renderAgenda(today) {
   };
   const events = today?.events || [];
   const tasks = today?.tasks || [];
-  if (events.length) items.push(node("li", "mail-section", "Calendar"));
   for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`, e.suggested ? " suggested" : "");
   if (tasks.length) items.push(node("li", "mail-section", "Due"));
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
@@ -862,7 +861,8 @@ function applyPhase() {
   const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk && !viewDate;
-  $("cal-manage").hidden = $("agenda-list").hidden;
+  $("cal-plus").hidden = $("agenda-list").hidden;
+  if ($("cal-plus").hidden) $("cal-manage").hidden = true;
   if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";
   $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;

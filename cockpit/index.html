@@ -698,15 +698,10 @@ try {
   <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
        come (agenda.py); it rides in the same morning.read as the mail. -->
   <section class="panel mail agenda" data-surface="agenda">
-    <h2>Agenda</h2>
-    <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
+    <h2>Agenda <button id="cal-plus" type="button" class="cal-plus" title="Calendars: add one by its iCal address, or remove one" aria-expanded="false" aria-controls="cal-manage">+</button></h2>
     <!-- The calendars HAI OS keeps beside Thunderbird's (calendars.js, calendars.py). -->
-    <div id="cal-manage" class="cal-manage">
-      <div class="cal-head">
-        <span>Calendars</span>
-        <button id="cal-plus" type="button" class="cal-plus" title="Add a calendar by its iCal address" aria-expanded="false">+</button>
-      </div>
-      <form id="cal-form" class="cal-form" autocomplete="off" hidden>
+    <div id="cal-manage" class="cal-manage" hidden>
+      <form id="cal-form" class="cal-form" autocomplete="off">
         <input id="cal-name" name="name" required maxlength="60" placeholder="Name" aria-label="Calendar name">
         <input name="address" required maxlength="2000" placeholder="iCal address (https:// or webcal://)" aria-label="iCal address">
         <button type="submit" class="cal-go">Add</button>
@@ -714,6 +709,7 @@ try {
       <p id="cal-status" class="cal-status" aria-live="polite"></p>
       <ul id="cal-list" class="cal-list"></ul>
     </div>
+    <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
     <!-- Under the day: events prospect-event found, apart from the calendar, each
          to accept or refuse; then the accepted ones still to come (prospects.py). -->
     <ol id="suggest-list" class="mail-list suggest-list" hidden></ol>

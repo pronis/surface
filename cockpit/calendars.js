@@ -1,6 +1,6 @@
 /* The calendars HAI OS keeps itself, managed from the Morning page's Agenda panel
-   (src/hai_surface/calendars.py). The panel lists them under its "Calendars" line; the
-   "+" opens an inline form (a name and an iCal address); each row removes in two clicks.
+   (src/hai_surface/calendars.py). The "+" in the panel's heading opens the form (a name and
+   an iCal address) above the list of them; each row removes in two clicks.
 
    Wire shape:
      <- morning.read's today.calendars: [{id, name, host, fetched, error}]
@@ -76,11 +76,9 @@ export function calendarsListed(value) {
   }
   setStatus("");
   if (adding) {
-    // The new row carries its own fetch error, if any; the form has done its job.
+    // The new row carries its own fetch error, if any; the form is ready for another.
     adding = false;
     $("cal-form").reset();
-    $("cal-form").hidden = true;
-    $("cal-plus").setAttribute("aria-expanded", "false");
   }
   renderCalendars(value?.calendars);
   send({ type: "morning" }); // the day's events now include (or lose) this calendar's
@@ -89,8 +87,8 @@ export function calendarsListed(value) {
 export function initCalendars(sendFn) {
   send = sendFn;
   $("cal-plus").onclick = () => {
-    const open = $("cal-form").hidden;
-    $("cal-form").hidden = !open;
+    const open = $("cal-manage").hidden;
+    $("cal-manage").hidden = !open;
     $("cal-plus").setAttribute("aria-expanded", String(open));
     if (open) $("cal-name").focus();
   };

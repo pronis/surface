@@ -3539,7 +3539,8 @@ def main() -> int:
             hover_box(label)
         again = hover_box(labels[0])
         if again != first_box:
-            return fail(f"previewing every entry changed the first one's box: {first_box} then {again}")
+            return fail(f"previewing every entry changed the first one's box: "
+                        f"{first_box} then {again}")
         entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Past sessions')"), lambda r: r, 5)
         if not entry:
             return fail(f"'Past sessions' is listed but its own entry never resolved: {labels}")

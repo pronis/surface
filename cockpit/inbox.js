@@ -7,7 +7,7 @@
 
    Wire shapes (src/hai_surface/inbox.py), every answer a private CUSTOM frame:
      -> {"type":"inbox"}                                   <- inbox.read View
-     -> {"type":"inbox.prefs", apps:[{name, on, draft}], people:[str], read_clears?:bool}   <- inbox.read
+     -> {"type":"inbox.prefs", apps:[{name, on, draft}], people:[str], read_clears?:bool, tab_count?:bool}   <- inbox.read
      -> {"type":"inbox.draft", id, text}   the owner's edit  <- inbox.read
      -> {"type":"inbox.redraft", id}       a fresh draft, announced by inbox.changed
      -> {"type":"inbox.done", id, how:"replied"|"dismissed", text?}       <- inbox.read
@@ -109,6 +109,7 @@ function openApp(thread) {
 }
 
 let readClears = true; // the last view's choice, sent back with every prefs save
+let tabCount = true; // the same, for the waiting count on the page tab
 
 function savePrefs(apps, people) {
   note("saving…");
@@ -117,6 +118,7 @@ function savePrefs(apps, people) {
     apps: apps.map((a) => ({ name: a.name, on: !!a.on, draft: !!a.draft })),
     people,
     read_clears: readClears,
+    tab_count: tabCount,
   });
 }
 
@@ -185,7 +187,14 @@ function renderPrefs(view) {
   cbox.onchange = () => { readClears = cbox.checked; savePrefs(view.apps || [], people); };
   clears.title = "A chat you have read in Messages or on your phone leaves Waiting on you, even if you did not answer. Off, it stays until you answer or dismiss it.";
   clears.append(cbox, node("span", null, "Reading clears it"));
-  host.replaceChildren(node("p", "inbox-hint", "Messages from these people go first."), chips, form, clears);
+  const counts = node("label", "inbox-switch");
+  const tbox = node("input");
+  tbox.type = "checkbox";
+  tbox.checked = tabCount;
+  tbox.onchange = () => { tabCount = tbox.checked; badge(last?.waiting ?? 0); savePrefs(view.apps || [], people); };
+  counts.title = "Show how many conversations are waiting on the tab of the page that holds the Inbox.";
+  counts.append(tbox, node("span", null, "Count on the page tab"));
+  host.replaceChildren(node("p", "inbox-hint", "Messages from these people go first."), chips, form, clears, counts);
 }
 
 function messages(thread) {
@@ -358,7 +367,7 @@ function badge(count) {
   for (const b of document.querySelectorAll("#modes button[data-mode]")) {
     const page = pages.find((p) => p.id === b.dataset.mode);
     const holds = page?.items.some((it) => it.surface === "inbox");
-    if (holds && count > 0) {
+    if (holds && count > 0 && tabCount) {
       b.dataset.waiting = String(count);
       b.title = `${window.HaiLayout.pageDescription?.(page) || ""} ${count} waiting in the Inbox.`.trim();
     } else if (b.dataset.waiting) {
@@ -407,6 +416,7 @@ export function inboxRead(value) {
     return;
   }
   last = value;
+  tabCount = value.tab_count !== false; // before badge(), which a paint may wait behind
   note(value.draft_enabled === false
     ? "The local model is not answering, so no reply is being drafted; you can still write one."
     : "");

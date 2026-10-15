@@ -1618,7 +1618,7 @@ class Gateway:
         kind, thread = message.get("type"), message.get("id")
         if kind == "inbox.prefs":
             self.inbox.save_prefs(message.get("apps"), message.get("people"),
-                                  message.get("read_clears"))
+                                  message.get("read_clears"), message.get("tab_count"))
         elif kind == "inbox.draft":
             self.inbox.edit(thread, message.get("text"))
         elif kind == "inbox.redraft":

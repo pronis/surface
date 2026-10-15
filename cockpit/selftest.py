@@ -3430,6 +3430,37 @@ def main() -> int:
         # The legs below work on the cockpit page, where this leg started.
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click(); null")
 
+        # Switching pages in edit mode removes and makes widgets, which fires
+        # GridStack's "change"; edit.js once synced that into the page being
+        # LEFT, replacing its items with the new page's and saving them.
+        page_items = ("JSON.stringify(Object.fromEntries(['setup', 'cockpit'].map(id => "
+                      "[id, window.HaiLayout.pages.find(p => p.id === id).items])))")
+
+        def go_page(mode: str) -> str | None:
+            cdp.evaluate(f"document.querySelector('#modes button[data-mode=\"{mode}\"]')"
+                         ".click(); null")
+            landed = until(lambda: cdp.evaluate(
+                "document.body.dataset.mode + ':' + !!window.HaiLayout.placing"),
+                lambda v: v == f"{mode}:false", 5)
+            until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
+            return None if landed == f"{mode}:false" else f"never settled on {mode}: {landed}"
+
+        flipped = cdp.evaluate(page_items)
+        snap = json.loads(flipped)
+        if not snap["setup"] or not snap["cockpit"]:
+            return fail(f"the gate layout gives setup/cockpit no items to compare: {flipped}")
+        for there, back in (("setup", "cockpit"), ("cockpit", "setup")):
+            missed = go_page(there) or go_page(back)
+            if missed:
+                return fail(missed)
+            now = cdp.evaluate(page_items)
+            if now != flipped:
+                return fail(f"switching to {there} and back in edit mode rewrote a page's "
+                            f"items: before {flipped}, after {now}")
+        missed = go_page("cockpit")
+        if missed:
+            return fail(missed)
+
         # Phase 4: deleting a panel must leave every other one exactly where
         # it was (float:true) — the owner's hard requirement, checked against
         # every other item's own gs-x/gs-y rather than trusted by eye.
@@ -3785,6 +3816,21 @@ def main() -> int:
         if not prefs or hai_os != {"name": "HAI OS", "on": True, "draft": False} \
                 or prefs[-1]["people"] != ["Grace"]:
             return fail(f"switching HAI OS on sent no inbox.prefs: {prefs}")
+        # "Count on the page tab" unticked: the tab's count goes at once, and the
+        # choice leaves with the next inbox.prefs. Read in the click's own turn, before
+        # the fake gateway's answer (which carries no choice) repaints.
+        sent = len(prefs)
+        untab = cdp.evaluate(
+            "(() => { const box = [...document.querySelectorAll('#inbox-people .inbox-switch')]"
+            ".find(l => l.textContent === 'Count on the page tab')?.querySelector('input');"
+            " if (!box || !box.checked) return 'missing or unticked';"
+            " box.click(); return document.querySelector('#modes button[data-mode=\"board\"]')"
+            "?.dataset.waiting || null; })()")
+        prefs = until(lambda: [f for f in inbox_frames if f["type"] == "inbox.prefs"],
+                      lambda v: len(v) > sent, 5)
+        if untab is not None or len(prefs) <= sent or prefs[-1].get("tab_count") is not False:
+            return fail(f"unticking Count on the page tab left the count or sent no choice: "
+                        f"{untab!r} {prefs[-1:]}")
         edited = "See you Friday at 8 <3"
         cdp.evaluate("(() => { const r = document.querySelector("
                      "'#inbox-list .inbox-card[data-id=\"7\"] .inbox-reply');"

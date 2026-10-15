@@ -773,6 +773,14 @@ def test_reading_clears_defaults_on_and_survives_a_prefs_save_that_omits_it(box)
     assert box.prefs()["read_clears"] is False and box.view()["read_clears"] is False
 
 
+def test_tab_count_defaults_on_and_survives_a_prefs_save_that_omits_it(box):
+    assert box.prefs()["tab_count"] is True and box.view()["tab_count"] is True
+    box.save_prefs([], [], tab_count=False)
+    box.save_prefs([], ["Ana"], True)
+    assert box.prefs()["tab_count"] is False and box.view()["tab_count"] is False
+    assert box.prefs()["read_clears"] is True
+
+
 def test_a_thread_that_moved_on_meanwhile_is_not_closed(box, clock):
     tid = box.take(note("Signal", "Ana", "hi", cinny="/direct/%21r/"))
     last = box.waiting_rooms()[0][2]

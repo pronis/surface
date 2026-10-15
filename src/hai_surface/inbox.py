@@ -32,7 +32,9 @@ message of his own newer than the thread's last incoming one marks it replied.
 `prefs.json` also holds `read_clears` (default true, the cockpit's "Reading clears
 it"): a bridged thread whose room's newest message the owner has read in Cinny or on
 his phone is closed as dismissed, since he saw it and did not answer. False keeps it
-waiting until he answers. A new message reopens it either way.
+waiting until he answers. A new message reopens it either way. `tab_count` (default
+true, "Count on the page tab") is whether the page tab holding the panel shows the
+waiting count.
 """
 
 from __future__ import annotations
@@ -415,7 +417,8 @@ class Inbox:
             raw = {}
         apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
         people = [p for p in raw.get("people") or [] if isinstance(p, str)]
-        return {"apps": apps, "people": people, "read_clears": raw.get("read_clears") is not False}
+        return {"apps": apps, "people": people, "read_clears": raw.get("read_clears") is not False,
+                "tab_count": raw.get("tab_count") is not False}
 
     def _about_path(self) -> Path:
         return self.root / "about.json"
@@ -695,7 +698,8 @@ class Inbox:
                        "drafted_upto = CASE WHEN ? THEN 0 ELSE drafted_upto END WHERE id = ?",
                        (self._clock(), redraft, row["id"]))
 
-    def save_prefs(self, apps: object, people: object, read_clears: object = None) -> None:
+    def save_prefs(self, apps: object, people: object, read_clears: object = None,
+                   tab_count: object = None) -> None:
         if not isinstance(apps, list) or not isinstance(people, list):
             raise ValueError("inbox.prefs needs apps and people lists")
         chosen = {}
@@ -710,9 +714,12 @@ class Inbox:
         self.root.mkdir(parents=True, exist_ok=True)
         path = self._prefs_path()
         tmp = path.with_suffix(".tmp")
+        kept = self.prefs()
         tmp.write_text(json.dumps({"apps": chosen, "people": names[:MAX_PEOPLE],
                                 "read_clears": (read_clears if isinstance(read_clears, bool)
-                                                else self.prefs()["read_clears"])}, indent=2),
+                                                else kept["read_clears"]),
+                                "tab_count": (tab_count if isinstance(tab_count, bool)
+                                              else kept["tab_count"])}, indent=2),
                        encoding="utf-8")
         tmp.replace(path)
 
@@ -811,7 +818,8 @@ class Inbox:
                                         key=lambda t: (not t["priority"], t["first_at"]))
         return {"waiting": len(waiting), "threads": threads,
                 "apps": self._apps(prefs, seen), "people": prefs["people"],
-                "read_clears": prefs["read_clears"], "draft_enabled": draft_enabled}
+                "read_clears": prefs["read_clears"], "tab_count": prefs["tab_count"],
+                "draft_enabled": draft_enabled}
 
     def _open_of(self, row) -> dict:
         if row["app"] == MESSAGES_APP or row["cinny"]:

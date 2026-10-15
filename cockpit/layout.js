@@ -209,6 +209,10 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
+    // In edit mode every removeWidget/makeWidget below fires GridStack's
+    // "change" while edit.js still holds the page being left: syncing then
+    // wrote the new page's first panels over the old page's items.
+    window.HaiLayout.placing = true;
     // Drop every placed item before laying out the new page: removeWidget's
     // second argument keeps the element (app.js/snapshot.js/terminal.js hold
     // it by id), and float:true means the drop leaves no compaction behind
@@ -236,6 +240,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       if (el.classList.contains("band")) bandText(el, item);
       put(el, item);
     }
+    window.HaiLayout.placing = false;
     // GridStack's own class, kept as the mark that a page is placed: it is
     // what gridstack.min.css positions items under, and style.css keeps every
     // panel invisible until it is there.

@@ -3447,8 +3447,16 @@ def main() -> int:
 
         flipped = cdp.evaluate(page_items)
         snap = json.loads(flipped)
-        if not snap["setup"] or not snap["cockpit"]:
-            return fail(f"the gate layout gives setup/cockpit no items to compare: {flipped}")
+        if not snap["setup"] or not snap["cockpit"] or len(snap["setup"]) < 2:
+            return fail(f"the gate layout gives setup/cockpit too few items to compare: {flipped}")
+        # GridStack only fires "change" when a placement moves another panel, so
+        # each page's second panel is put on its first one's cell in memory: the
+        # pile-up pushes one of them, which is what a real page does with a
+        # stale or crowded layout. The snapshot is taken after that.
+        cdp.evaluate("(() => { for (const id of ['setup', 'cockpit']) {"
+                     " const it = window.HaiLayout.pages.find(p => p.id === id).items;"
+                     " it[1].x = it[0].x; it[1].y = it[0].y; } })()")
+        flipped = cdp.evaluate(page_items)
         for there, back in (("setup", "cockpit"), ("cockpit", "setup")):
             missed = go_page(there) or go_page(back)
             if missed:
@@ -3457,7 +3465,11 @@ def main() -> int:
             if now != flipped:
                 return fail(f"switching to {there} and back in edit mode rewrote a page's "
                             f"items: before {flipped}, after {now}")
-        missed = go_page("cockpit")
+        # Put the two pages back as the fixture had them for the legs below.
+        cdp.evaluate(f"(() => {{ const s = {json.dumps(snap)};"
+                     " for (const id of ['setup', 'cockpit'])"
+                     " window.HaiLayout.pages.find(p => p.id === id).items = s[id]; })()")
+        missed = go_page("setup") or go_page("cockpit")
         if missed:
             return fail(missed)
 
@@ -3505,6 +3517,29 @@ def main() -> int:
         labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
         if not labels or "Past sessions" not in labels:
             return fail(f"the picker did not reopen on the same '+': {labels}")
+        # A surface outside #grid (the Messages overlay) once ghosted into the
+        # engine on preview, so every later preview fitted 1x1: hover every
+        # entry, then the first again, and its box must not have changed.
+        if "Messages" in labels:
+            return fail(f"the picker offers the Messages overlay, which is not a panel: {labels}")
+        preview_box = ("(() => { const el = document.querySelector('.edit-preview');"
+                       " return el && [el.getAttribute('gs-w'), el.getAttribute('gs-h')]; })()")
+
+        def hover_box(label):
+            at = until(lambda: cdp.evaluate(f"({PICK_ENTRY})({json.dumps(label)})"), lambda r: r, 5)
+            if not at:
+                return None
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
+            return until(lambda: cdp.evaluate(preview_box), lambda v: v, 3)
+
+        first_box = hover_box(labels[0])
+        if not first_box:
+            return fail(f"hovering '{labels[0]}' previewed nothing: {first_box}")
+        for label in labels[1:]:
+            hover_box(label)
+        again = hover_box(labels[0])
+        if again != first_box:
+            return fail(f"previewing every entry changed the first one's box: {first_box} then {again}")
         entry = until(lambda: cdp.evaluate(f"({PICK_ENTRY})('Past sessions')"), lambda r: r, 5)
         if not entry:
             return fail(f"'Past sessions' is listed but its own entry never resolved: {labels}")

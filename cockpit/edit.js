@@ -91,7 +91,7 @@
     // guard is needed since showPage() calls removeWidget/makeWidget on every
     // page switch made in edit mode.
     g.on("change", () => {
-      if (!body.dataset.edit || !currentPage || preview) return;
+      if (!body.dataset.edit || !currentPage || preview || window.HaiLayout.placing) return;
       syncItems(currentPage);
       persistSoon();
     });
@@ -338,7 +338,10 @@
   function availableSurfaces() {
     if (!currentPage) return [];
     const placed = new Set(currentPage.items.map((it) => it.surface));
-    return [...document.querySelectorAll("[data-surface]:not(.band)")]
+    // Grid children only: the Messages overlay lives in a <dialog>, and
+    // GridStack's removeWidget no-ops on an element outside the grid, so its
+    // preview left a ghost node that shrank every later preview to one cell.
+    return [...gridEl.querySelectorAll(":scope > [data-surface]:not(.band)")]
       .filter((el) => !placed.has(el.dataset.surface))
       .map((el) => {
         const h2 = el.matches("h2") ? el : el.querySelector("h2");
@@ -408,8 +411,10 @@
     const { w, h } = fitBox(cell);
     el.hidden = false;
     el.classList.add("edit-preview");
-    G().makeWidget(el, { x: cell.x, y: cell.y, w, h });
+    // Set before makeWidget: its "change" must see a preview, or the panel
+    // only hovered is synced into the page and saved.
     preview = el;
+    G().makeWidget(el, { x: cell.x, y: cell.y, w, h });
   }
 
   function dropPreview() {

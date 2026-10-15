@@ -9,6 +9,7 @@ import contextlib
 import hmac
 import json
 import logging
+import os
 import re
 import sqlite3
 import time
@@ -78,6 +79,10 @@ INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.
 # How long a conversation must stay quiet before its reply is drafted, so a burst
 # of messages is answered once rather than once per message.
 INBOX_SETTLE_S = 5.0
+# The notice map (`Gateway._matrix_notices`) kept across restarts: entries this old
+# or beyond this many (oldest first) are dropped.
+NOTICE_KEEP_S = 7 * 86400
+NOTICE_KEEP = 500
 
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
@@ -184,6 +189,11 @@ def _landed(question: str, result: dict) -> str:
     return f"{title} ({cited})."
 
 
+def notices_path() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "hai" / "matrix-notices.json"
+
+
 class _Client:
     __slots__ = ("queue", "desynced", "voice", "principal")
 
@@ -250,8 +260,10 @@ class Gateway:
         # Do not disturb (`dnd.py`): every notification is marked quiet while it is on.
         self.dnd = dnd.read()
         # Matrix event id -> the timestamp of its Messages notice, until it is read.
-        # shortcut: an event never read stays for the run; prune if a run ever lasts months.
-        self._matrix_notices: dict[str, float] = {}
+        # Kept in a file so a receipt after a restart still dims the row the replayed
+        # feed brought back. The dot is not rebuilt: it counts what is unread now.
+        self._notices_path = notices_path()
+        self._matrix_notices: dict[str, float] = self._load_notices()
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -1435,10 +1447,39 @@ class Gateway:
         await self.emit(events)
         if event_id:
             self._matrix_notices[event_id] = events[0]["timestamp"]
+            self._save_notices()
             self._matrix_dot.add(event_id)
             await self.set_matrix_unread(len(self._matrix_dot))
         # `who` is the sender's localpart: a bridge's ghost names its network (inbox.py).
         await self._inbox_take({**data, "summary": summary, "body": body, "sender": who})
+
+    def _load_notices(self) -> dict[str, float]:
+        try:
+            raw = json.loads(self._notices_path.read_text())
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            logger.warning("matrix notice map unreadable, started empty: %s", exc)
+            return {}
+        if not isinstance(raw, dict):
+            logger.warning("matrix notice map is not an object, started empty")
+            return {}
+        return {e: float(k) for e, k in raw.items()
+                if isinstance(e, str) and isinstance(k, (int, float)) and not isinstance(k, bool)}
+
+    def _save_notices(self) -> None:
+        """Prune, then write by temp file and rename. A disk that refuses costs the
+        persistence, never the notice."""
+        cutoff = time.time() - NOTICE_KEEP_S
+        newest = sorted(((k, e) for e, k in self._matrix_notices.items() if k >= cutoff))
+        self._matrix_notices = {e: k for k, e in newest[-NOTICE_KEEP:]}
+        tmp = self._notices_path.with_suffix(".tmp")
+        try:
+            self._notices_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(self._matrix_notices))
+            tmp.replace(self._notices_path)
+        except OSError as exc:
+            logger.warning("matrix notice map not saved: %s", exc)
 
     async def matrix_opened(self, client: _Client) -> None:
         """The owner opened Messages: everything until now counts as seen for the dot.
@@ -1452,6 +1493,7 @@ class Gateway:
         are seen, by the same `notification.seen` key a click on the row sends."""
         for eid in sorted(event_ids & self._matrix_notices.keys()):
             key = self._matrix_notices.pop(eid)
+            self._save_notices()
             await self.emit([event(AG.CUSTOM, self.translator.session_id,
                                    name="notification.seen", value={"key": key})])
         self._matrix_dot -= event_ids

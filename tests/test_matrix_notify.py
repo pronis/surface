@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 
 import httpx
 import pytest
 
-from hai_surface import matrix_notify
+from hai_surface import gateway, matrix_notify
 from hai_surface.config import COCKPIT, SURFACE
 from hai_surface.gateway import Gateway, _Client
 from tests.test_models import config
@@ -588,3 +589,33 @@ async def test_a_desktop_notifications_chat_is_found_in_messages_by_name(chats):
     assert await matrix_notify.find_chat("signal", "Bo") == ""
     assert await matrix_notify.find_chat("signal", "Sam") == ""
     assert await matrix_notify.find_chat("signal", "Nobody") == ""
+
+
+async def test_a_receipt_after_a_restart_still_lets_the_old_notice_go(tmp_path):
+    first = Gateway(config())
+    cockpit = _Client(COCKPIT)
+    first._clients.add(cockpit)
+    await first.announce_message("friend", "a friend D", "hi", "$old")
+    key = cockpit.queue.get_nowait()["timestamp"]
+
+    second = Gateway(config())  # the restart: same state dir, new process
+    fresh = _Client(COCKPIT)
+    second._clients.add(fresh)
+    await second.matrix_read({"$old"})
+    assert [f["value"] for f in frames(fresh) if f.get("name") == "notification.seen"] == [
+        {"key": key}]
+    assert "$old" not in Gateway(config())._matrix_notices  # and it stays told
+
+
+async def test_the_notice_map_is_pruned_and_a_corrupt_file_starts_empty(tmp_path):
+    gw = Gateway(config())
+    now = time.time()
+    gw._matrix_notices = {"$ancient": now - gateway.NOTICE_KEEP_S - 10, "$new": now}
+    gw._save_notices()
+    assert list(Gateway(config())._matrix_notices) == ["$new"]
+    gw._matrix_notices = {f"$e{i}": now - i for i in range(gateway.NOTICE_KEEP + 5)}
+    gw._save_notices()
+    kept = Gateway(config())._matrix_notices
+    assert len(kept) == gateway.NOTICE_KEEP and "$e0" in kept and "$e504" not in kept
+    gw._notices_path.write_text("{not json")
+    assert Gateway(config())._matrix_notices == {}

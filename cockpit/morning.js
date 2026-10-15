@@ -451,14 +451,15 @@ function sizeRing() {
   c.parentElement.style.setProperty("--ring-x", `${centreX()}px`);
 }
 
-const radius = () => Math.max(40, Math.min(ring.w * 0.45, ring.h) * 0.22);
-// As high as the outer arcs (1.46r) allow: what the stage has left over falls below
-// the ring, where the quote and the text under it need it, not above.
-const centreY = () => Math.min(ring.h / 2, radius() * 1.46 + 8);
-// Right of centre, leaving the quote the left and the drawer handles their column;
-// an open drawer hides the quote, so the ring centres in what is left.
-const centreX = () => ($("dawn").classList.contains("drawer-open")
-  ? ring.w / 2 : Math.max(ring.w / 2, ring.w - radius() * 1.46 - 120));
+const drawerOpen = () => $("dawn").classList.contains("drawer-open");
+// As big as the stage's height allows (the outer arcs reach 1.46r), and narrow enough
+// to leave the handles their column and, with the drawer shut, the quote ~30% of it.
+const radius = () => Math.max(40, Math.min((ring.h - 16) / 2.92,
+  (ring.w * (drawerOpen() ? 1 : 0.7) - 200) / 3));
+const centreY = () => ring.h / 2;
+// Right of centre, leaving the quote the left and the handles (1.5r out, ~170px wide)
+// their column; an open drawer hides the quote, so the ring centres in what is left.
+const centreX = () => (drawerOpen() ? ring.w / 2 : Math.max(ring.w / 2, ring.w - radius() * 1.5 - 190));
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 

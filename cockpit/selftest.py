@@ -4485,6 +4485,17 @@ def main() -> int:
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
             "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
             " ring: document.getElementById('dawn-ring').width,"
+            # The ring fills the stage's height, the handles stand clear of its outer
+            # arcs (1.46r) and inside the stage, and the quote stops short of them.
+            " fit: (() => { const st = document.querySelector('.dawn-stage'),"
+            "  b = st.getBoundingClientRect(), css = getComputedStyle(st),"
+            "  r = parseFloat(css.getPropertyValue('--ring-r')),"
+            "  x = parseFloat(css.getPropertyValue('--ring-x')),"
+            "  hd = document.getElementById('drawer-handles').getBoundingClientRect(),"
+            "  q = document.getElementById('direction-quote').getBoundingClientRect();"
+            "  return {r, h: b.height, w: b.width, tall: r * 2.92 >= b.height * 0.5,"
+            "   clear: hd.left - b.left >= x + r * 1.46 && hd.right <= b.right + 1"
+            "    && q.right - b.left <= x - r * 1.46}; })(),"
             " head_music: document.getElementById('head-music').title,"
             " head_wired: typeof document.getElementById('head-music').onclick === 'function'"
             "  && document.getElementById('head-music').closest('#head-controls') !== null"
@@ -4497,6 +4508,9 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        if not (dawn["fit"]["tall"] and dawn["fit"]["clear"]):
+            return fail(f"the ring does not fill its stage, or the handles or the quote"
+                        f" overlap it: {dawn['fit']}")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \

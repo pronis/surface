@@ -439,11 +439,15 @@ function sizeRing() {
   c.width = Math.max(1, Math.round(box.width * dpr));
   c.height = Math.max(1, Math.round(box.height * dpr));
   ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // The clock sits inside the ring, sized from the same radius.
+  // The clock sits inside the ring, sized from the same radius and centred on it.
   c.parentElement.style.setProperty("--ring-r", `${radius()}px`);
+  c.parentElement.style.setProperty("--ring-d", `${centreY() * 2}px`);
 }
 
 const radius = () => Math.max(40, Math.min(ring.w, ring.h) * 0.32);
+// As high as the outer arcs (1.46r) allow: what the stage has left over falls below
+// the ring, where the quote and the text under it need it, not above.
+const centreY = () => Math.min(ring.h / 2, radius() * 1.46 + 8);
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
@@ -461,7 +465,7 @@ function draw(now) {
   drawnAt = now;
   const { ctx, w, h, levels } = ring;
   const cx = w / 2;
-  const cy = h / 2;
+  const cy = centreY();
   const r = radius();
   const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
   ctx.clearRect(0, 0, w, h);

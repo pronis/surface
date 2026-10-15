@@ -615,6 +615,11 @@ try {
         <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
     </div>
+    <!-- The day's quote (morning.js, brief.py), in the room the ring leaves under it. -->
+    <figure id="direction-quote" class="brief-quote" hidden>
+      <blockquote id="quote-text"></blockquote>
+      <figcaption id="quote-by"></figcaption>
+    </figure>
     <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
     <nav class="day-nav" aria-label="Day">
       <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
@@ -625,15 +630,11 @@ try {
     <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
          his own HAI_MORNING_LINKS (prospects.py links()). -->
     <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
-    <!-- The local model's direction for the day and the day's quote (morning.js, brief.py). -->
+    <!-- The local model's direction for the day (morning.js, brief.py). -->
     <div id="direction" class="brief" aria-live="polite">
       <p class="brief-text"><span id="direction-text"></span>
         <button id="direction-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
-      <figure id="direction-quote" class="brief-quote" hidden>
-        <blockquote id="quote-text"></blockquote>
-        <figcaption id="quote-by"></figcaption>
-      </figure>
     </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The prospecting drawer (prospects.js): Events to answer and the scored log, the graded News,

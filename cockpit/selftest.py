@@ -4470,6 +4470,17 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        # Idle, the ring repaints a handful of times a second, not every frame: each
+        # frame is a whole software repaint of the panel (measured 99% of a core at
+        # 60 draws/s under XWayland) and the keys queued behind it. Alive, though.
+        cdp.evaluate("window.__ringDraws = 0; const c = CanvasRenderingContext2D.prototype;"
+                     " const o = c.clearRect; c.clearRect = function (...a) {"
+                     " if (this.canvas.id === 'dawn-ring') window.__ringDraws++;"
+                     " return o.apply(this, a); }")
+        time.sleep(2)
+        draws = cdp.evaluate("window.__ringDraws")
+        if not 1 <= draws <= 12:
+            return fail(f"an idle Morning ring drew {draws} times in 2s, wanted 1 to 12")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] != "2 new since last night, across 2 inboxes.":

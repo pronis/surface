@@ -447,9 +447,18 @@ const radius = () => Math.max(40, Math.min(ring.w, ring.h) * 0.32);
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
+// With no music the ring only breathes and turns slowly: 5 frames a second carry it, and
+// every frame costs a whole software repaint of the panel (about 28 ms at scale 1.875, whatever it
+// draws), which is what the keys queued behind. Music or the wake sequence draws every frame.
+const QUIET_FRAME_MS = 200;
+let drawnAt = 0;
+
 function draw(now) {
   requestAnimationFrame(draw);
   if (!ring.ctx || !visible(ring.canvas) || document.hidden) return;
+  const booting = bootAt && now - bootAt < 1400;
+  if (!playing && !booting && now - drawnAt < QUIET_FRAME_MS) return;
+  drawnAt = now;
   const { ctx, w, h, levels } = ring;
   const cx = w / 2;
   const cy = h / 2;

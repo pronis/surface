@@ -30,6 +30,7 @@ afk_minutes = 10.0
 dial = "observer"
 spec_search_every_k = 6
 wrap_timeout_s = 120.0
+max_coding_sessions = 2
 
 [operator.agent]
 system_prompt = \"\"\"
@@ -59,7 +60,8 @@ def test_read_lists_jobs_in_running_order_with_their_last_pass(files, tmp_path):
     assert observe["status"] == "ran"
     assert [j["priority"] for j in view["jobs"]] == [0, 0]
     assert view["dream"] == {"dial": "observer", "afk_minutes": 10.0,
-                             "spec_search_every_k": 6, "wrap_timeout_s": 120.0}
+                             "spec_search_every_k": 6, "wrap_timeout_s": 120.0,
+                             "max_coding_sessions": 2}
 
 
 def test_switching_a_job_off_adds_one_line_under_its_own_header(files):
@@ -113,6 +115,8 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     assert open(dream).read() == DREAM, "the tracked file is never the owner's to dirty"
     assert Path(dream).with_name("dream.local.toml").read_text() == (
         "[operator.gates]\nspec_search_every_k = 3\nafk_minutes = 15.0\n")
+    view = save(jobs, dream, {"dream": {"max_coding_sessions": 4}})
+    assert view["dream"]["max_coding_sessions"] == 4
 
 
 @pytest.mark.parametrize("change", [
@@ -133,6 +137,8 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "repo": "/tmp/evil"},
     {"dream": {"afk_minutes": 0}},
     {"dream": {"afk_minutes": True}},
+    {"dream": {"max_coding_sessions": 0}},
+    {"dream": {"max_coding_sessions": 2.5}},
     {"dream": {"spec_search_every_k": 2.5}},
     {"dream": {"dial": "experimental"}},
     {"dream": {"cost_ceiling_usd": 5}},

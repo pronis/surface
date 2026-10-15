@@ -48,6 +48,7 @@ DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
     "afk_minutes": (float, 1, 1440),
     "spec_search_every_k": (int, 1, 1000),
     "wrap_timeout_s": (float, 1, 3600),
+    "max_coding_sessions": (int, 1, 99),
 }
 
 #: Written by `runner.py` beside the manifest on every pass.

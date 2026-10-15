@@ -31,6 +31,7 @@ const KNOBS = [
   ["afk_minutes", "away for (min)", "every job's afk gate"],
   ["spec_search_every_k", "spec search every", "dream ticks"],
   ["wrap_timeout_s", "wrap timeout (s)", "anneal wrap"],
+  ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work"],
 ];
 
 let send = null;
@@ -202,7 +203,7 @@ function render(view) {
   for (const [key, text, hint] of KNOBS) {
     const label = node("label", "job-knob");
     label.append(node("span", null, text),
-      field(view.dream?.[key], { type: "number", min: 1, step: key === "spec_search_every_k" ? 1 : "any", title: hint },
+      field(view.dream?.[key], { type: "number", min: 1, step: key === "spec_search_every_k" || key === "max_coding_sessions" ? 1 : "any", title: hint },
             (v) => v !== "" && save({ dream: { [key]: Number(v) } })));
     dream.append(label);
   }

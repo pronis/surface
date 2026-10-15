@@ -7,7 +7,7 @@
 
    Wire shapes (src/hai_surface/inbox.py), every answer a private CUSTOM frame:
      -> {"type":"inbox"}                                   <- inbox.read View
-     -> {"type":"inbox.prefs", apps:[{name, on, draft}], people:[str]}   <- inbox.read
+     -> {"type":"inbox.prefs", apps:[{name, on, draft}], people:[str], read_clears?:bool}   <- inbox.read
      -> {"type":"inbox.draft", id, text}   the owner's edit  <- inbox.read
      -> {"type":"inbox.redraft", id}       a fresh draft, announced by inbox.changed
      -> {"type":"inbox.done", id, how:"replied"|"dismissed", text?}       <- inbox.read
@@ -108,12 +108,15 @@ function openApp(thread) {
   }
 }
 
+let readClears = true; // the last view's choice, sent back with every prefs save
+
 function savePrefs(apps, people) {
   note("saving…");
   ask({
     type: "inbox.prefs",
     apps: apps.map((a) => ({ name: a.name, on: !!a.on, draft: !!a.draft })),
     people,
+    read_clears: readClears,
   });
 }
 
@@ -148,6 +151,7 @@ function renderPrefs(view) {
     ? apps.map((a) => appRow(a, view))
     : [node("li", "empty", "No app has sent a notification yet.")]));
 
+  readClears = view.read_clears !== false;
   const people = view.people || [];
   const host = $("inbox-people");
   const chips = node("div", "inbox-people-list");
@@ -174,7 +178,14 @@ function renderPrefs(view) {
     input.blur();
     savePrefs(view.apps || [], [...people, name]);
   };
-  host.replaceChildren(node("p", "inbox-hint", "Messages from these people go first."), chips, form);
+  const clears = node("label", "inbox-switch");
+  const cbox = node("input");
+  cbox.type = "checkbox";
+  cbox.checked = readClears;
+  cbox.onchange = () => { readClears = cbox.checked; savePrefs(view.apps || [], people); };
+  clears.title = "A chat you have read in Messages or on your phone leaves Waiting on you, even if you did not answer. Off, it stays until you answer or dismiss it.";
+  clears.append(cbox, node("span", null, "Reading clears it"));
+  host.replaceChildren(node("p", "inbox-hint", "Messages from these people go first."), chips, form, clears);
 }
 
 function messages(thread) {

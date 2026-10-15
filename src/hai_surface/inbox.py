@@ -27,8 +27,12 @@ owner's choices). Neither is synced: message text stays on the box that got it.
 A bridged thread (one with a Messages route) is also closed when the owner answers
 it somewhere else: every `$HAI_INBOX_REPLY_CHECK_S` seconds (default 60, read each
 time) the gateway looks at the newest message of each waiting thread's room, and a
-message of his own newer than the thread's last incoming one marks it replied. A
-read receipt alone closes nothing.
+message of his own newer than the thread's last incoming one marks it replied.
+
+`prefs.json` also holds `read_clears` (default true, the cockpit's "Reading clears
+it"): a bridged thread whose room's newest message the owner has read in Cinny or on
+his phone is closed as dismissed, since he saw it and did not answer. False keeps it
+waiting until he answers. A new message reopens it either way.
 """
 
 from __future__ import annotations
@@ -411,7 +415,7 @@ class Inbox:
             raw = {}
         apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
         people = [p for p in raw.get("people") or [] if isinstance(p, str)]
-        return {"apps": apps, "people": people}
+        return {"apps": apps, "people": people, "read_clears": raw.get("read_clears") is not False}
 
     def _about_path(self) -> Path:
         return self.root / "about.json"
@@ -660,13 +664,24 @@ class Inbox:
         """Close a thread the owner answered in another app. Only a thread still waiting
         and still at the `last_at` the caller looked at: a message that arrived since,
         or an action of his own, wins. True when it closed."""
+        return self._close(thread_id, last_at, "replied")
+
+    def read_elsewhere(self, rooms: Iterable[str]) -> int:
+        """Dismiss each waiting thread whose room the owner has read (`rooms`). Dismissed,
+        not replied: he saw it and said nothing, and the page shows the state by name."""
+        rooms = set(rooms)
+        return sum(self._close(thread, last_at, "dismissed")
+                   for thread, path, last_at in self.waiting_rooms()
+                   if matrix_notify.room_of(path) in rooms)
+
+    def _close(self, thread_id: int, last_at: float, state: str) -> bool:
         with self._db() as db:
             return db.execute(
-                "UPDATE threads SET state = 'replied', handled_at = ?, replied_text = NULL, "
+                "UPDATE threads SET state = ?, handled_at = ?, replied_text = NULL, "
                 "draft = NULL, edited = 0, draft_error = NULL, drafted_upto = "
                 "(SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread = ?) "
                 "WHERE id = ? AND state = 'waiting' AND last_at = ?",
-                (self._clock(), thread_id, thread_id, last_at)).rowcount == 1
+                (state, self._clock(), thread_id, thread_id, last_at)).rowcount == 1
 
     def reopen(self, thread_id: object) -> None:
         """Back to waiting, drafted again, unless the last word was the owner's own
@@ -680,7 +695,7 @@ class Inbox:
                        "drafted_upto = CASE WHEN ? THEN 0 ELSE drafted_upto END WHERE id = ?",
                        (self._clock(), redraft, row["id"]))
 
-    def save_prefs(self, apps: object, people: object) -> None:
+    def save_prefs(self, apps: object, people: object, read_clears: object = None) -> None:
         if not isinstance(apps, list) or not isinstance(people, list):
             raise ValueError("inbox.prefs needs apps and people lists")
         chosen = {}
@@ -695,7 +710,9 @@ class Inbox:
         self.root.mkdir(parents=True, exist_ok=True)
         path = self._prefs_path()
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"apps": chosen, "people": names[:MAX_PEOPLE]}, indent=2),
+        tmp.write_text(json.dumps({"apps": chosen, "people": names[:MAX_PEOPLE],
+                                "read_clears": (read_clears if isinstance(read_clears, bool)
+                                                else self.prefs()["read_clears"])}, indent=2),
                        encoding="utf-8")
         tmp.replace(path)
 
@@ -794,7 +811,7 @@ class Inbox:
                                         key=lambda t: (not t["priority"], t["first_at"]))
         return {"waiting": len(waiting), "threads": threads,
                 "apps": self._apps(prefs, seen), "people": prefs["people"],
-                "draft_enabled": draft_enabled}
+                "read_clears": prefs["read_clears"], "draft_enabled": draft_enabled}
 
     def _open_of(self, row) -> dict:
         if row["app"] == MESSAGES_APP or row["cinny"]:

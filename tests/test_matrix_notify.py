@@ -619,3 +619,21 @@ async def test_the_notice_map_is_pruned_and_a_corrupt_file_starts_empty(tmp_path
     assert len(kept) == gateway.NOTICE_KEEP and "$e0" in kept and "$e504" not in kept
     gw._notices_path.write_text("{not json")
     assert Gateway(config())._matrix_notices == {}
+
+
+def _n(room, ts, read, sender="@ana:box", kind="m.room.message"):
+    return {"room_id": room, "ts": ts, "read": read,
+            "event": {"type": kind, "sender": sender, "event_id": f"${room}{ts}"}}
+
+
+def test_a_room_whose_newest_message_is_read_is_read():
+    got = {"notifications": [_n("!a", 5, True), _n("!b", 9, False), _n("!b", 3, True),
+                             _n("!c", 7, False, sender="@friend:box"), _n("!c", 2, True)]}
+    assert got["notifications"]
+    # !b: newest unread beats an older read; !c: the owner's own message is ignored
+    assert matrix_notify.read_rooms(got, "@friend:box") == {"!a", "!c"}
+
+
+def test_no_notifications_read_no_rooms():
+    assert matrix_notify.read_rooms({}) == set()
+    assert matrix_notify.read_rooms({"notifications": []}) == set()

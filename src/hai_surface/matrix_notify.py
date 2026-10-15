@@ -35,8 +35,9 @@ Contract (the cockpit page relies on exactly this):
   localpart as well, which is all a socket other than the cockpit's is shown
   (gateway `announce_message`). Each poll hands `on_read` the event ids the server
   now reports read (the owner's receipt from Cinny or a phone), so the gateway lets
-  those notices go (`matrix_read`). The first poll after a start only sets the
-  watermark, so a restart does not replay old notices.
+  those notices go (`matrix_read`), and `on_rooms` the rooms whose newest message
+  from anyone else is read (`read_rooms`), which the Inbox may take as handled.
+  The first poll after a start only sets the watermark, so a restart does not replay old notices.
 - A message from a group is quiet (`quiet`): its room is not in the owner's `m.direct`
   and has no push rule `global/room/<room>` whose first action is `notify` (Cinny's "All
   Messages", which is how a group is made to pop up again; a muted room's rule has no
@@ -106,6 +107,21 @@ def read_ids(response: dict) -> set[str]:
     """Event ids of the notifications the owner has read since they arrived."""
     return {n["event"].get("event_id", "") for n in response.get("notifications") or []
             if n.get("read") and isinstance(n.get("event"), dict)} - {""}
+
+
+def read_rooms(response: dict, owner: str = "") -> set[str]:
+    """Rooms whose newest message from someone else the owner has read.
+
+    A room absent from the response says nothing, so it is never in the set."""
+    newest: dict[str, tuple[int, bool]] = {}
+    for n in response.get("notifications") or []:
+        ev = n.get("event") if isinstance(n.get("event"), dict) else {}
+        room = n.get("room_id") or ev.get("room_id") or ""
+        if room and ev.get("type") in KINDS and (ev.get("sender") or "") != owner:
+            ts = n.get("ts", 0)
+            if room not in newest or ts >= newest[room][0]:
+                newest[room] = (ts, bool(n.get("read")))
+    return {room for room, (_, read) in newest.items() if read}
 
 
 def localpart(user_id: str) -> str:
@@ -375,7 +391,8 @@ async def where(http: httpx.AsyncClient, base: str, owner: str,
 
 
 async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[None]],
-              on_read: Callable[[set[str]], Awaitable[None]]) -> None:
+              on_read: Callable[[set[str]], Awaitable[None]],
+              on_rooms: Callable[[set[str]], Awaitable[None]] | None = None) -> None:
     state, owner, cache, ruled = State(), "", {}, False
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
@@ -408,6 +425,7 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
                 response = got.json()
                 fresh = step(state, owner, response)
                 read = read_ids(response)
+                rooms = read_rooms(response, owner)
                 told = await notices(http, base, fresh, cache) if fresh else []
                 paths = await where(http, base, owner, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
@@ -415,3 +433,5 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
         for e, (who, summary, body), (path, hush) in zip(fresh, told, paths, strict=True):
             await on_message(who, summary, body, e.get("event_id", ""), path, hush)
         await on_read(read)
+        if on_rooms:
+            await on_rooms(rooms)

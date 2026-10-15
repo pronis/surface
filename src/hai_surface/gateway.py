@@ -1499,6 +1499,17 @@ class Gateway:
         self._matrix_dot -= event_ids
         await self.set_matrix_unread(len(self._matrix_dot))
 
+    async def matrix_rooms_read(self, rooms: set[str]) -> None:
+        """Rooms whose newest message the owner read elsewhere: close their waiting
+        threads when the Inbox's `read_clears` choice is on. Pushes only when something
+        closed, as `inbox_replies_once` does."""
+        try:
+            if rooms and self.inbox.prefs()["read_clears"] and await asyncio.to_thread(
+                    self.inbox.read_elsewhere, rooms):
+                await self._inbox_push()
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("inbox: read check stopped: %s", exc)
+
     # -- the Inbox (inbox.py) -----------------------------------------------
 
     async def _inbox_take(self, data: dict) -> None:
@@ -1606,7 +1617,8 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not use the inbox")
         kind, thread = message.get("type"), message.get("id")
         if kind == "inbox.prefs":
-            self.inbox.save_prefs(message.get("apps"), message.get("people"))
+            self.inbox.save_prefs(message.get("apps"), message.get("people"),
+                                  message.get("read_clears"))
         elif kind == "inbox.draft":
             self.inbox.edit(thread, message.get("text"))
         elif kind == "inbox.redraft":

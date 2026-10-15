@@ -717,6 +717,62 @@ async def test_a_look_that_closes_nothing_pushes_nothing(monkeypatch):
     assert sent == []
 
 
+async def test_reading_the_room_elsewhere_dismisses_the_thread_with_one_push():
+    gw = Gateway(config())
+    _routed(gw)
+    sent = []
+    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
+    await gw.matrix_rooms_read({"!r:box"})
+    assert waiting(gw.inbox) == [] and sent == [1]
+    assert [t["state"] for t in gw.inbox.view()["threads"]] == ["dismissed"]
+
+
+async def test_with_reading_clears_off_a_read_room_stays_waiting():
+    gw = Gateway(config())
+    _routed(gw)
+    gw.inbox.save_prefs([], [], False)
+    sent = []
+    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
+    await gw.matrix_rooms_read({"!r:box"})
+    assert len(waiting(gw.inbox)) == 1 and sent == []
+
+
+async def test_a_read_look_that_closes_nothing_pushes_nothing():
+    gw = Gateway(config())
+    gw.inbox.take(note("Signal", "Bea", "hi"))  # no route
+    _routed(gw, room="/direct/%21other%3Abox/")
+    sent = []
+    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
+    await gw.matrix_rooms_read({"!r:box"})
+    await gw.matrix_rooms_read(set())
+    assert len(waiting(gw.inbox)) == 2 and sent == []
+
+
+async def test_a_new_message_reopens_a_thread_closed_by_reading(clock=None):
+    gw = Gateway(config())
+    _routed(gw)
+    await gw.matrix_rooms_read({"!r:box"})
+    assert waiting(gw.inbox) == []
+    gw.inbox.take(note("Signal", "Ana", "again?", cinny="/direct/%21r%3Abox/"))
+    assert len(waiting(gw.inbox)) == 1
+
+
+def test_a_thread_the_owner_handled_meanwhile_is_not_closed_again_by_reading(box):
+    tid = box.take(note("Signal", "Ana", "hi", cinny="/direct/%21r%3Abox/"))
+    last = box.waiting_rooms()[0][2]
+    box.done(tid, "replied", "ok")
+    assert box.replied_elsewhere(tid, last) is False
+    assert box.read_elsewhere({"!r:box"}) == 0
+    assert box.view()["threads"][0]["state"] == "replied"
+
+
+def test_reading_clears_defaults_on_and_survives_a_prefs_save_that_omits_it(box):
+    assert box.prefs()["read_clears"] is True
+    box.save_prefs([], [], False)
+    box.save_prefs([], ["Ana"])
+    assert box.prefs()["read_clears"] is False and box.view()["read_clears"] is False
+
+
 def test_a_thread_that_moved_on_meanwhile_is_not_closed(box, clock):
     tid = box.take(note("Signal", "Ana", "hi", cinny="/direct/%21r/"))
     last = box.waiting_rooms()[0][2]

@@ -1164,8 +1164,9 @@ function setHref(a, url) {
 }
 
 // The two dots under the face (index.html #tailnet), re-asked every minute.
-// A click opens the person's Forgejo activity (tailnet.py): the owner for the
-// server dot, and for the other one whoever is online, else the newest committer.
+// A click opens the person's Forgejo activity (tailnet.py): the owner's for the
+// server dot, the newest other committer's for the other one. A tailnet login
+// names no Forgejo account, so being online does not pick whose.
 function renderTailnet(v) {
   const box = $("tailnet");
   box.hidden = !v || !!v.error;
@@ -1185,7 +1186,7 @@ function renderTailnet(v) {
     `${c.who} committed ${sinceEpoch(Date.parse(c.at) / 1000)} in ${c.repo}: ${c.subject}`);
   others.title = [...nodes, ...commits].join("\n");
   setHref(server, v.server.forgejo);
-  setHref(others, (v.others.find((n) => n.online) || (v.commits || [])[0] || v.others[0])?.forgejo);
+  setHref(others, (v.commits || [])[0]?.forgejo);
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
 

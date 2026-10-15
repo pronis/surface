@@ -261,11 +261,13 @@ TAILNET = {"on": False}
 TAILNET_VIEW = {
     "server": {"name": "hai", "known": True, "online": True, "last_seen": None,
                "forgejo": "https://forge.test/owner?tab=activity"},
-    "others": [{"who": "away", "host": "lap", "online": False, "last_seen": None,
-                "forgejo": "https://forge.test/away?tab=activity"},
-               {"who": "here", "host": "pc", "online": True, "last_seen": None,
-                "forgejo": "https://forge.test/here?tab=activity"}],
-    "commits": [],
+    "others": [{"who": "here", "host": "pc", "online": True, "last_seen": None}],
+    "commits": [{"who": "Newest", "repo": "hai-os", "at": "2026-10-15T09:00:00+00:00",
+                 "sha": "b" * 40, "subject": "newer",
+                 "forgejo": "https://forge.test/newest?tab=activity"},
+                {"who": "Older", "repo": "hai-os", "at": "2026-10-14T09:00:00+00:00",
+                 "sha": "a" * 40, "subject": "older",
+                 "forgejo": "https://forge.test/older?tab=activity"}],
 }
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
@@ -6147,7 +6149,7 @@ def main() -> int:
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
 
         # The tailnet dots link to each person's Forgejo activity: the server dot
-        # to the owner's, the other to whoever is online, not the first listed.
+        # to the owner's, the other to the newest other committer's.
         TAILNET["on"] = True
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
@@ -6158,7 +6160,7 @@ def main() -> int:
             " [a.id, a.getAttribute('href'), a.target]) : null; })()"), bool, 5)
         TAILNET["on"] = False
         if dots != [["tailnet-server", "https://forge.test/owner?tab=activity", "_blank"],
-                    ["tailnet-others", "https://forge.test/here?tab=activity", "_blank"]]:
+                    ["tailnet-others", "https://forge.test/newest?tab=activity", "_blank"]]:
             return fail(f"the tailnet dots do not link to Forgejo activity: {dots!r}")
 
         # The second open of the cockpit paints the layout the gateway last

@@ -1,0 +1,38 @@
+"""The `inbox-drafts` background job: draft a reply for every waiting Inbox thread.
+
+Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's venv.
+Drafts the threads of every app ticked in the Inbox menu, whatever its Instant draft
+switch says (that switch is the gateway's immediate path), each thread at most once
+per run, then exits. The page sees the drafts on its next inbox read. A draft that
+fails is filed on its thread (the page offers Try again) and does not fail the run.
+Prints one line.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+
+from hai_surface import gateway, inbox
+from hai_surface.config import SURFACE, Config, token_for
+
+
+async def run(box: inbox.Inbox, token: str) -> int:
+    """How many threads were drafted. A failed draft is filed on its thread and is not
+    retried; a thread still moving is left for the next run."""
+    tried: set[int] = set()
+    while (job := box.next_draft(collected=True, skip=tried)) is not None:
+        tried.add(job["id"])
+        if job["quiet_s"] >= gateway.INBOX_SETTLE_S:
+            await inbox.draft_thread(box, job, token)
+    return len(tried)
+
+
+def main() -> int:
+    token = token_for(Config.from_env().tokens, SURFACE)
+    print(f"inbox-drafts: {asyncio.run(run(inbox.Inbox(), token))} waiting threads looked at")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

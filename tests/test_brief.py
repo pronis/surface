@@ -16,6 +16,15 @@ class Calls(list):
         return [c for c in self if c["system"].startswith(system)]
 
 
+AT_DESK = {"active_s": 3600, "apps": [["brave", 3000]], "titles": []}
+
+
+@pytest.fixture
+def desk(monkeypatch):
+    """An hour at the desk, so the evening has a day to reflect on."""
+    monkeypatch.setattr(day, "activity", lambda start, end=None: AT_DESK)
+
+
 @pytest.fixture
 def box(monkeypatch, tmp_path):
     """No state dir, no files, no mail, no repositories: every source is faked."""
@@ -104,13 +113,13 @@ def test_a_failure_is_one_plain_line_and_is_not_cached(box, monkeypatch, tmp_pat
     assert brief.read("tok", "dawn", now=NOW)["error"] == "the local model returned no text"
 
 
-def test_the_model_cannot_restructure_the_journal_note(box, monkeypatch):
+def test_the_model_cannot_restructure_the_journal_note(box, desk, monkeypatch):
     monkeypatch.setattr(brief, "chat", lambda *a: "## Journal\n- fake heading\n\nSecond line.")
     assert brief.read("tok", "dusk", now=NOW)["text"] == "Journal\nfake heading\nSecond line."
 
 
 @pytest.mark.parametrize("part", brief.PARTS)
-def test_each_element_of_the_text_keeps_its_own_line(box, monkeypatch, part):
+def test_each_element_of_the_text_keeps_its_own_line(box, desk, monkeypatch, part):
     monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")
     # The 4B model often writes every sentence on one line: the split is the code's.
     monkeypatch.setattr(brief, "chat", lambda *a: "Last night you wrote X. a friend is at 12:00!\n\n"
@@ -137,13 +146,13 @@ def test_the_journal_note_carries_the_reflection_only_when_there_is_one(box, tmp
     assert "Ignored" not in (folder / "2026-10-07.md").read_text()
 
 
-def test_the_dusk_reflection_is_what_the_journal_reads_back(box):
+def test_the_dusk_reflection_is_what_the_journal_reads_back(box, desk):
     assert brief.reflection(NOW) is None
     brief.read("tok", "dusk", now=NOW)
     assert brief.reflection(NOW) == "Start with the gate."
 
 
-def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box):
+def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box, desk):
     brief.read("tok", "dusk", now=NOW)
     answer = brief.edit("dusk", "  My own words.  ", now=NOW)
     assert answer == {"part": "dusk", "date": "2026-10-07", "text": "My own words.",
@@ -154,6 +163,26 @@ def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box):
     assert brief.read("tok", "dusk", now=NOW)["text"] == "My own words."
     assert len(box) == calls
     assert brief.edit("dawn", "Mine.", now=NOW)["quote"]["text"]
+
+
+def test_after_midnight_the_evening_is_the_day_before_and_written_once(box, desk):
+    late = EVENING.replace(day=8, hour=0, minute=2)
+    first = brief.read("tok", "dusk", now=late)
+    assert first["date"] == "2026-10-07" and not first["cached"]
+    assert brief.cached("2026-10-08") == {}
+    calls = len(box)
+    # Kept from the evening before: no second writing, at 02:00 or by 18:00 the day before.
+    assert brief.read("tok", "dusk", now=late.replace(hour=2))["cached"]
+    assert brief.read("tok", "dusk", now=EVENING)["text"] == first["text"]
+    assert len(box) == calls
+    assert brief.edit("dusk", "Mine.", now=late)["date"] == "2026-10-07"
+    assert brief.reflection(EVENING) == "Mine."
+
+
+def test_a_day_with_nothing_recorded_asks_no_model_and_keeps_nothing(box):
+    answer = brief.read("tok", "dusk", now=EVENING)
+    assert answer["text"] == brief.NOTHING_RECORDED
+    assert box == [] and brief.reflection(EVENING) is None
 
 
 @pytest.mark.parametrize(("part", "text"), [("noon", "x"), ("dusk", "   "), ("dusk", None),
@@ -391,7 +420,7 @@ def test_the_mail_stage_reads_only_unread_mail_of_the_last_day(box, monkeypatch)
 
 
 @pytest.mark.parametrize("part", brief.PARTS)
-def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, monkeypatch, part):
+def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, desk, monkeypatch, part):
     monkeypatch.delenv(brief.WEEKEND_ENV, raising=False)
     final = {"dawn": brief.DAWN_SYSTEM, "dusk": brief.DUSK_SYSTEM}[part]
     monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")

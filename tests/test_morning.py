@@ -115,7 +115,7 @@ def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
                               "today": {"events": [], "tasks": [], "calendars": []},
                               "weather": None,
                               "prospects": {"pending": [], "accepted": []},
-                              "links": [{"label": "Calendar", "drawer": "calendar"}]}
+                              "links": []}
 
 
 def test_an_inbox_renamed_to_a_free_name_is_still_read(tmp_path):

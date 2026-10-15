@@ -610,17 +610,21 @@ try {
       <canvas id="dawn-ring" aria-hidden="true"></canvas>
       <div class="dawn-core">
         <button id="dawn-clock" class="dawn-clock" type="button">--:--</button>
-        <!-- The graded news of the day, beside the clock (prospects.js); the clock's own click is the morning sequence. -->
-        <button id="news-open" class="news-open" type="button" aria-expanded="false" aria-controls="news-drawer" title="Today's graded news">News</button>
+        <!-- The drawer's three tabs, beside the clock (prospects.js); the clock's own click is the morning sequence. -->
+        <div id="drawer-handles" class="drawer-handles">
+          <button id="events-open" class="news-open" type="button" data-tab="events" aria-expanded="false" aria-controls="news-drawer" title="Events to answer and the scored log">Prospects</button>
+          <button id="news-open" class="news-open" type="button" data-tab="news" aria-expanded="false" aria-controls="news-drawer" title="Today's graded news">News</button>
+          <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
+        </div>
         <p id="dawn-date" class="dawn-date"></p>
         <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
+      <!-- The day's quote (morning.js, brief.py), left of the ring; an open drawer takes its room. -->
+      <figure id="direction-quote" class="brief-quote" hidden>
+        <blockquote id="quote-text"></blockquote>
+        <figcaption id="quote-by"></figcaption>
+      </figure>
     </div>
-    <!-- The day's quote (morning.js, brief.py), in the room the ring leaves under it. -->
-    <figure id="direction-quote" class="brief-quote" hidden>
-      <blockquote id="quote-text"></blockquote>
-      <figcaption id="quote-by"></figcaption>
-    </figure>
     <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
     <nav class="day-nav" aria-label="Day">
       <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
@@ -681,7 +685,12 @@ try {
   <section class="panel mail" data-surface="mail">
     <h2>Mail <span id="mail-synced" class="mail-synced"></span></h2>
     <!-- The Inbox's threads still waiting on the owner (morning.read's `inbox`,
-         kept fresh by inbox.js); a row opens that thread in the Inbox panel. -->
+         kept fresh by inbox.js); a row opens that thread in the Inbox panel.
+         Two toggles show it, the mail, or both (morning.js showMailTab). -->
+    <div id="mail-tabs" class="reader-tabs mail-tabs" role="group" aria-label="Lists shown" hidden>
+      <button type="button" class="reader-tab on" aria-pressed="true" data-tab="mail">Mail</button>
+      <button type="button" class="reader-tab" aria-pressed="false" data-tab="waiting">Waiting on you</button>
+    </div>
     <ol id="waiting-list" class="mail-list waiting-list" hidden></ol>
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
     <ol id="day-list" class="mail-list day-list" hidden></ol>

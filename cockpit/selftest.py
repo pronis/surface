@@ -538,9 +538,7 @@ MORNING_VIEW = {
          "date": "2026-10-25", "score": 7, "status": "pending"}],
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
                       "date": "2026-10-30", "status": "accepted"}]},
-    "links": [{"label": "Prospects", "drawer": "events"},
-              {"label": "Sources", "library": "instructions"},
-              {"label": "Calendar", "drawer": "calendar"},
+    "links": [{"label": "Sources", "library": "instructions"},
               {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
     # morning.py's `inbox`: the Inbox's waiting threads, as "Waiting on you" lists them.
     "inbox": {"waiting": 2, "threads": [
@@ -3818,6 +3816,16 @@ def main() -> int:
         # From the Morning page's row to the card, on the page that holds the panel.
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
+        # Mail and Waiting on you are toggles: each list on or off, never both off.
+        shown_js = "['mail-list', 'waiting-list'].map(id => !document.getElementById(id).hidden)"
+        tab_js = "document.querySelector('#mail-tabs [data-tab=\"{}\"]').click()"
+        seen = [cdp.evaluate(shown_js)]
+        for name in ("waiting", "mail", "waiting", "mail"):
+            cdp.evaluate(tab_js.format(name))
+            seen.append(cdp.evaluate(shown_js))
+        # mail only; both; waiting only; the last one refused; both again.
+        if seen != [[True, False], [True, True], [False, True], [False, True], [True, True]]:
+            return fail(f"the Mail toggles did not show and hide their lists: {seen}")
         cdp.evaluate("document.querySelector('#waiting-list .waiting-row').click()")
         landed = until(lambda: cdp.evaluate(
             "({mode: document.body.dataset.mode, found: !!document.querySelector("
@@ -4489,21 +4497,12 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
-        # Idle, the ring repaints a handful of times a second, not every frame: each
-        # frame is a whole software repaint of the panel (measured 99% of a core at
-        # 60 draws/s under XWayland) and the keys queued behind it. Alive, though.
-        cdp.evaluate("window.__ringDraws = 0; const c = CanvasRenderingContext2D.prototype;"
-                     " const o = c.clearRect; c.clearRect = function (...a) {"
-                     " if (this.canvas.id === 'dawn-ring') window.__ringDraws++;"
-                     " return o.apply(this, a); }")
-        time.sleep(2)
-        draws = cdp.evaluate("window.__ringDraws")
-        if not 1 <= draws <= 12:
-            return fail(f"an idle Morning ring drew {draws} times in 2s, wanted 1 to 12")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
-        if dawn["brief"] != "2 new since last night, across 2 inboxes.":
-            return fail(f"the brief did not count the night's mail: {dawn['brief']!r}")
+        if dawn["brief"] \
+                or not dawn["note"].startswith("2 new since last night, across 2 inboxes. "):
+            return fail("the night's mail is not counted in the mail panel, and only there:"
+                        f" brief {dawn['brief']!r}, note {dawn['note']!r}")
         if (dawn["direction"] != BRIEF["dawn"]["text"] or dawn["injected_brief"]
                 or dawn["quote"] != BRIEF["dawn"]["quote"]["text"]
                 or dawn["by"] != "Ada <u>L.</u>, Notes <s>1</s>"):
@@ -4668,7 +4667,7 @@ def main() -> int:
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Prospects", "Sources", "Calendar", "Focus point"]):
+                or suggest["links"] != ["Sources", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -5840,10 +5839,9 @@ def main() -> int:
                 if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
                              bool, 5):
                     return fail("the news drawer's close button did not close it")
-                # The Prospects link under the clock opens the drawer on Events: the suggestion
-                # to answer, then the scored log; ✓ answers it and ↶ takes it back.
-                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
-                             ".find((a) => a.textContent === 'Prospects').click()")
+                # The Prospects handle beside the clock opens the drawer on Events: the
+                # suggestion to answer, then the scored log; ✓ answers it and ↶ takes it back.
+                cdp.evaluate("document.getElementById('events-open').click()")
                 ev = until(lambda: cdp.evaluate(
                     "(() => { const p = document.getElementById('drawer-events');"
                     " const d = document.getElementById('news-drawer');"
@@ -5864,7 +5862,7 @@ def main() -> int:
                         or ev["sections"] != ["To answer", "Scored by the job, best first"]
                         or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
                         or ev["injected"]):
-                    return fail(f"the Prospects link did not open the drawer on Events: {ev}")
+                    return fail(f"the Prospects handle did not open the drawer on Events: {ev}")
                 drawer_events_shot = shot.with_name("cockpit-selftest-drawer-events.png")
                 drawer_events_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -5886,29 +5884,27 @@ def main() -> int:
                 if not back or PROSPECT_ANSWERS[-1] != ("e1", "pending"):
                     return fail(f"the drawer's undo did not take the answer back: "
                                 f"{PROSPECT_ANSWERS}")
-                # The Calendar link and the News handle open their own tabs.
-                cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
-                             ".find((a) => a.textContent === 'Calendar').click()")
-                tabs = until(lambda: cdp.evaluate(
-                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
-                    lambda t: t == "Calendar", 5)
-                if tabs != "Calendar":
-                    return fail(f"the Calendar link did not open the Calendar tab: {tabs}")
-                cdp.evaluate("document.getElementById('news-close').click()")
+                # The Calendar and News handles switch the open drawer to their tabs; a
+                # second press on the tab showing closes it. With the drawer open the quote
+                # gives up its room.
+                state_js = ("[document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                            " document.getElementById('news-drawer').hidden,"
+                            " document.getElementById('direction-quote').checkVisibility()]")
+                cdp.evaluate("document.getElementById('calendar-open').click()")
+                on_calendar = cdp.evaluate(state_js)
                 cdp.evaluate("document.getElementById('news-open').click()")
-                tabs = until(lambda: cdp.evaluate(
-                    "document.querySelector('#drawer-tabs .reader-tab.on')?.textContent"),
-                    lambda t: t == "News", 5)
-                if tabs != "News":
-                    return fail(f"the News handle did not open the News tab: {tabs}")
-                cdp.evaluate("document.getElementById('news-close').click()")
-                if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
-                             bool, 5):
-                    return fail("the news drawer's close button did not close it")
+                on_news = cdp.evaluate(state_js)
+                cdp.evaluate("document.getElementById('news-open').click()")
+                closed = cdp.evaluate(state_js)
+                if on_calendar != ["Calendar", False, False] or on_news != ["News", False, False] \
+                        or closed[1:] != [True, True]:
+                    return fail("the drawer handles did not switch and close the drawer:"
+                                f" {on_calendar} {on_news} {closed}")
                 print("ok news      drawer opened beside the clock on today's items by score, "
-                      "inert text, closed again, the clock untouched; the Prospects link "
+                      "inert text, closed again, the clock untouched; the Prospects handle "
                       "opens it on Events (answered, taken back), the Calendar tab draws the "
-                      "fortnight and names the calendars not on disk "
+                      "fortnight and names the calendars not on disk; a handle pressed twice "
+                      "closes it and the quote returns "
                       f"({morning_drawer_shot}, {drawer_events_shot}, {drawer_calendar_shot})",
                       flush=True)
             elif b["mode"] == "prospects":

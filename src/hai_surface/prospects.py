@@ -200,7 +200,8 @@ def _uri(vault: Path, relative: str) -> str:
 
 
 def links() -> list[dict]:
-    """The row under the clock: the drawer's links, Focus point, then the owner's own."""
+    """The row under the clock: Sources, Focus point, then the owner's own; the drawer's
+    tabs have their own buttons beside the clock."""
     vault = notes.root()
     out = []
     where = folder()
@@ -209,12 +210,9 @@ def links() -> list[dict]:
         if not view.exists():
             # A view he edits in Obsidian is his from then on: written once, never again.
             view.write_text(BASE.format(folder=where.name), encoding="utf-8")
-        # The view is the owner's to open in Obsidian; the cockpit's link opens its own drawer.
-        out.append({"label": "Prospects", "drawer": "events"})
         # The notes steering the jobs open in the cockpit's library, where they save.
         if (where / "Profile").is_dir():
             out.append({"label": "Sources", "library": "instructions"})
-    out.append({"label": "Calendar", "drawer": "calendar"})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):

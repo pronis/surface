@@ -406,7 +406,7 @@ printf '%s\n' 'HAI_TASKS_FILE=~/notes/Tasks.md' 'HAI_WEATHER_LAT=50.85' 'HAI_WEA
 ```
 
 **The briefing.** Under the greeting the local model writes two to four
-sentences of direction for the day, and the page shows a quote beneath it
+sentences of direction for the day, and the page shows a quote left of the clock
 (`src/hai_surface/brief.py`). The model is the local one (`hai-local`, Nemotron
 Nano behind llama-server), reached through hai-context as the `surface`
 principal and never with an escalation header, so it cannot reach a paid model
@@ -446,7 +446,14 @@ Only numbers are read from its answer, so a message written to steer the model
 can at most change the order. The ranking is cached in
 `~/.local/state/hai/brief/mail.json` against the list it was made from, so the
 model runs again only when new mail arrives; until it answers, or when it
-cannot, the panel stays newest first.
+cannot, the panel stays newest first. While a conversation in the Inbox waits
+for an answer, two toggles at the top of the panel show the mail, the threads
+*Waiting on you*, or both; the choice is kept in the page's local storage. The
+night's count ("2 new since last night") heads the note under the list.
+
+**The drawer beside the clock.** Three buttons right of the clock, Prospects,
+News and Calendar, open the side drawer on that tab; pressing the one already
+showing closes it. The quote gives the drawer its room while it is open.
 
 **Personal mail before the rest.** Each message also carries `personal`, read
 off its headers with no model (`morning.personal`): 2 for a person writing to

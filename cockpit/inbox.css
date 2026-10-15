@@ -103,6 +103,8 @@
   color: var(--bg); background: var(--warn); pointer-events: none;
 }
 
-/* The Morning page's "Waiting on you", above the mail (morning.js renderWaiting). */
-.waiting-list { flex: none; overflow: visible; margin-bottom: 8px; }
+/* The Morning page's "Waiting on you", a tab beside the mail (morning.js renderWaiting);
+   it scrolls like the mail list it replaces. */
+.mail-tabs { flex: none; margin: 0 21px 8px 10px; }
+.mail-tabs[hidden] { display: none; }
 .waiting-app { flex: none; }

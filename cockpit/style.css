@@ -508,7 +508,9 @@ body[data-mode="board"] .hero { max-height: none; }
    as the panel did, so a child that scrolls on its own (the activity list,
    the transcript) still does and this one never overflows. */
 .panel-body {
-  flex: 1; min-height: 0; overflow: auto;
+  /* Stretched: in a centring panel (Today) it shrank to its widest line, and the
+     ring with it. */
+  flex: 1; min-height: 0; overflow: auto; align-self: stretch;
   display: flex; flex-direction: column; align-items: inherit;
 }
 /* A palette jump lands the eye here; the panel itself, never its rows. */

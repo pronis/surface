@@ -125,10 +125,11 @@ const PHASE_KEY = "hai.phase";
 // text the box was last filled from or saved as.
 const DRAFT_KEY = "hai.journal.draft";
 const BASE_KEY = "hai.journal.base";
+// Which of the Mail panel's lists are switched on ("mail", "waiting" or "both")
+// survives a reload.
+const MAIL_TAB_KEY = "hai.mail-tab";
 const DUSK_HOUR = 17;
 const REFRESH_MS = 5 * 60 * 1000;
-// Older than this, the brief says Thunderbird has not fetched in a while.
-const STALE_MS = 3 * 3600 * 1000;
 const MAIL_ROWS = 14;
 // Commits listed per repository in the evening; the rest are counted.
 const DAY_COMMITS = 6;
@@ -169,6 +170,11 @@ let journalConflict = false;
 let journalTimer = 0;
 // Set once inbox.js has announced a thread list: fresher than morning.read's `inbox`.
 let inboxLive = false;
+// The Mail panel's lists switched on: each a toggle, at least one on. Stacked
+// unconditionally, a long waiting list squeezed the mail to nothing; both on,
+// they share the height and each scrolls.
+let mailTab = ["waiting", "both"].includes(stored(MAIL_TAB_KEY)) ? stored(MAIL_TAB_KEY) : "mail";
+const tabOn = (tab, name) => tab === "both" || tab === name;
 const JOURNAL_IDLE_MS = 1500;
 const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
@@ -442,29 +448,25 @@ function sizeRing() {
   // The clock sits inside the ring, sized from the same radius and centred on it.
   c.parentElement.style.setProperty("--ring-r", `${radius()}px`);
   c.parentElement.style.setProperty("--ring-d", `${centreY() * 2}px`);
+  c.parentElement.style.setProperty("--ring-x", `${centreX()}px`);
 }
 
-const radius = () => Math.max(40, Math.min(ring.w, ring.h) * 0.32);
+const radius = () => Math.max(40, Math.min(ring.w * 0.45, ring.h) * 0.22);
 // As high as the outer arcs (1.46r) allow: what the stage has left over falls below
 // the ring, where the quote and the text under it need it, not above.
 const centreY = () => Math.min(ring.h / 2, radius() * 1.46 + 8);
+// Right of centre, leaving the quote the left and the drawer handles their column;
+// an open drawer hides the quote, so the ring centres in what is left.
+const centreX = () => ($("dawn").classList.contains("drawer-open")
+  ? ring.w / 2 : Math.max(ring.w / 2, ring.w - radius() * 1.46 - 120));
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
-
-// With no music the ring only breathes and turns slowly: 5 frames a second carry it, and
-// every frame costs a whole software repaint of the panel (about 28 ms at scale 1.875, whatever it
-// draws), which is what the keys queued behind. Music or the wake sequence draws every frame.
-const QUIET_FRAME_MS = 200;
-let drawnAt = 0;
 
 function draw(now) {
   requestAnimationFrame(draw);
   if (!ring.ctx || !visible(ring.canvas) || document.hidden) return;
-  const booting = bootAt && now - bootAt < 1400;
-  if (!playing && !booting && now - drawnAt < QUIET_FRAME_MS) return;
-  drawnAt = now;
   const { ctx, w, h, levels } = ring;
-  const cx = w / 2;
+  const cx = centreX();
   const cy = centreY();
   const r = radius();
   const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
@@ -562,24 +564,20 @@ function ago(ms) {
   return h < 36 ? `${h} hours ago` : `${Math.round(h / 24)} days ago`;
 }
 
-function brief(mail) {
-  const accounts = mail?.accounts || [];
-  if (!mail?.profile && !accounts.length) return "No mail account is connected yet — the mail panel can add one.";
-  const offline = accounts.filter((a) => a.offline);
-  if (!offline.length) return "No inbox can be read yet — the mail panel says why.";
+// The night's mail in one line, at the head of the mail panel's note; the list
+// itself and the note's other lines say why when no inbox can be read.
+function mailSummary(mail) {
+  const offline = (mail?.accounts || []).filter((a) => a.offline);
+  if (!offline.length) return "";
   const cut = overnightCutoff();
   const fresh = offline.flatMap((a) => a.messages.map((m) => ({ ...m, account: a.name })))
     .filter((m) => m.date && new Date(m.date) >= cut);
   const inboxes = new Set(fresh.map((m) => m.account)).size;
-  let line = !fresh.length
+  // The heading's "fetched … ago" already says how old Thunderbird's copy is.
+  return !fresh.length
     ? "Nothing new in the mail since last night."
     : `${fresh.length} new since last night${inboxes > 1 ? `, across ${inboxes} inboxes` : ""}`
       + `${fresh.some((m) => m.read) ? `, ${fresh.filter((m) => !m.read).length} still unread` : ""}.`;
-  // Only Thunderbird's cache goes stale; the engine's accounts are read live.
-  const cached = offline.filter((a) => a.source !== "engine");
-  const newest = Math.max(0, ...cached.map((a) => Date.parse(a.synced) || 0));
-  if (cached.length && Date.now() - newest > STALE_MS) line += ` Thunderbird last fetched ${ago(Date.now() - newest)}.`;
-  return line;
 }
 
 function renderMail(mail) {
@@ -639,6 +637,7 @@ function renderMail(mail) {
   const newest = Math.max(0, ...offline.map((a) => Date.parse(a.synced) || 0));
   $("mail-synced").textContent = newest ? `fetched ${ago(Date.now() - newest)}` : "";
   $("mail-note").textContent = [
+    mailSummary(mail),
     refused.length
       ? `${refused.map((a) => a.name).join(", ")} refused the login: add ${refused.length > 1 ? "them" : "it"} `
         + "again below with a new app password."
@@ -654,7 +653,7 @@ function renderMail(mail) {
 }
 
 /* "Waiting on you": the Inbox's threads nobody has answered yet, one line each
-   (app · who · how long · the last message), above the mail. morning.read
+   (app · who · how long · the last message), a toggle beside the mail. morning.read
    carries them as `inbox`; inbox.js re-announces them on every change (hai:inbox)
    so the list never waits for this page's own refresh. A click opens the
    thread in the Inbox panel, on whichever page holds it. Strangers' text:
@@ -662,10 +661,12 @@ function renderMail(mail) {
 function renderWaiting(inbox) {
   const list = $("waiting-list");
   const threads = inbox?.threads || [];
-  list.hidden = !(inbox?.waiting > 0) || !threads.length;
-  if (list.hidden) { list.replaceChildren(); return; }
+  const waiting = inbox?.waiting > 0 && threads.length;
+  $("mail-tabs").querySelector('[data-tab="waiting"]').textContent =
+    waiting ? `Waiting on you · ${inbox.waiting}` : "Waiting on you";
+  if (!waiting) { list.replaceChildren(); showMailTab(); return; }
   const more = inbox.waiting - threads.length;
-  const items = [node("li", "mail-section", `Waiting on you · ${inbox.waiting}`)];
+  const items = [];
   threads.forEach((t, i) => {
     const li = node("li", "mail-row new waiting-row");
     li.style.setProperty("--i", String(i));
@@ -686,6 +687,34 @@ function renderWaiting(inbox) {
   });
   if (more > 0) items.push(node("li", "mail-note", `and ${more} more in the Inbox`));
   list.replaceChildren(...items);
+  showMailTab();
+}
+
+// The toggles appear only while something waits; in the evening the day list
+// replaces the mail, so only the waiting toggle stays.
+function showMailTab() {
+  const dusk = document.body.dataset.phase === "dusk";
+  const waiting = $("waiting-list").childElementCount > 0;
+  const tab = waiting ? mailTab : "mail";
+  $("mail-tabs").hidden = !waiting;
+  $("mail-tabs").querySelector('[data-tab="mail"]').hidden = dusk;
+  $("waiting-list").hidden = !waiting || !tabOn(tab, "waiting");
+  $("mail-list").hidden = dusk || !tabOn(tab, "mail");
+  for (const b of $("mail-tabs").children) {
+    b.classList.toggle("on", tabOn(tab, b.dataset.tab));
+    b.setAttribute("aria-pressed", String(tabOn(tab, b.dataset.tab)));
+  }
+}
+
+// One toggle flipped; switching off the only list on is refused, so the morning panel never
+// empties (in the evening the day list is always there).
+function toggleMailTab(name) {
+  const other = name === "mail" ? "waiting" : "mail";
+  const on = { [name]: !tabOn(mailTab, name), [other]: tabOn(mailTab, other) };
+  if (!on.mail && !on.waiting) return;
+  mailTab = on.mail && on.waiting ? "both" : on.mail ? "mail" : "waiting";
+  store(MAIL_TAB_KEY, mailTab);
+  showMailTab();
 }
 
 // shortcut: a refused mark shows nothing; the row turns unread again on the next
@@ -826,19 +855,10 @@ function libraryLink(l) {
 }
 
 // A link naming a drawer tab opens the prospecting drawer there (prospects.js).
-function drawerLink(l) {
-  const a = node("a", "dawn-link", l.label);
-  a.href = "#";
-  a.onclick = (e) => {
-    e.preventDefault();
-    document.dispatchEvent(new CustomEvent("hai:prospects-drawer", { detail: l.drawer }));
-  };
-  return a;
-}
 
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => l.drawer ? drawerLink(l) : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
+  nav.replaceChildren(...(links || []).map((l) => l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
   nav.hidden = !nav.childElementCount;
 }
 
@@ -849,7 +869,7 @@ function applyPhase() {
   document.body.dataset.phase = p;
   const dusk = p === "dusk";
   $("journal").hidden = !dusk;
-  $("mail-list").hidden = dusk;
+  showMailTab();
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
   $("mail-add").hidden = dusk;
@@ -1051,7 +1071,7 @@ function mailToday(mail) {
 
 function renderBrief() {
   if (phase() === "dawn") {
-    if (last) $("dawn-brief").textContent = brief(last.mail);
+    $("dawn-brief").textContent = "";
     return;
   }
   if (!lastDay) { $("dawn-brief").textContent = "Gathering the day…"; return; }
@@ -1206,6 +1226,9 @@ export function initMorning(sendFn) {
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
   document.addEventListener("hai:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
+  for (const b of $("mail-tabs").children) {
+    b.onclick = () => toggleMailTab(b.dataset.tab);
+  }
 
   const slider = $("deck-volume");
   slider.value = String(volume());

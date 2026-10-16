@@ -176,8 +176,8 @@ def _unstamp(line: str) -> tuple[str, str | None]:
 def compose(front: str, owner: str, sections: dict[str, str],
             stamps: dict[str, str] | None = None) -> str:
     """The note in its order: front matter, the owner's objective, the owner's
-    journal, then the machine's sections, ours in their order and then any other tagged one as it came, each
-    heading with the time its section was written. The journal heading is written
+    journal, then the machine's sections, ours in their order and then any other
+    tagged one as it came, each heading with the time its section was written. The journal heading is written
     even while it is empty, so the morning's note already has the place to write in."""
     stamps = stamps or {}
 

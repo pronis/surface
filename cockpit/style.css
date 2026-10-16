@@ -234,6 +234,17 @@ h1 span { color: var(--dim); }
    the page's own ground so a light-blue theme does not open a dark list. */
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
 .model-pick:has(.model-select:disabled) { opacity: .55; }
+/* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
+   a local model generating pulses, and another
+   process holding the card is amber. Hover text is the title (tip.js). */
+.gpu-dot {
+  flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 50%;
+  background: var(--dim); opacity: .25;
+}
+.gpu-dot[data-state="idle"] { background: rgb(var(--teal)); opacity: .75; }
+.gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; animation: gpu-pulse 1s ease-in-out infinite; }
+.gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
+@keyframes gpu-pulse { 50% { transform: scale(1.5); box-shadow: 0 0 12px var(--glow); } }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */

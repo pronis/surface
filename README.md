@@ -257,6 +257,18 @@ directly. The pick lives on the gateway (`models` reads the menu,
 `model.select` changes it, both the cockpit principal's alone, and a restart
 falls back to local).
 
+**The GPU dot** sits just left of the model menu and shows what the NVIDIA card
+is doing, read from sysfs and `/proc` (`gpu.py`) and never from the card: opening
+`/dev/nvidia*`, NVML or `nvidia-smi` would wake a suspended card, and keeping it
+asleep is the point. Near-invisible grey is the card off (runtime-suspended, or
+no card); steady teal is on with nothing working; a pulsing teal dot is the
+local model generating (llama-server's own `/props` then `/slots` on its backend
+port, only while its unit is active, never the socket-activated port); amber is
+some other process holding the card. Hover lists how
+long the card has been on and each holder by name and pid, and the dot's
+`aria-label` carries the same text. The gateway polls every 2 s and pushes a
+`gpu.state` frame to cockpit sockets only when it changes.
+
 **The reader** is one overlay, shared by the three things you read rather than
 watch: a past coding session, a logged gateway run, and a vault note clicked on
 the board. It is translucent and sits over the page it was opened from, so

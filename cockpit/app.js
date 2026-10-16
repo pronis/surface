@@ -61,7 +61,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
-  headTheme: $("head-theme"), modelSelect: $("model-select"),
+  headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
@@ -1747,6 +1747,33 @@ function renderDnd(on) {
   el.headDnd.title = on ? "Do not disturb is on: click to allow popups again"
     : "Do not disturb: no popups, no orange line";
 }
+// The GPU dot (gpu.py): the gateway sends a frame when the reading changes, and the
+// elapsed time is computed here, so it needs no frame of its own.
+let gpuFrame = null;
+function gpuSummary(f) {
+  const since = f.since ? Math.max(0, Math.round(Date.now() / 1000 - f.since)) : 0;
+  const on = since >= 3600 ? `${Math.floor(since / 3600)} h ${Math.floor(since % 3600 / 60)} min`
+    : since >= 60 ? `${Math.floor(since / 60)} min` : `${since} s`;
+  const lines = [f.card === "absent" ? "GPU: no NVIDIA card"
+    : f.card === "active" ? `GPU: card on for ${on}` : `GPU: card off (${f.card})`];
+  if (f.busy) lines.push("local model generating");
+  for (const h of f.holders || []) lines.push(`${h.name}, pid ${h.pid}`);
+  return lines.join("\n");
+}
+function renderGpu(f = gpuFrame) {
+  if (!f) return;
+  gpuFrame = f;
+  const other = (f.holders || []).some((h) => h.kind !== "model");
+  el.gpuDot.dataset.state = f.card !== "active" ? "off"
+    : f.busy ? "busy" : other ? "other" : "idle";
+  const text = gpuSummary(f);
+  el.gpuDot.title = text;
+  el.gpuDot.setAttribute("aria-label", text.replaceAll("\n", ", "));
+}
+// The card-on time moves without a frame.
+setInterval(() => renderGpu(), 60000);
+window.__renderGpu = renderGpu; // the browser check drives the dot with a frame of its own
+
 el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
 
 // -- the socket -------------------------------------------------------------
@@ -1966,6 +1993,9 @@ function handle(ev) {
     }
     case "CUSTOM":
       custom(ev);
+      break;
+    case "gpu.state": // gpu.py: the card's power state and who holds it; resent on connect
+      renderGpu(ev);
       break;
     case "dnd": // dnd.py: the box's do not disturb switch
       renderDnd(ev.on);

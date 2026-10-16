@@ -115,7 +115,8 @@ async def run(config: Config) -> None:
             logging.getLogger("hai_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs(),
-                 watch_shutdown(), watch_matrix(), gateway.watch_inbox_replies()]
+                 watch_shutdown(), watch_matrix(), gateway.watch_inbox_replies(),
+                 gateway.watch_gpu()]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals())
         await asyncio.gather(*pumps)

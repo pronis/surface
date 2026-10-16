@@ -3375,6 +3375,43 @@ def main() -> int:
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
 
+        # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
+        # left of the model picker, moves with the state, and its aria-label is its hover text.
+        for state, frame in (
+                ("off", {"card": "suspended", "since": None, "busy": False,
+                         "holders": []}),
+                ("idle", {"card": "active", "since": time.time() - 90, "busy": False,
+                          "holders": [
+                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}]}),
+                ("busy", {"card": "active", "since": time.time() - 90, "busy": True, "holders": [
+                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}]}),
+                ("other", {"card": "active", "since": time.time() - 3700, "busy": False,
+                           "holders": [
+                               {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}]})):
+            dot = cdp.evaluate(
+                "(() => { window.__renderGpu(" + json.dumps({"type": "gpu.state", **frame})
+                + "); const d = document.getElementById('gpu-dot'),"
+                " r = d.getBoundingClientRect(),"
+                " p = document.querySelector('.model-pick').getBoundingClientRect();"
+                " return {state: d.dataset.state, label: d.getAttribute('aria-label'),"
+                " title: d.title, right: r.right, left: p.left, w: r.width,"
+                " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === d};"
+                " })()")
+            if not dot or dot["state"] != state or not dot["label"] or dot["w"] < 4 \
+                    or dot["right"] > dot["left"] or not dot["hit"] \
+                    or dot["label"] != dot["title"].replace("\n", ", "):
+                return fail(f"the GPU dot is wrong for {state}: {dot!r}")
+            if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
+                return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
+            if state in ("off", "busy", "other"):
+                head = cdp.evaluate("(() => { const r = document.querySelector('header')"
+                                    ".getBoundingClientRect(); return {x: r.x, y: r.y,"
+                                    " width: r.width, height: r.height + 8, scale: 1}; })()")
+                (Path(tempfile.gettempdir()) / f"gpu-dot-{state}.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png",
+                                              clip=head)["data"]))
+        cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
+
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
         cdp.click(edit_pos["x"], edit_pos["y"])
         edit_on = cdp.evaluate(EDIT_STATE)
@@ -3996,11 +4033,11 @@ def main() -> int:
             return fail(
                 f"the chat button is not left of #tailnet, or hidden with it: {chat_btn!r}")
         covered = cdp.evaluate(COVERED % json.dumps(
-            "header button, header input, header select"))
+            "header button, header input, header select, header .gpu-dot"))
         if not covered or covered["seen"] < 5 or covered["out"]:
             return fail(f"a header control is covered by another one: {covered!r}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "header button, header input, header select, header .deck-track"))
+            "header button, header input, header select, header .deck-track, header .gpu-dot"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
         chat_doc_btn = until(lambda: cdp.evaluate(

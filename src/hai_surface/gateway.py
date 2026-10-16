@@ -32,6 +32,7 @@ from hai_surface import (
     dial,
     dnd,
     facts,
+    gpu,
     inbox,
     jobs,
     layout,
@@ -252,6 +253,8 @@ class Gateway:
         self._seq = Sequencer()
         self.log = log or SessionLog()
         self._clients: set[_Client] = set()
+        self._gpu = gpu.Watch()
+        self._gpu_frame: dict | None = None
         # Messages the owner has not seen here yet, told to every cockpit socket as
         # the dot on the Messages button: a notice raised, until its row is opened,
         # Messages is opened, or the server reports it read.
@@ -506,6 +509,8 @@ class Gateway:
                 await connection.send(json.dumps(self._dnd_frame()))
             if client.principal == COCKPIT and self.matrix_unread:
                 await connection.send(json.dumps(self._unread_frame()))
+            if client.principal == COCKPIT and self._gpu_frame:
+                await connection.send(json.dumps(self._gpu_frame))
             if client.principal == COCKPIT:
                 # Like the Messages dot: only while something waits, so a page assumes 0.
                 frame = await self._inbox_frame()
@@ -1601,6 +1606,36 @@ class Gateway:
         if closed:
             await self._inbox_push()
         return closed
+
+    async def gpu_once(self) -> bool:
+        """Read the card and tell every cockpit socket when the reading changed.
+
+        Not `emit`: a dot, not something that happened. The unit is asked about only while
+        the card is on, so a suspended card costs one sysfs read.
+        """
+        active = False
+        if gpu.card()[0] == "active":
+            try:
+                active = "ActiveState=active" in await models._systemctl(
+                    "show", "-p", "ActiveState", models.UNIT)
+            except RuntimeError:
+                active = False
+        frame = await asyncio.to_thread(self._gpu.read, time.time(), active)
+        if frame == self._gpu_frame:
+            return False
+        self._gpu_frame = frame
+        for client in self._clients:
+            if client.principal == COCKPIT:
+                client.offer(frame)
+        return True
+
+    async def watch_gpu(self) -> None:
+        while True:
+            try:
+                await self.gpu_once()
+            except Exception as exc:  # noqa: BLE001 - one bad read must not end the gateway's gather
+                logger.warning("gpu: read failed: %s", type(exc).__name__)
+            await asyncio.sleep(2)
 
     async def watch_inbox_replies(self) -> None:
         while True:

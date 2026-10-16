@@ -99,6 +99,10 @@ try {
          <select> in this header is the one control on the page rendered by the
          OS instead of by the theme, and it shows. The span's ::after is the
          chevron, the select is transparent over it. -->
+    <!-- The NVIDIA card as the gateway reads it from sysfs and /proc (gpu.py), never
+         from the card itself: asking would wake it. Its text is set by app.js. -->
+    <span id="gpu-dot" class="gpu-dot" role="img" data-state="off"
+          title="GPU: no reading yet" aria-label="GPU: no reading yet"></span>
     <span class="model-pick">
       <select id="model-select" class="model-select" title="Which model answers"
               aria-label="Which model answers">

@@ -1414,9 +1414,13 @@ async def _pump(
         while (chunk := await queue.get()) is not None:
             if text := decoder.decode(chunk):
                 await connection.send(json.dumps({"output": text}))
+        # A server with nothing left is a poweroff or logout stopping the tmux
+        # scope before this gateway: keep the record, so the tab comes back.
+        # shortcut: a last session killed by hand outside the cockpit also comes back.
+        if _list_sessions():
+            _forget(name)
         # The real exit status lived inside tmux's pane and is gone with the
         # session; null is the honest answer, not a guess at a number.
-        _forget(name)
         await connection.send(json.dumps({"exit": None, "session": name}))
         await _broadcast_sessions(table)
     except ConnectionClosed:

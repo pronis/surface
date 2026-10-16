@@ -1228,6 +1228,26 @@ async def test_the_terminals_that_were_open_come_back_after_a_restart(table):
     assert listed == [name], f"the tab did not come back: {listed}"
 
 
+async def test_a_tab_still_attached_when_the_box_powers_off_comes_back(table):
+    """A poweroff stops the tmux scope while the gateway, and the window's
+    socket attached to the tab, are still up: the attach ending must not read
+    as the owner closing the tab, or every open tab is forgotten on the way down."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+
+    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
+    await conn.wait_for("exit")
+    conn.hang_up()
+    await served
+
+    back = FakeConnection()
+    back.hang_up()
+    await terminal.serve(back, "token", table)
+    listed = [s["name"] for s in back.of_type("sessions")[-1]["sessions"]]
+    assert listed == [name], f"the tab did not come back: {listed}"
+
+
 async def test_a_session_the_owner_stopped_is_not_brought_back(table):
     """A stop is a decision, and the file is the record of what he would expect
     back — not of everything that ever ran."""

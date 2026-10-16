@@ -54,7 +54,7 @@ NONE = "none"
 #: starts both again.
 ON_DEMAND = "on-demand"
 SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
-SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "300"))
+SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "60"))
 
 
 def local_models(active: str | None = None) -> list[dict]:
@@ -125,6 +125,23 @@ async def set_on_demand(on: bool) -> None:
         )
     await _systemctl("daemon-reload")
     await _systemctl("try-restart", *settings)
+
+
+async def keep_idle_current() -> bool:
+    """Rewrite an "on" drop-in that carries another idle time than `SLEEP_IDLE_S`.
+
+    The default moved from 300 s to 60 s (D.89) and `install.sh` is not run by a sync,
+    so the gateway, which git_sync restarts on every box, carries the change. "Off"
+    carries no number and is left alone. True when it rewrote.
+    """
+    try:
+        text = _sleep_conf(UNIT).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    if "--sleep-idle-seconds" not in text or f"--sleep-idle-seconds {SLEEP_IDLE_S}\"" in text:
+        return False
+    await set_on_demand(True)
+    return True
 
 
 async def select_local(choice: str) -> None:

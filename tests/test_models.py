@@ -357,3 +357,28 @@ def test_only_the_cockpit_may_answer_a_held_message_in_a_terminal(monkeypatch):
         gateway.answer_held(_Client(SURFACE), ask)
     assert asked == []
     assert gateway.answer_held(_Client(COCKPIT), ask) == {**ask, "ok": True}
+
+
+async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):
+    """A box whose "on" drop-in says 300 s gets the current default at gateway start (the
+    5-minute tail kept the NVIDIA card awake, 2026-10-16); "off" and current are left."""
+    ran: list[tuple[str, ...]] = []
+    units = tmp_path / "units"
+    monkeypatch.setattr(models, "DROP_IN", units / f"{models.UNIT}.d" / "override.conf")
+    monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
+    conf = units / f"{models.UNIT}.d" / "sleep.conf"
+    conf.parent.mkdir(parents=True)
+
+    conf.write_text('[Service]\nEnvironment="LLAMA_SLEEP_ARGS=--sleep-idle-seconds 300"\n')
+    assert await models.keep_idle_current() is True
+    assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S}"' in conf.read_text()
+    proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()
+    assert f'"LLAMA_PROXY_ARGS=--exit-idle-time={models.SLEEP_IDLE_S}"' in proxy
+    assert ("try-restart", *BACKENDS, PROXY, EMBED_PROXY) in ran
+
+    ran.clear()
+    assert await models.keep_idle_current() is False
+    conf.write_text('[Service]\nEnvironment="LLAMA_SLEEP_ARGS="\n')
+    assert await models.keep_idle_current() is False
+    assert ran == []
+    assert models.SLEEP_IDLE_S == 60

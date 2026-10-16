@@ -18,7 +18,7 @@ import signal
 import sys
 import threading
 
-from hai_surface import matrix_notify, shutdown
+from hai_surface import matrix_notify, models, shutdown
 from hai_surface.config import GATEWAY, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
@@ -111,6 +111,9 @@ async def run(config: Config) -> None:
             config.approvals_source,
             config.notifications_route,
         )
+        if await models.keep_idle_current():
+            logging.getLogger("hai_surface").info(
+                "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs(),
                  watch_shutdown(), watch_matrix(), gateway.watch_inbox_replies()]
         if config.approvals_source == "poll":

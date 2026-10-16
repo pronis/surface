@@ -58,7 +58,7 @@ own rules are in `../CLAUDE.md`.
 ## The cockpit page
 
 - `llama-server` ignores the `model` a chat body names and answers with the GGUF it loaded at startup; switching local models is `LLAMA_MODEL` in the unit's drop-in plus a `try-restart`, never `restart`: the server is `StopWhenUnneeded` (D.65) (`src/hai_surface/models.py`).
-- "Load when needed" is a `sleep.conf` drop-in on both llama units setting `LLAMA_SLEEP_ARGS` (`--sleep-idle-seconds`, `HAI_LLAMA_SLEEP_IDLE_S`, default 300); empty in the unit so an older llama.cpp build still starts. The proxy gets one too, `LLAMA_PROXY_ARGS=--exit-idle-time=N`, which is what stops the server process and frees the NVIDIA card (D.65).
+- "Load when needed" is a `sleep.conf` drop-in on both llama units setting `LLAMA_SLEEP_ARGS` (`--sleep-idle-seconds`, `HAI_LLAMA_SLEEP_IDLE_S`, default 60, D.89); empty in the unit so an older llama.cpp build still starts. The proxy gets one too, `LLAMA_PROXY_ARGS=--exit-idle-time=N`, which is what stops the server process and frees the NVIDIA card (D.65).
 - It is on by default (`machine/boot/install.sh` writes it where the build knows the flag and no `sleep.conf` exists); "off" is an explicit empty drop-in, never a deleted one.
 - A `cloud:<purpose>` model name is not an engine's: `sources.chat_frames` sends that turn down hai-context's escalation lane as the `gateway` principal, with no agent loop, tools or memory tiers behind it.
 - The title's dot is the page's whole health (link, impaired parts, install.sh), not just the socket's; the strip and the setup banner draw only what is wrong, so nothing on a healthy header says "fine".

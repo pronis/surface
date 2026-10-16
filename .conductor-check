@@ -12,6 +12,9 @@ unset DISPLAY WAYLAND_DISPLAY
 export VK_LOADER_DRIVERS_DISABLE='*nvidia*'
 mesa_egl=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 [ ! -f "$mesa_egl" ] || export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa_egl"
+# Each window check gets a fresh XDG_CACHE_HOME, so GStreamer rescanned every plugin per
+# window, and the scan loads nvcodec, which starts CUDA. One registry for the gate scans once.
+export GST_REGISTRY="${XDG_CACHE_HOME:-$HOME/.cache}/hai-gate/gst-registry.bin"
 cd "$(dirname "$0")"
 UV="$HOME/.local/bin/uv"
 # ~/.cache/uv is outside a task sandbox's write allowlist, so uv sync fails for

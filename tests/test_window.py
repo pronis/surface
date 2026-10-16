@@ -5,6 +5,7 @@ lazily so this test works on a box with no GTK at all.
 """
 
 import importlib.util
+import os
 import pathlib
 import shutil
 import subprocess
@@ -402,6 +403,12 @@ for card in (["hai-toast"], ["hai-toast", "light"]):
 """
 
 
+# What .conductor-check sets so a software-rendered window never wakes the NVIDIA card;
+# a bare env would drop it.
+GPU_QUIET = {k: os.environ[k] for k in ("VK_LOADER_DRIVERS_DISABLE",
+             "__EGL_VENDOR_LIBRARY_FILENAMES", "GST_REGISTRY") if k in os.environ}
+
+
 def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
     """Light cards read pale grey on white (reported 2026-10-14).
 
@@ -415,7 +422,7 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
     window = pathlib.Path(hai_window.__file__)
     run = subprocess.run([xvfb, "-a", python, "-c", TOAST_COLOURS, str(window)],
                          capture_output=True, text=True,
-                         env={"PATH": "/usr/bin:/bin", "GDK_BACKEND": "x11"})
+                         env={"PATH": "/usr/bin:/bin", "GDK_BACKEND": "x11", **GPU_QUIET})
     if "No module named 'gi'" in run.stderr:
         pytest.skip("no PyGObject on this box")
     assert run.returncode == 0, run.stderr

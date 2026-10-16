@@ -405,17 +405,30 @@ def set_reflection(text: str, now: datetime | None = None) -> str | None:
     exists; the first journal save writes it otherwise. The owner's
     journal and the day's facts are left as they are. Returns the note's
     name, or None when there is no note (or no journal folder) yet."""
-    return _set_section(REFLECTION, text, now)
+    return _set_section({REFLECTION: text.strip()}, now)
 
 
 def set_morning(text: str, now: datetime | None = None) -> str | None:
     """Put the morning's direction in the day's note, the first of the machine's
     sections; the note is started when the morning comes before any journal
     save. Returns the note's name, or None when the journal is off."""
-    return _set_section(MORNING, text, now, start=True)
+    return _set_section({MORNING: text.strip()}, now, start=True)
 
 
-def _set_section(heading: str, text: str, now: datetime | None, start: bool = False) -> str | None:
+def set_evening(reflection: str | None, now: datetime | None = None,
+                work: dict | None = None) -> str | None:
+    """The day's facts, and the evening's reflection when there is one, into the
+    day's note, started when there is none: a journal typed only in Obsidian gets
+    them too, without a save from the page. The facts are read afresh each time;
+    a reflection already in the note stays when none is given. Returns the note's
+    name, or None when the journal is off."""
+    now = (now or datetime.now()).astimezone()
+    sections = {THE_DAY: summary(read(now), work)}
+    return _set_section(sections | ({REFLECTION: reflection.strip()} if reflection else {}),
+                        now, start=True)
+
+
+def _set_section(new: dict[str, str], now: datetime | None, start: bool = False) -> str | None:
     folder = journal_dir()
     now = (now or datetime.now()).astimezone()
     note = folder / f"{now:%Y-%m-%d}.md" if folder else None
@@ -427,10 +440,10 @@ def _set_section(heading: str, text: str, now: datetime | None, start: bool = Fa
         folder.mkdir(parents=True, exist_ok=True)
         try:
             with note.open("x", encoding="utf-8") as f:
-                f.write(compose(_front(now, folder), "", {heading: text.strip()}))
+                f.write(compose(_front(now, folder), "", new))
             return note.name
         except FileExistsError:  # a journal save won the race: add to its note
             pass
     front, owner, sections = split(note.read_text(encoding="utf-8"))
-    _write_atomic(note, compose(front, owner, sections | {heading: text.strip()}))
+    _write_atomic(note, compose(front, owner, sections | new))
     return note.name

@@ -460,8 +460,7 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         if not text:
             return {**out, "error": "the local model returned no text"}
         _store(date, part, text)
-    if part == "dawn":
-        out["note"] = _to_note(text, now)
+    out["note"] = _to_note(part, text, now)
     return {**out, "text": text, "cached": False}
 
 
@@ -480,14 +479,26 @@ def past(part: str, now: datetime) -> dict:
             **({"text": text, "cached": True} if text else {"absent": True})}
 
 
-def _to_note(text: str, now: datetime) -> str | None:
-    """The morning's direction into the day's journal note; a vault that cannot be
-    written leaves the page's brief standing."""
+def _to_note(part: str, text: str, now: datetime) -> str | None:
+    """The part into the day's journal note: the morning's direction, or the
+    evening's reflection with the day's facts. A vault that cannot be written
+    leaves the page's brief standing."""
     try:
+        if part == "dusk":
+            return day.set_evening(text, now, work_cached(now))
+        _close(day.midnight(now) - timedelta(seconds=1))
         return day.set_morning(text, now)
     except OSError as exc:
-        logger.warning("the morning note was not written: %s", exc)
+        logger.warning("the %s note was not written: %s", part, exc)
         return None
+
+
+def _close(evening: datetime) -> None:
+    """Yesterday's note gets the whole day's facts at dawn, and its reflection if
+    one was written: an evening never opened on the page still ends its note."""
+    folder = day.journal_dir()
+    if folder and (folder / f"{evening:%Y-%m-%d}.md").is_file():
+        day.set_evening(reflection(evening), evening, work_cached(evening))
 
 
 def _signature(subjects: list[str]) -> str:
@@ -592,7 +603,7 @@ def edit(part: str, text: str, now: datetime | None = None) -> dict:
         # The note already written today shows the edit too, under the same heading.
         out["note"] = day.set_reflection(text, now)
     else:
-        out["note"] = _to_note(text, now)
+        out["note"] = _to_note(part, text, now)
     return {**out, "text": text.strip(), "cached": True}
 
 

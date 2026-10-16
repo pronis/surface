@@ -152,11 +152,43 @@ def test_the_dusk_reflection_is_what_the_journal_reads_back(box, desk):
     assert brief.reflection(NOW) == "Start with the gate."
 
 
+def test_the_evening_ends_a_note_typed_in_obsidian_without_a_save(box, desk, tmp_path):
+    # 2026-10-15: written straight into the note, never saved from the page, the
+    # note got neither the day's facts nor the reflection.
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    note = folder / "2026-10-07.md"
+    note.write_text("---\ndescription: x\n---\nTyped in Obsidian.\n")
+    assert brief.read("tok", "dusk", now=EVENING)["note"] == "2026-10-07.md"
+    text = note.read_text()
+    assert day.journal_text(text) == "Typed in Obsidian."
+    assert text.index("Typed in Obsidian.") < text.index(day.THE_DAY) < text.index(day.REFLECTION)
+    assert "- 1 h 00 at the desk, mostly in brave." in text
+    assert text.split(day.REFLECTION)[1].strip() == "Start with the gate."
+
+
+def test_dawn_ends_yesterdays_note_when_the_evening_was_never_opened(box, desk, tmp_path):
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    yesterday = folder / "2026-10-06.md"
+    yesterday.write_text("---\ndescription: x\n---\nYesterday's words.\n")
+    brief.edit("dusk", "Kept from last night.", now=EVENING.replace(day=6))
+    brief.read("tok", "dawn", now=NOW)
+    text = yesterday.read_text()
+    assert day.journal_text(text) == "Yesterday's words."
+    assert day.THE_DAY in text and "at the desk" in text
+    assert text.split(day.REFLECTION)[1].strip() == "Kept from last night."
+    # A day with no note gets none: dawn never starts one for the day before.
+    yesterday.unlink()
+    brief.read("tok", "dawn", now=NOW, force=True)
+    assert not yesterday.exists()
+
+
 def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box, desk):
     brief.read("tok", "dusk", now=NOW)
     answer = brief.edit("dusk", "  My own words.  ", now=NOW)
     assert answer == {"part": "dusk", "date": "2026-10-07", "text": "My own words.",
-                      "cached": True, "note": None}
+                      "cached": True, "note": "2026-10-07.md"}
     assert brief.reflection(NOW) == "My own words."
     # A reload is served the edit from the cache, not the model's text.
     calls = len(box)

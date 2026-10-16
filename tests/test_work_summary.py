@@ -19,8 +19,18 @@ def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys,
     job = _load()
     monkeypatch.setattr(brief, "work", lambda token: {"repos": {"a": "x", "b": "y"}}
                         if token == "surface-secret" else {"repos": {}, "error": "wrong token"})
+    asked = []
+    monkeypatch.setattr(brief, "read", lambda token, part: asked.append((token, part)) or
+                        {"text": "Calm.", "cached": len(asked) > 1})
     assert job.main() == 0
-    assert capsys.readouterr().out == "work-summary: 2 repositories summarised\n"
+    assert capsys.readouterr().out == ("work-summary: 2 repositories summarised, "
+                                       "the reflection written\n")
+    assert asked == [("surface-secret", "dusk")]
+    assert job.main() == 0
+    assert capsys.readouterr().out.endswith("the reflection kept\n")
+    monkeypatch.setattr(brief, "read", lambda token, part: {"error": "no answer"})
+    assert job.main() == 1
+    assert capsys.readouterr().out == "work-summary: the reflection: no answer\n"
     monkeypatch.setattr(brief, "work", lambda token: {"repos": {}, "error": "down"})
     assert job.main() == 1
     assert capsys.readouterr().out == "work-summary: down\n"

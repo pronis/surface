@@ -80,7 +80,7 @@ TASKS_SYSTEM = (
 )
 MAIL_SYSTEM = (
     "From the unread emails listed, say in 1 or 2 short sentences which ones look like "
-    "they need the owner today, by sender and subject. If none do, say nothing is urgent."
+    "they need the owner today, by sender and subject. If none do, answer with an empty line."
 )
 TIME_SYSTEM = (
     "From the computer's record of the owner's day, say in 2 short sentences where the "
@@ -92,7 +92,8 @@ DAWN_SYSTEM = (
     "today ('Last night you wrote that…'), then any fixed time in the calendar, then what "
     "matters most and one place the owner could begin. Each sentence starts with a capital "
     "letter, ends with a full stop and keeps names as the notes write them. Offer, never "
-    "order: 'you could', never 'you should', 'you must' or 'begin by'. Use only the notes. "
+    "order: 'you could', never 'you should', 'you must' or 'begin by'. Name an email only "
+    "by its sender and subject; never suggest checking an inbox. Use only the notes. "
     "No lists, no markdown, no greeting."
 )
 DUSK_SYSTEM = (
@@ -101,7 +102,8 @@ DUSK_SYSTEM = (
     "'work'; what did not, against 'plan'; and one pattern in 'time'. End with at most one "
     "thing tomorrow could hold, offered as 'you could', never an order: no 'should', "
     "'must' or 'begin by'. Each sentence starts with a capital letter and ends with a full "
-    "stop. Use only the notes and praise nothing by default. No lists, no markdown."
+    "stop. Name an email only by its sender and subject; never suggest checking an inbox. "
+    "Use only the notes and praise nothing by default. No lists, no markdown."
 )
 
 #: The day's work, one repository at a time, then the whole of it.
@@ -257,13 +259,6 @@ def _accounts() -> list[dict]:
         return []
 
 
-def _inboxes(now: datetime) -> str:
-    """Each inbox's unread count: an aim like "the ExampleOrg emails" is often older
-    than the day the mail stage reads."""
-    return "\n".join(f"{a.get('name', '')}: {n} unread" for a in _accounts()
-                     if (n := sum(not m.get("read") for m in a["messages"])))
-
-
 def _mail(now: datetime) -> str:
     """The unread mail of the last day, sender and subject only."""
     cut = now - timedelta(days=1)
@@ -353,7 +348,6 @@ PIPELINES = {
         stages.Stage("yesterday", _yesterday, YESTERDAY_SYSTEM),
         stages.Stage("tasks", _tasks, TASKS_SYSTEM),
         stages.Stage("mail", _mail, MAIL_SYSTEM),
-        stages.Stage("inboxes", _inboxes),
         stages.Stage("calendar", _calendar),
     )),
     "dusk": stages.Pipeline(final=DUSK_SYSTEM, stages=(

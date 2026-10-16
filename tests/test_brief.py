@@ -413,10 +413,15 @@ def test_the_mail_stage_reads_only_unread_mail_of_the_last_day(box, monkeypatch)
     brief.read("tok", "dawn", now=NOW)
     [call] = box.of(brief.MAIL_SYSTEM)
     assert "Ana | contract (work)" in call["user"]
-    # The counts reach the final call as they are, older unread mail included.
-    [final] = box.of(brief.DAWN_SYSTEM)
-    assert '<data name="inboxes">\nwork: 2 unread\n</data>' in final["user"]
     assert "Bob" not in call["user"] and "Old" not in call["user"]
+    # A bare unread count is no signal: it only ever became "check your inbox".
+    [final] = box.of(brief.DAWN_SYSTEM)
+    assert "unread" not in final["user"]
+
+
+@pytest.mark.parametrize("final", [brief.DAWN_SYSTEM, brief.DUSK_SYSTEM])
+def test_the_final_calls_name_an_email_never_an_inbox(final):
+    assert "never suggest checking an inbox" in final
 
 
 @pytest.mark.parametrize("part", brief.PARTS)

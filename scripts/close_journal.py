@@ -4,7 +4,9 @@ Each note in `HAI_JOURNAL_DIR` is rewritten journal first (`day.compose`). A pas
 note missing its `## The day` or its reflection gets them the way an evening now
 writes them (`day.set_evening`): the reflection kept for that day, or one the
 local model writes now from that day's record. A section pasted in by hand that
-repeats the reflection word for word is dropped. Notes are never created for
+repeats the reflection word for word is dropped. A morning or reflection still
+as the brief kept it gets the time it was written from the brief's cache, as a
+heading of a newer note carries it (`day.STAMP`). Notes are never created for
 days that have none. Run once after upgrading from the save-only journal, with
 the surface's environment as its unit reads it (a shell `source` splits values
 with spaces), from this repo:
@@ -30,7 +32,7 @@ def _words(text: str) -> str:
 def close(note_date: date, token: str | None, dry: bool) -> str:
     folder = day.journal_dir()
     note = folder / f"{note_date:%Y-%m-%d}.md"
-    front, owner, sections = day.split(note.read_text(encoding="utf-8"))
+    front, owner, sections, stamps = day.split(note.read_text(encoding="utf-8"))
     evening = datetime.combine(note_date, time(23, 59, 59)).astimezone()
     open_ = note_date < date.today() and not {day.THE_DAY, day.REFLECTION} <= sections.keys()
     reflection = brief.reflection(evening) if open_ else None
@@ -45,13 +47,27 @@ def close(note_date: date, token: str | None, dry: bool) -> str:
                f"{'found' if reflection else 'none'}, dropping {pasted or 'nothing'}"
     if pasted:
         day._write_atomic(note, day.compose(front, owner,
-                                            {h: t for h, t in sections.items() if h not in pasted}))
+                                            {h: t for h, t in sections.items() if h not in pasted},
+                                            stamps))
     if open_:
         day.set_evening(reflection if day.REFLECTION not in sections else None,
                         evening, brief.work_cached(evening))
     else:
         day._set_section({}, evening)
+    _stamp_from_cache(note, note_date)
     return f"{note.name}: {'closed' if open_ else 'reordered'}"
+
+
+def _stamp_from_cache(note, note_date: date) -> None:
+    front, owner, sections, stamps = day.split(note.read_text(encoding="utf-8"))
+    kept = brief.cached(f"{note_date:%Y-%m-%d}")
+    for part, heading in (("dawn", day.MORNING), ("dusk", day.REFLECTION)):
+        entry = kept.get(part) or {}
+        if (heading in sections and heading not in stamps and entry.get("at")
+                and _words(entry.get("text") or "") == _words(sections[heading])):
+            stamps[heading] = day.stamp(datetime.fromisoformat(entry["at"]).astimezone(),
+                                        note_date)
+    day._write_atomic(note, day.compose(front, owner, sections, stamps))
 
 
 def main(argv: list[str]) -> int:

@@ -23,6 +23,7 @@ def quiet_day(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
     monkeypatch.setattr(day, "activity", lambda start, end=None: None)
     monkeypatch.setattr(day.runs, "read", lambda: [])
+    monkeypatch.setattr(day, "_written", lambda: NOW)
     return tmp_path / "Daily Journal"
 
 
@@ -80,22 +81,26 @@ def test_activity_names_the_windows_the_time_went_to(monkeypatch):
     assert found["titles"] == [["brave: Docs page", 500]]
 
 
-def test_the_first_save_writes_the_note_and_later_ones_replace_the_journal(quiet_day):
+def test_the_first_save_writes_the_note_and_later_ones_replace_the_journal(quiet_day, monkeypatch):
     first = day.save("  Slept well.  ", now=NOW, reflection="A calm day.")
     assert first == {"note": "2026-10-07.md", "created": True}
     note = quiet_day / "2026-10-07.md"
     text = note.read_text()
     assert text.startswith("---\ndescription: Journal for Wednesday 7 October 2026.\n"
                            'categories: ["[[Daily Journal]]"]\n---\n')
-    assert text.endswith("---\n\n## Journal\n\nSlept well.\n\n"
-                         "## The day\n\n- Nothing recorded.\n\n"
-                         "## Reflection #llmwritten\n\nA calm day.\n")
+    # Each heading carries the time its section was written.
+    assert text.endswith("---\n\n## Journal · 21:30\n\nSlept well.\n\n"
+                         "## The day · 21:30\n\n- Nothing recorded.\n\n"
+                         "## Reflection #llmwritten · 21:30\n\nA calm day.\n")
     assert day.read(NOW)["journal"]["text"] == "Slept well."
-    # The box sends the whole text again: the machine's part stays, the owner's is replaced.
+    # The box sends the whole text again: the machine's part stays, the owner's is
+    # replaced, and only the journal's heading takes the new time.
+    monkeypatch.setattr(day, "_written", lambda: NOW.replace(minute=45))
     again = day.save("Slept well.\nOne more thing.", base="Slept well.",
                      now=NOW.replace(minute=45), reflection="Another reflection.")
     assert again == {"note": "2026-10-07.md", "created": False}
-    assert note.read_text() == text.replace("Slept well.\n", "Slept well.\nOne more thing.\n")
+    assert note.read_text() == text.replace("Slept well.\n", "Slept well.\nOne more thing.\n") \
+        .replace("## Journal · 21:30", "## Journal · 21:45")
 
 
 def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
@@ -108,7 +113,7 @@ def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
     assert note.read_text() == edited
     # The page records the conflict as its base; the second save replaces it.
     day.save("From the page, longer.", base="Fixed in Obsidian.", now=NOW)
-    assert "## Journal\n\nFrom the page, longer.\n\n## The day" in note.read_text()
+    assert "## Journal · 21:30\n\nFrom the page, longer.\n\n## The day" in note.read_text()
 
 
 def test_a_note_with_its_journal_last_is_rewritten_journal_first(quiet_day):
@@ -119,7 +124,7 @@ def test_a_note_with_its_journal_last_is_rewritten_journal_first(quiet_day):
                     "## My own heading\n\nStill mine.\n")
     assert day.journal_text(note.read_text()) == "Old words.\n## My own heading\n\nStill mine."
     day.save("New words.", base=day.journal_text(note.read_text()), now=NOW)
-    assert note.read_text() == ("---\ndescription: x\n---\n\n## Journal\n\nNew words.\n\n"
+    assert note.read_text() == ("---\ndescription: x\n---\n\n## Journal · 21:30\n\nNew words.\n\n"
                                 "## The day\n\n- facts\n\n## Reflection #llmwritten\n\nCalm.\n")
 
 

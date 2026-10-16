@@ -152,32 +152,44 @@ def test_the_dusk_reflection_is_what_the_journal_reads_back(box, desk):
     assert brief.reflection(NOW) == "Start with the gate."
 
 
-def test_the_evening_ends_a_note_typed_in_obsidian_without_a_save(box, desk, tmp_path):
+def test_the_evening_ends_a_note_typed_in_obsidian_without_a_save(box, desk, tmp_path,
+                                                                   monkeypatch):
     # 2026-10-15: written straight into the note, never saved from the page, the
     # note got neither the day's facts nor the reflection.
     folder = tmp_path / "Daily Journal"
     folder.mkdir()
     note = folder / "2026-10-07.md"
     note.write_text("---\ndescription: x\n---\nTyped in Obsidian.\n")
+    typed = EVENING.replace(hour=17, minute=10)
+    os.utime(note, (typed.timestamp(), typed.timestamp()))
+    monkeypatch.setattr(day, "_written", lambda: EVENING)
     assert brief.read("tok", "dusk", now=EVENING)["note"] == "2026-10-07.md"
     text = note.read_text()
     assert day.journal_text(text) == "Typed in Obsidian."
     assert text.index("Typed in Obsidian.") < text.index(day.THE_DAY) < text.index(day.REFLECTION)
     assert "- 1 h 00 at the desk, mostly in brave." in text
-    assert text.split(day.REFLECTION)[1].strip() == "Start with the gate."
+    # The journal's time is when it was typed, the machine's when it wrote.
+    assert "## Journal · 17:10\n" in text and f"{day.THE_DAY} · 18:00\n" in text
+    assert text.split(f"{day.REFLECTION} · 18:00")[1].strip() == "Start with the gate."
 
 
-def test_dawn_ends_yesterdays_note_when_the_evening_was_never_opened(box, desk, tmp_path):
+def test_dawn_ends_yesterdays_note_when_the_evening_was_never_opened(box, desk, tmp_path,
+                                                                    monkeypatch):
     folder = tmp_path / "Daily Journal"
     folder.mkdir()
     yesterday = folder / "2026-10-06.md"
     yesterday.write_text("---\ndescription: x\n---\nYesterday's words.\n")
+    # Last changed after its own day (a sync, a backfill): nobody can say when it was typed.
+    os.utime(yesterday, (NOW.timestamp(), NOW.timestamp()))
+    monkeypatch.setattr(day, "_written", lambda: EVENING.replace(day=6))
     brief.edit("dusk", "Kept from last night.", now=EVENING.replace(day=6))
+    monkeypatch.setattr(day, "_written", lambda: NOW)
     brief.read("tok", "dawn", now=NOW)
     text = yesterday.read_text()
-    assert day.journal_text(text) == "Yesterday's words."
-    assert day.THE_DAY in text and "at the desk" in text
-    assert text.split(day.REFLECTION)[1].strip() == "Kept from last night."
+    assert day.journal_text(text) == "Yesterday's words." and "## Journal\n" in text
+    # Written the next morning, the day's facts say so; the reflection keeps its evening.
+    assert f"{day.THE_DAY} · 7 Oct 08:00\n" in text and "at the desk" in text
+    assert text.split(f"{day.REFLECTION} · 18:00")[1].strip() == "Kept from last night."
     # A day with no note gets none: dawn never starts one for the day before.
     yesterday.unlink()
     brief.read("tok", "dawn", now=NOW, force=True)
@@ -398,10 +410,11 @@ def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, t
 
 def test_the_morning_starts_the_note_and_the_evening_adds_to_it(box, tmp_path, monkeypatch):
     note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
+    monkeypatch.setattr(day, "_written", lambda: NOW)
     assert brief.read("tok", "dawn", now=NOW)["note"] == note.name
     text = note.read_text()
     assert text.startswith("---\ndescription: Journal for")
-    assert text.endswith(f"---\n\n## Journal\n\n{day.MORNING}\n\nStart with the gate.\n")
+    assert text.endswith(f"---\n\n## Journal\n\n{day.MORNING} · 08:00\n\nStart with the gate.\n")
     # Asked again, the section is replaced, never doubled; an edit follows it too.
     monkeypatch.setattr(brief, "chat", lambda *a: "Second morning.")
     brief.read("tok", "dawn", force=True, now=NOW)

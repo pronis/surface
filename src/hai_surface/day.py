@@ -18,7 +18,10 @@ reflection. A later save replaces only the owner's part, so the page's box
 stays an editor of it; a save whose `base` no longer matches that part (it
 was edited in Obsidian since) is answered with it instead of written. Every
 write puts the note back in that order, so a note from before it, with the
-journal last, is read the same and rewritten journal first.
+journal last, is read the same and rewritten journal first. Each heading
+carries the time its section was last written (`## The day · 17:02`), taken
+when its text changes; a journal typed in Obsidian gets the time the note last
+changed, when that was on the note's own day.
 Unset, the journal is off and the page says so.
 """
 
@@ -58,6 +61,9 @@ THE_DAY = "## The day"
 #: The machine's sections, in the order they follow the journal.
 MACHINE = (MORNING, THE_DAY, REFLECTION)
 FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
+#: The time a heading carries: when its section was last written, with the date
+#: when that was after the note's own day (`## The day · 17:02`, `· 17 Oct 08:05`).
+STAMP = re.compile(r" · ((?:\d{1,2} \S+ )?\d{1,2}:\d{2})$")
 
 
 def code_root() -> Path:
@@ -123,41 +129,78 @@ def journal_text(note: str) -> str:
     return split(note)[1]
 
 
-def split(note: str) -> tuple[str, str, dict[str, str]]:
-    """A note as (front matter, the owner's text, {machine heading: its text}).
+def split(note: str) -> tuple[str, str, dict[str, str], dict[str, str]]:
+    """A note as (front matter, the owner's text, {machine heading: its text},
+    {heading: the time it carries}).
 
     A machine section is one of ours or any heading tagged `#llmwritten`, and runs
     to the next `## ` heading of any kind; whatever else the note holds is the
-    owner's, so nothing typed in Obsidian is lost when the note is written back."""
+    owner's, so nothing typed in Obsidian is lost when the note is written back.
+    Headings are keyed without their time, which `compose` puts back."""
     front = m.group(0) if (m := FRONT_MATTER.match(note)) else ""
     owner: list[str] = []
     sections: dict[str, list[str]] = {}
+    stamps: dict[str, str] = {}
     into = owner
     for line in note[len(front):].splitlines():
+        heading, at = _unstamp(line.rstrip())
         # The vault tags a machine-written part `#llmwritten`, ours or pasted in by hand.
-        if line.rstrip() in MACHINE or (line.startswith("## ") and "#llmwritten" in line):
-            into = sections.setdefault(line.rstrip(), [])
-        elif line.rstrip() == JOURNAL or line.startswith("## "):
+        if heading in MACHINE or (heading.startswith("## ") and "#llmwritten" in heading):
+            into = sections.setdefault(heading, [])
+        elif heading == JOURNAL or line.startswith("## "):
             if into is not owner and owner and owner[-1].strip():
                 owner.append("")  # owner text from apart in the note stays a paragraph apart
             into = owner
-            if line.rstrip() != JOURNAL:
+            if heading != JOURNAL:
                 owner.append(line)
+                continue
         else:
             into.append(line)
+            continue
+        if at:
+            stamps[heading] = at
     return (front, "\n".join(owner).strip(),
-            {h: "\n".join(lines).strip() for h, lines in sections.items()})
+            {h: "\n".join(lines).strip() for h, lines in sections.items()}, stamps)
 
 
-def compose(front: str, owner: str, sections: dict[str, str]) -> str:
+def _unstamp(line: str) -> tuple[str, str | None]:
+    if line.startswith("## ") and (m := STAMP.search(line)):
+        return line[:m.start()], m.group(1)
+    return line, None
+
+
+def compose(front: str, owner: str, sections: dict[str, str],
+            stamps: dict[str, str] | None = None) -> str:
     """The note in its order: front matter, the owner's journal, then the machine's
-    sections, ours in their order and then any other tagged one as it came. The
-    journal heading is written even while it is empty, so the morning's note
-    already has the place to write in."""
-    text = f"{front}\n{JOURNAL}\n" if front else f"{JOURNAL}\n"
+    sections, ours in their order and then any other tagged one as it came, each
+    heading with the time its section was written. The journal heading is written
+    even while it is empty, so the morning's note already has the place to write in."""
+    stamps = stamps or {}
+
+    def head(h: str) -> str:
+        return f"{h} · {stamps[h]}" if stamps.get(h) else h
+
+    text = f"{front}\n{head(JOURNAL)}\n" if front else f"{head(JOURNAL)}\n"
     text += f"\n{owner}\n" if owner else ""
     order = [h for h in MACHINE if h in sections] + [h for h in sections if h not in MACHINE]
-    return text + "".join(f"\n{h}\n\n{sections[h]}\n" for h in order if sections[h])
+    return text + "".join(f"\n{head(h)}\n\n{sections[h]}\n" for h in order if sections[h])
+
+
+def stamp(written: datetime, note_day: date) -> str:
+    """A heading's time: the hour, and the date too when written after the note's day."""
+    return f"{written:%H:%M}" if written.date() == note_day else f"{written:%-d %b %H:%M}"
+
+
+def _written() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _restamp(stamps: dict[str, str], before: dict[str, str], after: dict[str, str],
+             note_day: date) -> dict[str, str]:
+    # Only a section whose text changed is written now: a rewrite that leaves it
+    # as it was keeps the time it was first written.
+    at = stamp(_written(), note_day)
+    return stamps | {h: at for h, t in after.items() if t and t != before.get(h)}
 
 
 def repositories(root: Path) -> list[Path]:
@@ -369,16 +412,20 @@ def save(text: str, base: str = "", now: datetime | None = None,
     folder.mkdir(parents=True, exist_ok=True)
     note = folder / f"{now:%Y-%m-%d}.md"
     if note.is_file():
-        front, owner, sections = split(note.read_text(encoding="utf-8"))
+        front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
         if owner != (base or "").strip():
             return {"note": note.name, "conflict": owner}
-        if THE_DAY not in sections:  # a note the morning started: the day's facts join it now
-            sections |= _machine(now, reflection, work)
-        _write_atomic(note, compose(front, text, sections))
+        new = {} if THE_DAY in sections else _machine(now, reflection, work)
+        # A note the morning started: the day's facts join it now.
+        stamps = _restamp(stamps, {JOURNAL: owner, **sections}, {JOURNAL: text, **new},
+                          now.date())
+        _write_atomic(note, compose(front, text, sections | new, stamps))
         return {"note": note.name, "created": False}
+    machine = _machine(now, reflection, work)
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
-        f.write(compose(_front(now, folder), text, _machine(now, reflection, work)))
+        f.write(compose(_front(now, folder), text, machine,
+                        _restamp({}, {}, {JOURNAL: text, **machine}, now.date())))
     return {"note": note.name, "created": True}
 
 
@@ -440,10 +487,17 @@ def _set_section(new: dict[str, str], now: datetime | None, start: bool = False)
         folder.mkdir(parents=True, exist_ok=True)
         try:
             with note.open("x", encoding="utf-8") as f:
-                f.write(compose(_front(now, folder), "", new))
+                f.write(compose(_front(now, folder), "", new, _restamp({}, {}, new, now.date())))
             return note.name
         except FileExistsError:  # a journal save won the race: add to its note
             pass
-    front, owner, sections = split(note.read_text(encoding="utf-8"))
-    _write_atomic(note, compose(front, owner, sections | new))
+    front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+    stamps = _restamp(stamps, sections, new, now.date())
+    typed = datetime.fromtimestamp(note.stat().st_mtime).astimezone()
+    if owner and JOURNAL not in stamps and typed.date() == now.date():
+        # Typed in Obsidian: every machine write stamps a journal it finds, so the
+        # note's last change before this one was the owner's. A change on a later
+        # day could be anyone's (a sync, a backfill) and is left without a time.
+        stamps[JOURNAL] = stamp(typed, now.date())
+    _write_atomic(note, compose(front, owner, sections | new, stamps))
     return note.name

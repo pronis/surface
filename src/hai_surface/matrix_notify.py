@@ -18,7 +18,9 @@ A reaction to one of the owner's messages is announced too ("reacted 👍 to you
 message"). The server marks reactions "don't notify", so each run first puts the
 `hai.reaction_to_owner` push rule (an underride, so a muted room stays silent) and
 turns off the server's `.m.rule.reaction`; the rule only matches with Tuwunel's
-`msc3664_related_event_match` on (hai-texting `matrix.py` writes it).
+`msc3664_related_event_match` on (hai-texting `matrix.py` writes it). A room set to
+All Messages notifies every reaction before that rule is reached, so the loop also
+drops a reaction whose reacted-to message is not the owner's (`to_owner`).
 
 Contract (the cockpit page relies on exactly this):
 - Cockpit principal only: `{"type":"matrix.unread","count":N}` is sent to a
@@ -166,6 +168,22 @@ def reaction_rule(owner: str) -> dict:
         {"kind": "im.nheko.msc3664.related_event_match", "rel_type": "m.annotation",
          "key": "sender", "pattern": owner}],
         "actions": ["notify"]}
+
+
+async def to_owner(http: httpx.AsyncClient, base: str, owner: str, event: dict) -> bool:
+    """False for a reaction to a message the owner did not send.
+
+    A room set to All Messages has a room rule, which is evaluated before the
+    `hai.reaction_to_owner` underride, so with `.m.rule.reaction` off it notifies every
+    reaction in that room. No push condition can say "not the owner's", so this asks."""
+    rel = (event.get("content") or {}).get("m.relates_to")
+    if event.get("type") != "m.reaction" or not isinstance(rel, dict):
+        return True
+    room, target_id = quote(event.get("room_id") or "", safe=""), rel.get("event_id")
+    if not isinstance(target_id, str):
+        return False
+    got = await http.get(f"{base}{PREFIX}v3/rooms/{room}/event/{quote(target_id, safe='')}")
+    return got.status_code == 200 and got.json().get("sender") == owner
 
 
 def plain_text(content: dict) -> dict | None:
@@ -423,7 +441,8 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
                 if got.status_code != 200:
                     continue
                 response = got.json()
-                fresh = step(state, owner, response)
+                fresh = [e for e in step(state, owner, response)
+                         if await to_owner(http, base, owner, e)]
                 read = read_ids(response)
                 rooms = read_rooms(response, owner)
                 told = await notices(http, base, fresh, cache) if fresh else []

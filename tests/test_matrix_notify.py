@@ -67,6 +67,10 @@ def served(tmp_path, monkeypatch):
             return httpx.Response(200, json={"user_id": ME})
         if "/state/" in request.url.path:
             return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        if "/event/" in request.url.path:
+            got = box.get("events", {}).get(request.url.path.rsplit("/", 1)[1])
+            return (httpx.Response(200, json=got) if got
+                    else httpx.Response(404, json={"errcode": "M_NOT_FOUND"}))
         if request.url.path.endswith("/joined_rooms"):
             return httpx.Response(200, json={"joined_rooms": []})
         if "/account_data/" in request.url.path:
@@ -127,6 +131,33 @@ async def test_the_loop_asks_the_server_once_to_notify_reactions_to_the_owner(se
              "key": "sender", "pattern": ME}],
             "actions": ["notify"]}),
         ("PUT", "override/.m.rule.reaction/enabled", {"enabled": False})]
+
+
+async def test_a_reaction_to_someone_elses_message_is_not_announced(served):
+    """In a group set to All Messages the room rule notifies every reaction before the
+    owner-only underride is reached (seen in a bridged WhatsApp group), so the loop
+    checks whose message was reacted to."""
+    said = []
+
+    async def on_message(who, summary, body, event_id, path, quiet):
+        said.append((event_id, body))
+
+    async def nothing(*_):
+        pass
+
+    def react(ts, to):
+        note = n(ts, kind="m.reaction")
+        note["event"]["content"] = {"m.relates_to": {
+            "rel_type": "m.annotation", "event_id": to, "key": "👍"}}
+        return note
+
+    served["events"] = {"$mine": {"sender": ME}, "$sams": {"sender": "@sam:box"}}
+    task = asyncio.create_task(matrix_notify.run(on_message, nothing))
+    await asyncio.sleep(0.1)
+    served["notes"] = [react(30, "$gone"), react(20, "$sams"), react(15, "$mine"), n(10)]
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert said == [("$e15", "reacted 👍 to your message")]
 
 
 def test_a_reaction_is_news():

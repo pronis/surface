@@ -87,9 +87,9 @@ def test_the_first_save_writes_the_note_and_later_ones_replace_the_journal(quiet
     text = note.read_text()
     assert text.startswith("---\ndescription: Journal for Wednesday 7 October 2026.\n"
                            'categories: ["[[Daily Journal]]"]\n---\n')
-    assert "## The day\n\n- Nothing recorded.\n" in text
-    assert text.endswith("## Reflection #llmwritten\n\nA calm day.\n\n"
-                         "## Journal\n\nSlept well.\n")
+    assert text.endswith("---\n\n## Journal\n\nSlept well.\n\n"
+                         "## The day\n\n- Nothing recorded.\n\n"
+                         "## Reflection #llmwritten\n\nA calm day.\n")
     assert day.read(NOW)["journal"]["text"] == "Slept well."
     # The box sends the whole text again: the machine's part stays, the owner's is replaced.
     again = day.save("Slept well.\nOne more thing.", base="Slept well.",
@@ -108,7 +108,35 @@ def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
     assert note.read_text() == edited
     # The page records the conflict as its base; the second save replaces it.
     day.save("From the page, longer.", base="Fixed in Obsidian.", now=NOW)
-    assert note.read_text().endswith("## Journal\n\nFrom the page, longer.\n")
+    assert "## Journal\n\nFrom the page, longer.\n\n## The day" in note.read_text()
+
+
+def test_a_note_with_its_journal_last_is_rewritten_journal_first(quiet_day):
+    note = quiet_day / "2026-10-07.md"
+    quiet_day.mkdir()
+    note.write_text("---\ndescription: x\n---\n\n## The day\n\n- facts\n\n"
+                    "## Reflection #llmwritten\n\nCalm.\n\n## Journal\n\nOld words.\n"
+                    "## My own heading\n\nStill mine.\n")
+    assert day.journal_text(note.read_text()) == "Old words.\n## My own heading\n\nStill mine."
+    day.save("New words.", base=day.journal_text(note.read_text()), now=NOW)
+    assert note.read_text() == ("---\ndescription: x\n---\n\n## Journal\n\nNew words.\n\n"
+                                "## The day\n\n- facts\n\n## Reflection #llmwritten\n\nCalm.\n")
+
+
+def test_words_typed_into_the_note_in_obsidian_are_the_journal_and_survive(quiet_day):
+    # The shape the owner writes: straight under the front matter, no heading, and a
+    # heading of their own after the machine's sections.
+    note = quiet_day / "2026-10-07.md"
+    quiet_day.mkdir()
+    note.write_text(f"---\ndescription: x\n---\nTyped above.\n{day.MORNING}\n\nGo.\n\n"
+                    "## Evening #llmwritten \n\nPasted by hand.\n")
+    day.set_reflection("A reflection.", now=NOW)
+    text = note.read_text()
+    # A heading tagged `#llmwritten` is machine text even when pasted in: kept, not "yours".
+    assert day.journal_text(text) == "Typed above."
+    assert text.index("## Journal") < text.index("Typed above.") < text.index(day.MORNING)
+    assert text.index(day.MORNING) < text.index(day.REFLECTION) < text.index("Pasted by hand.")
+    assert "Go." in text and "A reflection." in text
 
 
 def test_no_folder_or_no_words_is_refused(quiet_day, monkeypatch):
@@ -236,7 +264,7 @@ def test_a_past_day_shows_only_that_day(quiet_day, tmp_path, monkeypatch):
     monkeypatch.setattr(day, "activity", lambda start, end=None: seen.append(end))
     (tmp_path / "Daily Journal").mkdir()
     (tmp_path / "Daily Journal" / "2026-10-07.md").write_text(
-        "## Morning\n\nGo.\n\n## Journal\n\nThat day's note.\n")
+        f"{day.MORNING}\n\nGo.\n\n## Journal\n\nThat day's note.\n")
     found = day.read(day.noon(PAST))
     assert found["date"] == "2026-10-07"
     assert [r["subjects"] for r in found["commits"]] == [["that day"]]

@@ -11,12 +11,14 @@ than failing the page.
 
 `save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
-box). The morning's direction starts the note (`set_morning`); the first save
-of a day adds the machine's part (the day's summary and the local model's
-reflection) under it, or writes the note with it when there is no morning,
-then `## Journal` with the owner's text. A later save replaces only that section, so the page's box
-stays an editor of it; a save whose `base` no longer matches the section (it
-was edited in Obsidian since) is answered with the section instead of written.
+box). The owner's `## Journal` opens the note and the machine's sections follow
+it: the morning's direction (`set_morning`, which starts the note before any
+save), then, from the first save, the day's summary and the local model's
+reflection. A later save replaces only the owner's part, so the page's box
+stays an editor of it; a save whose `base` no longer matches that part (it
+was edited in Obsidian since) is answered with it instead of written. Every
+write puts the note back in that order, so a note from before it, with the
+journal last, is read the same and rewritten journal first.
 Unset, the journal is off and the page says so.
 """
 
@@ -49,10 +51,13 @@ MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
 #: Chrome stores time as microseconds since 1601-01-01 UTC.
 CHROME_EPOCH_S = 11_644_473_600
 #: Where the owner's part of a journal note starts.
-JOURNAL = "\n## Journal\n"
+JOURNAL = "## Journal"
 REFLECTION = "## Reflection #llmwritten"
 MORNING = "## Morning #llmwritten"
 THE_DAY = "## The day"
+#: The machine's sections, in the order they follow the journal.
+MACHINE = (MORNING, THE_DAY, REFLECTION)
+FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
 
 
 def code_root() -> Path:
@@ -113,8 +118,46 @@ def read(now: datetime | None = None) -> dict:
 
 
 def journal_text(note: str) -> str:
-    """The owner's part of a journal note: everything under `## Journal`."""
-    return note.partition(JOURNAL)[2].strip()
+    """The owner's part of a journal note: everything that is not front matter
+    or a machine section, typed under `## Journal` or straight into the note."""
+    return split(note)[1]
+
+
+def split(note: str) -> tuple[str, str, dict[str, str]]:
+    """A note as (front matter, the owner's text, {machine heading: its text}).
+
+    A machine section is one of ours or any heading tagged `#llmwritten`, and runs
+    to the next `## ` heading of any kind; whatever else the note holds is the
+    owner's, so nothing typed in Obsidian is lost when the note is written back."""
+    front = m.group(0) if (m := FRONT_MATTER.match(note)) else ""
+    owner: list[str] = []
+    sections: dict[str, list[str]] = {}
+    into = owner
+    for line in note[len(front):].splitlines():
+        # The vault tags a machine-written part `#llmwritten`, ours or pasted in by hand.
+        if line.rstrip() in MACHINE or (line.startswith("## ") and "#llmwritten" in line):
+            into = sections.setdefault(line.rstrip(), [])
+        elif line.rstrip() == JOURNAL or line.startswith("## "):
+            if into is not owner and owner and owner[-1].strip():
+                owner.append("")  # owner text from apart in the note stays a paragraph apart
+            into = owner
+            if line.rstrip() != JOURNAL:
+                owner.append(line)
+        else:
+            into.append(line)
+    return (front, "\n".join(owner).strip(),
+            {h: "\n".join(lines).strip() for h, lines in sections.items()})
+
+
+def compose(front: str, owner: str, sections: dict[str, str]) -> str:
+    """The note in its order: front matter, the owner's journal, then the machine's
+    sections, ours in their order and then any other tagged one as it came. The
+    journal heading is written even while it is empty, so the morning's note
+    already has the place to write in."""
+    text = f"{front}\n{JOURNAL}\n" if front else f"{JOURNAL}\n"
+    text += f"\n{owner}\n" if owner else ""
+    order = [h for h in MACHINE if h in sections] + [h for h in sections if h not in MACHINE]
+    return text + "".join(f"\n{h}\n\n{sections[h]}\n" for h in order if sections[h])
 
 
 def repositories(root: Path) -> list[Path]:
@@ -326,45 +369,48 @@ def save(text: str, base: str = "", now: datetime | None = None,
     folder.mkdir(parents=True, exist_ok=True)
     note = folder / f"{now:%Y-%m-%d}.md"
     if note.is_file():
-        current = note.read_text(encoding="utf-8")
-        if journal_text(current) != (base or "").strip():
-            return {"note": note.name, "conflict": journal_text(current)}
-        head = current.partition(JOURNAL)[0].rstrip("\n")
-        if THE_DAY not in head:  # a note the morning started: the day's facts join it now
-            machine = f"\n\n{REFLECTION}\n\n{reflection}" if reflection else ""
-            head = f"{head}\n\n{THE_DAY}\n\n{summary(read(now), work)}{machine}"
-        # Temp file then rename: Obsidian or Syncthing never reads a half-written note.
-        tmp = note.with_name(f".{note.name}.tmp")
-        tmp.write_text(f"{head}\n{JOURNAL}\n{text}\n", encoding="utf-8")
-        tmp.replace(note)
+        front, owner, sections = split(note.read_text(encoding="utf-8"))
+        if owner != (base or "").strip():
+            return {"note": note.name, "conflict": owner}
+        if THE_DAY not in sections:  # a note the morning started: the day's facts join it now
+            sections |= _machine(now, reflection, work)
+        _write_atomic(note, compose(front, text, sections))
         return {"note": note.name, "created": False}
-    # The reflection is the local model's: its own section, tagged as the
-    # vault tags a machine-written part, between the day's facts and the owner's words.
-    machine = f"{REFLECTION}\n\n{reflection}\n\n" if reflection else ""
-    body = (f"{_front(now, folder)}{THE_DAY}\n\n{summary(read(now), work)}\n\n{machine}"
-            f"## Journal\n\n{text}\n")
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
-        f.write(body)
+        f.write(compose(_front(now, folder), text, _machine(now, reflection, work)))
     return {"note": note.name, "created": True}
+
+
+def _machine(now: datetime, reflection: str | None, work: dict | None) -> dict[str, str]:
+    # The reflection is the local model's: its own section, tagged as the
+    # vault tags a machine-written part.
+    return {THE_DAY: summary(read(now), work), **({REFLECTION: reflection} if reflection else {})}
+
+
+def _write_atomic(note: Path, text: str) -> None:
+    # Temp file then rename: Obsidian or Syncthing never reads a half-written note.
+    tmp = note.with_name(f".{note.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(note)
 
 
 def _front(now: datetime, folder: Path) -> str:
     return (f"---\ndescription: Journal for {now:%A %-d %B %Y}.\n"
-            f'categories: ["[[{folder.name}]]"]\n---\n\n')
+            f'categories: ["[[{folder.name}]]"]\n---\n')
 
 
 def set_reflection(text: str, now: datetime | None = None) -> str | None:
     """Put `text` in the day's note as its reflection section, when the note
     exists; the first journal save writes it otherwise. The owner's
-    `## Journal` and the day's facts are left as they are. Returns the note's
+    journal and the day's facts are left as they are. Returns the note's
     name, or None when there is no note (or no journal folder) yet."""
     return _set_section(REFLECTION, text, now)
 
 
 def set_morning(text: str, now: datetime | None = None) -> str | None:
-    """Put the morning's direction in the day's note, first under its front
-    matter; the note is started when the morning comes before any journal
+    """Put the morning's direction in the day's note, the first of the machine's
+    sections; the note is started when the morning comes before any journal
     save. Returns the note's name, or None when the journal is off."""
     return _set_section(MORNING, text, now, start=True)
 
@@ -375,30 +421,16 @@ def _set_section(heading: str, text: str, now: datetime | None, start: bool = Fa
     note = folder / f"{now:%Y-%m-%d}.md" if folder else None
     if note is None:
         return None
-    section = f"{heading}\n\n{text.strip()}\n"
     if not note.is_file():
         if not start:
             return None
         folder.mkdir(parents=True, exist_ok=True)
         try:
             with note.open("x", encoding="utf-8") as f:
-                f.write(f"{_front(now, folder)}{section}")
+                f.write(compose(_front(now, folder), "", {heading: text.strip()}))
             return note.name
         except FileExistsError:  # a journal save won the race: add to its note
             pass
-    current = note.read_text(encoding="utf-8")
-    head, sep, journal = current.partition(JOURNAL)
-    at = head.find(heading)
-    if at != -1:
-        # The section runs to the next heading, or to `## Journal`.
-        end = head.find("\n## ", at + len(heading))
-        head = head[:at] + section + (head[end:] if end != -1 else "")
-    elif start and (first := head.find("## ")) != -1:
-        head = f"{head[:first]}{section}\n{head[first:]}"
-    else:
-        head = f"{head.rstrip()}\n\n{section}"
-    tmp = note.with_name(f".{note.name}.tmp")
-    tmp.write_text(f"{head.rstrip()}\n{sep}{journal}" if sep else f"{head.rstrip()}\n",
-                   encoding="utf-8")
-    tmp.replace(note)
+    front, owner, sections = split(note.read_text(encoding="utf-8"))
+    _write_atomic(note, compose(front, owner, sections | {heading: text.strip()}))
     return note.name

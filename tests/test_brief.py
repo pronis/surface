@@ -138,9 +138,9 @@ def test_the_journal_note_carries_the_reflection_only_when_there_is_one(box, tmp
     (folder / "2026-10-07.md").unlink()
     day.save("my words", now=NOW, reflection="Machine words.")
     note = (folder / "2026-10-07.md").read_text()
-    order = [note.index(h) for h in ("## The day", "## Reflection #llmwritten", "## Journal")]
+    order = [note.index(h) for h in ("## Journal", "## The day", "## Reflection #llmwritten")]
     assert order == sorted(order)
-    assert "Machine words." in note.split("## Journal")[0]
+    assert "Machine words." in note.split("## The day")[1]
     day.save("more", "my words", now=NOW, reflection="Ignored on an append.")
     assert (folder / "2026-10-07.md").read_text().count("Machine words.") == 1
     assert "Ignored" not in (folder / "2026-10-07.md").read_text()
@@ -271,7 +271,7 @@ def test_an_edited_reflection_follows_into_a_note_already_written(box, tmp_path)
     text = note.read_text()
     assert "Before any note." not in text and "Second thoughts." in text
     assert text.count(day.REFLECTION) == 1
-    order = [text.index(h) for h in ("## The day", day.REFLECTION, "## Journal")]
+    order = [text.index(h) for h in ("## Journal", "## The day", day.REFLECTION)]
     assert order == sorted(order)
     assert day.journal_text(text) == "my words"
 
@@ -281,7 +281,7 @@ def test_a_reflection_section_is_added_to_a_note_written_without_one(box, tmp_pa
     day.save("my words", now=NOW)
     brief.edit("dusk", "Late thought.", now=NOW)
     text = note.read_text()
-    assert text.index(day.REFLECTION) < text.index("## Journal")
+    assert text.index("## Journal") < text.index(day.REFLECTION)
     assert "Late thought." in text and day.journal_text(text) == "my words"
 
 
@@ -369,18 +369,18 @@ def test_the_morning_starts_the_note_and_the_evening_adds_to_it(box, tmp_path, m
     assert brief.read("tok", "dawn", now=NOW)["note"] == note.name
     text = note.read_text()
     assert text.startswith("---\ndescription: Journal for")
-    assert text.endswith(f"{day.MORNING}\n\nStart with the gate.\n")
+    assert text.endswith(f"---\n\n## Journal\n\n{day.MORNING}\n\nStart with the gate.\n")
     # Asked again, the section is replaced, never doubled; an edit follows it too.
     monkeypatch.setattr(brief, "chat", lambda *a: "Second morning.")
     brief.read("tok", "dawn", force=True, now=NOW)
     brief.edit("dawn", "My own morning.", now=NOW)
     assert note.read_text().count(day.MORNING) == 1 and "My own morning." in note.read_text()
     assert day.read(NOW)["journal"]["text"] == ""
-    # The first journal save of the evening puts the day's facts and the reflection
-    # under the morning, the owner's words last.
+    # The first journal save of the evening puts the owner's words first, then the
+    # morning, the day's facts and the reflection.
     day.save("my words", now=NOW, reflection="Machine words.")
     text = note.read_text()
-    order = [text.index(h) for h in (day.MORNING, day.THE_DAY, day.REFLECTION, "## Journal")]
+    order = [text.index(h) for h in ("## Journal", day.MORNING, day.THE_DAY, day.REFLECTION)]
     assert order == sorted(order) and day.journal_text(text) == "my words"
     assert "My own morning." in text and "Machine words." in text
     day.save("more", "my words", now=NOW, reflection="Ignored on an append.")
@@ -392,7 +392,7 @@ def test_a_morning_after_the_journal_goes_above_the_day(box, tmp_path):
     day.save("my words", now=NOW)
     brief.read("tok", "dawn", now=NOW)
     text = note.read_text()
-    assert text.index(day.MORNING) < text.index(day.THE_DAY) < text.index("## Journal")
+    assert text.index("## Journal") < text.index(day.MORNING) < text.index(day.THE_DAY)
     assert day.journal_text(text) == "my words"
 
 

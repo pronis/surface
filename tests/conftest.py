@@ -1,6 +1,18 @@
+import os
+from pathlib import Path
+
 import pytest
 
 from hai_surface import dnd, gateway, inbox, morning, talks
+
+# A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
+# test windows would otherwise wake a suspended NVIDIA card (2026-10-16).
+os.environ.setdefault("VK_LOADER_DRIVERS_DISABLE", "*nvidia*")
+if Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json").is_file():
+    os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES",
+                          "/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
+    "XDG_CACHE_HOME", Path.home() / ".cache")) / "hai-gate/gst-registry.bin"))
 
 
 @pytest.fixture(autouse=True)

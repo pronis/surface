@@ -20,6 +20,7 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
+. ../gpu-quiet.sh
 # The mapping itself first, in node: it needs no browser, and a body that
 # paints every state perfectly while showing the wrong one is the bug this
 # whole file would otherwise miss.

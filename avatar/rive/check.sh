@@ -7,6 +7,7 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
+. ../../gpu-quiet.sh
 B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
 [ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
 . ../checklib.sh

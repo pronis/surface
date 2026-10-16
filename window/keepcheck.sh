@@ -6,6 +6,7 @@ unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
 unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
 export GDK_BACKEND=x11
 cd "$(dirname "$0")"
+. ../gpu-quiet.sh
 
 for t in xvfb-run xauth xprop xdotool; do
   command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed, keep check not run"; exit 0; }

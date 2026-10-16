@@ -11,8 +11,9 @@ than failing the page.
 
 `save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
-box). The owner's `## Journal` opens the note and the machine's sections follow
-it: the morning's direction (`set_morning`, which starts the note before any
+box). The owner's `## Objective`, written in the morning (`save_objective`),
+opens the note, the owner's `## Journal` follows it, and then the machine's
+sections: the morning's direction (`set_morning`, which starts the note before any
 save), then, from the first save, the day's summary and the local model's
 reflection. A later save replaces only the owner's part, so the page's box
 stays an editor of it; a save whose `base` no longer matches that part (it
@@ -55,6 +56,8 @@ MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
 CHROME_EPOCH_S = 11_644_473_600
 #: Where the owner's part of a journal note starts.
 JOURNAL = "## Journal"
+#: The owner's aim for the day, typed in the morning: the note's first section.
+OBJECTIVE = "## Objective"
 REFLECTION = "## Reflection #llmwritten"
 MORNING = "## Morning #llmwritten"
 THE_DAY = "## The day"
@@ -145,7 +148,8 @@ def split(note: str) -> tuple[str, str, dict[str, str], dict[str, str]]:
     for line in note[len(front):].splitlines():
         heading, at = _unstamp(line.rstrip())
         # The vault tags a machine-written part `#llmwritten`, ours or pasted in by hand.
-        if heading in MACHINE or (heading.startswith("## ") and "#llmwritten" in heading):
+        if (heading in MACHINE or heading == OBJECTIVE
+                or (heading.startswith("## ") and "#llmwritten" in heading)):
             into = sections.setdefault(heading, [])
         elif heading == JOURNAL or line.startswith("## "):
             if into is not owner and owner and owner[-1].strip():
@@ -171,8 +175,8 @@ def _unstamp(line: str) -> tuple[str, str | None]:
 
 def compose(front: str, owner: str, sections: dict[str, str],
             stamps: dict[str, str] | None = None) -> str:
-    """The note in its order: front matter, the owner's journal, then the machine's
-    sections, ours in their order and then any other tagged one as it came, each
+    """The note in its order: front matter, the owner's objective, the owner's
+    journal, then the machine's sections, ours in their order and then any other tagged one as it came, each
     heading with the time its section was written. The journal heading is written
     even while it is empty, so the morning's note already has the place to write in."""
     stamps = stamps or {}
@@ -180,9 +184,11 @@ def compose(front: str, owner: str, sections: dict[str, str],
     def head(h: str) -> str:
         return f"{h} · {stamps[h]}" if stamps.get(h) else h
 
-    text = f"{front}\n{head(JOURNAL)}\n" if front else f"{head(JOURNAL)}\n"
+    aim = f"{head(OBJECTIVE)}\n\n{sections[OBJECTIVE]}\n\n" if sections.get(OBJECTIVE) else ""
+    text = f"{front}\n{aim}{head(JOURNAL)}\n" if front else f"{aim}{head(JOURNAL)}\n"
     text += f"\n{owner}\n" if owner else ""
-    order = [h for h in MACHINE if h in sections] + [h for h in sections if h not in MACHINE]
+    order = ([h for h in MACHINE if h in sections]
+             + [h for h in sections if h not in MACHINE and h != OBJECTIVE])
     return text + "".join(f"\n{head(h)}\n\n{sections[h]}\n" for h in order if sections[h])
 
 
@@ -400,17 +406,7 @@ def save(text: str, base: str = "", now: datetime | None = None,
     """Write `text` as the day's `## Journal` section. `base` is the section as
     the page last read it; a note whose section differs is left alone and its
     section returned as `conflict`, so the page can show it and ask again."""
-    folder = journal_dir()
-    if folder is None:
-        raise ValueError("no journal folder: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env")
-    text = (text or "").strip()
-    if not text:
-        raise ValueError("the entry is empty")
-    if len(text) > MAX_ENTRY:
-        raise ValueError(f"the entry is over {MAX_ENTRY} characters")
-    now = (now or datetime.now()).astimezone()
-    folder.mkdir(parents=True, exist_ok=True)
-    note = folder / f"{now:%Y-%m-%d}.md"
+    text, now, note = _entry(text, now)
     if note.is_file():
         front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
         if owner != (base or "").strip():
@@ -424,9 +420,50 @@ def save(text: str, base: str = "", now: datetime | None = None,
     machine = _machine(now, reflection, work)
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
-        f.write(compose(_front(now, folder), text, machine,
+        f.write(compose(_front(now, note.parent), text, machine,
                         _restamp({}, {}, {JOURNAL: text, **machine}, now.date())))
     return {"note": note.name, "created": True}
+
+
+def save_objective(text: str, base: str = "", now: datetime | None = None) -> dict:
+    """Write `text` as the day's `## Objective`, the note's first section, with the
+    same `base` check as `save`. The rest of the note is left as it is."""
+    text, now, note = _entry(text, now)
+    new = {OBJECTIVE: text}
+    if note.is_file():
+        front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+        if sections.get(OBJECTIVE, "") != (base or "").strip():
+            return {"note": note.name, "conflict": sections.get(OBJECTIVE, "")}
+        _write_atomic(note, compose(front, owner, sections | new,
+                                    _restamp(stamps, sections, new, now.date())))
+        return {"note": note.name, "created": False}
+    with note.open("x", encoding="utf-8") as f:
+        f.write(compose(_front(now, note.parent), "", new, _restamp({}, {}, new, now.date())))
+    return {"note": note.name, "created": True}
+
+
+def objective(now: datetime | None = None) -> dict:
+    """The day's objective as the note holds it, for the morning's box."""
+    folder = journal_dir()
+    note = folder / f"{midnight(now):%Y-%m-%d}.md" if folder else None
+    text = split(note.read_text(encoding="utf-8"))[2].get(OBJECTIVE, "") \
+        if note and note.is_file() else ""
+    return {"on": folder is not None, "text": text}
+
+
+def _entry(text: str, now: datetime | None) -> tuple[str, datetime, Path]:
+    # What every save from the page checks first; the day's note may not exist yet.
+    folder = journal_dir()
+    if folder is None:
+        raise ValueError("no journal folder: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env")
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("the entry is empty")
+    if len(text) > MAX_ENTRY:
+        raise ValueError(f"the entry is over {MAX_ENTRY} characters")
+    now = (now or datetime.now()).astimezone()
+    folder.mkdir(parents=True, exist_ok=True)
+    return text, now, folder / f"{now:%Y-%m-%d}.md"
 
 
 def _machine(now: datetime, reflection: str | None, work: dict | None) -> dict[str, str]:

@@ -808,7 +808,8 @@ class Gateway:
             # Writes into the owner's vault, so the cockpit's alone too.
             await self.private(connection, "journal.saved",
                                lambda: self.save_journal(client, message.get("text"),
-                                                                 message.get("base", "")))
+                                                                 message.get("base", ""),
+                                                                 message.get("section")))
         elif kind == "tailnet":
             # The dots under the face: the server node and anyone else online.
             self._background(self.private_async(connection, "tailnet.read", tailnet.read))
@@ -1104,7 +1105,7 @@ class Gateway:
             waiting = self.inbox.morning()
         except (OSError, sqlite3.Error) as exc:
             waiting = {"error": str(exc), "waiting": 0, "threads": []}
-        return {**morning.read(engine), "inbox": waiting}
+        return {**morning.read(engine), "inbox": waiting, "objective": day.objective()}
 
     def connect_mail(self, client: _Client, message: dict) -> dict:
         # The same principal as the read: an agent holding the surface token must
@@ -1214,11 +1215,15 @@ class Gateway:
         self._brief_tasks.add(task)
         task.add_done_callback(self._brief_tasks.discard)
 
-    def save_journal(self, client, text, base=""):
+    def save_journal(self, client, text, base="", section=None):
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not write the journal")
         if not isinstance(text, str) or not isinstance(base, str):
             raise ValueError("journal.save needs a text and its base")
+        if section == "objective":
+            return day.save_objective(text, base)
+        if section not in (None, "journal"):
+            raise ValueError(f"no journal section {section!r}")
         return day.save(text, base, reflection=brief.reflection(), work=brief.work_cached())
 
     def delete_transcript(self, client: _Client, agent: str, session_id: str) -> dict:

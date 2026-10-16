@@ -40,10 +40,12 @@
    into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
      -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs,
                                                            journal:{on, written, text}}
-     -> {"type":"journal.save", text, base}
+     -> {"type":"journal.save", text, base, section:"journal"|"objective"}
      <- CUSTOM journal.saved {note, created} | {note, conflict: <the note's text>} | {error}
    The box is an editor of the note's `## Journal` section: it saves itself
    (saveJournal) and stays filled, and `base` is the section as the page last read it.
+   Before 17:00 the same box edits the note's `## Objective`, its first section,
+   filled from morning.read's `objective: {on, text}`.
 
    The agenda panel turns to the facts the engine remembered today (src/hai_surface/facts.py),
    so the owner decides what stays in every prompt; nothing moves without the button:
@@ -121,10 +123,10 @@ const DAWN_KEY = "hai.dawn";
 const VOLUME_KEY = "hai.volume.v2";
 // "dawn" or "dusk" pins the phase instead of the clock: the selftest's handle.
 const PHASE_KEY = "hai.phase";
-// An unsaved journal entry survives a reload; BASE_KEY is the note's journal
-// text the box was last filled from or saved as.
-const DRAFT_KEY = "hai.journal.draft";
-const BASE_KEY = "hai.journal.base";
+// An unsaved entry survives a reload; the base is the note's section text the
+// box was last filled from or saved as. One pair per section the box edits.
+const draftKey = (section = boxSection) => `hai.${section}.draft`;
+const baseKey = (section = boxSection) => `hai.${section}.base`;
 // Which of the Mail panel's lists are switched on ("mail", "waiting" or "both")
 // survives a reload.
 const MAIL_TAB_KEY = "hai.mail-tab";
@@ -168,6 +170,10 @@ let journalPending = 0;
 // Set by a conflict: only typing again saves over the Obsidian edit.
 let journalConflict = false;
 let journalTimer = 0;
+// The note section the box edits: the objective in the morning, the journal after.
+let boxSection = "journal";
+let journalSentSection = "journal";
+const sectionNow = () => (phase() === "dawn" ? "objective" : "journal");
 // Set once inbox.js has announced a thread list: fresher than morning.read's `inbox`.
 let inboxLive = false;
 // The Mail panel's lists switched on: each a toggle, at least one on. Stacked
@@ -886,7 +892,14 @@ function applyPhase() {
   const p = phase();
   document.body.dataset.phase = p;
   const dusk = p === "dusk";
-  $("journal").hidden = !dusk;
+  if (sectionNow() !== boxSection) {
+    // 17:00 turned the box over: what it held goes to its own section first.
+    saveJournal();
+    boxSection = sectionNow();
+    journalConflict = false;
+    $("journal-status").textContent = "";
+    if (!viewDate) $("journal-entry").value = stored(draftKey()) || stored(baseKey()) || "";
+  }
   showMailTab();
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
@@ -912,8 +925,10 @@ function applyPhase() {
   $("memory-archive").hidden = !!viewDate;
   for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-status")) el.hidden = !!viewDate;
   $("journal-entry").readOnly = !!viewDate;
-  $("journal-entry").placeholder = viewDate ? "" : "A few lines for the Daily Journal";
-  $("journal-ask").textContent = viewDate ? "The journal for that day" : "How was today?";
+  $("journal-entry").placeholder = viewDate ? ""
+    : dusk ? "A few lines for the Daily Journal" : "It opens today's note in the Daily Journal";
+  $("journal-ask").textContent = viewDate ? "The journal for that day"
+    : dusk ? "How was today?" : "What is today's objective?";
   if (dusk && send) askDay();
   follow(document.body.dataset.mode);
   renderBrief();
@@ -1211,7 +1226,8 @@ function setView(date) {
   $("memory-status").textContent = "";
   $("journal-status").textContent = "";
   // Today's box is the draft in the page; an earlier day's is that day's note, read-only.
-  $("journal-entry").value = date ? "" : (stored(DRAFT_KEY) || stored(BASE_KEY) || "");
+  boxSection = sectionNow();
+  $("journal-entry").value = date ? "" : (stored(draftKey()) || stored(baseKey()) || "");
   renderNav();
   applyPhase();
   if (!date) restoreToday();
@@ -1269,9 +1285,10 @@ export function initMorning(sendFn) {
   $("dawn-clock").title = "Run the morning sequence again";
 
   const entry = $("journal-entry");
-  entry.value = stored(DRAFT_KEY) || "";
+  boxSection = sectionNow();
+  entry.value = stored(draftKey()) || "";
   entry.oninput = () => {
-    store(DRAFT_KEY, entry.value);
+    store(draftKey(), entry.value);
     journalConflict = false;
     clearTimeout(journalTimer);
     journalTimer = setTimeout(saveJournal, JOURNAL_IDLE_MS);
@@ -1342,6 +1359,12 @@ export function morningRead(value) {
   renderProspects(value.prospects);
   renderLinks(value.links);
   renderWeather(value.weather);
+  if (value.objective && boxSection === "objective" && !viewDate) {
+    fillBox(value.objective.text);
+    if (!value.objective.on) {
+      $("journal-status").textContent = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
+    }
+  }
   renderBrief();
   if (lastDay) renderDay(lastDay);
 }
@@ -1403,12 +1426,16 @@ export function dayRead(value) {
       : "No note was written for that day.";
     return;
   }
-  // The box follows the note unless it holds edits not saved yet.
-  const draft = (stored(DRAFT_KEY) || "").trim();
-  if (!draft || draft === (stored(BASE_KEY) || "")) {
-    $("journal-entry").value = value.journal.text || "";
-    store(BASE_KEY, value.journal.text || "");
-    store(DRAFT_KEY, "");
+  if (boxSection === "journal") fillBox(value.journal.text);
+}
+
+// The box follows the note's section unless it holds edits not saved yet.
+function fillBox(text) {
+  const draft = (stored(draftKey()) || "").trim();
+  if (!draft || draft === (stored(baseKey()) || "")) {
+    $("journal-entry").value = text || "";
+    store(baseKey(), text || "");
+    store(draftKey(), "");
   }
 }
 
@@ -1418,10 +1445,11 @@ function saveJournal() {
   clearTimeout(journalTimer);
   if (viewDate) return;
   const text = $("journal-entry").value;
-  if (!text.trim() || text.trim() === (stored(BASE_KEY) || "") || journalConflict) return;
+  if (!text.trim() || text.trim() === (stored(baseKey()) || "") || journalConflict) return;
   if (Date.now() - journalPending < JOURNAL_ANSWER_MS) return;
   journalSent = text.trim();
-  const sent = send?.({ type: "journal.save", text, base: stored(BASE_KEY) || "" });
+  journalSentSection = boxSection;
+  const sent = send?.({ type: "journal.save", text, base: stored(baseKey()) || "", section: boxSection });
   journalPending = sent ? Date.now() : 0;
   $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
 }
@@ -1449,15 +1477,16 @@ export function journalSaved(value) {
   }
   if (value.conflict != null) {
     // Edited in Obsidian since the page read it: the next save replaces that edit.
-    store(BASE_KEY, value.conflict);
-    journalConflict = true;
-    status.textContent = `The journal in ${value.note} changed in Obsidian since this page read it. Type here again to replace it with this box.`;
+    store(baseKey(journalSentSection), value.conflict);
+    journalConflict = journalSentSection === boxSection;
+    status.textContent = `The ${journalSentSection} in ${value.note} changed in Obsidian since this page read it. Type here again to replace it with this box.`;
     return;
   }
   status.textContent = value.created
     ? `Saved as ${value.note} in the Daily Journal.`
     : `Saved to ${value.note} in the Daily Journal.`;
-  store(BASE_KEY, journalSent);
-  if ($("journal-entry").value.trim() === journalSent) store(DRAFT_KEY, "");
+  store(baseKey(journalSentSection), journalSent);
+  if (journalSentSection !== boxSection) store(draftKey(journalSentSection), "");
+  else if ($("journal-entry").value.trim() === journalSent) store(draftKey(), "");
   else saveJournal();  // typed on while this save was out
 }

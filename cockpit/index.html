@@ -675,8 +675,8 @@ try {
         <button id="reflection-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
     </div>
-    <!-- The evening's journal (morning.js, day.py): shown from 17:00. -->
-    <form id="journal" class="journal" hidden>
+    <!-- The day's note (morning.js, day.py): the objective until 17:00, the journal after. -->
+    <form id="journal" class="journal">
       <div class="journal-head">
         <label id="journal-ask" for="journal-entry" class="journal-ask">How was today?</label>
         <span id="journal-status" class="journal-status" aria-live="polite"></span>

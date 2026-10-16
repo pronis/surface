@@ -835,6 +835,8 @@ async def test_only_the_cockpit_marks_mail_read(monkeypatch, token, allowed):
 @pytest.mark.parametrize(("message", "answer_name", "stub"), [
     ({"type": "day"}, "day.read", "read"),
     ({"type": "journal.save", "text": "a good day"}, "journal.saved", "save"),
+    ({"type": "journal.save", "text": "ship it", "section": "objective"}, "journal.saved",
+     "save_objective"),
 ])
 async def test_only_the_cockpit_reads_the_day_and_writes_the_journal(
         monkeypatch, tmp_path, token, allowed, message, answer_name, stub):

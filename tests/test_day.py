@@ -144,6 +144,40 @@ def test_words_typed_into_the_note_in_obsidian_are_the_journal_and_survive(quiet
     assert "Go." in text and "A reflection." in text
 
 
+def test_the_morning_objective_opens_the_note_and_every_later_write_keeps_it(quiet_day):
+    note = quiet_day / "2026-10-07.md"
+    assert day.objective(NOW) == {"on": True, "text": ""}
+    assert day.save_objective("Ship the objective box.", now=NOW) == \
+        {"note": "2026-10-07.md", "created": True}
+    day.set_morning("Start with the box.", now=NOW)
+    day.save("Slept well.", now=NOW, reflection="Calm.")
+    text = note.read_text()
+    assert text.endswith("---\n\n## Objective · 21:30\n\nShip the objective box.\n\n"
+                         "## Journal · 21:30\n\nSlept well.\n\n"
+                         "## Morning #llmwritten · 21:30\n\nStart with the box.\n\n"
+                         "## The day · 21:30\n\n- Nothing recorded.\n\n"
+                         "## Reflection #llmwritten · 21:30\n\nCalm.\n")
+    # The objective is not the journal, and the journal is not the objective.
+    assert day.journal_text(text) == "Slept well."
+    assert day.objective(NOW)["text"] == "Ship the objective box."
+    # The same base check as the journal: an Obsidian edit is answered, not overwritten.
+    note.write_text(text.replace("Ship the objective box.", "Fixed in Obsidian."))
+    assert day.save_objective("From the page.", base="Ship the objective box.", now=NOW) == \
+        {"note": "2026-10-07.md", "conflict": "Fixed in Obsidian."}
+    day.save_objective("From the page.", base="Fixed in Obsidian.", now=NOW)
+    assert day.objective(NOW)["text"] == "From the page."
+    assert day.journal_text(note.read_text()) == "Slept well."
+
+
+def test_an_objective_typed_below_the_journal_in_obsidian_moves_first(quiet_day):
+    note = quiet_day / "2026-10-07.md"
+    quiet_day.mkdir()
+    note.write_text("---\ndescription: x\n---\n\n## Journal\n\nWords.\n\n## Objective\n\nAim.\n")
+    day.set_reflection("A reflection.", now=NOW)
+    assert note.read_text().startswith("---\ndescription: x\n---\n\n## Objective\n\nAim.\n\n"
+                                       "## Journal")
+
+
 def test_no_folder_or_no_words_is_refused(quiet_day, monkeypatch):
     with pytest.raises(ValueError, match="empty"):
         day.save("   ", now=NOW)

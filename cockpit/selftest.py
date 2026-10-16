@@ -619,6 +619,8 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False, "text": ""},
 }
 JOURNAL_SAVES: list[str] = []
+#: The texts it asked to save as the day's objective, the morning's section.
+OBJECTIVE_SAVES: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
 CALENDAR_ASKS: list[dict] = []
@@ -1360,7 +1362,8 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "journal.save":
-                JOURNAL_SAVES.append(message.get("text"))
+                (OBJECTIVE_SAVES if message.get("section") == "objective"
+                 else JOURNAL_SAVES).append(message.get("text"))
                 reply = {"type": "CUSTOM", "name": "journal.saved",
                          "value": {"note": "2026-10-07.md", "created": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -2554,6 +2557,9 @@ def chrome_binary() -> str:
     exit 133 here, 134 for the full chromium, with or without the GPU flags.
     Dropping the flag does not harden the check, it disables it.
     """
+    # Every launch inherits this: Chromium's Vulkan loader otherwise opens the NVIDIA
+    # driver and wakes a suspended card it never renders on (gpu-quiet.sh, 2026-10-16).
+    os.environ.setdefault("VK_LOADER_DRIVERS_DISABLE", "*nvidia*")
     cache = Path.home() / ".cache/ms-playwright"
     found = sorted(cache.glob("chromium_headless_shell-*/chrome-headless-shell-linux64/"
                               "chrome-headless-shell"))
@@ -4861,6 +4867,18 @@ def main() -> int:
         # The evening: pinning the phase turns the same page over within a
         # tick — the day in the mail panel's place, the brief summing it, and a
         # journal entry reaching the gateway as typed.
+        # Before 17:00 the same box takes the day's objective, its own section.
+        aim = "Ship the objective box."
+        cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
+                     f" t.value = {json.dumps(aim)}; t.dispatchEvent(new Event('input'));"
+                     " t.dispatchEvent(new Event('blur')); })()")
+        objective = until(lambda: cdp.evaluate(
+            "[document.getElementById('journal-ask').textContent,"
+            " document.getElementById('journal-status').textContent]"),
+            lambda st: st[1].startswith("Saved"), 5)
+        if OBJECTIVE_SAVES != [aim] or JOURNAL_SAVES or "objective" not in objective[0]:
+            return fail(f"the morning's objective did not reach the gateway as its own section: "
+                        f"{OBJECTIVE_SAVES} {JOURNAL_SAVES} {objective}")
         cdp.evaluate("localStorage.setItem('hai.phase', 'dusk')")
         dusk = until(lambda: cdp.evaluate(
             "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"

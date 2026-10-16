@@ -55,12 +55,6 @@ try {
   <nav id="modes" class="modes" aria-label="mode">
     <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
   </nav>
-  <!-- R12: one strip, every impaired part visible. Never a silently worse answer.
-       It rides in the header rather than in a band of its own: a row that is
-       one green pill on a healthy box costs the panels below it 30px forever.
-       Outside <main>, so it is never a GridStack item and needs no page entry
-       to stay visible in every one of them. -->
-  <section id="strip" class="strip"></section>
   <!-- The other question the strip does not answer: is this box installed, or
        only running. hai-os's own machine/install/setup_state.py grades the
        installer's six steps off disk and the gateway relays it (setup.py);
@@ -136,6 +130,12 @@ try {
       </svg>
     </button>
     <span id="deck" class="head-deck">
+      <!-- R12: one strip, every impaired part visible. Never a silently worse
+           answer. On the deck's line, left of the track: in the header's own
+           row it grew under the absolutely-placed model picker and covered it.
+           Outside <main>, so it is never a GridStack item and needs no page
+           entry to stay visible in every one of them. -->
+      <span id="strip" class="strip"></span>
       <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
       <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
     </span>

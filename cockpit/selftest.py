@@ -4037,7 +4037,8 @@ def main() -> int:
         if not covered or covered["seen"] < 5 or covered["out"]:
             return fail(f"a header control is covered by another one: {covered!r}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "header button, header input, header select, header .deck-track, header .gpu-dot"))
+            "header button, header input, header select, header .deck-track, header .gpu-dot,"
+            " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
         chat_doc_btn = until(lambda: cdp.evaluate(

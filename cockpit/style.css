@@ -268,6 +268,11 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
      the header's own 16px padding — so the ellipsis cuts before it. */
   padding-right: calc(77px + 36px + 200px + 8px + 72px + 12px - 16px);
 }
+/* The impaired strip rides the deck's line too (left of the track): the lines
+   stop short of its widest as well while it shows. */
+header:has(.strip:not(:empty)) .dock-lines {
+  padding-right: calc(77px + 36px + 360px + 8px + 200px + 8px + 72px + 12px - 16px);
+}
 /* The face's own width, whatever the label under it says: a column as wide as
    "WORKING" moved the face left, and the tailnet dots with it onto the volume
    slider's knob. The label overflows both sides instead. */
@@ -333,19 +338,15 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
    microphone is live while it lasts. */
 .mic.recording { border-color: rgba(var(--teal), .6); color: var(--ink); background: var(--layer-2); }
 
-/* R12: one strip, in the header beside the modes rather than in a band of its
-   own — on a healthy box it is empty and draws nothing at all, and a full-width
-   row for it spends 30px of every panel below, forever. It never wraps: the chips scroll
-   sideways so the header keeps its height whatever is impaired. */
+/* R12: one strip, on the music deck's line left of the track rather than in a
+   band of its own — on a healthy box it is empty and draws nothing at all. In
+   the header's flex row it grew under the absolutely-placed head controls and
+   covered the model picker. One text line tall, so it fits the dock-lines row it
+   hangs over; past 360px the chips scroll sideways. */
 .strip {
-  display: flex; flex-wrap: nowrap; align-items: center; gap: 8px;
-  /* It never squeezes to an unreadable stub: it keeps its content's width and
-     the header wraps it onto a second line when the window is too narrow for
-     the modes, the chips and the dock at once. Past the viewport's own width
-     the chips scroll sideways. */
-  flex: 0 1 auto; min-width: fit-content; max-width: 100%;
-  overflow-x: auto; scrollbar-width: none;
-  padding: 2px 4px; border-radius: 999px;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+  max-width: 360px; overflow-x: auto; scrollbar-width: none;
+  padding: 0 4px; border-radius: 999px; font-size: var(--fs-1); line-height: 1.35;
 }
 /* A healthy box renders no chips at all, and `display:flex` would still spend
    the padding and the header's own 16px gap on an empty box. */
@@ -353,9 +354,10 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
 .strip::-webkit-scrollbar { display: none; }
 .strip > * { flex: none; }
 .strip.bad {
-  padding: 2px 10px; border: 1px solid rgba(var(--red), .45);
+  padding: 0 8px; border: 1px solid rgba(var(--red), .45);
   background: rgba(var(--red), .12);
 }
+.strip .chip { padding: 0 6px; font-size: var(--fs-1); }
 .chip-label {
   font-size: var(--fs-1); letter-spacing: var(--track-wide); text-transform: uppercase; color: var(--bad);
 }

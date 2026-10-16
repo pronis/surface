@@ -85,6 +85,15 @@ Name legs to run only those while working: `./.conductor-check cockpit
 avatar/rive`. That run closes with `PARTIAL OK:`, never `OK:`; only a run with
 no arguments is the gate.
 
+A browser leg whose inputs have not changed since it last passed on this box is
+not run again, and the closing line names it `./<leg>/check.sh(unchanged)`. Its
+inputs are the git trees of the paths it reads (the avatar legs: `avatar/`; the
+cockpit and integration legs: everything but `window/` and `tests/`; the window
+leg: everything but `tests/` and `integration/`), plus the gate's own files and
+the installed browser build. A pass writes that key under `.git/hai-gate/`. The
+`python` leg always runs, and so does every leg on a dirty tree, on a named-leg
+run or with `GATE_ALL=1`.
+
 Browser checks drive chrome-headless-shell over CDP, never the real display,
 and every server and debugging port they open is one the kernel hands out free
 (`free_port` in `cockpit/selftest.py` and `avatar/checklib.sh`). So the legs

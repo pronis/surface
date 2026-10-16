@@ -72,9 +72,44 @@ python_leg() {
   echo "ruff pytest" >"$logs/python.ran"
 }
 
+# A leg is not run again over inputs byte-for-byte the ones it last passed on
+# this box: its key hashes the git trees of every path it reads, the gate's own
+# files and the browser build, and a pass stamps that key under .git. Only a
+# clean tree is keyed (an uncommitted edit is not what HEAD names); the python
+# leg, named legs and GATE_ALL=1 always run.
+stamps=$(git rev-parse --git-path hai-gate)
+mkdir -p "$stamps"
+keyed=""
+[ -n "${GATE_ALL:-}" ] || [ -n "$(git status --porcelain)" ] || keyed=1
+leg_key() {
+  case $1 in
+    avatar|avatar/rive) paths=avatar ;;
+    cockpit|integration) paths=$(git ls-tree --name-only HEAD | grep -vxE 'window|tests') ;;
+    window) paths=$(git ls-tree --name-only HEAD | grep -vxE 'tests|integration') ;;
+    *) return 1 ;;
+  esac
+  for p in $paths .conductor-check gpu-quiet.sh pyproject.toml uv.lock; do
+    echo "$p $(git rev-parse -q --verify "HEAD:$p" || echo none)"
+  done | { cat; ls "$HOME/.cache/ms-playwright"; } | git hash-object --stdin
+}
+skipped=""
+
 # Every leg at once, each into its own log, printed whole once all are done so
 # no two legs' output interleaves; every failure is reported, not the first.
-echo "--- running at once:$legs"
+torun=""
+for leg in $legs; do
+  f=$(echo "$leg" | tr / _)
+  k=""
+  [ -z "$keyed" ] || k=$(leg_key "$leg") || k=""
+  echo "$k" >"$logs/$f.key"
+  if [ -n "$k" ] && [ "$partial" = 0 ] && [ "$(cat "$stamps/$f" 2>/dev/null)" = "$k" ]; then
+    skipped="$skipped $leg"
+  else
+    torun="$torun $leg"
+  fi
+done
+legs=$torun
+echo "--- running at once:$legs${skipped:+ (unchanged since they passed:$skipped)}"
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
   if [ "$leg" = python ]; then set -- python_leg; else set -- "./$leg/check.sh"; fi
@@ -96,6 +131,7 @@ for leg in $legs; do
   if [ "$rc" != 0 ]; then echo "FAIL: $leg (rc=$rc)"; failed="$failed $leg"; continue; fi
   if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi
 done
+for leg in $skipped; do ran="$ran ./$leg/check.sh(unchanged)"; done
 [ -z "$failed" ] || { echo "FAIL:$failed"; exit 1; }
 
 # A task's sandbox bind-mounts /dev/null over denied dotfiles, so `git status`
@@ -108,6 +144,12 @@ done)
 if [ -n "$dirty" ]; then
   echo "FAIL: the gate left the tree dirty — $(printf '%s\n' "$dirty" | head -3 | tr '\n' ' ')"; exit 1
 fi
+# Stamped only now: a leg that passed but dirtied the tree has not passed.
+for leg in $legs; do
+  f=$(echo "$leg" | tr / _)
+  k=$(cat "$logs/$f.key")
+  [ -z "$k" ] || echo "$k" >"$stamps/$f"
+done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi
 echo "OK:$ran"

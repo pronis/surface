@@ -389,7 +389,7 @@ def test_the_reflection_reads_the_summaries_and_offers_rather_than_orders(box, m
     assert "'you should'" in brief.DAWN_SYSTEM  # named only as what never to write
 
 
-def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, tmp_path):
+def test_dawn_carries_yesterdays_journal_and_leaves_the_calendar_out(box, monkeypatch, tmp_path):
     folder = tmp_path / "Daily Journal"
     folder.mkdir()
     (folder / "2026-10-06.md").write_text(
@@ -401,10 +401,9 @@ def test_dawn_carries_yesterdays_journal_and_todays_calendar(box, monkeypatch, t
     brief.read("tok", "dawn", now=NOW)
     [yesterday] = box.of(brief.YESTERDAY_SYSTEM)
     assert "ExampleOrg emails" in yesterday["user"] and "- stuff" not in yesterday["user"]
-    # The calendar is short and factual: it reaches the final call as it is.
+    # The owner sees the agenda beside it; the 4B model given the calendar repeats it.
     [final] = box.of(brief.DAWN_SYSTEM)
-    calendar = final["user"].split('<data name="calendar">')[1]
-    assert "09:00-09:15: Standup" in calendar and "all day: Birthday" in calendar
+    assert '<data name="calendar">' not in final["user"] and "Standup" not in final["user"]
     assert '<data name="yesterday">\nStart with the gate.' in final["user"]
 
 

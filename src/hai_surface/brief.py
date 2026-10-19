@@ -4,8 +4,8 @@ At dawn the model writes 2-4 sentences of direction for the day; at dusk, a
 short reflection on it. Each is a `stages.Pipeline` (`PIPELINES`): one short
 call per source, then one call over their notes. Dawn reads last night's
 journal and yesterday's work, the tasks due and the owner's own Markdown files
-(`HAI_BRIEF_FILES`, `os.pathsep`-separated, read at call time), the unread mail
-and the calendar; dusk reads the day's work summaries (`work`), where the time
+(`HAI_BRIEF_FILES`, `os.pathsep`-separated, read at call time) and the unread
+mail; dusk reads the day's work summaries (`work`), where the time
 went (`day.read`) and the day's plan (the morning's text, the calendar, the
 tasks due).
 
@@ -76,7 +76,7 @@ YESTERDAY_SYSTEM = (
 )
 TASKS_SYSTEM = (
     "From the owner's task list and the tasks due, name in 1 to 3 short sentences the "
-    "tasks that matter most today, overdue ones first, in each task's own wording."
+    "tasks overdue or due today, then those under a priority heading, in each task's own wording."
 )
 MAIL_SYSTEM = (
     "From the unread emails listed, say in 1 or 2 short sentences which ones look like "
@@ -88,9 +88,11 @@ TIME_SYSTEM = (
 )
 DAWN_SYSTEM = (
     "You write the owner a start-of-day note from the notes given: 2 to 4 short sentences "
-    "addressed to 'you', each on its own line. First what the owner wrote last night for "
-    "today ('Last night you wrote that…'), then any fixed time in the calendar, then what "
-    "matters most and one place the owner could begin. Each sentence starts with a capital "
+    "addressed to 'you', each on its own line, an overview of what the day could hold. "
+    "First what the owner wrote last night for today ('Last night you wrote that…'), then "
+    "the threads the day could carry: the priority tasks and the tasks due, mail that needs "
+    "the owner, work left open. Never call one thing the most important or say where to start. "
+    "Each sentence starts with a capital "
     "letter, ends with a full stop and keeps names as the notes write them. Offer, never "
     "order: 'you could', never 'you should', 'you must' or 'begin by'. Name an email only "
     "by its sender and subject; never suggest checking an inbox. Use only the notes. "
@@ -348,7 +350,7 @@ PIPELINES = {
         stages.Stage("yesterday", _yesterday, YESTERDAY_SYSTEM),
         stages.Stage("tasks", _tasks, TASKS_SYSTEM),
         stages.Stage("mail", _mail, MAIL_SYSTEM),
-        stages.Stage("calendar", _calendar),
+        # No calendar: the agenda shows it beside the note, and the model repeats it.
     )),
     "dusk": stages.Pipeline(final=DUSK_SYSTEM, stages=(
         stages.Stage("work", _work),  # already summarised, one repository at a time

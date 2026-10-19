@@ -78,7 +78,8 @@
 
 /* The local model's direction and the day's quote: quieter than the greeting,
    so the ring stays the loudest thing on the page. */
-.brief { margin: 2px 0 6px; max-width: 52ch; }
+/* Margins a third of what a 52ch column leaves the panel, at any width. */
+.brief { margin: 2px 0 6px; max-width: calc(100% - (100% - 52ch) / 3); }
 .brief[hidden] { display: none; }
 .brief-text { margin: 0; color: var(--ink); opacity: .86; font: 300 var(--fs-3)/1.5 var(--sans); }
 /* The model writes one element per line (brief.py); the buttons after the span stay inline. */

@@ -96,7 +96,8 @@ DAWN_SYSTEM = (
     "addressed to 'you', each on its own line, an overview of what the day could hold. "
     "First what the owner wrote last night for today ('Last night you wrote that…'), then "
     "the threads the day could carry: the owner's priorities, ordered as their own words say, "
-    "the tasks due, mail that needs the owner, work left open. Never call one thing the "
+    "the tasks in 'due', mail that needs the owner, work left open. Say a task is due only "
+    "when it is in 'due'. Never call one thing the "
     "most important or say where to start. Each sentence starts with a capital letter, "
     "ends with a full stop and keeps names as the notes write them. Offer, never "
     "order: 'you could', never 'you should', 'you must' or 'begin by'. Name an email only "
@@ -269,6 +270,14 @@ def _sections(text: str) -> list[tuple[str, str]]:
 LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+\.)[ \t]", re.MULTILINE)
 
 
+def _not_later(body: str, now: datetime) -> str:
+    """The section without the tasks dated after today: the model read a task
+    dated next year as due today."""
+    today = f"{now:%Y-%m-%d}"
+    return "\n".join(line for line in body.splitlines()
+                     if not ((m := agenda.TASK.match(line)) and m.group(2) > today))
+
+
 def _is_priority(heading: str) -> bool:
     return "priorit" in heading.lower()
 
@@ -289,7 +298,7 @@ def _tasks(now: datetime) -> dict[str, str]:
     said = [line for line in _priorities(now).splitlines()[1:]
             if line.strip() and not LIST_ITEM.match(line)]
     context = "What comes first for the owner:\n" + "\n".join(said) + "\n\n" if said else ""
-    return {f"{f['name']} {h}".strip(): f"{context}The section:\n{body}"
+    return {f"{f['name']} {h}".strip(): f"{context}The section:\n{_not_later(body, now)}"
             for f in load_files()[0] for h, body in _sections(f["text"])
             if not _is_priority(h) and h.lower() not in skip and LIST_ITEM.search(body)}
 

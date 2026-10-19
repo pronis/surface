@@ -423,7 +423,7 @@ def test_the_priority_section_reaches_the_final_call_as_written(box, monkeypatch
 def test_each_section_is_read_alone_and_skipped_ones_never(box, monkeypatch, tmp_path):
     focus = tmp_path / "Focus.md"
     focus.write_text("![[Tasks]]\n## Priority\nIncome first.\n- [ ] chase leads\n"
-                     "## Money\n- [ ] invoice Ana\n"
+                     "## Money\n- [ ] invoice Ana\n- [ ] cancel the trial (@2027-01-10)\n"
                      "## Home\n- [ ] fix the tap\n## AI written\n- [ ] idea\n"
                      "## Backlog\n- [ ] someday\n")
     monkeypatch.setenv(brief.FILES_ENV, str(focus))
@@ -434,6 +434,7 @@ def test_each_section_is_read_alone_and_skipped_ones_never(box, monkeypatch, tmp
     money, home = (c["user"] for c in calls)
     assert "invoice Ana" in money and "fix the tap" not in money and "Income first." in money
     assert "chase leads" not in money  # the priorities' tasks stay in their own block
+    assert "cancel the trial" not in money  # dated after today: not the day's
     assert "fix the tap" in home and "invoice Ana" not in home
     assert not any("someday" in c["user"] or "idea" in c["user"] for c in box)
 

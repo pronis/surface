@@ -400,3 +400,11 @@ def test_splitter_never_loses_or_reorders_text_across_arbitrary_chunk_boundaries
         emitted.extend(splitter.feed(ch))
     emitted.append(splitter.flush())
     assert "".join(emitted) == text
+
+
+def test_no_test_reaches_the_real_speaker():
+    # A plain `Config` speaks, so without conftest's redirect a chat turn in any
+    # test loads Kokoro from hai-voice's live venv (2026-10-19: 300% CPU per gate).
+    from hai_surface import voice
+
+    assert "hai-voice" not in voice.speak_command()[0]

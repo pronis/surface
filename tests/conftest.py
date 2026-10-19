@@ -22,6 +22,14 @@ def talks_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_real_speaker(monkeypatch, tmp_path):
+    """A plain `Config` speaks, so every chat turn reaches `Speaker.start()`: never
+    hai-voice's live venv, which loads Kokoro at several cores per test. A missing
+    program is the box that cannot speak; a test that listens sets its own."""
+    monkeypatch.setenv("HAI_VOICE_SPEAK", str(tmp_path / "no-speaker"))
+
+
+@pytest.fixture(autouse=True)
 def prospects_in_tmp(monkeypatch, tmp_path):
     """The Morning read reaches the vault and the suggestion store (prospects.py):
     never the owner's."""

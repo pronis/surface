@@ -157,6 +157,7 @@ own rules are in `../CLAUDE.md`.
 ## Checks
 
 - A test `Config` speaks by default, so an `await` added inside `Gateway.run_chat` lets `_speak_turn` spawn `hai-voice --speak` and hangs the next test; keep that path's tail free of yields.
+- `conftest.no_real_speaker` points `HAI_VOICE_SPEAK` at a missing program for every test, or a plain chat turn loads Kokoro from hai-voice's live venv; a test that listens sets its own fake speaker.
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
 - A cockpit check that fails differently on each run under load is a page timer stalled by the swiftshader screenshot: raise that check's `until` bound, never `app.js`'s timing.
 - Before blaming your change for a red leg while a peer's gate runs, run that leg on HEAD in a throwaway `git worktree` with its own venv (a shared `.venv` symlink breaks the service); same failure means load, not code.

@@ -424,14 +424,17 @@ printf '%s\n' 'HAI_TASKS_FILE=~/notes/Tasks.md' 'HAI_WEATHER_LAT=50.85' 'HAI_WEA
   >> ~/.config/hai/surface.env
 ```
 
-**The briefing.** Under the greeting the local model writes two to four
+**The briefing.** Under the greeting the local model writes three to six
 sentences of direction for the day, and the page shows a quote left of the clock
 (`src/hai_surface/brief.py`). The model is the local one (`hai-local`, Nemotron
 Nano behind llama-server), reached through hai-context as the `surface`
 principal and never with an escalation header, so it cannot reach a paid model
 or cost anything. It is grounded in the Markdown files named in
 `HAI_BRIEF_FILES` (paths separated by `:`, `~` expanded, each cut to 6000
-characters, a missing one skipped and named), yesterday's commits and desk time
+characters, a missing one skipped and named; never sent whole: the section under
+a priority heading passes as written and every other section is its own call,
+skipping those named in `HAI_BRIEF_SKIP_SECTIONS`, comma-separated, `Backlog` by
+default), yesterday's commits and desk time
 and the night's mail count; that text is sent as delimited data, never as
 instructions, and never logged. Both texts are told the date and whether it is
 a workday or a weekend day. On a weekend day the model is told the owner is not

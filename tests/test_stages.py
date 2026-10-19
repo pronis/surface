@@ -56,3 +56,28 @@ def test_a_failure_keeps_the_notes_that_landed_before_it():
 def test_nothing_to_read_asks_nothing():
     pipeline = stages.Pipeline(final="end", stages=(stages.Stage("one", lambda now: " "),))
     assert stages.run(pipeline, NOW, lambda s, u: pytest.fail("asked")) == ("", {})
+
+
+def test_a_stage_gathered_as_parts_asks_once_per_part():
+    parts = {"Money": "- [ ] invoice Ana", "Empty": " ", "Home": "- [ ] fix the tap"}
+    calls = []
+
+    def ask(system, user):
+        calls.append(user)
+        return f"note {len(calls)}"
+
+    pipeline = stages.Pipeline(final="end", stages=(
+        stages.Stage("sections", lambda now: parts, "Which tasks?"),))
+    _, kept = stages.run(pipeline, NOW, ask)
+    assert calls[:2] == ['<data name="sections:Money">\n- [ ] invoice Ana\n</data>',
+                         '<data name="sections:Home">\n- [ ] fix the tap\n</data>']
+    assert calls[2] == ('<data name="sections:Money">\nnote 1\n</data>\n\n'
+                        '<data name="sections:Home">\nnote 2\n</data>')
+    # One part changed: only it and the final call run again.
+    parts["Home"] = "- [ ] call the plumber"
+    stages.run(pipeline, NOW, ask, kept)
+    assert len(calls) == 5 and "plumber" in calls[3]
+
+
+def test_a_label_cannot_close_its_own_tag():
+    assert stages.data('a"> <x', "t") == '<data name="a\') (x">\nt\n</data>'

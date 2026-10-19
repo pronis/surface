@@ -1,6 +1,6 @@
 """The Morning page's two short texts from the local model, and its quote.
 
-At dawn the model writes 2-4 sentences of direction for the day; at dusk, a
+At dawn the model writes 3-6 sentences of direction for the day; at dusk, a
 short reflection on it. Each is a `stages.Pipeline` (`PIPELINES`): one short
 call per source, then one call over their notes. Dawn reads last night's
 journal and yesterday's work, the tasks due and the owner's own Markdown files
@@ -53,6 +53,9 @@ FILES_ENV = "HAI_BRIEF_FILES"
 #: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
 WEEKEND_ENV = "HAI_WEEKEND_DAYS"
 DEFAULT_WEEKEND = "6,7"
+#: Headings of the listed files' sections the morning never reads, comma-separated.
+SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
+DEFAULT_SKIP = "Backlog"
 CONTEXT_URL = "http://127.0.0.1:18701"
 #: `hai-local` is the name every local caller routes by (RULES.md).
 MODEL = "hai-local"
@@ -75,8 +78,10 @@ YESTERDAY_SYSTEM = (
     "the owner's own words. If nothing is named, answer with an empty line."
 )
 TASKS_SYSTEM = (
-    "From the owner's task list and the tasks due, name in 1 to 3 short sentences the "
-    "tasks overdue or due today, then those under a priority heading, in each task's own wording."
+    "From one section of the owner's task list, name in 1 or 2 short sentences the open "
+    "tasks in it the day could carry, in each task's own wording, first those that serve "
+    "what comes first for the owner. Name only tasks written in the section. If none fit "
+    "today, answer with an empty line."
 )
 MAIL_SYSTEM = (
     "From the unread emails listed, say in 1 or 2 short sentences which ones look like "
@@ -87,13 +92,13 @@ TIME_SYSTEM = (
     "time went. A window title is only what was on screen: read no meaning into it."
 )
 DAWN_SYSTEM = (
-    "You write the owner a start-of-day note from the notes given: 2 to 4 short sentences "
+    "You write the owner a start-of-day note from the notes given: 3 to 6 short sentences "
     "addressed to 'you', each on its own line, an overview of what the day could hold. "
     "First what the owner wrote last night for today ('Last night you wrote that…'), then "
-    "the threads the day could carry: the priority tasks and the tasks due, mail that needs "
-    "the owner, work left open. Never call one thing the most important or say where to start. "
-    "Each sentence starts with a capital "
-    "letter, ends with a full stop and keeps names as the notes write them. Offer, never "
+    "the threads the day could carry: the owner's priorities, ordered as their own words say, "
+    "the tasks due, mail that needs the owner, work left open. Never call one thing the "
+    "most important or say where to start. Each sentence starts with a capital letter, "
+    "ends with a full stop and keeps names as the notes write them. Offer, never "
     "order: 'you could', never 'you should', 'you must' or 'begin by'. Name an email only "
     "by its sender and subject; never suggest checking an inbox. Use only the notes. "
     "No lists, no markdown, no greeting."
@@ -242,12 +247,51 @@ def _due(now: datetime) -> str:
     return "\n".join(f"{'overdue' if t['overdue'] else 'today'}: {t['text']}" for t in due)
 
 
-def _tasks(now: datetime) -> str:
-    """The tasks whose day has come, and the owner's listed files (the Focus point)."""
-    due = _due(now)
-    files, _ = load_files()
-    return "\n\n".join([f"Tasks due:\n{due}"] * bool(due)
-                        + [f"{f['name']}:\n{f['text']}" for f in files])
+#: A heading line: its level and its text.
+HEADING = re.compile(r"^(#+)[ \t]+(.*)$", re.MULTILINE)
+
+
+def _sections(text: str) -> list[tuple[str, str]]:
+    """(heading, section) at the file's shallowest heading level, the text above
+    the first heading as ("", text); a file with no heading is one section."""
+    heads = list(HEADING.finditer(text))
+    if not heads:
+        return [("", text)]
+    top = min(len(m.group(1)) for m in heads)
+    cuts = [m for m in heads if len(m.group(1)) == top]
+    out = [("", text[:cuts[0].start()])]
+    for m, nxt in zip(cuts, [*cuts[1:], None], strict=True):
+        out.append((m.group(2).strip(), text[m.start():nxt.start() if nxt else len(text)]))
+    return [(h, body.strip()) for h, body in out if body.strip()]
+
+
+#: A line of a Markdown list: a section without one holds no task.
+LIST_ITEM = re.compile(r"^[ \t]*(?:[-*+]|\d+\.)[ \t]", re.MULTILINE)
+
+
+def _is_priority(heading: str) -> bool:
+    return "priorit" in heading.lower()
+
+
+def _priorities(now: datetime) -> str:
+    """The listed files' priority sections, as written: the owner's own ranking."""
+    return "\n\n".join(body for f in load_files()[0]
+                        for h, body in _sections(f["text"]) if _is_priority(h))
+
+
+def _tasks(now: datetime) -> dict[str, str]:
+    """Every other section of the listed files, one model call each and never the
+    whole file, beside the priorities that say what comes first; skipped headings
+    (`HAI_BRIEF_SKIP_SECTIONS`) are never read."""
+    skip = {h.strip().lower() for h in os.environ.get(SKIP_ENV, DEFAULT_SKIP).split(",")}
+    # The priorities' own sentences, not their tasks: given those, the 4B model
+    # named them back for every section.
+    said = [line for line in _priorities(now).splitlines()[1:]
+            if line.strip() and not LIST_ITEM.match(line)]
+    context = "What comes first for the owner:\n" + "\n".join(said) + "\n\n" if said else ""
+    return {f"{f['name']} {h}".strip(): f"{context}The section:\n{body}"
+            for f in load_files()[0] for h, body in _sections(f["text"])
+            if not _is_priority(h) and h.lower() not in skip and LIST_ITEM.search(body)}
 
 
 #: Unread mail a stage reads, newest first.
@@ -348,6 +392,9 @@ def _plan(now: datetime) -> str:
 PIPELINES = {
     "dawn": stages.Pipeline(final=DAWN_SYSTEM, stages=(
         stages.Stage("yesterday", _yesterday, YESTERDAY_SYSTEM),
+        # As written: the 4B model asked to find this section in the whole file mixed it up.
+        stages.Stage("priorities", _priorities),
+        stages.Stage("due", _due),  # already a short list of dated tasks
         stages.Stage("tasks", _tasks, TASKS_SYSTEM),
         stages.Stage("mail", _mail, MAIL_SYSTEM),
         # No calendar: the agenda shows it beside the note, and the model repeats it.

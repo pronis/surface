@@ -148,6 +148,8 @@ MANIFEST: tuple[Entry, ...] = (
           "WHERE.md", DOCUMENTATION, _DOCS),
     Entry("decisions", "DECISIONS.md", "Every decision, with what it cost",
           "DECISIONS.md", DOCUMENTATION, _DOCS),
+    Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
+          "docs/surface.md", DOCUMENTATION, _DOCS),
     Entry("coding-lane", "The coding lane", "Plan, execute on a local model, judge, record",
           "docs/coding-lane.md", DOCUMENTATION, _DOCS, panels=("coder",)),
     Entry("run-ledger", "The run ledger", "What ran, whether it finished, and what it cost",

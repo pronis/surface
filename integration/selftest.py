@@ -283,6 +283,9 @@ def main() -> int:
     setup_cli.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps(cockpit.SETUP_VIEW)}\nEOF\n")
     setup_cli.chmod(0o755)
     os.environ["HAI_SETUP_CLI"] = str(setup_cli)
+    # The gateway speaks by default; a missing program is a box with no voice,
+    # never hai-voice's live venv loading Kokoro under the gate.
+    os.environ["HAI_VOICE_SPEAK"] = str(tmp / "no-speaker")
     config = Config.from_env({
         "HAI_TOKEN_DIR": str(empty_tokens),
         "HAI_TOKEN_FILE": str(token_file),

@@ -39,7 +39,10 @@ Contract (the cockpit page relies on exactly this):
   now reports read (the owner's receipt from Cinny or a phone), so the gateway lets
   those notices go (`matrix_read`), and `on_rooms` the rooms whose newest message
   from anyone else is read (`read_rooms`), which the Inbox may take as handled.
-  The first poll after a start only sets the watermark, so a restart does not replay old notices.
+  The watermark is kept on disk (`watermark_path`), so the first poll after a start
+  announces the unread messages that arrived while the box was off or the gateway down,
+  and a restart replays none it already told. With no saved watermark (a first run, or
+  `HAI_MATRIX_CATCH_UP=0`) the first poll only sets it.
 - A message from a group is quiet (`quiet`): its room is not in the owner's `m.direct`
   and has no push rule `global/room/<room>` whose first action is `notify` (Cinny's "All
   Messages", which is how a group is made to pop up again; a muted room's rule has no
@@ -54,7 +57,8 @@ Contract (the cockpit page relies on exactly this):
   instead of the chat. "" when the server could not say.
 - Room names and display names are fetched with the owner's token and cached for
   the run. No text, name or key is logged.
-Settings, read when called: `HAI_MATRIX_POLL_S` (default 15), plus
+Settings, read when called: `HAI_MATRIX_POLL_S` (default 15), `HAI_MATRIX_CATCH_UP`
+(default 1; 0 announces nothing that arrived before the start), plus
 `matrix_tunnel`'s `HAI_MATRIX_URL` and `HAI_MATRIX_CREDENTIALS`.
 """
 
@@ -66,6 +70,7 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 import httpx
@@ -88,6 +93,35 @@ class State:
     # shortcut: ts only, two messages in the same millisecond as the watermark are
     # not told apart; upgrade to an event-id set if that is ever seen.
     watermark: int | None = None
+
+
+def watermark_path() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "hai" / "matrix-watermark.json"
+
+
+def load_watermark() -> int | None:
+    """The last watermark a run saved, or None: catch-up off, a first run, or a file
+    that does not parse (which then only costs the catch-up, never a replay)."""
+    if os.environ.get("HAI_MATRIX_CATCH_UP", "1") == "0":
+        return None
+    try:
+        mark = json.loads(watermark_path().read_text()).get("ts")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return mark if isinstance(mark, int) and not isinstance(mark, bool) else None
+
+
+def save_watermark(mark: int) -> None:
+    """Temp file, then rename. A disk that refuses costs the next catch-up, never a notice."""
+    path = watermark_path()
+    tmp = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"ts": mark}))
+        tmp.replace(path)
+    except OSError as exc:
+        log.warning("matrix watermark not saved: %s", exc)
 
 
 def step(state: State, owner: str, response: dict) -> list[dict]:
@@ -411,7 +445,7 @@ async def where(http: httpx.AsyncClient, base: str, owner: str,
 async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[None]],
               on_read: Callable[[set[str]], Awaitable[None]],
               on_rooms: Callable[[set[str]], Awaitable[None]] | None = None) -> None:
-    state, owner, cache, ruled = State(), "", {}, False
+    state, owner, cache, ruled = State(load_watermark()), "", {}, False
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
         token = _read("matrix-owner-token")
@@ -441,8 +475,11 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
                 if got.status_code != 200:
                     continue
                 response = got.json()
-                fresh = [e for e in step(state, owner, response)
-                         if await to_owner(http, base, owner, e)]
+                before = state.watermark
+                events = step(state, owner, response)
+                if state.watermark != before:
+                    save_watermark(state.watermark)
+                fresh = [e for e in events if await to_owner(http, base, owner, e)]
                 read = read_ids(response)
                 rooms = read_rooms(response, owner)
                 told = await notices(http, base, fresh, cache) if fresh else []

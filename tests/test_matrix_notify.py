@@ -114,6 +114,29 @@ async def test_the_loop_announces_a_new_message_and_reports_reads(served):
     assert set(served["auth"]) == {"Bearer tok"}
 
 
+@pytest.mark.parametrize("catch_up, told", [("1", ["$e20"]), ("0", [])])
+async def test_the_first_poll_after_a_start_tells_what_came_while_off(
+        served, monkeypatch, catch_up, told):
+    """The night's messages: a saved watermark at 10, and a 20 that arrived before the start."""
+    monkeypatch.setenv("HAI_MATRIX_CATCH_UP", catch_up)
+    matrix_notify.save_watermark(10)
+    served["notes"] = [n(20, "@sam:box"), n(10)]
+    said = []
+
+    async def on_message(who, summary, body, event_id, path, quiet):
+        said.append(event_id)
+
+    async def nothing(*_):
+        pass
+
+    task = asyncio.create_task(matrix_notify.run(on_message, nothing))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert said == told
+    assert matrix_notify.load_watermark() == (20 if catch_up == "1" else None)
+    assert json.loads(matrix_notify.watermark_path().read_text()) == {"ts": 20}
+
+
 async def test_the_loop_asks_the_server_once_to_notify_reactions_to_the_owner(served):
     """Underride, below the room rules a mute writes; so the server default that
     silences every reaction goes off, and the override an earlier run put goes."""

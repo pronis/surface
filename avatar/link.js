@@ -148,6 +148,15 @@ function showAsk() {
    dock's height, the button over the orb and a waiting question are said again,
    and the music's state is asked for again: a state request posted while hidden
    was dropped too, and without one the button has nothing to show. */
+/* The window's "mini orb" option: the dock is hidden, so the window sizes itself to the
+   face and stops listening for the dock's height and the orb's edge. Switching it off
+   says them again, which is what the resize event is for (reportOrb, reportHole). */
+window.haiMini = (on) => {
+  const was = document.documentElement.classList.contains("mini");
+  document.documentElement.classList.toggle("mini", !!on);
+  if (was && !on) { window.dispatchEvent(new Event("resize")); reportDock(); }
+};
+
 window.haiShown = () => {
   // The cockpit's #head-theme may have been flipped while this page was hidden,
   // and index.html reads it only at load: the orb kept the old theme until a restart.
@@ -429,6 +438,8 @@ function reportHole() {
 function showDnd(on) {
   const button = $("dnd");
   if (!button) return;
+  // The window draws the orb small while this is on (hai_window.py set_quiet).
+  window.webkit?.messageHandlers?.hai?.postMessage({ dnd: !!on });
   button.classList.toggle("on", !!on);
   button.setAttribute("aria-pressed", String(!!on));
   button.title = on ? "Do not disturb is on: click to allow popups again"

@@ -6468,6 +6468,34 @@ def main() -> int:
             return fail(f"the replacing render duplicated the mode strip or the placed message: "
                         f"{replaced}")
 
+        # The window's options menu: the page is inside a window here (the stub above
+        # is the window's message handler), so the button shows, sits clear of its
+        # neighbours, and each control posts what the window expects. The button is
+        # hidden on the plain-browser loads graded everywhere else.
+        win_ui = cdp.evaluate("""(() => {
+          const b = document.getElementById('head-window'), r = b.getBoundingClientRect();
+          return {shown: r.width > 0, label: b.getAttribute('aria-label')};
+        })()""")
+        if not win_ui or not win_ui["shown"] or win_ui["label"] != "Window options":
+            return fail(f"the window options button is not drawn inside a window: {win_ui}")
+        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#head-window, #head-theme, #head-edit, #head-dnd, #head-power, #head-music"))
+        if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
+            return fail(f"the window options button overlaps a header control: {overlapping!r}")
+        cdp.evaluate("""(() => { window.__posted.length = 0;
+          window.haiWindowOptions({mini: true, still: false, summon: 'SUPER + F10'});
+          document.getElementById('head-window').click();
+          const t = (id) => { const c = document.getElementById(id); c.checked = !c.checked;
+            c.dispatchEvent(new Event('change')); };
+          t('win-mini'); t('win-still');
+          document.getElementById('win-hide').click(); })()""")
+        sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
+        want = [{"options": {"mini": False}}, {"options": {"still": True}}, {"minimise": True}]
+        menu = cdp.evaluate("""(() => ({hint: document.getElementById('win-hint').textContent,
+          open: !document.getElementById('window-menu').hidden}))()""")
+        if sent != want or "SUPER + F10" not in menu["hint"] or menu["open"]:
+            return fail(f"the window menu posted {sent}, want {want}; menu {menu}")
+
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never
         # arrive would hold the whole dashboard blank for the ceiling. A dead

@@ -1784,6 +1784,30 @@ window.__renderGpu = renderGpu; // the browser check drives the dot with a frame
 
 el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
 
+// The window's options (index.html #head-window). Only the always-on window hosts a
+// message handler, so a browser tab never shows the button. The window answers every
+// change with haiWindowOptions, so what is drawn is what the window holds.
+const windowHost = window.webkit?.messageHandlers?.hai;
+function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
+window.haiWindowOptions = (o) => {
+  $("win-mini").checked = !!o.mini;
+  $("win-still").checked = !!o.still;
+  $("win-hint").textContent = o.summon
+    ? `Hidden: press ${o.summon}, or it returns by itself.` : "Hidden: it returns by itself.";
+};
+if (windowHost) {
+  $("head-window-wrap").hidden = false;
+  const menu = $("window-menu");
+  el.headWindow = $("head-window");
+  el.headWindow.onclick = () => {
+    menu.hidden = !menu.hidden;
+    el.headWindow.setAttribute("aria-expanded", String(!menu.hidden));
+  };
+  $("win-mini").onchange = (e) => windowPost({ options: { mini: e.target.checked } });
+  $("win-still").onchange = (e) => windowPost({ options: { still: e.target.checked } });
+  $("win-hide").onclick = () => { menu.hidden = true; windowPost({ minimise: true }); };
+}
+
 // -- the socket -------------------------------------------------------------
 
 let socket = null;

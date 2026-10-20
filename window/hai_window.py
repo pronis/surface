@@ -33,6 +33,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -62,6 +63,18 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # The env override exists for the checks: they open a real cockpit under Xvfb,
 # which saves a size, and a check must never write into the owner's own state.
 WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
+# The per-box window options the cockpit's window menu sets, both off until the
+# owner turns one on: "mini" draws the closed orb as small as the face in the
+# cockpit's header, "still" makes the closed orb refuse a drag. They live in
+# `window.json` under "options", beside the saved size.
+OPTION_NAMES = ("mini", "still")
+# The cockpit header's face (`.dock-face canvas` in cockpit/style.css), in CSS
+# pixels: the mini orb's width, so the two read as one thing.
+MINI_CSS = 51
+# A minimised window comes back by itself after this long, so no state of the
+# window is ever a trap: a KDE box has no key bound to summon it until the owner
+# installs one. 0 turns the return off and leaves the key and the signal.
+MINIMISE_MINUTES = 30
 # Long enough for the page to paint its first frames before the pixbuf grab.
 SCREENSHOT_SETTLE_MS = 1200
 # Hyprland only: how long to keep asking the compositor to place a window it
@@ -283,9 +296,9 @@ def read_window_size(path=WINDOW_STATE_FILE):
     try:
         data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
         width, height = int(data["width"]), int(data["height"])
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (FileNotFoundError, KeyError):
+        return None  # no size saved yet; a file holding only the options is ordinary
+    except (OSError, ValueError, TypeError) as exc:
         print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
               file=sys.stderr)
         return None
@@ -296,19 +309,55 @@ def read_window_size(path=WINDOW_STATE_FILE):
     return width, height
 
 
-def write_window_size(size, path=WINDOW_STATE_FILE):
-    """Persist `size` = (width, height) to `path`, replacing it whole.
+def _read_state(path):
+    """The whole saved state as a dict; an absent or unreadable file is {}."""
+    try:
+        data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        print(f"hai-window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
+        return {}
+    return data if isinstance(data, dict) else {}
 
-    Written to a temp file and renamed, the way `layout.py`'s own `write`
-    does: `configure-event` fires repeatedly while the pointer is still
-    moving, and a reader must never catch this file half-written.
+
+def _write_state(data, path):
+    """Replace `path` whole through a temp file and a rename.
+
+    `configure-event` fires repeatedly while the pointer is still moving, and a
+    reader must never catch this file half-written (`layout.py`'s own `write`).
     """
-    width, height = size
     target = pathlib.Path(path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"width": int(width), "height": int(height)}), encoding="utf-8")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
     tmp.replace(target)
+
+
+def write_window_size(size, path=WINDOW_STATE_FILE):
+    """Persist `size` = (width, height), keeping every other saved key."""
+    width, height = size
+    _write_state({**_read_state(path), "width": int(width), "height": int(height)}, path)
+
+
+def read_window_options(path=WINDOW_STATE_FILE):
+    """The owner's window options, off for any that is missing or not exactly true."""
+    saved = _read_state(path).get("options")
+    saved = saved if isinstance(saved, dict) else {}
+    return {name: saved.get(name) is True for name in OPTION_NAMES}
+
+
+def write_window_options(options, path=WINDOW_STATE_FILE):
+    """Persist `options`, keeping the saved size."""
+    _write_state({**_read_state(path),
+                  "options": {name: options.get(name) is True for name in OPTION_NAMES}}, path)
+
+
+def mini_size(scale):
+    """The mini orb's window: the face's width at `scale` window pixels per CSS
+    pixel, and the canvas's own 320x256 ratio tall. No dock, so nothing else."""
+    width = max(1, round(MINI_CSS * scale))
+    return width, max(1, round(width * 256 / 320))
 
 
 def default_dashboard_size(env, path=WINDOW_STATE_FILE):
@@ -435,6 +484,17 @@ def parse_args(argv=None):
         default=env("HAI_VOICE_KEY", "F10"),
         help="bound in Hyprland to toggle the microphone from anywhere; empty binds nothing",
     )
+    p.add_argument(
+        "--summon-key",
+        default=env("HAI_SUMMON_KEY", "SUPER + F10"),
+        help="bound in Hyprland to hide the window or bring it back; empty binds nothing",
+    )
+    p.add_argument(
+        "--minimise-minutes",
+        type=float,
+        default=float(env("HAI_WINDOW_MINIMISE_MINUTES", str(MINIMISE_MINUTES))),
+        help="a minimised window returns after this long; 0 never",
+    )
     return p.parse_args(argv)  # argparse runs `type` over a string default too
 
 
@@ -551,6 +611,41 @@ def main(argv=None):
     win.connect("destroy", Gtk.main_quit)
 
     screen = win.get_screen()
+
+    def css_scale():
+        """Window pixels per CSS pixel: Xft.dpi/96 under XWayland, where GTK lengths are
+        device pixels and CSS `px` is not dpi-scaled; 1 on Hyprland, where GTK scales for us.
+        Read at every use, never once: the dpi is not yet set when the window starts at login."""
+        if (not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+                and "X11" in type(screen.get_display()).__name__):
+            return max(1.0, Gtk.Settings.get_default().props.gtk_xft_dpi / 1024 / 96)
+        return 1.0
+
+    # The closed window's size is `args.size` from here on; `normal_size` is what the owner's
+    # `--size` (or the monitor) asked for, which the mini orb replaces while it is on.
+    options = read_window_options()
+    normal_size = args.size
+    if options["mini"]:
+        args.size = mini_size(css_scale())
+        win.set_size_request(*args.size)
+        win.set_default_size(*args.size)
+
+    # Hidden by the owner until summoned: see `minimise` and `summon`. Early, because
+    # the compositor-event thread reads it from the first event on.
+    minimised = {"on": False, "timer": None}
+    # Do not disturb, as the orb page reports it (the gateway keeps the switch): the
+    # orb is drawn small while it is on, whatever the owner's "small orb" option says,
+    # and goes back when it ends. Never written to window.json.
+    quiet = {"on": False}
+
+    def small():
+        return options["mini"] or quiet["on"]
+
+    def orb_edge():
+        """Where the orb ends in the closed window: all of the mini orb (it has no dock
+        under it), the strip's top otherwise. Everything above it opens and drags."""
+        return args.size[1] if small() else args.size[1] - DOCK_STRIP
+
     visual = screen.get_rgba_visual()
     # No `is_composited()` gate: this window starts with the session, and KWin
     # answers False until its compositor is up, which left the window on a
@@ -658,8 +753,20 @@ def main(argv=None):
         except hypr.HyprError as exc:
             print(f"hai-window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
 
+    def bind_summon():
+        """The compositor's key that hides the window and brings it back: the one
+        way to the window that needs nothing on screen, as the window is hidden."""
+        if not args.summon_key:
+            return
+        toggle = str(pathlib.Path(__file__).resolve().parent / "hai-window-toggle")
+        try:
+            hypr.bind(args.summon_key, toggle, "Hide or show HAI OS")
+        except hypr.HyprError as exc:
+            print(f"hai-window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
+
     if on_hyprland:
         bind_voice()
+        bind_summon()
 
     # Everything about where this window sits, in one place. `inset` is the
     # distance from the work area's top-right corner and is the only thing a
@@ -673,7 +780,7 @@ def main(argv=None):
         # that drags and opens, everything below is the dock's own form. The
         # page reports the real number once it has laid out; until then this is
         # the size the window was built at, so the first click is never dead.
-        "orb": args.size[1] - DOCK_STRIP,
+        "orb": orb_edge(),
         # The buttons the page draws over the orb, each (x, y, w, h): their
         # clicks are the page's. Reported by the page, like `orb`, never guessed here.
         "hole": [],
@@ -820,7 +927,8 @@ def main(argv=None):
             win.hide()
         elif cover["monitor"] not in covered and cover["hidden"]:
             cover["hidden"] = False
-            win.show()
+            if not minimised["on"]:  # a minimised window stays away until summoned
+                win.show()
         return False
 
     def uncover():
@@ -843,6 +951,7 @@ def main(argv=None):
                     # drops every one asked for at runtime — and Hyprland
                     # reloads on its own whenever one of those files is saved.
                     bind_voice()
+                    bind_summon()
         except OSError as exc:
             print(f"hai-window: hyprland event socket lost: {exc}", file=sys.stderr)
 
@@ -866,10 +975,7 @@ def main(argv=None):
     cards = {"k": 0.0, "width": TOAST_WIDTH, "gap": TOAST_GAP}
 
     def rescale():
-        k = 1.0
-        if (not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
-                and "X11" in type(screen.get_display()).__name__):
-            k = max(1.0, Gtk.Settings.get_default().props.gtk_xft_dpi / 1024 / 96)
+        k = css_scale()
         if k == cards["k"]:
             return
         cards.update(k=k, width=round(TOAST_WIDTH * k), gap=round(TOAST_GAP * k))
@@ -1011,7 +1117,8 @@ def main(argv=None):
         return False
 
     def show_toast(said):
-        if ui["level"] != 0:
+        # A minimised window asked for quiet: the notice stays in the cockpit's Activity.
+        if ui["level"] != 0 or minimised["on"]:
             return
         if win.get_window() is None:
             return
@@ -1121,6 +1228,8 @@ def main(argv=None):
         if not asked or ui["level"] != 0 or win.get_window() is None:
             hide_ask()
             return
+        # An agent is blocked on this answer: a hidden window must not hide it.
+        summon()
         hide_ask()  # the previous question, answered or superseded
         card = new_card("hai-ask")
         add_line(card, "what", 1).set_text(str(asked.get("what") or "a tool call"))
@@ -1334,7 +1443,7 @@ def main(argv=None):
                 if args.screenshot:
                     GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
         else:
-            ui["orb"] = args.size[1] - DOCK_STRIP
+            ui["orb"] = orb_edge()
             stale = checkout_head() != loaded_at["orb"]
             resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
@@ -1394,12 +1503,92 @@ def main(argv=None):
         Only closed: the cockpit is sized by the owner's own drag, and a dock
         height reported by the page it left would fight it.
         """
-        if ui["level"] != 0:
+        if ui["level"] != 0 or small():  # the mini orb has no dock to grow
             return
         height = dock_height(args.size[1], wanted)
         if height == ui["size"][1]:
             return
         resize_to((args.size[0], height))
+
+    def held_still():
+        """The closed orb is not a drag handle while "orb stays put" is on. The cockpit
+        is a dashboard and still moves by its header."""
+        return options["still"] and ui["level"] == 0
+
+    def tell_pages():
+        """Say the options to both pages: the orb draws its mini look, the cockpit's
+        window menu shows what is on. Both are loaded whether or not one is on screen."""
+        state = json.dumps({**options, "summon": args.summon_key if on_hyprland else ""})
+        orb_view.run_javascript(
+            f"window.haiMini && window.haiMini({json.dumps(small())})", None, None, None)
+        cockpit_view.run_javascript(
+            f"window.haiWindowOptions && window.haiWindowOptions({state})", None, None, None)
+
+    def fit_orb(was):
+        """The closed window takes the small or the normal size after `small()` changed."""
+        if small() != was:
+            args.size = mini_size(css_scale()) if small() else normal_size
+            if ui["level"] == 0:
+                ui["orb"] = orb_edge()
+                resize_to(args.size)
+        tell_pages()
+
+    def set_quiet(on):
+        was = small()
+        quiet["on"] = on is True
+        fit_orb(was)
+
+    def set_options(new):
+        was = small()
+        for name in OPTION_NAMES:
+            if name in new:
+                options[name] = new[name] is True
+        try:
+            write_window_options(options)
+        except OSError as exc:
+            print(f"hai-window: could not save the window options: {exc}", file=sys.stderr)
+        fit_orb(was)
+
+    def summon():
+        if not minimised["on"]:
+            return
+        minimised["on"] = False
+        if minimised["timer"] is not None:
+            GLib.source_remove(minimised["timer"])
+            minimised["timer"] = None
+        cover["hidden"] = False  # summoned wins over a fullscreen's hide
+        win.show()  # its map-event places it again
+
+    def minimise():
+        """Hide the whole window until `summon`: the key, a SIGUSR1, a question an
+        agent is blocked on, or `args.minimise_minutes` — never only a click on the
+        window, which is gone. It comes back as the orb, not the cockpit."""
+        if minimised["on"] or ask["card"] is not None:  # a waiting question stays on screen
+            return
+        show(0)
+        clear_toasts()
+        minimised["on"] = True
+        win.hide()
+        if args.minimise_minutes > 0:
+            def back():
+                minimised["timer"] = None
+                summon()
+                return False
+            minimised["timer"] = GLib.timeout_add(round(args.minimise_minutes * 60000), back)
+
+    def on_window_message(asked):
+        if not isinstance(asked, dict):
+            return
+        if isinstance(asked.get("options"), dict):
+            set_options(asked["options"])
+        if asked.get("minimise") is True:
+            minimise()
+
+    # `hai-window-toggle` sends this, from the compositor's key or a terminal: the
+    # same on every desktop, since it needs neither a compositor nor xdotool.
+    GLib.unix_signal_add(
+        GLib.PRIORITY_HIGH, signal.SIGUSR1,
+        lambda: (summon() if minimised["on"] else minimise(), True)[1])
 
     def show_dashboard():
         show(1)
@@ -1436,8 +1625,8 @@ def main(argv=None):
             # The orb is a handle without being told; anything else has to ask.
             # `resize` always starts False here too: it is armed only by the
             # grip's own message (below), never by where the press landed.
-            press.update(x=event.x_root, y=event.y_root, armed=True, drag=on_orb(event),
-                         resize=False)
+            press.update(x=event.x_root, y=event.y_root, armed=True,
+                         drag=on_orb(event) and not held_still(), resize=False)
         elif event.button == 3:
             show_avatar()
             # Swallowed, not passed on: an open terminal's app has mouse
@@ -1695,8 +1884,12 @@ def main(argv=None):
             return
         if asked.get("open") == "cockpit":
             show_dashboard()
+        elif asked.get("window") is not None:
+            on_window_message(asked["window"])
+        elif isinstance(asked.get("dnd"), bool):
+            set_quiet(asked["dnd"])
         elif asked.get("drag") is True:
-            press["drag"] = True
+            press["drag"] = not held_still()
         elif asked.get("resize") == "corner":
             press["resize"] = True
         elif asked.get("keyboard") in ("claim", "free"):
@@ -1704,6 +1897,8 @@ def main(argv=None):
         # Both arrive in device pixels; GTK's are those divided by its own
         # whole-number scale (1 on X11, 2 on a scaled Wayland output).
         elif isinstance(asked.get("orb"), (int, float)):
+            if small():
+                return  # the page's dock is hidden, so its top is not where the orb ends
             ui["orb"] = asked["orb"] / win.get_scale_factor()
         elif "hole" in asked:
             holes = asked["hole"] if isinstance(asked["hole"], list) else []
@@ -1712,7 +1907,7 @@ def main(argv=None):
                 if isinstance(hole, list) and len(hole) == 4
                 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in hole)
             ]
-        elif isinstance(asked.get("dock"), (int, float)):
+        elif isinstance(asked.get("dock"), (int, float)):  # grow_dock drops it when mini
             grow_dock(asked["dock"] / win.get_scale_factor())
         elif "ask" in asked:
             show_ask(asked["ask"] if isinstance(asked["ask"], dict) else None)
@@ -1865,6 +2060,7 @@ def main(argv=None):
             return
         if view is cockpit_view:
             cockpit["state"] = "ready"
+        tell_pages()
         # The cockpit finishes loading as an empty grid and places its panels
         # only once its layout is in (up to 0.8s later, measured); `layout.js`
         # posts {"placed": true} then, and that is what ends its blank. The

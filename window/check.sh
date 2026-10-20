@@ -38,6 +38,8 @@ xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" ../.venv/bin/python cinnyc
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
 ./keepcheck.sh
+# The window's mini orb, stays-put and minimise options (optionscheck.py).
+./optionscheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 exec ./termcheck.sh

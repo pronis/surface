@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""The window's "less available" options, in the real window on a virtual display.
+
+Run by optionscheck.sh (never the real display). Asserts, from X's own view of the
+window and the saved state file:
+
+* off by default: the closed orb is the normal size, and a drag moves it;
+* "mini orb" saved in window.json: the window starts as small as the cockpit
+  header's face (51 CSS px, at Xft.dpi 144), and a message from the page turns it
+  on and off live, kept in window.json;
+* "orb stays put": the same drag leaves the window where it was;
+* do not disturb: the orb is small while it is on and back when it ends;
+* minimise (a message from the page, then SIGUSR1): the window unmaps, SIGUSR1
+  maps it again where it was, and a minimised window returns by itself on the timer.
+
+Pages are served with one injected script that relays commands from this process to
+the window's message handler, exactly as the cockpit's menu posts them.
+"""
+
+from __future__ import annotations
+
+import functools
+import importlib.util
+import json
+import os
+import pathlib
+import signal
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+_SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selftest.py")
+st = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(st)
+
+DPI_SCALE = 1.5  # Xft.dpi 144, the selftest's own
+COMMANDS: list = []
+MARK = '<script src="body.js"></script>'  # the avatar page has no <head> to inject into
+
+RELAY = """<script>(() => {
+  const poll = async () => {
+    try {
+      const next = await (await fetch("/__cmd")).json();
+      if (next) window.webkit.messageHandlers.hai.postMessage(next);
+    } catch (_) { /* the server is gone */ }
+    setTimeout(poll, 200);
+  };
+  poll();
+})();</script>"""
+
+
+class Handler(st.QuietHandler):
+    def do_GET(self):
+        if self.path == "/__cmd":
+            data = json.dumps(COMMANDS.pop(0) if COMMANDS else None).encode()
+        elif self.path.split("?")[0] == "/avatar/index.html":
+            page = (HERE.parent / "avatar" / "index.html").read_text()
+            assert MARK in page, "the avatar page lost the script the relay is injected before"
+            data = page.replace(MARK, RELAY + MARK, 1).encode()
+        else:
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json" if self.path == "/__cmd" else "text/html")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def launch(state_file, port, gw_port, extra=()):
+    token = state_file.parent / "token"
+    token.write_text("selftest")
+    log = tempfile.TemporaryFile("w+")
+    proc = subprocess.Popen(
+        [sys.executable, str(HERE / "hai_window.py"),
+         "--url", f"http://127.0.0.1:{port}/avatar/index.html?gw=ws://127.0.0.1:{gw_port}&token=x",
+         "--cockpit-url", f"http://127.0.0.1:{port}/index.html?gw=ws://127.0.0.1:{gw_port}",
+         "--size", f"{st.SIZE[0]}x{st.SIZE[1]}", "--margin", str(st.MARGIN),
+         "--dashboard-size", "1000x700", "--exit-after", "120", "--mute",
+         "--token-file", str(token), *extra],
+        stdout=log, stderr=subprocess.STDOUT,
+        env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1", HAI_WINDOW_STATE=str(state_file),
+                 XDG_DATA_HOME=str(state_file.parent / "data"),
+                 XDG_CACHE_HOME=str(state_file.parent / "cache")))
+    return proc, log
+
+
+def until(fn, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.3)
+    return fn()
+
+
+def main():
+    wm, name = st.start_window_manager()
+    print(f"ok window manager: {name}")
+    socketserver.TCPServer.allow_reuse_address = True
+    httpd = socketserver.TCPServer(
+        ("127.0.0.1", 0), functools.partial(Handler, directory=str(HERE.parent / "cockpit")))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    gateway = st.StubGateway()
+    st.run("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s",
+           "-set", "RESOURCE_MANAGER", "Xft.dpi:\t144\n")
+    mini = st.hai_window.mini_size(DPI_SCALE)
+    running, logs = [], []
+
+    def start(options, extra=()):
+        state = pathlib.Path(tempfile.mkdtemp(prefix="hai-options-")) / "window.json"
+        if options is not None:
+            state.write_text(json.dumps({"options": options}))
+        proc, log = launch(state, httpd.server_address[1], gateway.port, extra)
+        running.append(proc)
+        logs.append(log)
+        wid = until(lambda: (st.toplevels() or [None])[0], 60)
+        st.check(wid is not None, f"window mapped with options {options}")
+        return proc, log, wid, state
+
+    def stop(proc):
+        proc.terminate()
+        proc.wait(timeout=10)
+        # the next window has to be the only one on the display
+        until(lambda: not st.toplevels(), 10)
+
+    def size(wid):
+        g = st.geometry(wid)
+        return g["WIDTH"], g["HEIGHT"]
+
+    def drag(wid):
+        start_at = st.geometry(wid)
+        x, y = start_at["X"] + start_at["WIDTH"] // 2, start_at["Y"] + start_at["HEIGHT"] // 2 - 20
+        st.run("xdotool", "mousemove", "--sync", str(x), str(y), "mousedown", "1")
+        for step in (40, 160, 320):
+            st.run("xdotool", "mousemove", "--sync", str(x - step), str(y + step // 2))
+            time.sleep(0.1)
+        st.run("xdotool", "mouseup", "1")
+        time.sleep(1.5)
+        end = st.geometry(wid)
+        return (start_at["X"], start_at["Y"]), (end["X"], end["Y"])
+
+    try:
+        # Off by default: normal size, and a drag moves it.
+        proc, log, wid, state = start(None)
+        until(lambda: size(wid) == st.SIZE)
+        st.check(size(wid) == st.SIZE, f"default closed size {size(wid)}")
+        before, after = drag(wid)
+        st.check(before != after, f"default: a drag moves the orb {before} to {after}")
+
+        # Live: the page turns the mini orb on, then off, and the file follows.
+        COMMANDS.append({"window": {"options": {"mini": True}}})
+        st.check(until(lambda: size(wid) == mini), f"mini on live: {size(wid)} want {mini}")
+        st.check(json.loads(state.read_text())["options"]["mini"] is True, "mini saved to window.json")
+        COMMANDS.append({"window": {"options": {"mini": False}}})
+        st.check(until(lambda: size(wid) == st.SIZE), f"mini off live: {size(wid)}")
+        st.check(json.loads(state.read_text())["options"]["mini"] is False, "mini off saved")
+
+        # Do not disturb (the orb page reports it): small while on, whatever the option, and
+        # back to the normal size when it ends. window.json is not written for it.
+        saved = state.read_text()
+        COMMANDS.append({"dnd": True})
+        st.check(until(lambda: size(wid) == mini), f"do not disturb draws the small orb: {size(wid)}")
+        st.check(state.read_text() == saved, "do not disturb left window.json alone")
+        COMMANDS.append({"dnd": False})
+        st.check(until(lambda: size(wid) == st.SIZE), f"the orb is back after it: {size(wid)}")
+
+        # Minimise: unmapped, and SIGUSR1 puts it back.
+        COMMANDS.append({"window": {"minimise": True}})
+        st.check(until(lambda: not st.toplevels(), 10), "minimise unmapped the window")
+        proc.send_signal(signal.SIGUSR1)
+        st.check(until(lambda: st.toplevels(), 10), "SIGUSR1 brought it back")
+        stop(proc)
+
+        # Saved mini at start: small window, top-right inset kept.
+        proc, log, wid, state = start({"mini": True, "still": False})
+        st.check(until(lambda: size(wid) == mini), f"mini at start: {size(wid)} want {mini}")
+        g = st.geometry(wid)
+        screen_w = int(st.run("xdotool", "getdisplaygeometry").stdout.split()[0])
+        st.check(g["X"] + g["WIDTH"] == screen_w - st.MARGIN, f"mini orb in the corner: {g}")
+        stop(proc)
+
+        # Stays put: the same drag leaves the window.
+        proc, log, wid, state = start({"mini": False, "still": True})
+        until(lambda: size(wid) == st.SIZE)
+        before, after = drag(wid)
+        st.check(before == after, f"still: a drag leaves the orb at {before} (was moved to {after})")
+        stop(proc)
+
+        # A minimised window returns by itself (the KDE no-trap path): seconds here.
+        proc, log, wid, state = start(None, ("--minimise-minutes", "0.03"))
+        COMMANDS.append({"window": {"minimise": True}})
+        st.check(until(lambda: not st.toplevels(), 10), "minimised before the timer")
+        st.check(until(lambda: st.toplevels(), 15), "the timer brought it back")
+        stop(proc)
+        print("OK: mini orb, stays put, and minimise with its ways back")
+        return 0
+    except AssertionError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        for lg in logs:
+            lg.flush()
+            lg.seek(0)
+            print("--- window log", lg.read()[-1500:], file=sys.stderr)
+        return 1
+    finally:
+        gateway.close()
+        for p in running:
+            if p.poll() is None:
+                p.terminate()
+        httpd.shutdown()
+        if wm is not None:
+            wm.terminate()
+
+
+if __name__ == "__main__":
+    if "/xvfb-run." not in os.environ.get("XAUTHORITY", ""):
+        sys.exit(f"refusing to run on a real display: start {os.path.basename(__file__)}"
+                 " through its xvfb-run launcher")
+    sys.exit(main())

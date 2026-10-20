@@ -1,0 +1,59 @@
+# Window options: a less available orb
+
+The always-on window draws an orb in the corner of the screen. Three options make
+it less present. They live in the cockpit, in one button in the header, and only
+appear when the cockpit is open inside that window; in a plain browser tab the
+button is hidden, because there is no window to change.
+
+## The header button
+
+The button with a small window glyph sits between the edit and theme buttons.
+It opens a small panel with three controls:
+
+| Control | What it does |
+| --- | --- |
+| **Small orb** | The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. |
+| **Orb stays put** | A drag no longer moves the closed orb. The cockpit, once open, still moves by its header. Off by default. |
+| **Hide the window** | Hides the whole window until you bring it back (see below). Never remembered: restarting the window always shows it. |
+
+Small orb and Orb stays put are saved per box in `~/.local/state/hai/window.json`
+under `options`, beside the cockpit's saved size, so each machine keeps its own.
+Both apply immediately and need no restart.
+
+## Do not disturb shrinks the orb
+
+While do not disturb is on (the bell button, or the one on the orb), the orb is
+drawn small exactly as with Small orb, whatever that option says, and goes back
+to its normal size when do not disturb ends. This is not saved: it follows the
+gateway's switch. While the orb is small its own do-not-disturb button is hidden
+with the rest of the dock, so turn it off from the cockpit's header.
+
+## Getting a hidden window back
+
+A hidden window has no pixels left to click, so it comes back in several ways;
+none of them needs anything on screen:
+
+- **Hyprland:** the key `SUPER + F10` (`--summon-key` or `HAI_SUMMON_KEY`; empty
+  binds nothing). The window binds it itself and binds it again after a
+  compositor config reload.
+- **Any desktop, from a terminal or a shortcut:** run `window/hai-window-toggle`.
+  It sends `SIGUSR1` to the `hai-window` unit, which hides a shown window and
+  shows a hidden one. On KDE Plasma a global shortcut has to be added once by the
+  owner (a khotkeys entry running that script); nothing here installs one.
+- **By itself:** after 30 minutes (`--minimise-minutes` or
+  `HAI_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on KDE until a
+  shortcut exists.
+- **A question:** when an agent is blocked waiting for your answer the window
+  returns, because a hidden question would stall it.
+- `systemctl --user restart hai-window` always works.
+
+While hidden, popups are dropped (they stay in the cockpit's Activity), and the
+window returns as the orb, not the cockpit.
+
+## Checks
+
+`window/optionscheck.sh` runs the real window on a virtual display and grades
+each option: default size and drag, the small orb at start and live, do not
+disturb, stays put, minimise with the signal and with the timer. The cockpit's
+selftest grades the header button: it only shows inside a window, clears its
+neighbours, and posts what the window expects.

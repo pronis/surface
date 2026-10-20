@@ -165,6 +165,25 @@ try {
         <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
       </svg>
     </button>
+    <!-- The window's own options, only where the page runs inside the always-on
+         window (app.js windowMenu): the small orb, an orb that stays put, and hiding
+         the window until the compositor key brings it back. docs/window-options.md. -->
+    <span id="head-window-wrap" class="head-window-wrap" hidden>
+      <button type="button" id="head-window" class="head-btn" title="The window: small orb, stay put, hide"
+              aria-label="Window options" aria-haspopup="true" aria-expanded="false">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="12" height="10" rx="1.5"/>
+          <circle cx="11" cy="6.2" r="1.3"/>
+        </svg>
+      </button>
+      <div id="window-menu" class="window-menu" role="group" aria-label="Window options" hidden>
+        <label><input type="checkbox" id="win-mini"> Small orb</label>
+        <label><input type="checkbox" id="win-still"> Orb stays put</label>
+        <button type="button" id="win-hide" title="Hide the window until summoned">Hide the window</button>
+        <p id="win-hint"></p>
+      </div>
+    </span>
     <button type="button" id="head-theme" class="head-btn" title="Light blue mode" aria-label="Toggle light blue mode">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">

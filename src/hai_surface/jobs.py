@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import threading
@@ -129,6 +130,10 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     base = manifest.parent.parent
     argv = shlex.split(os.environ.get("HAI_RUNNER_CLI", "")) or [
         str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
+    if "HAI_RUNNER_CLI" not in os.environ and shutil.which("systemd-run"):
+        # Its own unit, as hai-scheduler's runs are: a child of this process would
+        # die with hai-surface.service's cgroup, which git_sync restarts on every commit.
+        argv = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=hai-job-{job_id}", *argv]
     try:
         child = subprocess.Popen(  # noqa: S603
             [*argv, "--manifest", str(manifest), "--run", job_id],

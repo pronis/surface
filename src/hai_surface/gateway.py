@@ -717,6 +717,8 @@ class Gateway:
                 self.config.job_runs))
         elif kind == "jobs.stop":
             await self.private(connection, "jobs.saved", lambda: self.stop_job(client, message))
+        elif kind == "jobs.start":
+            await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
         elif kind == "policy":
             # What the metered coding agent's tool calls are judged against —
             # read for the client that asked, like a layout, never broadcast.
@@ -1051,6 +1053,14 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not stop a job")
         jobs.stop(message.get("job"), self.config.job_runs)
+        return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
+
+    def start_job(self, client: _Client, message: dict) -> dict:
+        """Run a background job now. The cockpit's principal only, like `stop_job`:
+        a job spends money and holds gigabytes, so an agent's token may not start one."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not start a job")
+        jobs.start(message.get("job"), self.config.jobs_toml, self.config.job_runs)
         return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
 
     def talk_listing(self, client: _Client) -> dict:

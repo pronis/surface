@@ -718,6 +718,43 @@ async def test_only_the_cockpit_stops_a_running_job(tmp_path):
             child.wait()
 
 
+async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
+    """`jobs.start` launches the runner for that job; the agent's token is refused
+    and nothing is launched."""
+    import sys
+    jobs_toml = tmp_path / "jobs.toml"
+    jobs_toml.write_text('[jobs.work-summary]\nrepo = "x"\nentrypoint = "o.py"\ntrigger = "idle"\n')
+    (tmp_path / "dream.toml").write_text('[operator.gates]\ndial = "observer"\n')
+    out = tmp_path / "argv.json"
+    stub = tmp_path / "stub.py"
+    stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
+    monkeypatch.setenv("HAI_RUNNER_CLI", f"{sys.executable} {stub}")
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
+                             dream_toml=str(tmp_path / "dream.toml"),
+                             job_runs=str(tmp_path / "runs.jsonl")))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+
+        async def ask(token):
+            async with connect(f"ws://127.0.0.1:{port}",
+                               additional_headers={"x-hai-token": token}) as ws:
+                await read_until(ws, AG.MESSAGES_SNAPSHOT)
+                await ws.send(json.dumps({"type": "jobs.start", "job": "work-summary"}))
+                return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
+
+        refused = await ask("surface-secret")
+        assert "may not start a job" in refused["error"]
+        assert not out.exists()
+        started = await ask(TOKEN)
+        assert "jobs" in started
+        for _ in range(100):
+            if out.exists() and out.read_text():
+                break
+            await asyncio.sleep(0.05)
+        assert json.loads(out.read_text()) == ["--manifest", str(jobs_toml), "--run", "work-summary"]
+
+
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.

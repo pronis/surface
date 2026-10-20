@@ -22,7 +22,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import signal
+import subprocess
+import threading
 import tomllib
 from pathlib import Path
 
@@ -113,6 +116,30 @@ def stop(job_id: object, runs: str | Path | None = None) -> None:
         raise JobsError(f"could not stop {job_id}: {exc}") from exc
 
 
+def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> None:
+    """Run one job now: `runner.py --run <job>` beside the manifest, which skips the
+    gates and the cadence floor and records the run like a scheduled one. Refused
+    while the job's child is alive, so a double click never starts two.
+    `HAI_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `HAI_CODER_CLI` does."""
+    manifest = Path(jobs_toml).expanduser()
+    if not isinstance(job_id, str) or job_id not in (tomllib.loads(_text(manifest)).get("jobs") or {}):
+        raise JobsError(f"no job {job_id!r} in {manifest.name}")
+    if job_id in running(runs):
+        raise JobsError(f"{job_id} is already running")
+    base = manifest.parent.parent
+    argv = shlex.split(os.environ.get("HAI_RUNNER_CLI", "")) or [
+        str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
+    try:
+        child = subprocess.Popen(  # noqa: S603
+            [*argv, "--manifest", str(manifest), "--run", job_id],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+    except OSError as exc:
+        raise JobsError(f"could not start {job_id}: {exc}") from exc
+    # Reaped here, or the finished runner stays a zombie of the gateway.
+    threading.Thread(target=child.wait, daemon=True).start()
+
+
 def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dict:
     """Every job in running order, its last pass, and the dream tick's numbers.
 
@@ -169,7 +196,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
     `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?, "start"?,
-    "priority"?, "model"?}` or
+    "priority"?, "model"?}`, `{"order": [every job id, first runs first]}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
     """
@@ -227,6 +254,18 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
             if not isinstance(tier, str) or tier not in _tiers(jobs_path):
                 raise JobsError(f"model is a tier out of {TIERS_FILE}")
             todo.append((table, "model", tier))
+
+    if "order" in change:
+        # The panel's list is the ranking and the numbers behind it stay hidden:
+        # the whole order lands in one write, so a reader never sees half of it.
+        manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
+        order = change["order"]
+        if (not isinstance(order, list) or sorted(order, key=str) != sorted(manifest)
+                or len(manifest) > PRIORITY_RANGE[1]):
+            raise JobsError("order lists every job in the manifest once")
+        top = len(order)
+        todo = edits.setdefault(jobs_path, [])
+        todo.extend((f"jobs.{job}", "priority", top - i) for i, job in enumerate(order))
 
     knobs = change.get("dream")
     if knobs is not None:
@@ -291,4 +330,4 @@ def _priority(raw: object) -> int:
 
 
 __all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save",
-           "set_key", "stop"]
+           "set_key", "start", "stop"]

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.jobs import JobsError, read, save, set_key
+from hai_surface.jobs import JobsError, read, save, set_key, start
 
 JOBS = """# the manifest's own comment
 [jobs.dream-tick]
@@ -135,6 +135,10 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "priority": 100},
     {"job": "observe", "min_interval": '1d"\nrepo = "/tmp'},
     {"job": "observe", "repo": "/tmp/evil"},
+    {"order": ["observe"]},
+    {"order": ["observe", "observe"]},
+    {"order": ["observe", "dream-tick", "extra"]},
+    {"order": "observe"},
     {"dream": {"afk_minutes": 0}},
     {"dream": {"afk_minutes": True}},
     {"dream": {"max_coding_sessions": 0}},
@@ -251,3 +255,45 @@ def test_running_needs_a_live_pid_whose_argv_is_the_recorded_one(files, tmp_path
         child.wait()
     write({**row, "pid": child.pid, "argv": argv})  # dead now
     assert read(jobs, dream, runs)["jobs"][1]["running"] is None
+
+
+def test_an_order_rewrites_every_rank_in_one_write_and_the_list_follows_it(files):
+    jobs, dream = files
+    view = save(jobs, dream, {"order": ["observe", "dream-tick"]})
+    assert [j["id"] for j in view["jobs"]] == ["observe", "dream-tick"]
+    assert [j["priority"] for j in view["jobs"]] == [2, 1]
+    assert "# a comment between jobs" in open(jobs).read()
+    view = save(jobs, dream, {"order": ["dream-tick", "observe"]})
+    assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"]
+    assert not Path(jobs).with_name("jobs.toml.tmp").exists()
+
+
+def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(
+        files, tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import time
+    jobs, _ = files
+    out = tmp_path / "argv.json"
+    stub = tmp_path / "stub.py"
+    stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
+    monkeypatch.setenv("HAI_RUNNER_CLI", f"{sys.executable} {stub}")
+    runs = tmp_path / "runs.jsonl"
+    start("observe", jobs, runs)
+    for _ in range(100):
+        if out.exists() and out.read_text():
+            break
+        time.sleep(0.05)
+    assert json.loads(out.read_text()) == ["--manifest", jobs, "--run", "observe"]
+    with pytest.raises(JobsError, match="no job"):
+        start("nope", jobs, runs)
+    argv = [sys.executable, "-c", "import time; time.sleep(60)"]
+    child = subprocess.Popen(argv)
+    runs.write_text(json.dumps({"id": "a", "job": "observe", "at": "2026-10-14T20:00:00+00:00",
+                                "status": "running", "pid": child.pid, "argv": argv}) + "\n")
+    try:
+        with pytest.raises(JobsError, match="already running"):
+            start("observe", jobs, runs)
+    finally:
+        child.kill()
+        child.wait()

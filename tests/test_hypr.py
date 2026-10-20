@@ -248,3 +248,23 @@ def test_maximize_a_hidden_workspace_and_our_own_f11_cover_nothing():
 def test_an_unmapped_avatar_has_no_monitor_of_its_own():
     assert hypr.covering([], [{"id": 0, "activeWorkspace": {"id": 1}}], 42, "HAI OS avatar") == (
         None, set())
+
+
+def test_a_card_click_unfullscreens_only_what_covers_the_orbs_monitor():
+    monitors = [{"id": 0, "activeWorkspace": {"id": 2}}, {"id": 1, "activeWorkspace": {"id": 5}}]
+    clients = [
+        {**_client(42, "HAI OS avatar", 0, 2, fullscreen=2), "address": "0x1"},  # our own F11
+        {**_client(7, "mpv", 0, 2, fullscreen=2), "address": "0xa7"},
+        {**_client(8, "browser", 0, 2, fullscreen=1), "address": "0xb8"},  # maximized
+        {**_client(9, "mpv", 1, 5, fullscreen=2), "address": "0xc9"},  # the other monitor
+    ]
+    assert hypr.fullscreen_over(clients, monitors, 42, 0) == ["0xa7"]
+    code = hypr._leave_fullscreen_lua(["0xa7"])
+    assert "['0xa7'] = true" in code
+    # `fullscreen` toggles: unguarded, a window already out of it would go back in.
+    assert "c.fullscreen == 2 then hl.dispatch(hl.dsp.window.fullscreen(" in code
+
+
+def test_leave_fullscreen_refuses_an_address_that_is_not_one():
+    with pytest.raises(hypr.HyprError):
+        hypr._leave_fullscreen_lua(["0xa7'] = true} os.exit() --"])

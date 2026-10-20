@@ -823,6 +823,16 @@ def main(argv=None):
             win.show()
         return False
 
+    def uncover():
+        """Out of the way of a card's click: the fullscreen window steps down,
+        and its `fullscreen` event shows the avatar again (`follow_fullscreen`)."""
+        if not (on_hyprland and cover["hidden"]):
+            return
+        try:
+            hypr.leave_fullscreen(os.getpid(), cover["monitor"])
+        except hypr.HyprError as exc:
+            print(f"hai-window: leaving fullscreen failed: {exc}", file=sys.stderr)
+
     def watch_fullscreen():
         try:
             for name in hypr.events():
@@ -926,6 +936,11 @@ def main(argv=None):
             tries[0] -= 1
             try:
                 frame = hypr.geometry(os.getpid(), TITLE)
+                if frame is None and cover["hidden"]:
+                    # Hidden under a fullscreen window, the orb has no frame to
+                    # ask for; unplaced, Hyprland centres the stack on screen.
+                    x, y = anchored(hypr.workarea(args.monitor), ui["size"], ui["inset"])
+                    frame = (x, y, *ui["size"])
                 if frame is not None:
                     x, y, height = spot_beside(popup, hypr.workarea(args.monitor), frame)
                     if hypr.place(os.getpid(), x, y, (cards["width"], height),
@@ -1033,9 +1048,12 @@ def main(argv=None):
         def on_card_click(w, event, name=terminal, n=notice):
             if event.button == 3:
                 GLib.idle_add(drop_card, w)
-            elif event.button != 1:
+                return True
+            if event.button != 1:
                 return False
-            elif name:
+            if name or (n and (n.get("id") or n.get("cinny"))):
+                uncover()
+            if name:
                 # Sent from inside a cockpit terminal: the card leads back to it.
                 GLib.idle_add(open_terminal, name)
             elif n:

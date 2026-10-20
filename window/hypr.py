@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -247,6 +248,41 @@ def covering(clients: list, monitors: list, pid: int, title: str) -> tuple[int |
 def fullscreen_state(pid: int, title: str, run=None) -> tuple[int | None, set[int]]:
     """`covering`, read live from the compositor."""
     return covering(_json("clients", run), _json("monitors", run), pid, title)
+
+
+def fullscreen_over(clients: list, monitors: list, pid: int, monitor: int) -> list[str]:
+    """Addresses of the windows `covering` counts against `monitor`."""
+    shown = {m["activeWorkspace"]["id"] for m in monitors if m["id"] == monitor}
+    return [
+        c["address"] for c in clients
+        if c["pid"] != pid and c.get("fullscreen", 0) & 2 and c["workspace"]["id"] in shown
+    ]
+
+
+def _leave_fullscreen_lua(addresses: list[str]) -> str:
+    for address in addresses:
+        if not re.fullmatch(r"0x[0-9a-f]+", address):
+            raise HyprError(f"refusing to build a dispatch from {address!r}")
+    wanted = ", ".join(f"['{a}'] = true" for a in addresses)
+    # `fullscreen` toggles, like `float`: guarded on the state it leaves.
+    return (
+        f"local wanted = {{{wanted}}} "
+        "for _, c in ipairs(hl.get_windows()) do "
+        "if wanted[tostring(c.address)] and c.fullscreen == 2 then "
+        "hl.dispatch(hl.dsp.window.fullscreen({mode = 'fullscreen', window = c})) end end "
+        "return 'ok'"
+    )
+
+
+def leave_fullscreen(pid: int, monitor: int, run=None) -> None:
+    """Take every other window out of fullscreen on `monitor`'s visible workspace.
+
+    A click on a notification goes to what it came from, the cockpit or the
+    sending app, and neither can be seen under a fullscreen window.
+    """
+    addresses = fullscreen_over(_json("clients", run), _json("monitors", run), pid, monitor)
+    if addresses:
+        lua(_leave_fullscreen_lua(addresses), run=run)
 
 
 # The events after which what is fullscreen on a monitor's visible workspace

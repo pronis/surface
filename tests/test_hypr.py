@@ -268,3 +268,23 @@ def test_a_card_click_unfullscreens_only_what_covers_the_orbs_monitor():
 def test_leave_fullscreen_refuses_an_address_that_is_not_one():
     with pytest.raises(hypr.HyprError):
         hypr._leave_fullscreen_lua(["0xa7'] = true} os.exit() --"])
+
+
+def test_a_card_click_focuses_the_nearest_sender_that_owns_a_window():
+    # notify-send -> hook shell -> claude -> alacritty: the terminal's window, not the hook's.
+    run = FakeRun(stdout="focused")
+    assert hypr.focus_nearest([900, 800, 700, 600], run=run) is True
+    code = run.calls[0][-1]
+    assert "[900] = 0, [800] = 1, [700] = 2, [600] = 3" in code
+    assert "if r and r < at then best, at = c, r end" in code
+    # No process in the chain owns a window: the caller opens the cockpit instead.
+    assert hypr.focus_nearest([900], run=FakeRun(stdout="none")) is False
+    nothing = FakeRun()
+    assert hypr.focus_nearest([], run=nothing) is False
+    assert nothing.calls == []
+
+
+def test_focus_nearest_refuses_a_pid_that_is_not_one():
+    for bad in ("1] = 0} os.exit() --", True, 1, 0):
+        with pytest.raises(hypr.HyprError):
+            hypr._focus_lua([900, bad])

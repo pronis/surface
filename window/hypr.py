@@ -285,6 +285,28 @@ def leave_fullscreen(pid: int, monitor: int, run=None) -> None:
         lua(_leave_fullscreen_lua(addresses), run=run)
 
 
+def _focus_lua(pids: list[int]) -> str:
+    for pid in pids:
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise HyprError(f"refusing to build a dispatch from {pid!r}")
+    rank = ", ".join(f"[{pid}] = {i}" for i, pid in enumerate(pids))
+    # shortcut: a process with several windows gets whichever Hyprland lists
+    # first; ask the app (its default action) when that matters.
+    return (
+        f"local rank = {{{rank}}} local best, at = nil, math.huge "
+        "for _, c in ipairs(hl.get_windows()) do local r = rank[c.pid] "
+        "if r and r < at then best, at = c, r end end "
+        "if not best then return 'none' end "
+        "hl.dispatch(hl.dsp.focus({window = best})) return 'focused'"
+    )
+
+
+def focus_nearest(pids: list[int], run=None) -> bool:
+    """Focus the window of the nearest process in `pids` (a notification's
+    sender and its ancestors, nearest first); False when none owns one."""
+    return bool(pids) and lua(_focus_lua(pids), run=run) == "focused"
+
+
 # The events after which what is fullscreen on a monitor's visible workspace
 # can have changed. `fullscreen` alone misses a switch onto a workspace that
 # was fullscreen all along, and a fullscreen window closing or moving away.

@@ -240,6 +240,15 @@ def test_notification_keeps_the_terminal_it_came_from():
     assert only(out, AG.CUSTOM)["value"]["terminal"] == "hai-claude-1"
 
 
+def test_notification_keeps_the_process_chain_it_came_from():
+    t = Translator()
+    out = t.bus(bus("notification", agent=AGENT, summary="Build done", pids=[900, 800]))
+    assert only(out, AG.CUSTOM)["value"]["pids"] == [900, 800]
+    for bad in ([], [900, "800"], [900, True], [1], "900"):
+        out = Translator().bus(bus("notification", agent=AGENT, summary="x", pids=bad))
+        assert "pids" not in only(out, AG.CUSTOM)["value"]
+
+
 def test_an_app_closing_its_card_is_that_notice_seen():
     [ev] = Translator("t").named("notification_closed", {"id": 7})
     assert (ev["name"], ev["value"]) == ("notification.seen", {"id": 7})

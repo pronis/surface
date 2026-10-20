@@ -1115,8 +1115,24 @@ def main(argv=None):
         orb_view.run_javascript(
             f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
         drop_card(card)
-        open_messages(notice.get("cinny"))
+        if notice.get("cinny"):
+            open_messages(notice["cinny"])
+        elif not focus_source(notice.get("pids")) and not notice.get("id"):
+            # Nothing on screen sent it (HAI OS's own notices, a job's) and no
+            # app takes the click: the cockpit is where it can be read.
+            show(1)
         return False
+
+    def focus_source(pids):
+        """Focus the window of the process a notice came from (Hyprland).
+        False when none owns one, or the nearest is this window itself."""
+        if not (on_hyprland and isinstance(pids, list)) or os.getpid() in pids:
+            return False
+        try:
+            return hypr.focus_nearest(pids)
+        except hypr.HyprError as exc:
+            print(f"hai-window: focusing the sender failed: {exc}", file=sys.stderr)
+            return False
 
     def show_toast(said):
         # A minimised window asked for quiet: the notice stays in the cockpit's Activity.
@@ -1160,22 +1176,21 @@ def main(argv=None):
                 return True
             if event.button != 1:
                 return False
-            if name or (n and (n.get("id") or n.get("cinny"))):
+            if name or n:
                 uncover()
             if name:
                 # Sent from inside a cockpit terminal: the card leads back to it.
                 GLib.idle_add(open_terminal, name)
             elif n:
                 # Anything else: the page marks it seen and, when its app took
-                # a default action, hands the click to that app (link.js).
+                # a default action, hands the click to that app (link.js); the
+                # sender's window comes forward, or the cockpit opens.
                 GLib.idle_add(open_notice, n, w)
             return True
 
         wrapped.connect("button-release-event", on_card_click)
         if terminal or notice:
-            wrapped.set_tooltip_text(
-                "Open this terminal" if terminal
-                else "Open it" if notice.get("id") or notice.get("cinny") else "Seen")
+            wrapped.set_tooltip_text("Open this terminal" if terminal else "Open it")
             wrapped.connect("realize", lambda w: w.get_window().set_cursor(
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")))
         wrapped.show()

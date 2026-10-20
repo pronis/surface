@@ -149,13 +149,25 @@ def session_of(
     A notification is rarely sent by the pane's own program — Claude Code's
     hooks run `notify-send` as a grandchild — so the whole ancestry counts.
     """
-    seen = set()
-    while pid and pid > 1 and pid not in seen:
-        if pid in panes:
-            return panes[pid]
-        seen.add(pid)
+    return next((panes[p] for p in ancestry(pid, parent_of) if p in panes), None)
+
+
+def ancestry(pid: int, parent_of: Callable[[int], int | None]) -> list[int]:
+    """`pid` and its ancestors, nearest first, short of pid 1; a loop ends it."""
+    chain: list[int] = []
+    while pid and pid > 1 and pid not in chain:
+        chain.append(pid)
         pid = parent_of(pid)
-    return None
+    return chain
+
+
+def traced(pid: int, panes: dict[int, str], parent_of: Callable[[int], int | None]) -> dict:
+    """Where a notification from `pid` leads: its cockpit terminal, else the
+    sender's process chain, which the window walks to the nearest process that
+    owns a window (`hypr.focus_nearest`) — `notify-send` itself never does."""
+    chain = ancestry(pid, parent_of)
+    name = next((panes[p] for p in chain if p in panes), None)
+    return {"terminal": name} if name else {"pids": chain} if chain else {}
 
 
 def tcp_peer_pid(port: int, server_port: int) -> int | None:
@@ -200,8 +212,8 @@ def socket_terminal(port: int, server_port: int) -> str | None:
     return session_of(pid, panes, parent_pid) if pid else None
 
 
-async def _sender_terminal(msg, bus: str) -> str | None:
-    """Which cockpit terminal sent `msg`, or None.
+async def _sender(msg, bus: str) -> dict:
+    """Where `msg` came from (`traced`), or {} when the bus cannot say.
 
     Read off the process tree of the pid the bus itself reports for the caller,
     never off anything in the notification, so a notification cannot point a
@@ -210,7 +222,7 @@ async def _sender_terminal(msg, bus: str) -> str | None:
     """
     sender = msg.header.fields.get(HeaderFields.sender)
     if not sender:
-        return None
+        return {}
     try:
         # ponytail: one bus connection per Notify, which keeps the reply loop
         # above free of interleaved lookups; hold one open if bursts ever matter.
@@ -222,12 +234,12 @@ async def _sender_terminal(msg, bus: str) -> str | None:
         finally:
             await lookup.close()
         if reply.header.message_type != MessageType.method_return:
-            return None
+            return {}
         pid = int(reply.body[0])
-        return await asyncio.to_thread(lambda: session_of(pid, pane_sessions(), parent_pid))
+        return await asyncio.to_thread(lambda: traced(pid, pane_sessions(), parent_pid))
     except Exception as exc:  # noqa: BLE001 - an untagged notification beats a lost one
         logger.info("could not tell which terminal sent a notification (%s)", exc)
-        return None
+        return {}
 
 
 def _is_notifications_call(msg) -> bool:
@@ -251,7 +263,7 @@ async def _handle_call(
     member = msg.header.fields.get(HeaderFields.member)
     if member == "Notify":
         app_name, _replaces_id, _icon, summary, body, actions, hints, _expire = msg.body
-        sent_from = await _sender_terminal(msg, bus)
+        sent_from = await _sender(msg, bus)
         notification_id = next_id()
         await _reply(conn, msg, "u", (notification_id,))
         data = {
@@ -264,8 +276,7 @@ async def _handle_call(
         # Actions come as (key, label) pairs; only the default one is offered.
         if "default" in actions[::2]:
             data["action"] = "default"
-        if sent_from:
-            data["terminal"] = sent_from
+        data.update(sent_from)
         return {"type": "notification", "data": data}
     if member == "GetCapabilities":
         await _reply(conn, msg, "as", (list(_CAPABILITIES),))

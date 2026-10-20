@@ -266,6 +266,12 @@ class Translator:
             # (dbus_daemon.py): what a click on the notification opens.
             if data.get("terminal"):
                 value["terminal"] = data["terminal"]
+            # Otherwise the sender and its ancestors: the window focuses the
+            # nearest one that owns a window (`hypr.focus_nearest`).
+            pids = data.get("pids")
+            if isinstance(pids, list) and pids and all(
+                    isinstance(p, int) and not isinstance(p, bool) and p > 1 for p in pids):
+                value["pids"] = pids
             # A Messages notice (gateway `announce_message`): the Cinny route a
             # click opens, so it lands on that message.
             if data.get("cinny"):

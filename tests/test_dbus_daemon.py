@@ -225,6 +225,18 @@ def test_a_notification_from_outside_every_terminal_has_none():
     assert session_of(900, {}, lambda _pid: None) is None
 
 
+def test_a_notification_from_outside_every_terminal_carries_its_process_chain():
+    """What the window walks to the sender's own window (`hypr.focus_nearest`)."""
+    from hai_surface.dbus_daemon import traced
+
+    parents = {900: 800, 800: 700, 700: 1}  # notify-send -> hook shell -> alacritty
+    assert traced(900, {}, parents.get) == {"pids": [900, 800, 700]}
+    # A cockpit terminal wins: the card opens its tab, and no chain goes out.
+    assert traced(900, {800: "hai-claude-1"}, parents.get) == {"terminal": "hai-claude-1"}
+    assert traced(900, {}, {900: 800, 800: 900}.get) == {"pids": [900, 800]}
+    assert traced(1, {}, parents.get) == {}
+
+
 def test_a_parent_loop_ends_the_walk():
     from hai_surface.dbus_daemon import session_of
 

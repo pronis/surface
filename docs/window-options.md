@@ -1,6 +1,6 @@
 # Window options: a less available orb
 
-The always-on window draws an orb in the corner of the screen. Three options make
+The always-on window draws an orb in the corner of the screen. Two options make
 it less present. They live in the cockpit, in one button in the header, and only
 appear when the cockpit is open inside that window; in a plain browser tab the
 button is hidden, because there is no window to change.
@@ -8,17 +8,18 @@ button is hidden, because there is no window to change.
 ## The header button
 
 The button with a small window glyph sits between the edit and theme buttons.
-It opens a small panel with three controls:
+It opens a small panel with two controls and a button:
 
 | Control | What it does |
 | --- | --- |
 | **Small orb** | The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. |
-| **Orb stays put** | A drag no longer moves the closed orb. The cockpit, once open, still moves by its header. Off by default. |
 | **Hide the window** | Hides the whole window until you bring it back (see below). Never remembered: restarting the window always shows it. |
 
-Small orb and Orb stays put are saved per box in `~/.local/state/hai/window.json`
-under `options`, beside the cockpit's saved size, so each machine keeps its own.
-Both apply immediately and need no restart.
+Small orb is saved per box in `~/.local/state/hai/window.json` under `options`,
+beside the cockpit's saved size, so each machine keeps its own. It applies
+immediately and needs no restart. (A saved `still`, from the retired "Orb stays
+put" option, is ignored: a drag already snaps back on Hyprland and nothing else
+moved the orb, so it did almost nothing.)
 
 ## Do not disturb shrinks the orb
 
@@ -54,6 +55,6 @@ window returns as the orb, not the cockpit.
 
 `window/optionscheck.sh` runs the real window on a virtual display and grades
 each option: default size and drag, the small orb at start and live, do not
-disturb, stays put, minimise with the signal and with the timer. The cockpit's
+disturb, minimise with the signal and with the timer. The cockpit's
 selftest grades the header button: it only shows inside a window, clears its
 neighbours, and posts what the window expects.

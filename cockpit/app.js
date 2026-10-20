@@ -1762,7 +1762,6 @@ const windowHost = window.webkit?.messageHandlers?.hai;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
 window.haiWindowOptions = (o) => {
   $("win-mini").checked = !!o.mini;
-  $("win-still").checked = !!o.still;
   $("win-hint").textContent = o.summon
     ? `Hidden: press ${o.summon}, or it returns by itself.` : "Hidden: it returns by itself.";
 };
@@ -1775,7 +1774,6 @@ if (windowHost) {
     el.headWindow.setAttribute("aria-expanded", String(!menu.hidden));
   };
   $("win-mini").onchange = (e) => windowPost({ options: { mini: e.target.checked } });
-  $("win-still").onchange = (e) => windowPost({ options: { still: e.target.checked } });
   $("win-hide").onclick = () => { menu.hidden = true; windowPost({ minimise: true }); };
 }
 

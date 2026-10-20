@@ -6613,14 +6613,14 @@ def main() -> int:
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"the window options button overlaps a header control: {overlapping!r}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
-          window.haiWindowOptions({mini: true, still: false, summon: 'SUPER + F10'});
+          window.haiWindowOptions({mini: true, summon: 'SUPER + F10'});
           document.getElementById('head-window').click();
           const t = (id) => { const c = document.getElementById(id); c.checked = !c.checked;
             c.dispatchEvent(new Event('change')); };
-          t('win-mini'); t('win-still');
+          t('win-mini');
           document.getElementById('win-hide').click(); })()""")
         sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
-        want = [{"options": {"mini": False}}, {"options": {"still": True}}, {"minimise": True}]
+        want = [{"options": {"mini": False}}, {"minimise": True}]
         menu = cdp.evaluate("""(() => ({hint: document.getElementById('win-hint').textContent,
           open: !document.getElementById('window-menu').hidden}))()""")
         if sent != want or "SUPER + F10" not in menu["hint"] or menu["open"]:

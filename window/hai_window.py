@@ -63,11 +63,11 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # The env override exists for the checks: they open a real cockpit under Xvfb,
 # which saves a size, and a check must never write into the owner's own state.
 WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
-# The per-box window options the cockpit's window menu sets, both off until the
+# The per-box window options the cockpit's window menu sets, off until the
 # owner turns one on: "mini" draws the closed orb as small as the face in the
-# cockpit's header, "still" makes the closed orb refuse a drag. They live in
-# `window.json` under "options", beside the saved size.
-OPTION_NAMES = ("mini", "still")
+# cockpit's header. They live in `window.json` under "options", beside the saved
+# size; a key no longer named here (the retired "still") is ignored on load.
+OPTION_NAMES = ("mini",)
 # The cockpit header's face (`.dock-face canvas` in cockpit/style.css), in CSS
 # pixels: the mini orb's width, so the two read as one thing.
 MINI_CSS = 51
@@ -1534,11 +1534,6 @@ def main(argv=None):
             return
         resize_to((args.size[0], height))
 
-    def held_still():
-        """The closed orb is not a drag handle while "orb stays put" is on. The cockpit
-        is a dashboard and still moves by its header."""
-        return options["still"] and ui["level"] == 0
-
     def tell_pages():
         """Say the options to both pages: the orb draws its mini look, the cockpit's
         window menu shows what is on. Both are loaded whether or not one is on screen."""
@@ -1650,7 +1645,7 @@ def main(argv=None):
             # `resize` always starts False here too: it is armed only by the
             # grip's own message (below), never by where the press landed.
             press.update(x=event.x_root, y=event.y_root, armed=True,
-                         drag=on_orb(event) and not held_still(), resize=False)
+                         drag=on_orb(event), resize=False)
         elif event.button == 3:
             show_avatar()
             # Swallowed, not passed on: an open terminal's app has mouse
@@ -1913,7 +1908,7 @@ def main(argv=None):
         elif isinstance(asked.get("dnd"), bool):
             set_quiet(asked["dnd"])
         elif asked.get("drag") is True:
-            press["drag"] = not held_still()
+            press["drag"] = True
         elif asked.get("resize") == "corner":
             press["resize"] = True
         elif asked.get("keyboard") in ("claim", "free"):

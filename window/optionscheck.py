@@ -8,7 +8,6 @@ window and the saved state file:
 * "mini orb" saved in window.json: the window starts as small as the cockpit
   header's face (51 CSS px, at Xft.dpi 144), and a message from the page turns it
   on and off live, kept in window.json;
-* "orb stays put": the same drag leaves the window where it was;
 * do not disturb: the orb is small while it is on and back when it ends;
 * minimise (a message from the page, then SIGUSR1): the window unmaps, SIGUSR1
   maps it again where it was, and a minimised window returns by itself on the timer.
@@ -181,19 +180,18 @@ def main():
         stop(proc)
 
         # Saved mini at start: small window, top-right inset kept.
-        proc, log, wid, state = start({"mini": True, "still": False})
+        proc, log, wid, state = start({"mini": True})
         st.check(until(lambda: size(wid) == mini), f"mini at start: {size(wid)} want {mini}")
         g = st.geometry(wid)
         screen_w = int(st.run("xdotool", "getdisplaygeometry").stdout.split()[0])
         st.check(g["X"] + g["WIDTH"] == screen_w - st.MARGIN, f"mini orb in the corner: {g}")
         stop(proc)
 
-        # Stays put: the same drag leaves the window.
+        # A window.json from before the retired "stays put" option still loads: ignored.
         proc, log, wid, state = start({"mini": False, "still": True})
         until(lambda: size(wid) == st.SIZE)
         before, after = drag(wid)
-        st.check(before == after,
-                 f"still: a drag leaves the orb at {before} (was moved to {after})")
+        st.check(before != after, f"a saved \"still\" is ignored: {before} to {after}")
         stop(proc)
 
         # A minimised window returns by itself (the KDE no-trap path): seconds here.
@@ -202,7 +200,7 @@ def main():
         st.check(until(lambda: not st.toplevels(), 10), "minimised before the timer")
         st.check(until(lambda: st.toplevels(), 15), "the timer brought it back")
         stop(proc)
-        print("OK: mini orb, stays put, and minimise with its ways back")
+        print("OK: mini orb and minimise with its ways back")
         return 0
     except AssertionError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

@@ -29,18 +29,23 @@ A chunk is ticked when it lands on `main`; this file is deleted when all land.
   choice on the page (header, coder planner/coder, jobs, the new Morning
   analysis picker next to its refresh button) is built by one module from one
   list, and that list includes the subscription models so a chat can be
-  answered by them. Design proposal first, owner decides, then build.
+  answered by them. Owner decided 2026-10-20: subscription chat without tools
+  or memory; the trust panel shows its spend plus an optional limit as a % of
+  the subscription; pickers only on jobs that call a model; the header pick
+  persists; new D.90 supersedes D.80. Building in `wt-models`.
 - [ ] **C4 orb options** (`wt-window`): two toggles in the cockpit's settings,
   both off by default: "mini orb" (the orb drawn as small as the face in the
   cockpit header's top-right corner) and "orb stays put" (no moving); plus a
-  minimise that hides the window until summoned. Files: `window/`, `avatar/`,
+  minimise that hides the window until summoned. Do-not-disturb also draws
+  the mini orb while it is on (owner, 2026-10-20). Files: `window/`, `avatar/`,
   the settings card. Done: `./.conductor-check window` passes, a `grim`
   capture looked at by the owner.
-- [ ] **C5 OpenJarvis tab on Omarchy**: clicking OpenJarvis in the cockpit
-  does nothing on this box; find why from its own logs, fix at the cause.
-- [ ] **C6 omp-hai context use**: why an omp-hai session takes so much of the
-  context window, whether it differs per box; fix at the cause.
-- [ ] **C7 the HTML blueprint** (hai-os `docs/HAI-OS.html`): a light mode, and
+- [x] **C5 OpenJarvis tab on Omarchy**: gateway crash-looped on a stale pid
+  naming a thread id (EvolveJarvis `46ecf3e1`), web UI never built here
+  (hai-os `a34d426`).
+- [x] **C6 omp-hai context use**: trimmed the tab itself, owner's choice
+  (`cfc55e1`), ~9.7k to ~5.7k tokens.
+- [x] **C7 the HTML blueprint** (hai-os `d7fd3ca`) (hai-os `docs/HAI-OS.html`): a light mode, and
   one new section describing this system in full but shorter than the help
   sections, linking to the interface's other documents.
 </content>

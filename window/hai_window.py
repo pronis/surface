@@ -44,6 +44,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import hypr  # noqa: E402  (the path above has to be set first)
+import tray  # noqa: E402
 
 TITLE = "HAI OS avatar"
 DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
@@ -635,6 +636,8 @@ def main(argv=None):
     # Hidden by the owner until summoned: see `minimise` and `summon`. Early, because
     # the compositor-event thread reads it from the first event on.
     minimised = {"on": False, "timer": None}
+    # While minimised the tray icon is the one thing on screen: a click calls `summon`.
+    tray_icon = tray.Tray(lambda: summon())
     # Do not disturb, as the orb page reports it (the gateway keeps the switch): the
     # orb is drawn small while it is on, whatever the owner's "small orb" option says,
     # and goes back when it ends. Never written to window.json.
@@ -1572,6 +1575,7 @@ def main(argv=None):
         if not minimised["on"]:
             return
         minimised["on"] = False
+        tray_icon.hide()
         if minimised["timer"] is not None:
             GLib.source_remove(minimised["timer"])
             minimised["timer"] = None
@@ -1588,6 +1592,7 @@ def main(argv=None):
         clear_toasts()
         minimised["on"] = True
         win.hide()
+        tray_icon.show()
         if args.minimise_minutes > 0:
             def back():
                 minimised["timer"] = None

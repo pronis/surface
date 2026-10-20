@@ -6623,7 +6623,7 @@ def main() -> int:
         want = [{"options": {"mini": False}}, {"minimise": True}]
         menu = cdp.evaluate("""(() => ({hint: document.getElementById('win-hint').textContent,
           open: !document.getElementById('window-menu').hidden}))()""")
-        if sent != want or "SUPER + F10" not in menu["hint"] or menu["open"]:
+        if sent != want or "SUPER + F10" not in menu["hint"] or "tray" not in menu["hint"] or menu["open"]:
             return fail(f"the window menu posted {sent}, want {want}; menu {menu}")
 
         # With no gateway at all the page still has to paint: the layout now

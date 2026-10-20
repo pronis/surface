@@ -34,6 +34,15 @@ with the rest of the dock, so turn it off from the cockpit's header.
 A hidden window has no pixels left to click, so it comes back in several ways;
 none of them needs anything on screen:
 
+- **The tray icon:** while the window is hidden, a teal ring-and-dot icon (the
+  orb's colour, drawn by `window/tray.py`) shows in the system tray, and a left
+  click brings the orb back. It exists only while hidden and goes the moment the
+  window returns, by whichever way. It is a StatusNotifierItem, which Omarchy's
+  bar (quickshell's Tray widget) and KDE Plasma's tray both show; the window
+  speaks the protocol itself over D-Bus, so nothing needs installing. On a
+  desktop with no tray the window logs one line to stderr and the other ways
+  still work. If the bar's tray is set to hide the icon (Omarchy keeps a drawer
+  of hidden items), open that drawer.
 - **Hyprland:** the key `SUPER + F10` (`--summon-key` or `HAI_SUMMON_KEY`; empty
   binds nothing). The window binds it itself and binds it again after a
   compositor config reload.
@@ -55,6 +64,8 @@ window returns as the orb, not the cockpit.
 
 `window/optionscheck.sh` runs the real window on a virtual display and grades
 each option: default size and drag, the small orb at start and live, do not
-disturb, minimise with the signal and with the timer. The cockpit's
+disturb, minimise with the signal and with the timer, and the tray icon: on a
+private session bus a stub watcher records the registration, reads the item's
+properties and calls `Activate`, and the window comes back and the item goes. The cockpit's
 selftest grades the header button: it only shows inside a window, clears its
 neighbours, and posts what the window expects.

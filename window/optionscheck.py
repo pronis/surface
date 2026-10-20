@@ -11,6 +11,10 @@ window and the saved state file:
 * do not disturb: the orb is small while it is on and back when it ends;
 * minimise (a message from the page, then SIGUSR1): the window unmaps, SIGUSR1
   maps it again where it was, and a minimised window returns by itself on the timer.
+* the tray icon, on a private session bus (optionscheck.sh starts one): a stub
+  StatusNotifierWatcher records the registration while the window is hidden, the
+  item's properties are read, `Activate` brings the window back, and the item
+  is gone from the bus.
 
 Pages are served with one injected script that relays commands from this process to
 the window's message handler, exactly as the cockpit's menu posts them.
@@ -68,6 +72,57 @@ class Handler(st.QuietHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+
+def tray_leg(proc, wid):
+    """Hidden window, stub watcher: the icon registers, answers, summons, and goes."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    st.check(os.environ.get("HAI_CHECK_PRIVATE_BUS") == "1", "the tray leg runs on a private bus")
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    seen = []
+    xml = Gio.DBusNodeInfo.new_for_xml(
+        '<node><interface name="org.kde.StatusNotifierWatcher">'
+        '<method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>'
+        '</interface></node>').interfaces[0]
+
+    def on_call(_c, sender, _p, _i, method, params, invocation):
+        seen.append(params.unpack()[0])
+        invocation.return_value(None)
+
+    bus.register_object("/StatusNotifierWatcher", xml, on_call, None, None)
+    Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher",
+                                   Gio.BusNameOwnerFlags.NONE, None, None)
+    loop = GLib.MainLoop()
+    threading.Thread(target=loop.run, daemon=True).start()
+
+    def call(name, path, iface, method, args=None, kind=None):
+        return bus.call_sync(name, path, iface, method, args, kind, Gio.DBusCallFlags.NONE,
+                             3000, None)
+
+    def owned(name):
+        return call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "NameHasOwner", GLib.Variant("(s)", (name,)), None).unpack()[0]
+
+    COMMANDS.append({"window": {"minimise": True}})
+    st.check(until(lambda: not st.toplevels(), 10), "tray: the window is hidden")
+    item = until(lambda: seen and seen[0], 10)
+    st.check(item and item.startswith("org.kde.StatusNotifierItem-"),
+             f"tray: the item registered with the watcher as {item}")
+    got = call(item, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll",
+               GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)), None).unpack()[0]
+    st.check(got.get("Title") == "HAI OS" and got.get("Status") == "Active"
+             and got.get("Category") == "ApplicationStatus" and got.get("ItemIsMenu") is False,
+             f"tray: the item answers its properties: { {k: v for k, v in got.items() if k != 'IconPixmap'} }")
+    st.check(got.get("IconPixmap") and got["IconPixmap"][0][0] > 0 and len(got["IconPixmap"][0][2]) > 0,
+             "tray: the item carries an icon")
+    st.check(proc.poll() is None and not st.toplevels(), "tray: still hidden before the click")
+    call(item, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate",
+         GLib.Variant("(ii)", (0, 0)), None)
+    st.check(until(lambda: st.toplevels(), 10), "tray: Activate brought the window back")
+    st.check(until(lambda: not owned(item), 10), "tray: the item left the bus")
+    loop.quit()
 
 
 def launch(state_file, port, gw_port, extra=()):
@@ -179,6 +234,11 @@ def main():
         st.check(until(lambda: st.toplevels(), 10), "SIGUSR1 brought it back")
         stop(proc)
 
+        # The tray icon: only while hidden, a click on it summons the window.
+        proc, log, wid, state = start(None, ("--minimise-minutes", "0"))
+        tray_leg(proc, wid)
+        stop(proc)
+
         # Saved mini at start: small window, top-right inset kept.
         proc, log, wid, state = start({"mini": True})
         st.check(until(lambda: size(wid) == mini), f"mini at start: {size(wid)} want {mini}")
@@ -200,7 +260,7 @@ def main():
         st.check(until(lambda: not st.toplevels(), 10), "minimised before the timer")
         st.check(until(lambda: st.toplevels(), 15), "the timer brought it back")
         stop(proc)
-        print("OK: mini orb and minimise with its ways back")
+        print("OK: mini orb, minimise with its ways back, and the tray icon")
         return 0
     except AssertionError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

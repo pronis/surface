@@ -1762,8 +1762,8 @@ const windowHost = window.webkit?.messageHandlers?.hai;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
 window.haiWindowOptions = (o) => {
   $("win-mini").checked = !!o.mini;
-  $("win-hint").textContent = o.summon
-    ? `Hidden: press ${o.summon}, or it returns by itself.` : "Hidden: it returns by itself.";
+  $("win-hint").textContent = `Hidden: click the HAI OS icon in the tray${
+    o.summon ? `, press ${o.summon}` : ""}, or it returns by itself.`;
 };
 if (windowHost) {
   $("head-window-wrap").hidden = false;

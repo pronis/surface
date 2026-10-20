@@ -7,6 +7,7 @@ lazily so this test works on a box with no GTK at all.
 import importlib.util
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -461,3 +462,31 @@ def test_only_a_true_option_is_on(tmp_path):
 def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
     assert hai_window.mini_size(1.0) == (51, 41)
     assert hai_window.mini_size(1.5) == (76, 61)
+
+
+def test_the_tray_item_names_every_property_it_exports():
+    tray = _load_tray()
+    props = tray.item_properties()
+    assert props["Title"] == ("s", "HAI OS") and props["Status"] == ("s", "Active")
+    assert props["ItemIsMenu"] == ("b", False)
+    declared = set(re.findall(r'<property name="(\w+)"', tray.NODE_XML))
+    assert declared and declared == set(props)
+
+
+def test_the_tray_icon_is_visible_argb_in_every_size():
+    tray = _load_tray()
+    pixmaps = tray.item_properties()["IconPixmap"][1]
+    assert [w for w, _, _ in pixmaps] == list(tray.SIZES)
+    for w, h, data in pixmaps:
+        assert w == h and len(data) == w * h * 4
+        alphas = data[0::4]
+        assert alphas[0] == 0 and max(alphas) == 255  # transparent corner, opaque ring
+        assert {tuple(data[i + 1:i + 4]) for i in range(0, len(data), 4) if data[i]} == {tray.TEAL}
+
+
+def _load_tray():
+    spec = importlib.util.spec_from_file_location(
+        "hai_tray", pathlib.Path(__file__).resolve().parents[1] / "window" / "tray.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod

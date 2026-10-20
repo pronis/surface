@@ -113,6 +113,10 @@ argv = [
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",
   "--model", "hai/hai-local",
+  # ~9.7k tokens of a 32k window went to omp's startup prompt; these cut it to
+  # ~5.7k (measured 2026-10-20), dropping task, eval, todo, find and web tools.
+  "--no-skills", "--no-lsp", "--no-rules",
+  "--tools=read,edit,write,bash,grep",
 ]
 cwd = "~/Documents/GitHub/hai-os"
 # HAI_POLICY_URL is the engine the hook asks, and the only reason it is written

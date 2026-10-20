@@ -17,7 +17,7 @@ A chunk is ticked when it lands on `main`; this file is deleted when all land.
   Files: `cockpit/index.html`, `cockpit/morning.js`, `cockpit/app.js`,
   `cockpit/style.css`/`morning.css`. Done: `./.conductor-check` cockpit legs
   pass, one screenshot of each panel looked at.
-- [ ] **C2 background jobs panel** (`wt-jobs`, plus hai-os `background/` if the
+- [x] **C2 background jobs panel** (`20f74aa`, `4454dfc`, `1aa7eeb`; hai-os `8616d2b`; was `wt-jobs`, plus hai-os `background/` if the
   runner needs it): list order is the priority (number kept in `jobs.toml`,
   hidden; reordering rewrites it); a "Run now" on each job; rows compacted into
   fewer lines; the dream knobs sit directly above the dream jobs; the settings

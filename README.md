@@ -58,6 +58,14 @@ busy while its agent is working, while it waits on a question or a permission
 prompt, and while its pane is drawing; any busy tab restarts the clock. A click
 while armed cancels it, and an armed watch survives a gateway restart.
 
+**Shut down HAI OS.** The square button beside it in the header asks first, then the
+cockpit's `stack.down` frame makes the gateway run `haictl down` in a transient user
+unit (`stack.py`, after a 2 s pause so the answer gets out): the window, the cockpit,
+this gateway and the background jobs stop, and the terminals close (each is remembered
+and reopens resumed when a cockpit next connects). Only the cockpit's principal may ask.
+Start it again with `haictl up` in a terminal or at the next login; there is no launcher
+icon. `HAI_STACK_DOWN_CLI` replaces the whole command (the tests' stand-in).
+
 **Today's budget is a fourth feed.** Every `HAI_SURFACE_BUDGET_POLL_S` seconds
 the sidecar GETs hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger` on
 `:18701`, with the same shared local token, and folds both into `/budget` in the

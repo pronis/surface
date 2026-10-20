@@ -51,6 +51,7 @@ from hai_surface import (
     setup,
     shutdown,
     sources,
+    stack,
     subscription,
     tailnet,
     talks,
@@ -855,6 +856,8 @@ class Gateway:
         elif kind == "shutdown":
             await self.private(connection, "shutdown.read",
                                lambda: self.shutdown.status(time.time()))
+        elif kind == "stack.down":
+            await self.private(connection, "stack.down", lambda: self.stack_down(client))
         elif kind in ("shutdown.arm", "shutdown.cancel"):
             await self.private(connection, "shutdown.read",
                                lambda: self.set_shutdown(client, kind == "shutdown.arm"))
@@ -918,6 +921,14 @@ class Gateway:
             body = {"context": message.get("context"), "bar": message.get("bar")}
             await sources.write_policy(self.config, "bar", body)
         return await sources.read_policy(self.config)
+
+    def stack_down(self, client: _Client) -> dict:
+        """Stop the whole interface (`haictl down`). The cockpit's principal only: an
+        agent's token reaches this socket and must not be able to switch HAI OS off."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not shut HAI OS down")
+        stack.down()
+        return {"stopping": True}
 
     def set_shutdown(self, client: _Client, armed: bool) -> dict:
         """Arm or cancel the poweroff. The cockpit's principal only: every agent in a

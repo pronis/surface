@@ -756,6 +756,38 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
             "--manifest", str(jobs_toml), "--run", "work-summary"]
 
 
+async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
+    """`stack.down` launches `haictl down` (a stand-in here, never the real one); the
+    agent's token is refused and nothing is launched."""
+    import sys
+    out = tmp_path / "argv.json"
+    stub = tmp_path / "stub.py"
+    stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
+    monkeypatch.setenv("HAI_STACK_DOWN_CLI", f"{sys.executable} {stub} down")
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+
+        async def ask(token):
+            async with connect(f"ws://127.0.0.1:{port}",
+                               additional_headers={"x-hai-token": token}) as ws:
+                await read_until(ws, AG.MESSAGES_SNAPSHOT)
+                await ws.send(json.dumps({"type": "stack.down"}))
+                return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
+
+        refused = await ask("surface-secret")
+        assert "may not shut HAI OS down" in refused["error"]
+        await asyncio.sleep(0.3)
+        assert not out.exists()
+        assert await ask(TOKEN) == {"stopping": True}
+        for _ in range(100):
+            if out.exists() and out.read_text():
+                break
+            await asyncio.sleep(0.05)
+        assert json.loads(out.read_text()) == ["down"]
+
+
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.

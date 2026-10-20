@@ -10,7 +10,7 @@ A chunk is ticked when it lands on `main`; this file is deleted when all land.
 
 ## Chunks
 
-- [ ] **C1 small cockpit fixes** (`wt-small`): the Mail panel's "Add an inbox"
+- [x] **C1 small cockpit fixes** (`70a28d5`, `a9fdd82`, docs hai-os `88299f4`): the Mail panel's "Add an inbox"
   becomes a `+` in its heading that opens the form, as the Agenda's `cal-plus`
   does for calendars; the run ledger shows a long message folded like a
   notification (one line, opens on click) instead of spilling across the table.

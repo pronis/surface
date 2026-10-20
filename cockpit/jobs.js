@@ -1,6 +1,8 @@
 /* The background jobs panel: every job in hai-os's background/jobs.toml,
    switched on or off, the gates it waits for and its cadence floor, plus the
-   dream tick's own numbers from dream.toml. This module owns the DOM inside
+   settings every job shares and the dream jobs' own numbers from dream.toml.
+   The list order is the priority: the numbers behind it are never shown, and
+   an up or down arrow sends the whole new order. This module owns the DOM inside
    `[data-surface="jobs"]` only; app.js holds the socket and hands in `send`.
 
    Wire shapes (src/hai_surface/jobs.py):
@@ -10,8 +12,11 @@
      -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
         a job's `running` ({run, since, pid} or null) is set while its child process is alive
+     -> {"type":"jobs.save","change":{order:[every job id, first runs first]}}
      -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
-     -> {"type":"jobs.save","change":{dream:{afk_minutes?|spec_search_every_k?|wrap_timeout_s?}}}
+     -> {"type":"jobs.start","job":id}                   <- CUSTOM jobs.saved (cockpit principal only)
+        runs the job now, skipping its gates and floor; its `running` then appears
+     -> {"type":"jobs.save","change":{dream:{afk_minutes?|max_coding_sessions?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
    Nothing paints ahead of the write: every control shows what the gateway
    read back off disk after saving. The runner reads both files on every pass,
@@ -27,11 +32,14 @@ const node = (tag, cls, text) => {
   return el;
 };
 
-const KNOBS = [
-  ["afk_minutes", "away for (min)", "every job's afk gate"],
-  ["spec_search_every_k", "spec search every", "dream ticks"],
-  ["wrap_timeout_s", "wrap timeout (s)", "anneal wrap"],
-  ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work"],
+// [key, label, hint, step]; both blocks are dream.toml's [operator.gates].
+const GENERAL = [
+  ["afk_minutes", "away for (min)", "every job's afk gate: how long you must have been idle", "any"],
+  ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work", 1],
+];
+const DREAM = [
+  ["spec_search_every_k", "spec search every", "dream ticks", 1],
+  ["wrap_timeout_s", "wrap timeout (s)", "anneal wrap", "any"],
 ];
 
 let send = null;
@@ -63,7 +71,7 @@ function field(value, attrs, commit) {
   return input;
 }
 
-function jobRow(job, gates, tiers) {
+function jobRow(job, gates, tiers, index, ids) {
   const row = node("div", "job" + (job.enabled ? "" : " off"));
   const head = node("div", "job-head");
   const label = node("label", "job-switch");
@@ -82,9 +90,15 @@ function jobRow(job, gates, tiers) {
     ? `${job.status}${when ? (job.status === "ran" ? " · " : " · checked ") + when : ""}`
     : "no pass recorded yet";
   status.title = when ? `runner's last pass over this job: ${when}` : "";
+  // The last real run rides on the head's line, so the gates line keeps its room.
+  const ran = ago(job.ran_at);
+  if (job.status !== "ran") status.textContent += ran ? ` · ran ${ran}` : " · never ran";
   if (job.status === "FAILED") status.classList.add("bad");
-  head.append(label, status);
-  if (job.running) head.append(runningNote(job));
+  head.append(moveButtons(index, ids), label, status);
+  const end = node("span", "job-actions");
+  if (job.running) end.append(runningNote(job));
+  end.append(runNow(job));
+  head.append(end);
 
   const chips = node("div", "job-gates");
   for (const g of gates) {
@@ -103,22 +117,55 @@ function jobRow(job, gates, tiers) {
     title: "run at most once per: 30m, 12h, 7d" }, (v) => save({ job: job.id, min_interval: v }));
   const start = field(job.start, { type: "text", placeholder: "any time", size: 5,
     title: "not before this time of day, local: 17:00" }, (v) => save({ job: job.id, start: v }));
-  // The gateway lists jobs highest-priority first, so raising one here moves
-  // its row up on the next answer: the list is the running order.
-  const rank = field(job.priority, { type: "number", step: 1, className: "job-rank",
-    title: "higher runs first when several jobs come due on the same pass" },
-    (v) => v !== "" && save({ job: job.id, priority: Number(v) }));
-  const ran = ago(job.ran_at);
-  chips.append(node("span", "job-floor", "priority"), rank,
-               node("span", "job-floor", "from"), start,
-               node("span", "job-floor", "at most every"), floor,
-               node("span", "job-ran", ran ? `last ran ${ran}` : "never ran"));
-  if (job.model != null) chips.append(node("span", "job-floor", "model"), modelPick(job, tiers));
+  chips.append(node("span", "job-floor", "from"), start,
+               node("span", "job-floor", "every"), floor);
+  if (job.model != null) chips.append(modelPick(job, tiers));
   row.append(head);
-  if (job.description) row.append(node("div", "job-desc", job.description));
+  if (job.description) {
+    const desc = node("div", "job-desc", job.description);
+    desc.title = job.description;
+    row.append(desc);
+  }
   row.append(chips);
   if (job.config) row.append(focusLine(job.config));
   return row;
+}
+
+// The list is the priority, top first. Nothing moves here: the arrow sends the
+// whole order with this row swapped one place, and the answer redraws the list.
+function moveButtons(index, ids) {
+  const box = node("span", "job-move");
+  for (const [text, by, word] of [["▲", -1, "earlier"], ["▼", 1, "later"]]) {
+    const btn = node("button", "chip", text);
+    btn.type = "button";
+    btn.title = `run before ${word === "earlier" ? "the job above" : "the job below"} when several are due`;
+    btn.setAttribute("aria-label", `move ${ids[index]} ${word}`);
+    btn.disabled = index + by < 0 || index + by >= ids.length;
+    btn.onclick = () => {
+      const order = [...ids];
+      [order[index], order[index + by]] = [order[index + by], order[index]];
+      save({ order });
+    };
+    box.append(btn);
+  }
+  return box;
+}
+
+// Run now: the runner's `--run`, which skips the gates and the floor. The
+// answer carries no `running` until the runner has recorded its child, so the
+// page asks again a moment later, as Stop does.
+function runNow(job) {
+  const btn = node("button", "chip", "Run now");
+  btn.type = "button";
+  btn.disabled = Boolean(job.running);
+  btn.title = job.running ? "already running"
+    : "start this job now, without waiting for its gates or its interval";
+  btn.onclick = () => {
+    $("jobs-note").textContent = `starting ${job.id}…`;
+    send({ type: "jobs.start", job: job.id });
+    setTimeout(() => send({ type: "jobs" }), 1500);
+  };
+  return btn;
 }
 
 // "running since 22:00" and a Stop that takes two clicks: a confirm() would
@@ -189,26 +236,45 @@ function render(view) {
     host.append(node("p", "empty", "No jobs in background/jobs.toml."));
     return;
   }
-  for (const job of view.jobs) host.append(jobRow(job, view.gates || [], view.tiers || []));
+  host.append(knobBlock(view, "job-general", "General", GENERAL,
+    "set here, not per job: they hold every job that names the gate"));
+  const ids = view.jobs.map((j) => j.id);
+  // The dream numbers sit right above the first dream job, wherever the
+  // owner's order puts it, so the settings are beside what they steer.
+  const firstDream = ids.findIndex((id) => id.startsWith("dream-"));
+  view.jobs.forEach((job, i) => {
+    if (i === firstDream) host.append(dreamBlock(view));
+    host.append(jobRow(job, view.gates || [], view.tiers || [], i, ids));
+  });
+}
 
-  const dream = node("div", "job-dream");
-  dream.append(node("h3", null, "Dream tick"));
+// One labelled block of dream.toml numbers; each commits on change.
+function knobBlock(view, cls, title, knobs, hint) {
+  const block = node("div", cls + " job-knobs");
+  const h = node("h3", null, title);
+  if (hint) h.title = hint;
+  block.append(h);
+  for (const [key, text, tip, step] of knobs) {
+    const label = node("label", "job-knob");
+    label.append(node("span", null, text),
+      field(view.dream?.[key], { type: "number", min: 1, step, title: tip },
+            (v) => v !== "" && save({ dream: { [key]: Number(v) } })));
+    block.append(label);
+  }
+  return block;
+}
+
+function dreamBlock(view) {
+  const dream = knobBlock(view, "job-dream", "Dreaming", DREAM,
+    "numbers for dream-tick and dream-wrap only");
   // The explanation opens in the same reader the face's library uses, by the
   // library's own id (src/hai_surface/library.py), so the page lives in one place.
   const how = node("button", "chip", "How dreaming works");
   how.type = "button";
   how.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
     { detail: { id: "dreaming", title: "Dreaming" } }));
-  dream.append(how);
-  for (const [key, text, hint] of KNOBS) {
-    const label = node("label", "job-knob");
-    label.append(node("span", null, text),
-      field(view.dream?.[key], { type: "number", min: 1, step: key === "spec_search_every_k" || key === "max_coding_sessions" ? 1 : "any", title: hint },
-            (v) => v !== "" && save({ dream: { [key]: Number(v) } })));
-    dream.append(label);
-  }
-  dream.append(node("span", "job-ran", `dial ${view.dream?.dial ?? "?"} — set on Trust`));
-  host.append(dream);
+  dream.append(how, node("span", "job-ran", `dial ${view.dream?.dial ?? "?"} — set on Trust`));
+  return dream;
 }
 
 export function initJobs(sendFn) {

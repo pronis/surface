@@ -415,7 +415,7 @@ JOBS_VIEW = {
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
-              "wrap_timeout_s": 120.0},
+              "wrap_timeout_s": 120.0, "max_coding_sessions": 2},
 }
 #: What the fake gateway answers {type:"inbox"} with (inbox.py's View): a waiting
 #: thread from someone the owner put first with a draft, one the model is still
@@ -1135,15 +1135,21 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("jobs", "jobs.save", "jobs.stop"):
+            if message.get("type") in ("jobs", "jobs.save", "jobs.stop", "jobs.start"):
                 view = json.loads(json.dumps(JOBS_VIEW))
                 name = "jobs.read"
-                if message["type"] == "jobs.stop":
+                if message["type"] in ("jobs.stop", "jobs.start"):
                     jobs_frames.append(message)
                     name = "jobs.saved"
                 if message["type"] == "jobs.save":
                     jobs_frames.append(message)
                     change = message.get("change") or {}
+                    # jobs.py's order: first in the list gets the highest rank.
+                    for rank, job_id in zip(range(len(change.get("order", [])), 0, -1),
+                                            change.get("order", [])):
+                        for job in view["jobs"]:
+                            if job["id"] == job_id:
+                                job["priority"] = rank
                     for job in view["jobs"]:
                         if job["id"] != change.get("job"):
                             continue
@@ -3723,23 +3729,50 @@ def main() -> int:
             lambda c: "off" in c, 5)
         if "off" not in (jobs_off or ""):
             return fail(f"the saved answer did not repaint dream-tick as off: {jobs_off!r}")
-        # Raising a job's priority: the number commits on change, and the
-        # answer's order is what the list redraws in.
+        # The list is the priority and the numbers stay hidden: no rank field
+        # anywhere, and the first row has nothing above to move past.
+        shown = cdp.evaluate("""(() => ({
+          ranks: document.querySelectorAll('#jobs-list input.job-rank').length,
+          up: [...document.querySelectorAll('#jobs-list .job')].map(
+            r => r.querySelector('.job-move button').disabled),
+        }))()""")
+        if shown != {"ranks": 0, "up": [True, False, False]}:
+            return fail(f"the jobs panel still shows a priority number: {shown}")
+        # Moving observe up sends the whole new order, and the answer's order is
+        # what the list redraws in. (dream-tick was switched off just above, which
+        # does not move it.)
         cdp.evaluate("""(() => {
-          const rows = [...document.querySelectorAll('#jobs-list .job')];
-          const observe = rows.find(r => r.querySelector('b').textContent === 'observe');
-          const rank = observe.querySelector('input.job-rank');
-          rank.value = '5';
-          rank.dispatchEvent(new Event('change'));
+          const row = [...document.querySelectorAll('#jobs-list .job')]
+            .find(r => r.querySelector('b').textContent === 'observe');
+          row.querySelector('.job-move button').click();
         })()""")
-        want_rank = {"job": "observe", "priority": 5}
+        want_rank = {"order": ["observe", "dream-tick", "prospect-event"]}
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_rank, 5)
         if jobs_frames[-1].get("change") != want_rank:
-            return fail(f"raising observe's priority sent no jobs.save: {jobs_frames[-1]}")
+            return fail(f"moving observe up sent no whole order: {jobs_frames[-1]}")
         ranked = until(
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
             lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
+        edge = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map("
+                            "r => [...r.querySelectorAll('.job-move button')].map(b => b.disabled))")
+        if edge != [[True, False], [False, False], [False, True]]:
+            return fail(f"the first row's up and the last row's down are not disabled: {edge}")
+        # General settings stand alone at the top; the dream numbers sit right
+        # above the dream job they steer, not in a footer.
+        blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > *')].map(n =>
+          n.classList.contains('job') ? n.querySelector('b').textContent
+          : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
+            .map(i => i.value).join(','))""")
+        if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
+            return fail(f"the jobs panel's blocks are not General, then Dreaming above dream-tick: {blocks}")
+        # A general number leaves as a dream-knob save naming that key.
+        cdp.evaluate("""(() => { const i = document.querySelector('#jobs-list .job-general input');
+          i.value = '15'; i.dispatchEvent(new Event('change')); })()""")
+        want_afk = {"dream": {"afk_minutes": 15}}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_afk, 5)
+        if jobs_frames[-1].get("change") != want_afk:
+            return fail(f"editing 'away for' sent no afk_minutes save: {jobs_frames[-1]}")
         # The start time sits beside the interval, shows the manifest's value,
         # and a change leaves as a jobs.save naming it.
         starts = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
@@ -3801,6 +3834,18 @@ def main() -> int:
             " n.querySelector('button').textContent])")
         if running_rows != [["observe", True, "Stop"]]:
             return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
+        # Run now: on every job that is not running, one click, and it leaves
+        # as jobs.start naming that job; the running job's button is off.
+        run_now = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map(r => [r.querySelector('b').textContent,"
+                               " [...r.querySelectorAll('.job-actions button')].find(b => b.textContent === 'Run now').disabled])")
+        if sorted(run_now) != [["dream-tick", False], ["observe", True], ["prospect-event", False]]:
+            return fail(f"Run now is not on every job and off on the running one: {run_now}")
+        cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')]
+          .find(r => r.querySelector('b').textContent === 'prospect-event')
+          .querySelector('.job-actions button').click()""")
+        started = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.start", 5)
+        if started != {"type": "jobs.start", "job": "prospect-event"}:
+            return fail(f"Run now did not send jobs.start for its job: {started}")
         # Not `before`: the strip leg's result goes by that name until the closing lines.
         jobs_sent = len(jobs_frames)
         click_stop = ("document.querySelector('#jobs-list .job-running button').click();"

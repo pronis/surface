@@ -723,10 +723,11 @@ def main(argv=None):
     win.add(overlay)
 
     on_hyprland = hypr.active()
-    if on_hyprland:
-        # Before the window is shown: the rule has to be in place by the time
-        # the compositor first composites it, or the avatar flashes as a grey
-        # slab. `set_prgname` above is what makes the class match.
+
+    def set_rules():
+        """Before the window is shown: the rule has to be in place by the time
+        the compositor first composites it, or the avatar flashes as a grey
+        slab. `set_prgname` above is what makes the class match."""
         try:
             hypr.no_blur("hai-window")
         except hypr.HyprError as exc:
@@ -743,6 +744,9 @@ def main(argv=None):
             hypr.popup_rule(TOAST_TITLE, ASK_TITLE, TITLE)
         except hypr.HyprError as exc:
             print(f"hai-window: could not float the avatar and its stack: {exc}", file=sys.stderr)
+
+    if on_hyprland:
+        set_rules()
 
     def bind_voice():
         """The page's own keydown only hears the key while this window has
@@ -952,6 +956,9 @@ def main(argv=None):
                     # A reload rebuilds the bindings from the config files and
                     # drops every one asked for at runtime — and Hyprland
                     # reloads on its own whenever one of those files is saved.
+                    # The window rules go with them: a card mapped after a
+                    # reload filled half the screen tiled, then shrank.
+                    set_rules()
                     bind_voice()
                     bind_summon()
         except OSError as exc:

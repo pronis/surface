@@ -436,3 +436,27 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
         "hai-toast light summary": "rgb(22,50,74)",
         "hai-toast light body": "rgb(22,50,74)",
     }
+
+
+def test_window_options_default_off_and_keep_the_saved_size(tmp_path):
+    path = str(tmp_path / "window.json")
+    assert hai_window.read_window_options(path) == {"mini": False, "still": False}
+    hai_window.write_window_size((1400, 900), path=path)
+    hai_window.write_window_options({"mini": True, "still": False}, path)
+
+    assert hai_window.read_window_options(path) == {"mini": True, "still": False}
+    assert hai_window.read_window_size(path=path) == (1400, 900)
+    hai_window.write_window_size((1300, 800), path=path)
+    assert hai_window.read_window_options(path)["mini"] is True
+
+
+def test_only_a_true_option_is_on(tmp_path):
+    path = tmp_path / "window.json"
+    path.write_text('{"options": {"mini": "yes", "still": 1}}', encoding="utf-8")
+
+    assert hai_window.read_window_options(str(path)) == {"mini": False, "still": False}
+
+
+def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
+    assert hai_window.mini_size(1.0) == (51, 41)
+    assert hai_window.mini_size(1.5) == (76, 61)

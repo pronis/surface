@@ -295,10 +295,12 @@ def read_window_size(path=WINDOW_STATE_FILE):
     """
     try:
         data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
+        if "width" not in data and "height" not in data:
+            return None  # no size saved yet; a file holding only the options is ordinary
         width, height = int(data["width"]), int(data["height"])
-    except (FileNotFoundError, KeyError):
-        return None  # no size saved yet; a file holding only the options is ordinary
-    except (OSError, ValueError, TypeError) as exc:
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
               file=sys.stderr)
         return None

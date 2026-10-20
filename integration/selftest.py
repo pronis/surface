@@ -292,6 +292,9 @@ def main() -> int:
         "HAI_SURFACE_UPSTREAM": f"http://127.0.0.1:{FAKE_PORT}",
         "HAI_SURFACE_PORT": str(GW_PORT),
         "HAI_SURFACE_SESSION_LOG": str(tmp / "sessions.db"),
+        # The default `takeover` waits on the owner's own session bus and takes
+        # the name the moment the live hai-surface restarts mid-gate.
+        "HAI_SURFACE_NOTIFICATIONS_ROUTE": "off",
     })
     threading.Thread(target=lambda: asyncio.run(run_gateway(config)), daemon=True).start()
     if not wait_port(GW_PORT):

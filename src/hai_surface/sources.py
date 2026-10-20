@@ -615,7 +615,8 @@ async def claude_frames(
         local_only = (await cloud_options(config, transport=transport))["local_only"]
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         # Unknown is not "off": the turn would leave the box on a guess.
-        raise RuntimeError(f"cannot confirm privacy mode ({exc}); the subscription turn was not sent") from exc
+        raise RuntimeError(
+            f"cannot confirm privacy mode ({exc}); the subscription turn was not sent") from exc
     if local_only:
         raise RuntimeError("privacy mode is on: a subscription turn leaves this box, so it is off")
     held = await asyncio.to_thread(subscription.refusal, config.dream_toml)

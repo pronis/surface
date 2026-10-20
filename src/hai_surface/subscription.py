@@ -70,8 +70,8 @@ def windows(now: float | None = None) -> dict:
     """The windows still open: `{name: {used, resets_at}}`, `used` in 0..1."""
     now = time.time() if now is None else now
     return {name: w for name, w in _read_all().items()
-            if name in WINDOWS and isinstance(w, dict) and isinstance(w.get("resets_at"), int | float)
-            and w["resets_at"] > now}
+            if name in WINDOWS and isinstance(w, dict)
+            and isinstance(w.get("resets_at"), int | float) and w["resets_at"] > now}
 
 
 def limit(dream_toml: str) -> int | None:

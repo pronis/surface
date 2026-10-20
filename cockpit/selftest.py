@@ -410,14 +410,18 @@ _TIER_OPTS = [
     {"id": "tier:opus", "label": "opus", "kind": "subscription", "group": "subscription"},
 ]
 MODELS_VIEW = {
-    "local": [], "cloud": {"configured": True, "routes": []}, "selected": "local:/m/Qwen3-0.6B-Q8_0.gguf",
+    "local": [], "cloud": {"configured": True, "routes": []},
+    "selected": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": [
             {"id": "none", "label": "no model", "kind": "power", "group": "power"},
-            {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local", "group": "local"},
-            {"id": "cloud:reason", "label": "reason · deepseek/v4", "kind": "cloud", "group": "cloud"},
-            {"id": "tier:haiku", "label": "haiku", "kind": "subscription", "group": "subscription"}]},
+            {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local",
+             "group": "local"},
+            {"id": "cloud:reason", "label": "reason · deepseek/v4", "kind": "cloud",
+             "group": "cloud"},
+            {"id": "tier:haiku", "label": "haiku", "kind": "subscription",
+             "group": "subscription"}]},
         "planner": {"selected": "", "options": _TIER_OPTS},
         "coder": {"selected": "", "options": _TIER_OPTS},
         "jobs": {"selected": "", "options": _TIER_OPTS},
@@ -1172,7 +1176,8 @@ class Handler(BaseHTTPRequestHandler):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select":
-                    MODELS_VIEW["selected"] = MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
+                    MODELS_VIEW["selected"] = message["model"]
+                    MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -3865,7 +3870,8 @@ def main() -> int:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
         # A job that calls no model says so, in place of a picker that would mislead.
         nomodel = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-nomodel')]"
-                               ".map(n => [n.closest('.job').querySelector('b').textContent, n.textContent])")
+                               ".map(n => [n.closest('.job').querySelector('b').textContent,"
+                               " n.textContent])")
         if nomodel != [["dream-tick", "no model"], ["observe", "no model"]]:
             return fail(f"the jobs without a model did not say so: {nomodel}")
         cdp.evaluate("(() => { const s = document.querySelector('#jobs-list select.job-model');"
@@ -3886,7 +3892,8 @@ def main() -> int:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
 
         def pick_in(query, value):
-            cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}'); s.value = '{value}';"
+            cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"
+                         f" s.value = '{value}';"
                          " s.dispatchEvent(new Event('change')); })()")
         model_frames.clear()
         pick_in("#model-select", "tier:haiku")
@@ -3896,8 +3903,10 @@ def main() -> int:
                                 {"type": "brief.model", "model": "tier:opus"}]:
             return fail(f"the header and Morning picks sent the wrong messages: {model_frames}")
         settled = until(lambda: cdp.evaluate(
-            "[document.querySelector('#model-select').value, document.querySelector('#direction-model').value,"
-            " document.querySelector('#model-select').disabled]"), lambda v: v[:2] == ["tier:haiku", "tier:opus"], 5)
+            "[document.querySelector('#model-select').value,"
+            " document.querySelector('#direction-model').value,"
+            " document.querySelector('#model-select').disabled]"),
+            lambda v: v[:2] == ["tier:haiku", "tier:opus"], 5)
         if settled != ["tier:haiku", "tier:opus", False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
         model_frames.clear()
@@ -6953,7 +6962,8 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust agents line wrong: {trust['agents']!r}")
     if trust["subscription"] != "subscription chat 3 turns today · 5h 45% · 7d 33%" \
             or trust["subLimit"] != "80":
-        bad.append(f"trust subscription line wrong: {trust['subscription']!r} limit {trust['subLimit']!r}")
+        bad.append(f"trust subscription line wrong: {trust['subscription']!r} "
+                   f"limit {trust['subLimit']!r}")
     if trust["day"] != "· 2026-09-07":
         bad.append(f"trust day wrong: {trust['day']!r}")
     # The owner's control: the level's three caps, editable, with the one he

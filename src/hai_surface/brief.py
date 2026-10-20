@@ -43,7 +43,6 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-
 from hai_surface import agenda, day, llm, morning, stages
 
 logger = logging.getLogger(__name__)

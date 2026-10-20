@@ -395,7 +395,8 @@ class Gateway:
 
     def _set_subscription_limit(self, client: _Client, value: object) -> int | None:
         if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not set the subscription limit")
+            raise PermissionError(
+                f"principal {client.principal!r} may not set the subscription limit")
         return subscription.set_limit(self.config.dream_toml, value)
 
     async def republish_budget(self) -> list[dict]:
@@ -723,7 +724,8 @@ class Gateway:
             # own like a cap, so the cockpit's alone.
             await self.private(
                 connection, "subscription.saved",
-                lambda: {"limit_percent": self._set_subscription_limit(client, message.get("percent"))},
+                lambda: {"limit_percent": self._set_subscription_limit(
+                    client, message.get("percent"))},
             )
             await self.republish_budget()
         elif kind == "jobs":

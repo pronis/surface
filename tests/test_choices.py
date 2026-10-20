@@ -26,7 +26,8 @@ TIERS = [
     {"name": "haiku", "runner": "claude", "model": "haiku", "use_for": "quick", "plans": True},
     {"name": "opus", "runner": "claude", "model": "opus", "use_for": "", "plans": True},
     {"name": "ctx-flash", "runner": "ctx", "model": "deepseek/flash", "use_for": "", "plans": True},
-    {"name": "openrouter-coder", "runner": "omp", "model": "x/coder", "use_for": "", "plans": False},
+    {"name": "openrouter-coder", "runner": "omp", "model": "x/coder", "use_for": "",
+     "plans": False},
 ]
 
 
@@ -78,7 +79,8 @@ def test_the_pick_survives_a_restart_and_a_broken_file_is_loud():
     assert choices.read_pick("header") == ""
     choices.write_pick("header", "tier:haiku")
     choices.write_pick("morning", "tier:opus")
-    assert (choices.read_pick("header"), choices.read_pick("morning")) == ("tier:haiku", "tier:opus")
+    assert (choices.read_pick("header"), choices.read_pick("morning")) == (
+        "tier:haiku", "tier:opus")
     choices.state_file("header").write_text("{not json")
     with pytest.raises(choices.ChoiceError):
         choices.read_pick("header")
@@ -116,8 +118,10 @@ def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):
     posted = Posted(monkeypatch)
     asked = []
     monkeypatch.setattr(coding, "tiers", lambda argv=None: TIERS)
-    monkeypatch.setattr(llm, "ask", lambda tier, prompt, *, parent: asked.append((tier, prompt, parent))
-                        or {"text": "tier answer"})
+    monkeypatch.setattr(
+        llm, "ask",
+        lambda tier, prompt, *, parent: (asked.append((tier, prompt, parent)),
+                                         {"text": "tier answer"})[1])
 
     assert complete(settings=True, parent="morning") == "tier answer"
     assert asked == [("haiku", "sys\n\n---\n\nusr", "morning")] and posted.bodies == []
@@ -250,7 +254,8 @@ async def _value(v):
     return v
 
 
-async def test_a_subscription_pick_is_kept_across_a_restart_and_a_local_pick_clears_it(gateway, monkeypatch):
+async def test_a_subscription_pick_is_kept_across_a_restart_and_a_local_pick_clears_it(
+        gateway, monkeypatch):
     first = gateway()
     menu = await first.select_model(_Client(COCKPIT), {"model": "tier:haiku"})
     assert menu["selected"] == "tier:haiku"

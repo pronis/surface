@@ -1755,27 +1755,52 @@ window.__renderGpu = renderGpu; // the browser check drives the dot with a frame
 
 el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
 
-// The window's options (index.html #head-window). Only the always-on window hosts a
-// message handler, so a browser tab never shows the button. The window answers every
-// change with haiWindowOptions, so what is drawn is what the window holds.
+// A confirmation in the page's own dialog (index.html #confirm). Confirm runs `ok`, and
+// Cancel, Escape and a click outside do nothing.
+function askConfirm(title, body, okLabel, ok) {
+  const d = $("confirm");
+  $("confirm-title").textContent = title;
+  $("confirm-body").textContent = body;
+  $("confirm-ok").textContent = okLabel;
+  $("confirm-ok").onclick = () => { d.close(); ok(); };
+  $("confirm-cancel").onclick = () => d.close();
+  d.onclick = (e) => { if (e.target === d) d.close(); };
+  d.showModal();
+  $("confirm-cancel").focus();
+}
+
+// The window's controls (index.html #head-mini, #head-minimise). Only the always-on
+// window hosts a message handler, so a browser tab never shows them. The window answers
+// every change with haiWindowOptions, so what is drawn is what the window holds.
 const windowHost = window.webkit?.messageHandlers?.hai;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
+const windowState = { mini: false, summon: "", minutes: 0 };
 window.haiWindowOptions = (o) => {
-  $("win-mini").checked = !!o.mini;
-  $("win-hint").textContent = `Hidden: click the HAI OS icon in the tray${
-    o.summon ? `, press ${o.summon}` : ""}, or it returns by itself.`;
+  Object.assign(windowState, { mini: !!o.mini, summon: o.summon || "", minutes: o.minutes || 0 });
+  $("head-mini").setAttribute("aria-pressed", String(windowState.mini));
 };
-if (windowHost) {
-  $("head-window-wrap").hidden = false;
-  const menu = $("window-menu");
-  el.headWindow = $("head-window");
-  el.headWindow.onclick = () => {
-    menu.hidden = !menu.hidden;
-    el.headWindow.setAttribute("aria-expanded", String(!menu.hidden));
-  };
-  $("win-mini").onchange = (e) => windowPost({ options: { mini: e.target.checked } });
-  $("win-hide").onclick = () => { menu.hidden = true; windowPost({ minimise: true }); };
+function minimiseText() {
+  const ways = ["click the HAI OS icon in the system tray"];
+  if (windowState.summon) ways.push(`press ${windowState.summon}`);
+  const back = windowState.minutes > 0
+    ? `, or wait: it returns by itself after ${windowState.minutes} minutes` : "";
+  return `The orb disappears from the screen. To bring it back, ${ways.join(", ")}${back}.`;
 }
+if (windowHost) {
+  $("head-mini").hidden = false;
+  $("head-minimise").hidden = false;
+  $("head-mini").onclick = () => windowPost({ options: { mini: !windowState.mini } });
+  $("head-minimise").onclick = () => askConfirm(
+    "Hide the window?", minimiseText(), "Hide", () => windowPost({ minimise: true }));
+}
+// Shut down HAI OS (the gateway runs `haictl down`; cockpit principal only), also in a browser.
+$("head-stop").onclick = () => askConfirm(
+  "Shut down HAI OS?",
+  "This stops the whole interface: the window, the cockpit, the gateway and the background "
+  + "jobs, and closes the terminals (each is remembered and reopens resumed when a cockpit "
+  + "next connects). There is no launcher icon: start it again with `haictl up` in a "
+  + "terminal, or log in again.",
+  "Shut down", () => sendQuiet({ type: "stack.down" }));
 
 // -- the socket -------------------------------------------------------------
 

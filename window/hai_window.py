@@ -64,7 +64,7 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # The env override exists for the checks: they open a real cockpit under Xvfb,
 # which saves a size, and a check must never write into the owner's own state.
 WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
-# The per-box window options the cockpit's window menu sets, off until the
+# The per-box window options the cockpit header's small-orb button sets, off until the
 # owner turns one on: "mini" draws the closed orb as small as the face in the
 # cockpit's header. They live in `window.json` under "options", beside the saved
 # size; a key no longer named here (the retired "still") is ignored on load.
@@ -1539,8 +1539,9 @@ def main(argv=None):
 
     def tell_pages():
         """Say the options to both pages: the orb draws its mini look, the cockpit's
-        window menu shows what is on. Both are loaded whether or not one is on screen."""
-        state = json.dumps({**options, "summon": args.summon_key if on_hyprland else ""})
+        window controls show what is on. Both are loaded whether or not one is on screen."""
+        state = json.dumps({**options, "summon": args.summon_key if on_hyprland else "",
+                            "minutes": args.minimise_minutes})
         orb_view.run_javascript(
             f"window.haiMini && window.haiMini({json.dumps(small())})", None, None, None)
         cockpit_view.run_javascript(

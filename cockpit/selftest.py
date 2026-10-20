@@ -300,6 +300,8 @@ voice_frames: list[dict] = []
 shutdown_frames: list[dict] = []
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
+# Every {type:"stack.down"} the page sent: the header's "Shut down HAI OS" button.
+stack_frames: list[dict] = []
 SHUTDOWN_BUSY = "hai-claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -1279,6 +1281,9 @@ class Handler(BaseHTTPRequestHandler):
                 if TAILNET["on"]:
                     reply = {"type": "CUSTOM", "name": "tailnet.read", "value": TAILNET_VIEW}
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "stack.down":
+                stack_frames.append(message)
                 continue
             if message.get("type") == "dnd.set":
                 dnd_frames.append(message)
@@ -6598,33 +6603,71 @@ def main() -> int:
             return fail(f"the replacing render duplicated the mode strip or the placed message: "
                         f"{replaced}")
 
-        # The window's options menu: the page is inside a window here (the stub above
-        # is the window's message handler), so the button shows, sits clear of its
-        # neighbours, and each control posts what the window expects. The button is
-        # hidden on the plain-browser loads graded everywhere else.
+        # The window's header controls: the page is inside a window here (the stub above is
+        # the window's message handler), so the small-orb and hide buttons show, sit clear of
+        # their neighbours, and post what the window expects; hiding asks first. The two are
+        # hidden on the plain-browser loads graded everywhere else; the shut-down button is not.
         win_ui = cdp.evaluate("""(() => {
-          const b = document.getElementById('head-window'), r = b.getBoundingClientRect();
-          return {shown: r.width > 0, label: b.getAttribute('aria-label')};
+          const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
+          return {mini: w('head-mini'), minimise: w('head-minimise'), stop: w('head-stop')};
         })()""")
-        if not win_ui or not win_ui["shown"] or win_ui["label"] != "Window options":
-            return fail(f"the window options button is not drawn inside a window: {win_ui}")
+        if not win_ui or not all(win_ui.values()):
+            return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-window, #head-theme, #head-edit, #head-dnd, #head-power, #head-music"))
-        if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
-            return fail(f"the window options button overlaps a header control: {overlapping!r}")
+            "#head-mini, #head-minimise, #head-stop, #head-theme, #head-edit, #head-dnd, "
+            "#head-power, #head-music"))
+        if not overlapping or overlapping["seen"] < 6 or overlapping["out"]:
+            return fail(f"a window control overlaps a header control: {overlapping!r}")
+        DIALOG = """(() => { const d = document.getElementById('confirm');
+          return {open: d.open, title: document.getElementById('confirm-title').textContent,
+                  body: document.getElementById('confirm-body').textContent}; })()"""
         cdp.evaluate("""(() => { window.__posted.length = 0;
-          window.haiWindowOptions({mini: true, summon: 'SUPER + F10'});
-          document.getElementById('head-window').click();
-          const t = (id) => { const c = document.getElementById(id); c.checked = !c.checked;
-            c.dispatchEvent(new Event('change')); };
-          t('win-mini');
-          document.getElementById('win-hide').click(); })()""")
+          window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
+          document.getElementById('head-mini').click(); })()""")
+        pressed = cdp.evaluate("document.getElementById('head-mini').getAttribute('aria-pressed')")
+        cdp.evaluate("window.haiWindowOptions({mini: true, summon: 'SUPER + F10', minutes: 30})")
+        lit = cdp.evaluate(
+            "document.getElementById('head-mini').getAttribute('aria-pressed')")
+        if pressed != "false" or lit != "true":
+            return fail(f"the small-orb button shows {pressed!r} then {lit!r}, not false then true")
+        cdp.evaluate("document.getElementById('head-minimise').click()")
+        asked = cdp.evaluate(DIALOG)
+        head = cdp.evaluate("(() => { const r = document.querySelector('header')"
+                            ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                            " height: r.height, scale: 1}; })()")
+        tmp = Path(tempfile.gettempdir())
+        (tmp / "cockpit-header-window.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=head)["data"]))
+        (tmp / "cockpit-confirm-minimise.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png")["data"]))
         sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
-        want = [{"options": {"mini": False}}, {"minimise": True}]
-        menu = cdp.evaluate("""(() => ({hint: document.getElementById('win-hint').textContent,
-          open: !document.getElementById('window-menu').hidden}))()""")
-        if sent != want or "SUPER + F10" not in menu["hint"] or "tray" not in menu["hint"] or menu["open"]:
-            return fail(f"the window menu posted {sent}, want {want}; menu {menu}")
+        if (not asked["open"] or "SUPER + F10" not in asked["body"] or "tray" not in asked["body"]
+                or "30 minutes" not in asked["body"] or sent != [{"options": {"mini": True}}]):
+            return fail(f"hiding did not ask first with the ways back: {asked} sent {sent}")
+        cdp.evaluate("document.getElementById('confirm-cancel').click()")
+        sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
+        if cdp.evaluate(DIALOG)["open"] or sent != [{"options": {"mini": True}}]:
+            return fail(f"Cancel closed the dialog without leaving it alone: {sent}")
+        cdp.evaluate("document.getElementById('head-minimise').click();"
+                     "document.getElementById('confirm-ok').click()")
+        sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
+        if cdp.evaluate(DIALOG)["open"] or sent[-1:] != [{"minimise": True}]:
+            return fail(f"confirming did not hide the window: {sent}")
+        cdp.evaluate("document.getElementById('head-stop').click()")
+        asked = cdp.evaluate(DIALOG)
+        (tmp / "cockpit-confirm-shutdown.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png")["data"]))
+        if (not asked["open"] or "haictl up" not in asked["body"] or stack_frames
+                or "Shut down" not in asked["title"]):
+            return fail(f"shut down did not ask first, or sent early: {asked} {stack_frames}")
+        cdp.evaluate("document.getElementById('confirm-cancel').click()")
+        time.sleep(0.3)
+        if stack_frames or cdp.evaluate(DIALOG)["open"]:
+            return fail(f"Cancel on the shut-down dialog sent {stack_frames} or left it open")
+        cdp.evaluate("document.getElementById('head-stop').click();"
+                     "document.getElementById('confirm-ok').click()")
+        if until(lambda: stack_frames, lambda v: v, 5) != [{"type": "stack.down"}]:
+            return fail(f"confirming shut down sent {stack_frames}")
 
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never

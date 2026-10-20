@@ -161,17 +161,21 @@ h1 span { color: var(--dim); }
 .head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
-/* The window's options: a small popover under the button, absolute like .head-deck so the
-   strip keeps its width. */
-.head-window-wrap { position: relative; display: flex; }
-.head-window-wrap[hidden], .window-menu[hidden] { display: none; }
-.window-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 220px;
-  display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--hair);
-  border-radius: var(--r-s); background: var(--layer-1); backdrop-filter: none; }
-.window-menu label { display: flex; align-items: center; gap: 8px; color: var(--ink); }
-.window-menu button { padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-2); color: var(--ink); }
-.window-menu p { margin: 0; color: var(--dim); font-size: var(--fs-1); }
+.head-btn[hidden] { display: none; }
+.head-btn[aria-pressed="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* The header's confirmation (index.html #confirm): the palette's frame, centred text. */
+.confirm {
+  width: 420px; max-width: 90vw; padding: 16px 18px; border-radius: 8px;
+  border: 1px solid rgba(var(--teal), .3); background: var(--panel); color: var(--ink);
+  box-shadow: 0 0 0 1px var(--edge), 0 0 30px var(--glow), 0 24px 60px rgba(0, 0, 0, .6);
+}
+.confirm::backdrop { background: rgba(var(--teal), .1); backdrop-filter: blur(3px); }
+.confirm h2 { margin: 0 0 8px; font-size: var(--fs-4); }
+.confirm p { margin: 0 0 14px; color: var(--dim); font-size: var(--fs-2); line-height: 1.45; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.confirm-actions button { padding: 5px 12px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-2); color: var(--ink); font: inherit; }
+.confirm-actions button:hover, .confirm-actions button:focus-visible { border-color: rgba(var(--teal), .6); outline: 0; }
 /* Do not disturb on: lit, and amber like the other "the box is holding something back" state. */
 .head-btn.dnd .glyph-slash { display: none; }
 .head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }

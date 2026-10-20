@@ -27,20 +27,23 @@ TEAL = (0, 229, 204)
 #: Sizes offered; the bar picks the nearest to its slot.
 SIZES = (22, 32, 48)
 
-NODE_XML = """<node><interface name="org.kde.StatusNotifierItem">
-  <property name="Category" type="s" access="read"/>
-  <property name="Id" type="s" access="read"/>
-  <property name="Title" type="s" access="read"/>
-  <property name="Status" type="s" access="read"/>
-  <property name="WindowId" type="u" access="read"/>
-  <property name="IconName" type="s" access="read"/>
-  <property name="IconPixmap" type="a(iiay)" access="read"/>
-  <property name="ItemIsMenu" type="b" access="read"/>
-  <method name="ContextMenu"><arg type="i" name="x" direction="in"/><arg type="i" name="y" direction="in"/></method>
-  <method name="Activate"><arg type="i" name="x" direction="in"/><arg type="i" name="y" direction="in"/></method>
-  <method name="SecondaryActivate"><arg type="i" name="x" direction="in"/><arg type="i" name="y" direction="in"/></method>
-  <method name="Scroll"><arg type="i" name="delta" direction="in"/><arg type="s" name="orientation" direction="in"/></method>
-</interface></node>"""
+_PROPS = (("Category", "s"), ("Id", "s"), ("Title", "s"), ("Status", "s"), ("WindowId", "u"),
+          ("IconName", "s"), ("IconPixmap", "a(iiay)"), ("ItemIsMenu", "b"))
+_XY = (("x", "i"), ("y", "i"))
+_METHODS = (("ContextMenu", _XY), ("Activate", _XY), ("SecondaryActivate", _XY),
+            ("Scroll", (("delta", "i"), ("orientation", "s"))))
+
+
+def _node_xml():
+    props = "".join(f'<property name="{n}" type="{t}" access="read"/>' for n, t in _PROPS)
+    methods = "".join(
+        f'<method name="{m}">' + "".join(
+            f'<arg type="{t}" name="{n}" direction="in"/>' for n, t in args) + "</method>"
+        for m, args in _METHODS)
+    return f'<node><interface name="org.kde.StatusNotifierItem">{props}{methods}</interface></node>'
+
+
+NODE_XML = _node_xml()
 
 
 def icon_pixmap(size):

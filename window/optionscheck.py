@@ -112,11 +112,12 @@ def tray_leg(proc, wid):
              f"tray: the item registered with the watcher as {item}")
     got = call(item, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll",
                GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)), None).unpack()[0]
+    shown = {k: v for k, v in got.items() if k != "IconPixmap"}
     st.check(got.get("Title") == "HAI OS" and got.get("Status") == "Active"
              and got.get("Category") == "ApplicationStatus" and got.get("ItemIsMenu") is False,
-             f"tray: the item answers its properties: { {k: v for k, v in got.items() if k != 'IconPixmap'} }")
-    st.check(got.get("IconPixmap") and got["IconPixmap"][0][0] > 0 and len(got["IconPixmap"][0][2]) > 0,
-             "tray: the item carries an icon")
+             f"tray: the item answers its properties: {shown}")
+    pixmaps = got.get("IconPixmap") or [(0, 0, b"")]
+    st.check(pixmaps[0][0] > 0 and len(pixmaps[0][2]) > 0, "tray: the item carries an icon")
     st.check(proc.poll() is None and not st.toplevels(), "tray: still hidden before the click")
     call(item, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate",
          GLib.Variant("(ii)", (0, 0)), None)

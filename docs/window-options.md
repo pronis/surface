@@ -1,19 +1,26 @@
 # Window options: a less available orb
 
-The always-on window draws an orb in the corner of the screen. Two options make
-it less present. They live in the cockpit, in one button in the header, and only
-appear when the cockpit is open inside that window; in a plain browser tab the
-button is hidden, because there is no window to change.
+The always-on window draws an orb in the corner of the screen. Two controls make
+it less present. They live in the cockpit's header, as two icons that only appear
+when the cockpit is open inside that window; in a plain browser tab they are
+hidden, because there is no window to change.
 
-## The header button
+## The header icons
 
-The button with a small window glyph sits between the edit and theme buttons.
-It opens a small panel with two controls and a button:
+Between the edit and theme buttons, in the window only:
 
-| Control | What it does |
+| Icon | What it does |
 | --- | --- |
-| **Small orb** | The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. |
-| **Hide the window** | Hides the whole window until you bring it back (see below). Never remembered: restarting the window always shows it. |
+| **Small orb** (ring with a dot) | A toggle: lit (`aria-pressed`) while on. The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. |
+| **Hide the window** (window with a bar) | Asks first, in a dialog naming the ways back: the tray icon, the summon key the window reports (not hard-coded) and the timer's minutes. Confirm hides the whole window until you bring it back (see below); Cancel does nothing. Never remembered: restarting the window always shows it. |
+
+The **Shut down HAI OS** icon (a square) is in the header everywhere, a browser tab
+included. Its dialog says it stops the window, the cockpit, the gateway and the
+background jobs, closes the terminals (each is remembered and reopens resumed when a
+cockpit next connects) and that it is started again with `haictl up` in a terminal or
+at the next login. Confirm sends `stack.down`; the gateway checks the principal is the
+cockpit's and runs `haictl down` in a transient user unit a couple of seconds later.
+It is not the power button next to it, which powers the computer off.
 
 Small orb is saved per box in `~/.local/state/hai/window.json` under `options`,
 beside the cockpit's saved size, so each machine keeps its own. It applies
@@ -67,5 +74,6 @@ each option: default size and drag, the small orb at start and live, do not
 disturb, minimise with the signal and with the timer, and the tray icon: on a
 private session bus a stub watcher records the registration, reads the item's
 properties and calls `Activate`, and the window comes back and the item goes. The cockpit's
-selftest grades the header button: it only shows inside a window, clears its
-neighbours, and posts what the window expects.
+selftest grades the header icons: the window ones only show inside a window, all clear their
+neighbours, the toggle lights, both dialogs ask first, Cancel sends nothing, the hide
+dialog names the summon key, and confirming posts what the window and the gateway expect.

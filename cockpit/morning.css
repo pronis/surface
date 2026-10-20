@@ -91,6 +91,11 @@
 }
 .brief-again:hover, .brief-again:focus-visible { color: var(--accent); }
 .brief-again[hidden] { display: none; }
+.brief-model {
+  margin-left: 6px; max-width: 11em; font: inherit; font-size: var(--fs-1); color: var(--dim);
+  background: var(--layer-3); border: 1px solid var(--hair); border-radius: var(--r-s); padding: 0 2px;
+}
+.brief-model[hidden] { display: none; }
 .brief-edit {
   display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--hair);
   border-radius: var(--r-s); background: var(--layer-2); color: var(--ink); font: 300 var(--fs-3)/1.5 var(--sans);

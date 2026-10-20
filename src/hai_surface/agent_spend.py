@@ -65,6 +65,9 @@ CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 #: row is subscription work at list price, the way the whole of this module is.
 CODER_RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs.jsonl"
 
+#: The `parent` a cockpit chat turn on a subscription tier writes (sources.SUBSCRIPTION_PARENT).
+CHAT_PARENT = "surface-chat"
+
 #: USD per million tokens, from platform.claude.com/docs/en/about-claude/pricing
 #: (read 2026-09-18). Order: input, 5m cache write, 1h cache write, cache read,
 #: output. The two cache-write columns are separate because Claude Code uses
@@ -246,6 +249,9 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
     Money only: a `claude` tier's row counts as a run but adds no dollars, since
     the subscription bills none and its figure is list price.
 
+    `chat_*` is the part of the claude rows the cockpit's chat made (`parent` is
+    `surface-chat`): turns today and their list price, kept apart from coding runs.
+
     `unfenced_*` is the part of that spend the cloud ledger does not already
     hold: a row written before D.43 called OpenRouter directly, so it has no
     ledger row. It is the only part the day's total may add to the fenced
@@ -256,6 +262,10 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
     by_day: dict[str, float] = {}
     unfenced: dict[str, float] = {}
     runs_today = 0
+    # The cockpit's subscription chat (sources.claude_frames) tags its rows `surface-chat`:
+    # a count and a list-price figure of their own, since the subscription bills no dollars.
+    chat_today = 0
+    chat_usd = {"today": 0.0, "month": 0.0}
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:  # no run has been recorded on this box yet
@@ -272,6 +282,11 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
             continue
         if day == today:
             runs_today += 1
+        if row.get("parent") == CHAT_PARENT:
+            chat_today += day == today
+            if day.startswith(today[:7]):
+                chat_usd["month"] += row.get("cost_usd") or 0.0
+                chat_usd["today"] += (row.get("cost_usd") or 0.0) if day == today else 0.0
         # A claude tier runs on the subscription: its figure is list price
         # nobody bills, and the owner does not count it (2026-09-27).
         if row.get("runner") == "claude":
@@ -291,6 +306,9 @@ def run_totals(path: Path = CODER_RUNS) -> dict:
             sum(usd for day, usd in unfenced.items() if day.startswith(month)), 4
         ),
         "runs_today": runs_today,
+        "chat_today": chat_today,
+        "chat_list_price_today_usd": round(chat_usd["today"], 4),
+        "chat_list_price_month_usd": round(chat_usd["month"], 4),
     }
 
 
@@ -362,12 +380,17 @@ def demo() -> None:
                     {"at": now.isoformat(), "tier": "before-d43", "cost_usd": 0.25},
                     {"at": now.isoformat(), "tier": "sonnet", "runner": "claude",
                      "cost_usd": 4.0, "fenced": False},
+                    {"at": now.isoformat(), "tier": "haiku", "runner": "claude",
+                     "cost_usd": 0.5, "fenced": False, "parent": CHAT_PARENT},
                     {"at": "2001-01-02T03:04:05+00:00", "tier": "old", "cost_usd": 9.0},
                 )
             )
             + "\n"
         )
         totals = run_totals(runs)
+        assert totals.pop("chat_today") == 1, "a surface-chat row is counted as chat"
+        assert totals.pop("chat_list_price_today_usd") == 0.5
+        assert totals.pop("chat_list_price_month_usd") == 0.5
         assert totals == {
             "spent_today_usd": 2.25,
             "spent_this_month_usd": 2.25,
@@ -375,7 +398,7 @@ def demo() -> None:
             # may be added into the day's total. The claude row is a run, not money.
             "unfenced_today_usd": 0.75,
             "unfenced_this_month_usd": 0.75,
-            "runs_today": 4,
+            "runs_today": 5,
         }, totals
         assert run_totals(root / "never-written.jsonl")["runs_today"] == 0
     print("OK: agent spend")

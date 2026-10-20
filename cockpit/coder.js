@@ -15,6 +15,8 @@
    `coding.error` saying so. Every value above is untrusted network input, so
    nothing here uses innerHTML. */
 
+import { mount, tierName } from "./model-select.js";
+
 const $ = (id) => document.getElementById(id);
 
 const node = (tag, cls, text) => {
@@ -44,46 +46,6 @@ function setBusy(busy) {
   running = busy;
   const e = elements();
   for (const input of [e.goal, e.repo, e.check, e.planner, e.coder, e.start]) input.disabled = busy;
-}
-
-// The subscription first, as the header lists local before cloud; `hai/hai-local`
-// and `local` are both the model llama-server has loaded.
-const GROUPS = ["subscription", "local", "cloud"];
-
-function group(tier) {
-  if (tier.runner === "claude") return "subscription";
-  return /^(hai\/)?(hai-)?local$/.test(tier.model) ? "local" : "cloud";
-}
-
-function label(tier) {
-  if (tier.runner === "claude") return tier.model;
-  const name = group(tier) === "local" ? "local" : tier.model.split("/").pop();
-  return `${name} · ${tier.runner === "ctx" ? "one completion" : "agent"}`;
-}
-
-function renderMenu(menu, auto, tiers) {
-  const kept = menu.value;
-  menu.replaceChildren(Object.assign(node("option", null, auto), { value: "" }));
-  for (const name of GROUPS) {
-    const box = node("optgroup");
-    box.label = name;
-    for (const tier of tiers.filter((t) => group(t) === name)) {
-      const option = node("option", null, label(tier));
-      option.value = tier.name;
-      option.title = tier.use_for || "";
-      box.append(option);
-    }
-    if (box.children.length) menu.append(box);
-  }
-  // Asked again on every socket open: a pick made before a reconnect survives it.
-  menu.value = [...menu.options].some((o) => o.value === kept) ? kept : "";
-}
-
-function renderTiers(tiers) {
-  const e = elements();
-  // A planner must not write, which an omp agent cannot promise (`plans`).
-  renderMenu(e.planner, "reasoning: auto", tiers.filter((t) => t.plans));
-  renderMenu(e.coder, "coding: auto", tiers);
 }
 
 function picks(run) {
@@ -116,6 +78,9 @@ function renderList() {
 export function initCoder(sendMessage) {
   send = sendMessage;
   const e = elements();
+  // The lists come from the gateway's models.list, the same as the header's (model-select.js).
+  mount(e.planner, "planner", { auto: "reasoning: auto", fallback: [] });
+  mount(e.coder, "coder", { auto: "coding: auto", fallback: [] });
   e.form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const goal = e.goal.value.trim();
@@ -123,7 +88,7 @@ export function initCoder(sendMessage) {
     if (!goal || !repo || running) return;
     setBusy(true);
     e.status.textContent = "Planning…";
-    const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: e.planner.value, coder: e.coder.value };
+    const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value) };
     if (!send(run)) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);
@@ -134,7 +99,6 @@ export function initCoder(sendMessage) {
 export function codingList(value) {
   runs = (value && value.runs) || [];
   renderList();
-  renderTiers((value && value.tiers) || []);
   if (running) {
     // Asked again on every socket open, so this mid-run means the connection came
     // back; the run goes on in the gateway, and its result reaches this list.

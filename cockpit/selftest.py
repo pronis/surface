@@ -140,7 +140,11 @@ FRAMES = [
                 # the agents line is outside the day's budget entirely.
                 "runs": {"spent_today_usd": 1.53, "spent_this_month_usd": 1.53,
                          "unfenced_today_usd": 1.20, "unfenced_this_month_usd": 1.20,
-                         "runs_today": 6},
+                         "runs_today": 6, "chat_today": 3, "chat_list_price_today_usd": 0.0412,
+                         "chat_list_price_month_usd": 0.9},
+                "subscription": {"limit_percent": 80, "windows": {
+                    "five_hour": {"used": 0.45, "resets_at": 4102444800},
+                    "seven_day": {"used": 0.33, "resets_at": 4102444800}}},
                 "agents": {"spent_today_usd": 114.24, "spent_this_month_usd": 2057.87,
                            "unpriced": []}}),
 ]
@@ -396,6 +400,33 @@ LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIE
                  "research": RESEARCH_DOC_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
+#: What the fake gateway answers {type:"models"} with (gateway.model_menu's shape, `choices` being
+#: choices.py's lists per picker). `model_frames` is every picker request the page sent; the fake
+#: applies model.select and brief.model so the next answer shows the pick.
+_TIER_OPTS = [
+    {"id": "tier:ctx-local", "label": "local · one completion", "kind": "local", "group": "local"},
+    {"id": "tier:haiku", "label": "haiku", "kind": "subscription", "group": "subscription"},
+    {"id": "tier:sonnet", "label": "sonnet", "kind": "subscription", "group": "subscription"},
+    {"id": "tier:opus", "label": "opus", "kind": "subscription", "group": "subscription"},
+]
+MODELS_VIEW = {
+    "local": [], "cloud": {"configured": True, "routes": []}, "selected": "local:/m/Qwen3-0.6B-Q8_0.gguf",
+    "on_demand": False,
+    "choices": {
+        "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": [
+            {"id": "none", "label": "no model", "kind": "power", "group": "power"},
+            {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local", "group": "local"},
+            {"id": "cloud:reason", "label": "reason · deepseek/v4", "kind": "cloud", "group": "cloud"},
+            {"id": "tier:haiku", "label": "haiku", "kind": "subscription", "group": "subscription"}]},
+        "planner": {"selected": "", "options": _TIER_OPTS},
+        "coder": {"selected": "", "options": _TIER_OPTS},
+        "jobs": {"selected": "", "options": _TIER_OPTS},
+        "morning": {"selected": "local", "options": [
+            {"id": "local", "label": "local model", "kind": "local", "group": "local"},
+            *_TIER_OPTS[1:]]},
+    },
+}
+model_frames: list[dict] = []
 JOBS_VIEW = {
     "gates": ["afk", "change", "battery", "signed-in", "soft-budget"],
     "jobs": [
@@ -939,6 +970,7 @@ class Handler(BaseHTTPRequestHandler):
         "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",
         "/jobs.js": "jobs.js",
+        "/model-select.js": "model-select.js",
         "/gate.js": "gate.js",
         "/coder.js": "coder.js",
         "/calendars.js": "calendars.js",
@@ -1132,6 +1164,23 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft",
                                        "inbox.done", "inbox.reopen", "inbox.open", "inbox.about"):
                 name, value = inbox_answer(message)
+                reply = {"type": "CUSTOM", "name": name, "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
+                                       "subscription.limit"):
+                if message["type"] != "models":
+                    model_frames.append(message)
+                if message["type"] == "model.select":
+                    MODELS_VIEW["selected"] = MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
+                if message["type"] == "brief.model":
+                    MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
+                view = json.loads(json.dumps(MODELS_VIEW))
+                name, value = "models.list", view
+                if message["type"] == "coding.run":
+                    name, value = "coding.error", {"error": "the fake lane runs nothing"}
+                if message["type"] == "subscription.limit":
+                    name, value = "subscription.saved", {"limit_percent": message.get("percent")}
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1893,6 +1942,8 @@ SUMMARY = """(() => {
       cloud: document.getElementById('trust-cloud').textContent,
       runs: document.getElementById('trust-runs').textContent,
       agents: document.getElementById('trust-agents').textContent,
+      subscription: document.getElementById('trust-subscription').textContent,
+      subLimit: document.getElementById('trust-sub-limit').value,
       day: document.getElementById('trust-day').textContent,
       spend: document.getElementById('trust-spend').textContent,
       softHidden: document.getElementById('trust-soft').hidden,
@@ -3809,14 +3860,61 @@ def main() -> int:
         pickers = cdp.evaluate("[...document.querySelectorAll('#jobs-list select.job-model')]"
                                ".map(s => [s.closest('.job').querySelector('b').textContent,"
                                " s.value, [...s.options].map(o => o.value)])")
-        if pickers != [["prospect-event", "sonnet", ["ctx-local", "haiku", "sonnet", "opus"]]]:
+        if pickers != [["prospect-event", "tier:sonnet",
+                        ["tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
+        # A job that calls no model says so, in place of a picker that would mislead.
+        nomodel = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-nomodel')]"
+                               ".map(n => [n.closest('.job').querySelector('b').textContent, n.textContent])")
+        if nomodel != [["dream-tick", "no model"], ["observe", "no model"]]:
+            return fail(f"the jobs without a model did not say so: {nomodel}")
         cdp.evaluate("(() => { const s = document.querySelector('#jobs-list select.job-model');"
-                     " s.value = 'haiku'; s.dispatchEvent(new Event('change')); })()")
+                     " s.value = 'tier:haiku'; s.dispatchEvent(new Event('change')); })()")
         picked = until(lambda: jobs_frames[-1].get("change"),
                        lambda c: c == {"job": "prospect-event", "model": "haiku"}, 5)
         if picked != {"job": "prospect-event", "model": "haiku"}:
             return fail(f"picking a tier sent no jobs.save naming it: {picked}")
+        # The one picker, everywhere: a pick in the header, each of the Coder's two menus and the
+        # Morning page's leaves as the message that picker owns, with the value it listed.
+        sels = ("#model-select", "#coder-planner", "#coder-coder", "#direction-model")
+        offered = cdp.evaluate("[" + ",".join(
+            f"[...document.querySelector('{q}').options].map(o => o.value)" for q in sels) + "]")
+        if offered != [["none", "local:/m/Qwen3-0.6B-Q8_0.gguf", "cloud:reason", "tier:haiku"],
+                       ["", "tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"],
+                       ["", "tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"],
+                       ["local", "tier:haiku", "tier:sonnet", "tier:opus"]]:
+            return fail(f"the pickers did not list what the gateway sent each: {offered}")
+
+        def pick_in(query, value):
+            cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}'); s.value = '{value}';"
+                         " s.dispatchEvent(new Event('change')); })()")
+        model_frames.clear()
+        pick_in("#model-select", "tier:haiku")
+        pick_in("#direction-model", "tier:opus")
+        until(lambda: len(model_frames) >= 2, bool, 5)
+        if model_frames[:2] != [{"type": "model.select", "model": "tier:haiku"},
+                                {"type": "brief.model", "model": "tier:opus"}]:
+            return fail(f"the header and Morning picks sent the wrong messages: {model_frames}")
+        settled = until(lambda: cdp.evaluate(
+            "[document.querySelector('#model-select').value, document.querySelector('#direction-model').value,"
+            " document.querySelector('#model-select').disabled]"), lambda v: v[:2] == ["tier:haiku", "tier:opus"], 5)
+        if settled != ["tier:haiku", "tier:opus", False]:
+            return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
+        model_frames.clear()
+        pick_in("#coder-planner", "tier:opus")
+        pick_in("#coder-coder", "tier:sonnet")
+        cdp.evaluate("(() => { document.getElementById('coder-goal').value = 'g';"
+                     " document.getElementById('coder-repo').value = '/r';"
+                     " document.getElementById('coder-form').requestSubmit(); })()")
+        until(lambda: model_frames, bool, 5)
+        if [(f.get("planner"), f.get("coder")) for f in model_frames] != [("opus", "sonnet")]:
+            return fail(f"the Coder's picks did not leave as bare tier names: {model_frames}")
+        model_frames.clear()
+        cdp.evaluate("(() => { const i = document.getElementById('trust-sub-limit');"
+                     " i.value = '60'; i.dispatchEvent(new Event('change')); })()")
+        until(lambda: model_frames, bool, 5)
+        if model_frames != [{"type": "subscription.limit", "percent": 60}]:
+            return fail(f"typing a subscription limit sent the wrong message: {model_frames}")
         if ranked != ["observe", "dream-tick", "prospect-event"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
         # What a job does shows under its name, and only on a job that says.
@@ -6853,6 +6951,9 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust runs line wrong: {trust['runs']!r}")
     if trust["agents"] != "agents $114.24 · $2057.87 month · uncapped":
         bad.append(f"trust agents line wrong: {trust['agents']!r}")
+    if trust["subscription"] != "subscription chat 3 turns today · 5h 45% · 7d 33%" \
+            or trust["subLimit"] != "80":
+        bad.append(f"trust subscription line wrong: {trust['subscription']!r} limit {trust['subLimit']!r}")
     if trust["day"] != "· 2026-09-07":
         bad.append(f"trust day wrong: {trust['day']!r}")
     # The owner's control: the level's three caps, editable, with the one he

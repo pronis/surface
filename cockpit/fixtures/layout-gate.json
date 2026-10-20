@@ -423,7 +423,7 @@
           "x": 6,
           "y": 6,
           "w": 3,
-          "h": 2
+          "h": 1
         },
         {
           "surface": "ledger",
@@ -435,9 +435,9 @@
         {
           "surface": "trust",
           "x": 6,
-          "y": 8,
+          "y": 7,
           "w": 3,
-          "h": 4
+          "h": 5
         },
         {
           "surface": "history",

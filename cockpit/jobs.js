@@ -23,6 +23,8 @@
    so a change lands on the next timer fire (at most five minutes).
    Every value is untrusted network input — textContent only, never innerHTML. */
 
+import { mount, tierName } from "./model-select.js";
+
 const $ = (id) => document.getElementById(id);
 
 const node = (tag, cls, text) => {
@@ -119,7 +121,9 @@ function jobRow(job, gates, tiers, index, ids) {
     title: "not before this time of day, local: 17:00" }, (v) => save({ job: job.id, start: v }));
   chips.append(node("span", "job-floor", "from"), start,
                node("span", "job-floor", "every"), floor);
-  if (job.model != null) chips.append(modelPick(job, tiers));
+  // Only a job that calls a model gets the picker; the rest say so rather than offer one that misleads.
+  chips.append(node("span", "job-floor", "model"),
+               job.model != null ? modelPick(job, tiers) : node("span", "job-nomodel", "no model"));
   row.append(head);
   if (job.description) {
     const desc = node("div", "job-desc", job.description);
@@ -194,18 +198,15 @@ function runningNote(job) {
   return note;
 }
 
-// The tier the job's model calls run on (background/tiers.toml). A tier the
-// catalogue no longer lists still shows, so the select never lies about the file.
+// The tier the job's model calls run on (background/tiers.toml), the same picker as every
+// other (model-select.js). `view.tiers` only fills it before the gateway's lists arrive.
 function modelPick(job, tiers) {
   const pick = node("select", "job-model");
   pick.title = "the model this job runs on — a tier from background/tiers.toml";
-  for (const t of tiers.includes(job.model) ? tiers : [job.model, ...tiers]) {
-    const opt = node("option", null, t);
-    opt.value = t;
-    pick.append(opt);
-  }
-  pick.value = job.model;
-  pick.onchange = () => save({ job: job.id, model: pick.value });
+  mount(pick, "jobs", {
+    selected: "tier:" + job.model, fallback: tiers,
+    onpick: (id) => save({ job: job.id, model: tierName(id) }),
+  });
   return pick;
 }
 

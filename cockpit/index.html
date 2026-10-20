@@ -16,6 +16,7 @@
 <link rel="modulepreload" href="prospects.js">
 <link rel="modulepreload" href="coder.js">
 <link rel="modulepreload" href="jobs.js">
+<link rel="modulepreload" href="model-select.js">
 <link rel="modulepreload" href="chat.js">
 <link rel="modulepreload" href="gate.js">
 <link rel="modulepreload" href="proposals.js">
@@ -476,6 +477,12 @@ try {
       <div id="trust-cloud" class="trust-line">no budget yet</div>
       <div id="trust-runs" class="trust-line"></div>
       <div id="trust-agents" class="trust-line"></div>
+      <!-- Chat turns on the owner's Claude subscription (sources.claude_frames): flat-rate, so
+           no money, only the usage windows Claude reports; the limit refuses further turns. -->
+      <div id="trust-subscription" class="trust-line"></div>
+      <label class="trust-line trust-sublimit">subscription limit
+        <input id="trust-sub-limit" type="number" step="1" min="1" max="100" inputmode="numeric"
+               autocomplete="off" placeholder="off" title="Refuse subscription chat turns once a usage window reaches this percent; empty is off"> %</label>
     </div>
   </section>
   <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls
@@ -662,7 +669,8 @@ try {
     <div id="direction" class="brief" aria-live="polite">
       <p class="brief-text"><span id="direction-text"></span>
         <button id="direction-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
-        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
+        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
     </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The prospecting drawer (prospects.js): Events to answer and the scored log, the graded News,
@@ -692,7 +700,8 @@ try {
     <div id="reflection" class="brief" aria-live="polite" hidden>
       <p class="brief-text"><span id="reflection-text"></span>
         <button id="reflection-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
-        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
+        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <select id="reflection-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
     </div>
     <!-- The day's note (morning.js, day.py): the objective until 17:00, the journal after. -->
     <form id="journal" class="journal">

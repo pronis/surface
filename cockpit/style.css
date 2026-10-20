@@ -826,6 +826,10 @@ button[disabled] { cursor: default; opacity: .5; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
 #trust-spend { font-size: var(--fs-4); }
+.trust-sublimit input {
+  width: 4.5em; padding: 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-1);
+}
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
 .bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
 .bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
@@ -1509,6 +1513,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 4.2em; }
 .jobs input[placeholder="any time"] { width: 5.2em; }
+.jobs .job-nomodel { color: var(--dim); font-size: var(--fs-1); }
 /* The tier a job's model calls run on (jobs.js modelPick), dressed like the replay's select. */
 .jobs select.job-model {
   font: inherit; font-size: var(--fs-1); background: var(--layer-3); color: var(--ink);

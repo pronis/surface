@@ -134,6 +134,8 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             # Carried through whole on its own line as well: the headline adds
             # only the unfenced part of it.
             "runs": RUN_SPEND_BODY,
+            # No chat turn made on this box, and no limit set in its dream file.
+            "subscription": {"windows": {}, "limit_percent": None},
             "agents": AGENT_SPEND_BODY,
         },
     }

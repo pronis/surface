@@ -43,9 +43,8 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-import httpx
 
-from hai_surface import agenda, day, morning, stages
+from hai_surface import agenda, day, llm, morning, stages
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +55,7 @@ DEFAULT_WEEKEND = "6,7"
 #: Headings of the listed files' sections the morning never reads, comma-separated.
 SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
 DEFAULT_SKIP = "Backlog"
-CONTEXT_URL = "http://127.0.0.1:18701"
-#: `hai-local` is the name every local caller routes by (RULES.md).
-MODEL = "hai-local"
+#: Each completion is llm.py's: `hai-local` unless the Morning picker names a tier.
 MAX_FILE_CHARS = 6000
 MAX_OUT_TOKENS = 400
 #: A sleeping llama-server loads its model on the first request.
@@ -439,25 +436,15 @@ def today_line(now: datetime) -> str:
 
 
 def chat(token: str, system: str, user: str) -> str:
-    """One completion through hai-context. The seam tests replace."""
-    response = httpx.post(
-        f"{CONTEXT_URL}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "model": MODEL,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "stream": False,
-            "max_tokens": MAX_OUT_TOKENS,
-            # Without a penalty the 4B model loops on a long, repetitive prompt.
-            "temperature": 0.5,
-            "frequency_penalty": 0.6,
-            # Nemotron otherwise answers into reasoning_content with empty content.
-            "chat_template_kwargs": {"enable_thinking": False},
-        },
-        timeout=TIMEOUT_S,
+    """One completion on the model the Morning picker names (llm.py). The seam tests replace."""
+    return llm.complete(
+        token, system, user, max_tokens=MAX_OUT_TOKENS, timeout=TIMEOUT_S, settings=True,
+        parent="morning",
+        # Without a penalty the 4B model loops on a long, repetitive prompt; Nemotron
+        # otherwise answers into reasoning_content with empty content. Local model only.
+        local_extra={"temperature": 0.5, "frequency_penalty": 0.6,
+                     "chat_template_kwargs": {"enable_thinking": False}},
     )
-    response.raise_for_status()
-    return str(response.json()["choices"][0]["message"].get("content") or "")
 
 
 #: A sentence's end: its stop, then a space and a capital ("e.g. read" stays whole).

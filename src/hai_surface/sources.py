@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import httpx
 import websockets
 
-from hai_surface import caps, dreamfile
+from hai_surface import caps, choices, dreamfile, llm, subscription
 from hai_surface.agent_spend import AgentSpend, run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
@@ -28,6 +28,9 @@ POLL_INTERVAL = 2.0
 
 # hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
 CONTEXT_URL = "http://127.0.0.1:18701"
+#: The `HAI_RUN_PARENT` a cockpit subscription turn runs under, which tags its
+#: `runs.jsonl` row so the Trust panel can count chat apart from coding runs.
+SUBSCRIPTION_PARENT = "surface-chat"
 
 # What goes in the chat request's required `model` field when the caller sends
 # none and the engine cannot say what it is running. Only a last resort: the
@@ -167,6 +170,7 @@ def budget_frame(
     overrides: dict | None = None,
     agents: dict | None = None,
     runs: dict | None = None,
+    usage: dict | None = None,
 ) -> dict:
     """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
 
@@ -234,6 +238,8 @@ def budget_frame(
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
             "runs": runs,
+            # The subscription's open usage windows and the owner's limit (subscription.py).
+            "subscription": usage or {},
             "agents": agents or {},
         },
     }
@@ -281,6 +287,7 @@ async def poll_budget(
                     caps.read_overrides(config.dream_toml),
                     await asyncio.to_thread(read_agents),
                     await asyncio.to_thread(read_runs),
+                    await asyncio.to_thread(subscription.view, config.dream_toml),
                 )
             except asyncio.CancelledError:
                 raise
@@ -586,6 +593,48 @@ async def cloud_frames(
     }
 
 
+def _transcript(messages: list[dict]) -> str:
+    """The thread as one prompt: a lone message as it is, a longer one as turns."""
+    turns = [(str(m.get("role") or "user"), str(m.get("content") or "")) for m in messages]
+    if len(turns) == 1:
+        return turns[0][1]
+    return "\n\n".join(f"{role}: {text}" for role, text in turns) + "\n\nassistant:"
+
+
+async def claude_frames(
+    config: Config, request: dict, tier: str, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """One turn on a subscription tier, yielded as a single chunk like `cloud_frames`.
+
+    The coding lane answers it (`coder.py --ask`): read-only, no tools, so no agent loop
+    and no memory tiers — the model answers the thread and nothing else, and nothing here
+    can write long-term memory. The turn leaves the box, so privacy mode refuses it; and it
+    is refused above the owner's usage limit (subscription.py), saying why in the chat.
+    """
+    try:
+        local_only = (await cloud_options(config, transport=transport))["local_only"]
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        # Unknown is not "off": the turn would leave the box on a guess.
+        raise RuntimeError(f"cannot confirm privacy mode ({exc}); the subscription turn was not sent") from exc
+    if local_only:
+        raise RuntimeError("privacy mode is on: a subscription turn leaves this box, so it is off")
+    held = await asyncio.to_thread(subscription.refusal, config.dream_toml)
+    if held:
+        raise RuntimeError(held)
+    prompt = _transcript(request.get("messages") or [])
+    try:
+        answer = await asyncio.to_thread(llm.ask, tier, prompt, parent=SUBSCRIPTION_PARENT)
+    except llm.AskError as exc:
+        raise RuntimeError(f"subscription turn failed: {exc}") from exc
+    await asyncio.to_thread(subscription.keep, answer.get("rate_limits"))
+    yield {
+        "id": f"chatcmpl-tier-{tier}",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": str(answer["text"])},
+                     "finish_reason": "stop"}],
+        "usage": None,
+    }
+
+
 async def chat_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
@@ -598,6 +647,12 @@ async def chat_frames(
     if picked.startswith(CLOUD_PREFIX):
         async for frame in cloud_frames(
             config, request, picked.removeprefix(CLOUD_PREFIX), transport=transport
+        ):
+            yield frame
+        return
+    if picked.startswith(choices.TIER):
+        async for frame in claude_frames(
+            config, request, picked.removeprefix(choices.TIER), transport=transport
         ):
             yield frame
         return

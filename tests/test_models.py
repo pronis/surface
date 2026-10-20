@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from hai_surface import models, sources
+from hai_surface import coding, models, sources
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
 
@@ -27,6 +27,12 @@ def config() -> Config:
         host="127.0.0.1",
         port=0,
     )
+
+
+@pytest.fixture(autouse=True)
+def no_real_lane(monkeypatch):
+    """The menu asks the coding lane for its tiers: never by running the real one."""
+    monkeypatch.setattr(coding, "tiers", lambda argv=None: [])
 
 
 @pytest.fixture
@@ -164,7 +170,7 @@ async def test_a_cloud_purpose_nobody_pinned_is_refused(monkeypatch):
 
     with pytest.raises(ValueError):
         await gateway.select_model(_Client(COCKPIT), {"model": "cloud:invent-one"})
-    assert gateway._cloud_purpose is None
+    assert gateway._pick == ""
 
 
 async def _options(_config, **_kwargs) -> dict:
@@ -259,12 +265,12 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
     monkeypatch.setattr(sources, "cloud_options", _options)
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded(models.NONE))
     gateway = Gateway(config())
-    gateway._cloud_purpose = "reason"
+    gateway._pick = "cloud:reason"
 
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.NONE})
 
     assert ran == [("stop", models.SOCKET, models.PROXY, models.UNIT)]
-    assert gateway._cloud_purpose is None
+    assert gateway._pick == ""
     assert menu["selected"] == models.NONE
     assert not any(m["active"] for m in menu["local"])
 

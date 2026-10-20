@@ -26,6 +26,7 @@ import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, ren
 import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
+import { feedModels, mount as mountModelSelect } from "./model-select.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
@@ -70,7 +71,8 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
   trustAgents: $("trust-agents"), trustDay: $("trust-day"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
-  trustCapsNote: $("trust-caps-note") };
+  trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
+  trustSubLimit: $("trust-sub-limit") };
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -785,6 +787,12 @@ for (const input of CAP_INPUTS) {
   };
 }
 
+// The subscription's own limit (subscription.py): a percent of a usage window, off when empty.
+el.trustSubLimit.onchange = () => {
+  const raw = el.trustSubLimit.value.trim();
+  sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
+};
+
 function renderCaps(b) {
   const caps = b.caps || null;
   const own = new Set(b.caps_set_here || []);
@@ -888,6 +896,19 @@ function renderTrust() {
       + " own transcripts. Subscription work this box did not decide to do: no cap"
       + " refuses it, no invoice bills it, and it is outside the day's budget."
       + (a.unpriced && a.unpriced.length ? ` Not priced: ${a.unpriced.join(", ")}.` : "");
+  const sub = b.subscription || {};
+  const win = sub.windows || {};
+  const share = (w) => `${Math.round(w.used * 100)}%`;
+  el.trustSubscription.textContent = r.chat_today === undefined ? "" :
+    `subscription chat ${r.chat_today || 0} turns today`
+    + (win.five_hour ? ` · 5h ${share(win.five_hour)}` : "") + (win.seven_day ? ` · 7d ${share(win.seven_day)}` : "")
+    + (!win.five_hour && !win.seven_day ? " · usage unknown" : "");
+  el.trustSubscription.title = r.chat_today === undefined ? "" :
+    `Cockpit chat turns answered by a Claude tier (no tools, no memory): list-price equivalent ${usd(r.chat_list_price_today_usd)}`
+    + ` today, ${usd(r.chat_list_price_month_usd)} month. A flat subscription, so no money is spent or capped.`
+    + " The usage shares come from Claude's own report after a call and count your interactive Claude Code too;"
+    + " they are unknown until a call, and a window that has reset is dropped.";
+  if (document.activeElement !== el.trustSubLimit) el.trustSubLimit.value = sub.limit_percent || "";
   el.trustDay.textContent = b.day ? `· ${b.day}` : "";
 }
 
@@ -1491,72 +1512,22 @@ function renderModels() {
   const menu = el.modelSelect;
   if (!menu) return;
   const value = model.models;
-  menu.replaceChildren();
-  if (!value) {
-    menu.append(node("option", null, "model…"));
-    return;
-  }
-  // First, where they are seen: the two power choices, then the models.
-  // Stops the local backend to free its memory; never the default, since the
-  // next boot loads the unit's model again (models.NONE).
-  const none = node("option", null, "no model");
-  none.value = "none";
-  menu.append(none);
-  // A toggle, not a pick: the gateway flips idle sleep on both llama units and
-  // answers with the same selection, so the menu snaps back to the model.
-  const onDemand = node("option", null, (value.on_demand ? "✓ " : "") + "load when needed");
-  onDemand.value = "on-demand";
-  onDemand.title = "Unload the local models after a few idle minutes; the next request loads them again";
-  menu.append(onDemand);
-  const local = node("optgroup");
-  local.label = "local";
-  for (const m of value.local || []) {
-    // The filename is what is on disk; the menu shows the model. The header
-    // has room for a name, not a filename: the extension, the quant, the
-    // publisher's all-caps prefix and the "UD" build tag are dropped, so
-    // "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf" reads "Nemotron 3 Nano 4B".
-    // The whole filename stays, in the option's own tooltip.
-    // ✓ marks the model "load when needed" applies to: it answers, but only
-    // holds its memory while it is being asked.
-    const option = node("option", null,
-      (value.on_demand && m.active ? "✓ " : "") +
-      shortModel(m.name));
-    option.value = m.id;
-    option.title = m.name;
-    local.append(option);
-  }
-  if (local.children.length) menu.append(local);
-  const routes = (value.cloud || {}).routes || [];
-  if (routes.length && !(value.cloud || {}).configured) {
-    // The lane exists and is not usable — say which, rather than showing a
-    // menu with no cloud in it at all and letting it look like a missing feature.
-    const off = node("option", null,
-      (value.cloud || {}).local_only ? "cloud · off (privacy mode)" : "cloud · off (no key)");
-    off.disabled = true;
-    menu.append(off);
-  }
-  if ((value.cloud || {}).configured && routes.length) {
-    const cloud = node("optgroup");
-    cloud.label = "cloud";
-    for (const route of routes) {
-      const option = node("option", null, `${route.purpose} · ${route.model}`);
-      option.value = route.id;
-      cloud.append(option);
-    }
-    menu.append(cloud);
-  }
-  menu.value = value.selected || "";
+  // Every picker is the same module (model-select.js); the gateway sends each its list.
+  feedModels(value ? value.choices : null);
+  if (!value) return;
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";
 }
 
 if (el.modelSelect) {
-  el.modelSelect.onchange = () => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
-    // Loading a GGUF takes seconds; the menu says so rather than looking idle.
-    el.modelSelect.disabled = true;
-    socket.send(JSON.stringify({ type: "model.select", model: el.modelSelect.value }));
-  };
+  mountModelSelect(el.modelSelect, "header", {
+    onpick: (id, menu) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      // Loading a GGUF takes seconds; the menu says so rather than looking idle.
+      menu.disabled = true;
+      socket.send(JSON.stringify({ type: "model.select", model: id }));
+    },
+  });
 }
 
 // -- the dock's two lines ---------------------------------------------------
@@ -2085,6 +2056,9 @@ function custom(ev) {
     // repaint right behind this answer would otherwise wipe it at once.
     model.dialNote = value.error || "";
     if (model.dialNote) el.trustMode.textContent = "dial: " + model.dialNote;
+  } else if (ev.name === "subscription.saved") {
+    // The budget frame behind it repaints the box; only a refusal needs saying.
+    if (value.error) el.trustSubscription.textContent = "limit: " + value.error;
   } else if (ev.name === "cap.saved") {
     // Same shape as a dial click: the budget STATE_DELTA behind it repaints
     // the boxes off disk, so a refused number never sits in one looking saved.

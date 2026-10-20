@@ -55,14 +55,12 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import facts, matrix_notify, stages
+from hai_surface import facts, llm, matrix_notify, stages
 from hai_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
 OWNER_ENV = "HAI_OWNER_NAME"
-CONTEXT_URL = "http://127.0.0.1:18701"
 #: `hai-local` is the name every local caller routes by (RULES.md).
-MODEL = "hai-local"
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
 MAX_OUT_TOKENS = 220
@@ -297,23 +295,13 @@ def match_app(name: str, installed: Iterable[DesktopApp]) -> DesktopApp | None:
 
 
 def chat(token: str, system: str, user: str) -> str:
-    """One completion through hai-context on the local model. The seam tests replace."""
-    response = httpx.post(
-        f"{CONTEXT_URL}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {token}"},
-        json={
-            "model": MODEL,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "stream": False,
-            "max_tokens": MAX_OUT_TOKENS,
-            "temperature": 0.6,
-            # With thinking on, the model can answer into reasoning_content alone.
-            "chat_template_kwargs": {"enable_thinking": False},
-        },
-        timeout=TIMEOUT_S,
+    """One completion on the local model, or the tier the Background panel gave the
+    drafting job (llm.py). The seam tests replace."""
+    return llm.complete(
+        token, system, user, max_tokens=MAX_OUT_TOKENS, timeout=TIMEOUT_S, parent="inbox",
+        # With thinking on, the model can answer into reasoning_content alone.
+        local_extra={"temperature": 0.6, "chat_template_kwargs": {"enable_thinking": False}},
     )
-    response.raise_for_status()
-    return str(response.json()["choices"][0]["message"].get("content") or "")
 
 
 async def draft_thread(box: Inbox, job: dict, token: str) -> None:

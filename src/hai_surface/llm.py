@@ -1,0 +1,92 @@
+"""One completion, on whichever model the owner picked for the caller.
+
+`brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to hai-context's
+local model. They now share this, so a picker steers both: the Morning picker's saved choice,
+and a background job's `HAI_JOB_MODEL` (the tier the Background panel set; the runner exports
+it). With no choice the request is the one they always sent, tuning included.
+
+A tier is answered by the coding lane's `coder.py --ask`: one read-only call with no tools,
+which records its run like any tier's. The tuning the local 4B model needs (a frequency
+penalty, thinking off) is sent to the local model only; another model gets the plain request.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+
+import httpx
+
+from hai_surface import choices
+
+CONTEXT_URL = "http://127.0.0.1:18701"
+JOB_ENV = "HAI_JOB_MODEL"
+ASK_TIMEOUT_S = 300.0
+LOCAL_MODEL = "hai-local"
+
+
+class AskError(RuntimeError):
+    """The tier did not answer; the message is what the lane said."""
+
+
+def pick(*, settings: bool = False) -> str:
+    """The id picked for this caller: a job's tier first, then the Morning setting."""
+    job = os.environ.get(JOB_ENV, "").strip()
+    if job:
+        return job if ":" in job else choices.TIER + job
+    return choices.read_pick("morning") if settings else ""
+
+
+def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) -> dict:
+    """`coder.py --ask <tier>`: its JSON answer, or `AskError`. `parent` tags the
+    `runs.jsonl` row (`HAI_RUN_PARENT`), which is how the trust panel tells a chat turn
+    from a coding run."""
+    # Imported here: coding -> terminal -> sources -> llm would be a cycle at import time.
+    from hai_surface import coding
+    if not coding.TIER_NAME.fullmatch(tier):
+        raise AskError(f"{tier[:64]!r} is not a tier name")
+    try:
+        proc = subprocess.run(
+            [*coding.command(), "--ask", tier], input=prompt, capture_output=True, text=True,
+            timeout=timeout, env={**os.environ, "HAI_RUN_PARENT": parent},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AskError(f"the coding lane did not run: {exc}") from exc
+    try:
+        answer = json.loads(proc.stdout)
+    except ValueError as exc:
+        raise AskError(f"the coding lane answered no JSON (exit {proc.returncode})") from exc
+    if not isinstance(answer, dict) or answer.get("error") or not answer.get("ok"):
+        why = answer.get("error") if isinstance(answer, dict) else ""
+        raise AskError(str(why or "the tier gave no answer"))
+    return answer
+
+
+def _local(tier: str) -> bool:
+    """Is this tier the model llama-server holds, which keeps its direct request?"""
+    from hai_surface import coding
+    listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
+    return listed is not None and choices.tier_kind(listed) == "local"
+
+
+def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
+             timeout: float, settings: bool = False, parent: str = "surface") -> str:
+    chosen = pick(settings=settings)
+    if chosen.startswith(choices.TIER) and not _local(chosen.removeprefix(choices.TIER)):
+        answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
+        return str(answer["text"])
+    response = httpx.post(
+        f"{CONTEXT_URL}/v1/chat/completions",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "model": LOCAL_MODEL,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "stream": False,
+            "max_tokens": max_tokens,
+            **local_extra,
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    return str(response.json()["choices"][0]["message"].get("content") or "")

@@ -79,6 +79,7 @@
    calendar), never from the model; the mail is left out. A past day is laid out as the
    evening, read-only, and is never written into the page's same-day copy (`remember`). */
 
+import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
 import { initCalendars, renderCalendars } from "./calendars.js";
@@ -1028,7 +1029,7 @@ function renderPast() {
   $("reflection").classList.toggle("quiet", !kept(dusk));
   $("direction").hidden = !kept(dawn);
   $("direction-text").textContent = kept(dawn) ? dawn.text : "";
-  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit"]) $(id).hidden = true;
+  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model"]) $(id).hidden = true;
   $("direction-quote").hidden = true;
 }
 
@@ -1044,6 +1045,7 @@ function renderGenerated() {
       : value.text;
   $(`${label}-text`).textContent = text;
   $(`${label}-again`).hidden = !value || pending;
+  $(`${label}-model`).hidden = !value || pending;
   $(`${label}-edit`).hidden = !value || pending || !!value.error;
   $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error);
   const quote = !dusk && value && value.quote;
@@ -1064,7 +1066,7 @@ function editBrief(label) {
   if (span.hidden || !value || !value.text) return;
   const box = node("textarea", "brief-edit");
   Object.assign(box, { value: value.text, maxLength: 4000, rows: 4, title: "Enter keeps it, Escape puts it back" });
-  for (const el of [span, $(`${label}-edit`), $(`${label}-again`)]) el.hidden = true;
+  for (const el of [span, $(`${label}-edit`), $(`${label}-again`), $(`${label}-model`)]) el.hidden = true;
   span.parentElement.after(box);
   let open = true;
   const finish = (keep) => {
@@ -1273,6 +1275,9 @@ export function initMorning(sendFn) {
   };
   $("head-music").onclick = () =>
     (speaking ? send({ type: "voice.hush" }) : playing ? pause() : play());
+  for (const id of ["direction-model", "reflection-model"]) {
+    mountModelSelect($(id), "morning", { onpick: (pick) => send({ type: "brief.model", model: pick }) });
+  }
   $("direction-again").onclick = () => askBrief(true);
   $("reflection-again").onclick = () => askBrief(true);
   $("direction-edit").onclick = () => editBrief("direction");

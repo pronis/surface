@@ -26,6 +26,7 @@ from hai_surface import (
     brief,
     calendars,
     caps,
+    choices,
     coding,
     day,
     dbus_daemon,
@@ -50,6 +51,7 @@ from hai_surface import (
     setup,
     shutdown,
     sources,
+    subscription,
     tailnet,
     talks,
     terminal,
@@ -303,12 +305,12 @@ class Gateway:
         # "Shut down after last activity": armed from the cockpit's header,
         # watched by `shutdown.run`, which __main__ starts beside the pumps.
         self.shutdown = shutdown.Watch()
-        # The cloud purpose the owner picked in the cockpit's model menu, or None for
-        # "the local backend answers". Held here rather than per client, because the
-        # choice is the box's — a turn spoken at the orb goes to the same model as one
-        # typed in the cockpit. Not persisted: a restart falls back to local, which is
-        # the cheaper and more private of the two.
-        self._cloud_purpose: str | None = None
+        # The `cloud:<purpose>` or `tier:<name>` the owner picked in the cockpit's model
+        # menu, or "" for "the local backend answers". Held here rather than per client,
+        # because the choice is the box's — a turn spoken at the orb goes to the same model
+        # as one typed in the cockpit. Kept in choices.state_file("header"), so a restart
+        # answers on the model he left; a local pick keeps nothing, local being the default.
+        self._pick = self._saved_pick()
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -391,6 +393,11 @@ class Gateway:
         self._publish_caps(lit)
         return written
 
+    def _set_subscription_limit(self, client: _Client, value: object) -> int | None:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not set the subscription limit")
+        return subscription.set_limit(self.config.dream_toml, value)
+
     async def republish_budget(self) -> list[dict]:
         """The budget frame again, with the dial re-read off disk.
 
@@ -411,6 +418,7 @@ class Gateway:
                 budget.get("cloud") or {},
                 sources.read_dial(self.config.dream_toml),
                 caps.read_overrides(self.config.dream_toml),
+                usage=subscription.view(self.config.dream_toml),
             )
         )
 
@@ -610,6 +618,10 @@ class Gateway:
             await self.private_async(
                 connection, "models.list", lambda: self.select_model(client, message)
             )
+        elif kind == "brief.model":
+            await self.private_async(
+                connection, "models.list", lambda: self.select_morning_model(client, message)
+            )
         elif kind == "sessions":
             await connection.send(json.dumps(self._session_list()))
         elif kind == "replay":
@@ -704,6 +716,14 @@ class Gateway:
                     "field": message.get("field"),
                     "usd": self._set_cap(client, message.get("field"), message.get("usd")),
                 },
+            )
+            await self.republish_budget()
+        elif kind == "subscription.limit":
+            # The usage limit on subscription chat (subscription.py), a number of his
+            # own like a cap, so the cockpit's alone.
+            await self.private(
+                connection, "subscription.saved",
+                lambda: {"limit_percent": self._set_subscription_limit(client, message.get("percent"))},
             )
             await self.republish_budget()
         elif kind == "jobs":
@@ -939,6 +959,19 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not answer for Messages")
         return await setup.choose_other(value)
 
+    @staticmethod
+    def _saved_pick() -> str:
+        try:
+            return choices.read_pick("header")
+        except choices.ChoiceError as exc:
+            # Loud, and local: a pick that cannot be read must not route a turn anywhere else.
+            logger.warning("the saved model pick is unreadable (%s); answering locally", exc)
+            return ""
+
+    def _keep_pick(self, pick: str) -> None:
+        self._pick = pick
+        choices.write_pick("header", pick)
+
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.
 
@@ -956,14 +989,28 @@ class Gateway:
         # by llama-server's alias, which matches no path on disk and would mark nothing.
         loaded = await models.loaded_model()
         local = models.local_models(loaded or active)
-        if self._cloud_purpose:
-            selected = models.CLOUD_PREFIX + self._cloud_purpose
+        if self._pick:
+            selected = self._pick
         elif loaded == models.NONE:
             selected = models.NONE
         else:
             selected = next((m["id"] for m in local if m["active"]), "")
+        on_demand = models.on_demand()
+        tiers = await asyncio.to_thread(coding.tiers)
+        try:
+            morning_pick = choices.read_pick("morning") or choices.LOCAL
+        except choices.ChoiceError as exc:
+            logger.warning("the saved Morning model is unreadable (%s); showing local", exc)
+            morning_pick = choices.LOCAL
         return {"local": local, "cloud": cloud, "selected": selected, "active": active,
-                "on_demand": models.on_demand()}
+                "on_demand": on_demand,
+                # Every picker's list, from one place (choices.py); the page keeps what each
+                # picker holds itself except the two the gateway holds.
+                "choices": {
+                    name: {"options": choices.model_options(
+                        name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand),
+                        "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
+                    for name in choices.CONSUMERS}}
 
     async def select_model(self, client: _Client, message: dict) -> dict:
         """Point the box at one model, answered with the menu as it now stands.
@@ -985,20 +1032,43 @@ class Gateway:
                     f"no cloud route {purpose!r} to pick"
                     + ("" if options["configured"] else " (the cloud lane is not configured)")
                 )
-            self._cloud_purpose = purpose
+            self._keep_pick(models.CLOUD_PREFIX + purpose)
+        elif choice.startswith(choices.TIER):
+            await self._tier_named(choice, runners=("claude",))
+            self._keep_pick(choice)
         elif choice == models.ON_DEMAND:
             # A toggle, not a pick: which model answers stays what it was.
             await models.set_on_demand(not models.on_demand())
         elif choice == models.NONE:
             await models.select_none()
             sources.forget_engine_model()
-            self._cloud_purpose = None
+            self._keep_pick("")
         else:
             await models.select_local(choice)
             # The backend is a different process on a different GGUF now, and what the
             # engine answers about itself is cached for the life of this one.
             sources.forget_engine_model()
-            self._cloud_purpose = None
+            self._keep_pick("")
+        return await self.model_menu()
+
+    async def _tier_named(self, choice: str, *, runners: tuple[str, ...]) -> None:
+        """A `tier:` pick must name a tier the lane lists, run by one of `runners`."""
+        name = choice.removeprefix(choices.TIER)
+        listed = next((t for t in await asyncio.to_thread(coding.tiers)
+                       if t.get("name") == name), None)
+        if listed is None or listed.get("runner") not in runners:
+            raise ValueError(f"no tier {name!r} that answers here")
+
+    async def select_morning_model(self, client: _Client, message: dict) -> dict:
+        """The Morning page's model: `local` or a tier, kept for its next write (brief.py)."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not choose the model")
+        choice = str(message.get("model") or choices.LOCAL)
+        if choice != choices.LOCAL:
+            if not choice.startswith(choices.TIER):
+                raise ValueError(f"{choice!r} is not a model Morning can use")
+            await self._tier_named(choice, runners=("claude", "ctx"))
+        choices.write_pick("morning", "" if choice == choices.LOCAL else choice)
         return await self.model_menu()
 
     async def private(
@@ -2086,8 +2156,8 @@ class Gateway:
         # The owner's pick travels as the request's model, which is what `chat_frames`
         # branches on — a `cloud:` name leaves by hai-context's escalation lane, anything
         # else by the engine. A caller naming its own model still wins.
-        if self._cloud_purpose and not request.get("model"):
-            request = {**request, "model": models.CLOUD_PREFIX + self._cloud_purpose}
+        if self._pick and not request.get("model"):
+            request = {**request, "model": self._pick}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]

@@ -4704,7 +4704,8 @@ def main() -> int:
         # Adding an inbox: the form opens, its button is the thing under its own
         # centre, and pressing it sends the connect and shows the answer.
         add = until(lambda: cdp.evaluate(
-            "(() => { const d = document.getElementById('mail-add'); d.open = true;"
+            "(() => { const d = document.getElementById('mail-add');"
+            " if (d.hidden) document.getElementById('mail-plus').click();"
             " const b = document.querySelector('#mail-add-form .mail-add-go');"
             " b.scrollIntoView({block: 'center', behavior: 'instant'});"
             " const r = b.getBoundingClientRect();"
@@ -4723,6 +4724,28 @@ def main() -> int:
                         "password": "app pw", "host": ""}
         if MAIL_CONNECTS != [want_connect] or not added.startswith("ada@five.example is connected"):
             return fail(f"the add-an-inbox form did not connect: {MAIL_CONNECTS} {added!r}")
+        # The mail heading's "+" sits clear of the fetch time and of the "?", and the
+        # form it opened shows; shot with the notification cards off the corner.
+        plus_js = (
+            "(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();"
+            " const p = r('#mail-plus'); const hit = (s) => { if (!document.querySelector(s)) return false;"
+            "  const o = r(s);"
+            "  return !(p.right <= o.left || o.right <= p.left || p.bottom <= o.top || o.bottom <= p.top); };"
+            " return {w: p.width, synced: hit('#mail-synced'), doc: hit('[data-surface=\"mail\"] .doc-btn'),"
+            "  form: !document.getElementById('mail-add').hidden,"
+            "  expanded: document.getElementById('mail-plus').getAttribute('aria-expanded')}; })()")
+        plus = cdp.evaluate(plus_js)
+        if not (plus["w"] > 0 and not plus["synced"] and not plus["doc"]
+                and plus["form"] and plus["expanded"] == "true"):
+            return fail(f"the mail '+' overlaps its neighbours or the form is not open: {plus}")
+        cdp.evaluate("document.getElementById('notify-stack').style.display = 'none';"
+                     " document.querySelector('[data-surface=\"mail\"]').scrollIntoView()")
+        Path(tempfile.gettempdir(), "cockpit-mail-add.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
+        cdp.evaluate("document.getElementById('mail-plus').click()")
+        if cdp.evaluate(plus_js)["form"]:
+            return fail("the mail '+' did not close the form again")
         if not dawn["quote_shown"]:
             return fail(f"the quote is not on screen inside the clock panel: {dawn}")
         if dawn["agenda"] != ["Birthdayall day", "<i>Standup</i>09:00–09:15",

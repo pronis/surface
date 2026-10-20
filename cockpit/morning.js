@@ -24,7 +24,7 @@
    Thunderbird's cache has no `mark`: it is read-only here. An account with
    `source: "engine"` was connected to the engine and is read live over IMAP;
    the others are Thunderbird's offline cache (the fallback). The panel's
-   "Add an inbox" form connects one more through the engine:
+   "+" in its heading opens a form that connects one more through the engine:
      -> {"type":"mail.connect", email, password, host?}
      <- CUSTOM mail.connected {account, connected} | {error}
 
@@ -903,7 +903,8 @@ function applyPhase() {
   showMailTab();
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
-  $("mail-add").hidden = dusk;
+  $("mail-plus").hidden = dusk;
+  if (dusk) $("mail-add").hidden = true;
   // Thunderbird's fetch time says nothing about the day's list.
   $("mail-synced").hidden = dusk;
   // The heading's own text node: edit.js appends its buttons into the same h2.
@@ -1302,6 +1303,12 @@ export function initMorning(sendFn) {
     if (document.visibilityState === "hidden") saveJournal();
   });
 
+  $("mail-plus").onclick = () => {
+    const open = $("mail-add").hidden;
+    $("mail-add").hidden = !open;
+    $("mail-plus").setAttribute("aria-expanded", String(open));
+    if (open) $("mail-add-form").elements.email.focus();
+  };
   $("mail-add-form").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;

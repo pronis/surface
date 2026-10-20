@@ -687,7 +687,7 @@ try {
   <!-- What arrived: the accounts connected to the engine, read live, then
        Thunderbird's offline store for the rest (morning.py). -->
   <section class="panel mail" data-surface="mail">
-    <h2>Mail <span id="mail-synced" class="mail-synced"></span></h2>
+    <h2>Mail <span id="mail-synced" class="mail-synced"></span><button id="mail-plus" type="button" class="cal-plus" title="Inboxes: add one by its address and app password" aria-expanded="false" aria-controls="mail-add">+</button></h2>
     <!-- The Inbox's threads still waiting on the owner (morning.read's `inbox`,
          kept fresh by inbox.js); a row opens that thread in the Inbox panel.
          Two toggles show it, the mail, or both (morning.js showMailTab). -->
@@ -699,8 +699,7 @@ try {
     <ol id="mail-list" class="mail-list"><li class="empty">Reading Thunderbird's inboxes…</li></ol>
     <ol id="day-list" class="mail-list day-list" hidden></ol>
     <p id="mail-note" class="mail-note"></p>
-    <details id="mail-add" class="mail-add">
-      <summary>Add an inbox</summary>
+    <div id="mail-add" class="mail-add" hidden>
       <form id="mail-add-form" autocomplete="off">
         <input name="email" type="email" required maxlength="254" placeholder="Address" aria-label="Email address">
         <input name="password" type="password" required maxlength="1024" placeholder="App password" aria-label="App password" autocomplete="new-password">
@@ -708,7 +707,7 @@ try {
         <button type="submit" class="mail-add-go">Connect</button>
         <span id="mail-add-status" class="mail-add-status" aria-live="polite"></span>
       </form>
-    </details>
+    </div>
   </section>
   <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
        come (agenda.py); it rides in the same morning.read as the mail. -->

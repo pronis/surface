@@ -3909,6 +3909,19 @@ def main() -> int:
             lambda v: v[:2] == ["tier:haiku", "tier:opus"], 5)
         if settled != ["tier:haiku", "tier:opus", False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
+        # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
+        def grab(name, query):
+            region = cdp.evaluate(
+                "(() => { const r = document.querySelector('" + query + "').getBoundingClientRect();"
+                " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
+            shot.with_name(f"cockpit-model-{name}.png").write_bytes(base64.b64decode(
+                cdp.call("Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
+        grab("header", "header")
+        cdp.key("1", "Digit1", text="1")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "morning", 5)
+        grab("morning", "#direction")
+        cdp.key("2", "Digit2", text="2")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         model_frames.clear()
         pick_in("#coder-planner", "tier:opus")
         pick_in("#coder-coder", "tier:sonnet")

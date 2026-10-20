@@ -48,6 +48,23 @@ def test_todays_commits_by_this_checkout_only(tmp_path):
     assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["today's"])]
 
 
+def test_commits_by_every_identity_the_owner_lists(tmp_path, monkeypatch):
+    """The other box commits under another email; HAI_GIT_AUTHORS names both."""
+    repo = tmp_path / "code" / "proj"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "me@example.com")
+    git(repo, "config", "user.name", "Me")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "here", when="2026-10-07T09:00:00")
+    git(repo, "-c", "user.email=me+laptop@example.org", "commit", "-q", "--allow-empty",
+        "-m", "other box", when="2026-10-07T10:00:00")
+    git(repo, "-c", "user.email=peer@example.com", "commit", "-q", "--allow-empty",
+        "-m", "a teammate's", when="2026-10-07T11:00:00")
+    monkeypatch.setenv("HAI_GIT_AUTHORS", "me@example.com, me+laptop@example.org")
+    found = day.commits(tmp_path / "code", day.midnight(NOW))
+    assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["other box", "here"])]
+
+
 def test_commits_carry_their_body_line_their_size_and_never_the_stash(tmp_path):
     repo = tmp_path / "code" / "proj"
     repo.mkdir(parents=True)

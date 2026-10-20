@@ -227,25 +227,31 @@ def commits(root: Path, since: datetime, until: datetime | None = None) -> list[
     """Commits since `since` (and before `until`, for a past day) per repository,
     newest first, by whoever this checkout commits as. Each repository carries its
     `subjects`, the first line of each commit's `notes` (body, "" when none) and
-    the `changed` totals {files, added, removed}. Repositories with none are left out."""
+    the `changed` totals {files, added, removed}. Repositories with none are left out.
+    `HAI_GIT_AUTHORS` (comma-separated emails) replaces that checkout's own email
+    when the owner commits under more than one, as from each of two boxes."""
     repos = repositories(root)
+    authors = [a.strip() for a in os.environ.get("HAI_GIT_AUTHORS", "").split(",") if a.strip()]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        found = list(pool.map(lambda repo: _repo_commits(root, repo, since, until), repos))
+        found = list(pool.map(lambda repo: _repo_commits(root, repo, since, until, authors), repos))
     out = [r for r in found if r]
     return sorted(out, key=lambda r: -len(r["subjects"]))
 
 
-def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | None) -> dict | None:
+def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | None,
+                  authors: list[str] | None = None) -> dict | None:
     try:
-        me = subprocess.run(["git", "-C", str(repo), "config", "user.email"],
-                            capture_output=True, text=True, timeout=5).stdout.strip()
+        me = authors or [subprocess.run(["git", "-C", str(repo), "config", "user.email"],
+                                        capture_output=True, text=True, timeout=5).stdout.strip()]
         # --branches --remotes, not --all: --all walks the stash, whose
         # "index on main" commits are not work anyone did.
         log = subprocess.run(
             ["git", "-C", str(repo), "log", "--branches", "--remotes", "--no-merges",
              f"--since={since.isoformat()}", "--shortstat", "--format=%x1e%s%x1f%b%x1f",
              *([f"--until={until.isoformat()}"] if until else []),
-             *([f"--author={me}"] if me else [])],
+             # Several --author match any of them; --fixed-strings keeps an email's
+             # `.` and `+` literal.
+             "--fixed-strings", *(f"--author={a}" for a in me if a)],
             capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None

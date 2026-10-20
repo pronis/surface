@@ -513,7 +513,9 @@ itself.
 **The evening.** From 17:00 the same page turns to the end of the day
 (`src/hai_surface/day.py`): the ring goes violet, the music changes, the mail
 panel becomes *The day* — commits made today in every repository under the
-code root, time at the desk and the applications it went to (from
+code root (by the checkout's own `user.email`, or by any email listed
+comma-separated in `HAI_GIT_AUTHORS` when the owner commits under several, one
+per box), time at the desk and the applications it went to (from
 ActivityWatch, when it runs), the Brave tabs that held the most time (the window
 title ActivityWatch records is the active tab's) and the sites visited most (a
 copy of Brave's History, or the file `HAI_BRAVE_HISTORY` names), and the coding

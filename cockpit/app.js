@@ -722,6 +722,13 @@ function ledgerRow(runId) {
   return row;
 }
 
+// A click opens a folded cell onto its whole text and closes it again; one that
+// ends a text selection is a copy, not a toggle.
+el.ledger.addEventListener("click", (e) => {
+  const td = e.target.closest("td.fold");
+  if (td && !String(getSelection())) td.classList.toggle("open");
+});
+
 function renderLedger() {
   el.ledger.replaceChildren();
   let tokens = 0;
@@ -738,7 +745,8 @@ function renderLedger() {
       row.tokens == null ? "—" : Number(row.tokens).toLocaleString(),
       row.cost == null ? "—" : "$" + Number(row.cost).toFixed(4),
     ];
-    for (const c of cells) tr.append(node("td", null, c));
+    // run and agent carry free text (a research question): folded to one line, opened by a click.
+    cells.forEach((c, i) => tr.append(node("td", i < 2 ? "fold" : null, c)));
     el.ledger.append(tr);
     if (row.tokens != null) tokens += Number(row.tokens);
     if (row.cost != null) { cost += Number(row.cost); costed = true; }

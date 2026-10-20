@@ -6596,6 +6596,29 @@ def main() -> int:
         if cdp.errors:
             return fail("; ".join(cdp.errors))
 
+        # A long ledger cell (a research question) stays one ellipsised line until clicked,
+        # then opens onto its whole text; the cell's text is only ever text.
+        fold_js = (
+            "(() => { const td = document.querySelector('#ledger-body td.fold');"
+            " if (!td) return null; const r = td.getBoundingClientRect();"
+            " return {open: td.classList.contains('open'), h: r.height,"
+            "  cut: td.scrollWidth > td.clientWidth, w: r.width, tag: td.querySelector('*') !== null}; })()")
+        cdp.evaluate(
+            "(() => { const td = document.querySelector('#ledger-body td.fold');"
+            " if (td) td.textContent = 'research \u00b7 ' + 'a very long question '.repeat(12)"
+            " + '<img src=x>'; })()")
+        folded = cdp.evaluate(fold_js)
+        if not folded or folded["open"] or not folded["cut"] or folded["tag"]:
+            return fail(f"a long ledger cell is not folded to one cut line: {folded}")
+        cdp.evaluate("document.querySelector('#ledger-body td.fold').click()")
+        unfolded = cdp.evaluate(fold_js)
+        if not unfolded["open"] or unfolded["cut"] or unfolded["h"] <= folded["h"] * 2 or unfolded["tag"]:
+            return fail(f"a click did not open the ledger cell onto its whole text: "
+                        f"{folded} {unfolded}")
+        print(f"ok ledgerfold a long run cell is one cut line ({folded['h']:.0f}px), "
+              f"{unfolded['h']:.0f}px open, text only")
+        cdp.evaluate("document.querySelector('#ledger-body td.fold').click()")
+
         png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
         shot.write_bytes(png)
         if len(png) < 20000:

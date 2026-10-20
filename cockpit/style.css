@@ -698,6 +698,8 @@ button[disabled] { cursor: default; opacity: .5; }
 
 .ledger { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
 .ledger td { padding: 3px 6px; border-bottom: 1px solid var(--hair); }
+.ledger td.fold { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ledger td.fold.open { max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ledger td:nth-child(n+4), .ledger th:nth-child(n+4) { text-align: right; }
 .ledger tfoot td { border: 0; border-top: 1px solid var(--line); color: var(--dim); }
 .ledger tfoot td:nth-child(n+2) { color: var(--ink); }

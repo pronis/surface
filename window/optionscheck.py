@@ -64,7 +64,8 @@ class Handler(st.QuietHandler):
         else:
             return super().do_GET()
         self.send_response(200)
-        self.send_header("Content-Type", "application/json" if self.path == "/__cmd" else "text/html")
+        kind = "application/json" if self.path == "/__cmd" else "text/html"
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -156,7 +157,8 @@ def main():
         # Live: the page turns the mini orb on, then off, and the file follows.
         COMMANDS.append({"window": {"options": {"mini": True}}})
         st.check(until(lambda: size(wid) == mini), f"mini on live: {size(wid)} want {mini}")
-        st.check(json.loads(state.read_text())["options"]["mini"] is True, "mini saved to window.json")
+        st.check(json.loads(state.read_text())["options"]["mini"] is True,
+                 "mini saved to window.json")
         COMMANDS.append({"window": {"options": {"mini": False}}})
         st.check(until(lambda: size(wid) == st.SIZE), f"mini off live: {size(wid)}")
         st.check(json.loads(state.read_text())["options"]["mini"] is False, "mini off saved")
@@ -165,7 +167,8 @@ def main():
         # back to the normal size when it ends. window.json is not written for it.
         saved = state.read_text()
         COMMANDS.append({"dnd": True})
-        st.check(until(lambda: size(wid) == mini), f"do not disturb draws the small orb: {size(wid)}")
+        st.check(until(lambda: size(wid) == mini),
+                 f"do not disturb draws the small orb: {size(wid)}")
         st.check(state.read_text() == saved, "do not disturb left window.json alone")
         COMMANDS.append({"dnd": False})
         st.check(until(lambda: size(wid) == st.SIZE), f"the orb is back after it: {size(wid)}")
@@ -189,7 +192,8 @@ def main():
         proc, log, wid, state = start({"mini": False, "still": True})
         until(lambda: size(wid) == st.SIZE)
         before, after = drag(wid)
-        st.check(before == after, f"still: a drag leaves the orb at {before} (was moved to {after})")
+        st.check(before == after,
+                 f"still: a drag leaves the orb at {before} (was moved to {after})")
         stop(proc)
 
         # A minimised window returns by itself (the KDE no-trap path): seconds here.

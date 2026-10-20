@@ -40,6 +40,15 @@ A chunk is ticked when it lands on `main`; this file is deleted when all land.
   the mini orb while it is on (owner, 2026-10-20). Files: `window/`, `avatar/`,
   the settings card. Done: `./.conductor-check window` passes, a `grim`
   capture looked at by the owner.
+- [ ] **C8 tray restore, no stays-put** (`wt-tray`, owner 2026-10-20): while the
+  window is hidden, a tray icon (StatusNotifierItem via AyatanaAppIndicator3;
+  Omarchy's quickshell Tray, KDE's system tray) brings it back on a click and
+  goes away again; the "Orb stays put" option is removed (a drag already snaps
+  back on Hyprland, so it did almost nothing). No tray or no library: the key,
+  the signal and the timer still work. Files: `window/hai_window.py`,
+  `window/optionscheck.*`, the cockpit's window menu, `docs/window-options.md`,
+  hai-os `machine/install/install.sh` for the package. Done: window leg passes,
+  owner sees the icon.
 - [x] **C5 OpenJarvis tab on Omarchy**: gateway crash-looped on a stale pid
   naming a thread id (EvolveJarvis `46ecf3e1`), web UI never built here
   (hai-os `a34d426`).

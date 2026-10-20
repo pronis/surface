@@ -123,7 +123,8 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     while the job's child is alive, so a double click never starts two.
     `HAI_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `HAI_CODER_CLI` does."""
     manifest = Path(jobs_toml).expanduser()
-    if not isinstance(job_id, str) or job_id not in (tomllib.loads(_text(manifest)).get("jobs") or {}):
+    listed = tomllib.loads(_text(manifest)).get("jobs") or {}
+    if not isinstance(job_id, str) or job_id not in listed:
         raise JobsError(f"no job {job_id!r} in {manifest.name}")
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")

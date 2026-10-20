@@ -1200,7 +1200,7 @@ class Handler(BaseHTTPRequestHandler):
                     change = message.get("change") or {}
                     # jobs.py's order: first in the list gets the highest rank.
                     for rank, job_id in zip(range(len(change.get("order", [])), 0, -1),
-                                            change.get("order", [])):
+                                            change.get("order", []), strict=True):
                         for job in view["jobs"]:
                             if job["id"] == job_id:
                                 job["priority"] = rank
@@ -3811,7 +3811,8 @@ def main() -> int:
                                  ".map(b => b.textContent)"),
             lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
         edge = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map("
-                            "r => [...r.querySelectorAll('.job-move button')].map(b => b.disabled))")
+                            "r => [...r.querySelectorAll('.job-move button')]"
+                            ".map(b => b.disabled))")
         if edge != [[True, False], [False, False], [False, True]]:
             return fail(f"the first row's up and the last row's down are not disabled: {edge}")
         # General settings stand alone at the top; the dream numbers sit right
@@ -3821,7 +3822,8 @@ def main() -> int:
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
         if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
-            return fail(f"the jobs panel's blocks are not General, then Dreaming above dream-tick: {blocks}")
+            return fail("the jobs panel's blocks are not General, then Dreaming"
+                        f" above dream-tick: {blocks}")
         # A general number leaves as a dream-knob save naming that key.
         cdp.evaluate("""(() => { const i = document.querySelector('#jobs-list .job-general input');
           i.value = '15'; i.dispatchEvent(new Event('change')); })()""")
@@ -3912,10 +3914,12 @@ def main() -> int:
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):
             region = cdp.evaluate(
-                "(() => { const r = document.querySelector('" + query + "').getBoundingClientRect();"
+                "(() => { const r = document.querySelector('" + query + "')"
+                ".getBoundingClientRect();"
                 " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
             shot.with_name(f"cockpit-model-{name}.png").write_bytes(base64.b64decode(
-                cdp.call("Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
+                cdp.call("Page.captureScreenshot", format="png",
+                         clip={**region, "scale": 1})["data"]))
         grab("header", "header")
         cdp.key("1", "Digit1", text="1")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "morning", 5)
@@ -3956,8 +3960,11 @@ def main() -> int:
             return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
         # Run now: on every job that is not running, one click, and it leaves
         # as jobs.start naming that job; the running job's button is off.
-        run_now = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map(r => [r.querySelector('b').textContent,"
-                               " [...r.querySelectorAll('.job-actions button')].find(b => b.textContent === 'Run now').disabled])")
+        run_now = cdp.evaluate(
+            "[...document.querySelectorAll('#jobs-list .job')].map(r =>"
+            " [r.querySelector('b').textContent,"
+            " [...r.querySelectorAll('.job-actions button')]"
+            ".find(b => b.textContent === 'Run now').disabled])")
         if sorted(run_now) != [["dream-tick", False], ["observe", True], ["prospect-event", False]]:
             return fail(f"Run now is not on every job and off on the running one: {run_now}")
         cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')]
@@ -4893,10 +4900,13 @@ def main() -> int:
         # form it opened shows; shot with the notification cards off the corner.
         plus_js = (
             "(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();"
-            " const p = r('#mail-plus'); const hit = (s) => { if (!document.querySelector(s)) return false;"
+            " const p = r('#mail-plus');"
+            " const hit = (s) => { if (!document.querySelector(s)) return false;"
             "  const o = r(s);"
-            "  return !(p.right <= o.left || o.right <= p.left || p.bottom <= o.top || o.bottom <= p.top); };"
-            " return {w: p.width, synced: hit('#mail-synced'), doc: hit('[data-surface=\"mail\"] .doc-btn'),"
+            "  return !(p.right <= o.left || o.right <= p.left"
+            " || p.bottom <= o.top || o.bottom <= p.top); };"
+            " return {w: p.width, synced: hit('#mail-synced'),"
+            " doc: hit('[data-surface=\"mail\"] .doc-btn'),"
             "  form: !document.getElementById('mail-add').hidden,"
             "  expanded: document.getElementById('mail-plus').getAttribute('aria-expanded')}; })()")
         plus = cdp.evaluate(plus_js)
@@ -6795,7 +6805,8 @@ def main() -> int:
             "(() => { const td = document.querySelector('#ledger-body td.fold');"
             " if (!td) return null; const r = td.getBoundingClientRect();"
             " return {open: td.classList.contains('open'), h: r.height,"
-            "  cut: td.scrollWidth > td.clientWidth, w: r.width, tag: td.querySelector('*') !== null}; })()")
+            "  cut: td.scrollWidth > td.clientWidth, w: r.width,"
+            " tag: td.querySelector('*') !== null}; })()")
         cdp.evaluate(
             "(() => { const td = document.querySelector('#ledger-body td.fold');"
             " if (td) td.textContent = 'research \u00b7 ' + 'a very long question '.repeat(12)"
@@ -6805,7 +6816,8 @@ def main() -> int:
             return fail(f"a long ledger cell is not folded to one cut line: {folded}")
         cdp.evaluate("document.querySelector('#ledger-body td.fold').click()")
         unfolded = cdp.evaluate(fold_js)
-        if not unfolded["open"] or unfolded["cut"] or unfolded["h"] <= folded["h"] * 2 or unfolded["tag"]:
+        if (not unfolded["open"] or unfolded["cut"] or unfolded["h"] <= folded["h"] * 2
+                or unfolded["tag"]):
             return fail(f"a click did not open the ledger cell onto its whole text: "
                         f"{folded} {unfolded}")
         print(f"ok ledgerfold a long run cell is one cut line ({folded['h']:.0f}px), "

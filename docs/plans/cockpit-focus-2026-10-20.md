@@ -33,7 +33,7 @@ A chunk is ticked when it lands on `main`; this file is deleted when all land.
   or memory; the trust panel shows its spend plus an optional limit as a % of
   the subscription; pickers only on jobs that call a model; the header pick
   persists; new D.90 supersedes D.80. Building in `wt-models`.
-- [ ] **C4 orb options** (`wt-window`): two toggles in the cockpit's settings,
+- [x] **C4 orb options** (`85d6188`, `0c53824`, `98e67ed`): two toggles in the cockpit's settings,
   both off by default: "mini orb" (the orb drawn as small as the face in the
   cockpit header's top-right corner) and "orb stays put" (no moving); plus a
   minimise that hides the window until summoned. Do-not-disturb also draws

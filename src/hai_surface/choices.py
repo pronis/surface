@@ -33,6 +33,9 @@ CONSUMERS = ("header", "planner", "coder", "jobs", "morning")
 KINDS = ("subscription", "local", "cloud")
 AGENT, COMPLETION = "agent", "completion"
 _LOCAL_MODEL = re.compile(r"^(hai/)?(hai-)?local$")
+#: An embedding GGUF sits beside the chat models (hai-llama-embed serves it) and cannot chat.
+# shortcut: matched by name, until models.local_models can tell an embedder by its metadata.
+_EMBEDDER = re.compile(r"embed", re.I)
 
 
 class ChoiceError(ValueError):
@@ -142,7 +145,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
         ]
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}
-                    for m in local]
+                    for m in local if not _EMBEDDER.search(m["name"])]
     elif consumer == "morning":
         options.append({"id": local_tier(tiers) or LOCAL, "label": loaded or "local model",
                         "kind": "local", "hint": "the model loaded in the header"})

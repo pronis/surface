@@ -67,6 +67,13 @@ def test_the_header_lists_the_ggufs_by_name_and_each_model_it_can_chat_with_once
     assert modes["tier:haiku"] == modes["tier:ctx-flash"] == ["completion"]
 
 
+def test_an_embedding_gguf_is_not_a_model_the_chat_can_load():
+    embedder = {"id": "local:/m/nomic-embed-text-v1.5.Q8_0.gguf",
+                "name": "nomic-embed-text-v1.5.Q8_0.gguf", "active": False}
+    listed = choices.model_options("header", local=[*LOCAL, embedder], cloud=CLOUD, tiers=TIERS)
+    assert embedder["id"] not in [o["id"] for o in listed]
+
+
 def test_the_other_pickers_name_the_loaded_gguf_and_keep_only_what_they_can_run():
     # The planner must not write: no omp agent. ctx-coder's model has no route, but a
     # coding run does not need one.

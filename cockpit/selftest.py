@@ -6697,11 +6697,17 @@ def main() -> int:
           window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")
         pressed = cdp.evaluate("document.getElementById('head-mini').getAttribute('aria-pressed')")
+        RING = "getComputedStyle(document.querySelector('#head-mini .orb-ring')).display"
+        ringed = cdp.evaluate(RING)
         cdp.evaluate("window.haiWindowOptions({mini: true, summon: 'SUPER + F10', minutes: 30})")
         lit = cdp.evaluate(
             "document.getElementById('head-mini').getAttribute('aria-pressed')")
         if pressed != "false" or lit != "true":
             return fail(f"the small-orb button shows {pressed!r} then {lit!r}, not false then true")
+        # On, the icon is the small orb itself: the dot without its ring, not a lit border.
+        bare = cdp.evaluate(RING)
+        if ringed == "none" or bare != "none":
+            return fail(f"the small-orb icon's ring shows {ringed!r} off and {bare!r} on")
         cdp.evaluate("document.getElementById('head-minimise').click()")
         asked = cdp.evaluate(DIALOG)
         head = cdp.evaluate("(() => { const r = document.querySelector('header')"

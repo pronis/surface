@@ -162,7 +162,10 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn[hidden] { display: none; }
-.head-btn[aria-pressed="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+.head-btn[aria-pressed="true"]:not(#head-mini) { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* The small orb says it is on by its icon becoming the small orb, the dot without its
+   ring, rather than the lit border the power button uses for armed. */
+#head-mini[aria-pressed="true"] .orb-ring { display: none; }
 /* The header's confirmation (index.html #confirm): the palette's frame, centred text. */
 .confirm {
   width: 420px; max-width: 90vw; padding: 16px 18px; border-radius: 8px;

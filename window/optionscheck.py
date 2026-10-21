@@ -218,6 +218,18 @@ def main():
         st.check(until(lambda: size(wid) == st.SIZE), f"mini off live: {size(wid)}")
         st.check(json.loads(state.read_text())["options"]["mini"] is False, "mini off saved")
 
+        # A right click on the closed orb switches it small, and on the small one back.
+        def right_click(wid):
+            g = st.geometry(wid)
+            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+                   str(g["Y"] + g["HEIGHT"] // 2 - (0 if size(wid) == mini else 20)), "click", "3")
+        right_click(wid)
+        st.check(until(lambda: size(wid) == mini), f"right click made the orb small: {size(wid)}")
+        st.check(json.loads(state.read_text())["options"]["mini"] is True,
+                 "the right click's small orb is saved")
+        right_click(wid)
+        st.check(until(lambda: size(wid) == st.SIZE), f"right click made it normal: {size(wid)}")
+
         # Do not disturb (the orb page reports it): small while on, whatever the option, and
         # back to the normal size when it ends. window.json is not written for it.
         saved = state.read_text()

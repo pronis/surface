@@ -11,7 +11,7 @@ Between the edit and theme buttons, in the window only:
 
 | Icon | What it does |
 | --- | --- |
-| **Small orb** (ring with a dot) | A toggle: lit (`aria-pressed`) while on. The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. |
+| **Small orb** (ring with a dot) | A toggle. While it is on the icon loses its ring and is the dot alone, the small orb itself, rather than lighting up the way the power button does when armed. The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. A right click on the closed orb switches it too, in both directions. |
 | **Hide the window** (window with a bar) | Asks first, in a dialog naming the ways back: the tray icon, the summon key the window reports (not hard-coded) and the timer's minutes. Confirm hides the whole window until you bring it back (see below); Cancel does nothing. Never remembered: restarting the window always shows it. |
 
 The **Shut down HAI OS** icon (a square) is in the header everywhere, a browser tab
@@ -70,10 +70,10 @@ window returns as the orb, not the cockpit.
 ## Checks
 
 `window/optionscheck.sh` runs the real window on a virtual display and grades
-each option: default size and drag, the small orb at start and live, do not
+each option: default size and drag, the small orb at start, live and by right click, do not
 disturb, minimise with the signal and with the timer, and the tray icon: on a
 private session bus a stub watcher records the registration, reads the item's
 properties and calls `Activate`, and the window comes back and the item goes. The cockpit's
 selftest grades the header icons: the window ones only show inside a window, all clear their
-neighbours, the toggle lights, both dialogs ask first, Cancel sends nothing, the hide
+neighbours, the toggle's icon drops its ring while on, both dialogs ask first, Cancel sends nothing, the hide
 dialog names the summon key, and confirming posts what the window and the gateway expect.

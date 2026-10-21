@@ -1660,7 +1660,12 @@ def main(argv=None):
             press.update(x=event.x_root, y=event.y_root, armed=True,
                          drag=on_orb(event), resize=False)
         elif event.button == 3:
-            show_avatar()
+            # On the closed orb a right click switches the small and the normal orb;
+            # anywhere in the cockpit it closes back to the orb.
+            if ui["level"] == 0 and on_orb(event):
+                set_options({"mini": not options["mini"]})
+            else:
+                show_avatar()
             # Swallowed, not passed on: an open terminal's app has mouse
             # reporting on (Claude Code sets SGR any-event), so a right click
             # that reaches the page is forwarded into the pane as a button-2

@@ -1819,7 +1819,9 @@ def main(argv=None):
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=context, user_content_manager=manager)
         v.set_is_muted(args.mute)
-        v.get_settings().set_property("enable-write-console-messages-to-stdout", True)
+        # Not Cinny's console: matrix-js-sdk logs every sync request at debug, ~3k journal
+        # lines an hour (measured 2026-10-21). Its load failures and crashes still print below.
+        v.get_settings().set_property("enable-write-console-messages-to-stdout", False)
         v.connect("web-process-terminated", on_cinny_gone, base)
         v.set_background_color(Gdk.RGBA(0.1, 0.1, 0.1, 1))
         v.set_zoom_level(cockpit_view.get_zoom_level())

@@ -13,6 +13,8 @@ from hai_surface.gateway import Gateway
 from tests.fakes import chat_source, chunk
 
 TOKEN = "cockpit-secret"
+# Taken at import, before conftest's autouse fixture swaps talks_dir for a tmp one.
+REAL_TALKS_DIR = talks.talks_dir
 
 
 def test_save_list_load_round_trip():
@@ -25,6 +27,25 @@ def test_save_list_load_round_trip():
     assert listing[0]["title"] == "plan the week"
     assert listing[0]["count"] == 2
     assert talks.load("0123456789ab")["messages"] == messages
+
+
+def test_a_shared_folder_takes_the_talks_saved_before_it(tmp_path, monkeypatch):
+    local = tmp_path / "xdg" / "hai" / "talks"
+    local.mkdir(parents=True)
+    (local / "0123456789ab.json").write_text("{}")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HAI_TALKS_DIR", str(tmp_path / "shared"))
+    assert REAL_TALKS_DIR() == tmp_path / "shared"
+    assert (tmp_path / "shared" / "0123456789ab.json").read_text() == "{}"
+    assert list(local.iterdir()) == []
+
+
+def test_a_sync_conflict_copy_is_not_listed():
+    talks.save("0123456789ab", [{"id": "u1", "role": "user", "content": "hi"}])
+    original = talks.talks_dir() / "0123456789ab.json"
+    conflict = original.with_name("0123456789ab.sync-conflict-20261021-194100-ABCDEFG.json")
+    conflict.write_text(original.read_text())
+    assert [r["id"] for r in talks.listing()["talks"]] == ["0123456789ab"]
 
 
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "", "0123456789AB", "x" * 12])

@@ -3,7 +3,8 @@
 The gateway holds one live thread (`SurfaceState.messages`); this module is where
 a thread goes when the owner starts another, and where it comes back from when
 they open it again. One JSON file per talk under
-`$XDG_STATE_HOME/hai/talks/<id>.json`: `{id, title, updated, messages}`, the
+`$XDG_STATE_HOME/hai/talks/<id>.json`, or `$HAI_TALKS_DIR/<id>.json` when two
+boxes share their talks: `{id, title, updated, messages}`, the
 messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries.
 """
 
@@ -22,8 +23,20 @@ _ID = re.compile(r"^[0-9a-f]{12}$")
 
 
 def talks_dir() -> Path:
+    """`HAI_TALKS_DIR` when set (a folder two boxes share, so each lists the other's
+    talks), else this box's own state. Talks saved before the setting are moved
+    into the shared folder the first time it is used."""
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "talks"
+    local = Path(base).expanduser() / "hai" / "talks"
+    shared = os.environ.get("HAI_TALKS_DIR")
+    if not shared:
+        return local
+    folder = Path(shared).expanduser()
+    for old in local.glob("*.json") if local.is_dir() else ():
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / old.name).exists():
+            old.rename(folder / old.name)
+    return folder
 
 
 def new_id() -> str:
@@ -66,6 +79,8 @@ def listing() -> dict:
     rows = []
     folder = talks_dir()
     for path in folder.glob("*.json") if folder.is_dir() else ():
+        if not _ID.match(path.stem):  # a sync tool's conflict copy, not a talk of its own
+            continue
         talk = json.loads(path.read_text(encoding="utf-8"))
         rows.append({"id": talk["id"], "title": talk["title"], "updated": talk["updated"],
                      "count": len(talk["messages"])})

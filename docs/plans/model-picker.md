@@ -34,7 +34,7 @@ model listed twice, and the greyed rows were options that picker could never run
 - `background/tiers.toml` pairs a model with a runner. A (model, mode) pick maps back to
   the tier with that model and runner (ctx/claude-no-tools for one completion, omp/claude
   for agent).
-- As built (2026-10-21, chosen by Claude while building, to check with the owner): the
+- As built (2026-10-21, chosen by Claude while building, accepted by the owner the same day): the
   header lists every model it can chat with in at least one mode, and the switch is
   disabled with its reason when the picked model has only one (cloud and subscription
   until chunk 4), so toggling never makes the picked model vanish. The Jobs, Coder, planner

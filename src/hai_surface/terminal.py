@@ -75,14 +75,15 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"error": "...", "allowed": [...]}   allowed only on a bad key
 
 A tmux session outlives its socket but not a reboot, so what was open is also
-written down: `.hai-shared/terminals/sessions.json` in the composition root holds one
-record per live session, and the first socket to connect against a tmux server
+written down: `.hai-shared/terminals/sessions-<hostname>.json` in the composition root
+holds one record per live session of this box, and the first socket to connect against a tmux server
 with nothing in it starts them again. Claude Code comes back as the same
 conversation because the id is ours to mint (`--session-id`, then `--resume`);
 omp has no such flag, so each tab is given a session directory of its own and
 resumes the newest transcript in it. Both places are inside Syncthing folders —
-`~/.claude/projects` for one, this repo for the other — so a tab opened on one
-box comes back on the other with its history.
+`~/.claude/projects` for one, this repo for the other — so the other box can
+resume that conversation by hand, but never restores this box's tabs: it reads
+only its own record file.
 
 Where a launcher starts is the one thing the socket does choose. A directory is
 not a command, so this does not widen what may run; it is still confined to the
@@ -105,6 +106,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import termios
@@ -203,11 +205,12 @@ class TerminalError(RuntimeError):
 
 
 #: Where a terminal's own resumable state lives: the record of what was open
-#: (`sessions.json`) and, for omp, one session directory per tab. It sits
+#: (`sessions-<hostname>.json`, plus the old shared `sessions.json` read once
+#: as a migration) and, for omp, one session directory per tab. It sits
 #: inside the composition root rather than under `~/.local/state/hai` because
-#: this directory is a Syncthing folder and that one is not — a tab opened on
-#: one box is meant to come back on the other, and omp's transcript has to
-#: travel with it for `--resume` to have anything to read. Claude Code needs
+#: this directory is a Syncthing folder and that one is not — omp's
+#: transcripts have to reach the other box for `--resume` to have anything to
+#: read there. Claude Code needs
 #: nothing here: `~/.claude/projects` already syncs.
 STATE_DIR = Path(
     os.environ.get("HAI_TERMINAL_STATE")
@@ -216,6 +219,7 @@ STATE_DIR = Path(
 #: Name to `{key, cwd, session_id}` for every session meant to survive the
 #: tmux server dying. tmux itself is still the truth about what is *live*
 #: (`_list_sessions`); this file only says what should be brought back.
+#: The pre-per-host name; only ever read, as a one-time migration.
 SESSIONS_FILE = "sessions.json"
 
 #: A pasted image's own directory, one per live session so two tabs' pastes
@@ -850,23 +854,61 @@ def _argv_for(
     return argv
 
 
-def _records() -> dict[str, dict[str, Any]]:
-    """What was open last time this box (or the other one) had the cockpit up.
+def _host_records_file() -> Path:
+    """This box's own record file. The folder is shared over Syncthing, so a
+    file both boxes write is a race and a restore of the other box's live tabs;
+    one file per hostname has exactly one writer."""
+    host = re.sub(r"[^A-Za-z0-9._-]", "_", socket.gethostname()) or "host"
+    return STATE_DIR / f"sessions-{host}.json"
 
-    A missing or unreadable file is an empty answer, never an error: nothing
-    here is worth refusing to open a terminal over.
-    """
+
+def _read_record_file(path: Path) -> dict[str, dict[str, Any]] | None:
+    """The records in `path`, `None` when it does not exist. A file that cannot
+    be read is logged loudly and, if it parsed wrong, set aside as `<name>.corrupt`
+    for the owner: reading it as empty would let the next write replace it and
+    drop every tab, and raising would stop the gateway's connect over a record."""
     try:
-        loaded = json.loads((STATE_DIR / SESSIONS_FILE).read_text())
-    except (OSError, ValueError):
+        text = path.read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        logger.error("terminal: cannot read %s: %s", path, exc)
         return {}
-    return loaded if isinstance(loaded, dict) else {}
+    try:
+        loaded = json.loads(text)
+        if not isinstance(loaded, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as exc:
+        aside = path.with_name(path.name + ".corrupt")
+        logger.error("terminal: %s is corrupt (%s); kept as %s, starting empty", path, exc, aside)
+        with contextlib.suppress(OSError):
+            os.replace(path, aside)
+        return {}
+    return loaded
+
+
+def _records() -> dict[str, dict[str, Any]]:
+    """What was open last time the cockpit was up on *this* box.
+
+    Before this box has a file of its own, the old shared `sessions.json` is read
+    as its records, once, so the tabs open at the upgrade survive; it is never
+    deleted, and the first write creates the per-host file that replaces it.
+    """
+    found = _read_record_file(_host_records_file())
+    if found is None:
+        found = _read_record_file(STATE_DIR / SESSIONS_FILE)
+    return found or {}
 
 
 def _write_records(records: dict[str, dict[str, Any]]) -> None:
-    with contextlib.suppress(OSError):
+    path = _host_records_file()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        (STATE_DIR / SESSIONS_FILE).write_text(json.dumps(records, indent=2, sort_keys=True))
+        tmp.write_text(json.dumps(records, indent=2, sort_keys=True))
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.error("terminal: cannot write %s: %s", path, exc)
 
 
 def _remember(name: str, record: dict[str, Any]) -> None:

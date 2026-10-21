@@ -43,6 +43,7 @@ def _terminal_state(monkeypatch, tmp_path):
     """The record of what was open is a real file in the composition root; no
     test may write there, and each one starts with nothing remembered."""
     monkeypatch.setattr(terminal, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(terminal.socket, "gethostname", lambda: "box-a")
 
 
 @pytest.fixture(autouse=True)
@@ -1465,3 +1466,37 @@ async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
     conn = await _resume(_resume_table(tmp_path), key, resume)
     assert conn.of_type("error") and not conn.of_type("started")
     assert not started
+
+
+def test_records_are_one_file_per_host_written_whole(monkeypatch):
+    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
+    monkeypatch.setattr(terminal.socket, "gethostname", lambda: "box-b")
+    assert terminal._records() == {}, "box B read box A's tabs"
+    terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == [
+        "sessions-box-a.json", "sessions-box-b.json"]
+    assert list(terminal._records()) == ["hai-cat-2"]
+
+
+def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
+    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal.STATE_DIR / "sessions-box-a.json"
+    record.write_text('{"hai-cat-1": {"key": "ca')
+    with caplog.at_level("ERROR"):
+        assert terminal._records() == {}
+    assert "is corrupt" in caplog.text
+    kept = terminal.STATE_DIR / "sessions-box-a.json.corrupt"
+    assert kept.read_text() == '{"hai-cat-1": {"key": "ca'
+    terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    assert kept.exists(), "the next write replaced the evidence"
+
+
+def test_the_old_shared_record_is_read_once_and_never_deleted():
+    terminal.STATE_DIR.mkdir(parents=True)
+    legacy = terminal.STATE_DIR / terminal.SESSIONS_FILE
+    legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
+    assert list(terminal._records()) == ["hai-cat-1"]
+    terminal._forget("hai-cat-1")
+    assert terminal._records() == {}, "the migration came back after the host file existed"
+    assert legacy.exists()

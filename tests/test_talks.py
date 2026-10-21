@@ -48,6 +48,15 @@ def test_a_sync_conflict_copy_is_not_listed():
     assert [r["id"] for r in talks.listing()["talks"]] == ["0123456789ab"]
 
 
+def test_one_unreadable_talk_is_skipped_and_logged_not_the_whole_list(caplog):
+    talks.save("0123456789ab", [{"id": "u1", "role": "user", "content": "hi"}])
+    (talks.talks_dir() / "ba9876543210.json").write_text('{"id": "ba98765')
+    (talks.talks_dir() / "aaaaaaaaaaaa.json").write_text("{}")
+    with caplog.at_level("ERROR"):
+        assert [r["id"] for r in talks.listing()["talks"]] == ["0123456789ab"]
+    assert "ba9876543210.json" in caplog.text and "aaaaaaaaaaaa.json" in caplog.text
+
+
 @pytest.mark.parametrize("bad", ["../../etc/passwd", "", "0123456789AB", "x" * 12])
 def test_an_id_off_the_socket_never_becomes_a_path(bad):
     with pytest.raises(ValueError):

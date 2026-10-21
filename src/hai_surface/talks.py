@@ -11,11 +11,14 @@ messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 #: A listed title is the first thing the owner said, cut to fit a row.
 TITLE_CHARS = 80
@@ -81,8 +84,12 @@ def listing() -> dict:
     for path in folder.glob("*.json") if folder.is_dir() else ():
         if not _ID.match(path.stem):  # a sync tool's conflict copy, not a talk of its own
             continue
-        talk = json.loads(path.read_text(encoding="utf-8"))
-        rows.append({"id": talk["id"], "title": talk["title"], "updated": talk["updated"],
-                     "count": len(talk["messages"])})
+        try:
+            talk = json.loads(path.read_text(encoding="utf-8"))
+            rows.append({"id": talk["id"], "title": talk["title"], "updated": talk["updated"],
+                         "count": len(talk["messages"])})
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            # One half-synced file must not take the whole list down; `load` still raises on it.
+            logger.error("talks: skipping unreadable %s: %r", path, exc)
     rows.sort(key=lambda r: r["updated"], reverse=True)
     return {"talks": rows}

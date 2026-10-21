@@ -42,46 +42,73 @@ def ids(consumer: str, **kw) -> list[str]:
 
 
 @pytest.mark.parametrize("consumer", choices.CONSUMERS)
-def test_every_picker_has_options_and_each_option_says_what_it_is(consumer):
+def test_every_picker_has_options_each_says_what_it_is_and_none_is_greyed(consumer):
     listed = options(consumer)
     assert listed, f"the {consumer} picker is empty"
     for option in listed:
-        assert option["label"] and option["group"] in ("subscription", "local", "cloud", "power")
-        assert option["id"] or option.get("disabled")
+        assert option["id"] and option["label"]
+        assert option["group"] in ("subscription", "local", "cloud", "power")
+        # The owner's ask (2026-10-21): what a picker cannot run is left out, not greyed.
+        assert "disabled" not in option, option
 
 
-def usable(consumer: str, **kw) -> list[str]:
-    return [o["id"] for o in options(consumer, **kw) if not o.get("disabled")]
+def labels(consumer: str, **kw) -> list[str]:
+    return [o["label"] for o in options(consumer, **kw)]
 
 
-def test_every_picker_lists_the_same_tiers_and_greys_what_it_cannot_run():
-    tiers = [f"tier:{t['name']}" for t in TIERS]
-    # The owner's ask (2026-10-21): one list everywhere; the header adds its power choices.
-    assert ids("header") == ["none", "on-demand", *tiers]
-    for consumer in ("planner", "coder", "jobs", "morning"):
-        assert ids(consumer) == tiers, consumer
-    # An omp agent cannot promise not to write, so it never plans; nor can it answer
-    # without tools, so the chat and Morning cannot run it.
-    assert usable("planner") == ["tier:ctx-local", "tier:haiku", "tier:opus", "tier:ctx-flash",
-                                 "tier:ctx-coder"]
-    assert usable("coder") == usable("jobs") == tiers
-    # A cloud tier chats only on a hai-context route serving its model (ctx-flash is "cheap").
-    assert usable("header") == ["none", "on-demand", "tier:ctx-local", "tier:haiku", "tier:opus",
-                                "tier:ctx-flash"]
-    # The brief may not escalate, so Morning has no cloud tier.
-    assert usable("morning") == ["tier:ctx-local", "tier:haiku", "tier:opus"]
-    hints = {o["id"]: o["hint"] for o in options("header") if o.get("disabled")}
-    assert hints == {"tier:local": "an agent: it cannot answer without tools",
-                     "tier:openrouter-coder": "an agent: it cannot answer without tools",
-                     "tier:ctx-coder": "no hai-context route serves this model"}
+def test_the_header_lists_the_ggufs_by_name_and_each_model_it_can_chat_with_once():
+    assert ids("header") == ["none", "on-demand", "local:/m/Qwen3-0.6B-Q8_0.gguf",
+                             "local:/m/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
+                             "tier:haiku", "tier:opus", "tier:ctx-flash"]
+    assert labels("header")[2:] == ["Qwen3 0.6B", "Nemotron 3 Nano 4B", "haiku", "opus", "flash"]
+    # A GGUF chats either way; a cloud or subscription model in one completion, for now.
+    modes = {o["id"]: o.get("modes") for o in options("header")}
+    assert modes["local:/m/Qwen3-0.6B-Q8_0.gguf"] == ["agent", "completion"]
+    assert modes["tier:haiku"] == modes["tier:ctx-flash"] == ["completion"]
 
 
-def test_privacy_mode_greys_every_tier_that_leaves_the_box_where_it_would_chat():
+def test_the_other_pickers_name_the_loaded_gguf_and_keep_only_what_they_can_run():
+    # The planner must not write: no omp agent. ctx-coder's model has no route, but a
+    # coding run does not need one.
+    assert ids("planner") == ["tier:ctx-local", "tier:haiku", "tier:opus", "tier:ctx-flash",
+                              "tier:ctx-coder"]
+    assert labels("planner")[0] == "Qwen3 0.6B"
+    # The Coder always runs an agent.
+    assert ids("coder") == ["tier:local", "tier:haiku", "tier:opus", "tier:openrouter-coder"]
+    # The brief takes one completion and may not escalate: the loaded GGUF and the subscription.
+    assert ids("morning") == ["tier:ctx-local", "tier:haiku", "tier:opus"]
+    assert labels("morning") == ["Qwen3 0.6B", "haiku", "opus"]
+
+
+def test_a_job_picks_among_the_models_of_its_own_mode():
+    listed = options("jobs")
+    assert [o["id"] for o in listed] == [f"tier:{t['name']}" for t in TIERS]
+    by_mode = {}
+    for o in listed:
+        by_mode.setdefault(o["mode"], []).append(o["label"])
+    assert by_mode == {"completion": ["Qwen3 0.6B", "flash", "unrouted"],
+                       "agent": ["Qwen3 0.6B", "haiku", "opus", "coder"]}
+
+
+def test_a_model_two_tiers_share_is_listed_once():
+    twin = [*TIERS, {"name": "haiku-2", "runner": "claude", "model": "haiku", "plans": True}]
+    for consumer in choices.CONSUMERS:
+        assert "tier:haiku-2" not in [o["id"] for o in choices.model_options(
+            consumer, local=LOCAL, cloud=CLOUD, tiers=twin)], consumer
+
+
+def test_privacy_mode_leaves_out_every_model_that_would_chat_off_the_box():
     locked = {**CLOUD, "configured": False, "local_only": True}
-    assert usable("header", cloud=locked) == ["none", "on-demand", "tier:ctx-local"]
-    assert usable("morning", cloud=locked) == ["tier:ctx-local"]
+    assert ids("header", cloud=locked) == ["none", "on-demand", *[m["id"] for m in LOCAL]]
+    assert ids("morning", cloud=locked) == ["tier:ctx-local"]
     # A coding run's cloud tier goes through hai-context, which refuses it itself.
-    assert usable("coder", cloud=locked) == usable("coder")
+    assert ids("coder", cloud=locked) == ids("coder")
+
+
+def test_only_the_loaded_gguf_chats_both_ways():
+    assert choices.chat_modes("") == ("agent", "completion")
+    assert choices.chat_modes("tier:haiku") == choices.chat_modes("cloud:reason") == (
+        "completion",)
 
 
 def test_the_local_tier_is_the_one_completion_on_the_loaded_gguf():
@@ -90,7 +117,7 @@ def test_the_local_tier_is_the_one_completion_on_the_loaded_gguf():
 
 
 def test_the_on_demand_choice_is_ticked_when_it_is_on():
-    listed = choices.model_options("header", local=LOCAL, cloud=CLOUD, tiers=[], on_demand=True)
+    listed = choices.model_options("header", local=[], cloud=CLOUD, tiers=[], on_demand=True)
     assert [o["label"] for o in listed] == ["no model", "✓ load when needed"]
 
 
@@ -329,7 +356,7 @@ async def test_only_a_tier_that_answers_without_tools_may_be_picked_for_the_head
     assert first._pick == "tier:ctx-flash"
 
 
-async def test_the_local_tier_in_the_header_is_the_engine_chat_not_a_kept_pick(
+async def test_the_local_tier_in_the_header_is_the_loaded_gguf_not_a_kept_pick(
         gateway, monkeypatch):
     async def loaded():
         return "/m/Qwen3-0.6B-Q8_0.gguf"
@@ -338,7 +365,8 @@ async def test_the_local_tier_in_the_header_is_the_engine_chat_not_a_kept_pick(
     await first.select_model(_Client(COCKPIT), {"model": "tier:haiku"})
     menu = await first.select_model(_Client(COCKPIT), {"model": "tier:ctx-local"})
     assert first._pick == "" and choices.read_pick("header") == ""
-    assert menu["selected"] == menu["choices"]["header"]["selected"] == "tier:ctx-local"
+    # A pick saved before the header listed GGUFs (2026-10-21) reads as the loaded one.
+    assert menu["selected"] == menu["choices"]["header"]["selected"] == menu["gguf"]
 
 
 async def test_the_menu_carries_every_pickers_list_and_morning_keeps_its_own_pick(gateway):

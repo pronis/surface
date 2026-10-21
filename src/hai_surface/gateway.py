@@ -312,6 +312,10 @@ class Gateway:
         # as one typed in the cockpit. Kept in choices.state_file("header"), so a restart
         # answers on the model he left; a local pick keeps nothing, local being the default.
         self._pick = self._saved_pick()
+        # How the chat answers on the loaded GGUF: the engine chat (`agent`, tools and
+        # memory) or one hai-context completion. The switch beside the compose box; kept
+        # beside the pick, so it too survives a restart.
+        self._mode = self._saved_pick(key="mode")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -619,6 +623,10 @@ class Gateway:
         elif kind == "model.select":
             await self.private_async(
                 connection, "models.list", lambda: self.select_model(client, message)
+            )
+        elif kind == "chat.mode":
+            await self.private_async(
+                connection, "models.list", lambda: self.select_chat_mode(client, message)
             )
         elif kind == "brief.model":
             await self.private_async(
@@ -973,9 +981,9 @@ class Gateway:
         return await setup.choose_other(value)
 
     @staticmethod
-    def _saved_pick() -> str:
+    def _saved_pick(key: str = "model") -> str:
         try:
-            return choices.read_pick("header")
+            return choices.read_pick("header", key)
         except choices.ChoiceError as exc:
             # Loud, and local: a pick that cannot be read must not route a turn anywhere else.
             logger.warning("the saved model pick is unreadable (%s); answering locally", exc)
@@ -984,6 +992,22 @@ class Gateway:
     def _keep_pick(self, pick: str) -> None:
         self._pick = pick
         choices.write_pick("header", pick)
+
+    def _chat_mode(self) -> str:
+        """The switch's position, or the one mode the pick has when it cannot chat both ways."""
+        modes = choices.chat_modes(self._pick)
+        return self._mode if self._mode in modes else modes[0]
+
+    async def select_chat_mode(self, client: _Client, message: dict) -> dict:
+        """The compose box's switch: one completion or an agent, answered with the menu."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not choose the chat mode")
+        mode = str(message.get("mode") or "")
+        if mode not in choices.chat_modes(self._pick):
+            raise ValueError(f"the picked model cannot chat as {mode[:32]!r}")
+        self._mode = mode
+        choices.write_pick("header", mode, key="mode")
+        return await self.model_menu()
 
     async def model_menu(self) -> dict:
         """What may answer this box, and what is answering it now.
@@ -1005,14 +1029,13 @@ class Gateway:
                  for m in models.local_models(loaded or active)]
         gguf = next((m["id"] for m in local if m["active"]), "")
         tiers = await asyncio.to_thread(coding.tiers)
-        # No pick is the engine chat on the loaded GGUF, which the list names as the local
-        # one-completion tier: one list everywhere, so the header has no GGUF rows of its own.
+        # No pick is the loaded GGUF, which the header lists by name.
         if self._pick:
             selected = self._pick
         elif loaded == models.NONE:
             selected = models.NONE
         else:
-            selected = choices.local_tier(tiers) or gguf
+            selected = gguf
         on_demand = models.on_demand()
         try:
             morning_pick = choices.read_pick("morning")
@@ -1023,6 +1046,7 @@ class Gateway:
             morning_pick = choices.local_tier(tiers) or choices.LOCAL
         return {"local": local, "cloud": cloud, "selected": selected, "active": active,
                 "gguf": gguf, "on_demand": on_demand,
+                "chat": {"mode": self._chat_mode(), "modes": list(choices.chat_modes(self._pick))},
                 # Every picker's list, from one place (choices.py); the page keeps what each
                 # picker holds itself except the two the gateway holds.
                 "choices": {
@@ -1057,8 +1081,8 @@ class Gateway:
             if choices.tier_kind(listed) == "cloud" and not choices.route_for(
                     listed, await sources.cloud_options(self.config)):
                 raise ValueError(f"no hai-context route serves {listed.get('model')}")
-            # The local one-completion tier is the engine chat itself, tools and memory
-            # included, so picking it is no pick at all; any other answers by `--ask`.
+            # The loaded GGUF's own tier is no pick at all (the switch says how it chats);
+            # any other answers by `--ask`.
             self._keep_pick("" if choices.tier_kind(listed) == "local" else choice)
         elif choice == models.ON_DEMAND:
             # A toggle, not a pick: which model answers stays what it was.
@@ -2182,9 +2206,13 @@ class Gateway:
         """Relay one chat turn: the body asks here, never at the engine directly."""
         # The owner's pick travels as the request's model, which is what `chat_frames`
         # branches on — a `cloud:` name leaves by hai-context's escalation lane, anything
-        # else by the engine. A caller naming its own model still wins.
-        if self._pick and not request.get("model"):
-            request = {**request, "model": self._pick}
+        # else by the engine; `local` is one hai-context completion on the loaded GGUF, the
+        # switch's other position. A caller naming its own model still wins.
+        if not request.get("model"):
+            if self._pick:
+                request = {**request, "model": self._pick}
+            elif self._chat_mode() == choices.COMPLETION:
+                request = {**request, "model": choices.LOCAL}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]

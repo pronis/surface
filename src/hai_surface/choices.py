@@ -1,15 +1,19 @@
 """One list of what may answer, for every picker in the cockpit.
 
 The header, the Coder's two menus, the Background panel's per-job menu and the Morning
-page's all list the same thing: the tiers of background/tiers.toml, in the same order with
-the same names (the owner asked for one list everywhere, 2026-10-21). What differs per
-picker is only which tiers it can run; the others show greyed with the reason.
+page's all list models, built here by the same code (docs/plans/model-picker.md, the owner's
+ask of 2026-10-21): the owner's GGUFs, each cloud model once, the subscription's models last.
+A model a picker cannot run is left out, never greyed. How a model runs, one completion or
+an agent, is not part of the option: the chat holds it as a switch beside the compose box,
+the Coder always runs an agent, and a job keeps the mode of the tier it already has.
 
-An option's `id` says what picking it does: `tier:<name>` runs that tier, and the header's
-two power choices are `none` and `on-demand`. Which GGUF llama-server loads is not a model
-choice but the box's power state, so it has its own small menu beside the header's.
-`kind` is what the option IS: `local`, `cloud` or `subscription` (a tier on the owner's
-Claude subscription, the one path not metered by the cloud caps).
+An option's `id` says what picking it does. In the header a GGUF's id (`local:<path>`) loads
+it, `tier:<name>` answers on that tier, and `none` / `on-demand` are the power choices.
+Elsewhere every id is `tier:<name>`: the tier of background/tiers.toml with that model and
+the picker's mode, so the coding lane and the jobs file keep naming tiers. `kind` is what the
+option IS: `local`, `cloud` or `subscription` (the owner's Claude subscription, the one path
+not metered by the cloud caps). A header option carries `modes`, the ways it can chat now; a
+jobs option carries its tier's `mode`.
 """
 
 from __future__ import annotations
@@ -22,10 +26,12 @@ from pathlib import Path
 from hai_surface import models
 
 TIER = "tier:"
-#: Morning's own default: the local model through hai-context, as it always ran.
+#: The local model through hai-context, one completion: Morning's default, and the chat's
+#: turn on the loaded GGUF when the switch says "one completion".
 LOCAL = "local"
 CONSUMERS = ("header", "planner", "coder", "jobs", "morning")
 KINDS = ("subscription", "local", "cloud")
+AGENT, COMPLETION = "agent", "completion"
 _LOCAL_MODEL = re.compile(r"^(hai/)?(hai-)?local$")
 
 
@@ -50,25 +56,21 @@ def tier_kind(tier: dict) -> str:
     return "local" if _LOCAL_MODEL.match(str(tier.get("model") or "")) else "cloud"
 
 
-def tier_label(tier: dict) -> str:
-    kind = tier_kind(tier)
-    if kind == "subscription":
-        return str(tier.get("model") or tier.get("name"))
-    name = "local" if kind == "local" else str(tier.get("model") or "").split("/")[-1]
-    return f"{name} · {'one completion' if tier.get('runner') == 'ctx' else 'agent'}"
+def tier_mode(tier: dict) -> str:
+    """A ctx tier answers in one completion; omp and claude run an agent."""
+    return COMPLETION if tier.get("runner") == "ctx" else AGENT
 
 
-def _tier_option(tier: dict, unfit: str = "") -> dict:
-    option = {"id": TIER + str(tier["name"]), "label": tier_label(tier), "kind": tier_kind(tier),
-              "hint": unfit or str(tier.get("use_for") or "")}
-    if unfit:
-        option["disabled"] = True
-    return option
+def chat_modes(pick: str) -> tuple[str, ...]:
+    """How the header's pick can chat. No pick is the loaded GGUF: the engine chat (an agent,
+    tools and memory) or one hai-context completion. A cloud or subscription pick answers in
+    one completion until its agent path is built (docs/plans/model-picker.md, chunk 4)."""
+    return (AGENT, COMPLETION) if pick == "" else (COMPLETION,)
 
 
 def local_tier(tiers: list[dict]) -> str:
-    """The id of the one-completion tier on the loaded GGUF, or "": in the header it is the
-    engine chat itself, and on the Morning page the request the brief always sent."""
+    """The id of the one-completion tier on the loaded GGUF, or "": the Morning page's
+    default, the request the brief always sent."""
     found = next((t for t in tiers if isinstance(t, dict) and t.get("runner") == "ctx"
                   and tier_kind(t) == "local"), None)
     return TIER + str(found["name"]) if found else ""
@@ -83,38 +85,52 @@ def route_for(tier: dict, cloud: dict) -> str:
                  if r.get("model") == model), "")
 
 
-def unfit(consumer: str, tier: dict, cloud: dict) -> str:
-    """Why this picker cannot run this tier, or "" when it can. Every picker lists every
-    tier (the owner wants one list everywhere); a tier that cannot serve shows greyed."""
-    if consumer == "planner" and not tier.get("plans"):
-        return "cannot plan: an agent that cannot promise not to write"
-    if consumer not in ("header", "morning"):
-        return ""
+def runs(consumer: str, tier: dict, cloud: dict) -> bool:
+    """Can this picker run this tier? The chat and Morning take one completion and no
+    tools; the Coder runs an agent; the planner must not write, which an omp agent cannot
+    promise; a job runs any tier."""
     kind = tier_kind(tier)
-    if tier.get("runner") == "omp":
-        return "an agent: it cannot answer without tools"
-    if kind != "local" and cloud.get("local_only"):
-        return "off in privacy mode: the turn would leave this box"
-    if kind == "cloud" and consumer == "morning":
-        return "the brief may not escalate: hai-context lets only the chat drive a cloud model"
-    if kind == "cloud" and not cloud.get("configured"):
-        return "the cloud lane is off (no key)"
-    if kind == "cloud" and not route_for(tier, cloud):
-        return "no hai-context route serves this model"
-    return ""
+    if consumer == "planner":
+        return bool(tier.get("plans"))
+    if consumer == "coder":
+        return tier_mode(tier) == AGENT
+    if consumer == "jobs":
+        return True
+    if tier.get("runner") == "omp" or kind == "local":
+        # The loaded GGUF is the header's own GGUF rows, and Morning's one local option.
+        return False
+    if cloud.get("local_only"):
+        return False
+    if kind == "cloud":
+        # The brief may not escalate: hai-context lets only the chat drive a cloud model.
+        return consumer == "header" and bool(cloud.get("configured")) and bool(
+            route_for(tier, cloud))
+    return True
+
+
+def _model(tier: dict) -> str:
+    return LOCAL if tier_kind(tier) == "local" else str(tier.get("model") or "").removeprefix(
+        "hai/")
+
+
+def _label(tier: dict, loaded: str) -> str:
+    if tier_kind(tier) == "local":
+        return loaded or "local model"
+    return str(tier.get("model") or tier.get("name")).split("/")[-1]
 
 
 def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[dict],
                   on_demand: bool = False) -> list[dict]:
-    """The options one picker offers, in the order it shows them: the tiers of
-    background/tiers.toml, the same list in every picker (D.90), each greyed with the reason
-    where that picker cannot run it. The header adds its two power choices; which GGUF is
-    loaded is the header's own small menu (the `local` list of the gateway's answer), not a
-    model here. `local` is accepted so every caller passes the same three sources.
+    """The options one picker offers, in the order it shows them: each model once, with
+    what this picker cannot run left out. `local` is the GGUFs on disk (models.local_models,
+    each with its `label`); the header lists them all, the other pickers run on the loaded
+    one and name it.
     """
     if consumer not in CONSUMERS:
         raise ChoiceError(f"no picker named {consumer!r}")
     tiers = [t for t in tiers if isinstance(t, dict) and t.get("name")]
+    loaded = next((m.get("label") or short_model(m["name"]) for m in local if m.get("active")),
+                  "")
     options = []
     if consumer == "header":
         options = [
@@ -124,7 +140,25 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
              "hint": "Unload the local models after a few idle minutes; the next request "
                      "loads them again"},
         ]
-    options += [_tier_option(t, unfit(consumer, t, cloud)) for t in tiers]
+        options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
+                     "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}
+                    for m in local]
+    elif consumer == "morning":
+        options.append({"id": local_tier(tiers) or LOCAL, "label": loaded or "local model",
+                        "kind": "local", "hint": "the model loaded in the header"})
+    seen = set()
+    for tier in tiers:
+        key = (_model(tier), tier_mode(tier) if consumer == "jobs" else "")
+        if key in seen or not runs(consumer, tier, cloud):
+            continue
+        seen.add(key)
+        option = {"id": TIER + str(tier["name"]), "label": _label(tier, loaded),
+                  "kind": tier_kind(tier), "hint": str(tier.get("use_for") or "")}
+        if consumer == "header":
+            option["modes"] = list(chat_modes(option["id"]))
+        if consumer == "jobs":
+            option["mode"] = tier_mode(tier)
+        options.append(option)
     for option in options:
         option["group"] = option["kind"] if option["kind"] in KINDS else "power"
     return options
@@ -138,7 +172,7 @@ def state_file(consumer: str) -> Path:
     return base / ("brief/settings.json" if consumer == "morning" else "surface/model.json")
 
 
-def read_pick(consumer: str) -> str:
+def read_pick(consumer: str, key: str = "model") -> str:
     """The saved pick, or "" when none was ever made. A file that is there and cannot be
     read raises: an unreadable pick quietly read as none would route the next chat turn
     somewhere the owner did not choose."""
@@ -149,13 +183,13 @@ def read_pick(consumer: str) -> str:
     except OSError as exc:
         raise ChoiceError(f"cannot read {state_file(consumer)}: {exc}") from exc
     try:
-        pick = json.loads(text).get("model", "")
+        pick = json.loads(text).get(key, "")
     except (ValueError, AttributeError) as exc:
         raise ChoiceError(f"{state_file(consumer)} is not a settings object") from exc
     return pick if isinstance(pick, str) else ""
 
 
-def write_pick(consumer: str, pick: str) -> None:
+def write_pick(consumer: str, pick: str, key: str = "model") -> None:
     """Keep the pick atomically (a half-written file is the unreadable case above)."""
     path = state_file(consumer)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -164,7 +198,7 @@ def write_pick(consumer: str, pick: str) -> None:
         kept = kept if isinstance(kept, dict) else {}
     except (OSError, ValueError):
         kept = {}
-    kept["model"] = pick
+    kept[key] = pick
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(kept), encoding="utf-8")
     tmp.replace(path)

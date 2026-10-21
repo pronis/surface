@@ -208,6 +208,64 @@ async def test_a_chosen_cloud_route_carries_the_next_turn(models_dir, monkeypatc
     assert "model" not in sent[1]
 
 
+async def test_the_compose_box_switch_steers_the_turn_on_the_loaded_gguf(monkeypatch):
+    """Agent is the engine chat; one completion is a hai-context call (`local`). A cloud or
+    subscription pick has only one completion, so the switch cannot turn it into an agent."""
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "cloud_options", _options)
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    sent: list[dict] = []
+
+    async def chat(request):
+        sent.append(request)
+        return
+        yield  # pragma: no cover - an empty async generator
+
+    gateway._chat = chat
+    turn = {"messages": [{"role": "user", "content": "hi"}]}
+    await gateway.run_chat(turn)
+    assert "model" not in sent[-1]
+
+    menu = await gateway.select_chat_mode(_Client(COCKPIT), {"mode": "completion"})
+    assert menu["chat"] == {"mode": "completion", "modes": ["agent", "completion"]}
+    await gateway.run_chat(turn)
+    assert sent[-1]["model"] == "local"
+    # Kept across a restart, like the pick.
+    assert Gateway(config())._chat_mode() == "completion"
+
+    await gateway.select_chat_mode(_Client(COCKPIT), {"mode": "agent"})
+    await gateway.run_chat(turn)
+    assert "model" not in sent[-1]
+
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": "cloud:reason"})
+    assert menu["chat"] == {"mode": "completion", "modes": ["completion"]}
+    with pytest.raises(ValueError):
+        await gateway.select_chat_mode(_Client(COCKPIT), {"mode": "agent"})
+    with pytest.raises(PermissionError):
+        await gateway.select_chat_mode(_Client(SURFACE), {"mode": "completion"})
+
+
+async def test_a_local_one_completion_goes_to_hai_context_as_the_surface():
+    seen: list[httpx.Request] = []
+
+    def context(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "local answer"}, "finish_reason": "stop"}]})
+
+    frames = [frame async for frame in sources.chat_frames(
+        config(), {"type": "chat", "model": "local",
+                   "messages": [{"role": "user", "content": "hi"}]},
+        transport=httpx.MockTransport(context))]
+
+    assert seen[0].url.path == "/v1/chat/completions"
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    body = json.loads(seen[0].content)
+    assert body["model"] == "hai-local" and body["messages"] == [{"role": "user", "content": "hi"}]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert frames[0]["choices"][0]["delta"]["content"] == "local answer"
+
+
 async def _engine_model(_config, **_kwargs) -> str:
     # What `/v1/info` really answers on this composition: llama-server's alias
     # (`LLAMA_ARG_ALIAS=hai-local`), never a path. A fake that returned a path here is

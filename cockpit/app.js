@@ -61,8 +61,8 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   replayEvent: $("replay-event"),
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
-  composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
-  headTheme: $("head-theme"), modelSelect: $("model-select"), ggufSelect: $("gguf-select"), gpuDot: $("gpu-dot"),
+  composeMic: $("compose-mic"), composeMode: $("compose-mode"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
@@ -140,12 +140,6 @@ const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.str
 const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
 const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)
   .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-/** A GGUF filename as the model's name: no extension, quant, build tag or
- *  all-caps publisher prefix ("NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf" →
- *  "Nemotron 3 Nano 4B"). */
-const shortModel = (file) => file.replace(/\.gguf$/i, "")
-  .replace(/[-.](?:I?Q\d|F16|BF16|F32)[\w]*$/i, "").replace(/-UD$/i, "")
-  .replace(/^[A-Z]{4,}-(?=.)/, "").replace(/[-_]/g, " ");
 
 function node(tag, cls, txt) {
   const n = document.createElement(tag);
@@ -1518,34 +1512,31 @@ function renderModels() {
   if (!value) return;
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";
-  renderGguf(value);
+  renderChatMode(value.chat);
 }
 
-/* Which GGUF llama-server holds: the box's power state, beside the model menu rather than
-   in it, so the menu is the same tier list every picker shows. Hidden with no GGUF on disk. */
-function renderGguf(value) {
-  const menu = el.ggufSelect;
-  if (!menu) return;
-  const local = value.local || [];
-  menu.parentElement.hidden = !local.length;
-  menu.replaceChildren();
-  if (!value.gguf) {
-    const off = document.createElement("option");
-    off.value = "";
-    off.textContent = "unloaded";
-    menu.append(off);
-  }
-  for (const m of local) {
-    const option = document.createElement("option");
-    option.value = m.id;
-    option.textContent = m.label || m.name;
-    option.title = m.name;
-    menu.append(option);
-  }
-  menu.value = value.gguf || "";
-  menu.disabled = false;
-  const live = local.find((m) => m.id === value.gguf);
-  menu.title = live ? `Loaded: ${live.name}` : "No GGUF loaded";
+/* The compose box's switch: how the header's model runs the chat. The gateway holds the
+   mode and the modes the pick allows; a model that can only complete has nothing to switch. */
+const MODE_LABEL = { agent: "agent", completion: "one completion" };
+function renderChatMode(chat) {
+  const btn = el.composeMode;
+  if (!btn || !chat) return;
+  btn.textContent = MODE_LABEL[chat.mode] || chat.mode;
+  btn.setAttribute("aria-pressed", String(chat.mode === "agent"));
+  btn.dataset.mode = chat.mode;
+  const only = chat.modes.length < 2;
+  btn.disabled = only;
+  btn.title = only
+    ? "This model answers in one completion only for now"
+    : "agent: tools and memory, approval cards apply. one completion: a single answer, no tools. Click to switch.";
+}
+
+if (el.composeMode) {
+  el.composeMode.onclick = () => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    const other = el.composeMode.dataset.mode === "agent" ? "completion" : "agent";
+    socket.send(JSON.stringify({ type: "chat.mode", mode: other }));
+  };
 }
 
 if (el.modelSelect) {
@@ -1557,15 +1548,6 @@ if (el.modelSelect) {
       socket.send(JSON.stringify({ type: "model.select", model: id }));
     },
   });
-}
-
-if (el.ggufSelect) {
-  el.ggufSelect.onchange = () => {
-    const id = el.ggufSelect.value;
-    if (!id || !socket || socket.readyState !== WebSocket.OPEN) return;
-    el.ggufSelect.disabled = true;
-    socket.send(JSON.stringify({ type: "model.select", model: id }));
-  };
 }
 
 // -- the dock's two lines ---------------------------------------------------

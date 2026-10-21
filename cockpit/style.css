@@ -249,9 +249,6 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
    the page's own ground so a light-blue theme does not open a dark list. */
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
 .model-pick:has(.model-select:disabled) { opacity: .55; }
-/* The GGUF menu is a detail of the local tier, so it is the narrower of the two. */
-.gguf-pick { width: 96px; }
-.gguf-pick[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating pulses, and another
    process holding the card is amber. Hover text is the title (tip.js). */
@@ -753,6 +750,13 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose textarea:focus, .compose input[type="text"]:focus { outline: 0; border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
 .compose button { align-self: flex-end; }
+/* The agent / one-completion switch: pressed (teal) is agent, the mode with tools. */
+.compose .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
+.compose .chat-mode { white-space: nowrap; }
+.compose .chat-mode:disabled { opacity: .55; cursor: default; }
+/* A narrow panel wraps the buttons under the field rather than squeezing it to nothing. */
+.talk-thread .compose { flex-wrap: wrap; }
+.talk-thread .compose textarea { flex: 1 1 140px; min-width: 0; }
 
 /* Research: a form on top, then two columns — past pages on the left (the
    same .history/.session look the coding-session list already uses, so a

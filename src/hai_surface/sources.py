@@ -593,6 +593,36 @@ async def cloud_frames(
     }
 
 
+async def local_frames(
+    config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """One completion on the loaded GGUF through hai-context, as `surface`: the chat with the
+    switch on "one completion". No engine, so no tools and no memory tiers; thinking off,
+    since the local model otherwise answers into its reasoning and leaves `content` empty."""
+    body = {
+        "model": llm.LOCAL_MODEL,
+        "messages": [{"role": m.get("role"), "content": m.get("content")}
+                     for m in request.get("messages") or []],
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=None, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
+                                     headers=headers)
+    if response.is_error:
+        raise RuntimeError(f"local turn refused: {response.text[:200]}")
+    payload = response.json()
+    first = (payload.get("choices") or [{}])[0]
+    yield {
+        "id": str(payload.get("id") or "chatcmpl-local"),
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": str(
+            (first.get("message") or {}).get("content") or "")},
+            "finish_reason": first.get("finish_reason") or "stop"}],
+        "usage": payload.get("usage"),
+    }
+
+
 def _transcript(messages: list[dict]) -> str:
     """The thread as one prompt: a lone message as it is, a longer one as turns."""
     turns = [(str(m.get("role") or "user"), str(m.get("content") or "")) for m in messages]
@@ -649,6 +679,10 @@ async def chat_frames(
         async for frame in cloud_frames(
             config, request, picked.removeprefix(CLOUD_PREFIX), transport=transport
         ):
+            yield frame
+        return
+    if picked == choices.LOCAL:
+        async for frame in local_frames(config, request, transport=transport):
             yield frame
         return
     if picked.startswith(choices.TIER):

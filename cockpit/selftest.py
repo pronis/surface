@@ -406,16 +406,29 @@ jobs_frames: list[dict] = []
 #: choices.py's lists per picker). `model_frames` is every picker request the page sent; the fake
 #: applies model.select and brief.model so the next answer shows the pick.
 _TIER_OPTS = [
+    {"id": "tier:ctx-local", "label": "local", "kind": "local", "group": "local"},
+    {"id": "tier:ctx-flash", "label": "glm-5.3-flash", "kind": "cloud", "group": "cloud"},
     {"id": "tier:haiku", "label": "haiku", "kind": "subscription", "group": "subscription"},
-    {"id": "tier:ctx-local", "label": "local · one completion", "kind": "local", "group": "local"},
     {"id": "tier:sonnet", "label": "sonnet", "kind": "subscription", "group": "subscription"},
-    {"id": "tier:ctx-flash", "label": "glm-5.3-flash · one completion", "kind": "cloud",
-     "group": "cloud"},
     {"id": "tier:opus", "label": "opus", "kind": "subscription", "group": "subscription"},
 ]
-#: An omp agent, which the chat cannot run: listed greyed, in its own group.
-_AGENT_OPT = {"id": "tier:local", "label": "local · agent", "kind": "local", "group": "local",
-              "disabled": True, "hint": "an agent: it cannot answer without tools"}
+#: The jobs picker's options carry the mode each tier runs in; an agent tier is listed too, and
+#: the picker keeps a job to the mode its own tier has (model-select.js `keepMode`).
+_JOB_OPTS = [*({**o, "mode": "completion"} for o in _TIER_OPTS),
+             {"id": "tier:local", "label": "local agent", "kind": "local", "group": "local",
+              "mode": "agent"}]
+_GGUF_OPTS = [
+    {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local",
+     "group": "local", "modes": ["agent", "completion"]},
+    {"id": "local:/m/Nemotron-4B.gguf", "label": "Nemotron 4B", "kind": "local",
+     "group": "local", "modes": ["agent", "completion"]},
+]
+_HEADER_OPTS = [
+    {"id": "none", "label": "no model", "kind": "power", "group": "power"},
+    {"id": "on-demand", "label": "load when needed", "kind": "power", "group": "power"},
+    *_GGUF_OPTS,
+    *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
+]
 MODELS_VIEW = {
     "local": [{"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf",
                "label": "Qwen3 0.6B", "active": True},
@@ -424,14 +437,13 @@ MODELS_VIEW = {
     "cloud": {"configured": True, "routes": []},
     "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
+    "chat": {"mode": "agent", "modes": ["agent", "completion"]},
     "choices": {
-        "header": {"selected": "tier:ctx-local", "options": [
-            {"id": "none", "label": "no model", "kind": "power", "group": "power"},
-            *_TIER_OPTS, _AGENT_OPT]},
+        "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
         "planner": {"selected": "", "options": _TIER_OPTS},
         "coder": {"selected": "", "options": _TIER_OPTS},
-        "jobs": {"selected": "", "options": _TIER_OPTS},
-        "morning": {"selected": "tier:ctx-local", "options": [*_TIER_OPTS, _AGENT_OPT]},
+        "jobs": {"selected": "", "options": _JOB_OPTS},
+        "morning": {"selected": "tier:ctx-local", "options": _TIER_OPTS},
     },
 }
 model_frames: list[dict] = []
@@ -1176,14 +1188,22 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
-                                       "subscription.limit"):
+                                       "subscription.limit", "chat.mode"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
                     MODELS_VIEW["gguf"] = message["model"]
-                elif message["type"] == "model.select":
-                    MODELS_VIEW["selected"] = message["model"]
+                if message["type"] == "model.select":
                     MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
+                    # The gateway's rule: a GGUF runs both ways, anything else completes only.
+                    both = message["model"].startswith("local:")
+                    MODELS_VIEW["chat"]["modes"] = (
+                        ["agent", "completion"] if both else ["completion"])
+                    if not both:
+                        MODELS_VIEW["chat"]["mode"] = "completion"
+                if (message["type"] == "chat.mode"
+                        and message["mode"] in MODELS_VIEW["chat"]["modes"]):
+                    MODELS_VIEW["chat"]["mode"] = message["mode"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -3876,6 +3896,7 @@ def main() -> int:
         pickers = cdp.evaluate("[...document.querySelectorAll('#jobs-list select.job-model')]"
                                ".map(s => [s.closest('.job').querySelector('b').textContent,"
                                " s.value, [...s.options].map(o => o.value)])")
+        # A completion-mode job lists the completion tiers only: the agent tier is left out.
         if pickers != [["prospect-event", "tier:sonnet",
                         ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet",
                          "tier:opus"]]]:
@@ -3899,20 +3920,38 @@ def main() -> int:
             f"[...document.querySelector('{q}').options].map(o => o.value)" for q in sels) + "]")
         # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
         tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
-        with_agent = [tiers[0], "tier:local", *tiers[1:]]
-        if offered != [["none", *with_agent], ["", *tiers], ["", *tiers], with_agent]:
+        ggufs = ["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"]
+        if offered != [["none", "on-demand", *ggufs, *tiers[1:]], ["", *tiers], ["", *tiers],
+                       tiers]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
-        agent = cdp.evaluate("(() => { const o = document.querySelector("
-                             "'#model-select option[value=\"tier:local\"]');"
-                             " return [o.disabled, o.parentElement.label, o.title]; })()")
-        if agent != [True, "local", "an agent: it cannot answer without tools"]:
-            return fail(f"a tier the chat cannot run was not greyed in its group: {agent}")
-        gguf = cdp.evaluate("[[...document.querySelector('#gguf-select').options]"
-                            ".map(o => o.value), document.querySelector('#gguf-select').value,"
-                            " document.querySelector('.gguf-pick').hidden]")
-        if gguf != [["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"],
-                    "local:/m/Qwen3-0.6B-Q8_0.gguf", False]:
-            return fail(f"the GGUF menu beside the model did not show what is on disk: {gguf}")
+        disabled = cdp.evaluate("[...document.querySelectorAll('#model-select option,"
+                                " #coder-planner option, #coder-coder option,"
+                                " #direction-model option, #jobs-list select.job-model option')]"
+                                ".filter(o => o.disabled).length")
+        if disabled != 0:
+            return fail(f"a picker greyed {disabled} options instead of leaving them out")
+        local = cdp.evaluate("(() => { const s = document.querySelector('#model-select');"
+                             " return [s.value,"
+                             " [...s.querySelectorAll('optgroup[label=local] option')]"
+                             ".map(o => o.textContent)]; })()")
+        if local != [ggufs[0], ["Qwen3 0.6B", "Nemotron 4B"]]:
+            return fail(f"the header picker did not list the GGUFs on disk by name: {local}")
+        if cdp.evaluate("document.querySelector('#gguf-select')") is not None:
+            return fail("the separate GGUF menu is still on the page")
+
+        # The compose box's switch: both ways, each press one chat.mode message, and the button
+        # shows what the gateway answered with.
+        mode = ("(() => { const b = document.querySelector('#compose-mode');"
+                " return [b.textContent, b.getAttribute('aria-pressed'), b.disabled]; })()")
+        model_frames.clear()
+        if cdp.evaluate(mode) != ["agent", "true", False]:
+            return fail(f"the chat switch did not open on agent: {cdp.evaluate(mode)}")
+        for want_mode, want_state in (("completion", ["one completion", "false", False]),
+                                      ("agent", ["agent", "true", False])):
+            cdp.evaluate("document.querySelector('#compose-mode').click()")
+            state = until(lambda: cdp.evaluate(mode), lambda v, w=want_state: v == w, 5)
+            if state != want_state or model_frames[-1] != {"type": "chat.mode", "mode": want_mode}:
+                return fail(f"pressing the chat switch to {want_mode}: {state}, {model_frames}")
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"
@@ -3922,7 +3961,13 @@ def main() -> int:
         pick_in("#model-select", "tier:haiku")
         pick_in("#direction-model", "tier:opus")
         until(lambda: len(model_frames) >= 2, bool, 5)
-        pick_in("#gguf-select", "local:/m/Nemotron-4B.gguf")
+        # A model that only completes leaves the switch on completion, disabled with its
+        # reason.
+        only = until(lambda: cdp.evaluate(mode),
+                     lambda v: v == ["one completion", "false", True], 5)
+        if only != ["one completion", "false", True]:
+            return fail(f"a completion-only model left the chat switch usable: {only}")
+        pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
         until(lambda: len(model_frames) >= 3, bool, 5)
         if model_frames[:3] != [{"type": "model.select", "model": "tier:haiku"},
                                 {"type": "brief.model", "model": "tier:opus"},
@@ -3932,11 +3977,9 @@ def main() -> int:
         settled = until(lambda: cdp.evaluate(
             "[document.querySelector('#model-select').value,"
             " document.querySelector('#direction-model').value,"
-            " document.querySelector('#gguf-select').value,"
-            " document.querySelector('#model-select').disabled,"
-            " document.querySelector('#gguf-select').disabled]"),
-            lambda v: v[:3] == ["tier:haiku", "tier:opus", "local:/m/Nemotron-4B.gguf"], 5)
-        if settled != ["tier:haiku", "tier:opus", "local:/m/Nemotron-4B.gguf", False, False]:
+            " document.querySelector('#model-select').disabled]"),
+            lambda v: v == ["local:/m/Nemotron-4B.gguf", "tier:opus", False], 5)
+        if settled != ["local:/m/Nemotron-4B.gguf", "tier:opus", False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):
@@ -3948,6 +3991,13 @@ def main() -> int:
                 cdp.call("Page.captureScreenshot", format="png",
                          clip={**region, "scale": 1})["data"]))
         grab("header", "header")
+        cdp.evaluate("""(() => { const f = document.querySelector('#compose-form');
+          for (const b of document.querySelectorAll('#modes button[data-mode]')) {
+            if (f.getClientRects().length) break;
+            b.click();
+          }
+          f.scrollIntoView({block: 'center'}); })()""")
+        grab("compose", ".panel.chat")
         cdp.key("1", "Digit1", text="1")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "morning", 5)
         grab("morning", "#direction")

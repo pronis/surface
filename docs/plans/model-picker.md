@@ -33,24 +33,32 @@ model listed twice, and the greyed rows were options that picker could never run
   chat runs without tools (D.90, "ship without tools").
 - `background/tiers.toml` pairs a model with a runner. A (model, mode) pick maps back to
   the tier with that model and runner (ctx/claude-no-tools for one completion, omp/claude
-  for agent). A model with no tier for the chosen mode is left out of the list while that
-  mode is on.
+  for agent).
+- As built (2026-10-21, chosen by Claude while building, to check with the owner): the
+  header lists every model it can chat with in at least one mode, and the switch is
+  disabled with its reason when the picked model has only one (cloud and subscription
+  until chunk 4), so toggling never makes the picked model vanish. The Jobs, Coder, planner
+  and Morning pickers show one local option named after the loaded GGUF, since listing the
+  unloaded ones would offer models that cannot run there. The Coder lists agent tiers only,
+  so a model with only a ctx tier (deepseek-v4-pro, glm-5.3-flash) is not in its menu; the
+  lane's automatic choice still uses them.
 - Jobs store tier names in `background/jobs.toml` (`model = "ctx-local"`); a job's model
   pick rewrites only the model and keeps the runner.
 
 ## Chunks
 
-1. `choices.py`: options become models (each GGUF, each distinct cloud model, the
+1. [landed 2026-10-21] `choices.py`: options become models (each GGUF, each distinct cloud model, the
    subscription models), with unrunnable ones dropped; a `(model, mode) -> tier` resolver.
    Tests in `tests/test_choices.py`. Done-check: pytest passes, plus one test per picker that
    lists every option and asserts none is disabled.
-2. Gateway: `select_model` accepts a GGUF pick from the header (load it) and a model pick
+2. [landed 2026-10-21] Gateway: `select_model` accepts a GGUF pick from the header (load it) and a model pick
    from the others; a chat-mode setting kept beside the pick (`state_file`); routing in
    `sources.chat_frames` reads (model, mode). Done-check: pytest, plus a fake-gateway turn
    in each mode.
-3. Cockpit: drop the GGUF menu, add the compose-box switch, make `model-select.js` render
+3. [landed 2026-10-21] Cockpit: drop the GGUF menu, add the compose-box switch, make `model-select.js` render
    no disabled options. Done-check: `cockpit/check.sh` with the switch pressed both ways,
    plus a screenshot of the header.
 4. Agent mode for cloud and subscription in the chat (the new tool path). It gets its own
    session, after 1 to 3 have landed.
-5. Docs: the panel's `docs/*.md` page, and an addendum to D.90 in hai-os `DECISIONS.md`.
+5. [landed 2026-10-21] Docs: the D.90 addendum in hai-os `DECISIONS.md`; no hai-surface
+   docs page described the GGUF menu or greyed options.

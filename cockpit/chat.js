@@ -63,6 +63,7 @@ function send(frame) {
   const url = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/matrix";
   let token = qs.get("token") || "";
   try { token = localStorage.getItem("hai.token") || token; } catch { /* private window */ }
+  token = window.haiToken || token;
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     let settled = false;

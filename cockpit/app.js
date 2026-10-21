@@ -132,7 +132,8 @@ function readToken() {
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
-  return localStorage.getItem("hai.token") || "";
+  // The window hands its token as `window.haiToken`, never in the URL (hai_window.token_script).
+  return window.haiToken || localStorage.getItem("hai.token") || "";
 }
 
 const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));

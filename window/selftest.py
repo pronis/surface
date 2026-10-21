@@ -46,6 +46,8 @@ TITLE = "HAI OS avatar"
 SIZE = (240, round(240 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
 ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
 MARGIN = 24
+# The window's token in this run, distinct enough that finding it in a URL means a leak.
+TOKEN = "selftest-token-4f1c9a"
 DASHBOARD_SIZE = (1280, 800)
 # A 320x320 PNG of a flat colour lands well under this; the avatar's own shots
 # are 11-14 KB.
@@ -176,6 +178,7 @@ class StubGateway:
 
     def __init__(self):
         self.answers = []
+        self.tokens = []  # each page's first frame: how it signed in
         self._client = None
         self._all = []  # every live page: the orb's and the kept cockpit's
         self._server = socket.socket()
@@ -247,6 +250,8 @@ class StubGateway:
                 # those returned before the popup's own had arrived.
                 if message.get("type") in ("approval", "voice.hush", "dnd.set"):
                     self.answers.append(message)
+                elif list(message) == ["token"]:
+                    self.tokens.append(message["token"])
 
     @staticmethod
     def _take_frame(buf):
@@ -321,7 +326,7 @@ def main():
     gateway = StubGateway()
     url = (f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html"
            "?state=speaking&toast=Selftest+notification"
-           f"&gw=ws://127.0.0.1:{gateway.port}&token=selftest")
+           f"&gw=ws://127.0.0.1:{gateway.port}")
 
     # The window saves the cockpit's size on every configure-event; point it at
     # this run's own file so the check proves the write without touching
@@ -331,7 +336,7 @@ def main():
     # adds the owner's real token, and the page attaches the live terminals at
     # this run's size, resizing the owner's Claude Code tabs mid-session.
     token_file = state_file.parent / "token"
-    token_file.write_text("selftest")
+    token_file.write_text(TOKEN)
     cockpit_url = (f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
                    f"?gw=ws://127.0.0.1:{gateway.port}")
     # A scaled page, as on a HiDPI X screen: WebKit takes its devicePixelRatio
@@ -601,6 +606,14 @@ def main():
                             hai_window.TOAST_TITLE).stdout.split()
         check(bool(toast_ids), "the notification sent again opened a card again")
         t = geometry(toast_ids[0])
+        # Both pages signed in with the token file's token, and no URL the
+        # window loaded carried it: WebKit writes a page's load URL into the
+        # journal with every console message.
+        check(gateway.tokens.count(TOKEN) >= 2 and set(gateway.tokens) == {TOKEN},
+              "the orb and the cockpit signed in with the window's token: "
+              f"{len(gateway.tokens)} frames")
+        check(not [p for p in QuietHandler.paths if TOKEN in p],
+              "no page URL carried the token")
         QuietHandler.paths.clear()
         # The top of the stack: newest first.
         run("xdotool", "mousemove", "--sync", str(t["X"] + t["WIDTH"] // 2), str(t["Y"] + 20),

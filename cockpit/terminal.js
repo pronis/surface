@@ -71,7 +71,7 @@
   // Same source app.js reads, and in the same order: this script runs first, so
   // on a `?token=` load localStorage has not been written yet and the query
   // parameter is the only copy — app.js strips it from the URL a moment later.
-  const token = () => qs.get("token") || localStorage.getItem("hai.token") || "";
+  const token = () => window.haiToken || qs.get("token") || localStorage.getItem("hai.token") || "";
 
   const say = (msg, bad) => {
     status.textContent = msg;

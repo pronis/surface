@@ -173,23 +173,23 @@ def derive_cockpit_url(avatar_url):
     return None
 
 
-def with_token(url, token):
-    """`url` carrying `?token=…`, which is how the cockpit page is handed one.
+def token_script(token):
+    """Page script handing the cockpit token over as `window.haiToken`, or None.
 
-    The gateway takes the shared local token as the socket's first frame, and
-    a browser cannot set a header on a WebSocket — so `app.js` reads it off the
-    query string once, keeps it in `localStorage` and strips it back out of the
-    address. Nothing else ever puts it there, which left the cockpit inside
-    this window permanently unauthenticated: the socket closed on connect, and
-    the compose box cleared without sending anything. Reading the file the
-    sidecars already share is the window doing its own half of that handshake.
+    The gateway takes the token as the socket's first frame, and a browser
+    cannot set a header on a WebSocket, so the page needs the token itself.
+    It used to ride in the URL as `?token=`, and WebKit names the URL a page
+    was loaded with as the source of every console message the window writes
+    to the journal, so the token showed up in the journal. A missing token
+    hands nothing: an empty one would sign the socket in as nobody.
     """
-    if not token:
-        return url
-    parts = urllib.parse.urlsplit(url)
-    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-    query = [(k, v) for k, v in query if k != "token"] + [("token", token)]
-    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+    return f"window.haiToken = {json.dumps(token)};" if token else None
+
+
+def own_pages(*urls):
+    """WebKit URL patterns for the hosts this window's own pages come from."""
+    hosts = {urllib.parse.urlsplit(u)[:2] for u in urls if u}
+    return sorted(f"{scheme}://{host.rsplit(':', 1)[0]}/*" for scheme, host in hosts)
 
 
 def external_url(uri):
@@ -474,7 +474,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--token-file",
         default=env("HAI_TOKEN_FILE") or default_token_file(),
-        help="the cockpit's own token, handed to the page once as ?token=",
+        help="the cockpit's own token, handed to its pages as window.haiToken",
     )
     p.add_argument(
         "--dashboard-size",
@@ -692,8 +692,18 @@ def main(argv=None):
         decision.ignore()
         return True
 
+    # Only on this window's own hosts and only in the top frame, so neither a
+    # page navigated away to nor a frame inside the cockpit can read the token.
+    hand_token = token_script(read_token(args.token_file))
+    token_pages = own_pages(args.url, args.cockpit_url or derive_cockpit_url(args.url))
+
     def make_view():
-        view = WebKit2.WebView(web_context=context)
+        manager = WebKit2.UserContentManager()
+        if hand_token:
+            manager.add_script(WebKit2.UserScript.new(
+                hand_token, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                WebKit2.UserScriptInjectionTime.START, token_pages, None))
+        view = WebKit2.WebView(web_context=context, user_content_manager=manager)
         view.set_is_muted(args.mute)
         # The page records the microphone itself and sends the samples over the
         # socket it already holds (hai_surface/voice.py) — the same path the cockpit
@@ -1342,8 +1352,6 @@ def main(argv=None):
     # on the first open), rather than laying the cockpit out at the idle size —
     # it is a multi-panel layout that a 320x320 avatar window cannot show.
     cockpit_url = args.cockpit_url or derive_cockpit_url(args.url)
-    if cockpit_url:
-        cockpit_url = with_token(cockpit_url, read_token(args.token_file))
     # Two states, and only the second loads another page: the closed window —
     # an orb over its dock, which is where a notification lands and where a
     # sentence is typed or spoken — and the cockpit. There is no step in
@@ -1407,7 +1415,6 @@ def main(argv=None):
     # Both pages are loaded once and stay loaded: same document, same socket,
     # same conversation — growing must not drop the reply you were reading, and
     # closing must not drop the cockpit's terminals and Messages.
-    avatar_url = with_token(args.url, read_token(args.token_file))
 
     def set_full(on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""
@@ -1485,7 +1492,7 @@ def main(argv=None):
             # it says it again (the dock's height, its button, a waiting question).
             if stale:
                 loaded_at["orb"] = checkout_head()
-                orb_view.load_uri(avatar_url)
+                orb_view.load_uri(args.url)
             else:
                 orb_view.run_javascript(
                     "window.haiShown && window.haiShown()", None, None, None)
@@ -2107,10 +2114,8 @@ def main(argv=None):
     if args.exit_after > 0:
         GLib.timeout_add(int(args.exit_after * 1000), lambda: (Gtk.main_quit(), False)[1])
 
-    # The token is on the first load: the page's socket needs it, and the
-    # window is the only thing here that may read the file it lives in.
     loaded_at["orb"] = checkout_head()
-    orb_view.load_uri(avatar_url)
+    orb_view.load_uri(args.url)
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).

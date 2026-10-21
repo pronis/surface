@@ -478,7 +478,8 @@ function connect() {
   socket.onopen = () => {
     // A browser cannot set a header on a WebSocket, so the token goes as the
     // first frame — the form the gateway accepts for exactly this reason.
-    socket.send(JSON.stringify({ token: qs.get("token") || "" }));
+    // In the window the token is `window.haiToken`, kept out of the URL (hai_window.token_script).
+    socket.send(JSON.stringify({ token: window.haiToken || qs.get("token") || "" }));
     setLink("live");
     backoff = 500;
     showDnd(false);
@@ -626,7 +627,7 @@ export function attachLink() {
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without
   // credentials must not sit retrying a socket that will never answer.
-  if (qs.has("token") || qs.has("gw")) connect();
+  if (window.haiToken || qs.has("token") || qs.has("gw")) connect();
   else setLink("offline");
   // Everything the body is fed reaches the dock too, in one place: the socket
   // above, and a scripted `?events=` check, both go through this one function.

@@ -154,6 +154,7 @@ const LINK_SAFETY = [
 /** Owner choices a network offers at install (the row's `choices`), unticked unless said. */
 const CHOICE_LABELS = {
   "auto-request-media": "Also ask my phone to re-send old photos and videos WhatsApp no longer keeps (uses the phone's battery and data)",
+  "more-history": "Load the last 1000 messages of each chat instead of 50 (the first sync takes longer; a chat keeps the history it was linked with)",
 };
 const RELINK_NOTE = "Linking again and again can get an account flagged for spam and deactivated; WhatsApp has done this to bridge users. Use Sign in again only when the bridge has reported that it was logged out.";
 

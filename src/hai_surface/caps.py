@@ -18,10 +18,13 @@ on a running box (`hai_context.cloud.published_caps`, 2026-09-17).
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 from . import dreamfile
+
+logger = logging.getLogger(__name__)
 
 #: The order the panel shows them in, and the only names either file may carry.
 FIELDS = ("per_task_usd", "per_day_usd", "per_month_usd")
@@ -66,8 +69,15 @@ def read_overrides(dream_toml: str | Path) -> dict[str, dict[str, float]]:
     """
     try:
         document = dreamfile.load(dream_toml)
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as err:
+        # Unreadable is not absent: {} would run every level on its preset, which can
+        # sit above caps the owner lowered in the file that broke. Restates
+        # `trust.read_overrides` (commit bcb8d5e); change them together.
+        logger.error("caps: %s unreadable (%s); every level runs on the lowest caps",
+                     dream_toml, err)
+        return {dial: dict(PRESETS["observer"]) for dial in PRESETS}
     section = document.get("operator", {})
     section = section.get("budget") if isinstance(section, dict) else None
     if not isinstance(section, dict):

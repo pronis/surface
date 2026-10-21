@@ -46,6 +46,18 @@ def test_a_cleared_cap_goes_back_to_the_preset_and_leaves_no_section(tmp_path):
     assert path.read_text() == before
 
 
+def test_an_unreadable_dream_toml_gives_every_level_the_lowest_caps(tmp_path, caplog):
+    path = dream(tmp_path, body="[operator.budget.partner\nper_day_usd = ")
+    with caplog.at_level("ERROR"):
+        overrides = caps.read_overrides(path)
+    assert "unreadable" in caplog.text
+    assert set(overrides) == set(caps.PRESETS)
+    for dial in caps.PRESETS:
+        assert caps.caps_for(dial, overrides)["caps"] == {
+            "per_task_usd": 0.05, "per_day_usd": 0.25, "per_month_usd": 2.0}
+    assert caps.read_overrides(tmp_path / "absent.toml") == {}
+
+
 def test_one_levels_cap_never_moves_another(tmp_path):
     path = dream(tmp_path)
     caps.write_override(path, "partner", "per_day_usd", 4.0)

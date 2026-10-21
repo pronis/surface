@@ -1492,10 +1492,16 @@ def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
     assert kept.exists(), "the next write replaced the evidence"
 
 
-def test_the_old_shared_record_is_read_once_and_never_deleted():
+def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
     terminal.STATE_DIR.mkdir(parents=True)
     legacy = terminal.STATE_DIR / terminal.SESSIONS_FILE
-    legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
+    legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
+                                  "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
+    # The other box, rebooted onto an empty server: none of these tabs are its own.
+    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
+    assert terminal._records() == {}
+    # This box, with one of them still live: only that one is migrated.
+    monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert list(terminal._records()) == ["hai-cat-1"]
     terminal._forget("hai-cat-1")
     assert terminal._records() == {}, "the migration came back after the host file existed"

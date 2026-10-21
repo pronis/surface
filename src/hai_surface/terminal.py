@@ -891,12 +891,16 @@ def _records() -> dict[str, dict[str, Any]]:
     """What was open last time the cockpit was up on *this* box.
 
     Before this box has a file of its own, the old shared `sessions.json` is read
-    as its records, once, so the tabs open at the upgrade survive; it is never
-    deleted, and the first write creates the per-host file that replaces it.
+    for the sessions live on this box's tmux server only, so the tabs open at the
+    upgrade survive and the other box, rebooted onto an empty server, never
+    restores them; it is never deleted, and the first write replaces it.
     """
     found = _read_record_file(_host_records_file())
     if found is None:
-        found = _read_record_file(STATE_DIR / SESSIONS_FILE)
+        live = _list_sessions()
+        found = {name: record
+                 for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
+                 if name in live}
     return found or {}
 
 

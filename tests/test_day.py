@@ -11,8 +11,10 @@ NOW = datetime(2026, 10, 7, 21, 30).astimezone()
 
 @pytest.fixture(autouse=True)
 def no_real_browser(monkeypatch, tmp_path):
-    """Neither the owner's Brave history nor his live ActivityWatch: port 9 refuses."""
+    """Neither the owner's Brave history, his live ActivityWatch (port 9 refuses) nor the
+    identities his surface.env names: a shell that sourced it saw no commit as his."""
     monkeypatch.setenv("HAI_BRAVE_HISTORY", str(tmp_path / "no-brave" / "History"))
+    monkeypatch.delenv("HAI_GIT_AUTHORS", raising=False)
     monkeypatch.setattr(day, "AW_URL", "http://127.0.0.1:9/api/0")
 
 

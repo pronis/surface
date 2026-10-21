@@ -125,7 +125,7 @@ async def test_the_gateway_transcribes_without_recording_any_of_it(tmp_path, mon
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     log = SessionLog(str(tmp_path / "sessions.db"))
     gateway = Gateway(
-        Config(tokens={"gateway": "shared-local-token"}, host="127.0.0.1", port=0), log=log
+        Config(tokens={"cockpit": "shared-local-token"}, host="127.0.0.1", port=0), log=log
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
@@ -160,7 +160,7 @@ async def test_a_broken_recording_answers_with_an_error_rather_than_silence(tmp_
     from hai_surface.sessionlog import SessionLog
 
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
@@ -251,7 +251,7 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {final}")
 
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0, voice_double_shot=True),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0, voice_double_shot=True),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
@@ -302,7 +302,7 @@ async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch)
 
     monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
@@ -341,7 +341,7 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
 
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
@@ -385,7 +385,7 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
 
     gateway = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     assert gateway.config.voice_double_shot is False, "the default under test moved"
@@ -424,14 +424,14 @@ async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_
     monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
 
     cold = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "cold.db")),
     )
     async with cold.serve():
         assert cold._spare is None, "a process was loaded with prewarm off"
 
     warm = Gateway(
-        Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0, voice_prewarm=True),
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0, voice_prewarm=True),
         log=SessionLog(str(tmp_path / "warm.db")),
     )
     async with warm.serve():
@@ -459,7 +459,7 @@ async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
     from hai_surface.sessionlog import SessionLog
 
     log = SessionLog(str(tmp_path / "s.db"))
-    gateway = Gateway(Config(tokens={"gateway": "t"}, host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with connect(url, additional_headers={"x-hai-token": "t"}) as page:

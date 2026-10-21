@@ -63,7 +63,7 @@ def engine_bars(monkeypatch):
 @pytest.fixture
 async def running():
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"}, host="127.0.0.1", port=0),
         chat=chat_source(
             [
                 chunk("chatcmpl-abc"),
@@ -161,7 +161,7 @@ async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
 async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
     log = SessionLog()
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source(
             [
                 chunk("chatcmpl-abc"),
@@ -238,12 +238,12 @@ async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(runn
 
 
 async def test_an_approval_answer_with_no_resolver_configured_is_a_noop():
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     await gateway.resolve_approval({"id": "a1", "decision": "approve"})  # does not raise
 
 
 async def test_an_unknown_decision_never_reaches_the_resolver():
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     calls = []
     gateway._approvals = approval_resolver(calls)
     await gateway.resolve_approval({"id": "a1", "decision": "maybe"})
@@ -266,7 +266,7 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
 
 async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
     log = SessionLog()
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
@@ -281,7 +281,7 @@ async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
 
 async def test_a_client_can_list_and_replay_a_past_session():
     log = SessionLog()
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0), log=log)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
@@ -306,7 +306,7 @@ async def test_a_client_can_list_and_replay_a_past_session():
 
 
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
 
     async def broken(request):
         raise RuntimeError("upstream refused")
@@ -419,7 +419,7 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
     jobs_toml.write_text('[jobs.observe]\nrepo = "x"\nentrypoint = "o.py"\ntrigger = "idle"\n')
     dream_toml = tmp_path / "dream.toml"
     dream_toml.write_text('[operator.gates]\nafk_minutes = 10.0\ndial = "observer"\n')
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0,
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0,
                              dream_toml=str(dream_toml), jobs_toml=str(jobs_toml)))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -450,7 +450,7 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
 
     asked: list[int] = []
     monkeypatch.setattr(transcripts, "sessions", lambda limit: asked.append(limit) or [])
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
@@ -622,7 +622,7 @@ async def dial_answer(tmp_path, token: str, tokens: dict) -> tuple[dict, str]:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "dial.saved"
+    assert answer["name"] in ("dial.saved", "refused")
     local = tmp_path / "dream.local.toml"
     return answer["value"], local.read_text() if local.exists() else ""
 
@@ -632,7 +632,7 @@ async def test_the_agents_own_token_cannot_turn_the_dial(tmp_path, engine_bars):
     holds the surface token: it must not be able to loosen its own gate."""
     value, text = await dial_answer(tmp_path, "surface-secret",
                                     {"cockpit": TOKEN, "surface": "surface-secret"})
-    assert "may not turn the dial" in value["error"]
+    assert "may not send" in value["error"]
     assert text == "", "a refused click wrote the owner's overlay"
     assert engine_bars == []
 
@@ -671,7 +671,7 @@ async def test_the_agents_own_token_cannot_set_a_cap(tmp_path):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "cap", "field": "per_day_usd", "usd": 900}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert "may not set a cap" in answer["value"]["error"]
+    assert "may not send" in answer["value"]["error"]
     assert dream_toml.read_text() == original
     assert not (tmp_path / "cloud-caps.json").exists()
 
@@ -705,7 +705,7 @@ async def test_only_the_cockpit_stops_a_running_job(tmp_path):
                     return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
 
             refused = await ask("surface-secret")
-            assert "may not stop a job" in refused["error"]
+            assert "may not send" in refused["error"]
             assert child.poll() is None
             stopped = await ask(TOKEN)
             assert child.wait(5) == -15
@@ -744,7 +744,7 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
                 return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
 
         refused = await ask("surface-secret")
-        assert "may not start a job" in refused["error"]
+        assert "may not send" in refused["error"]
         assert not out.exists()
         started = await ask(TOKEN)
         assert "jobs" in started
@@ -777,7 +777,7 @@ async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
                 return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
 
         refused = await ask("surface-secret")
-        assert "may not shut HAI OS down" in refused["error"]
+        assert "may not send" in refused["error"]
         await asyncio.sleep(0.3)
         assert not out.exists()
         assert await ask(TOKEN) == {"stopping": True}
@@ -794,7 +794,8 @@ async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch)
     # No pane holds this process, so the terminal the message claims is dropped.
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
-    headers = {"x-hai-token": TOKEN}
+    # The hooks that send notify hold the agent's token, not the cockpit's.
+    headers = {"x-hai-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -819,7 +820,8 @@ async def test_a_notify_names_the_terminal_its_sender_runs_in(running, monkeypat
     import os
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {os.getpid(): "hai-claude-9"})
     _, url = running
-    headers = {"x-hai-token": TOKEN}
+    # The hooks that send notify hold the agent's token, not the cockpit's.
+    headers = {"x-hai-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -847,11 +849,11 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "morning"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "morning.read"
+    assert answer["name"] == ("morning.read" if allowed else "refused")
     if allowed:
         assert answer["value"]["owner"] == "Ada" and answer["value"]["mail"] == {}
     else:
-        assert "may not read the mail" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
@@ -870,12 +872,12 @@ async def test_only_the_cockpit_adds_a_mail_account(monkeypatch, token, allowed)
             await ws.send(json.dumps({"type": "mail.connect", "email": "me@x.org",
                                       "password": "pw"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "mail.connected"
+    assert answer["name"] == ("mail.connected" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"connected": True}
         assert asked == [{"type": "mail.connect", "email": "me@x.org", "password": "pw"}]
     else:
-        assert "may not add a mail account" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert asked == []
 
 
@@ -894,11 +896,11 @@ async def test_only_the_cockpit_marks_mail_read(monkeypatch, token, allowed):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.seen", "uid": "41"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "mail.marked"
+    assert answer["name"] == ("mail.marked" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"seen": True} and asked == [{"type": "mail.seen", "uid": "41"}]
     else:
-        assert "may not mark the mail read" in answer["value"]["error"] and asked == []
+        assert "may not send" in answer["value"]["error"] and asked == []
 
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
@@ -922,7 +924,7 @@ async def test_only_the_cockpit_reads_the_day_and_writes_the_journal(
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == answer_name
+    assert answer["name"] == (answer_name if allowed else "refused")
     if allowed:
         assert answer["value"] == {"stub": stub}
     else:
@@ -951,7 +953,7 @@ async def test_only_the_cockpit_reviews_and_archives_facts(
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == answer_name
+    assert answer["name"] == (answer_name if allowed else "refused")
     if allowed:
         assert "error" not in answer["value"]
     else:
@@ -988,13 +990,13 @@ async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "brief", "part": "dawn", "force": True}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "brief.read"
+    assert answer["name"] == ("brief.read" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"stub": "brief"}
         # The model is asked as the surface principal, never with the cockpit's own secret.
         assert asked == [("surface-secret", "dawn", True)]
     else:
-        assert "may not read the brief" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert asked == []
 
 
@@ -1012,12 +1014,12 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "brief.edit", "part": "dusk", "text": "Mine."}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "brief.read"
+    assert answer["name"] == ("brief.read" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"stub": "edited"}
         assert asked == [("dusk", "Mine.")]
     else:
-        assert "may not edit the brief" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert asked == []
 
 
@@ -1035,12 +1037,12 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.rank"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "mail.ranked"
+    assert answer["name"] == ("mail.ranked" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"keys": []}
         assert asked == [("surface-secret",)]
     else:
-        assert "may not rank the mail" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert asked == []
 
 
@@ -1065,13 +1067,13 @@ async def test_only_the_cockpit_reads_the_work_cache(monkeypatch, token, allowed
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "work"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "work.read"
+    assert answer["name"] == ("work.read" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"date": time.strftime("%Y-%m-%d"), "repos": {"a": "b"},
                                    "overall": ""}
         assert asked == [()]
     else:
-        assert "may not read the work" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert asked == []
 
 
@@ -1117,12 +1119,12 @@ async def test_only_the_cockpit_answers_a_suggested_event(tmp_path, monkeypatch,
             await ws.send(json.dumps({"type": "prospects.answer", "id": "e1",
                                       "status": "accepted"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "prospects.read"
+    assert answer["name"] == ("prospects.read" if allowed else "refused")
     stored = json.loads((tmp_path / "events.json").read_text())["e1"]["status"]
     if allowed:
         assert [e["id"] for e in answer["value"]["accepted"]] == ["e1"] and stored == "accepted"
     else:
-        assert "may not answer a suggestion" in answer["value"]["error"] and stored == "pending"
+        assert "may not send" in answer["value"]["error"] and stored == "pending"
 
 
 async def ask_over_the_socket(message, token=TOKEN):

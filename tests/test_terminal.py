@@ -1050,7 +1050,7 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
 
     log = SessionLog(str(tmp_path / "sessions.db"))
     gateway = Gateway(
-        Config(tokens={"gateway": "shared-local-token"}, host="127.0.0.1", port=0), log=log
+        Config(tokens={"cockpit": "shared-local-token"}, host="127.0.0.1", port=0), log=log
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"

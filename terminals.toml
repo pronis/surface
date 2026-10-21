@@ -121,7 +121,8 @@ argv = [
 cwd = "~/Documents/GitHub/hai-os"
 # HAI_POLICY_URL is the engine the hook asks, and the only reason it is written
 # here rather than derived is that this table is where a launcher's environment
-# is declared. HAI_TOKEN below is what authenticates that call as `surface`.
+# is declared. HAI_TOKEN below is what authenticates that call as `omp`, the
+# agents' own principal: it raises rows and may never answer them.
 env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000" }
 token_env = "HAI_TOKEN"
 

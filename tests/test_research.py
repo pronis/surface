@@ -136,7 +136,7 @@ TOKEN = "shared-local-token"
 
 @pytest.fixture
 async def running():
-    gateway = Gateway(Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         yield gateway, f"ws://127.0.0.1:{port}"

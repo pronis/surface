@@ -86,9 +86,9 @@ async def test_only_the_cockpit_lists_and_acts(tmp_path, monkeypatch, token, all
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "proposals.listed"
+    assert answer["name"] == ("proposals.listed" if allowed else "refused")
     if allowed:
         assert answer["value"] == LISTING
     else:
-        assert "may not" in answer["value"]["error"]
+        assert "may not send" in answer["value"]["error"]
         assert calls(seen) == []

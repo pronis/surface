@@ -449,11 +449,11 @@ async def test_a_coding_agent_cannot_read_or_answer_the_owners_conversations(url
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         for ask in ({"type": "inbox"}, {"type": "inbox.done", "id": 1, "how": "dismissed"}):
             await ws.send(json.dumps(ask))
-            answer = await frame(ws, lambda f: f.get("name") == "inbox.read")
-            assert "may not use the inbox" in answer["value"]["error"]
+            answer = await frame(ws, lambda f: f.get("name") == "refused")
+            assert "may not send" in answer["value"]["error"]
         await ws.send(json.dumps({"type": "inbox.open", "id": 1}))
-        answer = await frame(ws, lambda f: f.get("name") == "inbox.opened")
-        assert "may not open an app" in answer["value"]["error"]
+        answer = await frame(ws, lambda f: f.get("name") == "refused")
+        assert "may not send" in answer["value"]["error"]
     assert gateway.inbox.waiting_count() == 1
 
 

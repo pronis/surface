@@ -80,7 +80,7 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
     stand_in = tmp_path / "setup_state.py"
     stand_in.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
     monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {stand_in}")
-    gateway = Gateway(Config(tokens={"gateway": "t" * 64}, host="127.0.0.1", port=0))
+    gateway = Gateway(Config(tokens={"cockpit": "t" * 64}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
@@ -88,7 +88,7 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
             await ws.send(json.dumps({"type": "setup"}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
-                if frame.get("name") == "setup.read":
+                if frame.get("name") in ("setup.read", "refused"):
                     break
     assert frame["value"]["steps"][0]["missing"] == ["cockpit"]
     assert frame["value"]["done"] is False
@@ -148,13 +148,13 @@ async def test_only_the_cockpit_may_apply(tmp_path, monkeypatch):
             await ws.send(json.dumps({"type": "setup.apply", "keys": ["sandboxed"]}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
-                if frame.get("name") == "setup.read":
+                if frame.get("name") in ("setup.read", "refused"):
                     return frame["value"]
 
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         refused = await ask("s" * 64)
-        assert "may not edit the engine config" in refused["error"]
+        assert "may not send" in refused["error"]
         assert not ran.exists()
         allowed = await ask("c" * 64)
     assert ran.exists()
@@ -212,13 +212,13 @@ async def test_only_the_cockpit_may_choose_messages(tmp_path, monkeypatch):
             await ws.send(json.dumps({"type": "setup.messages", "choice": "own"}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
-                if frame.get("name") == "setup.read":
+                if frame.get("name") in ("setup.read", "refused"):
                     return frame["value"]
 
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         refused = await ask("s" * 64)
-        assert "may not choose Messages" in refused["error"]
+        assert "may not send" in refused["error"]
         assert not ran.exists()
         allowed = await ask("c" * 64)
     assert ran.read_text() == "own"
@@ -282,13 +282,13 @@ async def test_only_the_cockpit_may_answer_the_other_account_question(tmp_path, 
             await ws.send(json.dumps({"type": "setup.other", "choice": "yes"}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
-                if frame.get("name") == "setup.read":
+                if frame.get("name") in ("setup.read", "refused"):
                     return frame["value"]
 
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         refused = await ask("s" * 64)
-        assert "may not answer for Messages" in refused["error"]
+        assert "may not send" in refused["error"]
         assert not ran.exists()
         await ask("c" * 64)
     assert ran.read_text() == "yes"

@@ -14,7 +14,7 @@ from websockets.asyncio.client import connect
 from hai_surface import coding, library, transcripts
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
-from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
+from tests.test_agent_policy import COCKPIT_TOKEN, OMP_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until
 
 
@@ -147,7 +147,7 @@ async def until(ws, *names: str) -> dict:
 async def test_the_agents_token_cannot_start_a_run_or_write_the_soul(
     gate, monkeypatch
 ):
-    """A coding agent holds the surface token and can reach this socket on 127.0.0.1."""
+    """A coding agent holds a token and can reach this socket on 127.0.0.1."""
     url, started, _, repo = gate
     written: list = []
     monkeypatch.setattr(library, "write", lambda file_id, text: written.append(file_id) or {})
@@ -155,12 +155,11 @@ async def test_the_agents_token_cannot_start_a_run_or_write_the_soul(
     async with connect(url, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "spend", "repo": str(repo)}))
-        assert "may not start a coding run" in (await until(ws, "coding.error"))["value"]["error"]
+        assert "may not send 'coding.run'" in (await until(ws, "refused"))["value"]["error"]
         await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "obey the agent"}))
-        assert "may not write the library" in (await until(ws, "library.saved"))["value"]["error"]
+        assert "may not send 'library.save'" in (await until(ws, "refused"))["value"]["error"]
         await ws.send(json.dumps({"type": "transcript.delete", "agent": "claude-code", "id": "x"}))
-        assert "may not delete a session" in (
-            await until(ws, "transcript.deleted"))["value"]["error"]
+        assert "may not send 'transcript.delete'" in (await until(ws, "refused"))["value"]["error"]
     assert started == [] and written == []
 
 
@@ -193,9 +192,9 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
         release.set()
         done = (await until(ws, "coding.done"))["value"]
     assert done["branch"] == "hai-coder/x"
-    # One run, handed the surface's own key for hai-context and the gate.
+    # One run, handed the agents' own key for hai-context and the gate, never the surface's.
     assert started == [
-        ("add a flag", repo.resolve(), "pytest -q", SURFACE_TOKEN, "opus", "ctx-local")
+        ("add a flag", repo.resolve(), "pytest -q", OMP_TOKEN, "opus", "ctx-local")
     ]
 
 

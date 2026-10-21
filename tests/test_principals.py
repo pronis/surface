@@ -132,3 +132,103 @@ async def test_the_budget_poll_presents_the_surfaces_own_token(tmp_path):
 
     # Never the gateway's: a leaked surface token cannot drive hai-context's cloud lane.
     assert set(fake.bearers) == {f"Bearer {SURFACE_TOKEN}"}
+
+
+# ---- what a principal may send ----------------------------------------------------------
+
+
+def dispatched_kinds() -> set[str]:
+    """Every `type` `_on_client_message` acts on, read out of its own source."""
+    import ast
+    import inspect
+    import textwrap
+
+    from hai_surface import gateway as gw
+    from hai_surface import prospects_panel
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(gw.Gateway._on_client_message)))
+    kinds: set[str] = set(gw.INBOX_ACTIONS) | set(prospects_panel.WRITES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare) and getattr(node.left, "id", None) == "kind":
+            for right in node.comparators:
+                for const in ast.walk(right):
+                    if isinstance(const, ast.Constant) and isinstance(const.value, str):
+                        kinds.add(const.value)
+    return kinds
+
+
+def test_the_open_kinds_are_all_dispatched():
+    from hai_surface.gateway import ANY_PRINCIPAL
+
+    kinds = dispatched_kinds()
+    assert len(kinds) > 60 and "approval" in kinds and "layout.save" in kinds
+    assert ANY_PRINCIPAL < kinds
+
+
+@pytest.mark.parametrize("who", ["omp", SURFACE, GATEWAY])
+async def test_an_agent_token_sends_nothing_but_the_open_kinds(who):
+    from hai_surface.gateway import ANY_PRINCIPAL
+
+    answered = []
+
+    async def approvals(*args, **kwargs):
+        answered.append(args)
+        return {}
+
+    secret = f"{who}-secret"
+    gateway = Gateway(
+        Config(tokens={"cockpit": TOKEN, who: secret}, host="127.0.0.1", port=0),
+        chat=chat_source([]), approvals=approvals,
+    )
+    closed = sorted(dispatched_kinds() - ANY_PRINCIPAL)
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": secret}) as ws:
+            for kind in closed:
+                await ws.send(json.dumps({"type": kind, "id": "a1", "decision": "approve",
+                                          "always": True}))
+            refused = []
+            while len(refused) < len(closed):
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") == "refused":
+                    refused.append(frame["value"]["type"])
+
+    assert refused == closed
+    assert answered == []
+
+
+@pytest.mark.parametrize("who", ["omp", SURFACE])
+async def test_terminals_are_the_cockpits_alone(who):
+    secret = f"{who}-secret"
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, who: secret}, host="127.0.0.1", port=0),
+                      chat=chat_source([]))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        with pytest.raises(ConnectionClosed) as closed:
+            async with connect(f"ws://127.0.0.1:{port}/terminal",
+                               additional_headers={"x-hai-token": secret}) as ws:
+                await asyncio.wait_for(ws.recv(), 5)
+    assert closed.value.rcvd.code == 1008
+
+
+async def test_a_box_on_the_shared_token_alone_keeps_its_cockpit():
+    """Before install.sh mints the store, the page, the agents and the engine all hold the
+    one shared secret, read as `gateway`: there is no one to tell apart, and refusing it
+    would hide the setup card and the installer tab that are the way out."""
+    gateway = Gateway(Config(tokens={GATEWAY: TOKEN}, host="127.0.0.1", port=0),
+                      chat=chat_source([]))
+    assert gateway.owner(GATEWAY)
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as ws:
+            await ws.send(json.dumps({"type": "policy"}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                assert frame.get("name") != "refused"
+                if frame.get("name") == "policy.read":
+                    break
+    migrated = Gateway(Config(tokens={GATEWAY: TOKEN, "cockpit": "c"}, host="127.0.0.1", port=0),
+                       chat=chat_source([]))
+    assert not migrated.owner(GATEWAY) and migrated.owner("cockpit")

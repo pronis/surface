@@ -14,9 +14,13 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 DEFAULT_TOKEN_DIR = "~/.config/hai/tokens"
 # The engine (`jarvis serve`); the pre-migration shared secret authenticates as this one.
 GATEWAY = "gateway"
-# This sidecar as a client: the budget poll on hai-context, and the metered terminal
-# launcher's child, both call out under this name.
+# This sidecar as a client: the budget poll on hai-context and the engine calls.
 SURFACE = "surface"
+# The coding agents this sidecar starts (the `omp-hai` tab, a Coder panel run): their
+# own name, so a token an agent can read off its environment answers no approval and
+# reaches none of the cockpit's messages. Absent until install.sh mints it, and then
+# the agent's gate fails closed rather than borrowing another principal's secret.
+OMP = "omp"
 # The cockpit page's own socket, and the only principal this sidecar lends the engine
 # for changing the coding agent's gate (`sources.write_policy`).
 COCKPIT = "cockpit"

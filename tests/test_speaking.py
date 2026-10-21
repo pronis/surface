@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface.config import Config  # noqa: E402
+from hai_surface.config import COCKPIT, Config  # noqa: E402
 from hai_surface.gateway import Gateway, _Client, _SentenceSplitter, reply_text  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
 
@@ -83,7 +83,7 @@ def speaking_gateway(tmp_path, monkeypatch, **config) -> tuple[Gateway, Path]:
     log = tmp_path / "spoken.jsonl"
     monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(speaker_argv(log)))
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0, **config),
+        Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0, **config),
         chat=chat_source([
             chunk("chatcmpl-abc"),
             chunk("chatcmpl-abc", content="hi "),
@@ -236,7 +236,7 @@ async def test_the_orbs_stop_button_stops_it_without_the_microphone(tmp_path, mo
     await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
     await until(lambda: said(log))
 
-    await gateway._on_client_message(None, _Client(), json.dumps({"type": "voice.hush"}))
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps({"type": "voice.hush"}))
 
     stopped = await until(lambda: [m for m in said(log) if m.get("stop")])
     assert stopped == [{"stop": True}]
@@ -248,7 +248,7 @@ async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path,
     could talk. The turn itself must not fail."""
     monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(MUTE_SPEAKER))
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source([
             chunk("chatcmpl-abc"),
             chunk("chatcmpl-abc", content="hi there"),
@@ -277,7 +277,7 @@ def multi_sentence_gateway(tmp_path, monkeypatch, content_chunks: list[str]):
     frames += [chunk("chatcmpl-abc", content=piece) for piece in content_chunks]
     frames.append(chunk("chatcmpl-abc", finish="stop"))
     gateway = Gateway(
-        Config(tokens={"gateway": TOKEN}, host="127.0.0.1", port=0),
+        Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source(frames),
     )
     return gateway, log

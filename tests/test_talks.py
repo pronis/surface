@@ -123,5 +123,5 @@ async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, 
                        additional_headers={"x-hai-token": "surface-secret"}) as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps(message))
-        answer = await recv_until(ws, is_custom("talk.list"))
-    assert "may not" in answer["value"]["error"]
+        answer = await recv_until(ws, is_custom("refused"))
+    assert "may not send" in answer["value"]["error"]

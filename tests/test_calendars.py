@@ -167,16 +167,16 @@ async def test_only_the_cockpit_adds_or_removes_a_calendar(monkeypatch, token, a
     monkeypatch.setattr(calendars, "_download", lambda url: ICS.encode())
     asks = [{"type": "calendars.add", "name": "Work", "address": ADDRESS}]
     answer = await ask_over_the_socket(asks[0], token=test_gateway.TOKEN if allowed else token)
-    assert answer["name"] == "calendars.list"
+    assert answer["name"] == ("calendars.list" if allowed else "refused")
     assert TOKEN_IN_URL not in json.dumps(answer)
     if allowed:
         assert [c["name"] for c in answer["value"]["calendars"]] == ["Work"]
         return
-    assert "may not change the calendars" in answer["value"]["error"]
+    assert "may not send" in answer["value"]["error"]
     assert not calendars._file().exists()
     cal_id = keep()
     refused = await ask_over_the_socket({"type": "calendars.remove", "id": cal_id}, token=token)
-    assert "may not change the calendars" in refused["value"]["error"]
+    assert "may not send" in refused["value"]["error"]
     assert [c["id"] for c in calendars.listing()] == [cal_id]
 
 

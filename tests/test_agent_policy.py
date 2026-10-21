@@ -11,12 +11,13 @@ from websockets.asyncio.client import connect
 
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from hai_surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
 from tests.test_gateway import read_until
 
 SURFACE_TOKEN = "surface-secret"
 COCKPIT_TOKEN = "cockpit-secret"
+OMP_TOKEN = "omp-secret"
 POLICY = {"context": "autonomous", "bars": {"autonomous": "write"}, "rules": []}
 
 
@@ -32,7 +33,7 @@ def recorder(status: int = 200, body: dict | None = None):
 
 def config() -> Config:
     return Config(
-        tokens={GATEWAY: "g", SURFACE: SURFACE_TOKEN, COCKPIT: COCKPIT_TOKEN},
+        tokens={GATEWAY: "g", SURFACE: SURFACE_TOKEN, COCKPIT: COCKPIT_TOKEN, OMP: OMP_TOKEN},
         openjarvis_key=SURFACE_TOKEN,
         host="127.0.0.1",
         port=0,
@@ -95,14 +96,16 @@ async def ask(url: str, token: str, message: dict) -> dict:
         await ws.send(json.dumps(message))
         while True:
             frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
-            if frame.get("name") == "policy.read":
+            if frame.get("name") in ("policy.read", "refused"):
                 return frame["value"]
 
 
-async def test_any_principal_may_read_the_policy(gate):
+async def test_only_the_cockpit_reads_the_policy_here(gate):
+    """An agent reads its policy from the engine (`HAI_POLICY_URL`), never this socket."""
     url, _ = gate
 
-    assert await ask(url, SURFACE_TOKEN, {"type": "policy"}) == POLICY
+    assert await ask(url, COCKPIT_TOKEN, {"type": "policy"}) == POLICY
+    assert "may not send 'policy'" in (await ask(url, OMP_TOKEN, {"type": "policy"}))["error"]
 
 
 async def test_the_cockpit_changes_a_rule_and_the_bar_and_gets_the_new_policy(gate):
@@ -120,13 +123,14 @@ async def test_the_cockpit_changes_a_rule_and_the_bar_and_gets_the_new_policy(ga
 
 
 async def test_the_agents_own_token_cannot_borrow_the_cockpits_write(gate):
-    """omp-hai's child holds the surface token and can open this socket too."""
+    """omp-hai's child holds the omp token and can open this socket too."""
     url, writes = gate
 
-    for message in ({"type": "policy.rule", "tool": "bash", "decision": "allow"},
-                    {"type": "policy.bar", "bar": "destructive"}):
-        answer = await ask(url, SURFACE_TOKEN, message)
-        assert "may not change the agent policy" in answer["error"]
+    for token in (OMP_TOKEN, SURFACE_TOKEN):
+        for message in ({"type": "policy.rule", "tool": "bash", "decision": "allow"},
+                        {"type": "policy.bar", "bar": "destructive"}):
+            answer = await ask(url, token, message)
+            assert "may not send" in answer["error"]
     assert writes == []
 
 

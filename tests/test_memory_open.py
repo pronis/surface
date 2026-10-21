@@ -77,8 +77,8 @@ async def test_only_the_cockpit_opens_a_memory_store(monkeypatch, token, allowed
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "memory.open", "tier": "facts"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == "memory.opened"
+    assert answer["name"] == ("memory.opened" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"tier": "facts", "opened": "x"} and asked == ["facts"]
     else:
-        assert "may not open a memory store" in answer["value"]["error"] and asked == []
+        assert "may not send" in answer["value"]["error"] and asked == []

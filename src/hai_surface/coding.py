@@ -120,7 +120,7 @@ async def run(
 ) -> dict:
     """One `coder.py --goal` run; its JSON object back, or `CodingError`.
 
-    `token` is the surface's own credential, handed over as `HAI_TOKEN`: the omp
+    `token` is the agents' own credential (principal `omp`), handed over as `HAI_TOKEN`: the omp
     executor reaches its model through hai-context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
     the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;

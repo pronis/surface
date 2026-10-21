@@ -61,7 +61,7 @@ from hai_surface import (
 )
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
-from hai_surface.config import COCKPIT, SURFACE, Config, token_for
+from hai_surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config, token_for
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
@@ -77,6 +77,11 @@ CLIENT_QUEUE = 256
 # once the recording stops. It is a fraction of a second of work; past this the
 # process is not answering and the batch engine takes the utterance instead.
 STREAM_DRAIN_S = 5.0
+# Every message a token other than the cockpit's may send: the stream's own resync,
+# HAI OS's notices (machine/notify.py, the omp gate) and the engine's research tool.
+# Everything else is the owner's: an agent can read its own token off its environment,
+# so a kind left out of here is one no agent can send.
+ANY_PRINCIPAL = frozenset({"resync", "notify", "research.run"})
 # What the Inbox panel may ask; each is answered with the panel's whole view.
 INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
                  "inbox.reopen", "inbox.about")
@@ -475,6 +480,13 @@ class Gateway:
         # replayed run must not fire the cue or the toast its live twin did.
         return events + [{**self._view(ev, principal), "replay": True} for ev in self.state.feed]
 
+    def owner(self, principal: str | None) -> bool:
+        """The owner's page: the cockpit, or anyone on a box still on the one shared
+        secret, where every caller is `gateway` and none can be told apart."""
+        return principal == COCKPIT or (
+            principal == GATEWAY and set(self.config.tokens) == {GATEWAY}
+        )
+
     def stamp(self, ev: dict) -> dict:
         """Per-thread numbering: a consumer can tell a gap from a pause."""
         return self._seq.stamp(ev)
@@ -494,9 +506,14 @@ class Gateway:
             await matrix_tunnel.serve(connection, caller)
             return
         if (connection.request.path or "/").rstrip("/") == "/terminal":
+            # The cockpit's alone, like `/matrix`: a launch, an attach or a keystroke
+            # here reaches the owner's own tabs and the dialogs open in them.
+            if not self.owner(caller):
+                await connection.close(1008, "terminals are cockpit only")
+                return
             await terminal.serve(
                 connection,
-                token_for(self.config.tokens, SURFACE),
+                self.config.tokens.get(OMP, ""),
                 dream_toml=self.config.dream_toml,
                 # Logged, not emitted: a launch is accountability, and the
                 # AG-UI state has no place to fold it into. The session log is
@@ -593,6 +610,16 @@ class Gateway:
         if not isinstance(message, dict):
             return
         kind = message.get("type")
+        if not self.owner(client.principal) and kind not in ANY_PRINCIPAL:
+            logger.warning("refused %r from principal %r", kind, client.principal)
+            await connection.send(json.dumps(self.stamp(event(
+                AG.CUSTOM, self.translator.session_id, name="refused",
+                value={
+                    "type": kind,
+                    "error": f"principal {client.principal!r} may not send {kind!r}",
+                },
+            ))))
+            return
         if kind == "resync":
             client.desynced = True
             client.offer({"type": "RESYNC"})
@@ -1413,7 +1440,8 @@ class Gateway:
         thread = self.translator.session_id
         try:
             result = await coding.run(
-                goal, repo, check, token=self.config.openjarvis_key, planner=planner, coder=coder
+                goal, repo, check, token=self.config.tokens.get(OMP, ""), planner=planner,
+                coder=coder
             )
         except Exception as exc:  # noqa: BLE001 - a crashed lane must not kill the socket
             logger.warning("coding.run failed: %s", exc)

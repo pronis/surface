@@ -249,6 +249,9 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
    the page's own ground so a light-blue theme does not open a dark list. */
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
 .model-pick:has(.model-select:disabled) { opacity: .55; }
+/* The GGUF menu is a detail of the local tier, so it is the narrower of the two. */
+.gguf-pick { width: 96px; }
+.gguf-pick[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating pulses, and another
    process holding the card is amber. Hover text is the title (tip.js). */

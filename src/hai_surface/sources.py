@@ -652,9 +652,21 @@ async def chat_frames(
             yield frame
         return
     if picked.startswith(choices.TIER):
-        async for frame in claude_frames(
-            config, request, picked.removeprefix(choices.TIER), transport=transport
-        ):
+        tier = picked.removeprefix(choices.TIER)
+        from hai_surface import coding  # coding -> terminal -> sources: a cycle at import time
+        listed = next((t for t in await asyncio.to_thread(coding.tiers)
+                       if t.get("name") == tier), {})
+        if choices.tier_kind(listed) == "cloud":
+            # Only the gateway may drive a cloud model, so a cloud tier's chat turn takes the
+            # escalation lane, on the route that serves the tier's model (choices.route_for).
+            purpose = choices.route_for(listed, await cloud_options(config, transport=transport))
+            if not purpose:
+                raise RuntimeError(f"no hai-context route serves {listed.get('model')}; "
+                                   f"the {tier} turn was not sent")
+            async for frame in cloud_frames(config, request, purpose, transport=transport):
+                yield frame
+            return
+        async for frame in claude_frames(config, request, tier, transport=transport):
             yield frame
         return
     headers = {"Accept": "text/event-stream"}

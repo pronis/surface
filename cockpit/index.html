@@ -87,9 +87,10 @@ try {
          every thread on the page and to the orb's own turns, so it belongs where
          the face and the mic are, not inside one layout's Talk panel. Inside this
          strip rather than beside it — the strip is anchored to the face's left
-         edge and grows leftwards, so it needs no offset of its own. The local
-         entries are the GGUFs on disk (picking one restarts the backend onto
-         it); the cloud entries are hai-context's pinned escalation purposes. -->
+         edge and grows leftwards, so it needs no offset of its own. Its entries
+         are the tiers every picker lists (choices.py); the small menu before it
+         is which GGUF on disk llama-server loads, a power choice, not a model:
+         picking one restarts the backend onto it. -->
     <!-- Wrapped, so the caret is drawn rather than the platform's own: a bare
          <select> in this header is the one control on the page rendered by the
          OS instead of by the theme, and it shows. The span's ::after is the
@@ -98,6 +99,10 @@ try {
          from the card itself: asking would wake it. Its text is set by app.js. -->
     <span id="gpu-dot" class="gpu-dot" role="img" data-state="off"
           title="GPU: no reading yet" aria-label="GPU: no reading yet"></span>
+    <span class="model-pick gguf-pick" hidden>
+      <select id="gguf-select" class="model-select" title="Which GGUF the local model loads"
+              aria-label="Which GGUF the local model loads"></select>
+    </span>
     <span class="model-pick">
       <select id="model-select" class="model-select" title="Which model answers"
               aria-label="Which model answers">

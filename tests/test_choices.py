@@ -19,7 +19,8 @@ LOCAL = [
      "name": "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf", "active": False},
 ]
 CLOUD = {"configured": True, "local_only": False,
-         "routes": [{"id": "cloud:reason", "purpose": "reason", "model": "deepseek/v4"}]}
+         "routes": [{"id": "cloud:reason", "purpose": "reason", "model": "deepseek/v4"},
+                    {"id": "cloud:cheap", "purpose": "cheap", "model": "deepseek/flash"}]}
 TIERS = [
     {"name": "ctx-local", "runner": "ctx", "model": "local", "use_for": "", "plans": True},
     {"name": "local", "runner": "omp", "model": "hai/hai-local", "use_for": "", "plans": False},
@@ -28,6 +29,7 @@ TIERS = [
     {"name": "ctx-flash", "runner": "ctx", "model": "deepseek/flash", "use_for": "", "plans": True},
     {"name": "openrouter-coder", "runner": "omp", "model": "x/coder", "use_for": "",
      "plans": False},
+    {"name": "ctx-coder", "runner": "ctx", "model": "x/unrouted", "use_for": "", "plans": True},
 ]
 
 
@@ -48,26 +50,48 @@ def test_every_picker_has_options_and_each_option_says_what_it_is(consumer):
         assert option["id"] or option.get("disabled")
 
 
-def test_each_picker_offers_its_own_slice_of_the_same_three_sources():
-    assert ids("header") == [
-        "none", "on-demand", *(m["id"] for m in LOCAL), "cloud:reason", "tier:haiku", "tier:opus"]
-    # An omp agent cannot promise not to write, so it never plans.
-    assert ids("planner") == ["tier:ctx-local", "tier:haiku", "tier:opus", "tier:ctx-flash"]
-    assert ids("coder") == ids("jobs") == [f"tier:{t['name']}" for t in TIERS]
-    # Morning's brief runs as the surface, which hai-context lets escalate for nothing.
-    assert ids("morning") == ["local", "tier:haiku", "tier:opus", "tier:ctx-flash"]
+def usable(consumer: str, **kw) -> list[str]:
+    return [o["id"] for o in options(consumer, **kw) if not o.get("disabled")]
 
 
-def test_a_privacy_locked_cloud_is_one_disabled_row_not_a_route():
+def test_every_picker_lists_the_same_tiers_and_greys_what_it_cannot_run():
+    tiers = [f"tier:{t['name']}" for t in TIERS]
+    # The owner's ask (2026-10-21): one list everywhere; the header adds its power choices.
+    assert ids("header") == ["none", "on-demand", *tiers]
+    for consumer in ("planner", "coder", "jobs", "morning"):
+        assert ids(consumer) == tiers, consumer
+    # An omp agent cannot promise not to write, so it never plans; nor can it answer
+    # without tools, so the chat and Morning cannot run it.
+    assert usable("planner") == ["tier:ctx-local", "tier:haiku", "tier:opus", "tier:ctx-flash",
+                                 "tier:ctx-coder"]
+    assert usable("coder") == usable("jobs") == tiers
+    # A cloud tier chats only on a hai-context route serving its model (ctx-flash is "cheap").
+    assert usable("header") == ["none", "on-demand", "tier:ctx-local", "tier:haiku", "tier:opus",
+                                "tier:ctx-flash"]
+    # The brief may not escalate, so Morning has no cloud tier.
+    assert usable("morning") == ["tier:ctx-local", "tier:haiku", "tier:opus"]
+    hints = {o["id"]: o["hint"] for o in options("header") if o.get("disabled")}
+    assert hints == {"tier:local": "an agent: it cannot answer without tools",
+                     "tier:openrouter-coder": "an agent: it cannot answer without tools",
+                     "tier:ctx-coder": "no hai-context route serves this model"}
+
+
+def test_privacy_mode_greys_every_tier_that_leaves_the_box_where_it_would_chat():
     locked = {**CLOUD, "configured": False, "local_only": True}
-    row = next(o for o in options("header", cloud=locked) if o["kind"] == "cloud")
-    assert row["disabled"] and row["label"] == "cloud · off (privacy mode)"
+    assert usable("header", cloud=locked) == ["none", "on-demand", "tier:ctx-local"]
+    assert usable("morning", cloud=locked) == ["tier:ctx-local"]
+    # A coding run's cloud tier goes through hai-context, which refuses it itself.
+    assert usable("coder", cloud=locked) == usable("coder")
 
 
-def test_the_header_names_a_gguf_as_a_model_and_ticks_the_on_demand_one():
+def test_the_local_tier_is_the_one_completion_on_the_loaded_gguf():
+    assert choices.local_tier(TIERS) == "tier:ctx-local"
+    assert choices.local_tier([t for t in TIERS if t["name"] != "ctx-local"]) == ""
+
+
+def test_the_on_demand_choice_is_ticked_when_it_is_on():
     listed = choices.model_options("header", local=LOCAL, cloud=CLOUD, tiers=[], on_demand=True)
-    labels = [o["label"] for o in listed]
-    assert "✓ Qwen3 0.6B" in labels and "Nemotron 3 Nano 4B" in labels
+    assert [o["label"] for o in listed] == ["no model", "✓ load when needed"]
 
 
 def test_an_unknown_picker_is_refused():
@@ -143,6 +167,11 @@ def test_a_job_that_was_given_the_local_tier_keeps_its_direct_request(monkeypatc
 
 FAKE_LANE = """\
 import json, os, sys
+if "--list-tiers" in sys.argv:
+    print(json.dumps({"tiers": [{"name": "haiku", "runner": "claude", "model": "haiku"},
+                                {"name": "ctx-flash", "runner": "ctx", "model": "deepseek/flash"},
+                                {"name": "ctx-coder", "runner": "ctx", "model": "x/unrouted"}]}))
+    sys.exit(0)
 prompt = sys.stdin.read()
 tier = sys.argv[sys.argv.index("--ask") + 1]
 print(json.dumps({"ok": True, "text": "answered " + tier + ": " + prompt, "tier": tier,
@@ -174,8 +203,8 @@ def ledger(local_only: bool = False) -> httpx.MockTransport:
         200, json={"configured": True, "local_only": local_only, "routes": []}))
 
 
-async def turn(cfg: Config, transport=None) -> list[dict]:
-    request = {"model": "tier:haiku", "messages": [{"role": "user", "content": "hi"}]}
+async def turn(cfg: Config, transport=None, tier: str = "haiku") -> list[dict]:
+    request = {"model": f"tier:{tier}", "messages": [{"role": "user", "content": "hi"}]}
     return [f async for f in sources.chat_frames(cfg, request, transport=transport or ledger())]
 
 
@@ -209,6 +238,25 @@ async def test_the_limit_refuses_once_a_window_reaches_it_and_says_which(lane, t
     await turn(cfg)  # the share is known only after this call
     with pytest.raises(RuntimeError, match=r"5-hour window is at 62%.*your 50% limit"):
         await turn(cfg)
+
+
+
+async def test_a_cloud_tier_chats_by_escalating_on_the_route_that_serves_its_model(lane, tmp_path):
+    seen = []
+
+    def answer(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"configured": True, "local_only": False,
+                                             "routes": CLOUD["routes"]})
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "via cloud"}}]})
+    # The lane is never run: only the gateway may drive a cloud model, and it escalates.
+    frames = await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-flash")
+    assert frames[0]["choices"][0]["delta"]["content"] == "via cloud"
+    assert seen[0].headers["x-hai-escalate"] == "cheap"
+    assert seen[0].headers["authorization"] == "Bearer g"
+    with pytest.raises(RuntimeError, match="no hai-context route serves x/unrouted"):
+        await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-coder")
 
 
 async def test_a_window_that_has_reset_is_unknown_not_the_old_figure(lane, tmp_path):
@@ -271,12 +319,26 @@ async def test_a_subscription_pick_is_kept_across_a_restart_and_a_local_pick_cle
     assert gateway()._pick == ""
 
 
-async def test_only_a_subscription_tier_may_be_picked_for_the_header(gateway):
+async def test_only_a_tier_that_answers_without_tools_may_be_picked_for_the_header(gateway):
     first = gateway()
-    for bad in ("tier:openrouter-coder", "tier:ctx-flash", "tier:nothing"):
+    for bad in ("tier:openrouter-coder", "tier:local", "tier:ctx-coder", "tier:nothing"):
         with pytest.raises(ValueError):
             await first.select_model(_Client(COCKPIT), {"model": bad})
     assert first._pick == ""
+    await first.select_model(_Client(COCKPIT), {"model": "tier:ctx-flash"})
+    assert first._pick == "tier:ctx-flash"
+
+
+async def test_the_local_tier_in_the_header_is_the_engine_chat_not_a_kept_pick(
+        gateway, monkeypatch):
+    async def loaded():
+        return "/m/Qwen3-0.6B-Q8_0.gguf"
+    monkeypatch.setattr("hai_surface.models.loaded_model", loaded)
+    first = gateway()
+    await first.select_model(_Client(COCKPIT), {"model": "tier:haiku"})
+    menu = await first.select_model(_Client(COCKPIT), {"model": "tier:ctx-local"})
+    assert first._pick == "" and choices.read_pick("header") == ""
+    assert menu["selected"] == menu["choices"]["header"]["selected"] == "tier:ctx-local"
 
 
 async def test_the_menu_carries_every_pickers_list_and_morning_keeps_its_own_pick(gateway):
@@ -287,12 +349,15 @@ async def test_the_menu_carries_every_pickers_list_and_morning_keeps_its_own_pic
     assert set(menu["choices"]) == set(choices.CONSUMERS)
     assert menu["choices"]["morning"]["selected"] == "tier:opus"
     assert menu["choices"]["header"]["selected"] == menu["selected"]
-    with pytest.raises(ValueError):
-        await first.select_morning_model(_Client(COCKPIT), {"model": "cloud:reason"})
+    for bad in ("cloud:reason", "tier:ctx-flash"):
+        with pytest.raises(ValueError):
+            await first.select_morning_model(_Client(COCKPIT), {"model": bad})
     with pytest.raises(PermissionError):
         await first.select_morning_model(_Client(SURFACE), {"model": "local"})
     await first.select_morning_model(_Client(COCKPIT), {"model": "local"})
     assert choices.read_pick("morning") == ""
+    # No Morning pick shows as the local tier, which is the request the brief always sent.
+    assert (await first.model_menu())["choices"]["morning"]["selected"] == "tier:ctx-local"
 
 
 def test_only_the_cockpit_sets_the_subscription_limit(gateway):

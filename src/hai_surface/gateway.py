@@ -1001,22 +1001,28 @@ class Gateway:
         # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
         # by llama-server's alias, which matches no path on disk and would mark nothing.
         loaded = await models.loaded_model()
-        local = models.local_models(loaded or active)
+        local = [{**m, "label": choices.short_model(m["name"])}
+                 for m in models.local_models(loaded or active)]
+        gguf = next((m["id"] for m in local if m["active"]), "")
+        tiers = await asyncio.to_thread(coding.tiers)
+        # No pick is the engine chat on the loaded GGUF, which the list names as the local
+        # one-completion tier: one list everywhere, so the header has no GGUF rows of its own.
         if self._pick:
             selected = self._pick
         elif loaded == models.NONE:
             selected = models.NONE
         else:
-            selected = next((m["id"] for m in local if m["active"]), "")
+            selected = choices.local_tier(tiers) or gguf
         on_demand = models.on_demand()
-        tiers = await asyncio.to_thread(coding.tiers)
         try:
-            morning_pick = choices.read_pick("morning") or choices.LOCAL
+            morning_pick = choices.read_pick("morning")
         except choices.ChoiceError as exc:
             logger.warning("the saved Morning model is unreadable (%s); showing local", exc)
-            morning_pick = choices.LOCAL
+            morning_pick = ""
+        if morning_pick in ("", choices.LOCAL):
+            morning_pick = choices.local_tier(tiers) or choices.LOCAL
         return {"local": local, "cloud": cloud, "selected": selected, "active": active,
-                "on_demand": on_demand,
+                "gguf": gguf, "on_demand": on_demand,
                 # Every picker's list, from one place (choices.py); the page keeps what each
                 # picker holds itself except the two the gateway holds.
                 "choices": {
@@ -1047,8 +1053,13 @@ class Gateway:
                 )
             self._keep_pick(models.CLOUD_PREFIX + purpose)
         elif choice.startswith(choices.TIER):
-            await self._tier_named(choice, runners=("claude",))
-            self._keep_pick(choice)
+            listed = await self._tier_named(choice, runners=("claude", "ctx"))
+            if choices.tier_kind(listed) == "cloud" and not choices.route_for(
+                    listed, await sources.cloud_options(self.config)):
+                raise ValueError(f"no hai-context route serves {listed.get('model')}")
+            # The local one-completion tier is the engine chat itself, tools and memory
+            # included, so picking it is no pick at all; any other answers by `--ask`.
+            self._keep_pick("" if choices.tier_kind(listed) == "local" else choice)
         elif choice == models.ON_DEMAND:
             # A toggle, not a pick: which model answers stays what it was.
             await models.set_on_demand(not models.on_demand())
@@ -1064,13 +1075,14 @@ class Gateway:
             self._keep_pick("")
         return await self.model_menu()
 
-    async def _tier_named(self, choice: str, *, runners: tuple[str, ...]) -> None:
+    async def _tier_named(self, choice: str, *, runners: tuple[str, ...]) -> dict:
         """A `tier:` pick must name a tier the lane lists, run by one of `runners`."""
         name = choice.removeprefix(choices.TIER)
         listed = next((t for t in await asyncio.to_thread(coding.tiers)
                        if t.get("name") == name), None)
         if listed is None or listed.get("runner") not in runners:
             raise ValueError(f"no tier {name!r} that answers here")
+        return listed
 
     async def select_morning_model(self, client: _Client, message: dict) -> dict:
         """The Morning page's model: `local` or a tier, kept for its next write (brief.py)."""
@@ -1080,7 +1092,9 @@ class Gateway:
         if choice != choices.LOCAL:
             if not choice.startswith(choices.TIER):
                 raise ValueError(f"{choice!r} is not a model Morning can use")
-            await self._tier_named(choice, runners=("claude", "ctx"))
+            listed = await self._tier_named(choice, runners=("claude", "ctx"))
+            if choices.tier_kind(listed) == "cloud":
+                raise ValueError("the brief may not escalate, so Morning has no cloud model")
         choices.write_pick("morning", "" if choice == choices.LOCAL else choice)
         return await self.model_menu()
 

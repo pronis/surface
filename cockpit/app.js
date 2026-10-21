@@ -62,7 +62,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   history: $("history"), historyCount: $("history-count"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), headMic: $("head-mic"), headEdit: $("head-edit"),
-  headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
+  headTheme: $("head-theme"), modelSelect: $("model-select"), ggufSelect: $("gguf-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
@@ -1517,6 +1517,34 @@ function renderModels() {
   if (!value) return;
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";
+  renderGguf(value);
+}
+
+/* Which GGUF llama-server holds: the box's power state, beside the model menu rather than
+   in it, so the menu is the same tier list every picker shows. Hidden with no GGUF on disk. */
+function renderGguf(value) {
+  const menu = el.ggufSelect;
+  if (!menu) return;
+  const local = value.local || [];
+  menu.parentElement.hidden = !local.length;
+  menu.replaceChildren();
+  if (!value.gguf) {
+    const off = document.createElement("option");
+    off.value = "";
+    off.textContent = "unloaded";
+    menu.append(off);
+  }
+  for (const m of local) {
+    const option = document.createElement("option");
+    option.value = m.id;
+    option.textContent = m.label || m.name;
+    option.title = m.name;
+    menu.append(option);
+  }
+  menu.value = value.gguf || "";
+  menu.disabled = false;
+  const live = local.find((m) => m.id === value.gguf);
+  menu.title = live ? `Loaded: ${live.name}` : "No GGUF loaded";
 }
 
 if (el.modelSelect) {
@@ -1528,6 +1556,15 @@ if (el.modelSelect) {
       socket.send(JSON.stringify({ type: "model.select", model: id }));
     },
   });
+}
+
+if (el.ggufSelect) {
+  el.ggufSelect.onchange = () => {
+    const id = el.ggufSelect.value;
+    if (!id || !socket || socket.readyState !== WebSocket.OPEN) return;
+    el.ggufSelect.disabled = true;
+    socket.send(JSON.stringify({ type: "model.select", model: id }));
+  };
 }
 
 // -- the dock's two lines ---------------------------------------------------

@@ -1,15 +1,15 @@
 """One list of what may answer, for every picker in the cockpit.
 
 The header, the Coder's two menus, the Background panel's per-job menu and the Morning
-page's each used to build their own list from their own source. They are one question
-asked of three sources (the GGUFs on disk, hai-context's cloud routes, the coding lane's
-tiers) with a different slice wanted, so the slice is the only thing that differs here.
+page's all list the same thing: the tiers of background/tiers.toml, in the same order with
+the same names (the owner asked for one list everywhere, 2026-10-21). What differs per
+picker is only which tiers it can run; the others show greyed with the reason.
 
-An option's `id` says what picking it does: `local:<path>` loads a GGUF, `cloud:<purpose>`
-escalates through hai-context, `tier:<name>` runs a tier of background/tiers.toml, and the
-header's two power choices are `none` and `on-demand`. `kind` is what the option IS:
-`local`, `cloud` or `subscription` (a tier on the owner's Claude subscription, which is the
-one path that is not metered by the cloud caps).
+An option's `id` says what picking it does: `tier:<name>` runs that tier, and the header's
+two power choices are `none` and `on-demand`. Which GGUF llama-server loads is not a model
+choice but the box's power state, so it has its own small menu beside the header's.
+`kind` is what the option IS: `local`, `cloud` or `subscription` (a tier on the owner's
+Claude subscription, the one path not metered by the cloud caps).
 """
 
 from __future__ import annotations
@@ -58,24 +58,64 @@ def tier_label(tier: dict) -> str:
     return f"{name} · {'one completion' if tier.get('runner') == 'ctx' else 'agent'}"
 
 
-def _tier_option(tier: dict) -> dict:
-    return {"id": TIER + str(tier["name"]), "label": tier_label(tier), "kind": tier_kind(tier),
-            "hint": str(tier.get("use_for") or "")}
+def _tier_option(tier: dict, unfit: str = "") -> dict:
+    option = {"id": TIER + str(tier["name"]), "label": tier_label(tier), "kind": tier_kind(tier),
+              "hint": unfit or str(tier.get("use_for") or "")}
+    if unfit:
+        option["disabled"] = True
+    return option
+
+
+def local_tier(tiers: list[dict]) -> str:
+    """The id of the one-completion tier on the loaded GGUF, or "": in the header it is the
+    engine chat itself, and on the Morning page the request the brief always sent."""
+    found = next((t for t in tiers if isinstance(t, dict) and t.get("runner") == "ctx"
+                  and tier_kind(t) == "local"), None)
+    return TIER + str(found["name"]) if found else ""
+
+
+def route_for(tier: dict, cloud: dict) -> str:
+    """The hai-context purpose whose route is this tier's model, or "". Only the gateway may
+    drive a cloud model, so a cloud tier answers chat by escalating on that purpose, which
+    keeps the escalation lane's provenance filter in front of it."""
+    model = str(tier.get("model") or "").removeprefix("hai/")
+    return next((str(r["purpose"]) for r in cloud.get("routes") or []
+                 if r.get("model") == model), "")
+
+
+def unfit(consumer: str, tier: dict, cloud: dict) -> str:
+    """Why this picker cannot run this tier, or "" when it can. Every picker lists every
+    tier (the owner wants one list everywhere); a tier that cannot serve shows greyed."""
+    if consumer == "planner" and not tier.get("plans"):
+        return "cannot plan: an agent that cannot promise not to write"
+    if consumer not in ("header", "morning"):
+        return ""
+    kind = tier_kind(tier)
+    if tier.get("runner") == "omp":
+        return "an agent: it cannot answer without tools"
+    if kind != "local" and cloud.get("local_only"):
+        return "off in privacy mode: the turn would leave this box"
+    if kind == "cloud" and consumer == "morning":
+        return "the brief may not escalate: hai-context lets only the chat drive a cloud model"
+    if kind == "cloud" and not cloud.get("configured"):
+        return "the cloud lane is off (no key)"
+    if kind == "cloud" and not route_for(tier, cloud):
+        return "no hai-context route serves this model"
+    return ""
 
 
 def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[dict],
                   on_demand: bool = False) -> list[dict]:
-    """The options one picker offers, in the order it shows them.
-
-    The header offers everything (it is the chat's model); the Coder's planner only the
-    tiers that may plan (an omp agent cannot promise not to write); the Coder's coder and
-    the Background panel's jobs every tier; Morning the local model and the tiers that can
-    answer with no tools. Morning offers no cloud route: hai-context lets only the gateway
-    escalate for any purpose, and the page's brief runs as the surface.
+    """The options one picker offers, in the order it shows them: the tiers of
+    background/tiers.toml, the same list in every picker (D.90), each greyed with the reason
+    where that picker cannot run it. The header adds its two power choices; which GGUF is
+    loaded is the header's own small menu (the `local` list of the gateway's answer), not a
+    model here. `local` is accepted so every caller passes the same three sources.
     """
     if consumer not in CONSUMERS:
         raise ChoiceError(f"no picker named {consumer!r}")
     tiers = [t for t in tiers if isinstance(t, dict) and t.get("name")]
+    options = []
     if consumer == "header":
         options = [
             {"id": models.NONE, "label": "no model", "kind": "power", "hint": ""},
@@ -84,28 +124,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
              "hint": "Unload the local models after a few idle minutes; the next request "
                      "loads them again"},
         ]
-        for m in local:
-            options.append({"id": m["id"], "kind": "local", "hint": m["name"],
-                            "label": ("✓ " if on_demand and m.get("active") else "")
-                            + short_model(m["name"])})
-        routes = cloud.get("routes") or []
-        if routes and not cloud.get("configured"):
-            options.append({"id": "", "kind": "cloud", "disabled": True, "hint": "",
-                            "label": "cloud · off (privacy mode)" if cloud.get("local_only")
-                            else "cloud · off (no key)"})
-        elif routes:
-            options += [{"id": r["id"], "kind": "cloud", "hint": "",
-                         "label": f"{r['purpose']} · {r['model']}"} for r in routes]
-        # Only the subscription: a header turn answers with no tools, and the other tiers
-        # are agents or already listed above as the model and the cloud routes.
-        options += [_tier_option(t) for t in tiers if tier_kind(t) == "subscription"]
-    elif consumer == "morning":
-        options = [{"id": LOCAL, "label": "local model", "kind": "local",
-                    "hint": "hai-local through hai-context, as the page always ran"}]
-        options += [_tier_option(t) for t in tiers
-                    if t.get("runner") in ("claude", "ctx") and tier_kind(t) != "local"]
-    else:
-        options = [_tier_option(t) for t in tiers if consumer != "planner" or t.get("plans")]
+    options += [_tier_option(t, unfit(consumer, t, cloud)) for t in tiers]
     for option in options:
         option["group"] = option["kind"] if option["kind"] in KINDS else "power"
     return options

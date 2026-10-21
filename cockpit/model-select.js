@@ -1,22 +1,21 @@
 /* The one model picker. The header, the Coder's two menus, the Background panel's per-job
    menu and the Morning page's are all this: `mount(select, consumer, {...})` fills a
    <select> from the options the gateway sent for that consumer (src/hai_surface/choices.py),
-   and keeps it filled when a fresh list arrives.
+   and keeps it filled when a fresh list arrives. Every picker gets the same tiers; one it
+   cannot run comes disabled, with the reason as its hint, and stays in its group.
 
      <- CUSTOM models.list  {choices: {header|planner|coder|jobs|morning:
                                          {options:[{id,label,kind,group,hint,disabled}], selected}}}
 
-   An option's id says what picking it does: `local:<path>`, `cloud:<purpose>`, `tier:<name>`,
-   or the header's `none` / `on-demand`. What a pick does is the caller's `onpick`; this module
+   An option's id says what picking it does: `tier:<name>`, or the header's `none` /
+   `on-demand`. What a pick does is the caller's `onpick`; this module
    draws and never sends. `feedModels` is called by app.js on every models.list. Every value is
    untrusted network input, so nothing here uses innerHTML. */
 
 let store = {};
 const mounted = new Set();
-// The subscription first for the Coder, as it always was; the header lists the models it
-// can load before the lanes that leave the box.
-const ORDER = { header: ["local", "cloud", "subscription"], morning: ["local", "subscription", "cloud"] };
-const DEFAULT_ORDER = ["subscription", "local", "cloud"];
+// One order everywhere, the subscription always last (the owner, 2026-10-21).
+const ORDER = ["local", "cloud", "subscription"];
 
 export const tierName = (id) => (id.startsWith("tier:") ? id.slice(5) : id);
 
@@ -44,16 +43,15 @@ function paint(m) {
     return;
   }
   const groups = {};
-  const order = ORDER[consumer] || DEFAULT_ORDER;
   for (const o of listed) {
     const option = node("option", o.label);
     option.value = o.id;
     if (o.hint) option.title = o.hint;
     if (o.disabled) option.disabled = true;
-    if (o.group === "power" || o.disabled) { select.append(option); continue; }
+    if (o.group === "power") { select.append(option); continue; }
     (groups[o.group] ||= []).push(option);
   }
-  for (const name of order) {
+  for (const name of ORDER) {
     if (!groups[name]) continue;
     const box = node("optgroup");
     box.label = name;

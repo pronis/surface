@@ -406,30 +406,32 @@ jobs_frames: list[dict] = []
 #: choices.py's lists per picker). `model_frames` is every picker request the page sent; the fake
 #: applies model.select and brief.model so the next answer shows the pick.
 _TIER_OPTS = [
-    {"id": "tier:ctx-local", "label": "local · one completion", "kind": "local", "group": "local"},
     {"id": "tier:haiku", "label": "haiku", "kind": "subscription", "group": "subscription"},
+    {"id": "tier:ctx-local", "label": "local · one completion", "kind": "local", "group": "local"},
     {"id": "tier:sonnet", "label": "sonnet", "kind": "subscription", "group": "subscription"},
+    {"id": "tier:ctx-flash", "label": "glm-5.3-flash · one completion", "kind": "cloud",
+     "group": "cloud"},
     {"id": "tier:opus", "label": "opus", "kind": "subscription", "group": "subscription"},
 ]
+#: An omp agent, which the chat cannot run: listed greyed, in its own group.
+_AGENT_OPT = {"id": "tier:local", "label": "local · agent", "kind": "local", "group": "local",
+              "disabled": True, "hint": "an agent: it cannot answer without tools"}
 MODELS_VIEW = {
-    "local": [], "cloud": {"configured": True, "routes": []},
-    "selected": "local:/m/Qwen3-0.6B-Q8_0.gguf",
+    "local": [{"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf",
+               "label": "Qwen3 0.6B", "active": True},
+              {"id": "local:/m/Nemotron-4B.gguf", "name": "Nemotron-4B.gguf",
+               "label": "Nemotron 4B", "active": False}],
+    "cloud": {"configured": True, "routes": []},
+    "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "choices": {
-        "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": [
+        "header": {"selected": "tier:ctx-local", "options": [
             {"id": "none", "label": "no model", "kind": "power", "group": "power"},
-            {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local",
-             "group": "local"},
-            {"id": "cloud:reason", "label": "reason · deepseek/v4", "kind": "cloud",
-             "group": "cloud"},
-            {"id": "tier:haiku", "label": "haiku", "kind": "subscription",
-             "group": "subscription"}]},
+            *_TIER_OPTS, _AGENT_OPT]},
         "planner": {"selected": "", "options": _TIER_OPTS},
         "coder": {"selected": "", "options": _TIER_OPTS},
         "jobs": {"selected": "", "options": _TIER_OPTS},
-        "morning": {"selected": "local", "options": [
-            {"id": "local", "label": "local model", "kind": "local", "group": "local"},
-            *_TIER_OPTS[1:]]},
+        "morning": {"selected": "tier:ctx-local", "options": [*_TIER_OPTS, _AGENT_OPT]},
     },
 }
 model_frames: list[dict] = []
@@ -1177,7 +1179,9 @@ class Handler(BaseHTTPRequestHandler):
                                        "subscription.limit"):
                 if message["type"] != "models":
                     model_frames.append(message)
-                if message["type"] == "model.select":
+                if message["type"] == "model.select" and message["model"].startswith("local:"):
+                    MODELS_VIEW["gguf"] = message["model"]
+                elif message["type"] == "model.select":
                     MODELS_VIEW["selected"] = message["model"]
                     MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
                 if message["type"] == "brief.model":
@@ -3873,7 +3877,8 @@ def main() -> int:
                                ".map(s => [s.closest('.job').querySelector('b').textContent,"
                                " s.value, [...s.options].map(o => o.value)])")
         if pickers != [["prospect-event", "tier:sonnet",
-                        ["tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"]]]:
+                        ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet",
+                         "tier:opus"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
         # A job that calls no model says so, in place of a picker that would mislead.
         nomodel = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-nomodel')]"
@@ -3892,11 +3897,22 @@ def main() -> int:
         sels = ("#model-select", "#coder-planner", "#coder-coder", "#direction-model")
         offered = cdp.evaluate("[" + ",".join(
             f"[...document.querySelector('{q}').options].map(o => o.value)" for q in sels) + "]")
-        if offered != [["none", "local:/m/Qwen3-0.6B-Q8_0.gguf", "cloud:reason", "tier:haiku"],
-                       ["", "tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"],
-                       ["", "tier:haiku", "tier:sonnet", "tier:opus", "tier:ctx-local"],
-                       ["local", "tier:haiku", "tier:sonnet", "tier:opus"]]:
+        # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
+        tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
+        with_agent = [tiers[0], "tier:local", *tiers[1:]]
+        if offered != [["none", *with_agent], ["", *tiers], ["", *tiers], with_agent]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
+        agent = cdp.evaluate("(() => { const o = document.querySelector("
+                             "'#model-select option[value=\"tier:local\"]');"
+                             " return [o.disabled, o.parentElement.label, o.title]; })()")
+        if agent != [True, "local", "an agent: it cannot answer without tools"]:
+            return fail(f"a tier the chat cannot run was not greyed in its group: {agent}")
+        gguf = cdp.evaluate("[[...document.querySelector('#gguf-select').options]"
+                            ".map(o => o.value), document.querySelector('#gguf-select').value,"
+                            " document.querySelector('.gguf-pick').hidden]")
+        if gguf != [["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"],
+                    "local:/m/Qwen3-0.6B-Q8_0.gguf", False]:
+            return fail(f"the GGUF menu beside the model did not show what is on disk: {gguf}")
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"
@@ -3906,15 +3922,21 @@ def main() -> int:
         pick_in("#model-select", "tier:haiku")
         pick_in("#direction-model", "tier:opus")
         until(lambda: len(model_frames) >= 2, bool, 5)
-        if model_frames[:2] != [{"type": "model.select", "model": "tier:haiku"},
-                                {"type": "brief.model", "model": "tier:opus"}]:
-            return fail(f"the header and Morning picks sent the wrong messages: {model_frames}")
+        pick_in("#gguf-select", "local:/m/Nemotron-4B.gguf")
+        until(lambda: len(model_frames) >= 3, bool, 5)
+        if model_frames[:3] != [{"type": "model.select", "model": "tier:haiku"},
+                                {"type": "brief.model", "model": "tier:opus"},
+                                {"type": "model.select", "model": "local:/m/Nemotron-4B.gguf"}]:
+            return fail(f"the header, Morning and GGUF picks sent the wrong messages: "
+                        f"{model_frames}")
         settled = until(lambda: cdp.evaluate(
             "[document.querySelector('#model-select').value,"
             " document.querySelector('#direction-model').value,"
-            " document.querySelector('#model-select').disabled]"),
-            lambda v: v[:2] == ["tier:haiku", "tier:opus"], 5)
-        if settled != ["tier:haiku", "tier:opus", False]:
+            " document.querySelector('#gguf-select').value,"
+            " document.querySelector('#model-select').disabled,"
+            " document.querySelector('#gguf-select').disabled]"),
+            lambda v: v[:3] == ["tier:haiku", "tier:opus", "local:/m/Nemotron-4B.gguf"], 5)
+        if settled != ["tier:haiku", "tier:opus", "local:/m/Nemotron-4B.gguf", False, False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):

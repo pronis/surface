@@ -102,6 +102,15 @@ async def test_the_token_may_arrive_as_the_first_message(running):
         assert first["type"] == AG.STATE_SNAPSHOT
 
 
+async def test_a_frame_over_the_librarys_one_mebibyte_is_accepted(running):
+    """A pasted screenshot is one frame; the default cap closed the socket (1009)."""
+    _, url = running
+    async with connect(url, max_size=None) as ws:
+        await ws.send(json.dumps({"type": "auth", "token": TOKEN, "pad": "x" * 2_000_000}))
+        first = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert first["type"] == AG.STATE_SNAPSHOT
+
+
 async def test_a_bearer_header_authenticates_too(running):
     _, url = running
     async with connect(url, additional_headers={"authorization": f"Bearer {TOKEN}"}) as ws:

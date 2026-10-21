@@ -240,6 +240,10 @@ class _VoiceUtterance:
         self.over_budget = False
 
 
+#: Largest websocket frame accepted: the paste limit plus base64 and JSON framing.
+MAX_FRAME_BYTES = 16 * 2**20
+
+
 class Gateway:
     """Fans one translated AG-UI stream out to every attached body."""
 
@@ -2295,4 +2299,6 @@ class Gateway:
     def serve(self):
         """Async context manager yielding the running server."""
         self._prewarm()
-        return serve(self.handler, self.config.host, self.config.port)
+        # A pasted image is allowed up to 10 MiB (terminal.py); websockets' default
+        # 1 MiB cap closed the socket on an ordinary screenshot, and base64 adds a third.
+        return serve(self.handler, self.config.host, self.config.port, max_size=MAX_FRAME_BYTES)

@@ -51,6 +51,14 @@ VARIANTS = {
     "no-dawn-bg": ".dawn,body[data-phase] .dawn{background:var(--layer-1)!important}",
     "bg-scroll": "main{background-attachment:scroll!important}",
     "no-radius": "body{border-radius:0!important;overflow:visible!important}",
+    # The focused journal freezes the ring (morning.js typing()); these blur it so the
+    # idle leg prices the ring's frames, with and without the paint under it.
+    "ring": "JS:document.activeElement.blur();",
+    "ring-flat": "JS:document.activeElement.blur();const f=document.createElement('style');"
+                 "f.textContent=`*,*::before,*::after{background:none!important;"
+                 "box-shadow:none!important;backdrop-filter:none!important;filter:none!important;"
+                 "text-shadow:none!important}html,body{background:#0b1114!important}`;"
+                 "document.head.append(f);",
     "small-canvas": "JS:const c=document.getElementById('dawn-ring');c.width=300;c.height=300;",
 }
 

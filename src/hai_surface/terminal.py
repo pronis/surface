@@ -893,7 +893,11 @@ def _records() -> dict[str, dict[str, Any]]:
     Before this box has a file of its own, the old shared `sessions.json` is read
     for the sessions live on this box's tmux server only, so the tabs open at the
     upgrade survive and the other box, rebooted onto an empty server, never
-    restores them; it is never deleted, and the first write replaces it.
+    restores them; it is never deleted.
+
+    The migration is written as this box's file the moment it is read: the live
+    filter only means something while the tabs are live, and waiting for the
+    next tab change lost every tab to a reboot that came first.
     """
     found = _read_record_file(_host_records_file())
     if found is None:
@@ -901,6 +905,7 @@ def _records() -> dict[str, dict[str, Any]]:
         found = {name: record
                  for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
                  if name in live}
+        _write_records(found)
     return found or {}
 
 

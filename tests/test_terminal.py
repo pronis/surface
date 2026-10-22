@@ -1497,12 +1497,24 @@ def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
     legacy = terminal.STATE_DIR / terminal.SESSIONS_FILE
     legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
                                   "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
-    # The other box, rebooted onto an empty server: none of these tabs are its own.
-    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
-    assert terminal._records() == {}
     # This box, with one of them still live: only that one is migrated.
     monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert list(terminal._records()) == ["hai-cat-1"]
+    # Then a reboot before any tab opened or closed: the migrated tab is still there.
+    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
+    assert list(terminal._records()) == ["hai-cat-1"], "the reboot dropped the migrated tab"
     terminal._forget("hai-cat-1")
     assert terminal._records() == {}, "the migration came back after the host file existed"
     assert legacy.exists()
+
+
+def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch):
+    terminal.STATE_DIR.mkdir(parents=True)
+    (terminal.STATE_DIR / terminal.SESSIONS_FILE).write_text(
+        json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
+    # The other box, rebooted onto an empty server: none of these tabs are its own.
+    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
+    assert terminal._records() == {}
+    # A fresh tab of its own later takes the same name; the old record stays out.
+    monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
+    assert terminal._records() == {}

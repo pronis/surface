@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 
-from hai_surface import brief
+from hai_surface import brief, runs
 from hai_surface.config import SURFACE, Config, token_for
 
 
@@ -29,6 +29,10 @@ def main() -> int:
         return 1
     print(f"work-summary: {len(out['repos'])} repositories summarised, "
           f"the reflection {'kept' if evening.get('cached') else 'written'}")
+    if out.get("written"):
+        runs.report(f"Work summary written for {', '.join(out['written'])}")
+    if not evening.get("cached"):
+        runs.report("The evening reflection is written")
     return 0
 
 

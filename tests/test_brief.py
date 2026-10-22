@@ -346,8 +346,9 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     assert out["repos"] == {"hai-os/hai-surface": "Start with the gate.",
                             "loci": "deploy 2026-10-07"}
     assert out["overall"] == "Start with the gate." and "error" not in out
+    assert out["written"] == ["hai-os/hai-surface", "loci"]
     later = EVENING.replace(hour=19)
-    assert brief.work("tok", later) == out and len(box) == 2  # cached
+    assert brief.work("tok", later) == {**out, "written": []} and len(box) == 2  # cached
     # A new commit in one repository re-runs that one and the day, nothing else.
     repos[1] = _repo("loci", ["deploy 2", "deploy 2026-10-07"])
     brief.work("tok", later.replace(hour=20))

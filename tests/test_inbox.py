@@ -645,7 +645,8 @@ async def test_the_job_leaves_a_thread_still_moving_for_the_next_run(box, monkey
     box.take(note("Signal", "Ana", "hi"))
     monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 5.0)  # conftest zeroes it
     monkeypatch.setattr(inbox, "chat", lambda *a: pytest.fail("drafted a moving thread"))
-    assert await _job().run(box, "t") == 1
+    # Passed over, so not counted: the count is what the quiet Activity row reports.
+    assert await _job().run(box, "t") == 0
     assert waiting(box)[0]["draft"] is None
 
 

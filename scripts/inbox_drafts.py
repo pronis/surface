@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from hai_surface import gateway, inbox
+from hai_surface import gateway, inbox, runs
 from hai_surface.config import SURFACE, Config, token_for
 
 
@@ -21,16 +21,21 @@ async def run(box: inbox.Inbox, token: str) -> int:
     """How many threads were drafted. A failed draft is filed on its thread and is not
     retried; a thread still moving is left for the next run."""
     tried: set[int] = set()
+    drafted = 0
     while (job := box.next_draft(collected=True, skip=tried)) is not None:
         tried.add(job["id"])
         if job["quiet_s"] >= gateway.INBOX_SETTLE_S:
             await inbox.draft_thread(box, job, token)
-    return len(tried)
+            drafted += 1
+    return drafted
 
 
 def main() -> int:
     token = token_for(Config.from_env().tokens, SURFACE)
-    print(f"inbox-drafts: {asyncio.run(run(inbox.Inbox(), token))} waiting threads looked at")
+    drafted = asyncio.run(run(inbox.Inbox(), token))
+    print(f"inbox-drafts: {drafted} waiting threads drafted")
+    if drafted:
+        runs.report(f"Inbox: {drafted} thread(s) drafted (a failed one offers Try again)")
     return 0
 
 

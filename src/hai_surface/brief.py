@@ -579,6 +579,7 @@ def work(token: str, now: datetime | None = None) -> dict:
         repos = day.commits(day.code_root(), day.midnight(now))
         of, texts = dict(kept.get("of") or {}), dict(kept.get("repos") or {})
         error = None
+        written: list[str] = []
         for r in repos:
             sig = _signature(r["subjects"])
             if of.get(r["repo"]) == sig and texts.get(r["repo"]):
@@ -597,6 +598,7 @@ def work(token: str, now: datetime | None = None) -> dict:
                     break
             if text:
                 of[r["repo"]], texts[r["repo"]] = sig, text
+                written.append(r["repo"])
         live = {r["repo"] for r in repos}
         texts = {k: v for k, v in texts.items() if k in live}
         of = {k: v for k, v in of.items() if k in live}
@@ -613,7 +615,7 @@ def work(token: str, now: datetime | None = None) -> dict:
         entry = {"of": of, "repos": texts, "overall": overall,
                  "overall_of": whole if overall else None}
         _put(date, "work", entry)
-    return {"date": date, "repos": texts, "overall": overall,
+    return {"date": date, "repos": texts, "overall": overall, "written": written,
             **({"error": error} if error else {})}
 
 

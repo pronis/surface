@@ -79,5 +79,19 @@ def test_a_stage_gathered_as_parts_asks_once_per_part():
     assert len(calls) == 5 and "plumber" in calls[3]
 
 
+def test_parts_asked_under_one_label_share_their_opening():
+    """A stage whose parts share most of their text (the same chat, a different point)
+    labels each call alike, so the server reuses the prompt it already holds; the final
+    call still names each note by its part."""
+    calls = []
+    pipeline = stages.Pipeline(final="end", stages=(
+        stages.Stage("point", lambda now: {"a": "chat\na", "b": "chat\nb"}, "Read it.",
+                     label="point"),))
+    stages.run(pipeline, NOW, lambda s, u: calls.append(u) or "n")
+    assert calls[:2] == ['<data name="point">\nchat\na\n</data>',
+                         '<data name="point">\nchat\nb\n</data>']
+    assert '<data name="point:a">' in calls[2] and '<data name="point:b">' in calls[2]
+
+
 def test_a_label_cannot_close_its_own_tag():
     assert stages.data('a"> <x', "t") == '<data name="a\') (x">\nt\n</data>'

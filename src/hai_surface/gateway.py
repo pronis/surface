@@ -86,8 +86,9 @@ ANY_PRINCIPAL = frozenset({"resync", "notify", "research.run"})
 INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
                  "inbox.reopen", "inbox.about")
 # How long a conversation must stay quiet before its reply is drafted, so a burst
-# of messages is answered once rather than once per message.
-INBOX_SETTLE_S = 5.0
+# of messages is answered once rather than once per message. A draft is several model
+# calls, so one wasted on a message the next second replaced costs the owner a wait.
+INBOX_SETTLE_S = float(os.environ.get("HAI_INBOX_SETTLE_S") or 15.0)
 # The notice map (`Gateway._matrix_notices`) kept across restarts: entries this old
 # or beyond this many (oldest first) are dropped.
 NOTICE_KEEP_S = 7 * 86400
@@ -1768,21 +1769,30 @@ class Gateway:
     async def inbox_replies_once(self) -> int:
         """Close each waiting bridged thread whose room's newest message is the owner's
         own and newer than the thread's last incoming one (he answered on his phone or
-        in Messages). Pushes only when something closed: a push on a plain look would
-        make the cockpit read again, which is the loop 860afc4 ended."""
-        closed = 0
+        in Messages), with that message as its reply. A thread reading dismissed first
+        (opening a chat to answer reads it) becomes a reply the same way. Each look also
+        keeps the room's newest messages for the card, so his answer shows on his side.
+        Pushes only when something changed: a push on a plain look would make the
+        cockpit read again, which is the loop 860afc4 ended."""
+        closed, changed = 0, False
         try:
-            rooms = await asyncio.to_thread(self.inbox.waiting_rooms)
-            for thread, path, last_at in rooms:
+            waiting = await asyncio.to_thread(self.inbox.waiting_rooms)
+            dismissed = await asyncio.to_thread(self.inbox.dismissed_rooms)
+            for (thread, path, last_at), close in [
+                    *((r, self.inbox.replied_elsewhere) for r in waiting),
+                    *((r, self.inbox.replied_after_reading) for r in dismissed)]:
                 room = matrix_notify.room_of(path)
-                newest = (await matrix_notify.history(room, 5) or [None])[-1] if room else None
-                if (newest and newest.get("from_me") and newest.get("at", 0) > last_at
-                        and await asyncio.to_thread(
-                            self.inbox.replied_elsewhere, thread, last_at)):
+                told = await matrix_notify.history(room, inbox.CONTEXT_MESSAGES) if room else []
+                if not told:
+                    continue
+                changed |= await asyncio.to_thread(self.inbox.save_history, thread, told)
+                newest = told[-1]
+                if (newest.get("from_me") and newest.get("at", 0) > last_at
+                        and await asyncio.to_thread(close, thread, last_at, newest["text"])):
                     closed += 1
         except (OSError, sqlite3.Error) as exc:
             logger.warning("inbox: reply check stopped: %s", exc)
-        if closed:
+        if closed or changed:
             await self._inbox_push()
         return closed
 

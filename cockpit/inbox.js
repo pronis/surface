@@ -20,7 +20,8 @@
    hands it to inboxChanged, which asks again. A refused request answers
    {error}, shown on the note line.
    View: {waiting, threads:[{id, app, who, state, priority, messages:[{at, text,
-   from_me?}], draft, drafting, edited, draft_error, stale, replied_text,
+   from_me?, who?}], draft, notes:[{point, note, from:[message]}], drafting, edited, draft_error,
+   stale, replied_text,
    first_at, last_at, open:{kind, cinny?}}], apps:[{name, on, draft, installed,
    messaging, seen, last_at}], people:[str], draft_enabled}
    Message text comes from strangers — textContent only, never innerHTML. */
@@ -201,7 +202,7 @@ function messages(thread) {
   const list = node("ol", "inbox-msgs");
   for (const m of thread.messages || []) {
     const li = node("li", "inbox-msg" + (m.from_me ? " me" : ""));
-    const who = node("span", "inbox-msg-who", m.from_me ? "You" : thread.who);
+    const who = node("span", "inbox-msg-who", m.from_me ? "You" : m.who || thread.who);
     const when = node("time", "inbox-msg-when", ago(m.at));
     li.append(node("div", "inbox-msg-head"), node("p", "inbox-msg-text", m.text));
     li.firstChild.append(who, when);
@@ -240,6 +241,29 @@ function aboutLine(thread) {
   return box;
 }
 
+/* What the draft understood: one line per point the other side raised, with the
+   model's reading of it, so the owner can check the reply covers each one and see
+   what an unclear reference most likely means. Model text — textContent only. */
+function notesFor(thread) {
+  const more = node("details", "inbox-notes");
+  more.append(node("summary", null, `Notes for you: ${thread.notes.length}`));
+  more.title = "Each point the draft answers, and what the local model took it to mean.";
+  const list = node("ul");
+  for (const n of thread.notes) {
+    const li = node("li");
+    li.append(node("b", null, n.point), node("span", null, ` ${n.note}`));
+    // The earlier messages the note rests on, found by the words they share with it.
+    for (const m of n.from || []) {
+      const from = node("q", "inbox-note-from", m.text);
+      from.title = `${m.from_me ? "You" : m.who || thread.who}, ${ago(m.at)}`;
+      li.append(from);
+    }
+    list.append(li);
+  }
+  more.append(list);
+  return more;
+}
+
 function card(thread) {
   const el = node("article", "inbox-card" + (thread.priority ? " priority" : ""));
   el.dataset.id = String(thread.id);
@@ -261,6 +285,7 @@ function card(thread) {
   reply.readOnly = !!thread.drafting;
   reply.setAttribute("aria-label", `Reply to ${thread.who}`);
   el.append(reply);
+  if (!thread.drafting && thread.notes?.length) el.append(notesFor(thread));
 
   if (thread.draft_error) {
     const err = node("p", "inbox-error");

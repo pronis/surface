@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -199,11 +200,12 @@ def test_a_due_conversation_is_drafted_from_its_messages_as_data(dbox, clock):
 
 
 def test_the_draft_reads_far_back_but_never_past_its_share_of_the_window(dbox, clock):
-    for n in range(40):
+    total = inbox.DRAFT_MESSAGES + 10
+    for n in range(total):
         clock.now += 61
         dbox.take(note("Signal", "Ana", f"message {n}"))
     texts = [m["text"] for m in dbox.next_draft()["messages"]]
-    assert texts == [f"message {n}" for n in range(40 - inbox.DRAFT_MESSAGES, 40)]
+    assert texts == [f"message {n}" for n in range(total - inbox.DRAFT_MESSAGES, total)]
 
     for n in range(10):
         clock.now += 61
@@ -213,6 +215,105 @@ def test_the_draft_reads_far_back_but_never_past_its_share_of_the_window(dbox, c
     # The newest whole messages that fit, never a cut one.
     assert len(long) == inbox.DRAFT_CHARS // inbox.MAX_TEXT
     assert long[-1]["text"].startswith("9") and long[0]["text"].startswith("4")
+
+
+def test_a_long_chat_is_drafted_from_more_than_its_last_thirty_messages(dbox, clock):
+    for n in range(50):
+        clock.now += 61
+        dbox.take(note("Signal", "Ana", f"m{n}"))
+    assert [m["text"] for m in dbox.next_draft()["messages"]][0] == "m0"
+
+
+def scripted(points: str, reply: str, asked: list[tuple[str, str]]):
+    """A model that lists `points`, explains each, then writes `reply`."""
+    def ask(system: str, user: str) -> str:
+        asked.append((system, user))
+        if system.startswith(inbox.POINTS_SYSTEM):
+            return points
+        if system.startswith(inbox.POINT_SYSTEM):
+            return "note on " + user.split("\n")[-2]
+        return reply
+    return ask
+
+
+def test_each_point_a_message_raised_is_explained_and_answered(dbox, clock):
+    dbox.take(note("Signal", "Ana", "dinner at 7? also can I bring Bo? and what is a webhook"))
+    clock.now += 30
+    asked: list[tuple[str, str]] = []
+
+    dbox.draft(dbox.next_draft(), scripted(
+        "- dinner at 7\n- bringing Bo\n- what a webhook is", "7 works, bring Bo! [webhook]", asked))
+
+    systems = [s for s, _ in asked]
+    assert systems[0].startswith(inbox.POINTS_SYSTEM)
+    assert sum(s.startswith(inbox.POINT_SYSTEM) for s in systems) == 3
+    final = asked[-1][1]
+    assert asked[-1][0].startswith(inbox.DRAFT_SYSTEM)
+    # The reply is written from the conversation and every point's note.
+    assert "note on dinner at 7" in final and "note on what a webhook is" in final
+    assert '<data name="conversation">' in final
+    view = waiting(dbox)[0]
+    assert view["draft"] == "7 works, bring Bo! [webhook]"
+    assert [(n["point"], n["note"]) for n in view["notes"]] == [
+        ("dinner at 7", "note on dinner at 7"), ("bringing Bo", "note on bringing Bo"),
+        ("what a webhook is", "note on what a webhook is")]
+
+
+def test_a_note_names_the_earlier_messages_it_rests_on():
+    chat = [{"at": 1.0, "text": "so Saturday 11am, where do we meet?", "who": "Ola"},
+            {"at": 2.0, "text": "Kofi's cafe on Allen Avenue, the one with the blue door",
+             "from_me": True},
+            *({"at": 3.0 + n, "text": "the rain has not stopped all week", "who": "Ola"}
+              for n in range(30)),
+            {"at": 40.0, "text": "haha same", "from_me": True},
+            {"at": 41.0, "text": "still on for Saturday? remind me where again", "who": "Ola"}]
+    found = inbox.sources("Remind me where we meet",
+                          "Ola forgot the place: Kofi's cafe on Allen Avenue.", chat)
+    # The message that settled it, never the small talk around it.
+    assert [m["text"] for m in found] == ["Kofi's cafe on Allen Avenue, the one with the blue door"]
+    # The messages that raised the point are the point itself, never its source.
+    assert inbox.sources("Saturday plan", "still on for Saturday, remind where", chat[-1:]) == []
+    assert inbox.sources("anything", "nothing in common here", chat) == []
+
+
+def test_each_points_call_starts_with_the_same_conversation_so_the_server_reuses_it(
+        dbox, clock):
+    """llama-server skips the prompt it already holds: every call that reads one point
+    begins with the same conversation, and only the point after it differs."""
+    for n in range(20):
+        dbox.take(note("Signal", "Ana", f"earlier message number {n}"))
+    asked: list[tuple[str, str]] = []
+    dbox.draft(dbox.next_draft(), scripted("- one\n- two", "ok", asked))
+    one, two = [u for s, u in asked if s.startswith(inbox.POINT_SYSTEM)]
+    shared = len(os.path.commonprefix([one, two]))
+    assert shared > len(one) - 20 and one.endswith("\none\n</data>")
+
+
+def test_points_are_topics_with_the_urgent_first_and_the_settled_apart():
+    answer = ("- invoice for October\n- settled: whether the invoice was sent\n"
+              "- Flutterwave interview news\n- urgent: the shop server is down\n- none")
+    assert inbox.points(answer) == (
+        ["urgent: the shop server is down", "invoice for October", "Flutterwave interview news"],
+        ["whether the invoice was sent"])
+
+
+def test_a_settled_topic_gets_no_note_and_reaches_the_reply_as_settled(dbox, clock):
+    dbox.take(note("Signal", "Ana", "did you send it? never mind found it. is the server down?"))
+    asked: list[tuple[str, str]] = []
+    dbox.draft(dbox.next_draft(), scripted(
+        "- settled: whether the invoice was sent\n- urgent: the server is down", "on it", asked))
+    explained = [u for s, u in asked if s.startswith(inbox.POINT_SYSTEM)]
+    assert len(explained) == 1 and explained[0].endswith("urgent: the server is down\n</data>")
+    assert "whether the invoice was sent" in asked[-1][1]
+    assert [n["point"] for n in waiting(dbox)[0]["notes"]] == ["urgent: the server is down"]
+
+
+def test_a_message_with_nothing_to_answer_is_drafted_without_notes(dbox, clock):
+    dbox.take(note("Signal", "Ana", "ok see you"))
+    asked: list[tuple[str, str]] = []
+    dbox.draft(dbox.next_draft(), scripted("- none", "See you!", asked))
+    assert len(asked) == 2
+    assert waiting(dbox)[0]["notes"] == [] and waiting(dbox)[0]["draft"] == "See you!"
 
 
 def facts_file(tmp_path: Path, *records: dict) -> None:
@@ -232,7 +333,7 @@ def test_what_the_owner_knows_about_a_contact_goes_in_as_data(dbox, tmp_path):
     asked = []
     dbox.draft(dbox.next_draft(), lambda s, u: asked.append(u) or "Sim!")
 
-    user = asked[0]
+    user = asked[-1]  # the call that writes the reply
     about = user[user.index('<data name="about">'):user.index('<data name="conversation">')]
     assert "The owner's own note: my sister, informal" in about
     # Newest first, by full name or first name; a quarantined fact never.
@@ -520,7 +621,11 @@ async def test_a_bridged_chat_is_drafted_from_the_whole_room(tmp_path, monkeypat
 
     assert rooms == ["!r:box"]
     assert "You: yes, 7 at mine" in asked[0] and "Ana: dinner Friday?" in asked[0]
-    assert waiting(gw.inbox)[0]["draft"] == "Sure!"
+    card = waiting(gw.inbox)[0]
+    assert card["draft"] == "Sure!"
+    # The card shows the room too, the owner's phone reply on his side.
+    assert [(m["text"], bool(m.get("from_me"))) for m in card["messages"]] == [
+        ("dinner Friday?", False), ("yes, 7 at mine", True), ("can I bring Bo?", False)]
 
 
 async def test_a_chat_whose_room_cannot_be_read_keeps_its_notified_messages(monkeypatch):
@@ -612,7 +717,9 @@ async def test_the_job_drafts_each_collected_thread_once_whatever_instant_draft_
     monkeypatch.setattr(inbox, "chat", lambda token, system, user: asked.append(user) or "Sure")
     assert box.next_draft()["who"] == "Bob <bob@x.org>"
     assert await _job().run(box, "t") == 2
-    assert [t["draft"] for t in waiting(box)] == ["Sure", "Sure"] and len(asked) == 2
+    # One reply written per thread (each draft also lists its points first).
+    replies = [u for u in asked if '<data name="about">' in u]
+    assert [t["draft"] for t in waiting(box)] == ["Sure", "Sure"] and len(replies) == 2
     assert await _job().run(box, "t") == 0
 
 
@@ -674,7 +781,24 @@ async def test_an_answer_from_the_phone_closes_the_thread_and_tells_the_cockpit(
     gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
     assert await gw.inbox_replies_once() == 1
     assert waiting(gw.inbox) == [] and sent == [1]
-    assert [t["state"] for t in gw.inbox.view()["threads"]] == ["replied"]
+    [card] = gw.inbox.view()["threads"]
+    # The card says what he answered, and lists it on his side.
+    assert (card["state"], card["replied_text"]) == ("replied", "on my way")
+    assert ("on my way", True) in [(m["text"], bool(m.get("from_me"))) for m in card["messages"]]
+
+
+async def test_an_answer_after_reading_turns_the_dismissed_thread_into_a_reply(monkeypatch):
+    """Opening the chat to answer reads it, and reading dismisses the card before the
+    answer is sent: the answer that follows must still land on the card."""
+    gw = Gateway(config())
+    _tid, last = _routed(gw)
+    assert gw.inbox.read_elsewhere({"!r:box"}) == 1
+    _room(monkeypatch, {"at": last - 5, "text": "hi", "who": "Ana"},
+          {"at": last + 5, "text": "on my way", "who": "friend", "from_me": True})
+    assert await gw.inbox_replies_once() == 1
+    [card] = gw.inbox.view()["threads"]
+    assert (card["state"], card["replied_text"]) == ("replied", "on my way")
+    assert await gw.inbox_replies_once() == 0
 
 
 async def test_an_answer_older_than_the_last_message_keeps_the_thread_waiting(monkeypatch):

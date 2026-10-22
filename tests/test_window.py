@@ -587,3 +587,11 @@ def test_main_moves_the_gc_signal_before_webkit_loads():
     source = (pathlib.Path(hai_window.__file__)).read_text()
     body = source[source.index("def main("):]
     assert body.index('"JSC_SIGNAL_FOR_GC"') < body.index("import gi")
+
+
+def test_the_title_names_the_focused_terminal_for_activitywatch():
+    assert hai_window.window_title("hai-os : claude") == "hai-os : claude — HAI OS avatar"
+    assert hai_window.window_title("") == "HAI OS avatar"
+    # The page's words reach the compositor: no control characters, capped length.
+    assert hai_window.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
+    assert hai_window.window_title("x" * 500) == "x" * hai_window.PROJECT_MAX + " — HAI OS avatar"

@@ -48,6 +48,8 @@ import hypr  # noqa: E402  (the path above has to be set first)
 import tray  # noqa: E402
 
 TITLE = "HAI OS avatar"
+# The longest focused-terminal label the title takes (`window_title`).
+PROJECT_MAX = 80
 # JavaScriptCore's thread-pause signal, moved off the SIGUSR1 the toggle owns (`main`).
 JSC_GC_SIGNAL = signal.SIGUSR2
 DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
@@ -205,6 +207,17 @@ def external_url(uri):
     """
     scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
     return uri if scheme in ("http", "https", "obsidian") else None
+
+
+def window_title(project):
+    """TITLE, led by the page's "<dir> : <launcher>" when it names one.
+
+    The page's words become a window title the compositor and every watcher see,
+    so only printable text goes in, capped; the suffix stays TITLE so the checks'
+    and hypr.py's lookups still find the window.
+    """
+    project = "".join(c for c in str(project) if c.isprintable()).strip()[:PROJECT_MAX]
+    return f"{project} — {TITLE}" if project else TITLE
 
 
 def loopback_base(base):
@@ -869,6 +882,17 @@ def main(argv=None):
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
         return cockpit_view if ui["level"] == 1 else orb_view
 
+    def name_project(project):
+        """Put the focused terminal's "<dir> : <launcher>" in front of the title.
+
+        ActivityWatch records the focused window's title, and this window is where
+        the terminals live, so the title is what lets per-project time be counted
+        (batman-time reads "<dir> : <cmd> — <app>"). Empty puts the plain title back.
+        """
+        title = window_title(project)
+        if win.get_title() != title:
+            win.set_title(title)
+
     # "ready" once the cockpit's first load has finished: from then on it is
     # shown and hidden, never loaded again. Anything else loads it on the next open.
     cockpit = {"state": None}
@@ -1514,6 +1538,7 @@ def main(argv=None):
                 if args.screenshot:
                     GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
         else:
+            name_project("")  # the orb shows no terminal
             ui["orb"] = orb_edge()
             stale = checkout_head() != loaded_at["orb"]
             resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
@@ -1989,6 +2014,8 @@ def main(argv=None):
             show_ask(asked["ask"] if isinstance(asked["ask"], dict) else None)
         elif isinstance(asked.get("toast"), dict):
             show_toast(asked["toast"])
+        elif isinstance(asked.get("project"), str):
+            name_project(asked["project"])
         elif isinstance(asked.get("terminal"), str):
             open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
         elif isinstance(asked.get("messages"), str):

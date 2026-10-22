@@ -312,7 +312,23 @@
     // (see `claimKeyboard`), and reopening the cockpit must not quietly cost
     // the owner the gesture that closes it again.
     if (take) tab.term.focus();
+    announce();
   }
+
+  // The window's title carries the terminal on screen as "<dir> : <launcher>",
+  // the shape a terminal emulator's title has, so ActivityWatch can count time
+  // per project (batman-time). Re-sent on a timer as well as on a switch: the
+  // panel can be hidden by another page or a shrunk window without telling this
+  // file, and the window drops a title it already has.
+  function announce() {
+    const tab = activeTab;
+    const onScreen = tab?.host?.clientHeight && !document.hidden;
+    const dir = onScreen && tab.cwd ? (tab.cwd.replace(/\/+$/, "").split("/").pop() || "/") : "";
+    const home = onScreen && tab.cwd && /^\/home\/[^/]+\/?$/.test(tab.cwd);
+    window.webkit?.messageHandlers?.hai?.postMessage({
+      project: dir ? `${home ? "~" : dir} : ${tab.key}` : "" });
+  }
+  setInterval(announce, 5000);
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
@@ -449,6 +465,7 @@
         known.state = s.state ?? known.state;
         known.shells = !!s.shells;
         known.since = s.since ?? "";
+        known.cwd = s.cwd;
         paint(known);
         continue;
       }
@@ -459,7 +476,7 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "");
+      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "").cwd = s.cwd;
     }
     // The row reads in the gateway's order — oldest session first — however the tabs
     // got here. Appending each new one instead put a tab launched into a gap in

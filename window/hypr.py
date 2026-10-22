@@ -118,13 +118,16 @@ def _lua_title(title: str) -> str:
 
 
 def _find_lua(pid: int, title: str | None) -> str:
-    # A local `find()` naming the window by pid and, when given, its exact
-    # title. The pid alone stopped being enough once the notification stack
-    # became a window of its own on Hyprland: the avatar and the stack share a
+    # A local `find()` naming the window by pid and, when given, its title's
+    # ending: the avatar's title gains the focused terminal's project in front
+    # ("hai-os : claude — HAI OS avatar") for ActivityWatch. The pid alone
+    # stopped being enough once the notification stack became a window of its
+    # own on Hyprland: the avatar and the stack share a
     # process, and `hl.get_window('pid:...')` answers with whichever it meets
     # first. The title is what tells them apart — never the title alone, or a
     # second avatar process would be matched.
-    same_title = f" and c.title == {_lua_title(title)}" if title is not None else ""
+    same_title = (f" and string.sub(c.title or '', -{len(title)}) == {_lua_title(title)}"
+                  if title is not None else "")
     return (
         "local function find() for _, c in ipairs(hl.get_windows()) do "
         f"if c.pid == {pid}{same_title} then return c end end end "
@@ -238,7 +241,7 @@ def covering(clients: list, monitors: list, pid: int, title: str) -> tuple[int |
     fullscreen; bit 1 is maximize, which the avatar stays above. The window's
     own process is never counted: the cockpit's F11 is the avatar itself.
     """
-    mine = next((c["monitor"] for c in clients if c["pid"] == pid and c["title"] == title), None)
+    mine = next((c["monitor"] for c in clients if c["pid"] == pid and c["title"].endswith(title)), None)
     held = {
         c["workspace"]["id"] for c in clients if c["pid"] != pid and c.get("fullscreen", 0) & 2
     }
@@ -437,7 +440,7 @@ def _self_check() -> None:
     # avatar windows would otherwise fight over one placement.
     assert "c.pid == 4242 then" in _place_lua(4242, 10, 20, None)
     toast = _place_lua(4242, 10, 20, None, "HAI OS toast")
-    assert "c.pid == 4242 and c.title == 'HAI OS toast'" in toast
+    assert "c.pid == 4242 and string.sub(c.title or '', -12) == 'HAI OS toast'" in toast
     assert "resize" not in _place_lua(4242, 10, 20, None)
     # Both layout dispatches are guarded on the state they mean to reach —
     # unguarded, each one toggles, and the second placement undoes the first.

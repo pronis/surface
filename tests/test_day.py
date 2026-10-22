@@ -100,6 +100,30 @@ def test_activity_names_the_windows_the_time_went_to(monkeypatch):
     assert found["titles"] == [["brave: Docs page", 500]]
 
 
+def test_activity_spans_every_box_aw_sync_brought_here(monkeypatch):
+    """D.93: the other box's buckets arrive as `*-synced-from-<host>`; the day
+    is read by bucket type, so its desk time and windows count too."""
+    buckets = {"aw-watcher-afk_here": {"type": "afkstatus"},
+               "aw-watcher-window_here": {"type": "currentwindow"},
+               "aw-watcher-afk_there-synced-from-there": {"type": "afkstatus"},
+               "aw-watcher-window_there-synced-from-there": {"type": "currentwindow"},
+               "aw-stopwatch": {"type": "general.stopwatch"}}
+    events = {"aw-watcher-afk_here": [{"duration": 600, "data": {"status": "not-afk"}}],
+              "aw-watcher-afk_there-synced-from-there": [
+                  {"duration": 900, "data": {"status": "not-afk"}},
+                  {"duration": 50, "data": {"status": "afk"}}],
+              "aw-watcher-window_here": [{"duration": 600, "data": {"app": "kitty"}}],
+              "aw-watcher-window_there-synced-from-there": [{"duration": 900, "data": {"app": "brave"}}]}
+
+    def get(path):
+        return buckets if path == "buckets/" else events[path.split("/")[1]]
+
+    monkeypatch.setattr(day, "_get", get)
+    found = day.activity(NOW)
+    assert found["active_s"] == 1500
+    assert found["apps"] == [["brave", 900], ["kitty", 600]]
+
+
 def test_the_first_save_writes_the_note_and_later_ones_replace_the_journal(quiet_day, monkeypatch):
     first = day.save("  Slept well.  ", now=NOW, reflection="A calm day.")
     assert first == {"note": "2026-10-07.md", "created": True}

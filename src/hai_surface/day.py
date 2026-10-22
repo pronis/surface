@@ -32,7 +32,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -284,7 +283,7 @@ def browsing(start: datetime, end: datetime | None = None) -> dict | None:
 
 def _tabs(start: datetime, end: datetime | None = None) -> list[list]:
     try:
-        windows = _events(f"aw-watcher-window_{socket.gethostname()}", start, end)
+        windows = _events("currentwindow", start, end)
     except (OSError, ValueError):
         return []
     seconds = Counter()
@@ -332,22 +331,29 @@ def _history(start: datetime, end: datetime | None = None) -> dict | None:
             "titles": list(titles)[:MAX_TITLES]}
 
 
-def _events(bucket: str, start: datetime, end: datetime | None = None) -> list[dict]:
-    span = f"start={start.isoformat()}" + (f"&end={end.isoformat()}" if end else "")
-    url = f"{AW_URL}/buckets/{bucket}/events?{span}&limit=-1"
-    with urllib.request.urlopen(url.replace("+", "%2B"), timeout=5) as response:
+def _get(path: str):
+    with urllib.request.urlopen(f"{AW_URL}/{path}".replace("+", "%2B"), timeout=5) as response:
         return json.load(response)
+
+
+def _events(kind: str, start: datetime, end: datetime | None = None) -> list[dict]:
+    """Every event of ActivityWatch bucket type `kind`: this box's bucket and each
+    one aw-sync imported from another box (D.93), so the day spans both."""
+    span = f"start={start.isoformat()}" + (f"&end={end.isoformat()}" if end else "")
+    return [e for bucket, info in _get("buckets/").items() if (info or {}).get("type") == kind
+            for e in _get(f"buckets/{bucket}/events?{span}&limit=-1")]
 
 
 def activity(start: datetime, end: datetime | None = None) -> dict | None:
     """Seconds at the desk (ActivityWatch's not-afk time) and the applications
-    with the most focused time. None when ActivityWatch is not running."""
-    host = socket.gethostname()
+    with the most focused time, across every box. None when ActivityWatch is not running."""
     try:
-        afk = _events(f"aw-watcher-afk_{host}", start, end)
-        windows = _events(f"aw-watcher-window_{host}", start, end)
+        afk = _events("afkstatus", start, end)
+        windows = _events("currentwindow", start, end)
     except (OSError, ValueError):
         return None
+    # shortcut: two boxes both not-afk in the same minute count it twice; union
+    # the intervals if the owner ever works on both at once.
     active = sum(e["duration"] for e in afk if e.get("data", {}).get("status") == "not-afk")
     # ponytail: focused time includes minutes away from a window left in front,
     # intersect with the afk bucket if the split ever needs to be exact.

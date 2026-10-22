@@ -34,6 +34,7 @@ import os
 import pathlib
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -47,6 +48,8 @@ import hypr  # noqa: E402  (the path above has to be set first)
 import tray  # noqa: E402
 
 TITLE = "HAI OS avatar"
+# JavaScriptCore's thread-pause signal, moved off the SIGUSR1 the toggle owns (`main`).
+JSC_GC_SIGNAL = signal.SIGUSR2
 DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
 # One file per principal since 2026-09-08. This window hands its token to a
 # browser page, which puts it in a URL and then in localStorage — the most
@@ -546,6 +549,33 @@ def mesa_egl_vendor(sys_root, glvnd_dirs):
     return None
 
 
+def feed_watchdog(glib, env=os.environ):
+    """Tell systemd the GTK main loop is alive, at half its `WatchdogSec`.
+
+    A wedged main loop leaves the window taking no input while the unit still
+    reads as running (JavaScriptCore's GC deadlocked it twice on 2026-10-22,
+    see `JSC_GC_SIGNAL`). The ping runs on the main loop, so a wedged loop stops
+    it and systemd restarts the window. Without the unit's watchdog (a check,
+    a terminal) this does nothing.
+    Returns the source id, or None when there is no watchdog to feed."""
+    addr, usec = env.get("NOTIFY_SOCKET"), env.get("WATCHDOG_USEC")
+    if not addr or not usec:
+        return None
+    if addr.startswith("@"):  # an abstract socket
+        addr = "\0" + addr[1:]
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+
+    def ping():
+        try:
+            sock.sendto(b"WATCHDOG=1", addr)
+        except OSError as exc:
+            print(f"hai-window: watchdog ping failed: {exc}", file=sys.stderr)
+        return True
+
+    ping()
+    return glib.timeout_add(max(1, int(usec) // 2000), ping)
+
+
 def main(argv=None):
     args = parse_args(argv)
 
@@ -559,6 +589,13 @@ def main(argv=None):
         mesa = mesa_egl_vendor("/sys", ("/etc/glvnd/egl_vendor.d", "/usr/share/glvnd/egl_vendor.d"))
         if mesa:
             os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
+
+    # JavaScriptCore pauses threads for its GC with SIGUSR1 unless told otherwise,
+    # and the toggle below takes SIGUSR1 after WebKit has installed it: the GC's
+    # pause then reached the toggle, never acked, and the main loop deadlocked
+    # waiting on the collector. Read once when WebKit first loads; each web
+    # process still logs "invalid option" for it (JSC's option parser), harmless.
+    os.environ.setdefault("JSC_SIGNAL_FOR_GC", str(int(JSC_GC_SIGNAL)))
 
     import gi
     from gi.repository import GLib
@@ -2130,6 +2167,7 @@ def main(argv=None):
         cockpit_url or "").query).get("cinny", ["http://127.0.0.1:18708"])[0])
     if hai_base:
         make_cinny(hai_base, True)
+    feed_watchdog(GLib)
     Gtk.main()
     return 0
 

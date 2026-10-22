@@ -487,3 +487,103 @@ def _load_tray():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+class _Glib:
+    def __init__(self):
+        self.timers = []
+
+    def timeout_add(self, ms, fn):
+        self.timers.append((ms, fn))
+        return 7
+
+
+def test_the_watchdog_pings_systemd_from_the_main_loop_at_half_its_interval(tmp_path):
+    import socket
+    path = str(tmp_path / "notify")
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    listener.bind(path)
+    listener.settimeout(2)
+    glib = _Glib()
+    env = {"NOTIFY_SOCKET": path, "WATCHDOG_USEC": "30000000"}
+    assert hai_window.feed_watchdog(glib, env) == 7
+    assert listener.recv(64) == b"WATCHDOG=1"  # one at once, before the loop starts
+    [(ms, ping)] = glib.timers
+    assert ms == 15000
+    assert ping() is True  # a GLib source that returns True keeps repeating
+    assert listener.recv(64) == b"WATCHDOG=1"
+    listener.close()
+
+
+def test_no_watchdog_without_the_units_environment():
+    glib = _Glib()
+    assert hai_window.feed_watchdog(glib, {}) is None
+    assert hai_window.feed_watchdog(glib, {"NOTIFY_SOCKET": "/x"}) is None
+    assert glib.timers == []
+
+
+def test_the_window_unit_restarts_a_silent_main_loop():
+    unit = (pathlib.Path(__file__).resolve().parents[2]
+            / "machine" / "boot" / "units" / "hai-window.service").read_text()
+    for line in ("WatchdogSec=30", "WatchdogSignal=SIGKILL", "NotifyAccess=main",
+                 "Restart=on-failure"):
+        assert re.search(rf"^{line}$", unit, re.M), line
+
+
+# Which library's handler a signal reaches, after a WebView has started WebKit
+# and the window has taken SIGUSR1 for its toggle — the order `main` runs them in.
+SIGNAL_OWNERS = r'''
+import ctypes, json, signal, sys
+import gi
+gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1")
+from gi.repository import GLib, WebKit2
+libc = ctypes.CDLL(None)
+class Info(ctypes.Structure):
+    _fields_ = [("fname", ctypes.c_char_p), ("fbase", ctypes.c_void_p),
+                ("sname", ctypes.c_char_p), ("saddr", ctypes.c_void_p)]
+def owner(sig):
+    act = (ctypes.c_char * 256)()
+    libc.sigaction(sig, None, act)
+    info = Info()
+    libc.dladdr(ctypes.c_void_p(ctypes.c_void_p.from_buffer(act).value or 0), ctypes.byref(info))
+    return (info.fname or b"").decode()
+WebKit2.WebView()
+GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: True)
+print(json.dumps({"toggle": owner(signal.SIGUSR1), "gc": owner(int(sys.argv[1]))}))
+'''
+
+
+def _signal_owners(env, gc_signal):
+    import json
+    if not shutil.which("xvfb-run"):
+        pytest.skip("no xvfb-run")
+    run = subprocess.run(["xvfb-run", "-a", "/usr/bin/python3", "-c", SIGNAL_OWNERS,
+                          str(int(gc_signal))],
+                         env=env, capture_output=True, text=True, timeout=60)
+    if "ValueError: Namespace WebKit2" in run.stderr:
+        pytest.skip("no WebKit2 4.1 typelib")
+    return json.loads(run.stdout.strip().splitlines()[-1])
+
+
+def test_the_toggle_signal_steals_javascriptcores_gc_signal_by_default():
+    # The 2026-10-22 freezes: the GC's thread pause reached the toggle and was
+    # never acknowledged. Pins the mechanism the variable below moves away from.
+    env = {k: v for k, v in os.environ.items() if k != "JSC_SIGNAL_FOR_GC"}
+    env["JSC_SIGNAL_FOR_GC"] = str(int(hai_window.signal.SIGUSR1))
+    owners = _signal_owners(env, hai_window.signal.SIGUSR1)
+    assert "libglib" in owners["gc"]  # JavaScriptCore's handler is gone
+
+
+def test_javascriptcore_keeps_its_gc_signal_beside_the_toggle():
+    env = {k: v for k, v in os.environ.items() if k != "JSC_SIGNAL_FOR_GC"}
+    env["JSC_SIGNAL_FOR_GC"] = str(int(hai_window.JSC_GC_SIGNAL))
+    owners = _signal_owners(env, hai_window.JSC_GC_SIGNAL)
+    assert hai_window.JSC_GC_SIGNAL != hai_window.signal.SIGUSR1
+    assert "libglib" in owners["toggle"]
+    assert "libjavascriptcoregtk" in owners["gc"]
+
+
+def test_main_moves_the_gc_signal_before_webkit_loads():
+    source = (pathlib.Path(hai_window.__file__)).read_text()
+    body = source[source.index("def main("):]
+    assert body.index('"JSC_SIGNAL_FOR_GC"') < body.index("import gi")

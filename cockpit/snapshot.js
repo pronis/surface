@@ -14,6 +14,8 @@
 (() => {
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
+  // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
+  const token = () => window.haiToken || localStorage.getItem("hai.token") || "";
   const $ = (id) => document.getElementById(id);
 
   const node = (tag, cls, text) => {
@@ -374,7 +376,7 @@
 
   async function poll() {
     try {
-      const res = await fetch(SRC, { cache: "no-store" });
+      const res = await fetch(SRC, { cache: "no-store", headers: { "x-hai-token": token() } });
       if (!res.ok) throw new Error(`${res.status} ${SRC}`);
       render(await res.json());
     } catch (err) {

@@ -267,19 +267,14 @@ try {
     appEl.textContent = said.app || "";
     summaryEl.textContent = said.summary || "";
     bodyEl.textContent = said.body || "";
-    // From a cockpit terminal: a click opens that terminal. Only the window can
-    // grow into the cockpit, so the click is handed to it; a plain browser has
-    // no window to hand it to and the toast stays inert.
+    // What a click opens is link.js's clickNotice, the same as the line under the
+    // orb. A terminal's toast is left up: the window growing into the cockpit takes it.
     var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
-    // Anything else: the click is the notice seen, and its app's own default
-    // action when it offered one (link.js's openNotice).
-    el.onclick = said.terminal && hai ? function () { hai.postMessage({ terminal: said.terminal }); }
-      : said.open && window.openNotice ? function () {
-          window.openNotice(said.open);
-          // A Messages notice: the window opens the cockpit's Messages on it.
-          if (said.open.cinny && hai) hai.postMessage({ messages: said.open.cinny });
-          hide();
-        } : null;
+    var toTerminal = !!(said.terminal && hai);
+    el.onclick = window.clickNotice && (toTerminal || said.open) ? function () {
+      window.clickNotice(said.open, said.terminal);
+      if (!toTerminal) hide();
+    } : null;
     el.style.cursor = el.onclick ? "pointer" : "";
     el.hidden = false;
   };

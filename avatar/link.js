@@ -18,7 +18,7 @@
    thing here that loads another page. */
 
 import { createMicrophone } from "./mic.js";
-import { createReplayGuard } from "./state.js";
+import { createReplayGuard, noticeOpen } from "./state.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -195,7 +195,18 @@ function showNotice() {
   notices = notices.filter((n) => now - n.key < NOTICE_HOLD_S);
   const top = notices.reduce((a, n) => (!a || n.rank >= a.rank ? n : a), null);
   line.textContent = top ? top.text : "";
-  line.onclick = top ? () => openNotice({ key: top.key, id: top.id }) : null;
+  line.onclick = top ? () => clickNotice(top.open, top.terminal) : null;
+}
+
+/* A notice clicked, on its toast or on the line: a terminal's opens that terminal;
+   anything else is seen (and its app's default action taken), and a Messages
+   notice opens the cockpit's Messages on it. Only the window can grow into the
+   cockpit, so the opening is handed to it; a plain browser has none to hand to. */
+function clickNotice(open, terminal) {
+  const hai = window.webkit?.messageHandlers?.hai;
+  if (terminal && hai) return hai.postMessage({ terminal });
+  openNotice(open);
+  if (open?.cinny && hai) hai.postMessage({ messages: open.cinny });
 }
 
 function openNotice(notice) {
@@ -287,8 +298,8 @@ function handle(ev) {
         const text = `${v.app || "hai"}: ${said}`;
         // The same notice sent again is one notice, the newest (as the cockpit's row).
         notices = notices.filter((n) => n.text !== text);
-        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, id: v.action ? v.id : undefined, nid: v.id,
-                       thread: ev.threadId, text });
+        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, nid: v.id, thread: ev.threadId,
+                       text, open: noticeOpen(ev), terminal: v.terminal || "" });
         showNotice();
       } else if (ev.name === "notification.seen") {
         const v = ev.value || {};
@@ -637,6 +648,7 @@ export function attachLink() {
   // answer's shape stay in one file and the popup holds no credentials.
   window.answerAsk = answerAsk;
   window.openNotice = openNotice;
+  window.clickNotice = clickNotice;
   // For the checks: what the window believes, without scraping its pixels.
   window.__link = { doing, said, asks, socket: () => socket, feed: handle };
 }

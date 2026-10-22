@@ -33,6 +33,8 @@ PORT=$(free_port)
 python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
 trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
+# The line under the orb, pressed: the dumps below read the DOM and never click.
+timeout 120 node click.check.mjs "$B" "http://127.0.0.1:$PORT" || { echo "FAIL: notice line click"; exit 1; }
 # One headless run, bounded. A --dump-dom run with a virtual-time budget can
 # hang for good when the box is busy (seen beside the cockpit leg in the full
 # gate, 2026-10-15), and an unbounded one held the gate for 40 minutes: each

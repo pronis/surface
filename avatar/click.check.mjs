@@ -1,0 +1,96 @@
+// The orange line under the orb, clicked, in a real browser: what the page hands
+// the window. Every other notice check here reads the DOM; this one presses. The
+// line built its own click and left out the Cinny route, so in mini mode, where
+// it is the notice's only handle, a Messages notice clicked there opened nothing
+// of Messages (2026-10-22).
+// Run by check.sh as: node click.check.mjs <chrome-headless-shell> <page origin>
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const [browser, origin] = process.argv.slice(2);
+const profile = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "click-check-"));
+const chrome = spawn(browser, ["--headless=old", "--no-sandbox", "--disable-crash-reporter",
+  "--ozone-platform=headless", "--mute-audio", "--remote-debugging-port=0",
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", `--user-data-dir=${profile}`,
+  "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const until = (ms) => new Promise((r) => setTimeout(r, ms));
+
+try {
+  // The browser picks its own free port and says which on stderr.
+  const ws = await new Promise((resolve, reject) => {
+    let err = "";
+    chrome.stderr.on("data", (d) => {
+      err += d;
+      const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) resolve(m[1]);
+    });
+    chrome.on("exit", (c) => reject(new Error(`browser exited ${c}: ${err}`)));
+    setTimeout(() => reject(new Error("no DevTools endpoint in 20s")), 20000);
+  });
+  const port = new URL(ws).port;
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const page = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
+  await new Promise((r) => page.addEventListener("open", r));
+  let id = 0;
+  const call = (method, params = {}) => new Promise((resolve) => {
+    const me = ++id;
+    const on = (m) => {
+      const msg = JSON.parse(m.data);
+      if (msg.id === me) { page.removeEventListener("message", on); resolve(msg.result); }
+    };
+    page.addEventListener("message", on);
+    page.send(JSON.stringify({ id: me, method, params }));
+  });
+  const value = async (expr) =>
+    { const r = await call("Runtime.evaluate", { expression: expr, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(`${expr}: ${r.exceptionDetails.exception?.description}`);
+      return r.result.value; };
+
+  await call("Page.enable");
+  // The window's side, as the page sees it: what it posts is kept for reading.
+  await call("Page.addScriptToEvaluateOnNewDocument", { source:
+    "window.__posts = []; window.webkit = { messageHandlers: { hai: { postMessage: (m) => __posts.push(m) } } };" });
+  const now = Math.floor(Date.now() / 1000);
+  const events = [
+    { type: "CUSTOM", name: "notification", timestamp: now - 20,
+      value: { app: "Messages", summary: "Ana", body: "call me", urgency: 1, importance: 3,
+               cinny: "/direct/!room:hai/$event" } },
+    { type: "CUSTOM", name: "notification", timestamp: now - 10,
+      value: { app: "Claude", summary: "Waiting", body: "", urgency: 1, importance: 1,
+               terminal: "hai-2" } },
+  ];
+  await call("Page.navigate",
+    { url: `${origin}/index.html?events=${encodeURIComponent(JSON.stringify(events))}&step=50` });
+  const shown = async (text) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await value("document.getElementById('notice')?.textContent")) === text) return;
+      await until(100);
+    }
+    assert.fail(`the line never showed ${JSON.stringify(text)}`);
+  };
+  const clicked = async () => {
+    await value("__posts.length = 0; document.getElementById('notice').click()");
+    return value("__posts.filter((m) => m.messages || m.terminal)");
+  };
+
+  await shown("Messages: Ana — call me");
+  assert.deepEqual(await clicked(), [{ messages: "/direct/!room:hai/$event" }],
+    "a Messages notice clicked on the line opens Messages on its message");
+  console.log("ok line      a Messages notice opens Messages on it");
+
+  await shown("Claude: Waiting");
+  assert.deepEqual(await clicked(), [{ terminal: "hai-2" }],
+    "a terminal's notice clicked on the line opens that terminal");
+  console.log("ok line      a terminal's notice opens its terminal");
+  page.close();
+} finally {
+  // The profile is still being written until the browser has gone.
+  if (chrome.exitCode === null) {
+    chrome.kill();
+    await new Promise((r) => chrome.once("exit", r));
+  }
+  rmSync(profile, { recursive: true, force: true });
+}

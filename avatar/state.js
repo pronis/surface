@@ -76,14 +76,8 @@ export function createAvatarBridge() {
     } else if (name === "notification") {
       // Quiet (a group, mail, do not disturb): its Activity row is all it gets.
       if (ev.replay || value.quiet) return;
-      // What a click on the card hands back (link.js's openNotice): which
-      // notice was seen, and the daemon's id when its app takes a click; a
-      // Messages notice's Cinny route, which the window opens the cockpit on;
-      // the sender's process chain, whose nearest window the window focuses.
-      const open = { key: ev.timestamp, id: value.action ? value.id : undefined,
-                     cinny: value.cinny || undefined, pids: value.pids || undefined };
       call("showToast", value.app || "", value.summary || "", value.body || "", value.urgency,
-           value.terminal || "", open);
+           value.terminal || "", noticeOpen(ev));
       call("fireCue", value.urgency === 2 ? "warning" : "uncertainty");
     }
   }
@@ -147,6 +141,16 @@ export function createAvatarBridge() {
   }
 
   return { feed };
+}
+
+/** What a click on a notice hands back (link.js's clickNotice), for its toast and
+    the line under the orb alike: which notice was seen, and the daemon's id when
+    its app takes a click; a Messages notice's Cinny route, which the window opens
+    the cockpit on; the sender's process chain, whose nearest window it focuses. */
+export function noticeOpen(ev) {
+  const value = ev.value || {};
+  return { key: ev.timestamp, id: value.action ? value.id : undefined,
+           cinny: value.cinny || undefined, pids: value.pids || undefined };
 }
 
 /* Every reconnect, and every gateway restart since it keeps its feed

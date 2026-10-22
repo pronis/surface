@@ -76,3 +76,15 @@ console.log("state.js: ok");
   b.feed(notice({ quiet: true }));
   assert.deepEqual(calls, [], "a quiet notice must not toast or cue");
 }
+
+// What a click on a notice hands back is built once, for the toast and the orange
+// line under the orb alike: the line built its own and left out the Cinny route,
+// so a Messages notice clicked there in mini mode opened nothing of Messages.
+{
+  const { noticeOpen } = await import("./state.js");
+  const ev = { type: "CUSTOM", name: "notification", timestamp: 7,
+    value: { app: "Messages", cinny: "/direct/!r/$e", action: true, id: 4, pids: [9] } };
+  assert.deepEqual(noticeOpen(ev), { key: 7, id: 4, cinny: "/direct/!r/$e", pids: [9] });
+  assert.equal(noticeOpen({ timestamp: 1, value: { id: 4 } }).id, undefined,
+    "no default action, no id: a click must not invoke one");
+}

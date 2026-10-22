@@ -822,6 +822,25 @@ async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch)
     }
 
 
+async def test_a_quiet_notify_stays_in_activity(running, monkeypatch):
+    # A background job finishing (runner.py) is worth a row, not a toast: the
+    # avatar and the orange line both skip a `quiet` notification.
+    monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
+    _, url = running
+    headers = {"x-hai-token": "surface-secret"}
+    async with connect(url, additional_headers=headers) as watcher:
+        await read_until(watcher, AG.STATE_SNAPSHOT)
+        async with connect(url, additional_headers=headers) as sender:
+            await read_until(sender, AG.STATE_SNAPSHOT)
+            await sender.send(json.dumps({
+                "type": "notify", "summary": "meeting-inbox finished",
+                "body": "drafted 10-21-26 11h30", "urgency": 0, "quiet": True,
+            }))
+            seen = await read_until(watcher, AG.CUSTOM)
+    assert seen[-1]["name"] == "notification"
+    assert seen[-1]["value"]["quiet"] is True
+
+
 async def test_a_notify_names_the_terminal_its_sender_runs_in(running, monkeypatch):
     # The Claude Code question hook sends over this socket from inside a cockpit
     # tab: the row must dim when that tab is shown, so the gateway traces the

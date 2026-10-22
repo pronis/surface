@@ -939,6 +939,7 @@ class Gateway:
                 urgency=urgency if urgency in (0, 1, 2) else 1,
                 app_name=str(message.get("app_name") or "HAI OS"),
                 terminal=sent_from,
+                quiet=message.get("quiet") is True,
             )
 
     async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
@@ -1857,14 +1858,17 @@ class Gateway:
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
-        terminal: str | None = None,
+        terminal: str | None = None, quiet: bool = False,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
-        outside daemon to hand it to and no second notification system to build."""
+        outside daemon to hand it to and no second notification system to build.
+        `quiet` keeps it to its Activity row: no toast, no orange line."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
         if terminal:
             data["terminal"] = terminal
+        if quiet:
+            data["quiet"] = True
         await self.ingest_bus({"type": "notification", "data": data})
 
     async def _research_frame(self, connection: ServerConnection, name: str, value: dict) -> None:

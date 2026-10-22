@@ -44,6 +44,22 @@ const DREAM = [
   ["wrap_timeout_s", "wrap timeout (s)", "anneal wrap", "any"],
 ];
 
+// What each gate (`runner.check_job_gates`) asks before the job may run; a gate
+// that cannot answer counts as a no. Mirrors docs/dreaming.md's gate table.
+const GATE_HELP = {
+  afk: (v) => `you have been away from the keyboard for at least ${v?.dream?.afk_minutes ?? "?"} minutes, per ActivityWatch (set in General)`,
+  change: () => "something new reached the hai-senses queue since the change gate last said yes; the mark is shared, so another job's run can spend it",
+  battery: () => "the machine is on mains power, not on battery",
+  "signed-in": () => "a login session is open on this machine (loginctl)",
+  "soft-budget": () => "today's cloud dollars and tokens are still under the trust dial's daily cap",
+};
+
+function gateTip(g, on) {
+  const asks = GATE_HELP[g]?.(last) ?? `the "${g}" gate says yes`;
+  return on ? `Waits until ${asks}.\nClick to stop waiting for it.`
+    : `Not waiting for this. Click to make it wait until ${asks}.`;
+}
+
 let send = null;
 let last = null;
 // The job whose Stop has been clicked once; the second click sends it.
@@ -108,7 +124,7 @@ function jobRow(job, gates, tiers, index, ids) {
     const chip = node("button", "chip" + (on ? " ok" : ""), g);
     chip.type = "button";
     chip.setAttribute("aria-pressed", String(on));
-    chip.title = on ? `waits for ${g} — click to drop` : `click to wait for ${g}`;
+    chip.title = gateTip(g, on);
     chip.onclick = () => save({
       job: job.id,
       gates: on ? job.gates.filter((x) => x !== g) : [...job.gates, g],

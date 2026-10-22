@@ -3804,6 +3804,13 @@ def main() -> int:
             lambda ids: ids == ["dream-tick", "observe", "prospect-event"], 5)
         if jobs_rows != ["dream-tick", "observe", "prospect-event"]:
             return fail(f"the background panel did not list the jobs: {jobs_rows}")
+        # Each gate chip's hover says what that gate asks, not only its name.
+        tips = cdp.evaluate("Object.fromEntries([...document.querySelector('#jobs-list .job')"
+                            ".querySelectorAll('.job-gates button.chip')]"
+                            ".map(c => [c.textContent, c.title || c.dataset.tip]))")
+        if len(tips or {}) != 5 or "10 minutes" not in tips.get("afk", "") \
+                or any("gate says yes" in t for t in tips.values()):
+            return fail(f"the gate chips do not explain their gates: {tips}")
         cdp.evaluate("document.querySelector('#jobs-list .job input[type=checkbox]').click()")
         until(lambda: jobs_frames, bool, 5)
         want_change = {"job": "dream-tick", "enabled": False}

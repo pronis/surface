@@ -202,7 +202,8 @@ def test_the_title_tells_the_avatar_from_the_notification_stack():
     # whichever the compositor listed first — and the avatar's placement could
     # have moved the stack instead of itself.
     code = hypr._place_lua(4242, 0, 0, None, "HAI OS toast")
-    assert "if c.pid == 4242 and string.sub(c.title or '', -12) == 'HAI OS toast' then return c end" in code
+    assert ("if c.pid == 4242 and string.sub(c.title or '', -12) == 'HAI OS toast'"
+            " then return c end") in code
     with pytest.raises(hypr.HyprError):
         hypr._place_lua(4242, 0, 0, None, "x' end os.exit() --")
 
@@ -239,7 +240,8 @@ def test_the_avatar_is_found_while_its_title_names_a_project():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}]
     clients = [_client(42, "hai-os : claude — HAI OS avatar", 0, 2)]
     assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, set())
-    assert hypr.covering([_client(42, "HAI OS toast", 0, 2)], monitors, 42, "HAI OS avatar") == (None, set())
+    toast = [_client(42, "HAI OS toast", 0, 2)]
+    assert hypr.covering(toast, monitors, 42, "HAI OS avatar") == (None, set())
 
 
 def test_maximize_a_hidden_workspace_and_our_own_f11_cover_nothing():

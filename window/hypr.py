@@ -241,7 +241,8 @@ def covering(clients: list, monitors: list, pid: int, title: str) -> tuple[int |
     fullscreen; bit 1 is maximize, which the avatar stays above. The window's
     own process is never counted: the cockpit's F11 is the avatar itself.
     """
-    mine = next((c["monitor"] for c in clients if c["pid"] == pid and c["title"].endswith(title)), None)
+    mine = next((c["monitor"] for c in clients
+                 if c["pid"] == pid and c["title"].endswith(title)), None)
     held = {
         c["workspace"]["id"] for c in clients if c["pid"] != pid and c.get("fullscreen", 0) & 2
     }

@@ -113,7 +113,8 @@ def test_activity_spans_every_box_aw_sync_brought_here(monkeypatch):
                   {"duration": 900, "data": {"status": "not-afk"}},
                   {"duration": 50, "data": {"status": "afk"}}],
               "aw-watcher-window_here": [{"duration": 600, "data": {"app": "kitty"}}],
-              "aw-watcher-window_there-synced-from-there": [{"duration": 900, "data": {"app": "brave"}}]}
+              "aw-watcher-window_there-synced-from-there": [
+                  {"duration": 900, "data": {"app": "brave"}}]}
 
     def get(path):
         return buckets if path == "buckets/" else events[path.split("/")[1]]

@@ -20,7 +20,8 @@ def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys,
     (tmp_path / "job").mkdir()  # not beside the tokens: HAI_TOKEN_DIR reads every file
     report = tmp_path / "job" / "report.txt"
     monkeypatch.setenv("HAI_JOB_REPORT", str(report))
-    monkeypatch.setattr(brief, "work", lambda token: {"repos": {"a": "x", "b": "y"}, "written": ["a"]}
+    monkeypatch.setattr(brief, "work", lambda token:
+                        {"repos": {"a": "x", "b": "y"}, "written": ["a"]}
                         if token == "surface-secret" else {"repos": {}, "error": "wrong token"})
     asked = []
     monkeypatch.setattr(brief, "read", lambda token, part: asked.append((token, part)) or

@@ -4914,6 +4914,17 @@ def main() -> int:
         draws = cdp.evaluate("window.__ringDraws")
         if not 10 <= draws <= 60:
             return fail(f"an idle Morning ring drew {draws} times in 2s, wanted 10 to 60")
+        # Typing in the journal stops it: a canvas frame costs WebKitGTK far more than
+        # a keystroke, and the keys queued behind the ring's.
+        focused = cdp.evaluate("(() => { const e = document.getElementById('journal-entry');"
+                               " e.focus(); window.__ringDraws = 0;"
+                               " return document.activeElement === e; })()")
+        time.sleep(1)
+        draws = cdp.evaluate("(() => { const n = window.__ringDraws;"
+                             " document.getElementById('journal-entry').blur(); return n; })()")
+        if not focused or draws:
+            return fail(f"the ring drew {draws} times in 1s while the journal had the focus"
+                        f" (focused: {focused}), wanted 0")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \

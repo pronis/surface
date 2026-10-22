@@ -92,6 +92,7 @@ const model = {
   doctor: null,
   setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
   setupTicked: new Set(), // engine-config keys ticked on the setup card, not yet sent
+  setupCompanions: new Set(), // companion app ids ticked on the card, not yet sent
   setupNote: "",      // the last add's outcome, shown on the card
   // A finished install run or add, said on the card even when nothing is short
   // any more — the card otherwise hides itself at the very moment it worked.
@@ -286,6 +287,16 @@ function renderSetup() {
     if (state.chosen === "own") window.startTerminal(state.launcher || "install");
     delete state.chosen;
   }
+  // The companion apps just stored (setup.companions): an app that is missing
+  // or needs a sudo command is installed in a terminal tab. Said once, like the above.
+  if (state?.companions_chosen) {
+    const rows = (state.steps || []).find((s) => s.id === "companions")?.options || [];
+    const open = rows.some((o) => state.companions_chosen.includes(o.id) && (!o.installed || o.needs_sudo));
+    model.setupNote = open ? "companions: installing in a terminal tab"
+      : `companions: ${state.companions_chosen.join(", ") || "none"}`;
+    if (open) window.startTerminal("companions");
+    delete state.companions_chosen;
+  }
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
     model.setupDone = short.length ? "install.sh finished — the steps above are still short"
@@ -440,6 +451,45 @@ function renderSetup() {
     box.append(row);
     el.setup.append(box);
   }
+  // Companion apps: asked until answered once, then short only for a ticked
+  // app that is not installed. Pre-ticked from the stored answer; installed
+  // rows stay tickable so a later "Save" can add to them.
+  const companions = short.find((s) => s.id === "companions" && s.options?.length);
+  if (companions) {
+    const picked = model.setupCompanions;
+    if (!model.setupCompanionsSeeded) {
+      for (const id of companions.chosen || []) picked.add(id);
+      model.setupCompanionsSeeded = true;
+    }
+    const box = node("div", "setup-options setup-companions");
+    box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
+    let save = null;
+    for (const option of companions.options) {
+      const row = node("label", "setup-option");
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.dataset.companion = option.id;
+      tick.checked = picked.has(option.id);
+      tick.onchange = () => {
+        if (tick.checked) picked.add(option.id); else picked.delete(option.id);
+      };
+      const bits = [option.version, option.installed ? "installed" : null,
+        option.needs_sudo ? "prints a sudo command" : null].filter(Boolean);
+      row.append(tick, node("b", null, option.label), node("i", null, `${bits.join(" · ")} — ${option.why}`));
+      box.append(row);
+    }
+    el.setup.append(box);
+    save = node("button", "setup-save", "Save and install");
+    save.type = "button";
+    save.onclick = () => {
+      if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
+        save.disabled = true;
+        model.setupNote = "saving…";
+        noteLine.textContent = model.setupNote;
+      }
+    };
+    el.setup.append(save);
+  }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);
   const buttons = node("div", "setup-buttons");
@@ -466,7 +516,7 @@ function renderSetup() {
 // The installer's tab finishing is the moment to grade the box again — the
 // owner should not have to press "check again" to learn whether it worked.
 document.addEventListener("hai:terminal-done", (e) => {
-  if (e.detail.key !== "install") return;
+  if (e.detail.key !== "install" && e.detail.key !== "companions") return;
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });
 

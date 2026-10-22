@@ -293,3 +293,77 @@ async def test_only_the_cockpit_may_answer_the_other_account_question(tmp_path, 
         await ask("c" * 64)
     assert ran.read_text() == "yes"
     
+
+# -- the companion apps answer: setup.companions ------------------------------
+
+#: A stand-in for companions.py: answers with the ids it was handed as one argv element.
+STORES_IDS = [sys.executable, "-c",
+              "import json, sys; print(json.dumps({'argv': sys.argv[1:]}))"]
+
+
+def test_choose_companions_stores_then_rereads_the_check(tmp_path):
+    seen = tmp_path / "argv"
+    stand_in = [sys.executable, "-c",
+                f"import json, pathlib, sys; pathlib.Path({str(seen)!r}).write_text(json.dumps(sys.argv[1:])); print('{{}}')"]
+    state = asyncio.run(setup.choose_companions(["obsidian", "signal-desktop"], stand_in, ANSWERS))
+    assert state["companions_chosen"] == ["obsidian", "signal-desktop"]
+    assert state["steps"] == UNFINISHED["steps"]
+    assert json.loads(seen.read_text()) == ["choose", "obsidian,signal-desktop"]
+
+
+def test_choose_companions_none_is_a_full_answer():
+    state = asyncio.run(setup.choose_companions([], STORES_IDS, ANSWERS))
+    assert state["companions_chosen"] == []
+
+
+def test_a_refused_companions_answer_still_answers_with_the_check():
+    state = asyncio.run(setup.choose_companions(["obsidian"], FAILS_WITH_STDERR, ANSWERS))
+    assert state["apply_error"] == "no such root"
+    assert "companions_chosen" not in state
+
+
+@pytest.mark.parametrize("value", [
+    ["a;rm"], ["../x"], ["-h"], ["Obsidian"], ["a,b"], ["a b"], [""], ["a\nb"],
+    "obsidian", None, {"a": 1}, [1], ["ok", None], ["a"] * 17,
+])
+def test_companion_ids_off_the_socket_are_checked_before_anything_runs(value):
+    with pytest.raises(setup.SetupError, match="setup.companions needs"):
+        asyncio.run(setup.choose_companions(value, ["/nonexistent"], ["/nonexistent"]))
+
+
+async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
+    """Ticking an app starts downloads on this box: a surface-token child is refused."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from hai_surface.gateway import Gateway
+
+    ran = tmp_path / "ran"
+    stand_in = tmp_path / "companions.py"
+    stand_in.write_text(f"import json, pathlib, sys\n"
+                        f"pathlib.Path({str(ran)!r}).write_text(sys.argv[2])\n"
+                        "print(json.dumps({'companions': []}))\n")
+    check = tmp_path / "setup_state.py"
+    check.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
+    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
+    tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+
+    async def ask(token: str) -> dict:
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"]}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") in ("setup.read", "refused"):
+                    return frame["value"]
+
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        refused = await ask("s" * 64)
+        assert "may not send" in refused["error"]
+        assert not ran.exists()
+        allowed = await ask("c" * 64)
+    assert ran.read_text() == "obsidian"
+    assert allowed["companions_chosen"] == ["obsidian"]

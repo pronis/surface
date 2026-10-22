@@ -39,6 +39,12 @@ APPLY_COMMAND = "../machine/install/engine_config.py"
 MESSAGES_COMMAND = "../machine/install/messages_choice.py"
 #: The answers that script takes; checked here too, since one comes off the socket.
 MESSAGES = ("off", "own", "friend")
+#: hai-os's store for the ticked companion apps. `HAI_SETUP_COMPANIONS_CLI`.
+COMPANIONS_COMMAND = "../machine/install/companions.py"
+#: The shape of a companion id, and how many one answer may carry; checked here
+#: too, since the list comes off the socket and an id beginning `-` is a flag.
+COMPANION_ID = re.compile(r"[a-z][a-z-]{0,40}")
+COMPANIONS_MAX = 16
 #: The shape of a key id in that table. Checked here as well as there: an id
 #: comes off the socket, and one that began with `-` would be read as a flag.
 KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
@@ -126,6 +132,29 @@ async def choose_other(value: object, argv: list[str] | None = None,
         state["apply_error"] = str(exc)
         return state
     return await read(check)
+
+
+async def choose_companions(value: object, argv: list[str] | None = None,
+                            answers: list[str] | None = None) -> dict:
+    """Store the companion apps the owner ticked, and answer with the check re-run.
+
+    Only the ids are stored here: `companions.sh` installs them, which the card
+    starts in a terminal tab once this reply carries `companions_chosen`. An
+    empty list is a full answer (none)."""
+    if (not isinstance(value, list) or len(value) > COMPANIONS_MAX
+            or not all(isinstance(i, str) and COMPANION_ID.fullmatch(i) for i in value)):
+        raise SetupError("setup.companions needs a short list of companion ids")
+    base = argv or command(env="HAI_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
+    try:
+        # One argv element, never a shell: the ids were matched above.
+        await _json([*base, "choose", ",".join(value)])
+    except SetupError as exc:
+        state = await read(answers)
+        state["apply_error"] = str(exc)
+        return state
+    state = await read(answers)
+    state["companions_chosen"] = list(value)
+    return state
 
 
 async def _json(argv: list[str]) -> dict:

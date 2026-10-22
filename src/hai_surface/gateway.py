@@ -892,6 +892,11 @@ class Gateway:
             # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
             await self.private_async(connection, "setup.read",
                                      lambda: self.choose_other(client, message.get("choice")))
+        elif kind == "setup.companions":
+            # The companion apps ticked on the setup card; installing them runs
+            # downloads on this box, so the cockpit's alone, like the rest.
+            await self.private_async(connection, "setup.read",
+                                     lambda: self.choose_companions(client, message.get("ids")))
         elif kind == "shutdown":
             await self.private(connection, "shutdown.read",
                                lambda: self.shutdown.status(time.time()))
@@ -1011,6 +1016,11 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not answer for Messages")
         return await setup.choose_other(value)
+
+    async def choose_companions(self, client: _Client, value: object) -> dict:
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not choose companion apps")
+        return await setup.choose_companions(value)
 
     @staticmethod
     def _saved_pick(key: str = "model") -> str:

@@ -32,7 +32,10 @@ providers:
         name: deepseek-v4.1-flash through OpenRouter
         contextWindow: 262144
         maxTokens: 8192
+      # Its thinking counts against maxTokens: at 8192, planning a real repo ended
+      # twice on `length` mid-thought, with no plan written (2026-10-22). OpenRouter
+      # allows 65536.
       - id: qwen/qwen3.8-27b
         name: qwen3.8-27b through OpenRouter
         contextWindow: 262144
-        maxTokens: 8192
+        maxTokens: 32768

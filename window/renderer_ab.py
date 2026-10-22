@@ -57,8 +57,9 @@ setTimeout(()=>requestAnimationFrame(step),1500);
 TESTS = ("scroll", "clock", "smooth")
 
 
-def ticks(pid: int) -> int:
-    with open(f"/proc/{pid}/stat") as f:
+def ticks(pid: int, thread: int | None = None) -> int:
+    path = f"/proc/{pid}/task/{thread}/stat" if thread else f"/proc/{pid}/stat"
+    with open(path) as f:
         parts = f.read().rsplit(")", 1)[1].split()
     return int(parts[11]) + int(parts[12])  # utime + stime, in clock ticks
 

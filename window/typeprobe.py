@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Price typing into the Home journal box in real WebKitGTK, one CSS or JS variant
-at a time: the web process's main-thread CPU idle and while typing 10 keys a second,
-and each key's input-to-frame latency (p50/p90/max ms).
+at a time: the web process's CPU (its main thread, and all its threads) idle and while
+typing 10 keys a second, each key's input-to-frame latency (p50/p90/max ms), and the
+ring's frames in the idle leg.
 
     cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
       PROBE=base,no-ring xvfb-run -a -s "-screen 0 2880x1800x24 -extension GLX" \
@@ -51,14 +52,27 @@ VARIANTS = {
     "no-dawn-bg": ".dawn,body[data-phase] .dawn{background:var(--layer-1)!important}",
     "bg-scroll": "main{background-attachment:scroll!important}",
     "no-radius": "body{border-radius:0!important;overflow:visible!important}",
-    # The focused journal freezes the ring (morning.js typing()); these blur it so the
-    # idle leg prices the ring's frames, with and without the paint under it.
-    "ring": "JS:document.activeElement.blur();",
-    "ring-flat": "JS:document.activeElement.blur();const f=document.createElement('style');"
-                 "f.textContent=`*,*::before,*::after{background:none!important;"
-                 "box-shadow:none!important;backdrop-filter:none!important;filter:none!important;"
-                 "text-shadow:none!important}html,body{background:#0b1114!important}`;"
-                 "document.head.append(f);",
+    # The focused journal freezes the ring (morning.js typing()); RING: variants blur it so
+    # the idle leg prices the ring's frames, with the CSS after the prefix laid over the page.
+    "ring": "RING:",
+    "ring-flat": "RING:*,*::before,*::after{background:none!important;box-shadow:none!important;"
+                 "backdrop-filter:none!important;filter:none!important;text-shadow:none!important}"
+                 "html,body{background:#0b1114!important}",
+    "ring-no-glow": "RING:.dawn-clock{text-shadow:none!important}",
+    "ring-no-grid": "RING:main{background-image:none!important}",
+    "ring-plain-panel": "RING:.dawn,body[data-phase] .dawn{background:#11161c!important}",
+    "ring-quiet": "RING:main{background-image:none!important}"
+                  "body{background:#090c10!important}.dawn-clock{text-shadow:none!important}"
+                  ".dawn,.dawn.playing,body[data-phase] .dawn{background:#11161c!important;"
+                  "box-shadow:none!important}",
+    "ring-quiet-square": "RING:main{background-image:none!important}"
+                         "body{background:#090c10!important}.dawn-clock{text-shadow:none!important}"
+                         ".dawn,.dawn.playing,body[data-phase] .dawn{background:#11161c!important;"
+                         "box-shadow:none!important}.dawn-stage canvas{left:calc(var(--ring-x)"
+                         " - var(--ring-d) / 2)!important;width:var(--ring-d)!important;"
+                         "height:var(--ring-d)!important}",
+    "ring-square": "RING:.dawn-stage canvas{left:calc(var(--ring-x) - var(--ring-d) / 2)!important;"
+                   "width:var(--ring-d)!important;height:var(--ring-d)!important}",
     "small-canvas": "JS:const c=document.getElementById('dawn-ring');c.width=300;c.height=300;",
 }
 
@@ -71,11 +85,19 @@ SETUP = """(() => {
   }
   const v = %s;
   if (v.startsWith('JS:')) { (new Function(v.slice(3)))(); s.textContent = ''; }
+  else if (v.startsWith('RING:')) { document.activeElement.blur(); s.textContent = v.slice(5); }
   else s.textContent = v;
-  window.__lat = []; clearInterval(window.__typer);
+  if (!window.__counted) {  // count the ring's frames: each starts with a clearRect
+    window.__counted = true; const c = CanvasRenderingContext2D.prototype, o = c.clearRect;
+    c.clearRect = function (...a) {
+      if (this.canvas.id === 'dawn-ring') window.__draws++; return o.apply(this, a);
+    };
+  }
+  window.__lat = []; window.__draws = 0; clearInterval(window.__typer);
 })()"""
 TYPE = """(() => {
   const e = document.getElementById('journal-entry'); e.focus();
+  window.__idleDraws = window.__draws;
   window.__typer = setInterval(() => {
     const t0 = performance.now();
     document.execCommand('insertText', false, 'abcdefghij '[window.__lat.length %% 11]);
@@ -86,7 +108,8 @@ REPORT = """(() => {
   clearInterval(window.__typer);
   const l = window.__lat.slice().sort((a, b) => a - b);
   const q = (p) => l.length ? l[Math.min(l.length - 1, Math.floor(p * l.length))].toFixed(0) : '-';
-  document.title = 'R ' + JSON.stringify({n: l.length, p50: q(.5), p90: q(.9), max: q(.999)});
+  document.title = 'R ' + JSON.stringify(
+    {frames: window.__idleDraws, n: l.length, p50: q(.5), p90: q(.9), max: q(.999)});
 })()"""
 INTERVAL_MS = 100
 
@@ -107,15 +130,21 @@ def js(source):
 
 wanted = os.environ.get("PROBE", ",".join(VARIANTS)).split(",")
 plan = [(k, v) for k, v in VARIANTS.items() if k in wanted]
-state = {"i": 0, "pid": None, "mark": 0, "t": 0.0, "idle": 0.0, "typed": 0.0}
+state = {"i": 0, "pid": None, "mark": 0, "all": 0, "t": 0.0,
+         "idle": (0.0, 0.0), "typed": (0.0, 0.0)}
 
 
 def measure_start():
-    state["mark"], state["t"] = ticks(state["pid"]), time.monotonic()
+    pid = state["pid"]
+    state["mark"], state["all"], state["t"] = ticks(pid, pid), ticks(pid), time.monotonic()
 
 
 def measure_end():
-    return (ticks(state["pid"]) - state["mark"]) / HZ / (time.monotonic() - state["t"]) * 100
+    """The web process's main thread and all its threads, in % of a core."""
+    took = time.monotonic() - state["t"]
+    pid = state["pid"]
+    return ((ticks(pid, pid) - state["mark"]) / HZ / took * 100,
+            (ticks(pid) - state["all"]) / HZ / took * 100)
 
 
 def step():
@@ -126,6 +155,7 @@ def step():
     js(SETUP % (json.dumps(TEXT), json.dumps(plan[state["i"]][1])))
 
     def idle_start():
+        js("window.__draws = 0")
         measure_start()
         GLib.timeout_add(6000, idle_end)
         return False
@@ -149,8 +179,9 @@ def step():
 def on_title(v, _):
     t = v.get_title() or ""
     if t.startswith("R "):
-        print(f"{plan[state['i']][0]:16s} idle main {state['idle']:4.0f}%  "
-              f"typing main {state['typed']:4.0f}%  latency ms {t[2:]}", flush=True)
+        (im, ia), (tm, ta) = state["idle"], state["typed"]
+        print(f"{plan[state['i']][0]:17s} idle main {im:4.0f}% all {ia:4.0f}%  "
+              f"typing main {tm:4.0f}% all {ta:4.0f}%  latency ms {t[2:]}", flush=True)
         state["i"] += 1
         GLib.timeout_add(500, step)
 

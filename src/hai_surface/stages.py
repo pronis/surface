@@ -42,6 +42,10 @@ class Stage:
     gather: Callable[[datetime], str | dict[str, str]]
     #: The model's narrow question about it; None passes the material through.
     system: str | None = None
+    #: The data label of each part's own call, the part's name when None. One label for
+    #: every part keeps their calls' openings alike, which llama-server reuses rather
+    #: than reads again; the final call still names each note by its part.
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -82,7 +86,7 @@ def run(pipeline: Pipeline, now: datetime, ask: Callable[[str, str], str],
             of = _of(stage.system, material)
             note = kept.get(name) or {}
             if note.get("of") != of:
-                text = (ask(stage.system + DATA_RULE, data(name, material)).strip()
+                text = (ask(stage.system + DATA_RULE, data(stage.label or name, material)).strip()
                         if stage.system else material)
                 note = kept[name] = {"of": of, "text": text}
             if note["text"]:

@@ -51,6 +51,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -63,7 +64,8 @@ OWNER_ENV = "HAI_OWNER_NAME"
 #: `hai-local` is the name every local caller routes by (RULES.md).
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
-MAX_OUT_TOKENS = 220
+#: Room for a reply that answers several points, and for a point's note.
+MAX_OUT_TOKENS = 400
 #: One notification's text as kept: enough for a chat message, not a document.
 MAX_TEXT = 2000
 #: What the panel lists of one conversation.
@@ -71,13 +73,16 @@ CONTEXT_MESSAGES = 10
 #: What the model is shown of one conversation when it drafts: the newest
 #: messages up to this many, and no more text than this in all. 12,000 characters
 #: is about 3,000 tokens: room to spare in a 16k window, the smallest a box serves.
-DRAFT_MESSAGES = 30
+#: Chat lines are short, so the character bound is the one that usually holds.
+DRAFT_MESSAGES = 60
 DRAFT_CHARS = 12_000
+#: Points that get a note of their own; any past these still ride in the conversation.
+MAX_POINTS = 5
 #: The owner's own note about a contact, and the remembered facts naming them.
 MAX_ABOUT = 500
 KNOWN_FACTS = 5
-#: Older messages of a thread are dropped past this many.
-KEPT_MESSAGES = 50
+#: Older messages of a thread are dropped past this many: never fewer than a draft reads.
+KEPT_MESSAGES = DRAFT_MESSAGES
 #: The same text again in the same thread within this window is the app
 #: re-raising its notification, not a second message.
 REPEAT_S = 60.0
@@ -125,11 +130,34 @@ MESSAGING_NAMES = {
     "mail", "gmail", "outlook", "evolution", "geary", "kmail", "fractal", "nheko",
 }
 
+# A draft is a `stages.Pipeline` (`compose`): one call lists what the other side raised,
+# one call per point says what it means, and the reply is written from those notes. One
+# prompt over a whole chat answered the loudest point and waved at the rest.
+POINTS_SYSTEM = (
+    "List the topics the other person raised since the owner's last message (the lines "
+    "marked You) that a reply should address, news or feelings worth acknowledging "
+    "included; messages about the same thing, however far apart, are one topic. One per "
+    "line: '- ', then 'urgent: ' only if it needs action within the hour, or 'settled: ' if "
+    "a later message already resolved it, then the topic in under 15 words; if nothing needs "
+    "an answer, write only '- none'."
+)
+POINT_SYSTEM = (
+    "The last line is one point from the chat above it; speak only to that point. In under "
+    "40 words say what the sender wants with it, and if a word, name or reference is "
+    "unclear, what it most likely means and how sure you are. Name what only the owner can "
+    "answer (a reason, a yes or no, a time) and never guess it."
+)
 DRAFT_SYSTEM = (
-    "You draft a reply the owner may send in a chat. Write only the reply itself, short "
-    "and natural, in the language of the messages and as the owner would write it: no "
-    "quotes, no signature, no explanation, no options. If nothing needs answering, write "
-    "a brief friendly acknowledgement." + stages.DATA_RULE
+    "You write the reply the owner, a person, will send in this chat, in his voice: never as "
+    "an assistant or an AI. Answer every point in the notes specifically, those marked "
+    "urgent first, each with a concrete answer, detail or next step, and ask one short "
+    "question where a note says something is unclear; a topic listed as settled gets at "
+    "most a brief acknowledgement. Match the owner's own messages (the lines "
+    "marked You) in language, length and tone. Never state a reason, decision, yes or no, "
+    "status, time or promise the conversation does not already show: put a short gap like "
+    "[reason], [yes/no] or [time] for the owner to fill in its place, inside a natural "
+    "sentence. Write only the reply, no quotes, signature, explanation or options; if "
+    "nothing needs answering, a brief friendly acknowledgement."
 )
 
 # The markup the notification spec allows in a body (`body-markup`), and nothing
@@ -149,7 +177,7 @@ CREATE TABLE IF NOT EXISTS threads (
     state TEXT NOT NULL DEFAULT 'waiting',
     draft TEXT, drafted_upto INTEGER NOT NULL DEFAULT 0,
     edited INTEGER NOT NULL DEFAULT 0, draft_error TEXT,
-    replied_text TEXT, cinny TEXT,
+    replied_text TEXT, cinny TEXT, history TEXT, notes TEXT,
     first_at REAL NOT NULL, last_at REAL NOT NULL, handled_at REAL,
     UNIQUE (app, who));
 CREATE TABLE IF NOT EXISTS messages (
@@ -158,6 +186,9 @@ CREATE TABLE IF NOT EXISTS messages (
     at REAL NOT NULL, text TEXT NOT NULL, from_me INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread, id);
 """
+#: `history`: the room's last messages, both sides, as the newest draft read them (JSON);
+#: `notes`: that draft's [{point, note}] (JSON).
+ADDED_COLUMNS = ("history", "notes")
 
 
 def inbox_dir() -> Path:
@@ -311,7 +342,7 @@ async def draft_thread(box: Inbox, job: dict, token: str) -> None:
     room = matrix_notify.room_of(job["cinny"]) if job["cinny"] else ""
     told = await matrix_notify.history(room, DRAFT_MESSAGES)
     if told:
-        job["messages"] = recent(told)
+        job["messages"], job["from_room"] = recent(told), True
     await asyncio.to_thread(box.draft, job, functools.partial(chat, token))
 
 
@@ -326,6 +357,22 @@ def contact_names(who: str) -> list[str]:
     return names
 
 
+def shown(history: str | None, notified: list[dict]) -> list[dict]:
+    """What a card lists: the room as the last draft read it (both sides), then what
+    notifications brought since, or the notified messages alone when the thread has no
+    room. A notified message the room already holds is not listed twice."""
+    try:
+        room = json.loads(history) if history else []
+    except ValueError:
+        room = []
+    if not room:
+        return notified
+    seen = {m["text"] for m in room}
+    after = room[-1]["at"]
+    newer = [m for m in notified if m["at"] > after and m["text"] not in seen]
+    return (room + newer)[-CONTEXT_MESSAGES:]
+
+
 def recent(messages: list[dict], limit_chars: int = DRAFT_CHARS) -> list[dict]:
     """The newest messages whose text fits in `limit_chars`, oldest first."""
     kept, used = [], 0
@@ -337,23 +384,110 @@ def recent(messages: list[dict], limit_chars: int = DRAFT_CHARS) -> list[dict]:
     return kept[::-1]
 
 
-def draft_prompt(app: str, who: str, messages: list[dict], owner: str | None,
-                 about: str = "", known: Iterable[str] = ()) -> str:
+def conversation(messages: list[dict], who: str) -> str:
+    """One line per message, `[Mon 14:02] Ana: …`, the owner's own as `You`."""
     lines = []
     for m in messages:
         stamp = time.strftime("%a %H:%M", time.localtime(m["at"]))
         sender = "You" if m.get("from_me") else m.get("who") or who
         lines.append(f"[{stamp}] {sender}: {clean(m['text']).replace(chr(10), ' ')}")
+    return "\n".join(lines)
+
+
+def draft_about(app: str, who: str, owner: str | None, about: str = "",
+                known: Iterable[str] = ()) -> str:
+    """Where the reply goes, who sends it, and what the owner knows about the contact."""
     head = f"App: {app}. Conversation: {who}."
     if owner:
         head += f" The owner, who will send the reply, is {owner}."
-    parts = [head]
     who_notes = [*([f"The owner's own note: {about}"] if about else []), *known]
     if who_notes:
-        parts.append(f"What the owner knows about {who}; use it for tone, never quote it:")
-        parts.append(stages.data("about", "\n".join(who_notes)))
-    parts += ["Write the owner's next message.", stages.data("conversation", "\n".join(lines))]
-    return "\n".join(parts)
+        head += (f"\nWhat the owner knows about {who}; use it for tone, never quote it:\n"
+                 + "\n".join(who_notes))
+    return head
+
+
+def points(answer: str) -> tuple[list[str], list[str]]:
+    """A POINTS_SYSTEM answer as (open topics, settled topics). Open ones keep their
+    `urgent: ` tag and come urgent first, at most `MAX_POINTS`; settled ones lose theirs.
+    Only `- ` lines count, without `none` or repeats: anything else is dropped."""
+    urgent: list[str] = []
+    rest: list[str] = []
+    settled: list[str] = []
+    for line in answer.splitlines():
+        line = line.strip()
+        if not line.startswith("- "):
+            continue
+        point = " ".join(line[2:].split())[:200]
+        tag, _, topic = point.partition(": ")
+        if not point or point.lower().rstrip(".") == "none" or point in urgent + rest:
+            continue
+        if tag.lower() == "settled" and topic:
+            settled.append(topic)
+        elif tag.lower() == "urgent" and topic:
+            urgent.append(f"urgent: {topic}")
+        else:
+            rest.append(point)
+    return (urgent + rest)[:MAX_POINTS], settled
+
+
+#: Words a note uses about any chat, which say nothing about which message it rests on.
+_COMMON = frozenset(
+    "about after again also asking been being could does from have here into just like "
+    "likely means message messages most only owner point recipient refers reply said says "
+    "sender should some than that their them then there these they this those very wants "
+    "were what when where which will with would your".split())
+_WORD = re.compile(r"[^\W\d_]{4,}")
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in _WORD.findall(text.lower()) if w not in _COMMON}
+
+
+def sources(point: str, note: str, messages: list[dict], most: int = 2) -> list[dict]:
+    """The earlier messages a point's note rests on: those sharing at least two of its
+    distinctive words, best first, at most `most`. Plain word overlap, never the model,
+    so a source shown is one the chat really holds. "Earlier" is up to the owner's last
+    message: what came after it raised the point and is not its source."""
+    mine = [i for i, m in enumerate(messages) if m.get("from_me")]
+    earlier = messages[:mine[-1] + 1] if mine else []
+    wanted = _words(f"{point} {note}")
+    scored = [(len(wanted & _words(m["text"])), i) for i, m in enumerate(earlier)]
+    best = sorted((s for s in scored if s[0] >= 2), key=lambda s: (-s[0], -s[1]))[:most]
+    return [{"at": earlier[i]["at"], "text": earlier[i]["text"][:300],
+             "who": earlier[i].get("who", ""), **({"from_me": True}
+                                                  if earlier[i].get("from_me") else {})}
+            for _, i in best]
+
+
+def compose(app: str, who: str, messages: list[dict], owner: str | None,
+            ask: Callable[[str, str], str], about: str = "",
+            known: Iterable[str] = ()) -> tuple[str, list[dict]]:
+    """The reply, and a note per point the other side raised ([{point, note}]).
+
+    One call lists the points, one per point says what it means (the notes the owner
+    reads beside the draft), and the last writes the reply from the conversation and
+    those notes, so each point is answered rather than the loudest one."""
+    convo = conversation(messages, who)
+    found, settled = points(
+        ask(POINTS_SYSTEM + stages.DATA_RULE, stages.data("conversation", convo)))
+    pipeline = stages.Pipeline(
+        stages=(stages.Stage("about", lambda _now: draft_about(app, who, owner, about, known)),
+                stages.Stage("conversation", lambda _now: convo),
+                # Resolved by a later message: acknowledged in the reply, never re-answered.
+                stages.Stage("settled", lambda _now: "\n".join(settled)),
+                # The conversation first and the point last: each call then begins as
+                # the one before did, and llama-server reuses that prefix, not re-reads it.
+                stages.Stage("point", lambda _now: {p: f"{convo}\n{p}" for p in found},
+                             POINT_SYSTEM, label="point")),
+        final=DRAFT_SYSTEM)
+    reply, kept = stages.run(pipeline, datetime.now(), ask, {})
+    notes = [{"point": point, "note": note["text"],
+              "from": sources(point, note["text"], messages)}
+             for name, note in kept.items()
+             if name.startswith("point:") and note["text"]
+             for point in [name.split(":", 1)[1]]]
+    return reply, notes
 
 
 def _unquote(text: str) -> str:
@@ -390,6 +524,11 @@ class Inbox:
         conn.execute("PRAGMA foreign_keys = ON")
         try:
             conn.executescript(SCHEMA)
+            # Columns added after the first boxes made their database.
+            have = {r["name"] for r in conn.execute("PRAGMA table_info(threads)")}
+            for column in ADDED_COLUMNS:
+                if column not in have:
+                    conn.execute(f"ALTER TABLE threads ADD COLUMN {column} TEXT")
             with conn:
                 yield conn
         finally:
@@ -540,6 +679,7 @@ class Inbox:
                     "first_at = CASE WHEN state = 'waiting' THEN first_at ELSE ? END, "
                     "state = 'waiting', handled_at = NULL, draft_error = NULL, "
                     "draft = CASE WHEN state = 'waiting' THEN draft ELSE NULL END, "
+                    "notes = CASE WHEN state = 'waiting' THEN notes ELSE NULL END, "
                     "edited = CASE WHEN state = 'waiting' THEN edited ELSE 0 END "
                     "WHERE id = ?", (now, cinny, now, thread))
             db.execute("INSERT INTO messages (thread, at, text) VALUES (?,?,?)",
@@ -581,13 +721,18 @@ class Inbox:
     def draft(self, job: dict, ask: Callable[[str, str], str]) -> None:
         """Ask for one reply and file it, or file why there is none."""
         owner = os.environ.get(OWNER_ENV, "").strip() or None
+        notes: list[dict] = []
         try:
-            text = tidy_reply(ask(DRAFT_SYSTEM, draft_prompt(
-                job["app"], job["who"], job["messages"], owner,
-                job.get("about", ""), job.get("known", ()))))
+            reply, notes = compose(job["app"], job["who"], job["messages"], owner, ask,
+                                   job.get("about", ""), job.get("known", ()))
+            text = tidy_reply(reply)
             error = None if text else "the local model answered with nothing"
         except (httpx.HTTPError, OSError, KeyError, ValueError, RuntimeError) as exc:
             text, error = "", f"the local model could not be reached: {exc}"
+        # Read from the room (`draft_thread`): both sides, the owner's phone replies
+        # included, which no notification brought. The card shows this from now on.
+        if job.get("from_room"):
+            self.save_history(job["id"], job["messages"])
         with self._db() as db:
             # Only if nothing moved meanwhile: an edit or a handled thread wins.
             if error:
@@ -595,9 +740,9 @@ class Inbox:
                            "WHERE id = ? AND edited = 0 AND state = 'waiting'",
                            (job["upto"], error, job["id"]))
             else:
-                db.execute("UPDATE threads SET drafted_upto = ?, draft = ?, draft_error = NULL "
-                           "WHERE id = ? AND edited = 0 AND state = 'waiting'",
-                           (job["upto"], text, job["id"]))
+                db.execute("UPDATE threads SET drafted_upto = ?, draft = ?, notes = ?, "
+                           "draft_error = NULL WHERE id = ? AND edited = 0 AND state = 'waiting'",
+                           (job["upto"], text, json.dumps(notes), job["id"]))
 
     # -- the owner's actions ----------------------------------------------
 
@@ -637,7 +782,7 @@ class Inbox:
                 db.execute("INSERT INTO messages (thread, at, text, from_me) VALUES (?,?,?,1)",
                            (row["id"], now, reply))
             db.execute("UPDATE threads SET state = ?, handled_at = ?, replied_text = ?, "
-                       "draft = NULL, edited = 0, draft_error = NULL, "
+                       "draft = NULL, notes = NULL, edited = 0, draft_error = NULL, "
                        "drafted_upto = "
                        "(SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread = ?) "
                        "WHERE id = ?",
@@ -651,11 +796,40 @@ class Inbox:
                 "SELECT id, cinny, last_at FROM threads WHERE state = 'waiting' "
                 "AND cinny IS NOT NULL AND cinny != ''")]
 
-    def replied_elsewhere(self, thread_id: int, last_at: float) -> bool:
-        """Close a thread the owner answered in another app. Only a thread still waiting
-        and still at the `last_at` the caller looked at: a message that arrived since,
-        or an action of his own, wins. True when it closed."""
-        return self._close(thread_id, last_at, "replied")
+    def replied_elsewhere(self, thread_id: int, last_at: float, text: str | None = None) -> bool:
+        """Close a thread the owner answered in another app, with what he answered (`text`)
+        as its reply. Only a thread still waiting and still at the `last_at` the caller
+        looked at: a message that arrived since, or an action of his own, wins. True when
+        it closed."""
+        return self._close(thread_id, last_at, "replied", text)
+
+    def replied_after_reading(self, thread_id: int, last_at: float, text: str) -> bool:
+        """A thread reading dismissed, then answered: opening a chat to answer it reads it
+        first. Turned into a reply with `text`, only while nothing new arrived. True when
+        it changed."""
+        with self._db() as db:
+            return db.execute(
+                "UPDATE threads SET state = 'replied', replied_text = ? "
+                "WHERE id = ? AND state = 'dismissed' AND last_at = ?",
+                (text[:MAX_REPLY], thread_id, last_at)).rowcount == 1
+
+    def dismissed_rooms(self) -> list[tuple[int, str, float]]:
+        """(id, Messages route, last incoming time) of each thread dismissed in the days
+        the page lists as handled: an answer sent after reading can still land on it."""
+        cutoff = self._clock() - HANDLED_DAYS * 86400
+        with self._db() as db:
+            return [(r["id"], r["cinny"], r["last_at"]) for r in db.execute(
+                "SELECT id, cinny, last_at FROM threads WHERE state = 'dismissed' "
+                "AND handled_at >= ? AND cinny IS NOT NULL AND cinny != ''", (cutoff,))]
+
+    def save_history(self, thread_id: int, messages: list[dict]) -> bool:
+        """Keep the room's newest messages, both sides, for the card. True when they
+        changed, so a look that found nothing new pushes nothing to the page."""
+        kept = json.dumps(messages[-CONTEXT_MESSAGES:])
+        with self._db() as db:
+            return db.execute(
+                "UPDATE threads SET history = ? WHERE id = ? AND history IS NOT ?",
+                (kept, thread_id, kept)).rowcount == 1
 
     def read_elsewhere(self, rooms: Iterable[str]) -> int:
         """Dismiss each waiting thread whose room the owner has read (`rooms`). Dismissed,
@@ -665,14 +839,16 @@ class Inbox:
                    for thread, path, last_at in self.waiting_rooms()
                    if matrix_notify.room_of(path) in rooms)
 
-    def _close(self, thread_id: int, last_at: float, state: str) -> bool:
+    def _close(self, thread_id: int, last_at: float, state: str,
+               reply: str | None = None) -> bool:
         with self._db() as db:
             return db.execute(
-                "UPDATE threads SET state = ?, handled_at = ?, replied_text = NULL, "
-                "draft = NULL, edited = 0, draft_error = NULL, drafted_upto = "
+                "UPDATE threads SET state = ?, handled_at = ?, replied_text = ?, "
+                "draft = NULL, notes = NULL, edited = 0, draft_error = NULL, drafted_upto = "
                 "(SELECT COALESCE(MAX(id), 0) FROM messages WHERE thread = ?) "
                 "WHERE id = ? AND state = 'waiting' AND last_at = ?",
-                (state, self._clock(), thread_id, thread_id, last_at)).rowcount == 1
+                (state, self._clock(), reply[:MAX_REPLY] if reply else None,
+                 thread_id, thread_id, last_at)).rowcount == 1
 
     def reopen(self, thread_id: object) -> None:
         """Back to waiting, drafted again, unless the last word was the owner's own
@@ -681,7 +857,8 @@ class Inbox:
             row = self._thread(db, thread_id)
             last = db.execute("SELECT from_me FROM messages WHERE thread = ? "
                               "ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
-            redraft = not (last and last["from_me"])
+            # An answer from his phone is no message here, but it is the card's reply.
+            redraft = not (last and last["from_me"]) and not row["replied_text"]
             db.execute("UPDATE threads SET state = 'waiting', handled_at = NULL, first_at = ?, "
                        "drafted_upto = CASE WHEN ? THEN 0 ELSE drafted_upto END WHERE id = ?",
                        (self._clock(), redraft, row["id"]))
@@ -784,7 +961,7 @@ class Inbox:
             seen = {r["name"]: r for r in db.execute("SELECT * FROM apps_seen")}
             threads = []
             for row in [*waiting, *handled]:
-                messages = self._messages(db, row["id"], CONTEXT_MESSAGES)
+                messages = shown(row["history"], self._messages(db, row["id"], CONTEXT_MESSAGES))
                 newest = db.execute("SELECT MAX(id) FROM messages WHERE thread = ?",
                                     (row["id"],)).fetchone()[0] or 0
                 draft_on = self._choice(row["app"], prefs)[1]
@@ -795,6 +972,7 @@ class Inbox:
                     "about": notes.get(_about_key(row["who"]), ""),
                     "known": self.known(row["who"]) if is_waiting else [],
                     "messages": messages, "draft": row["draft"],
+                    "notes": json.loads(row["notes"]) if row["notes"] else [],
                     "drafting": bool(is_waiting and draft_on and draft_enabled
                                      and not row["edited"] and row["drafted_upto"] < newest),
                     "edited": bool(row["edited"]), "draft_error": row["draft_error"],

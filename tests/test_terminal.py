@@ -237,12 +237,16 @@ async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     started = await conn.wait_for("started")
     conn.push({"paste_image": {"type": "image/png", "data": payload}})
-    echoed = await conn.wait_for_text(".png")
+    await conn.wait_for_text(".png")
 
     files = list(_paste_dir(started["session"]).glob("*.png"))
     assert len(files) == 1, files
     assert files[0].read_bytes() == base64.b64decode(payload)
-    assert str(files[0]) in echoed, "the typed path must be the file just written"
+    # The pane, not the stream: a repaint under load sent the 120-character path
+    # as a cursor jump plus its tail, so the stream never held it whole. -J
+    # joins the lines the 80-column pane wrapped it over.
+    pane = terminal._tmux("capture-pane", "-p", "-J", "-t", started["session"]).stdout
+    assert str(files[0]) in pane, "the typed path must be the file just written"
     assert conn.of_type("error") == []
 
     conn.hang_up()

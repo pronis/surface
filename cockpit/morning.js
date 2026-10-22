@@ -1418,6 +1418,8 @@ export function briefRead(value) {
 // up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
+  // The work answer may have been lost with the old socket: the day's reply asks again.
+  workAskedFor = -1;
   if (phase() === "dusk") askDay();
   if (viewDate) ask("morning");
   askBrief();

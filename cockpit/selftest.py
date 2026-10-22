@@ -5451,11 +5451,13 @@ def main() -> int:
         reopened = until(
             lambda: next((list(f) for f in page_frames[known:]
                           if PAGE_SOCKET[0] is not old_socket
-                          and "day" in f and "memory.review" in f), []),
+                          and {"day", "memory.review", "work"} <= set(f)), []),
             bool, 30)
-        if "day" not in reopened or "memory.review" not in reopened:
+        # The work summaries too: an answer lost with the old socket is asked for
+        # again, or the day's repositories stay on their dimmed subjects.
+        if not {"day", "memory.review", "work"} <= set(reopened):
             later = [list(f) for f in page_frames[known:]]
-            return fail(f"an evening page did not ask for the day and memory on open: {later}")
+            return fail(f"an evening page did not ask for the day, memory and work: {later}")
         send_frame(PAGE_SOCKET[0], notice(7, "drawn live", replay=True), mask=False)
         send_frame(PAGE_SOCKET[0], notice(8, "missed", replay=True), mask=False)
         replayed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("missed") == 1, 5)

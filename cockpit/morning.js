@@ -491,14 +491,16 @@ let drawnAt = 0;
 // A text field with the focus freezes the ring, music or not: a canvas frame costs
 // WebKitGTK's main thread far more than a keystroke's (2026-10-22: the journal's input
 // lag went from ~200 ms to ~11 ms), and the keys queue behind it. The volume slider
-// is an input too, and the spectrum keeps moving while it is dragged.
+// is an input too, and the spectrum keeps moving while it is dragged. Edit mode freezes
+// it too: dragging and resizing panels repaints the page, and the ring's frames queue
+// ahead of the pointer's.
 const typing = () => document.activeElement?.matches(
   "textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=submit])",
 ) ?? false;
 
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !visible(ring.canvas) || document.hidden || typing()) return;
+  if (!ring.ctx || !visible(ring.canvas) || document.hidden || typing() || document.body.dataset.edit) return;
   const sweeping = bootAt && now - bootAt < 1400;
   if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
   drawnAt = now;

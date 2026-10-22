@@ -4925,6 +4925,13 @@ def main() -> int:
         if not focused or draws:
             return fail(f"the ring drew {draws} times in 1s while the journal had the focus"
                         f" (focused: {focused}), wanted 0")
+        # So does edit mode: the panels' drags repaint the page behind it.
+        cdp.evaluate("document.body.dataset.edit = '1'; window.__ringDraws = 0")
+        time.sleep(1)
+        draws = cdp.evaluate("(() => { const n = window.__ringDraws;"
+                             " delete document.body.dataset.edit; return n; })()")
+        if draws:
+            return fail(f"the ring drew {draws} times in 1s in edit mode, wanted 0")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \

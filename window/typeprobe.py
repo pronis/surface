@@ -27,6 +27,7 @@ os.chdir(COCKPIT)
 from http.server import ThreadingHTTPServer  # noqa: E402
 
 import selftest  # noqa: E402  fake gateway + static whitelist
+from renderer_ab import ticks, web_process  # noqa: E402
 
 server = ThreadingHTTPServer(("127.0.0.1", selftest.PORT), selftest.Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -80,26 +81,6 @@ REPORT = """(() => {
   document.title = 'R ' + JSON.stringify({n: l.length, p50: q(.5), p90: q(.9), max: q(.999)});
 })()"""
 INTERVAL_MS = 100
-
-
-def ticks(pid):
-    with open(f"/proc/{pid}/stat") as f:
-        p = f.read().rsplit(")", 1)[1].split()
-    return int(p[11]) + int(p[12])  # utime + stime; the main thread is the process's own
-
-
-def web_process(parent):
-    for e in os.listdir("/proc"):
-        if not e.isdigit():
-            continue
-        try:
-            with open(f"/proc/{e}/stat") as f:
-                name, rest = f.read().rsplit(")", 1)
-            if name.endswith("WebKitWebProces") and int(rest.split()[1]) == parent:
-                return int(e)
-        except OSError:
-            pass
-    return None
 
 
 win = Gtk.Window(title="typeprobe")

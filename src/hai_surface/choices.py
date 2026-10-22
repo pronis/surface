@@ -90,8 +90,8 @@ def route_for(tier: dict, cloud: dict) -> str:
 
 def runs(consumer: str, tier: dict, cloud: dict) -> bool:
     """Can this picker run this tier? The chat and Morning take one completion and no
-    tools; the Coder runs an agent; the planner must not write, which an omp agent cannot
-    promise; a job runs any tier."""
+    tools; the Coder runs an agent; the planner takes any tier the lane lists as `plans`; a job
+    runs any tier."""
     kind = tier_kind(tier)
     if consumer == "planner":
         return bool(tier.get("plans"))

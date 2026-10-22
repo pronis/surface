@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
 
@@ -103,6 +104,29 @@ def test_model_busy_reads_props_before_slots():
 
     assert gpu.model_busy(True, 1, get=awake) is True
     assert seen == ["/props", "/slots"]
+
+
+def test_get_presents_the_backend_key_only_when_one_is_minted(tmp_path, monkeypatch):
+    sent = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def urlopen(request, timeout):
+        sent.append(request.get_header("Authorization"))
+        return Reply(b"{}")
+
+    key = tmp_path / "llama"
+    monkeypatch.setenv("HAI_LLAMA_KEY_FILE", str(key))
+    monkeypatch.setattr(gpu.urllib.request, "urlopen", urlopen)
+    gpu._get(1, "/props", 0.1)
+    key.write_text("backend-secret\n")
+    gpu._get(1, "/props", 0.1)
+    assert sent == [None, "Bearer backend-secret"]
 
 
 def test_watch_remembers_when_the_card_came_on(tmp_path):

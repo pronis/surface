@@ -83,9 +83,22 @@ def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/
     return sorted(found, key=lambda h: h["pid"])
 
 
+def backend_key() -> str:
+    """The key llama-server asks of every caller but /health (hai-os machine/boot/llama-key.sh),
+    or "" where none is minted. Read per call, like the port."""
+    path = Path(os.environ.get("HAI_LLAMA_KEY_FILE", "~/.config/hai/credentials/llama"))
+    try:
+        return path.expanduser().read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ""
+
+
 def _get(port: int, path: str, timeout: float) -> object:
-    url = f"http://127.0.0.1:{port}{path}"
-    with urllib.request.urlopen(url, timeout=timeout) as res:  # noqa: S310 - loopback http
+    key = backend_key()
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", headers={"Authorization": f"Bearer {key}"} if key else {}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as res:  # noqa: S310 - loopback http
         return json.load(res)
 
 

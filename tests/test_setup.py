@@ -304,7 +304,8 @@ STORES_IDS = [sys.executable, "-c",
 def test_choose_companions_stores_then_rereads_the_check(tmp_path):
     seen = tmp_path / "argv"
     stand_in = [sys.executable, "-c",
-                f"import json, pathlib, sys; pathlib.Path({str(seen)!r}).write_text(json.dumps(sys.argv[1:])); print('{{}}')"]
+                f"import json, pathlib, sys; pathlib.Path({str(seen)!r})"
+                f".write_text(json.dumps(sys.argv[1:])); print('{{}}')"]
     state = asyncio.run(setup.choose_companions(["obsidian", "signal-desktop"], stand_in, ANSWERS))
     assert state["companions_chosen"] == ["obsidian", "signal-desktop"]
     assert state["steps"] == UNFINISHED["steps"]

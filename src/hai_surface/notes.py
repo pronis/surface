@@ -8,8 +8,9 @@ reading. So a note can be read here and rendered in place.
 What that costs is that note text now crosses the socket, and the rules that
 keeps honest are the same ones voice follows:
 
-  - **It never reaches the snapshot.** `snapshot.json` is served without a
-    token; the vault tile there stays names, dates and a link.
+  - **It never reaches the snapshot.** `snapshot.json` is a plain file any
+    local process can read (the server asks a token only over HTTP); the
+    vault tile there stays names, dates and a link.
   - **It never reaches the session log.** A note is not something the system
     said, and a replayable log of the owner's private vault is exactly the
     thing the vault's own rule exists to prevent.

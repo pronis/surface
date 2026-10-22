@@ -7,8 +7,9 @@ moment you go looking — the same job Claude Code's own session picker does.
 Two decisions this module exists to hold:
 
   - **Transcripts never enter the snapshot.** `hai-os/background/observe.py`
-    writes `snapshot.json`, and that file is served by a plain static server
-    with no token at all. Counts and titles can live there; the turns cannot.
+    writes `snapshot.json`, a plain file any local process can read; the
+    static server asks the cockpit token for it only over HTTP. Counts and
+    titles can live there; the turns cannot.
     They are read here instead, per request, over the gateway socket that is
     already authenticated — the same reasoning that put voice there.
   - **Read-only and bounded.** These files are the agents' own append-only

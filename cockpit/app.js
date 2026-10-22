@@ -452,8 +452,8 @@ function renderSetup() {
     el.setup.append(box);
   }
   // Companion apps: asked until answered once, then short only for a ticked
-  // app that is not installed. Pre-ticked from the stored answer; installed
-  // rows stay tickable so a later "Save" can add to them.
+  // app that is not installed. Only absent apps are rows: one already on the
+  // box has nothing to install, and offering it reads as a reinstall.
   const companions = short.find((s) => s.id === "companions" && s.options?.length);
   if (companions) {
     const picked = model.setupCompanions;
@@ -464,7 +464,7 @@ function renderSetup() {
     const box = node("div", "setup-options setup-companions");
     box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
     let save = null;
-    for (const option of companions.options) {
+    for (const option of companions.options.filter((o) => !o.installed)) {
       const row = node("label", "setup-option");
       const tick = document.createElement("input");
       tick.type = "checkbox";
@@ -473,7 +473,7 @@ function renderSetup() {
       tick.onchange = () => {
         if (tick.checked) picked.add(option.id); else picked.delete(option.id);
       };
-      const bits = [option.version, option.installed ? "installed" : null,
+      const bits = [option.version,
         option.needs_sudo ? "prints a sudo command" : null].filter(Boolean);
       row.append(tick, node("b", null, option.label), node("i", null, `${bits.join(" · ")} — ${option.why}`));
       box.append(row);

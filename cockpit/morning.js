@@ -33,7 +33,7 @@
    line by line and the music fades up. `hai.dawn` holds the day it last ran;
    modes.js reads the same key to open the page on Morning the first time the
    cockpit is opened before noon. The music follows the page: Coding and
-   Research each have their own playlist (TRACKS), led by a nexus prototype track.
+   Research each have their own playlist (TRACKS), started at a random track.
 
    From 17:00 the same page turns to the evening (`phase()`): the ring goes
    violet, the mail panel shows what the day held, and a journal box saves
@@ -117,6 +117,8 @@ const TRACKS = {
   research: SPACE,
   evening: SPACE,
 };
+// A page starts its playlist anywhere in it, so the same track never always opens.
+const shuffleStart = () => Math.floor(Math.random() * TRACKS[trackId].length);
 const DAWN_KEY = "hai.dawn";
 // v2: the first default (55%) sat far too low on headphones, and a level
 // kept under the old key would carry that over; a new key starts everyone
@@ -381,7 +383,7 @@ function follow(mode) {
   const same = TRACKS[want] === TRACKS[trackId];
   trackId = want;
   if (same) return;
-  at = 0;
+  at = shuffleStart();
   if (!playing || host) { (playing ? play : showTrack)(); return; }
   fade(0, 0.6);
   setTimeout(() => {
@@ -1333,6 +1335,7 @@ export function initMorning(sendFn) {
   applyPhase();
   restoreToday();
   trackId = TRACKS[trackFor(document.body.dataset.mode)] ? trackFor(document.body.dataset.mode) : "morning";
+  at = shuffleStart();
   showTrack();
   // A page opened while the window plays: show it playing, not stopped.
   if (host) tell({ state: true });

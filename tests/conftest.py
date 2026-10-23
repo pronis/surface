@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import dnd, gateway, inbox, morning, talks
+from hai_surface import agent_spend, dnd, gateway, inbox, morning, talks
 
 # A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
 # test windows would otherwise wake a suspended NVIDIA card (2026-10-16).
@@ -19,6 +19,14 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")
+
+
+@pytest.fixture(autouse=True)
+def agent_transcripts_in_tmp(monkeypatch, tmp_path):
+    """The Day panel prices each repository off the agents' transcripts (day.priced):
+    never the owner's ~/.claude or ~/.omp."""
+    monkeypatch.setattr(agent_spend, "SHARED", agent_spend.AgentSpend(tmp_path / "claude"))
+    monkeypatch.setattr(agent_spend, "OMP_HOME", tmp_path / "omp")
 
 
 @pytest.fixture(autouse=True)

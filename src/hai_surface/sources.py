@@ -16,8 +16,9 @@ from datetime import UTC, datetime
 import httpx
 import websockets
 
+from hai_surface import agent_spend as spend
 from hai_surface import caps, choices, dreamfile, llm, subscription
-from hai_surface.agent_spend import AgentSpend, run_totals
+from hai_surface.agent_spend import run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
 
@@ -271,7 +272,7 @@ async def poll_budget(
     """
     bearer = token_for(config.tokens, SURFACE)
     headers = {"Authorization": f"Bearer {bearer}"}
-    read_agents = agent_spend or AgentSpend().totals
+    read_agents = agent_spend or spend.SHARED.totals
     read_runs = run_spend or run_totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:

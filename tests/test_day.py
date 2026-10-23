@@ -361,3 +361,42 @@ def test_today_has_no_end_bound(quiet_day, monkeypatch):
     monkeypatch.setattr(day, "activity", lambda start, end=None: seen.append(end))
     day.read()
     assert seen == [None]
+
+
+def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
+    """Claude Code's API-equivalent, omp's paid money and local tokens land on the
+    deepest repository holding the turn's directory, never on hai-os around a sidecar."""
+    import json
+
+    from hai_surface import agent_spend
+
+    root = tmp_path / "code"
+    for repo in ("hai-os", "hai-os/hai-surface", "hai-os/hai-context"):
+        (root / repo / ".git").mkdir(parents=True)
+    rows = [{"repo": "hai-os"}, {"repo": "hai-os/hai-surface"}, {"repo": "quiet"}]
+    when = NOW.astimezone().isoformat()
+    (tmp_path / "claude" / "p").mkdir(parents=True)
+    (tmp_path / "claude" / "p" / "s.jsonl").write_text("".join(json.dumps({
+        "type": "assistant", "timestamp": when, "requestId": f"r{i}", "cwd": cwd,
+        "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": {"output_tokens": 100_000}},
+    }) + "\n" for i, cwd in enumerate([f"{root}/hai-os", f"{root}/hai-os/hai-surface/src",
+                                         f"{root}/hai-os/hai-context"])))
+    sessions = tmp_path / "omp" / "profiles" / "hai" / "agent" / "sessions" / "x"
+    sessions.mkdir(parents=True)
+    usage = lambda total, cost: {"totalTokens": total, "cost": {"total": cost}}  # noqa: E731
+    (sessions / "a.jsonl").write_text("\n".join(json.dumps(r) for r in (
+        {"type": "session", "cwd": f"{root}/hai-os/hai-surface"},
+        {"type": "message", "timestamp": when,
+         "message": {"provider": "hai", "model": "hai-local", "usage": usage(1500, 0)}},
+        {"type": "message", "timestamp": when,
+         "message": {"provider": "openrouter", "model": "x/y", "usage": usage(10, 0.25)}},
+    )) + "\n")
+    today = f"{NOW:%Y-%m-%d}"
+    priced = day.priced(rows, root, today,
+                        agent_spend.AgentSpend(tmp_path / "claude").by_cwd(today),
+                        agent_spend.omp_by_cwd(today, tmp_path / "omp"))
+    assert [r.get("cost") for r in priced] == [
+        {"subscription_usd": 2.5},
+        {"subscription_usd": 2.5, "paid_usd": 0.25, "local_tokens": 1500},
+        None,  # nothing ran there: no cost at all, never zeros
+    ]

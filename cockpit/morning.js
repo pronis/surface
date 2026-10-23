@@ -1133,6 +1133,24 @@ function renderBrief() {
   }
 }
 
+// A repository's agent cost (day.priced), each source in its own look: only the
+// paid figure is money that left an account.
+function repoCost(cost) {
+  if (!cost) return [];
+  const parts = [];
+  const tag = (cls, text, tip) => { const s = node("span", `day-cost ${cls}`, text); s.title = tip; parts.push(s); };
+  if (cost.paid_usd) tag("paid", `$${cost.paid_usd.toFixed(2)} paid`, "Money an omp session spent on a metered API.");
+  if (cost.subscription_usd) {
+    tag("subscription", `$${cost.subscription_usd.toFixed(2)} API equiv.`,
+      "Claude Code on the subscription: what these tokens would cost at API list price. Not billed.");
+  }
+  if (cost.local_tokens) {
+    const k = cost.local_tokens;
+    tag("local", `${k >= 1000 ? `${Math.round(k / 1000)}k` : k} local tokens`, "Run on the local model: no money spent.");
+  }
+  return parts;
+}
+
 // The day in the mail panel's place, in the mail rows' own shape.
 function renderDay(d) {
   const items = [];
@@ -1166,7 +1184,9 @@ function renderDay(d) {
         if (details.open) openRepos.add(r.repo); else openRepos.delete(r.repo);
       });
       const summary = document.createElement("summary");
-      summary.append(node("span", "day-repo-head", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`));
+      const head = node("span", "day-repo-head", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`);
+      head.append(...repoCost(r.cost));
+      summary.append(head);
       const resume = lastWork?.repos?.[r.repo];
       // Until the model has answered, the newest subject stands in, dimmed.
       summary.append(node("span", `day-repo-resume${resume ? "" : " pending"}`, resume || r.subjects[0]));

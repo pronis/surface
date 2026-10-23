@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -164,8 +165,13 @@ class AgentSpend:
         self._root = root
         self._offsets: dict[Path, int] = {}
         self._by_day: dict[str, float] = {}
+        # The same figure split by the directory each turn ran in, for the Day
+        # panel's per-repository line (`day.read`).
+        self._by_day_cwd: dict[tuple[str, str], float] = {}
         self._seen: set[tuple] = set()
         self._unpriced: set[str] = set()
+        # The budget poll and the Day panel read one instance from two threads.
+        self._lock = threading.Lock()
 
     def _files(self) -> list[Path]:
         # A Syncthing conflict copy is the same session's records under a
@@ -220,14 +226,26 @@ class AgentSpend:
                 self._unpriced.add(model)
             return
         self._by_day[day] = self._by_day.get(day, 0.0) + cost
+        where = (day, record.get("cwd") or "")
+        self._by_day_cwd[where] = self._by_day_cwd.get(where, 0.0) + cost
 
-    def totals(self) -> dict:
-        """`{spent_today_usd, spent_this_month_usd, unpriced}` for the local day."""
+    def _refresh(self) -> None:
         try:
             for path in self._files():
                 self._ingest(path)
         except OSError as exc:  # a vanished session file, a permission change
             logger.info("agent spend scan incomplete (%s)", exc)
+
+    def by_cwd(self, day: str) -> dict[str, float]:
+        """`{cwd: list-price USD}` for one local day (`YYYY-MM-DD`)."""
+        with self._lock:
+            self._refresh()
+            return {cwd: usd for (d, cwd), usd in self._by_day_cwd.items() if d == day}
+
+    def totals(self) -> dict:
+        """`{spent_today_usd, spent_this_month_usd, unpriced}` for the local day."""
+        with self._lock:
+            self._refresh()
         today = datetime.now().astimezone().date().isoformat()
         return {
             "spent_today_usd": round(self._by_day.get(today, 0.0), 4),
@@ -236,6 +254,53 @@ class AgentSpend:
             ),
             "unpriced": sorted(self._unpriced),
         }
+
+
+#: One instance for the process: its offsets are what keep a pass cheap.
+SHARED = AgentSpend()
+
+#: omp's transcripts, the default profile's and each named profile's (`hai`).
+OMP_HOME = Path.home() / ".omp"
+
+
+def _omp_local(model: str, provider: str) -> bool:
+    # `hai-local` is the llama unit's alias; before it existed omp named the gguf path.
+    return model == "hai-local" or model.endswith(".gguf") or provider == "ollama"
+
+
+def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:
+    """`{cwd: {paid_usd, local_tokens}}` from omp's sessions on one local day.
+
+    Read whole on each call: the folder is kilobytes. `paid_usd` is the cost omp
+    itself writes; a cloud model reached through the `hai` provider writes 0, its
+    money being in hai-context's ledger, which keys a call by a hash and no cwd.
+    """
+    home = home or OMP_HOME
+    out: dict[str, dict] = {}
+    for path in [*home.glob("agent/sessions/*/*.jsonl"),
+                 *home.glob("profiles/*/agent/sessions/*/*.jsonl")]:
+        cwd = ""
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("type") == "session":
+                cwd = record.get("cwd") or ""
+            message = record.get("message") or {}
+            usage = message.get("usage") if record.get("type") == "message" else None
+            if not usage or _local_day(record.get("timestamp", "")) != day:
+                continue
+            row = out.setdefault(cwd, {"paid_usd": 0.0, "local_tokens": 0})
+            if _omp_local(message.get("model") or "", message.get("provider") or ""):
+                row["local_tokens"] += usage.get("totalTokens") or 0
+            else:
+                row["paid_usd"] += (usage.get("cost") or {}).get("total") or 0.0
+    return out
 
 
 def run_totals(path: Path = CODER_RUNS) -> dict:

@@ -661,7 +661,8 @@ PROSPECT_ASKS: list[dict] = []
 #: texts the page asked it to save as journal entries.
 DAY_VIEW = {
     "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"],
-                 "notes": ["why one", ""], "changed": {"files": 3, "added": 40, "removed": 2}},
+                 "notes": ["why one", ""], "changed": {"files": 3, "added": 40, "removed": 2},
+                 "cost": {"paid_usd": 0.25, "subscription_usd": 12.4, "local_tokens": 1500}},
                 {"repo": "loci", "subjects": ["docs: three"], "notes": [""],
                  "changed": {"files": 1, "added": 5, "removed": 0}}],
     "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]],
@@ -5239,7 +5240,8 @@ def main() -> int:
                        and d.get("overall")), 5)
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
                     "1 coding and research run"]
-        want_repos = ["hai-os: 2 commits, 3 files +40 −2", "loci: 1 commit, 1 file +5 −0"]
+        want_repos = ["hai-os: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
+                      "loci: 1 commit, 1 file +5 −0"]
         if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
                 or dusk["opened"] != [False, False] or dusk["shown_rows"] != 5):

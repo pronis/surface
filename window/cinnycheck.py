@@ -365,8 +365,10 @@ def main() -> int:
                 # Laid out full-size while hidden at start, the view kept that size and
                 # spilled past the dialog once shown (2026-10-14).
                 fits = until(lambda: seen.get("/size", [{}])[-1] == {"w": "560", "h": "280"}, 5)
+                # Every report, not the last: once (2026-10-23) the last was the
+                # overlay's full size, and whether it had ever fitted is the cause.
                 check(bool(fits), f"the Messages view is the frame's size, 560x280: "
-                                  f"{seen.get('/size', [])[-1:]}")
+                                  f"{seen.get('/size', [])}")
                 check_other_account()
                 # A dead web process left a black panel until the window restarted.
                 killed = web_processes(proc.pid)

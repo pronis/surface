@@ -2823,8 +2823,8 @@ def main() -> int:
           g.update(el, {h: it.h});
           return {before, grown, after: page.rows};
         })()""")
-        before = excursion["before"]
-        if excursion["grown"] != before + 5 or excursion["after"] != before:
+        rows_before = excursion["before"]
+        if excursion["grown"] != rows_before + 5 or excursion["after"] != rows_before:
             return fail(f"a panel stretched into the tail and back left Setup's rows changed: "
                         f"{excursion}")
         # The stretch animated #grid's height; leaving mid-animation reads the

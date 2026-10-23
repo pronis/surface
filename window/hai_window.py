@@ -1677,6 +1677,10 @@ def main(argv=None):
             set_options(asked["options"])
         if asked.get("minimise") is True:
             minimise()
+        # The cockpit's module script can run after the load's FINISHED, whose
+        # tell_pages then found no handler: the page asks again once it has one.
+        if asked.get("state") is True:
+            tell_pages()
 
     # `hai-window-toggle` sends this, from the compositor's key or a terminal: the
     # same on every desktop, since it needs neither a compositor nor xdotool.

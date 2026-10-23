@@ -55,11 +55,25 @@ RELAY = """<script>(() => {
   poll();
 })();</script>"""
 
+# The cockpit says what its small-orb button shows, so a check can read the page.
+PRESSED: list = []
+REPORT = """<script>setInterval(() => {
+  const b = document.getElementById("head-mini");
+  if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
+}, 200);</script>"""
+
 
 class Handler(st.QuietHandler):
     def do_GET(self):
         if self.path == "/__cmd":
             data = json.dumps(COMMANDS.pop(0) if COMMANDS else None).encode()
+        elif self.path.startswith("/__mini?"):
+            PRESSED.append(self.path.split("?", 1)[1])
+            data = b"null"
+        elif self.path.split("?")[0] == "/index.html":
+            page = (HERE.parent / "cockpit" / "index.html").read_text()
+            assert "</head>" in page, "the cockpit page lost the head the report goes in"
+            data = page.replace("</head>", REPORT + "</head>", 1).encode()
         elif self.path.split("?")[0] == "/avatar/index.html":
             page = (HERE.parent / "avatar" / "index.html").read_text()
             assert MARK in page, "the avatar page lost the script the relay is injected before"
@@ -67,7 +81,7 @@ class Handler(st.QuietHandler):
         else:
             return super().do_GET()
         self.send_response(200)
-        kind = "application/json" if self.path == "/__cmd" else "text/html"
+        kind = "text/html" if self.path.split("?")[0].endswith(".html") else "application/json"
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -201,12 +215,24 @@ def main():
         end = st.geometry(wid)
         return (start_at["X"], start_at["Y"]), (end["X"], end["Y"])
 
+    def drag_until_moved(wid):
+        # A press drags only once the page has reported the orb (`on_orb` in
+        # hai_window.py); a mapped window of the right size can still be loading
+        # its page under the gate's load, and that press does nothing.
+        last = []
+
+        def attempt():
+            last[:] = drag(wid)
+            return last[0] != last[1]
+        until(attempt, 30)
+        return last
+
     try:
         # Off by default: normal size, and a drag moves it.
         proc, log, wid, state = start(None)
         until(lambda: size(wid) == st.SIZE)
         st.check(size(wid) == st.SIZE, f"default closed size {size(wid)}")
-        before, after = drag(wid)
+        before, after = drag_until_moved(wid)
         st.check(before != after, f"default: a drag moves the orb {before} to {after}")
 
         # Live: the page turns the mini orb on, then off, and the file follows.
@@ -227,8 +253,26 @@ def main():
         st.check(until(lambda: size(wid) == mini), f"right click made the orb small: {size(wid)}")
         st.check(json.loads(state.read_text())["options"]["mini"] is True,
                  "the right click's small orb is saved")
+
+        # The cockpit's small-orb button shows what the right click did: pressed when
+        # the cockpit opens, and back off after a right click on the orb in between.
+        def cockpit_shows(pressed):
+            g = st.geometry(wid)
+            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+                   str(g["Y"] + g["HEIGHT"] // 2), "click", "1")
+            st.check(until(lambda: size(wid) == (1000, 700)), f"the cockpit opened: {size(wid)}")
+            PRESSED.clear()
+            seen = until(lambda: PRESSED and PRESSED[-1] == pressed and PRESSED[-1], 20)
+            st.check(seen == pressed, f"the cockpit's small-orb button shows "
+                     f"{PRESSED[-1:] or 'nothing'}, want {pressed}")
+            st.run("xdotool", "windowfocus", str(wid))
+            st.run("xdotool", "key", "--clearmodifiers", "Escape")
+        cockpit_shows("true")
+        st.check(until(lambda: size(wid) == mini), f"closed back to the small orb: {size(wid)}")
         right_click(wid)
         st.check(until(lambda: size(wid) == st.SIZE), f"right click made it normal: {size(wid)}")
+        cockpit_shows("false")
+        st.check(until(lambda: size(wid) == st.SIZE), f"closed back to the orb: {size(wid)}")
 
         # Do not disturb (the orb page reports it): small while on, whatever the option, and
         # back to the normal size when it ends. window.json is not written for it.
@@ -263,7 +307,7 @@ def main():
         # A window.json from before the retired "stays put" option still loads: ignored.
         proc, log, wid, state = start({"mini": False, "still": True})
         until(lambda: size(wid) == st.SIZE)
-        before, after = drag(wid)
+        before, after = drag_until_moved(wid)
         st.check(before != after, f"a saved \"still\" is ignored: {before} to {after}")
         stop(proc)
 

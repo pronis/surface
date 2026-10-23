@@ -1860,6 +1860,7 @@ if (windowHost) {
   $("head-mini").hidden = false;
   $("head-minimise").hidden = false;
   $("head-mini").onclick = () => windowPost({ options: { mini: !windowState.mini } });
+  windowPost({ state: true }); // the load's own push can land before this module runs
   $("head-minimise").onclick = () => askConfirm(
     "Hide the window?", minimiseText(), "Hide", () => windowPost({ minimise: true }));
 }

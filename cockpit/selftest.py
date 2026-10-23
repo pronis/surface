@@ -2831,14 +2831,20 @@ def main() -> int:
         # panels 3px off where they come to rest.
         until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
         cdp.evaluate("document.getElementById('head-edit').click()")
-        left = until(lambda: cdp.evaluate(PLACEMENT), lambda p: not p["gs"], 3)
-        if left["gs"]:
-            return fail("GridStack is still running after leaving edit mode")
         # Within a pixel: GridStack's teardown leaves sub-pixel drift (6 ->
         # 6.0019) that no eye sees and an exact compare fails on.
-        if left["rects"].keys() != placed["rects"].keys() or any(
-                abs(x - y) > 1 for k in placed["rects"]
-                for x, y in zip(left["rects"][k], placed["rects"][k], strict=True)):
+        def back_in_place(p: dict) -> bool:
+            return p["rects"].keys() == placed["rects"].keys() and all(
+                abs(x - y) <= 1 for k in placed["rects"]
+                for x, y in zip(p["rects"][k], placed["rects"][k], strict=True))
+
+        # Settled, as on entering: under the gate's load the header's refit
+        # after leaving landed after the first read, every panel 3px low.
+        left = until(lambda: cdp.evaluate(PLACEMENT),
+                     lambda p: not p["gs"] and back_in_place(p), 5)
+        if left["gs"]:
+            return fail("GridStack is still running after leaving edit mode")
+        if not back_in_place(left):
             return fail(f"leaving edit mode moved Setup's panels: "
                         f"{placed['rects']} -> {left['rects']}")
         # Leaving edit mode saves the document (edit.js persistNow); drained

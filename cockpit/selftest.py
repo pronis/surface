@@ -889,6 +889,8 @@ _band.pop("subtitle", None)
 LAYOUT_ANSWER = [TEST_LAYOUT]
 LAYOUT_GATE = threading.Event()
 LAYOUT_GATE.set()
+# The page_frames entry of each socket a layout answer went out on, once sent.
+LAYOUT_SERVED: list[list[str]] = []
 # Every typed frame each page connection sent, in order, one list per
 # connection — the proof the layout is asked for before anything slower.
 page_frames: list[list[str]] = []
@@ -1180,6 +1182,7 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "layout.read",
                          "value": {"layout": LAYOUT_ANSWER[0]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                LAYOUT_SERVED.append(seen)
                 continue
             if message.get("type") in ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft",
                                        "inbox.done", "inbox.reopen", "inbox.open", "inbox.about"):
@@ -2218,6 +2221,11 @@ CACHE_STATE = """(() => {
 })()"""
 
 
+#: The page's latest Escape claim among everything it posted to the window:
+#: terminal.js posts `{project}` every 5 s, so the last message alone may not be one.
+KEYBOARD_CLAIM = "window.__kb.findLast((m) => 'keyboard' in m)?.keyboard || ''"
+
+
 #: What the face's editor looks like once it is open: the constitution's text,
 #: whether the vault-drift line was drawn, and whether Save is armed. The drift
 #: line is a direct child of the body; the status line lives in the foot.
@@ -2743,7 +2751,10 @@ def main() -> int:
                        and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
                        and len(s["page"]["stats"]) >= 2
                        # Graded after the side column's refit: see integration/selftest.py.
-                       and s["trust"]["clipped"] <= 0)
+                       and s["trust"]["clipped"] <= 0
+                       # Each panel's frame lands on its own; under load one (trust)
+                       # arrived after the rest had and was graded empty.
+                       and not check_render(s))
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
@@ -2773,7 +2784,8 @@ def main() -> int:
         # mode that repacked page is what gets saved.
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click()")
         time.sleep(0.5)  # past the two animation frames showPage waits to refit
-        placed = until(lambda: cdp.evaluate(PLACEMENT), lambda p: p and p["off"] == [], 3)
+        # Under load the header's last refit landed past 3s, every panel 3px low (2026-10-23).
+        placed = until(lambda: cdp.evaluate(PLACEMENT), lambda p: p and p["off"] == [], 20)
         if not placed or placed["off"] != []:
             return fail(f"Setup's panels are not where its document puts them: "
                         f"{placed and placed['off']}")
@@ -3102,7 +3114,7 @@ def main() -> int:
             " (m) => window.__kb.push(m)}}}; null")
         cdp.evaluate("document.getElementById('avatar-canvas').click(); null")
         index = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
-        claim = until(lambda: cdp.evaluate("window.__kb.at(-1)?.keyboard || ''"),
+        claim = until(lambda: cdp.evaluate(KEYBOARD_CLAIM),
                       lambda v: v == "claim", 5)
         if claim != "claim":
             return fail(f"the open reader never claimed Escape from the window: {claim!r}")
@@ -3253,7 +3265,7 @@ def main() -> int:
         if not saved or "owner    SOUL.md" not in saved.get("status", ""):
             return fail(f"the editor never reported which personas the save rewrote: {saved}")
         cdp.evaluate("document.getElementById('reader-close').click(); null")
-        freed = until(lambda: cdp.evaluate("window.__kb.at(-1)?.keyboard || ''"),
+        freed = until(lambda: cdp.evaluate(KEYBOARD_CLAIM),
                       lambda v: v == "free", 5)
         if freed != "free":
             return fail(f"the closed reader never gave Escape back to the window: {freed!r}")
@@ -5250,7 +5262,13 @@ def main() -> int:
             "(() => { const t = document.querySelector('#reflection .brief-edit');"
             " return t && document.activeElement === t ? t.value : null; })()"), lambda v: v, 5)
         if opened != BRIEF["dusk"]["text"]:
-            return fail(f"the reflection's pencil opened no box holding its text: {opened!r}")
+            state = cdp.evaluate(
+                "(() => { const t = document.querySelector('#reflection .brief-edit'), a = document.activeElement;"
+                " return {box: !!t, focus: a && (a.id || a.className || a.tagName),"
+                " page_focused: document.hasFocus(), mode: document.body.dataset.mode,"
+                " span_hidden: document.getElementById('reflection-text').hidden,"
+                " pencil_hidden: document.getElementById('reflection-edit').hidden}; })()")
+            return fail(f"the reflection's pencil opened no box holding its text: {opened!r} {state}")
         mine = "My <b>own</b> words."
         cdp.evaluate(f"(() => {{ const t = document.querySelector('#reflection .brief-edit');"
                      f" t.value = {json.dumps(mine)};"
@@ -6619,13 +6637,14 @@ def main() -> int:
 
         # ?mode=: a launcher outside the page opens a mode via the URL; it
         # wins for that load and is then remembered like a click, but an
-        # unknown mode falls to what's stored, not to cockpit.
+        # unknown mode falls to what's stored, not to cockpit. Under the gate's
+        # load a fresh document took over 5s to set its mode (2026-10-23).
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                      "&token=selftest&mode=research")
         queried = until(lambda: cdp.evaluate(MODE_STATE),
                         lambda st: st.get("mode") == "research"
-                        and st.get("stored") == "research", 5)
+                        and st.get("stored") == "research", 20)
         if not queried or queried.get("mode") != "research" or queried.get("stored") != "research":
             return fail(f"?mode=research did not switch and store: {queried}")
         cdp.call("Page.navigate",
@@ -6633,7 +6652,7 @@ def main() -> int:
                      "&token=selftest&mode=bogus")
         bogus = until(lambda: cdp.evaluate(MODE_STATE),
                       lambda st: st.get("mode") == "research"
-                      and st.get("stored") == "research", 5)
+                      and st.get("stored") == "research", 20)
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
 
@@ -6693,6 +6712,11 @@ def main() -> int:
             LAYOUT_GATE.set()
         replaced = until(lambda: cdp.evaluate(CACHE_STATE),
                          lambda v: v["talk"] == "0" and v["cachedTalk"] == 0, 10)
+        # The reloaded document paints the stored layout before its own answer
+        # arrives; switching the answer before it is sent hands that document a
+        # differing layout, and its second reload lands in the next leg's evaluate.
+        until(lambda: any(s is f for s in LAYOUT_SERVED for f in page_frames[known + 1:]),
+              bool, 10)
         LAYOUT_ANSWER[0] = TEST_LAYOUT
         if not (replaced and replaced["talk"] == "0" and replaced["cachedTalk"] == 0):
             return fail(f"the gateway's differing layout did not replace the cached one: "

@@ -341,7 +341,10 @@ def main() -> int:
             and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
             # The side column refits after the rows land; one read under load
             # caught the trust panel 9px short before it had (2026-10-07).
-            and s["trust"]["clipped"] <= 0, 30)
+            and s["trust"]["clipped"] <= 0
+            # Each panel's frame lands on its own: the trust panel was once
+            # graded empty after every other panel had arrived (2026-10-23).
+            and not cockpit.check_render(s), 30)
         problems = cockpit.check_render(seen) + cdp.errors
         if problems:
             return fail("; ".join(problems), seen)

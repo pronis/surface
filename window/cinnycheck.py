@@ -260,7 +260,10 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
                  XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache"),
                  HAI_WINDOW_STATE=str(state / "window.json")),
     )
-    wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)
+    # This process's window only: under load the X server still listed the last
+    # run's, already full size, and it vanished mid-check (2026-10-23).
+    wid = until(lambda: run("xdotool", "search", "--all", "--pid", str(proc.pid),
+                            "--name", "HAI OS avatar").split(), 60)
     if not wid:
         proc.kill()
         raise SystemExit(f"FAIL window never mapped: {(state / f'{name}.log').read_text()[-1500:]}")

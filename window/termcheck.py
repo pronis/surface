@@ -175,7 +175,10 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
                  # WebKit keeps page storage under these; the live window's are left alone
                  XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache")),
     )
-    wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)
+    # This process's window only: under load the X server still listed the last
+    # run's, already full size, and it vanished mid-check (2026-10-23).
+    wid = until(lambda: run("xdotool", "search", "--all", "--pid", str(proc.pid),
+                            "--name", "HAI OS avatar").split(), 60)
     if not wid:
         proc.kill()
         log = (state / f"window-{session}.log").read_text()

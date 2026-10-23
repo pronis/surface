@@ -493,3 +493,37 @@ def test_a_rename_outranks_the_ai_title_written_after_it(stores):
                                  "sessionId": "f8503e97"}) + "\n")
         handle.write(json.dumps({"type": "ai-title", "aiTitle": "a later guess"}) + "\n")
     assert transcripts.sessions()[0]["title"] == "my own name"
+
+
+def test_sessions_order_by_last_use_or_by_start_never_by_mtime(stores):
+    claude, omp = stores
+    # Started first, used last: the mtime (bumped by a rewrite hours after
+    # the last turn) is set to put it last, and must not count.
+    resumed = claude_session(claude, "-home-someone-code", "f8503e97")
+    write_jsonl(resumed, [
+        {"type": "user", "timestamp": "2026-09-01T08:00:00Z",
+         "message": {"role": "user", "content": "begin"}},
+        {"type": "ai-title", "aiTitle": "Autostart configuration"},
+        {"type": "user", "timestamp": "2026-09-09T08:00:00Z",
+         "message": {"role": "user", "content": "resume"}},
+    ])
+    fresh = omp_session(omp, "-Documents", "01a00ef7")  # all stamps 2026-09-08
+    os.utime(resumed, (1_000_000, 1_000_000))
+    os.utime(fresh, (2_000_000, 2_000_000))
+
+    by_use = transcripts.sessions()
+    assert [s["id"] for s in by_use] == ["f8503e97", "01a00ef7"]
+    assert by_use[0]["at"] == by_use[0]["used"] == 1_788_940_800.0  # 2026-09-09T08:00Z
+    assert by_use[0]["started"] == 1_788_249_600.0  # 2026-09-01T08:00Z
+    by_start = transcripts.sessions(order="started")
+    assert [s["id"] for s in by_start] == ["01a00ef7", "f8503e97"]
+    assert by_start[1]["at"] == by_start[1]["started"]
+
+
+def test_a_log_without_timestamps_is_ordered_by_its_mtime(stores):
+    claude, _ = stores
+    bare = claude / "-home-someone-code" / "bare0001.jsonl"
+    write_jsonl(bare, [{"type": "user", "message": {"role": "user", "content": "hi"}}])
+    os.utime(bare, (3_000_000, 3_000_000))
+    (row,) = transcripts.sessions()
+    assert row["started"] == row["used"] == row["at"] == 3_000_000.0

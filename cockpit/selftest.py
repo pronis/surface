@@ -6177,6 +6177,22 @@ def main() -> int:
                                lambda v: len(v) == 2, 5)
                 if limits != [100, 50]:
                     return fail(f"clicking the count did not ask for 100 then 50: {limits}")
+                # The button beside it flips the order: by use, a click for by start.
+                del TRANSCRIPT_LIST_ASKS[:]
+                order = cdp.evaluate(
+                    "(() => { const b = document.getElementById('history-order');"
+                    " const r = b.getBoundingClientRect();"
+                    " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
+                if not order["hit"]:
+                    return fail(f"the past sessions order button is covered: {order}")
+                cdp.click(order["x"], order["y"])
+                cdp.click(order["x"], order["y"])
+                orders = until(lambda: [a.get("order") for a in TRANSCRIPT_LIST_ASKS],
+                               lambda v: len(v) == 2, 5)
+                label = cdp.evaluate("document.getElementById('history-order').textContent")
+                if orders != ["started", "used"] or label != "by use":
+                    return fail(f"clicking the order did not ask for started then used: {orders} {label!r}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)

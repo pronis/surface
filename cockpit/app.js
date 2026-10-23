@@ -59,7 +59,7 @@ const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCo
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
-  history: $("history"), historyCount: $("history-count"),
+  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
@@ -113,6 +113,7 @@ const model = {
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
+  historyOrder: "used",  // or "started": the button beside the count flips it
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context
@@ -1097,12 +1098,28 @@ function renderHistory() {
 const expandedSessions = new Set();
 document.addEventListener("hai:terminal-sessions", renderHistory);
 
+const askHistory = () => {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder }));
+  }
+};
+
 el.historyCount.onclick = () => {
   model.historyLimit = model.historyLimit === 50 ? 100 : 50;
   el.historyCount.title = `Show the newest ${model.historyLimit === 50 ? 100 : 50}`;
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit }));
-  }
+  askHistory();
+};
+
+// Started or last used: a session resumed days later sits at the top by use
+// and where it began by start; the file's mtime said neither.
+el.historyOrder.onclick = () => {
+  const byStart = model.historyOrder === "used";
+  model.historyOrder = byStart ? "started" : "used";
+  el.historyOrder.textContent = byStart ? "by start" : "by use";
+  el.historyOrder.title = byStart
+    ? "Ordered by when each session started; click to order by when it was last used"
+    : "Ordered by when each was last used; click to order by when it started";
+  askHistory();
 };
 
 const sinceEpoch = (seconds) => {
@@ -1915,7 +1932,7 @@ function connect() {
     setLink("live");
     backoff = 500;
     socket.send(JSON.stringify({ type: "sessions" }));
-    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit }));
+    askHistory();
     // The research page's past pages, the same "ask on open, resend on
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.

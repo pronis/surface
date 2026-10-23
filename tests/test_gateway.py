@@ -454,11 +454,13 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
 
 
 async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
-    """The count's click asks for 100; any other ask, or none, gets 50."""
+    """The count's click asks for 100; any other ask, or none, gets 50. The
+    order button asks for `started`; anything else is by use."""
     from hai_surface import transcripts
 
-    asked: list[int] = []
-    monkeypatch.setattr(transcripts, "sessions", lambda limit: asked.append(limit) or [])
+    asked: list[tuple[int, str]] = []
+    monkeypatch.setattr(transcripts, "sessions",
+                        lambda limit, order: asked.append((limit, order)) or [])
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -466,11 +468,13 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
             f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
-            for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"}):
+            for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"},
+                        {"order": "started"}, {"order": "mtime"}):
                 await ws.send(json.dumps({"type": "transcripts", **ask}))
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"
-    assert asked == [50, 100, 50, 50]
+    assert asked == [(50, "used"), (100, "used"), (50, "used"), (50, "used"),
+                     (50, "started"), (50, "used")]
 
 
 async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):

@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -44,6 +45,9 @@ SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 #: current title; oh-my-pi writes its title near the top.
 TAIL_BYTES = 96 * 1024
 HEAD_BYTES = 16 * 1024
+#: Enough of each end of a log to find its first and last timestamped record.
+STAMP_BYTES = 8 * 1024
+_STAMP = re.compile(rb'"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{5,40})"')
 #: One turn's text, and how many turns a read returns. A session with 1,500
 #: turns is real; the reader shows the end of it and says so.
 TEXT_CAP = 4000
@@ -256,25 +260,56 @@ def recent_cwds(limit: int = 200) -> list[str]:
     return out
 
 
-def sessions(limit: int = 50) -> list[dict]:
-    """The newest sessions across both agents, newest first.
+def _epoch(stamp: bytes, fallback: float) -> float:
+    try:
+        return datetime.fromisoformat(stamp.decode()).timestamp()
+    except ValueError:
+        return fallback
+
+
+def _stamps(path: Path) -> tuple[float, float]:
+    """When a session started and when it was last used: its first and last
+    timestamped records, each falling back to the file's mtime.
+
+    The mtime is neither: Claude Code keeps rewriting an open session's log
+    long after its last turn (five of the newest seven here were written at
+    17:03 with last turns between 12:42 and 15:04, 2026-10-23), so a list
+    ordered by it put every open tab on top whatever was used last.
+    """
+    stat = path.stat()
+    with path.open("rb") as handle:
+        head = handle.read(min(STAMP_BYTES, stat.st_size))
+        handle.seek(max(stat.st_size - STAMP_BYTES, 0))
+        tail = handle.read()
+    first = _STAMP.search(head)
+    last = _STAMP.findall(tail)
+    return (
+        _epoch(first.group(1), stat.st_mtime) if first else stat.st_mtime,
+        _epoch(last[-1], stat.st_mtime) if last else stat.st_mtime,
+    )
+
+
+def sessions(limit: int = 50, order: str = "used") -> list[dict]:
+    """The newest sessions across both agents, by when each was last used or,
+    with `order="started"`, by when it began; `at` is the time it was ordered by.
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
     actually read. A subagent's log is never a row of its own: it is listed
     under the session that spawned it.
     """
-    found: list[tuple[float, str, Path]] = []
+    key = 0 if order == "started" else 1
+    found: list[tuple[tuple[float, float], str, Path]] = []
     for agent, root in roots().items():
         if not root.is_dir():
             continue
-        found += [(p.stat().st_mtime, agent, p) for p in root.rglob("*.jsonl")
+        found += [(_stamps(p), agent, p) for p in root.rglob("*.jsonl")
                   if p.parent.name != "subagents"]
-    found.sort(key=lambda row: row[0], reverse=True)
+    found.sort(key=lambda row: row[0][key], reverse=True)
     out = []
-    # Only the ones that will be drawn are opened at all: the ordering comes
-    # from the directory entry, so a box with hundreds of logs reads a handful.
-    for at, agent, path in found[:limit]:
+    # Every log gives up its two ends for the ordering (16 KB each, 581 logs
+    # here); only the ones that will be drawn are read for a title.
+    for (started, used), agent, path in found[:limit]:
         title, cwd = _summary(path)
         out.append(
             {
@@ -282,7 +317,9 @@ def sessions(limit: int = 50) -> list[dict]:
                 "id": path.stem,
                 "project": _project(agent, path, roots()[agent], cwd),
                 "title": title,
-                "at": at,
+                "at": (started, used)[key],
+                "started": started,
+                "used": used,
                 "megabytes": round(path.stat().st_size / 1e6, 2),
                 "subagents": _subagents(path),
             }

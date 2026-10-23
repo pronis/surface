@@ -24,6 +24,7 @@ import logging
 import os
 import shlex
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,11 @@ TIMEOUT_S = 600.0
 #: hai-research makes one model call per source, so a deeper run gets longer:
 #: the bound is the larger of `TIMEOUT_S` and this much per source asked for.
 PER_SOURCE_S = 120.0
+#: The places hai-research's `--where` knows, and the one it searches when the
+#: asker does not say (the CLI's own default too). `vault` is the owner's private
+#: notes: the gateway admits it only from the cockpit or the engine after approval.
+PLACES = ("web", "code", "docs", "vault")
+DEFAULT_WHERE = ("web",)
 #: `list` and `show` only read files off the disk. They get their own, far
 #: shorter bound: sharing a run's ten minutes would leave a page that clicked a
 #: row waiting that long on a CLI that has hung, for a read that should take
@@ -135,6 +141,7 @@ async def run(
     timeout: float | None = None,
     *,
     sources: int = DEFAULT_SOURCES,
+    where: Sequence[str] = DEFAULT_WHERE,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
@@ -143,7 +150,10 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says.
     """
-    bound = timeout if timeout is not None else max(TIMEOUT_S, PER_SOURCE_S * sources)
+    # One pass per place, plus one model call for the presentation step.
+    bound = timeout if timeout is not None else max(
+        TIMEOUT_S, PER_SOURCE_S * sources * len(where) + PER_SOURCE_S
+    )
     # `--` ends the options, so a question that starts with a dash is still the question.
-    tail = ["ask", "--max-sources", str(sources), "--", question]
+    tail = ["ask", "--max-sources", str(sources), "--where", ",".join(where), "--", question]
     return await _invoke([*(argv or command()), *tail], bound)

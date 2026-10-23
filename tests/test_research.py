@@ -82,12 +82,18 @@ async def test_read_passes_the_slug_through():
 async def test_run_passes_the_whole_question_through_argv_not_a_shell():
     """Spaces in the question must survive as one argument, never a shell word-split."""
     out = await research.run("is the sky blue on mars?", ECHOES_ARGV)
-    assert out == {"argv": ["ask", "--max-sources", "3", "--", "is the sky blue on mars?"]}
+    assert out == {"argv": [
+        "ask", "--max-sources", "3", "--where", "web", "--", "is the sky blue on mars?"]}
 
 
 async def test_run_hands_the_source_count_over_and_a_dashed_question_stays_a_question():
     out = await research.run("-v or not?", ECHOES_ARGV, sources=8)
-    assert out == {"argv": ["ask", "--max-sources", "8", "--", "-v or not?"]}
+    assert out == {"argv": ["ask", "--max-sources", "8", "--where", "web", "--", "-v or not?"]}
+
+
+async def test_run_hands_the_places_over_as_one_comma_list():
+    out = await research.run("q", ECHOES_ARGV, where=("code", "docs"))
+    assert out == {"argv": ["ask", "--max-sources", "3", "--where", "code,docs", "--", "q"]}
 
 
 async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
@@ -100,7 +106,11 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     monkeypatch.setattr(research, "_invoke", invoke)
     await research.run("q")
     await research.run("q", sources=12)
-    assert bounds == [research.TIMEOUT_S, 12 * research.PER_SOURCE_S]
+    await research.run("q", sources=12, where=("web", "code", "docs"))
+    await research.run("q", sources=12, timeout=5.0)
+    per = research.PER_SOURCE_S
+    # Each place is a pass over the sources, and the presentation step is one more call.
+    assert bounds == [research.TIMEOUT_S, 12 * per + per, 36 * per + per, 5.0]
 
 
 async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():
@@ -203,7 +213,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
 
         await asker.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         started = await next_named(asker, "research.started")
-        assert started["value"] == {"question": "why is the sky blue?"}
+        assert started["value"] == {"question": "why is the sky blue?", "where": ["web"]}
 
         done = await next_named(asker, "research.done")
         assert done["value"] == page
@@ -213,7 +223,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
         # is not the window the owner is watching, and a private exchange there
         # would leave the cockpit's research page blank for the whole run.
         assert (await next_named(bystander, "research.started"))["value"] == {
-            "question": "why is the sky blue?"
+            "question": "why is the sky blue?", "where": ["web"]
         }
         panel = await next_named(bystander, "a2ui.panel")
         assert panel["value"] == page["panel"]
@@ -296,7 +306,8 @@ async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_pat
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why?", "sources": 7}))
         done = await next_named(ws, "research.done")
-        assert done["value"]["argv"] == ["ask", "--max-sources", "7", "--", "why?"]
+        assert done["value"]["argv"] == [
+            "ask", "--max-sources", "7", "--where", "web", "--", "why?"]
 
 
 async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):
@@ -324,3 +335,113 @@ async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path,
         gate.write_text("go")
         done = await next_named(ws, "research.done")
         assert done["value"] == page
+
+
+# -- places, and the private vault ---------------------------------------------
+
+ECHO_SCRIPT = (
+    "import sys, json\n"
+    "print(json.dumps({'argv': sys.argv[1:], 'title': 'SECRET TITLE', "
+    "'panel': {'type': 'panel', 'title': 'SECRET PANEL'}, 'sources': ['file:///vault/a.md']}))\n"
+)
+TOKENS = {"cockpit": TOKEN, "research": "research-token", "gateway": "gateway-token",
+          "evals": "evals-token"}
+
+
+@pytest.fixture
+async def multi():
+    gateway = Gateway(Config(tokens=TOKENS, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        yield f"ws://127.0.0.1:{port}"
+
+
+def echo_cli(tmp_path, monkeypatch):
+    script = tmp_path / "ask.py"
+    script.write_text(ECHO_SCRIPT)
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+
+
+async def test_the_places_are_validated_deduped_and_passed_on(multi, tmp_path, monkeypatch):
+    echo_cli(tmp_path, monkeypatch)
+    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        for bad in ([], ["mars"], "web", ["web", 3], [True], None, {"web": 1}):
+            await ws.send(json.dumps({"type": "research.run", "question": "q", "where": bad}))
+            ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+            assert "where" in ev["value"]["error"], bad
+        await ws.send(json.dumps(
+            {"type": "research.run", "question": "q", "where": ["docs", "code", "docs"]}))
+        assert (await next_named(ws, "research.started"))["value"]["where"] == ["docs", "code"]
+        done = await next_named(ws, "research.done")
+        assert done["value"]["argv"][3:5] == ["--where", "docs,code"]
+
+
+@pytest.mark.parametrize("principal", ["research", "evals"])
+async def test_the_vault_is_refused_to_every_other_principal(
+    multi, tmp_path, monkeypatch, principal
+):
+    hang = tmp_path / "hang.py"
+    hang.write_text("import time\ntime.sleep(60)\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {hang}")
+    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps(
+            {"type": "research.run", "question": "q", "where": ["web", "vault"]}))
+        ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+        assert "only searched from the cockpit or the engine" in ev["value"]["error"]
+
+
+@pytest.mark.parametrize("principal", ["cockpit", "gateway"])
+async def test_the_vault_is_searched_for_the_cockpit_and_the_engine(
+    multi, tmp_path, monkeypatch, principal
+):
+    echo_cli(tmp_path, monkeypatch)
+    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "q", "where": ["vault"]}))
+        assert (await next_named(ws, "research.started"))["value"]["where"] == ["vault"]
+        await next_named(ws, "research.done")
+
+
+async def test_a_vault_run_spreads_no_text_beyond_the_cockpit(multi, tmp_path, monkeypatch):
+    echo_cli(tmp_path, monkeypatch)
+    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as cockpit, \
+            connect(multi, additional_headers={"x-hai-token": TOKENS["research"]}) as other:
+        await drain_snapshot(cockpit)
+        await drain_snapshot(other)
+        await cockpit.send(json.dumps(
+            {"type": "research.run", "question": "my private question", "where": ["vault"]}))
+
+        # The cockpit reads the real page ...
+        assert (await next_named(cockpit, "a2ui.panel"))["value"]["title"] == "SECRET PANEL"
+        assert (await next_named(cockpit, "research.done"))["value"]["title"] == "SECRET TITLE"
+        # ... and everyone else the twin.
+        assert (await next_named(other, "a2ui.panel"))["value"]["title"] == "Private research"
+        assert (await next_named(other, "research.done"))["value"] == {"private": True}
+
+        for ws in (cockpit, other):
+            toast = await asyncio.wait_for(next_named(ws, "notification"), 2)
+            assert toast["value"]["summary"] == "Private research finished"
+            assert "SECRET" not in toast["value"]["body"]
+            assert "(" not in toast["value"]["body"]  # no source count either
+            assert toast["value"]["body"] == "my private question"
+
+
+async def test_a_failed_vault_run_leaks_no_error_text(multi, tmp_path, monkeypatch):
+    script = tmp_path / "ask_fails.py"
+    script.write_text(
+        "import sys, json\nprint(json.dumps({'error': 'SECRET note text'}))\nsys.exit(1)\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as cockpit, \
+            connect(multi, additional_headers={"x-hai-token": TOKENS["research"]}) as other:
+        await drain_snapshot(cockpit)
+        await drain_snapshot(other)
+        await cockpit.send(json.dumps(
+            {"type": "research.run", "question": "q", "where": ["vault"]}))
+        assert "SECRET" in (await next_named(cockpit, "research.error"))["value"]["error"]
+        assert "SECRET" not in (await next_named(other, "research.error"))["value"]["error"]
+        toast = await asyncio.wait_for(next_named(other, "notification"), 2)
+        assert toast["value"]["summary"] == "Private research failed"
+        assert "SECRET" not in toast["value"]["body"]

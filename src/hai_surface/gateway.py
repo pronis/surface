@@ -917,7 +917,7 @@ class Gateway:
             await self.private_async(connection, "research.read",
                                      lambda: research.read(str(message.get("slug") or "")))
         elif kind == "research.run":
-            await self.research_run(connection, message)
+            await self.research_run(connection, message, client)
         elif kind == "talk.list":
             await self.private(connection, "talk.list", lambda: self.talk_listing(client))
         elif kind in ("talk.new", "talk.open"):
@@ -1475,7 +1475,9 @@ class Gateway:
             f" (${summary['cost_usd'] or 0:.2f}).",
         )
 
-    async def research_run(self, connection: ServerConnection, message: dict) -> None:
+    async def research_run(
+        self, connection: ServerConnection, message: dict, client: _Client
+    ) -> None:
         """Start one `hai-research ask`, broadcast to every attached body.
 
         A refusal below is private — it answers a request only this client
@@ -1511,38 +1513,61 @@ class Gateway:
                 "error": f"research sources must be a whole number 1-{research.MAX_SOURCES}",
             })
             return
+        where = message.get("where", list(research.DEFAULT_WHERE))
+        if (
+            not isinstance(where, list)
+            or not where
+            or not all(isinstance(p, str) and p in research.PLACES for p in where)
+        ):
+            await self._research_frame(connection, "research.error", {
+                "error": f"research where must be a non-empty list of {', '.join(research.PLACES)}",
+            })
+            return
+        where = list(dict.fromkeys(where))
+        # The research lane's own token reads untrusted pages: it must never start
+        # a vault search. The engine's `research_private` asks the owner first and
+        # then connects as the gateway.
+        if "vault" in where and client.principal not in (COCKPIT, GATEWAY):
+            await self._research_frame(connection, "research.error", {
+                "error": "the private vault is only searched from the cockpit "
+                         "or the engine after approval",
+            })
+            return
         # The task is created — and so claims the "one run at a time" slot —
         # before anything here awaits. Sending `research.started` first and
         # scheduling the task after would leave a gap where a second
         # `research.run`, arriving while that send is in flight, reads
         # `_research_task` as still empty and starts a race instead of a
         # refusal.
-        self._research_task = asyncio.create_task(self._run_research(question, sources))
+        self._research_task = asyncio.create_task(self._run_research(question, sources, where))
         await self.emit(
             self.translator.research(True)
             + [event(AG.CUSTOM, self.translator.session_id,
-                     name="research.started", value={"question": question})]
+                     name="research.started",
+                     value={"question": question, "where": where})]
         )
 
-    async def _run_research(self, question: str, sources: int) -> None:
+    async def _run_research(self, question: str, sources: int, where: list[str]) -> None:
         """The run itself, off the message handler so the socket stays live for it.
 
         A crashed or slow CLI ends the run with `research.error` rather than
         raising: the surface stays up and the orb comes back off `research`
         either way, which a raised exception here would not do.
         """
+        private = "vault" in where
         try:
-            result = await research.run(question, sources=sources)
+            result = await research.run(question, sources=sources, where=where)
         except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
             logger.warning("research.run failed: %s", exc)
-            await self.emit(
-                self.translator.research(False)
-                + [event(AG.CUSTOM, self.translator.session_id,
-                         name="research.error", value={"error": str(exc)})]
-            )
-            await self._announce(
-                "Research failed", f"{question}\n\n{exc}", urgency=2
-            )
+            failed = event(AG.CUSTOM, self.translator.session_id,
+                           name="research.error", value={"error": str(exc)})
+            if private:  # an error can quote the vault; only the cockpit reads it
+                failed["redacted"] = {"error": "private research failed"}
+            await self.emit(self.translator.research(False) + [failed])
+            if private:
+                await self._announce("Private research failed", question, urgency=2)
+            else:
+                await self._announce("Research failed", f"{question}\n\n{exc}", urgency=2)
             return
         # Broadcast: the finished panel is the one part every attached body
         # should show, and `state.REPLAYED_CUSTOM` already carries
@@ -1554,18 +1579,26 @@ class Gateway:
         # otherwise succeeded, and the asking client still gets the whole
         # payload below either way.
         panel = result.get("panel")
+        # A vault run's text reaches the cockpit alone (`_view` hands everyone else,
+        # the log and the replay the `redacted` twin).
         if isinstance(panel, dict):
-            await self.emit([event(AG.CUSTOM, thread, name="a2ui.panel", value=panel)])
-        await self.emit(
-            self.translator.research(False)
-            + [event(AG.CUSTOM, thread, name="research.done", value=result)]
-        )
+            shown = event(AG.CUSTOM, thread, name="a2ui.panel", value=panel)
+            if private:
+                shown["redacted"] = {"type": "panel", "title": "Private research"}
+            await self.emit([shown])
+        done = event(AG.CUSTOM, thread, name="research.done", value=result)
+        if private:
+            done["redacted"] = {"private": True}
+        await self.emit(self.translator.research(False) + [done])
         # A run takes minutes and outlives the reply that started it, so the
         # owner is somewhere else when it lands. `research.done` reaches an
         # attached body that renders panels and nobody else; a notification is
         # what the avatar actually draws (2026-09-14). Same door a desktop
         # `Notify` comes through, so it replays on reconnect like any other.
-        await self._announce("Research finished", _landed(question, result))
+        if private:
+            await self._announce("Private research finished", question)
+        else:
+            await self._announce("Research finished", _landed(question, result))
 
     async def notice_seen(self, client: _Client, message: dict) -> None:
         """The owner has seen the notices, or opened one: the orb lets them go.

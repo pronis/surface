@@ -283,6 +283,9 @@ POLICY_VIEW = {
     "rules": [{"permission_key": "agent_tool_call:bash:network", "decision": "always_approve",
                "times_approved": 1, "times_denied": 0, "last_updated": "", "notes": ""}],
 }
+# The first {type:"policy"} is answered as the gateway does when the engine is
+# not up yet (the boot race): the page must ask again, not keep an empty bar.
+POLICY_DOWN = {"left": 1}
 GATE_CLICK = "document.querySelector('#gate-bar [data-bar=network]').click()"
 #: What the fake gateway answers a recording with. Two different strings on
 #: purpose: the page must show the partial and then *replace* it with the
@@ -1258,7 +1261,11 @@ class Handler(BaseHTTPRequestHandler):
                     POLICY_VIEW["bars"][message["context"]] = message["bar"]
                 elif message["type"] == "policy.rule":
                     policy_frames.append(message)
-                reply = {"type": "CUSTOM", "name": "policy.read", "value": POLICY_VIEW}
+                value = POLICY_VIEW
+                if message["type"] == "policy" and POLICY_DOWN["left"]:
+                    POLICY_DOWN["left"] -= 1
+                    value = {"error": "All connection attempts failed"}
+                reply = {"type": "CUSTOM", "name": "policy.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.messages":
@@ -4833,7 +4840,10 @@ def main() -> int:
         # The agent gate: rendered from the policy asked for on open; one click
         # on a bar position only arms it, the second sends policy.bar, and the
         # lit position moves on the fake engine's answer, not on the click.
-        gate = after["gate"]
+        # The first ask was refused as if the engine were still starting.
+        gate = until(lambda: cdp.evaluate(SUMMARY), lambda s: s["gate"]["lit"], 10)["gate"]
+        if POLICY_DOWN["left"]:
+            return fail("the fake engine was never asked for the gate")
         if gate["lit"] != ["write"] or gate["rules"] != ["agent_tool_call:bash:network"]:
             return fail(f"gate panel did not render the policy: {gate}")
         if "asks: network, install, destructive" not in gate["classes"]:

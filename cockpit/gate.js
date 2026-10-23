@@ -9,6 +9,8 @@
      -> {"type":"policy.rule","tool":"bash","class":"network"|"","decision":"allow"|"deny"|"clear"}
      <- CUSTOM policy.read {context, bars:{...}, choices:[...], classes:[...], rules:[...]} or {error}
 
+   Until a first read lands, a failed one is asked again every 5s.
+
    Every write answers with the policy read back from the engine, so nothing
    paints ahead of what the engine actually holds. A bar change or a removal is
    armed on the first click and sent on the second — confirm() would freeze
@@ -30,6 +32,7 @@ const PREFIX = "agent_tool_call:";
 let send = null;
 let last = null;
 let armed = null; // the one control waiting for its second click
+let retry = null;
 
 function note(text) {
   $("gate-note").textContent = text || "";
@@ -117,6 +120,9 @@ export function gateRead(value) {
   armed = null;
   if (!value || value.error) {
     note(value ? value.error : "no answer");
+    // Nothing read yet is the boot race: the cockpit asks on open, often
+    // before the engine is up, and the bar would stay empty until a reload.
+    if (!last && !retry) retry = setTimeout(() => { retry = null; send({ type: "policy" }); }, 5000);
     return;
   }
   last = value;

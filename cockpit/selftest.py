@@ -7175,6 +7175,10 @@ def check_render(s: dict) -> list[str]:
         bad.append("no step in the activity stream")
     if not any(r["kind"] == "run" for r in s["rows"]):
         bad.append("no run in the activity stream")
+    # A panel's row names what it is about, never its root component ("panel").
+    panel_rows = [r["label"] for r in s["rows"] if r["kind"] == "panel"]
+    if panel_rows != ["local LLM eval frameworks"]:
+        bad.append(f"panel row does not name its heading: {panel_rows}")
     alpha = [r for r in s["ledger"] if r[0] == "alpha"]
     if not alpha:
         bad.append(f"finished run missing from the ledger: {s['ledger']}")

@@ -1396,6 +1396,20 @@ function a2uiBuild(value, scope) {
   return n;
 }
 
+/** The text of an a2ui tree's first heading, for its Activity row: the root's
+    component is always "panel" or "page", which says nothing. */
+function a2uiTitle(value) {
+  if (!value || typeof value !== "object") return "";
+  if (value.component === "heading" && value.props && typeof value.props.text === "string") {
+    return value.props.text;
+  }
+  for (const child of Array.isArray(value.children) ? value.children : []) {
+    const found = a2uiTitle(child);
+    if (found) return found;
+  }
+  return "";
+}
+
 function renderPanels() {
   el.panels.replaceChildren();
   el.panelsCount.textContent = model.panels.length;
@@ -2184,12 +2198,12 @@ function custom(ev) {
     model.panels.unshift(value);
     model.panels.length = Math.min(model.panels.length, MAX_PANELS);
     renderPanels();
-    pushRow("panel", (value && value.component) || "panel", "", ev.timestamp);
+    pushRow("panel", a2uiTitle(value) || "panel", "", ev.timestamp);
   } else if (ev.name === "a2ui.page") {
     // A whole-page rewrite: the previous page is replaced outright, never merged.
     model.page = value;
     renderPage();
-    pushRow("page", (value && value.component) || "page", "", ev.timestamp);
+    pushRow("page", a2uiTitle(value) || "page", "", ev.timestamp);
   } else if (ev.name === "held.answered") {
     if (value.error) {
       model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));

@@ -114,3 +114,14 @@ def test_a_half_written_record_is_read_on_the_next_pass(tmp_path):
     assert spend.totals()["spent_today_usd"] == 0.0
     session.write_text(line + "\n")
     assert spend.totals()["spent_today_usd"] == 25.0
+
+
+def test_a_subagents_turns_are_counted(tmp_path):
+    """A subagent writes its turns beside the session, never into it."""
+    now = datetime.now().astimezone()
+    (tmp_path / "proj" / "a" / "subagents").mkdir(parents=True)
+    (tmp_path / "proj" / "a.jsonl").write_text(_turn("claude-opus-5", now, "req_1") + "\n")
+    (tmp_path / "proj" / "a" / "subagents" / "agent-1.jsonl").write_text(
+        _turn("claude-opus-5", now, "req_2") + "\n"
+    )
+    assert agent_spend.AgentSpend(tmp_path).totals()["spent_today_usd"] == 50.0

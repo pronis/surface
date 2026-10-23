@@ -176,9 +176,11 @@ class AgentSpend:
     def _files(self) -> list[Path]:
         # A Syncthing conflict copy is the same session's records under a
         # second name; counting it would double every turn it holds.
+        # A subagent's turns are only in its own file under the session's folder.
         return [
             path
-            for path in self._root.glob("*/*.jsonl")
+            for pattern in ("*/*.jsonl", "*/*/subagents/*.jsonl")
+            for path in self._root.glob(pattern)
             if "sync-conflict" not in path.name
         ]
 

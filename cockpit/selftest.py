@@ -2823,7 +2823,8 @@ def main() -> int:
           g.update(el, {h: it.h});
           return {before, grown, after: page.rows};
         })()""")
-        if excursion["grown"] != excursion["before"] + 5 or excursion["after"] != excursion["before"]:
+        before = excursion["before"]
+        if excursion["grown"] != before + 5 or excursion["after"] != before:
             return fail(f"a panel stretched into the tail and back left Setup's rows changed: "
                         f"{excursion}")
         # The stretch animated #grid's height; leaving mid-animation reads the
@@ -6224,7 +6225,8 @@ def main() -> int:
                                lambda v: len(v) == 2, 5)
                 label = cdp.evaluate("document.getElementById('history-order').textContent")
                 if orders != ["started", "used"] or label != "by use":
-                    return fail(f"clicking the order did not ask for started then used: {orders} {label!r}")
+                    return fail("clicking the order did not ask for started then used: "
+                                f"{orders} {label!r}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)

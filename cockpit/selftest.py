@@ -2801,6 +2801,26 @@ def main() -> int:
                         lambda p: p["gs"] and p["off"] == [], 3)
         if not editing["gs"] or editing["off"] != []:
             return fail(f"entering edit mode did not hand Setup to GridStack in place: {editing}")
+        # A panel stretched into edit mode's tail and back, the way the owner
+        # resizes while scrolled down, grows a fitted page's rows for as long
+        # as it is there; left grown, Setup was squeezed into the top of the
+        # window after edit mode closed (rows 16, deepest panel at 11).
+        excursion = cdp.evaluate("""(() => {
+          const page = window.HaiLayout.pages.find((p) => p.id === "setup");
+          const it = page.items.find((i) => i.y + i.h === page.rows);
+          const el = document.querySelector(`[data-surface="${it.surface}"]`);
+          const g = document.getElementById("grid").gridstack, before = page.rows;
+          g.update(el, {h: it.h + 5});
+          const grown = page.rows;
+          g.update(el, {h: it.h});
+          return {before, grown, after: page.rows};
+        })()""")
+        if excursion["grown"] != excursion["before"] + 5 or excursion["after"] != excursion["before"]:
+            return fail(f"a panel stretched into the tail and back left Setup's rows changed: "
+                        f"{excursion}")
+        # The stretch animated #grid's height; leaving mid-animation reads the
+        # panels 3px off where they come to rest.
+        until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
         cdp.evaluate("document.getElementById('head-edit').click()")
         left = until(lambda: cdp.evaluate(PLACEMENT), lambda p: not p["gs"], 3)
         if left["gs"]:

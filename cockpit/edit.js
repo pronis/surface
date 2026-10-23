@@ -68,13 +68,20 @@
     page.items = items;
     // A fitted page's rows is layout.py's own ceiling on its items (never a
     // JS-only visual), so growing past what Fit last squeezed to has to grow
-    // this too, or the save it triggers is refused server-side. Only grows:
-    // shrinking it back on a delete would re-squeeze the cellHeight of every
-    // panel still on the page, which nothing here asked for.
+    // this too, or the save it triggers is refused server-side. Never below
+    // what the page had when this edit session first touched it: a delete
+    // must not re-squeeze every panel still on the page. Measured from that
+    // floor, not from the last sync: a panel dragged into the tail and back
+    // left rows grown, and the page squeezed into the top of the window.
     if (page.rows) {
-      page.rows = Math.max(page.rows, items.reduce((n, it) => Math.max(n, it.y + it.h), 0));
+      if (!enteredRows.has(page)) enteredRows.set(page, page.rows);
+      page.rows = Math.max(enteredRows.get(page), items.reduce((n, it) => Math.max(n, it.y + it.h), 0));
     }
   }
+
+  // Each fitted page's rows as this edit session found it (syncItems' floor);
+  // emptied on entering, and Fit sets it to what the owner fitted to.
+  const enteredRows = new Map();
 
   function currentId() {
     return currentPage ? currentPage.id : null;
@@ -85,6 +92,7 @@
   function enterEdit() {
     const g = window.HaiLayout.setEditing(true);
     if (!g) return; // no page placed yet, so nothing to edit
+    enteredRows.clear();
     // A new grid every time, so its listeners are wired every time. Persisting
     // here, not just on exit, is what makes a crash or a closed tab mid-drag
     // lose at most the last debounce window rather than the whole edit; the
@@ -654,6 +662,7 @@
     // past the floor, and layout.py refuses a document like that outright, so
     // the whole save would be lost rather than this one page.
     currentPage.rows = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
+    enteredRows.set(currentPage, currentPage.rows);
     window.HaiLayout.showPage(currentPage.id);
     persistNow();
   }

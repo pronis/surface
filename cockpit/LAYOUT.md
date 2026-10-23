@@ -127,6 +127,13 @@ into and what leaves cells free to add a panel *below* everything rather than
 only beside it. Outside edit mode the tail is gone and the page ends where its
 content does.
 
+A fitting page gets the same tail in edit mode, and a panel dragged or
+stretched into it grows the page's `rows` with it, so the save stays valid.
+That growth follows the panel back: `rows` is the larger of what the page had
+when edit mode was entered and its deepest panel, never what an earlier drag
+left it at, so a panel that goes into the tail and comes back does not leave
+the page squeezed into the top of the window (`syncItems` in `edit.js`).
+
 Making a scrolling page fit the window sets `rows` to the deepest point any of
 its current items reach (`max(y + h)` across the page), never a flat guess — a
 flat 12 on a page whose panels already sit twenty rows down would ask

@@ -47,6 +47,8 @@ os.environ["HOME"] = str(_home)
 os.environ["XDG_RUNTIME_DIR"] = str(_home)
 # And the saved talks (talks.py), which every chat turn writes.
 os.environ["XDG_STATE_HOME"] = str(_home / ".local" / "state")
+# A cockpit terminal inherits hai-surface.service's shared folder, which outranks the line above.
+os.environ.pop("HAI_TALKS_DIR", None)
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 

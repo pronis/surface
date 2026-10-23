@@ -4,6 +4,7 @@ comes back from a sink error where it was, and pauses. Never the real output:
 a check plays nothing on the desktop.
 """
 
+import faulthandler
 import pathlib
 import subprocess
 import sys
@@ -13,6 +14,10 @@ from music import GLib, Gst, Music
 
 
 def main() -> int:
+    # The check once deadlocked inside GStreamer under the gate's load (2026-10-23),
+    # where GLib's own quit timer can never fire: past a minute every thread's
+    # stack is printed and the check exits failed.
+    faulthandler.dump_traceback_later(60, exit=True)
     root = pathlib.Path(tempfile.mkdtemp(prefix="hai-music-"))
     (root / "music").mkdir()
     # One second, so a few seconds of playing must have looped.

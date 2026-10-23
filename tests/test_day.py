@@ -393,10 +393,57 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
     )) + "\n")
     today = f"{NOW:%Y-%m-%d}"
     priced = day.priced(rows, root, today,
-                        agent_spend.AgentSpend(tmp_path / "claude").by_cwd(today),
+                        agent_spend.AgentSpend(tmp_path / "claude").by_place(today),
                         agent_spend.omp_by_cwd(today, tmp_path / "omp"))
     assert [r.get("cost") for r in priced] == [
         {"subscription_usd": 2.5},
         {"subscription_usd": 2.5, "paid_usd": 0.25, "local_tokens": 1500},
         None,  # nothing ran there: no cost at all, never zeros
+    ]
+
+
+def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
+    """A session started in one repository often works in another (fabrile
+    fixing ingram-cloud-sdks by `cd`, hai-os editing a sidecar): each turn's
+    cost follows the files it edited and the directories its commands entered,
+    split evenly between repositories. A turn that touched nothing is charged
+    where its session last worked, and to its cwd before the session went anywhere."""
+    import json
+
+    from hai_surface import agent_spend
+
+    root = tmp_path / "code"
+    for repo in ("hai-os", "hai-os/hai-surface", "sdks"):
+        (root / repo / ".git").mkdir(parents=True)
+    rows = [{"repo": "hai-os"}, {"repo": "hai-os/hai-surface"}, {"repo": "sdks"}]
+    when = NOW.astimezone().isoformat()
+    cwd = f"{root}/hai-os"
+
+    def record(turn: str, *tools: tuple[str, dict]) -> dict:
+        content = [{"type": "tool_use", "name": n, "input": i} for n, i in tools]
+        return {"type": "assistant", "timestamp": when, "requestId": turn, "cwd": cwd,
+                "message": {"id": turn, "model": "claude-opus-5", "content": content or
+                            [{"type": "thinking"}], "usage": {"output_tokens": 100_000}}}
+
+    turns = [
+        # One response over two records: usage on both, the edit only on the second.
+        record("r0"),  # before any tool call: the session's cwd
+        record("r1"),
+        record("r1", ("Edit", {"file_path": f"{root}/hai-os/hai-surface/x.py"})),
+        record("r2", ("Bash", {"command": f"cd {root}/sdks && git commit -q -m x"}),
+               ("Write", {"file_path": f"{root}/hai-os/notes.md"})),
+        record("r3", ("Write", {"file_path": f"{tmp_path}/scratch/probe.py"})),
+        record("r4", ("Bash", {"command": "git -C ../sdks log -1"})),
+        record("r5"),  # answering about what r4 found: still in sdks
+    ]
+    (tmp_path / "claude" / "p").mkdir(parents=True)
+    (tmp_path / "claude" / "p" / "s.jsonl").write_text(
+        "".join(json.dumps(t) + "\n" for t in turns))
+    today = f"{NOW:%Y-%m-%d}"
+    priced = day.priced(rows, root, today,
+                        agent_spend.AgentSpend(tmp_path / "claude").by_place(today), {})
+    assert [r.get("cost") for r in priced] == [
+        {"subscription_usd": 6.25},  # r0, half of r2, all of r3 (scratch is no repository)
+        {"subscription_usd": 2.5},   # r1, moved off hai-os by its second record
+        {"subscription_usd": 6.25},  # half of r2, all of r4 and r5
     ]

@@ -50,6 +50,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -165,9 +167,17 @@ class AgentSpend:
         self._root = root
         self._offsets: dict[Path, int] = {}
         self._by_day: dict[str, float] = {}
-        # The same figure split by the directory each turn ran in, for the Day
-        # panel's per-repository line (`day.read`).
-        self._by_day_cwd: dict[tuple[str, str], float] = {}
+        # The same figure by where each turn worked, for the Day panel's
+        # per-repository line (`day.priced`): (day, cwd, places) -> USD.
+        self._by_place: dict[tuple[str, str, tuple[str, ...]], float] = {}
+        # Each counted turn's (day, cwd, own places, places charged, cost): a
+        # response is written as one record per content block, so the tool call
+        # that says where a turn worked can arrive after its cost was counted.
+        self._turns: dict[tuple, tuple[str, str, tuple, tuple, float]] = {}
+        # Where each transcript last worked: a turn that only thinks or answers
+        # is charged there, so a session that moved to another repository stays
+        # moved until a tool call says otherwise.
+        self._last: dict[Path, tuple[str, ...]] = {}
         self._seen: set[tuple] = set()
         self._unpriced: set[str] = set()
         # The budget poll and the Day panel read one instance from two threads.
@@ -198,10 +208,10 @@ class AgentSpend:
                 if not line.endswith("\n"):  # a record still being written
                     break
                 offset += len(line.encode("utf-8", errors="replace"))
-                self._count(line)
+                self._count(line, path)
         self._offsets[path] = offset
 
-    def _count(self, line: str) -> None:
+    def _count(self, line: str, path: Path) -> None:
         if '"assistant"' not in line:
             return
         try:
@@ -215,6 +225,16 @@ class AgentSpend:
         if not usage:
             return
         key = (record.get("requestId"), message.get("id"))
+        found = _places(record)
+        if key in self._turns:
+            day, cwd, own, charged, cost = self._turns[key]
+            own = tuple(dict.fromkeys((*own, *found)))
+            if own and own != charged:
+                self._place(day, cwd, charged, -cost)
+                self._place(day, cwd, own, cost)
+                self._turns[key] = (day, cwd, own, own, cost)
+                self._last[path] = own
+            return
         if key in self._seen:
             return
         self._seen.add(key)
@@ -228,8 +248,20 @@ class AgentSpend:
                 self._unpriced.add(model)
             return
         self._by_day[day] = self._by_day.get(day, 0.0) + cost
-        where = (day, record.get("cwd") or "")
-        self._by_day_cwd[where] = self._by_day_cwd.get(where, 0.0) + cost
+        cwd, own = record.get("cwd") or "", tuple(dict.fromkeys(found))
+        if own:
+            self._last[path] = own
+        charged = own or self._last.get(path, ())
+        self._place(day, cwd, charged, cost)
+        self._turns[key] = (day, cwd, own, charged, cost)
+
+    def _place(self, day: str, cwd: str, places: tuple[str, ...], usd: float) -> None:
+        where = (day, cwd, places)
+        total = self._by_place.get(where, 0.0) + usd
+        if abs(total) < 1e-9:
+            self._by_place.pop(where, None)
+        else:
+            self._by_place[where] = total
 
     def _refresh(self) -> None:
         try:
@@ -238,11 +270,15 @@ class AgentSpend:
         except OSError as exc:  # a vanished session file, a permission change
             logger.info("agent spend scan incomplete (%s)", exc)
 
-    def by_cwd(self, day: str) -> dict[str, float]:
-        """`{cwd: list-price USD}` for one local day (`YYYY-MM-DD`)."""
+    def by_place(self, day: str) -> dict[tuple[str, tuple[str, ...]], float]:
+        """`{(cwd, places): list-price USD}` for one local day (`YYYY-MM-DD`):
+        `places` are the paths the turns read or edited and the directories their
+        commands entered (`_places`), or where their transcript last worked,
+        empty when it has worked nowhere yet."""
         with self._lock:
             self._refresh()
-            return {cwd: usd for (d, cwd), usd in self._by_day_cwd.items() if d == day}
+            return {(cwd, places): usd
+                    for (d, cwd, places), usd in self._by_place.items() if d == day}
 
     def totals(self) -> dict:
         """`{spent_today_usd, spent_this_month_usd, unpriced}` for the local day."""
@@ -256,6 +292,46 @@ class AgentSpend:
             ),
             "unpriced": sorted(self._unpriced),
         }
+
+
+#: The tools whose argument names a file or folder the turn worked on.
+_PATHS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path",
+          "NotebookEdit": "notebook_path", "Read": "file_path", "Grep": "path",
+          "Glob": "path"}
+
+#: A directory a shell command entered: `cd X` opening a command or a chain, or `git -C X`.
+_ENTERED = re.compile(r"(?:^|[;&|(])\s*cd\s+([^\s;&|)]+)|\bgit\s+-C\s+([^\s;&|)]+)")
+
+
+def _places(record: dict) -> list[str]:
+    """The absolute paths one record's tool calls read, edited or ran commands in.
+
+    shortcut: a command is read for `cd X` and `git -C X` only, so `make -C`, a
+    subshell's own cwd or a path in a variable is missed and the turn stays where
+    its session last worked; widen `_ENTERED` if a repository keeps reading low."""
+    content = (record.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return []
+    cwd = record.get("cwd") or ""
+    found = []
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_use":
+            continue
+        args = block.get("input") or {}
+        if block.get("name") in _PATHS:
+            paths = [args.get(_PATHS[block["name"]])]
+        elif block.get("name") == "Bash":
+            paths = [a or b for a, b in _ENTERED.findall(args.get("command") or "")]
+        else:
+            continue
+        for path in paths:
+            if not isinstance(path, str):
+                continue
+            path = os.path.expanduser(path.strip("'\""))
+            if "$" in path or path.startswith("-") or not (os.path.isabs(path) or cwd):
+                continue
+            found.append(os.path.normpath(os.path.join(cwd, path)))
+    return found
 
 
 #: One instance for the process: its offsets are what keep a pass cheap.

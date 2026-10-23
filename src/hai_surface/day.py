@@ -271,29 +271,38 @@ def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | Non
             "notes": notes, "changed": changed}
 
 
-def priced(rows: list[dict], root: Path, day: str, claude: dict[str, float] | None = None,
+def priced(rows: list[dict], root: Path, day: str,
+           claude: dict[tuple[str, tuple[str, ...]], float] | None = None,
            omp: dict[str, dict] | None = None) -> list[dict]:
-    """Each repository's agent cost that day as `cost`, by the directory each turn
-    ran in (the deepest repository holding it, so a sidecar is not hai-os):
+    """Each repository's agent cost that day as `cost`, by where each turn worked
+    (the deepest repository holding it, so a sidecar is not hai-os): a Claude Code
+    turn goes to the repositories its tool calls worked in (`agent_spend._places`),
+    split evenly, and to its cwd when none is a repository; an omp turn to its cwd.
     `subscription_usd` is Claude Code at API list price, which the flat plan never
     bills; `paid_usd` is money an omp session spent; `local_tokens` what it ran on
     the local model. A source that saw nothing is left out, and so is `cost`."""
-    claude = agent_spend.SHARED.by_cwd(day) if claude is None else claude
+    claude = agent_spend.SHARED.by_place(day) if claude is None else claude
     omp = agent_spend.omp_by_cwd(day) if omp is None else omp
     by_name = {r["repo"]: r for r in rows}
     # Every repository, not only the day's: a sidecar with no commit must not
     # hand its cost to hai-os around it.
     homes = sorted((p.as_posix() for p in repositories(root)), key=len, reverse=True)
 
+    def home(path: str) -> str | None:
+        return next((h for h in homes if path == h or path.startswith(h + "/")), None)
+
     def owner(cwd: str) -> dict | None:
-        home = next((h for h in homes if cwd == h or cwd.startswith(h + "/")), None)
-        return by_name.get(Path(home).relative_to(root).as_posix()) if home else None
+        found = home(cwd)
+        return by_name.get(Path(found).relative_to(root).as_posix()) if found else None
 
     totals: dict[str, dict] = {}
-    for cwd, usd in claude.items():
-        if (r := owner(cwd)) is not None:
-            cost = totals.setdefault(r["repo"], {})
-            cost["subscription_usd"] = cost.get("subscription_usd", 0.0) + usd
+    for (cwd, places), usd in claude.items():
+        # A scratch file or /tmp is no repository's work: only repositories count.
+        worked = {h for p in places if (h := home(p))} or {home(cwd)} - {None}
+        for h in worked:
+            if (r := owner(h)) is not None:
+                cost = totals.setdefault(r["repo"], {})
+                cost["subscription_usd"] = cost.get("subscription_usd", 0.0) + usd / len(worked)
     for cwd, seen in omp.items():
         if (r := owner(cwd)) is not None:
             cost = totals.setdefault(r["repo"], {})

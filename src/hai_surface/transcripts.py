@@ -225,6 +225,37 @@ def _subagents(path: Path) -> list[dict]:
     return out
 
 
+def recent_cwds(limit: int = 200) -> list[str]:
+    """The directory each of the newest sessions ran in, newest first.
+
+    Only the head is read: the first `cwd` sits in it in every log measured here
+    (40 of the newest 40, 2026-10-23), so a log that lacks one is skipped rather
+    than scanned.
+    """
+    found: list[tuple[float, Path]] = []
+    for root in roots().values():
+        if root.is_dir():
+            found += [(p.stat().st_mtime, p) for p in root.rglob("*.jsonl")
+                      if p.parent.name != "subagents"]
+    found.sort(key=lambda row: row[0], reverse=True)
+    out = []
+    for _, path in found[:limit]:
+        try:
+            with path.open("rb") as handle:
+                head = handle.read(HEAD_BYTES).split(b"\n")
+        except OSError:
+            continue
+        for line in head:
+            try:
+                record = json.loads(line)
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if isinstance(record, dict) and isinstance(record.get("cwd"), str):
+                out.append(record["cwd"])
+                break
+    return out
+
+
 def sessions(limit: int = 50) -> list[dict]:
     """The newest sessions across both agents, newest first.
 

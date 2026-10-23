@@ -317,6 +317,10 @@ cwd = "/tmp"
 def browsable(tmp_path, monkeypatch):
     """A home of our own: three directories, one of them nested."""
     monkeypatch.setattr(terminal, "BROWSE_ROOT", tmp_path)
+    # The row's usage counts read agent logs: never the owner's real ones here.
+    monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
+    monkeypatch.setattr(terminal, "_usage", (float("-inf"), []))
     for name in ("Documents/GitHub", "Music", ".hidden"):
         (tmp_path / name).mkdir(parents=True)
     path = tmp_path / "terminals.toml"
@@ -343,6 +347,24 @@ async def test_the_directory_row_announces_itself_and_walks_one_hop(browsable, t
 
     conn.hang_up()
     await served
+
+
+def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_path):
+    """A hop is marked by the agent sessions that ran in it or anywhere below it."""
+    logs = tmp_path / ".claude-projects" / "p"
+    logs.mkdir(parents=True)
+    ran = [tmp_path / "Documents/GitHub", tmp_path / "Documents", tmp_path / "Music",
+           tmp_path / "Musicals", tmp_path]
+    for n, cwd in enumerate(ran):
+        (logs / f"s{n}.jsonl").write_text(
+            '{"type":"file-history-snapshot"}\n' + json.dumps({"cwd": str(cwd)}) + "\n")
+    (logs / "nocwd.jsonl").write_text('{"type":"summary"}\n')
+
+    row = terminal._listing(tmp_path)
+    assert row["dirs"] == ["Documents", "Music"]
+    # `Musicals` shares a prefix with `Music` but is not under it; the root itself is no hop.
+    assert row["used"] == {"Documents": 2, "Music": 1}
+    assert terminal._listing(tmp_path / "Music")["used"] == {}
 
 
 @pytest.mark.parametrize("escape", ["/etc", "../..", "/", "~root", "Documents/nowhere"])

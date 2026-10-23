@@ -139,6 +139,10 @@ USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
 BROWSE_ROOT = Path.home()
 # One row of buttons, not a file manager: past this many the list is cut.
 BROWSE_LIMIT = 60
+# How long the row's "used lately" counts are reused: each refresh opens the
+# heads of the newest agent logs, and a row is redrawn on every hop.
+USAGE_TTL_S = 300.0
+_usage: tuple[float, list[str]] = (float("-inf"), [])
 # Our own tmux server, never the owner's interactive one: every session this
 # module creates lives behind this socket name, under this config, so a
 # `kill-server` in a test's teardown can never reach a real session. Tests
@@ -453,13 +457,31 @@ def _resolve(path: str) -> Path:
     return BROWSE_ROOT
 
 
+def _recent_cwds() -> list[str]:
+    global _usage
+    at, cwds = _usage
+    if time.monotonic() - at > USAGE_TTL_S:
+        _usage = (time.monotonic(), cwds := transcripts.recent_cwds())
+    return cwds
+
+
 def _listing(here: Path) -> dict[str, Any]:
-    """Where we are and the one hop from it, for the page's directory row."""
+    """Where we are and the one hop from it, for the page's directory row.
+
+    `used` counts, per hop, the newest agent sessions that ran in it or under it,
+    so the page can pick out the directories the owner actually works in.
+    """
     try:
         names = sorted(p.name for p in here.iterdir() if p.is_dir() and p.name[0] != ".")
     except OSError:
         names = []
-    return {"cwd": str(here), "up": here != BROWSE_ROOT, "dirs": names[:BROWSE_LIMIT]}
+    names = names[:BROWSE_LIMIT]
+    used: Counter[str] = Counter()
+    for cwd in _recent_cwds():
+        rest = cwd.removeprefix(f"{here}/")
+        if rest != cwd and (name := rest.split("/", 1)[0]) in names:
+            used[name] += 1
+    return {"cwd": str(here), "up": here != BROWSE_ROOT, "dirs": names, "used": dict(used)}
 
 
 def _default_cwd(table: dict[str, dict[str, Any]]) -> Path:

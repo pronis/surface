@@ -628,10 +628,16 @@
     here.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
     here.title = listing.cwd;
     dirbar.append(here);
-    const hop = (label, path, title) =>
-      dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path })));
+    const hop = (label, path, title, className) =>
+      dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
-    for (const name of listing.dirs) hop(name, `${listing.cwd}/${name}`);
+    const used = listing.used || {};
+    for (const name of listing.dirs) {
+      const n = used[name];
+      const path = `${listing.cwd}/${name}`;
+      hop(name, path, n ? `${path} — ${n} recent agent session${n > 1 ? "s" : ""}` : path,
+        n ? "used" : undefined);
+    }
     if (!listing.up && !listing.dirs.length) {
       const none = document.createElement("span");
       none.className = "here";

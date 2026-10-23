@@ -1244,6 +1244,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   text-transform: none; letter-spacing: 0; margin-right: 2px;
 }
 .launchers.dirs button { text-transform: none; letter-spacing: 0; }
+/* A directory recent agent sessions ran in: the ones worth finding at a glance. */
+.launchers.dirs button.used { color: var(--accent); border-color: rgba(var(--teal), .45); }
 .terminal-panel .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* xterm paints its own background; the panel's is the one that should show. */
 .terminal-panel .xterm .xterm-viewport { background: transparent; }

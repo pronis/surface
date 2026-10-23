@@ -5263,12 +5263,14 @@ def main() -> int:
             " return t && document.activeElement === t ? t.value : null; })()"), lambda v: v, 5)
         if opened != BRIEF["dusk"]["text"]:
             state = cdp.evaluate(
-                "(() => { const t = document.querySelector('#reflection .brief-edit'), a = document.activeElement;"
+                "(() => { const t = document.querySelector('#reflection .brief-edit'),"
+                " a = document.activeElement;"
                 " return {box: !!t, focus: a && (a.id || a.className || a.tagName),"
                 " page_focused: document.hasFocus(), mode: document.body.dataset.mode,"
                 " span_hidden: document.getElementById('reflection-text').hidden,"
                 " pencil_hidden: document.getElementById('reflection-edit').hidden}; })()")
-            return fail(f"the reflection's pencil opened no box holding its text: {opened!r} {state}")
+            return fail(f"the reflection's pencil opened no box holding its text: "
+                        f"{opened!r} {state}")
         mine = "My <b>own</b> words."
         cdp.evaluate(f"(() => {{ const t = document.querySelector('#reflection .brief-edit');"
                      f" t.value = {json.dumps(mine)};"

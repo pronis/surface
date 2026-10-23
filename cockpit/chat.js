@@ -28,7 +28,10 @@
    http://127.0.0.1:18709 (`?cinny_other=` overrides): no hai-start.html, so no sign-in
    is ever handed to it, a free homeserver field, and in the window a view of its own so
    both stay signed in. A switcher in the dialog shows only once setup says the owner has
-   such an account (`window.haiChat.setOther`); the choice persists in localStorage.
+   such an account (`window.haiChat.setOther`); the choice persists in localStorage. The
+   window makes that view at start too (setup's `matrix_other` answer), so the account
+   syncs from boot and its own notifications land as the window's cards; a card's click
+   is `openMessages("other:")`.
 
    The frame loads on the first open of the dialog, never at page start. Only a
    message whose source is the frame's window and whose origin is Cinny's is believed.
@@ -401,9 +404,17 @@ export function initChat() {
     }
   });
   /** A Messages notice clicked (its toast, or its Activity row): Messages, on that
-      message. `path` is matrix_notify's Cinny route, a hash path only. */
+      message. `path` is matrix_notify's Cinny route, a hash path only, or "other:" for
+      the other account's own notification (the window hands the click on to Cinny). */
   window.openMessages = (path) => {
-    if (typeof path !== "string" || !path.startsWith("/")) return;
+    if (typeof path !== "string") return;
+    if (path === "other:") {
+      if (!chatState.other) return;
+      setAccount("other");
+      $("chat-toggle")?.click();
+      return;
+    }
+    if (!path.startsWith("/")) return;
     $("chat-toggle")?.click();
     openPath(path);
   };

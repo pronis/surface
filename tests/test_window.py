@@ -343,6 +343,23 @@ def test_a_cinny_view_loads_only_a_loopback_http_origin():
         assert hai_window.loopback_base(refused) is None
 
 
+def test_cinny_bases_follow_the_cockpit_url_as_chat_js_does(tmp_path):
+    """The other account's view is made at start on the same base chat.js will ask for."""
+    assert hai_window.cinny_bases(None) == ("http://127.0.0.1:18708", "http://127.0.0.1:18709")
+    assert hai_window.cinny_bases("http://localhost:1/?cinny=http://localhost:5") == (
+        "http://localhost:5", "http://localhost:18709")
+    assert hai_window.cinny_bases(
+        "http://x/?cinny=http://127.0.0.1:5&cinny_other=http://127.0.0.1:6") == (
+        "http://127.0.0.1:5", "http://127.0.0.1:6")
+    assert hai_window.cinny_bases("http://x/?cinny=http://evil.example") == (None, None)
+    answer = tmp_path / "matrix_other"
+    assert hai_window.has_other_account(answer) is False  # unanswered
+    answer.write_text("yes\n")
+    assert hai_window.has_other_account(answer) is True
+    answer.write_text("no\n")
+    assert hai_window.has_other_account(answer) is False
+
+
 def _drm(root, cards):
     """A fake /sys with one DRM card per (driver, boot_vga) pair."""
     for i, (driver, vga) in enumerate(cards):

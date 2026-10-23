@@ -23,8 +23,9 @@ reaches the start page from the gateway's `/matrix` socket (only whether the tok
 matched is reported).
 
 B11, the owner's other Matrix account: a second probe on a port of its own (chat.js's
-`?cinny_other=`) stands in for the second Cinny: Cinny's login page with a homeserver
-field that is editable. The stand-in cockpit says the owner has such an account and
+`?cinny_other=`) stands in for the second Cinny, made at start (`--other-file` says yes)
+and granted web notifications, which the window shows as cards: Cinny's login page with
+a homeserver field that is editable. The stand-in cockpit says the owner has such an account and
 clicks chat.js's real switcher button on command. The check proves the second view is
 made only when first asked for, shows that page (typing reaches the field), is never
 given the HAI login token and has no `haiCinny` handler to ask for one, and that
@@ -125,6 +126,13 @@ if (window.webkit?.messageHandlers?.haiCinny) {
   report("/other-handler");
   window.webkit.messageHandlers.haiCinny.postMessage({ login: true });
 }
+report(`/other-perm?p=${window.Notification ? Notification.permission : "none"}`);
+// Test hook only: the check asks for a web notification, as Cinny sends on a message.
+setInterval(() => fetch("/other-cmd").then((r) => r.text()).then((c) => {
+  if (c !== "notify") return;
+  const n = new Notification("Other room", { body: "hello" });
+  n.onclick = () => report("/other-clicked");
+}), 150);
 </script></body></html>"""
 
 #: Cinny's root once signed in: reports its hash, as loaded and as the window changes it.
@@ -206,12 +214,14 @@ class Probe(http.server.BaseHTTPRequestHandler):
 
 class OtherProbe(Probe):
     def do_GET(self):  # noqa: N802 - the stdlib's name
-        if urllib.parse.urlsplit(self.path).path == "/":
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/other-cmd"):
+            body = OTHER if path == "/" else CMD.pop("other", "").encode()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", str(len(OTHER)))
+            self.send_header("Content-Type", "text/html" if path == "/" else "text/plain")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(OTHER)
+            self.wfile.write(body)
             return
         super().do_GET()
 
@@ -241,6 +251,7 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
                 messages: str = "", other: int = 0):
     token_file = state / "token"
     token_file.write_text("cinnycheck")
+    (state / "matrix_other").write_text("yes\n")
     base = f"http://127.0.0.1:{cockpit}"
     page = (f"{base}/cinnycheck.html?gw=ws://127.0.0.1:{gw}"
             f"&cinny=http://127.0.0.1:{probe}&cinny_other=http://127.0.0.1:{other}")
@@ -250,7 +261,7 @@ def open_window(state: pathlib.Path, cockpit: int, probe: int, gw: int, name: st
     proc = subprocess.Popen(
         ["python3", str(ROOT / "window" / "hai_window.py"),
          "--url", f"{base}/avatar/index.html", "--cockpit-url", page,
-         "--token-file", str(token_file),
+         "--token-file", str(token_file), "--other-file", str(state / "matrix_other"),
          "--size", f"{SIZE[0]}x{SIZE[1]}", "--margin", "0", "--mute",
          "--dashboard-size", f"{DASHBOARD[0]}x{DASHBOARD[1]}", "--exit-after", "300"],
         stdout=log, stderr=subprocess.STDOUT,
@@ -300,10 +311,16 @@ def open_messages(x: int, y: int) -> None:
     run("xdotool", "mousemove", "--sync", str(x + 40), str(y + 25), "click", "1")
 
 
-def check_other_account() -> None:
-    """Run 1, Messages open on the HAI start page: switch to the other account and back."""
-    check(not [k for k in seen if k.startswith("/other")],
-          "the other account's view is not made before it is asked for")
+def toast_windows(pid: int) -> list[str]:
+    return run("xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid),
+               "--name", "HAI OS toast").split()
+
+
+def check_other_account(pid: int) -> None:
+    """Run 1, Messages open on the HAI start page: switch to the other account and back,
+    then a web notification from the other account's Cinny, hidden, is a card."""
+    check(seen.get("/other-perm") == [{"p": "granted"}],
+          f"the other account's view is made at start and may notify: {seen.get('/other-perm')}")
     # Typed into the HAI page now, so that "same document" is visible after the round trip.
     held = int(seen["/typed"][-1]["len"])
     run("xdotool", "type", "--delay", "40", "xy")
@@ -330,6 +347,18 @@ def check_other_account() -> None:
           f"switching back lands on the same HAI document, still signed in: {seen['/typed'][-3:]}")
     check(len(seen.get("/other-report", [])) == 1,
           "switching back and forth made the other view once, not again")
+    check(not toast_windows(pid), "no card is up before the other account notifies")
+    CMD["other"] = "notify"
+    card = until(lambda: toast_windows(pid), 10)
+    check(bool(card), "a web notification from the other account's hidden Cinny is a card")
+    if card:
+        geo = dict(line.split("=") for line in
+                   run("xdotool", "getwindowgeometry", "--shell", card[0]).split())
+        run("xdotool", "mousemove", "--sync", str(int(geo["X"]) + int(geo["WIDTH"]) // 2),
+            str(int(geo["Y"]) + 20), "click", "1")
+        clicked = until(lambda: seen.get("/other-clicked"), 10)
+        check(bool(clicked), "the card's click reaches the notification's own handler in Cinny")
+        check(bool(until(lambda: not toast_windows(pid), 10)), "the card goes once clicked")
 
 
 def main() -> int:
@@ -372,7 +401,7 @@ def main() -> int:
                 # overlay's full size, and whether it had ever fitted is the cause.
                 check(bool(fits), f"the Messages view is the frame's size, 560x280: "
                                   f"{seen.get('/size', [])}")
-                check_other_account()
+                check_other_account(proc.pid)
                 # A dead web process left a black panel until the window restarted.
                 killed = web_processes(proc.pid)
                 check(bool(killed), f"the window runs WebKit web processes: {killed}")

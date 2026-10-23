@@ -232,6 +232,24 @@ def loopback_base(base):
     return f"http://{parts.hostname}:{parts.port}" if parts.port else f"http://{parts.hostname}"
 
 
+def cinny_bases(cockpit_url):
+    """(HAI base, other account's base) as `cockpit/chat.js` reads them off the cockpit
+    URL: `?cinny=` (default 127.0.0.1:18708) and `?cinny_other=` (default: the same host
+    one port up). Either is None when it is not a loopback origin."""
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(cockpit_url or "").query)
+    hai = loopback_base(query.get("cinny", ["http://127.0.0.1:18708"])[0])
+    beside = f"http://{urllib.parse.urlsplit(hai).hostname}:18709" if hai else None
+    return hai, loopback_base(query.get("cinny_other", [beside])[0])
+
+
+def has_other_account(path):
+    """Setup's "Do you already have a Matrix account?" (`messages_choice.py`): yes or no."""
+    try:
+        return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip() == "yes"
+    except OSError:
+        return False
+
+
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
     """The cockpit's own token file, or the pre-migration shared one.
 
@@ -493,6 +511,11 @@ def parse_args(argv=None):
         help="the cockpit's own token, handed to its pages as window.haiToken",
     )
     p.add_argument(
+        "--other-file",
+        default="~/.config/hai/matrix_other",
+        help="setup's answer on a second Matrix account; yes loads its Messages view at start",
+    )
+    p.add_argument(
         "--dashboard-size",
         type=parse_size,
         default=default_dashboard_size(env),
@@ -728,6 +751,13 @@ def main(argv=None):
     # avatar/index.html then does nothing here until that expires, however
     # many times the window is restarted.
     context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+    # Cinny notifies only where `Notification.permission` already reads "granted" (it
+    # never asks), so the other account's origin is granted as each web process starts.
+    # Not the HAI account's: its notices come from matrix_notify through the gateway.
+    hai_base, other_base = cinny_bases(args.cockpit_url or derive_cockpit_url(args.url))
+    context.connect("initialize-notification-permissions", lambda ctx: (
+        ctx.initialize_notification_permissions(
+            [WebKit2.SecurityOrigin.new_for_uri(other_base)] if other_base else [], [])))
 
     def on_policy(_view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""
@@ -869,8 +899,8 @@ def main(argv=None):
     # it, and `resize_to` drops it with the document that made it.
     keyboard = {"claimed": False}
     # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
-    # account's, and the owner's other Matrix account's, made when first asked for), and
-    # "hai" is the only one that may ever be signed in by the cockpit.
+    # account's, and the owner's other Matrix account's, made when the cockpit says
+    # there is one), and "hai" is the only one that may ever be signed in by the cockpit.
     cinny = {"view": None, "views": {}, "hai": None, "ready": False, "hash": None,
              "stale": False, "rect": None, "retry": {}}
     # A Messages view whose page could not load is retried after this many seconds,
@@ -1193,11 +1223,15 @@ def main(argv=None):
         return False
 
     def open_notice(notice, card):
-        orb_view.run_javascript(
-            f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
+        if "key" in notice:
+            orb_view.run_javascript(
+                f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
         drop_card(card)
         if notice.get("cinny"):
             open_messages(notice["cinny"])
+        if notice.get("notification") is not None:
+            # Cinny's own click handler takes it to the message.
+            notice["notification"].clicked()
         elif not focus_source(notice.get("pids")) and not notice.get("id"):
             # Nothing on screen sent it (HAI OS's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
@@ -1217,7 +1251,9 @@ def main(argv=None):
 
     def show_toast(said):
         # A minimised window asked for quiet: the notice stays in the cockpit's Activity.
-        if ui["level"] != 0 or minimised["on"]:
+        # `anywhere`: one with no Activity row (the other Matrix account's) shows over
+        # the cockpit too.
+        if minimised["on"] or (ui["level"] != 0 and not said.get("anywhere")):
             return
         if win.get_window() is None:
             return
@@ -1582,9 +1618,11 @@ def main(argv=None):
     def open_messages(path):
         """Open the cockpit's Messages on a message, as `open_terminal` does a tab.
 
-        `path` is a Messages notice's Cinny route (`matrix_notify.route`); the
-        page's `window.openMessages` opens the dialog and hands it to `on_cinny`."""
-        if not (isinstance(path, str) and path.startswith("/") and cockpit_url):
+        `path` is a Messages notice's Cinny route (`matrix_notify.route`), or "other:"
+        for the owner's other account; the page's `window.openMessages` opens the
+        dialog and hands it to `on_cinny`."""
+        if not (isinstance(path, str) and (path.startswith("/") or path == "other:")
+                and cockpit_url):
             return
         if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
             show(1, messages=path)
@@ -1784,7 +1822,9 @@ def main(argv=None):
     # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
     # the dialog closed or the window an orb. The owner's other Matrix account (B11) is
     # a second view on its own origin, so both stay signed in and switching is instant;
-    # it is made on first use, has no `haiCinny` handler and is never handed a token.
+    # it is made at start too once setup says there is one (`--other-file`), so it
+    # syncs and notifies from the start. It has no `haiCinny` handler and is never
+    # handed a token; its notices are Cinny's own web notifications, shown as cards.
     def cinny_path(v=None):
         return urllib.parse.urlsplit((v or cinny["view"]).get_uri() or "").path
 
@@ -1889,6 +1929,9 @@ def main(argv=None):
             manager.connect("script-message-received::haiCinny", on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=context, user_content_manager=manager)
+        if not hai:
+            v.connect("permission-request", on_cinny_permission)
+            v.connect("show-notification", on_cinny_notification)
         v.set_is_muted(args.mute)
         # Not Cinny's console: matrix-js-sdk logs every sync request at debug, ~3k journal
         # lines an hour (measured 2026-10-21). Its load failures and crashes still print below.
@@ -1907,6 +1950,24 @@ def main(argv=None):
             cinny["hai"] = cinny["view"] = v
         v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
         return v
+
+    def on_cinny_permission(_view, request):
+        """The other account's Cinny may notify; it gets nothing else."""
+        if isinstance(request, WebKit2.NotificationPermissionRequest):
+            request.allow()
+        else:
+            request.deny()
+        return True
+
+    def on_cinny_notification(v, notification):
+        """A web notification from the other account's Cinny is a card, unless that
+        view is the one on screen."""
+        if v.get_visible() and ui["level"] == 1:
+            return True
+        show_toast({"app": "Messages", "summary": notification.get_title(),
+                    "body": notification.get_body(), "anywhere": True,
+                    "open": {"cinny": "other:", "notification": notification}})
+        return True
 
     def cinny_place(*_):
         """Pin the shown view to the rect on all four sides. Aligned to the start with a
@@ -1951,7 +2012,7 @@ def main(argv=None):
                 if base is None:
                     return
                 # The HAI view is made at window start; any other base is the owner's
-                # other account, made now and never signed in by us.
+                # other account, made now if setup's answer did not, and never signed in by us.
                 v = cinny["views"].get(base) or make_cinny(base, False)
                 cinny_activate(v)
                 cinny["rect"] = tuple(int(round(n / win.get_scale_factor())) for n in rect)
@@ -2194,10 +2255,10 @@ def main(argv=None):
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
-    hai_base = loopback_base(urllib.parse.parse_qs(urllib.parse.urlsplit(
-        cockpit_url or "").query).get("cinny", ["http://127.0.0.1:18708"])[0])
     if hai_base:
         make_cinny(hai_base, True)
+    if other_base and other_base != hai_base and has_other_account(args.other_file):
+        make_cinny(other_base, False)
     feed_watchdog(GLib)
     Gtk.main()
     return 0

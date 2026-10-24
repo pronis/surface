@@ -224,6 +224,8 @@ async def _handle(connection, http, base, token, user_id, raw) -> None:
     log.info("matrix %s %s", req["method"], str(path).split("?")[0])
     if not allowed(path):
         reply = _forbidden("path is outside the Matrix client API")
+    elif not isinstance(req.get("body"), (str, type(None))):
+        reply = {"error": "body must be text"}
     else:
         try:
             reply = await _forward(http, base, token, user_id, req)

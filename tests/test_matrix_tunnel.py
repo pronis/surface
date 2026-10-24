@@ -230,3 +230,16 @@ async def test_a_minted_token_retires_only_dead_cinny_devices(fake):
     assert len(deletes) == 2
     assert deletes[1]["devices"] == ["DEAD"]
     assert deletes[1]["auth"]["password"] == PASSWORD and deletes[1]["auth"]["session"] == "S2"
+
+
+async def test_a_body_that_is_not_text_is_answered_not_awaited_forever(fake):
+    got = {}
+
+    async def run(ws):
+        await recv(ws)
+        await ws.send(json.dumps({"id": "b", "method": "POST",
+                                  "path": "/_matrix/client/v3/x", "body": {"a": 1}}))
+        got.update(await recv(ws))
+    await tunnel("c" * 64, run)
+    assert got["id"] == "b" and "body" in got["error"]
+    assert not [x for x in fake.seen if x["path"].endswith("/x")]

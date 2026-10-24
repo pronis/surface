@@ -160,6 +160,23 @@ def checkout_head():
     return out.stdout.strip()
 
 
+def coalesced(schedule, run):
+    """A `request()` that has `schedule` queue `run` once however often it is called until
+    `run` starts: a burst of compositor events must not queue a main-loop call each."""
+    pending = {"on": False}
+
+    def once():
+        pending["on"] = False  # before the work, so an event during it asks again
+        return run()
+
+    def request():
+        if not pending["on"]:
+            pending["on"] = True
+            schedule(once)
+
+    return request
+
+
 def head_moved(now, loaded):
     """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
     (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
@@ -1112,6 +1129,8 @@ def main(argv=None):
                 win.show()
         return False
 
+    follow_soon = coalesced(GLib.idle_add, follow_fullscreen)
+
     def uncover():
         """Out of the way of a card's click: the fullscreen window steps down,
         and its `fullscreen` event shows the avatar again (`follow_fullscreen`)."""
@@ -1126,7 +1145,7 @@ def main(argv=None):
         try:
             for name in hypr.events():
                 if name in hypr.FULLSCREEN_EVENTS:
-                    GLib.idle_add(follow_fullscreen)
+                    follow_soon()
                 elif name == "configreloaded":
                     # A reload rebuilds the bindings from the config files and
                     # drops every one asked for at runtime — and Hyprland

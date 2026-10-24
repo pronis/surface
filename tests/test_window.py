@@ -172,6 +172,17 @@ def test_the_token_script_assigns_only_on_an_exact_origin():
     assert haiToken("https://127.0.0.1:18704") == "undefined"
 
 
+def test_a_burst_of_events_queues_one_main_loop_call():
+    queued, ran = [], []
+    request = hai_window.coalesced(queued.append, lambda: ran.append(1) or False)
+    for _ in range(50):  # a workspace switch
+        request()
+    assert len(queued) == 1
+    assert queued[0]() is False and ran == [1]  # the idle source's value passes through
+    request()  # an event after the work started queues the next one
+    assert len(queued) == 2
+
+
 def test_a_git_failure_is_not_a_moved_head():
     assert hai_window.head_moved("b" * 40, "a" * 40)
     assert not hai_window.head_moved("a" * 40, "a" * 40)

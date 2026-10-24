@@ -4936,7 +4936,7 @@ def main() -> int:
             "  last = rows[rows.length - 1].getBoundingClientRect(),"
             "  under = document.getElementById('suggest-list').getBoundingClientRect();"
             "  return last.height > 0 && last.bottom <= under.top + 1; })(),"
-            # Neither list scrolls on its own: the panel body scrolls the day and the suggestions as one.
+            # Neither list scrolls on its own: the panel body scrolls them as one.
             " agenda_one_scroll: ['agenda-list', 'suggest-list'].every((id) =>"
             "  getComputedStyle(document.getElementById(id)).overflowY === 'visible'),"
             " weather: document.getElementById('dawn-weather').textContent,"

@@ -9,6 +9,7 @@ import pytest
 from hai_surface import dnd
 from hai_surface.config import COCKPIT, SURFACE
 from hai_surface.gateway import Gateway, _Client
+from hai_surface.handlers import inbox as inbox_area
 from tests.test_models import config
 
 
@@ -56,7 +57,7 @@ async def test_while_on_every_notification_is_quiet_with_its_activity_row_kept()
     await gw.set_dnd(cockpit, True)
     cockpit.queue.get_nowait()  # the dnd frame
     await gw._announce("Build done", "ok")
-    await gw.announce_message("friend", "a friend D", "hi", "$e1")
+    await inbox_area.announce_message(gw, "friend", "a friend D", "hi", "$e1")
     assert cockpit.queue.get_nowait()["value"]["quiet"] is True
     got = cockpit.queue.get_nowait()
     assert got["value"]["quiet"] is True and got["value"]["summary"] == "a friend D"

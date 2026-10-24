@@ -11,9 +11,10 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import gateway, inbox
+from hai_surface import gateway, inbox, matrix_notify
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
+from hai_surface.handlers import inbox as inbox_area
 from hai_surface.inbox import DesktopApp, Inbox
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until
@@ -608,11 +609,11 @@ async def test_a_bridged_chat_is_drafted_from_the_whole_room(tmp_path, monkeypat
                 {"at": 2.0, "text": "yes, 7 at mine", "who": "friend", "from_me": True},
                 {"at": 3.0, "text": "can I bring Bo?", "who": "Ana"}]
 
-    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    monkeypatch.setattr(matrix_notify, "history", history)
     monkeypatch.setattr(inbox, "chat", lambda token, system, user: asked.append(user) or "Sure!")
     gw = Gateway(config())
     gw.inbox.save_prefs(INSTANT, [])
-    await gw.announce_message("signal_ana", "Ana", "can I bring Bo?", "$e3",
+    await inbox_area.announce_message(gw, "signal_ana", "Ana", "can I bring Bo?", "$e3",
                               "/direct/%21r%3Abox/%24e3/")
     for _ in range(100):
         if asked:
@@ -634,7 +635,7 @@ async def test_a_chat_whose_room_cannot_be_read_keeps_its_notified_messages(monk
     async def history(room, limit=30):
         return []
 
-    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    monkeypatch.setattr(matrix_notify, "history", history)
     monkeypatch.setattr(inbox, "chat", lambda token, system, user: asked.append(user) or "ok")
     gw = Gateway(config())
     gw.inbox.save_prefs(INSTANT, [])
@@ -667,7 +668,7 @@ async def test_opening_a_bridged_card_goes_to_messages_never_the_desktop_app(
     async def find_chat(network, who):
         return found.get(who, "")
 
-    monkeypatch.setattr(gateway.matrix_notify, "find_chat", find_chat)
+    monkeypatch.setattr(matrix_notify, "find_chat", find_chat)
     launched = []
     monkeypatch.setattr(Inbox, "open_app", lambda self, t: launched.append(t) or {"ok": True})
     gw = Gateway(config())
@@ -750,7 +751,7 @@ async def test_the_job_skips_an_uncollected_app_and_tries_a_failing_draft_once(
 
 async def test_the_job_leaves_a_thread_still_moving_for_the_next_run(box, monkeypatch):
     box.take(note("Signal", "Ana", "hi"))
-    monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 5.0)  # conftest zeroes it
+    monkeypatch.setattr(inbox_area, "INBOX_SETTLE_S", 5.0)  # conftest zeroes it
     monkeypatch.setattr(inbox, "chat", lambda *a: pytest.fail("drafted a moving thread"))
     # Passed over, so not counted: the count is what the quiet Activity row reports.
     assert await _job().run(box, "t") == 0
@@ -769,7 +770,7 @@ def _room(monkeypatch, *messages):
     async def history(room, limit=30):
         return list(messages)
 
-    monkeypatch.setattr(gateway.matrix_notify, "history", history)
+    monkeypatch.setattr(matrix_notify, "history", history)
 
 
 async def test_an_answer_from_the_phone_closes_the_thread_and_tells_the_cockpit(monkeypatch):
@@ -778,8 +779,9 @@ async def test_an_answer_from_the_phone_closes_the_thread_and_tells_the_cockpit(
     _room(monkeypatch, {"at": last - 5, "text": "hi", "who": "Ana"},
           {"at": last + 5, "text": "on my way", "who": "friend", "from_me": True})
     sent = []
-    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
-    assert await gw.inbox_replies_once() == 1
+    monkeypatch.setattr(
+        inbox_area, "_inbox_push", lambda gw: sent.append(1) or asyncio.sleep(0))
+    assert await inbox_area.inbox_replies_once(gw) == 1
     assert waiting(gw.inbox) == [] and sent == [1]
     [card] = gw.inbox.view()["threads"]
     # The card says what he answered, and lists it on his side.
@@ -795,17 +797,17 @@ async def test_an_answer_after_reading_turns_the_dismissed_thread_into_a_reply(m
     assert gw.inbox.read_elsewhere({"!r:box"}) == 1
     _room(monkeypatch, {"at": last - 5, "text": "hi", "who": "Ana"},
           {"at": last + 5, "text": "on my way", "who": "friend", "from_me": True})
-    assert await gw.inbox_replies_once() == 1
+    assert await inbox_area.inbox_replies_once(gw) == 1
     [card] = gw.inbox.view()["threads"]
     assert (card["state"], card["replied_text"]) == ("replied", "on my way")
-    assert await gw.inbox_replies_once() == 0
+    assert await inbox_area.inbox_replies_once(gw) == 0
 
 
 async def test_an_answer_older_than_the_last_message_keeps_the_thread_waiting(monkeypatch):
     gw = Gateway(config())
     _tid, last = _routed(gw)
     _room(monkeypatch, {"at": last - 5, "text": "ok", "who": "friend", "from_me": True})
-    assert await gw.inbox_replies_once() == 0
+    assert await inbox_area.inbox_replies_once(gw) == 0
     assert len(waiting(gw.inbox)) == 1
 
 
@@ -814,7 +816,7 @@ async def test_a_room_whose_newest_message_is_the_contacts_stays_waiting(monkeyp
     _tid, last = _routed(gw)
     _room(monkeypatch, {"at": last + 1, "text": "ok", "who": "friend", "from_me": True},
           {"at": last + 9, "text": "and?", "who": "Ana"})
-    assert await gw.inbox_replies_once() == 0
+    assert await inbox_area.inbox_replies_once(gw) == 0
     assert len(waiting(gw.inbox)) == 1
 
 
@@ -827,8 +829,8 @@ async def test_a_thread_without_a_messages_route_is_never_looked_up(monkeypatch)
         asked.append(room)
         return [{"at": 9e12, "text": "x", "who": "friend", "from_me": True}]
 
-    monkeypatch.setattr(gateway.matrix_notify, "history", history)
-    assert await gw.inbox_replies_once() == 0
+    monkeypatch.setattr(matrix_notify, "history", history)
+    assert await inbox_area.inbox_replies_once(gw) == 0
     assert asked == [] and len(waiting(gw.inbox)) == 1
 
 
@@ -837,46 +839,50 @@ async def test_a_look_that_closes_nothing_pushes_nothing(monkeypatch):
     _routed(gw)
     _room(monkeypatch)  # the server did not answer
     sent = []
-    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
-    assert await gw.inbox_replies_once() == 0
+    monkeypatch.setattr(
+        inbox_area, "_inbox_push", lambda gw: sent.append(1) or asyncio.sleep(0))
+    assert await inbox_area.inbox_replies_once(gw) == 0
     assert sent == []
 
 
-async def test_reading_the_room_elsewhere_dismisses_the_thread_with_one_push():
+async def test_reading_the_room_elsewhere_dismisses_the_thread_with_one_push(monkeypatch):
     gw = Gateway(config())
     _routed(gw)
     sent = []
-    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
-    await gw.matrix_rooms_read({"!r:box"})
+    monkeypatch.setattr(
+        inbox_area, "_inbox_push", lambda gw: sent.append(1) or asyncio.sleep(0))
+    await inbox_area.matrix_rooms_read(gw, {"!r:box"})
     assert waiting(gw.inbox) == [] and sent == [1]
     assert [t["state"] for t in gw.inbox.view()["threads"]] == ["dismissed"]
 
 
-async def test_with_reading_clears_off_a_read_room_stays_waiting():
+async def test_with_reading_clears_off_a_read_room_stays_waiting(monkeypatch):
     gw = Gateway(config())
     _routed(gw)
     gw.inbox.save_prefs([], [], False)
     sent = []
-    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
-    await gw.matrix_rooms_read({"!r:box"})
+    monkeypatch.setattr(
+        inbox_area, "_inbox_push", lambda gw: sent.append(1) or asyncio.sleep(0))
+    await inbox_area.matrix_rooms_read(gw, {"!r:box"})
     assert len(waiting(gw.inbox)) == 1 and sent == []
 
 
-async def test_a_read_look_that_closes_nothing_pushes_nothing():
+async def test_a_read_look_that_closes_nothing_pushes_nothing(monkeypatch):
     gw = Gateway(config())
     gw.inbox.take(note("Signal", "Bea", "hi"))  # no route
     _routed(gw, room="/direct/%21other%3Abox/")
     sent = []
-    gw._inbox_push = lambda: sent.append(1) or asyncio.sleep(0)
-    await gw.matrix_rooms_read({"!r:box"})
-    await gw.matrix_rooms_read(set())
+    monkeypatch.setattr(
+        inbox_area, "_inbox_push", lambda gw: sent.append(1) or asyncio.sleep(0))
+    await inbox_area.matrix_rooms_read(gw, {"!r:box"})
+    await inbox_area.matrix_rooms_read(gw, set())
     assert len(waiting(gw.inbox)) == 2 and sent == []
 
 
 async def test_a_new_message_reopens_a_thread_closed_by_reading(clock=None):
     gw = Gateway(config())
     _routed(gw)
-    await gw.matrix_rooms_read({"!r:box"})
+    await inbox_area.matrix_rooms_read(gw, {"!r:box"})
     assert waiting(gw.inbox) == []
     gw.inbox.take(note("Signal", "Ana", "again?", cinny="/direct/%21r%3Abox/"))
     assert len(waiting(gw.inbox)) == 1

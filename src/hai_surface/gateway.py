@@ -9,16 +9,12 @@ import contextlib
 import hmac
 import json
 import logging
-import os
 import re
-import sqlite3
 import time
 import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from pathlib import Path
 
-import httpx
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
@@ -29,7 +25,6 @@ from hai_surface import (
     dnd,
     gpu,
     inbox,
-    matrix_notify,
     matrix_tunnel,
     models,
     shutdown,
@@ -41,8 +36,10 @@ from hai_surface import (
 )
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
-from hai_surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config, token_for
+from hai_surface.config import COCKPIT, GATEWAY, OMP, Config
 from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, handles  # noqa: F401
+from hai_surface.handlers import inbox as inbox_area
+from hai_surface.handlers.inbox import notices_path
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
@@ -58,24 +55,6 @@ CLIENT_QUEUE = 256
 # once the recording stops. It is a fraction of a second of work; past this the
 # process is not answering and the batch engine takes the utterance instead.
 STREAM_DRAIN_S = 5.0
-# `notify` is open to every agent token: what it may put on the owner's screen is bounded.
-NOTIFY_SUMMARY_MAX, NOTIFY_BODY_MAX, NOTIFY_APP_MAX = 200, 2000, 100
-
-
-def _capped(value: object, limit: int) -> str:
-    text = str(value or "")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-# What the Inbox panel may ask; each is answered with the panel's whole view.
-INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
-                 "inbox.reopen", "inbox.about")
-# How long a conversation must stay quiet before its reply is drafted, so a burst
-# of messages is answered once rather than once per message. A draft is several model
-# calls, so one wasted on a message the next second replaced costs the owner a wait.
-INBOX_SETTLE_S = float(os.environ.get("HAI_INBOX_SETTLE_S") or 15.0)
-# The notice map (`Gateway._matrix_notices`) kept across restarts: entries this old
-# or beyond this many (oldest first) are dropped.
-NOTICE_KEEP_S = 7 * 86400
-NOTICE_KEEP = 500
 
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
@@ -169,10 +148,6 @@ class _SentenceSplitter:
 
 
 
-def notices_path() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "matrix-notices.json"
-
 
 class _Client:
     __slots__ = ("queue", "desynced", "voice", "principal", "turn")
@@ -251,7 +226,7 @@ class Gateway:
         # Kept in a file so a receipt after a restart still dims the row the replayed
         # feed brought back. The dot is not rebuilt: it counts what is unread now.
         self._notices_path = notices_path()
-        self._matrix_notices: dict[str, float] = self._load_notices()
+        self._matrix_notices: dict[str, float] = inbox_area._load_notices(self)
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -313,7 +288,7 @@ class Gateway:
     async def ingest_bus(self, payload: dict) -> list[dict]:
         events = await self.emit(self.translator.bus(payload))
         if payload.get("type") == "notification" and isinstance(payload.get("data"), dict):
-            await self._inbox_take(payload["data"])
+            await inbox_area._inbox_take(self, payload["data"])
         return events
 
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
@@ -430,7 +405,7 @@ class Gateway:
                 await connection.send(json.dumps(ev))
             await self._push_badges(connection, client)
             if client.principal == COCKPIT:
-                self._inbox_kick()
+                inbox_area._inbox_kick(self)
             pump = asyncio.create_task(self._pump(connection, client))
             try:
                 async for raw in connection:
@@ -473,11 +448,11 @@ class Gateway:
         if self.dnd:  # a page assumes off
             await connection.send(json.dumps(self._dnd_frame()))
         if self.matrix_unread:
-            await connection.send(json.dumps(self._unread_frame()))
+            await connection.send(json.dumps(inbox_area._unread_frame(self)))
         if self._gpu_frame:
             await connection.send(json.dumps(self._gpu_frame))
         # Like the Messages dot: only while something waits, so a page assumes 0.
-        frame = await self._inbox_frame()
+        frame = await inbox_area._inbox_frame(self)
         if frame["waiting"]:
             await connection.send(json.dumps(frame))
 
@@ -568,27 +543,6 @@ class Gateway:
             client.turn = asyncio.create_task(self._chat_turn(message))
             self._brief_tasks.add(client.turn)
             client.turn.add_done_callback(self._brief_tasks.discard)
-
-    @handles(*INBOX_ACTIONS, principal=COCKPIT_ONLY)
-    async def _on_inbox(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        # The owner's conversations and his replies to them: the cockpit's alone,
-        # answered privately, and never an event, so never in the session log.
-        await self.private(connection, "inbox.read",
-                           lambda: self.inbox_act(client, message))
-        # A plain read changes nothing: pushing after it made the page read again, forever.
-        if kind != "inbox":
-            await self._inbox_push()
-            self._inbox_kick()
-
-    @handles("inbox.open", principal=COCKPIT_ONLY)
-    async def _on_inbox_open(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private_async(connection, "inbox.opened",
-                                 lambda: self.inbox_open(client, message.get("id")))
 
     @handles("approval")
     async def _on_approval(
@@ -684,43 +638,6 @@ class Gateway:
     ) -> None:
         await self.private_async(connection, "talk.list",
                                  lambda: self.switch_talk(client, message))
-
-    @handles("notification.seen", "notification.open", principal=COCKPIT_ONLY)
-    async def _on_notification(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.notice_seen(client, message)
-
-    @handles("matrix.opened")
-    async def _on_matrix_opened(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.matrix_opened(client)
-
-    @handles("notify", principal=ANY)
-    async def _on_notify(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # HAI OS's own notices (machine/notify.py) come in here rather than
-        # through `notify-send`, so on Omarchy — where the shell owns the
-        # desktop name and route `off` leaves it alone — they show on the
-        # avatar once instead of on both. No `terminal` is taken from the
-        # message: the sending process is walked to its pane as a bus
-        # caller is, so the row dims when that tab is shown. The sender is
-        # still alive here: its close waits for this loop to read the frame.
-        urgency = message.get("urgency")
-        sent_from = await asyncio.to_thread(
-            dbus_daemon.socket_terminal,
-            connection.remote_address[1], connection.local_address[1],
-        )
-        await self._announce(
-            _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
-            _capped(message.get("body"), NOTIFY_BODY_MAX),
-            urgency=urgency if urgency in (0, 1, 2) else 1,
-            app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
-            terminal=sent_from,
-            quiet=message.get("quiet") is True,
-        )
 
 
     def set_shutdown(self, client: _Client, armed: bool) -> dict:
@@ -1001,218 +918,18 @@ class Gateway:
             value = {"keys": [k for k in keys
                               if isinstance(k, (int, float)) and not isinstance(k, bool)]}
             self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k in value["keys"]}
-            await self.set_matrix_unread(len(self._matrix_dot))
+            await inbox_area.set_matrix_unread(self, len(self._matrix_dot))
         else:
             value = {"key": message.get("key")}
             self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k == value["key"]}
-            await self.set_matrix_unread(len(self._matrix_dot))
+            await inbox_area.set_matrix_unread(self, len(self._matrix_dot))
             nid = message.get("id")
             if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)
         await self.emit([event(AG.CUSTOM, self.translator.session_id,
                                name="notification.seen", value=value)])
 
-    def _unread_frame(self) -> dict:
-        return {"type": "matrix.unread", "count": self.matrix_unread}
-
-    async def set_matrix_unread(self, count: int) -> None:
-        """Tell every cockpit socket the unread count, when it changed. Not `emit`:
-        it is a badge, not something that happened, and stays out of the log."""
-        if count == self.matrix_unread:
-            return
-        self.matrix_unread = count
-        for client in self._clients:
-            if client.principal == COCKPIT:
-                client.offer(self._unread_frame())
-
-    async def announce_message(self, who: str, summary: str, body: str,
-                               event_id: str = "", path: str = "", quiet: bool = False) -> None:
-        """A Messages notice whose text only the cockpit sees (`_view`): every other
-        reader, the session log included, gets the sender's localpart and "New message".
-        `event_id` is remembered so `matrix_read` can let the notice go; `path` is the
-        Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too.
-        `quiet` (a group, `matrix_notify.quiet`) leaves it at its Activity row."""
-        data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1,
-                "quiet": quiet}
-        if path:
-            data["cinny"] = path
-        events = self.translator.bus({"type": "notification", "data": data})
-        if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
-            plain = self.translator.bus({"type": "notification", "data": {
-                "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
-                "urgency": 1, "quiet": quiet}})[0]["value"]
-            for ev in events:
-                ev["redacted"] = plain
-        await self.emit(events)
-        if event_id:
-            self._matrix_notices[event_id] = events[0]["timestamp"]
-            self._save_notices()
-            self._matrix_dot.add(event_id)
-            await self.set_matrix_unread(len(self._matrix_dot))
-        # `who` is the sender's localpart: a bridge's ghost names its network (inbox.py).
-        await self._inbox_take({**data, "summary": summary, "body": body, "sender": who})
-
-    def _load_notices(self) -> dict[str, float]:
-        try:
-            raw = json.loads(self._notices_path.read_text())
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as exc:
-            logger.warning("matrix notice map unreadable, started empty: %s", exc)
-            return {}
-        if not isinstance(raw, dict):
-            logger.warning("matrix notice map is not an object, started empty")
-            return {}
-        return {e: float(k) for e, k in raw.items()
-                if isinstance(e, str) and isinstance(k, (int, float)) and not isinstance(k, bool)}
-
-    def _save_notices(self) -> None:
-        """Prune, then write by temp file and rename. A disk that refuses costs the
-        persistence, never the notice."""
-        cutoff = time.time() - NOTICE_KEEP_S
-        newest = sorted(((k, e) for e, k in self._matrix_notices.items() if k >= cutoff))
-        self._matrix_notices = {e: k for k, e in newest[-NOTICE_KEEP:]}
-        tmp = self._notices_path.with_suffix(".tmp")
-        try:
-            self._notices_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(self._matrix_notices))
-            tmp.replace(self._notices_path)
-        except OSError as exc:
-            logger.warning("matrix notice map not saved: %s", exc)
-
-    async def matrix_opened(self, client: _Client) -> None:
-        """The owner opened Messages: everything until now counts as seen for the dot.
-        The notices stay undimmed, since opening Messages is not reading every chat."""
-        if client.principal == COCKPIT:
-            self._matrix_dot.clear()
-            await self.set_matrix_unread(0)
-
-    async def matrix_read(self, event_ids: set[str]) -> None:
-        """Messages the owner read in another client (Cinny, the phone): their notices
-        are seen, by the same `notification.seen` key a click on the row sends."""
-        for eid in sorted(event_ids & self._matrix_notices.keys()):
-            key = self._matrix_notices.pop(eid)
-            self._save_notices()
-            await self.emit([event(AG.CUSTOM, self.translator.session_id,
-                                   name="notification.seen", value={"key": key})])
-        self._matrix_dot -= event_ids
-        await self.set_matrix_unread(len(self._matrix_dot))
-
-    async def matrix_rooms_read(self, rooms: set[str]) -> None:
-        """Rooms whose newest message the owner read elsewhere: close their waiting
-        threads when the Inbox's `read_clears` choice is on. Pushes only when something
-        closed, as `inbox_replies_once` does."""
-        try:
-            if rooms and self.inbox.prefs()["read_clears"] and await asyncio.to_thread(
-                    self.inbox.read_elsewhere, rooms):
-                await self._inbox_push()
-        except (OSError, sqlite3.Error) as exc:
-            logger.warning("inbox: read check stopped: %s", exc)
-
     # -- the Inbox (inbox.py) -----------------------------------------------
-
-    async def _inbox_take(self, data: dict) -> None:
-        """File one notification in the Inbox, if its app or sender is chosen. A
-        broken store must never cost the notification itself, which already went out."""
-        try:
-            thread = await asyncio.to_thread(self.inbox.take, data)
-        except (OSError, sqlite3.Error) as exc:
-            logger.warning("inbox: notification not filed: %s", exc)
-            return
-        if thread is not None:
-            await self._inbox_route(thread)
-            await self._inbox_push()
-            self._inbox_kick()
-
-    async def _inbox_route(self, thread: object) -> str:
-        """Give a card a desktop app raised its chat in Messages, when that app's
-        network is bridged: the owner answers there, without leaving the cockpit."""
-        try:
-            want = await asyncio.to_thread(self.inbox.route_wanted, thread)
-            path = await matrix_notify.find_chat(*want) if want else ""
-            if path:
-                await asyncio.to_thread(self.inbox.set_route, thread, path)
-            return path
-        except (OSError, sqlite3.Error, LookupError) as exc:
-            logger.warning("inbox: no Messages chat looked up: %s", exc)
-            return ""
-
-    async def _inbox_frame(self) -> dict:
-        try:
-            waiting = await asyncio.to_thread(self.inbox.waiting_count)
-        except (OSError, sqlite3.Error):
-            waiting = 0
-        return {"type": "inbox.changed", "waiting": waiting}
-
-    async def _inbox_push(self) -> None:
-        """The waiting count to every cockpit socket. Not `emit`: a badge, not something
-        that happened, and the conversations it counts stay out of the log."""
-        frame = await self._inbox_frame()
-        for client in self._clients:
-            if client.principal == COCKPIT:
-                client.offer(frame)
-
-    def _inbox_kick(self) -> None:
-        self._inbox_more = True
-        if self._inbox_task is None or self._inbox_task.done():
-            self._inbox_task = asyncio.create_task(self._inbox_drafts())
-
-    async def _inbox_drafts(self) -> None:
-        """Draft every reply that is due, one at a time, then stop. A conversation
-        still moving is waited out first, so a burst is answered once. A kick that
-        lands while this runs is seen before it returns: nothing between the last
-        look and the return yields to the loop."""
-        while True:
-            self._inbox_more = False
-            try:
-                job = await asyncio.to_thread(self.inbox.next_draft)
-                if job is not None and job["quiet_s"] < INBOX_SETTLE_S:
-                    await asyncio.sleep(INBOX_SETTLE_S - job["quiet_s"])
-                    self._inbox_more = True
-                elif job is not None:
-                    await inbox.draft_thread(
-                        self.inbox, job, token_for(self.config.tokens, SURFACE))
-                    await self._inbox_push()
-                    self._inbox_more = True
-            except (OSError, sqlite3.Error, LookupError, ValueError, RuntimeError,
-                    TypeError, httpx.HTTPError) as exc:
-                logger.warning("inbox: drafting stopped: %s", exc)
-                return
-            except Exception:  # noqa: BLE001 - this task is the loop's outermost boundary
-                logger.exception("inbox: drafting stopped")
-                return
-            if not self._inbox_more:
-                return
-
-    async def inbox_replies_once(self) -> int:
-        """Close each waiting bridged thread whose room's newest message is the owner's
-        own and newer than the thread's last incoming one (he answered on his phone or
-        in Messages), with that message as its reply. A thread reading dismissed first
-        (opening a chat to answer reads it) becomes a reply the same way. Each look also
-        keeps the room's newest messages for the card, so his answer shows on his side.
-        Pushes only when something changed: a push on a plain look would make the
-        cockpit read again, which is the loop 860afc4 ended."""
-        closed, changed = 0, False
-        try:
-            waiting = await asyncio.to_thread(self.inbox.waiting_rooms)
-            dismissed = await asyncio.to_thread(self.inbox.dismissed_rooms)
-            for (thread, path, last_at), close in [
-                    *((r, self.inbox.replied_elsewhere) for r in waiting),
-                    *((r, self.inbox.replied_after_reading) for r in dismissed)]:
-                room = matrix_notify.room_of(path)
-                told = await matrix_notify.history(room, inbox.CONTEXT_MESSAGES) if room else []
-                if not told:
-                    continue
-                changed |= await asyncio.to_thread(self.inbox.save_history, thread, told)
-                newest = told[-1]
-                if (newest.get("from_me") and newest.get("at", 0) > last_at
-                        and await asyncio.to_thread(close, thread, last_at, newest["text"])):
-                    closed += 1
-        except (OSError, sqlite3.Error) as exc:
-            logger.warning("inbox: reply check stopped: %s", exc)
-        if closed or changed:
-            await self._inbox_push()
-        return closed
 
     async def gpu_once(self) -> bool:
         """Read the card and tell every cockpit socket when the reading changed.
@@ -1244,33 +961,6 @@ class Gateway:
                 logger.warning("gpu: read failed: %s", type(exc).__name__)
             await asyncio.sleep(2)
 
-    async def watch_inbox_replies(self) -> None:
-        while True:
-            await asyncio.sleep(inbox.reply_check_s())
-            try:
-                await self.inbox_replies_once()
-            except Exception as exc:  # noqa: BLE001 - one bad room must not end the gateway's gather
-                logger.warning("inbox: reply check failed: %s", type(exc).__name__)
-
-    def inbox_act(self, client: _Client, message: dict) -> dict:
-        # A coding agent holds the surface token and reaches this socket: the owner's
-        # conversations, and what he answers in them, are not its to read or write.
-        kind, thread = message.get("type"), message.get("id")
-        if kind == "inbox.prefs":
-            self.inbox.save_prefs(message.get("apps"), message.get("people"),
-                                  message.get("read_clears"), message.get("tab_count"))
-        elif kind == "inbox.draft":
-            self.inbox.edit(thread, message.get("text"))
-        elif kind == "inbox.redraft":
-            self.inbox.redraft(thread)
-        elif kind == "inbox.done":
-            self.inbox.done(thread, message.get("how"), message.get("text"))
-        elif kind == "inbox.reopen":
-            self.inbox.reopen(thread)
-        elif kind == "inbox.about":
-            self.inbox.save_about(message.get("who"), message.get("text"))
-        return self.inbox.view()
-
     async def inbox_open(self, client: _Client, thread: object) -> dict:
         # It starts a program on the owner's desktop: the cockpit's alone.
         if client.principal != COCKPIT:
@@ -1284,9 +974,9 @@ class Gateway:
             if where["kind"] == "messages":
                 return {"ok": True, "how": "messages", "cinny": where["cinny"]}
             return await asyncio.to_thread(self.inbox.open_app, thread)
-        path = await self._inbox_route(thread)
+        path = await inbox_area._inbox_route(self, thread)
         if path:
-            await self._inbox_push()
+            await inbox_area._inbox_push(self)
             return {"ok": True, "how": "messages", "cinny": path}
         return {"ok": False, "how": "messages", "cinny": "/home/",
                 "error": f"No chat named {want[1]} was found in Messages, so it opened on "

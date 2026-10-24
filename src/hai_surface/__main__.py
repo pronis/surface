@@ -24,6 +24,7 @@ from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
+from hai_surface.handlers import inbox as inbox_area
 from hai_surface.runs import poll_runs
 from hai_surface.sessionlog import SessionLog
 from hai_surface.sources import (
@@ -105,7 +106,12 @@ async def run(config: Config) -> None:
 
     async def watch_matrix() -> None:
         await matrix_notify.run(
-            gateway.announce_message, gateway.matrix_read, gateway.matrix_rooms_read)
+            functools.partial(inbox_area.announce_message, gateway),
+            functools.partial(inbox_area.matrix_read, gateway),
+            functools.partial(inbox_area.matrix_rooms_read, gateway))
+
+    async def watch_inbox() -> None:
+        await inbox_area.watch_inbox_replies(gateway)
 
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
@@ -133,7 +139,7 @@ async def run(config: Config) -> None:
             logging.getLogger("hai_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_notifications, pump_budget, pump_terminal, pump_runs,
-                 watch_shutdown, watch_matrix, gateway.watch_inbox_replies,
+                 watch_shutdown, watch_matrix, watch_inbox,
                  gateway.watch_gpu]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)

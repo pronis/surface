@@ -407,7 +407,9 @@ def test_the_blueprint_points_only_at_pages_the_library_has():
     assert docs_line and doc_block, "the blueprint lost its DOCS or DOC table"
     used = set(re.findall(r"'([a-z-]+)'", docs_line.group(1)))
     entries = dict(re.findall(r"'?([a-z-]+)'?:\['[^']*','([^']+)'\]", doc_block.group(0)))
-    assert len(used) > 15 and len(entries) > 15, "the tables are nearly empty: the markup changed shape"
+    assert len(used) > 15 and len(entries) > 15, (
+        "the tables are nearly empty: the markup changed shape"
+    )
     ids = {e.id for e in library.MANIFEST}
     assert sorted(used - ids) == [], "blueprint docs ids the library lacks"
     assert sorted(used - set(entries)) == [], "blueprint docs ids with no title and path"

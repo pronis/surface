@@ -416,8 +416,8 @@ RESEARCH_DOC_VIEW = {
     "title": "Research", "max_chars": 0, "drift": False, "kind": "markdown",
     "text": "# Research\n\nA web question becomes a page of cited claims.\n",
 }
-LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW, "handbook": HANDBOOK_VIEW,
-                 "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
+LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
+                 "handbook": HANDBOOK_VIEW, "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
                  "research": RESEARCH_DOC_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
@@ -3274,7 +3274,8 @@ def main() -> int:
                        lambda v: v == "", 5)
         if missed:
             return fail(missed)
-        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5) != "HAI OS — Blueprint":
+        reopened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5)
+        if reopened != "HAI OS — Blueprint":
             return fail("the blueprint did not reopen after its link was followed")
         page_box = cdp.evaluate(reader_box)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):

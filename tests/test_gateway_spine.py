@@ -95,3 +95,20 @@ async def test_a_resync_resends_the_gpu_and_inbox_frames_the_connect_sent(monkey
     assert [e["waiting"] for e in seen if e["type"] == "inbox.changed"] == [3]
 
 
+async def test_a_drafting_failure_of_any_shape_is_logged_and_the_loop_ends_quietly(
+    monkeypatch, caplog
+):
+    from hai_surface import inbox
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "s"}, host="127.0.0.1", port=0))
+    monkeypatch.setattr(gateway.inbox, "next_draft", lambda *a, **k: {"quiet_s": 999})
+    for exc in (KeyError("text"), IndexError("choices"), TypeError("not a dict")):
+        async def fails(*args, _exc=exc):
+            raise _exc
+
+        monkeypatch.setattr(inbox, "draft_thread", fails)
+        caplog.clear()
+        await gateway._inbox_drafts()  # must not raise
+        assert "drafting stopped" in caplog.text, type(exc).__name__
+
+

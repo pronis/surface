@@ -1836,8 +1836,12 @@ class Gateway:
                         self.inbox, job, token_for(self.config.tokens, SURFACE))
                     await self._inbox_push()
                     self._inbox_more = True
-            except (OSError, sqlite3.Error, KeyError) as exc:
+            except (OSError, sqlite3.Error, LookupError, ValueError, RuntimeError,
+                    TypeError, httpx.HTTPError) as exc:
                 logger.warning("inbox: drafting stopped: %s", exc)
+                return
+            except Exception:  # noqa: BLE001 - this task is the loop's outermost boundary
+                logger.exception("inbox: drafting stopped")
                 return
             if not self._inbox_more:
                 return

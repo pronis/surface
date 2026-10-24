@@ -346,6 +346,7 @@ def test_stop_ends_the_jobs_children_too(files, tmp_path):
     """The runner starts a job in its own session; a grandchild must not outlive Stop."""
     import os
     import subprocess
+
     from hai_surface.jobs import stop
     jobs, dream = files
     argv = ["sh", "-c", "sleep 60 & echo $!; wait"]

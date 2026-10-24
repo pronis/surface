@@ -448,6 +448,7 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
     state, owner, cache, ruled = State(load_watermark()), "", {}, False
     while True:
         await asyncio.sleep(float(os.environ.get("HAI_MATRIX_POLL_S") or 15))
+        before = state.watermark
         token = _read("matrix-owner-token")
         if not token:
             continue
@@ -475,19 +476,19 @@ async def run(on_message: Callable[[str, str, str, str, str, bool], Awaitable[No
                 if got.status_code != 200:
                     continue
                 response = got.json()
-                before = state.watermark
                 events = step(state, owner, response)
-                if state.watermark != before:
-                    save_watermark(state.watermark)
                 fresh = [e for e in events if await to_owner(http, base, owner, e)]
                 read = read_ids(response)
                 rooms = read_rooms(response, owner)
                 told = await notices(http, base, fresh, cache) if fresh else []
                 paths = await where(http, base, owner, fresh, cache) if fresh else []
         except (httpx.HTTPError, ValueError, AttributeError):
+            state.watermark = before  # the next tick tells what this one could not
             continue  # server down or a reply we cannot read: quiet until the next tick
         for e, (who, summary, body), (path, hush) in zip(fresh, told, paths, strict=True):
             await on_message(who, summary, body, e.get("event_id", ""), path, hush)
+        if state.watermark != before:  # only once they are told: a crash replays, never loses
+            save_watermark(state.watermark)
         await on_read(read)
         if on_rooms:
             await on_rooms(rooms)

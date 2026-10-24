@@ -691,3 +691,33 @@ def test_a_room_whose_newest_message_is_read_is_read():
 def test_no_notifications_read_no_rooms():
     assert matrix_notify.read_rooms({}) == set()
     assert matrix_notify.read_rooms({"notifications": []}) == set()
+
+
+async def test_a_failure_after_the_poll_loses_no_message_and_saves_no_watermark(
+        served, monkeypatch):
+    """The server answers /notifications, then a lookup fails: the next tick tells it."""
+    real, calls = matrix_notify.to_owner, []
+
+    async def flaky(http, base, owner, event):
+        calls.append(event["event_id"])
+        if len(calls) == 1:
+            raise httpx.ReadError("dropped")
+        return await real(http, base, owner, event)
+
+    monkeypatch.setattr(matrix_notify, "to_owner", flaky)
+    matrix_notify.save_watermark(10)
+    served["notes"] = [n(20, "@sam:box"), n(10)]
+    said, saved = [], []
+
+    async def on_message(who, summary, body, event_id, path, quiet):
+        saved.append(matrix_notify.load_watermark())  # what the disk held as it was told
+        said.append(event_id)
+
+    async def nothing(*_):
+        pass
+
+    task = asyncio.create_task(matrix_notify.run(on_message, nothing))
+    await asyncio.sleep(0.2)
+    task.cancel()
+    assert said == ["$e20"] and saved == [10]
+    assert matrix_notify.load_watermark() == 20

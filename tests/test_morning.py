@@ -286,3 +286,17 @@ def test_an_engine_body_is_kept_and_its_html_reduced(monkeypatch):
     assert [m.get("mark") for m in messages] == [
         {"connector": "imap", "account": "me@example.com", "uid": "41", "uidvalidity": "7"},
         None, None]
+
+
+def test_one_failing_section_leaves_the_others(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("calendar exploded")
+
+    monkeypatch.setattr(morning.agenda, "read", boom)
+    monkeypatch.setattr(morning.weather, "read", boom)
+    monkeypatch.setattr(morning.prospects, "links", boom)
+    got = morning.read({"accounts": []})
+    assert got["today"]["events"] == [] and "calendar exploded" in got["today"]["error"]
+    assert got["weather"] is None and got["links"] == []
+    assert got["mail"]["accounts"] == [] and got["prospects"]["pending"] == []
+    assert "error" not in got["prospects"] and "error" not in got["mail"]

@@ -29,6 +29,7 @@ read the owner's inbox.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import UTC, date, datetime
@@ -39,6 +40,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from hai_surface import agenda, mork, prospects, weather
+
+log = logging.getLogger(__name__)
 
 #: Who the greeting names. Unset, it greets nobody by name.
 OWNER_ENV = "HAI_OWNER_NAME"
@@ -90,23 +93,46 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
         _ENGINE = engine
     owner = os.environ.get(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
-    mail = {"profile": False, "accounts": []} if past else (
-        read_mail(profile) if profile else {"profile": False, "accounts": []})
-    today = agenda.read(profile, past)
-    # An accepted suggestion is on the day's agenda like a calendar event.
-    today["events"] = sorted([*today["events"], *prospects.today_events(past or date.today())],
-                             key=lambda e: (not e["all_day"], e["start"] or ""))
+    no_mail = {"profile": False, "accounts": []}
+    mail = no_mail if past or not profile else _section("mail", lambda: read_mail(profile), no_mail)
+
+    def agenda_today() -> dict:
+        today = agenda.read(profile, past)
+        # An accepted suggestion is on the day's agenda like a calendar event.
+        today["events"] = sorted([*today["events"], *prospects.today_events(past or date.today())],
+                                 key=lambda e: (not e["all_day"], e["start"] or ""))
+        return today
+
+    today = _section("agenda", agenda_today, {"events": [], "tasks": [], "calendars": []})
+    links = _section("links", prospects.links, [])
     if past:
         return {"date": past.isoformat(), "owner": owner, "mail": mail, "today": today,
-                "weather": None, "prospects": {"pending": [], "accepted": []},
-                "links": prospects.links()}
-    try:
-        suggested = prospects.read(profile=profile)
-    except prospects.ProspectsError as exc:
-        suggested = {"error": str(exc), "pending": [], "accepted": []}
+                "weather": None, "prospects": {"pending": [], "accepted": []}, "links": links}
+
+    def suggestions() -> dict:
+        try:
+            return prospects.read(profile=profile)
+        except prospects.ProspectsError as exc:
+            return {"error": str(exc), "pending": [], "accepted": []}
+
     return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),
-            "today": today, "weather": weather.read(),
-            "prospects": suggested, "links": prospects.links()}
+            "today": today, "weather": _section("weather", weather.read, None),
+            "prospects": _section("prospects", suggestions,
+                                  {"pending": [], "accepted": []}),
+            "links": links}
+
+
+def _section(name: str, fetch, empty):
+    """One source's answer, or `empty` carrying `error` when it fails: a broken calendar
+    or vault note leaves the other sections drawn. (A bare `None` or list cannot carry
+    the error: it is logged only.)"""
+    try:
+        return fetch()
+    except Exception as exc:  # noqa: BLE001 - any source may fail; the rest must still draw
+        log.warning("morning: %s section failed: %s: %s", name, exc.__class__.__name__, exc)
+        if isinstance(empty, dict):
+            return {**empty, "error": f"{exc.__class__.__name__}: {exc}"}
+        return empty
 
 
 def with_engine(mail: dict, engine: dict) -> dict:

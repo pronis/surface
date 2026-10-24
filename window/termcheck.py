@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import websockets  # noqa: E402
 
 from hai_surface import terminal  # noqa: E402
+from hai_surface.terminals import records as terminal_records  # noqa: E402
 from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "tui_fixture.py"
@@ -258,7 +259,7 @@ def main() -> int:
             return 0
     state = pathlib.Path(tempfile.mkdtemp(prefix="termcheck-"))
     terminal_tmux.TMUX_SOCKET = f"hai-termcheck-{uuid.uuid4().hex[:8]}"
-    terminal.STATE_DIR = state / "terminal-state"
+    terminal_records.STATE_DIR = state / "terminal-state"
     # The pane's display is this run's virtual one, never the owner's: without
     # this, `_desktop_env` reads the user manager and a fixture's xclip writes
     # the real desktop clipboard.

@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import terminal  # noqa: E402
+from hai_surface.terminals import records as terminal_records  # noqa: E402
 from hai_surface.terminals import table as terminal_table  # noqa: E402
 from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -45,7 +46,7 @@ token_env = "SECRET_FOR_THE_CHILD"
 def _terminal_state(monkeypatch, tmp_path):
     """The record of what was open is a real file in the composition root; no
     test may write there, and each one starts with nothing remembered."""
-    monkeypatch.setattr(terminal, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
 
 
@@ -224,7 +225,7 @@ def _png_b64(size: int = 32) -> str:
 
 
 def _paste_dir(name: str) -> Path:
-    return terminal.STATE_DIR / terminal.PASTE_DIR / name
+    return terminal_records.STATE_DIR / terminal.PASTE_DIR / name
 
 
 def _assert_nothing_written(name: str) -> None:
@@ -264,7 +265,7 @@ async def test_a_paste_with_no_terminal_attached_is_refused_and_writes_nothing(t
     conn.hang_up()
     await terminal.serve(conn, "token", table)
     assert conn.of_type("error"), "an unattached paste must be refused, not silently dropped"
-    assert not (terminal.STATE_DIR / terminal.PASTE_DIR).exists()
+    assert not (terminal_records.STATE_DIR / terminal.PASTE_DIR).exists()
 
 
 async def test_an_oversized_paste_is_refused_and_writes_nothing(table):
@@ -402,7 +403,7 @@ def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
     """
     name = "hai-cat-1"
     terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
-    terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "launched-with"})
+    terminal_records._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "launched-with"})
     terminal_tmux._tmux(
         "set-option", "-p", "-t", name, terminal.SESSION_ID_OPTION, "what-it-is-really-in",
     )
@@ -418,7 +419,7 @@ def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):
     a shell, a doctor run — must not have its record blanked by the poll."""
     name = "hai-cat-1"
     terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
-    terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "keep-me"})
+    terminal_records._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "keep-me"})
 
     terminal._sessions_frame(table)
 
@@ -1327,7 +1328,7 @@ async def test_nothing_is_restored_while_the_server_still_holds_a_session(table)
     conn.hang_up()
     await served
 
-    terminal._remember("hai-cat-7", {"key": "cat", "cwd": "/tmp"})
+    terminal_records._remember("hai-cat-7", {"key": "cat", "cwd": "/tmp"})
     assert terminal.restore_sessions(table, "token") == []
     assert "hai-cat-7" not in terminal_tmux._list_sessions()
 
@@ -1336,7 +1337,7 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     """Claude Code is given an id we mint, so resuming is that same id; omp has
     no such flag, so it gets a session directory of its own and resumes the
     newest file in it. Everything else in the table resumes with nothing."""
-    monkeypatch.setattr(terminal, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path)
     record: dict = {}
     first = terminal._resume_args("claude", "hai-claude-1", record, resuming=False)
     assert first[0] == "--session-id" and first[1] == record["session_id"]
@@ -1484,7 +1485,7 @@ async def test_a_claude_resume_passes_the_id_and_records_it(tmp_path, monkeypatc
     seen = {}
     monkeypatch.setattr(terminal_tmux, "_create_session",
                         lambda *a, **kw: seen.update(extra=kw["extra"]))
-    monkeypatch.setattr(terminal, "_remember", lambda name, record: seen.update(record=record))
+    monkeypatch.setattr(terminal_records, "_remember", lambda name, record: seen.update(record=record))
     conn = await _resume(_resume_table(tmp_path), "claude", "f8503e97")
     assert seen["extra"] == ["--resume", "f8503e97"]
     assert seen["record"]["session_id"] == "f8503e97"
@@ -1519,32 +1520,32 @@ async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
 
 
 def test_records_are_one_file_per_host_written_whole(monkeypatch):
-    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
     monkeypatch.setattr(socket, "gethostname", lambda: "box-b")
     assert terminal._records() == {}, "box B read box A's tabs"
-    terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
-    assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == [
+    terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == [
         "sessions-box-a.json", "sessions-box-b.json"]
     assert list(terminal._records()) == ["hai-cat-2"]
 
 
 def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
-    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    record = terminal.STATE_DIR / "sessions-box-a.json"
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal_records.STATE_DIR / "sessions-box-a.json"
     record.write_text('{"hai-cat-1": {"key": "ca')
     with caplog.at_level("ERROR"):
         assert terminal._records() == {}
     assert "is corrupt" in caplog.text
-    kept = terminal.STATE_DIR / "sessions-box-a.json.corrupt"
+    kept = terminal_records.STATE_DIR / "sessions-box-a.json.corrupt"
     assert kept.read_text() == '{"hai-cat-1": {"key": "ca'
-    terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
     assert kept.exists(), "the next write replaced the evidence"
 
 
 def test_an_unreadable_record_file_is_never_written_over(caplog):
-    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    record = terminal.STATE_DIR / "sessions-box-a.json"
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal_records.STATE_DIR / "sessions-box-a.json"
     before = record.read_text()
     record.chmod(0)
     try:
@@ -1552,7 +1553,7 @@ def test_an_unreadable_record_file_is_never_written_over(caplog):
             pytest.skip("running as a user that reads anything")
         with caplog.at_level("ERROR"):
             assert terminal._records() == {}
-            terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+            terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
             terminal._forget("hai-cat-1")
         assert "cannot read" in caplog.text
     finally:
@@ -1561,8 +1562,8 @@ def test_an_unreadable_record_file_is_never_written_over(caplog):
 
 
 def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
-    terminal.STATE_DIR.mkdir(parents=True)
-    legacy = terminal.STATE_DIR / terminal.SESSIONS_FILE
+    terminal_records.STATE_DIR.mkdir(parents=True)
+    legacy = terminal_records.STATE_DIR / terminal.SESSIONS_FILE
     legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
                                   "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
     # This box, with one of them still live: only that one is migrated.
@@ -1577,8 +1578,8 @@ def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
 
 
 def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch):
-    terminal.STATE_DIR.mkdir(parents=True)
-    (terminal.STATE_DIR / terminal.SESSIONS_FILE).write_text(
+    terminal_records.STATE_DIR.mkdir(parents=True)
+    (terminal_records.STATE_DIR / terminal.SESSIONS_FILE).write_text(
         json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
     # The other box, rebooted onto an empty server: none of these tabs are its own.
     monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})

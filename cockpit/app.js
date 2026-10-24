@@ -22,8 +22,8 @@
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents, renderLibrary,
-  renderMarkdown, renderTurns } from "./reader.js";
+import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderLibrary, renderMarkdown,
+  renderTurns } from "./reader.js";
 import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
@@ -44,6 +44,7 @@ import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js
 import { modelsList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
+import { renderReplaySessions, loadReplay } from "./replay.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -670,50 +671,6 @@ function amend(key, extra, cls) {
   if (cls) li.classList.add(cls);
   return li;
 }
-
-// -- replay (R8: pick a past session, scrub through its logged sequence) ----
-
-function renderReplaySessions() {
-  el.replaySession.replaceChildren();
-  if (!model.replaySessions.length) {
-    el.replaySession.append(node("option", null, "no sessions yet"));
-    el.replaySession.value = "";
-    el.replayLoad.disabled = true;
-    return;
-  }
-  for (const id of model.replaySessions) {
-    const opt = node("option", null, id);
-    opt.value = id;
-    el.replaySession.append(opt);
-  }
-  el.replaySession.value = model.replaySessions[model.replaySessions.length - 1];
-  el.replayLoad.disabled = false;
-}
-
-function renderReplayAt(index) {
-  const ev = model.replayEvents[index];
-  el.replayPosition.textContent = `${index + 1} / ${model.replayEvents.length}`;
-  el.replayEvent.textContent = ev ? JSON.stringify(ev, null, 1) : "(empty session)";
-}
-
-function loadReplay(sessionId, events) {
-  model.replayEvents = events;
-  el.replayScrubber.max = Math.max(events.length - 1, 0);
-  el.replayScrubber.value = events.length ? events.length - 1 : 0;
-  el.replayScrubber.disabled = events.length === 0;
-  renderReplayAt(events.length ? events.length - 1 : 0);
-  // Loading a session is an act of reading, and reading it a JSON event at a
-  // time through a 140px window was the reason nobody did. The scrubber stays
-  // for stepping; the whole sequence opens where there is room for it.
-  renderEvents(openReader(sessionId, `${events.length} logged events`), events);
-}
-
-el.replayLoad.onclick = () => {
-  const sessionId = el.replaySession.value;
-  if (!sessionId) return;
-  link.send({ type: "replay", sessionId });
-};
-el.replayScrubber.oninput = () => renderReplayAt(Number(el.replayScrubber.value));
 
 // -- past coding sessions (transcripts.py, over the socket) ------------------
 //

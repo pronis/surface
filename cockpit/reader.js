@@ -358,6 +358,8 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
    origin, so nothing in the document can reach this page, its socket or its
    storage. `srcdoc` rather than a URL because the text arrived over the socket;
    the cockpit's static root does not serve the repo. */
+let onDoc = null; // the listener of the docs page on screen: at most one, the last opened
+
 export function renderDocPage(host, text) {
   const frame = node("iframe", "reader-frame");
   frame.setAttribute("sandbox", "allow-scripts");
@@ -367,9 +369,10 @@ export function renderDocPage(host, text) {
   // A page was laid out for a screen, not for an overlay's box.
   host.closest("dialog")?.classList.add("full");
   // The page's one way back in: a link carrying a library id asks for that
-  // entry. Only this frame's own window is heard; the listener outlives the
-  // frame only until the next message, which finds it gone.
-  const onDoc = (e) => {
+  // entry. Only this frame's own window is heard. Opening another page takes
+  // the previous page's listener off first, so they never pile up.
+  if (onDoc) window.removeEventListener("message", onDoc);
+  onDoc = (e) => {
     if (!frame.isConnected) { window.removeEventListener("message", onDoc); return; }
     if (e.source !== frame.contentWindow || e.data?.hai !== "doc" || typeof e.data.id !== "string") return;
     document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id) } }));

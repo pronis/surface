@@ -1,0 +1,112 @@
+"""The model menu and the picks it carries: which model answers chat, the Morning brief
+and the agents."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING
+
+from websockets.asyncio.server import ServerConnection
+
+from hai_surface import choices, coding, models, sources
+from hai_surface.handlers import COCKPIT_ONLY, handles
+
+if TYPE_CHECKING:
+    from hai_surface.gateway import _Client
+
+logger = logging.getLogger(__name__)
+
+
+@handles("models")
+async def on_models(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # A page asks for this and the reads below on every load, and the
+    # socket takes asks one at a time: off its queue, so the page's
+    # other answers, the Morning page's first, do not wait behind them.
+    gw._background(gw.private_async(connection, "models.list", lambda: model_menu(gw)))
+
+
+@handles("model.select", principal=COCKPIT_ONLY)
+async def on_model_select(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(
+        connection, "models.list", lambda: gw.select_model(client, message)
+    )
+
+
+@handles("chat.mode", principal=COCKPIT_ONLY)
+async def on_chat_mode(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(
+        connection, "models.list", lambda: gw.select_chat_mode(client, message)
+    )
+
+
+@handles("brief.model", principal=COCKPIT_ONLY)
+async def on_brief_model(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(
+        connection, "models.list", lambda: gw.select_morning_model(client, message)
+    )
+
+
+async def model_menu(gw) -> dict:
+    """What may answer this box, and what is answering it now.
+
+    Two lists, because they are two different acts: a local model is the GGUF
+    `llama-server` has loaded (choosing another restarts it), a cloud route is one of
+    hai-context's pinned purposes (choosing one escalates the next turn instead).
+    """
+    active = await sources.engine_model(gw.config)
+    try:
+        cloud = await sources.cloud_options(gw.config)
+    except Exception as exc:  # noqa: BLE001 - hai-context down is "no cloud", not an error page
+        logger.info("cloud routes unreadable (%s); offering local only", exc)
+        cloud = {"configured": False, "local_only": False, "routes": []}
+    # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
+    # by llama-server's alias, which matches no path on disk and would mark nothing.
+    loaded = await models.loaded_model()
+    local = [{**m, "label": choices.short_model(m["name"])}
+             for m in models.local_models(loaded or active)]
+    gguf = next((m["id"] for m in local if m["active"]), "")
+    tiers = await asyncio.to_thread(coding.tiers)
+    # No pick is the loaded GGUF, which the header lists by name.
+    if gw._pick:
+        selected = gw._pick
+    elif loaded == models.NONE:
+        selected = models.NONE
+    else:
+        selected = gguf
+    on_demand = models.on_demand()
+    try:
+        morning_pick = choices.read_pick("morning")
+    except choices.ChoiceError as exc:
+        logger.warning("the saved Morning model is unreadable (%s); showing local", exc)
+        morning_pick = ""
+    if morning_pick in ("", choices.LOCAL):
+        morning_pick = choices.local_tier(tiers) or choices.LOCAL
+    return {"local": local, "cloud": cloud, "selected": selected, "active": active,
+            "gguf": gguf, "on_demand": on_demand,
+            "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(gw._pick))},
+            # Every picker's list, from one place (choices.py); the page keeps what each
+            # picker holds itself except the two the gateway holds.
+            "choices": {
+                name: {"options": choices.model_options(
+                    name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand),
+                    "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
+                for name in choices.CONSUMERS}}
+
+
+async def _tier_named(gw, choice: str, *, runners: tuple[str, ...]) -> dict:
+    """A `tier:` pick must name a tier the lane lists, run by one of `runners`."""
+    name = choice.removeprefix(choices.TIER)
+    listed = next((t for t in await asyncio.to_thread(coding.tiers)
+                   if t.get("name") == name), None)
+    if listed is None or listed.get("runner") not in runners:
+        raise ValueError(f"no tier {name!r} that answers here")
+    return listed

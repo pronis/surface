@@ -252,6 +252,8 @@ async def test_a_finished_run_announces_itself_as_a_notification(
         assert toast["value"]["summary"] == "Research finished"
         assert "Why the sky is blue" in toast["value"]["body"]
         assert "2 sources" in toast["value"]["body"]
+        # Its Activity line's double-click opens this page in the research panel.
+        assert toast["value"]["open"] == {"surface": "research", "slug": "why-the-sky-is-blue"}
 
 
 async def test_a_failed_run_says_so_on_the_surface_rather_than_only_in_the_log(

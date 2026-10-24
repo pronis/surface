@@ -316,6 +316,8 @@ PAGE_SOCKET: list = [None]
 layout_frames: list[dict] = []
 # Every {type:"notification.open"} the page sent: a notice row clicked is read.
 notice_opens: list[dict] = []
+# Every {type:"research.read"} the page sent: a research notice double-clicked.
+research_reads: list[dict] = []
 # Every {type:"matrix.opened"} the page sent: Messages opened, the unread dot let go.
 matrix_opens: list[dict] = []
 # Every {type:"library.save"} the face's editor sent, the index the fake answers
@@ -1495,6 +1497,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "research.read":
+                research_reads.append(message)
                 reply = {"type": "CUSTOM", "name": "research.read", "value": RESEARCH_READ}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1915,6 +1918,28 @@ TERMINAL_NOTICE = """(() => {
 # Whether each approval row from a terminal is marked seen (empty: none yet).
 TERMINAL_APPROVALS = """[...document.querySelectorAll('#stream .kind-approval')]
   .filter(r => r._terminal).map(r => r.classList.contains('seen'))"""
+
+# The approval rows' state and the colour of their mark: an answer lands on
+# the request's own row (app.js approvalOutcome), which turns green.
+APPROVAL_ROWS = """[...document.querySelectorAll('#stream .kind-approval')].filter(r => r._terminal).map(r => ({
+  resolved: r.classList.contains('resolved'), text: r._full,
+  color: getComputedStyle(r.querySelector('.tag')).color }))"""
+
+# What the page's --ok token computes to, for a colour to be graded against.
+OK_COLOR = """(() => { const i = document.createElement('i'); i.style.color = 'var(--ok)';
+  document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; })()"""
+
+# Every double-clickable kind's row and what its double-click shows: the mode
+# the page lands on and the surface it flashed.
+def dblclick_row(selector: str) -> str:
+    return f"""(() => {{
+  const li = document.querySelector({json.dumps(selector)});
+  if (!li) return null;
+  for (const j of document.querySelectorAll('.jump')) j.classList.remove('jump');
+  li.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}));
+  return {{ mode: document.body.dataset.mode,
+           jumped: document.querySelector('.jump')?.dataset.surface || null }};
+}})()"""
 
 # The notices marked seen, and how bright the first one's mark settles: its
 # fade is a transition, which a headless page under load may not tick.
@@ -6952,25 +6977,32 @@ def main() -> int:
         unseen = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
         if unseen is not False:
             return fail(f"a terminal's notice dimmed before that terminal was shown: {unseen}")
-        # So is an approval its agent asked from there (the hook names the tab),
-        # and the row its answer adds, which no longer carries the name.
+        # So is an approval its agent asked from there (the hook names the tab);
+        # its answer lands on that same row, which turns green.
         for name, value in (("approval.requested", {"id": "t-1", "terminal": live[-1],
                                                     "description": "claude-code asks to run Bash"}),
                             ("approval.resolved", {"id": "t-1", "decision": "approved"})):
             frame = {"type": "CUSTOM", "name": name, "timestamp": time.time(), "value": value}
             send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
-        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: len(a) == 2, 10)
-        if asked != [False, False]:
-            return fail("a terminal's approval rows were not both unread before it was "
-                        f"shown: {asked}")
+        rows_now = until(lambda: cdp.evaluate(APPROVAL_ROWS),
+                         lambda a: len(a) == 1 and a[0]["resolved"], 10)
+        if len(rows_now) != 1 or not rows_now[0]["resolved"] \
+                or not rows_now[0]["text"].startswith("approved"):
+            return fail(f"a request and its answer were not one resolved row: {rows_now}")
+        green = cdp.evaluate(OK_COLOR)
+        if rows_now[0]["color"] != green:
+            return fail(f"a resolved approval's mark kept the request's colour: {rows_now}")
+        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: len(a) == 1, 10)
+        if asked != [False]:
+            return fail(f"a terminal's approval row was not unread before it was shown: {asked}")
         cdp.evaluate(f"window.openTerminal({json.dumps(live[-1])})")
         followed = until(lambda: cdp.evaluate(tab_state), opened(live[-1]), 5)
         if not opened(live[-1])(followed):
             return fail(f"openTerminal({live[-1]!r}) did not bring that tab forward: {followed}")
         if until(lambda: cdp.evaluate(TERMINAL_NOTICE), bool, 5) is not True:
             return fail("a terminal's notice did not dim once that terminal was shown")
-        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: a == [True, True], 10)
-        if asked != [True, True]:
+        asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: a == [True], 10)
+        if asked != [True]:
             return fail(f"a terminal's approval rows did not dim once it was shown: {asked}")
         # The window reloads the page on every close: the same notice replayed
         # onto a page showing research comes back dim, its terminal not shown.
@@ -6983,6 +7015,36 @@ def main() -> int:
         replayed = until(lambda: cdp.evaluate(TERMINAL_NOTICE), lambda n: n is not None, 5)
         if replayed is not True:
             return fail(f"a terminal's notice seen before a reload came back lit: {replayed}")
+        # A double-click on a row leads to the page that holds what it is about:
+        # a finished research run to that page in the research panel, a reply to
+        # the chat. Each starts from a page that does not carry its panel.
+        for surface, frames in (
+            ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                           "value": {"app": "HAI OS", "summary": "Research finished",
+                                     "body": "Why the sky is blue (2 sources).", "importance": 1,
+                                     "open": {"surface": "research", "slug": "sky"}}}]),
+            ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
+                       "timestamp": time.time()},
+                      {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
+        ):
+            away = cdp.evaluate(f"""(() => {{
+              const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === {json.dumps(surface)}));
+              document.querySelector(`#modes button[data-mode="${{p.id}}"]`).click();
+              return p.id; }})()""")
+            for frame in frames:
+                send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
+            row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
+                   else '#stream .kind-say')
+            until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+            landed = cdp.evaluate(dblclick_row(row))
+            holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
+              it => it.surface === {json.dumps(surface)})).map(p => p.id)""")
+            if not landed or landed["mode"] == away or landed["mode"] not in holds \
+                    or landed["jumped"] != surface:
+                return fail(f"a double-clicked {surface} row did not open {surface}: {landed}")
+        if not until(lambda: research_reads, bool, 5) or research_reads[-1].get("slug") != "sky":
+            return fail(f"a research notice's double-click did not read its page: {research_reads}")
+
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
         cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")

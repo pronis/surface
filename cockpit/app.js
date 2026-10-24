@@ -683,11 +683,12 @@ for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
 }
 /** Ties a row to the terminal it came from; already seen if that terminal was shown since. */
 function fromTerminal(row, terminal, ts) {
-  if (!terminal) return;
+  if (!terminal) return row;
   Object.assign(row, { _terminal: terminal, _key: ts });
   if (ts <= (terminalSeenAt()[terminal] || 0)) row.classList.add("seen");
   terminalSeen();
   if (streamSort === "unread") sortStream(); // placed before it could count as unread
+  return row;
 }
 /* An approval's terminal by its id: resolving one deletes it from the
    model, and its resolved row still came from that terminal. */
@@ -726,15 +727,26 @@ el.stream.addEventListener("click", (e) => {
   setPreview(li, li._full);
 });
 
+/* The panel a row of each kind leads to when nothing more exact is known: a
+   reply is in the chat, a panel or page where it was drawn, an approval in its
+   list, a run in the ledger. A notice names its own (gateway `_announce`). */
+const KIND_OPENS = { say: "talk", panel: "panels", page: "page", approval: "approvals", run: "ledger" };
+
 // A double-click opens where the row came from, as a click on its popup card does.
 el.stream.addEventListener("dblclick", (e) => {
   const li = e.target.closest(".row");
   if (!li) return;
   getSelection().removeAllRanges(); // the word a double-click selects is not a copy
+  const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ type: "notification.open", key: li._key, id: li._nid }));
+  } else if (opens) {
+    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
+    if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
+    // The reply itself, not the end of the chat: it may be several turns back.
+    if (li.dataset.kind === "say") msgNodes.get(li._msg)?.scrollIntoView({ block: "nearest" });
   }
 });
 
@@ -2098,7 +2110,7 @@ function handle(ev) {
       amend(ev.toolCallId, ev.content, "done");
       break;
     case "TEXT_MESSAGE_START":
-      pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId);
+      pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId)._msg = ev.messageId;
       addBubble(ev.messageId, ev.role || "assistant", "");
       break;
     case "TEXT_MESSAGE_CONTENT": {
@@ -2144,6 +2156,17 @@ function handle(ev) {
   }
 }
 
+/* What became of a request lands on the request's own row, which turns green
+   once resolved: the request and its answer are one line to read, not two.
+   A request that fell off the feed (or came before this page) gets a row here. */
+function approvalOutcome(id, what, outcome, ts, resolved) {
+  let li = rows.get("approval:" + id);
+  if (li?.isConnected) setPreview(li, [outcome, li._asked].filter(Boolean).join(" · "));
+  else li = fromTerminal(pushRow("approval", what, outcome, ts, "approval:" + id), approvalTerminal.get(id), ts);
+  li.classList.toggle("resolved", resolved);
+  li.querySelector(".tag").title = resolved ? "approval, resolved" : "approval";
+}
+
 function custom(ev) {
   const value = ev.value || {};
   if (ev.name === "approval.requested") {
@@ -2151,16 +2174,17 @@ function custom(ev) {
     model.approvals.set(id, value);
     if (value.terminal) approvalTerminal.set(id, value.terminal);
     renderApprovals();
-    fromTerminal(pushRow("approval", approvalWhat(value, id),
-            (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp),
+    const asked = fromTerminal(pushRow("approval", approvalWhat(value, id),
+            (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp,
+            "approval:" + id),
       value.terminal, ev.timestamp);
+    asked._asked = asked._full;
   } else if (ev.name === "approval.resolved") {
     const id = approvalId(value);
     model.approvals.delete(id);
     model.answering.delete(id);
     renderApprovals();
-    fromTerminal(pushRow("approval", approvalWhat(value, id), value.decision || "resolved", ev.timestamp),
-      approvalTerminal.get(id), ev.timestamp);
+    approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
@@ -2224,8 +2248,7 @@ function custom(ev) {
     const id = approvalId(value);
     model.answering.delete(id);
     renderApprovals();
-    fromTerminal(pushRow("approval", id, "retry: " + (value.reason || "failed"), ev.timestamp),
-      approvalTerminal.get(id), ev.timestamp);
+    approvalOutcome(id, id, "retry: " + (value.reason || "failed"), ev.timestamp, false);
   } else if (ev.name === "voice.toggle") {
     /* The global hotkey, arriving from the compositor by way of the gateway
        rather than as a key this page could see. Only a visible page answers:
@@ -2346,6 +2369,9 @@ function custom(ev) {
     } else if (!value.terminal && value.action) {
       row._action = value.action;
       row.title = `Double-click to open ${value.app || "it"}`;
+    } else if (!value.terminal && value.open) {
+      row._open = value.open;
+      row.title = "Double-click to open it";
     }
     if (row.title) row.classList.add("to-terminal");
   } else if (ev.name === "models.list") {

@@ -249,6 +249,15 @@ def test_notification_keeps_the_process_chain_it_came_from():
         assert "pids" not in only(out, AG.CUSTOM)["value"]
 
 
+def test_notification_keeps_the_panel_it_opens_and_nothing_else():
+    out = Translator().bus(bus("notification", agent=AGENT, summary="Research finished",
+                               open={"surface": "research", "slug": "sky", "x": "y"}))
+    assert only(out, AG.CUSTOM)["value"]["open"] == {"surface": "research", "slug": "sky"}
+    for bad in ("research", {"slug": "sky"}, {"surface": 3}):
+        out = Translator().bus(bus("notification", agent=AGENT, summary="x", open=bad))
+        assert "open" not in only(out, AG.CUSTOM)["value"]
+
+
 def test_an_app_closing_its_card_is_that_notice_seen():
     [ev] = Translator("t").named("notification_closed", {"id": 7})
     assert (ev["name"], ev["value"]) == ("notification.seen", {"id": 7})

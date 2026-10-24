@@ -276,6 +276,12 @@ class Translator:
             # click opens, so it lands on that message.
             if data.get("cinny"):
                 value["cinny"] = data["cinny"]
+            # The cockpit panel it leads to (gateway `_announce`), only from
+            # inside this process: the bus carries no such field.
+            opens = data.get("open")
+            if isinstance(opens, dict) and isinstance(opens.get("surface"), str):
+                value["open"] = {k: v for k, v in opens.items()
+                                 if k in ("surface", "slug") and isinstance(v, str) and v}
             # The daemon's id for it, and whether its app takes a click
             # (dbus_daemon.invoke_default): what a click on its card does.
             for key in ("id", "action"):

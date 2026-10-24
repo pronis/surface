@@ -184,6 +184,9 @@ class _SentenceSplitter:
         return len(token) == 1 and token.isalpha() and token.isupper()
 
 
+CODER_OPENS = {"surface": "coder"}
+
+
 def _landed(question: str, result: dict) -> str:
     """The body of the notification a finished research run announces itself with.
 
@@ -1464,7 +1467,8 @@ class Gateway:
             logger.warning("coding.run failed: %s", exc)
             await self.emit([event(AG.CUSTOM, thread, name="coding.error",
                                    value={"error": str(exc)})])
-            await self._announce("Coding run failed", f"{goal[:120]}\n\n{exc}", urgency=2)
+            await self._announce("Coding run failed", f"{goal[:120]}\n\n{exc}", urgency=2,
+                                 opens=CODER_OPENS)
             return
         summary = coding.summary(result)
         await self.emit([event(AG.CUSTOM, thread, name="coding.done", value=summary)])
@@ -1473,6 +1477,7 @@ class Gateway:
             "Coding run finished" if summary["ok"] else "Coding run stopped",
             f"{goal[:120]}: {summary['kept']} of {summary['tasks']} tasks kept {where}"
             f" (${summary['cost_usd'] or 0:.2f}).",
+            opens=CODER_OPENS,
         )
 
     async def research_run(
@@ -1565,9 +1570,11 @@ class Gateway:
                 failed["redacted"] = {"error": "private research failed"}
             await self.emit(self.translator.research(False) + [failed])
             if private:
-                await self._announce("Private research failed", question, urgency=2)
+                await self._announce("Private research failed", question, urgency=2,
+                                     opens={"surface": "research"})
             else:
-                await self._announce("Research failed", f"{question}\n\n{exc}", urgency=2)
+                await self._announce("Research failed", f"{question}\n\n{exc}", urgency=2,
+                                     opens={"surface": "research"})
             return
         # Broadcast: the finished panel is the one part every attached body
         # should show, and `state.REPLAYED_CUSTOM` already carries
@@ -1595,10 +1602,14 @@ class Gateway:
         # attached body that renders panels and nobody else; a notification is
         # what the avatar actually draws (2026-09-14). Same door a desktop
         # `Notify` comes through, so it replays on reconnect like any other.
+        # A double-click on its Activity line opens the page itself; a private
+        # run's slug stays off the log, so that line opens the panel alone.
         if private:
-            await self._announce("Private research finished", question)
+            await self._announce("Private research finished", question,
+                                 opens={"surface": "research"})
         else:
-            await self._announce("Research finished", _landed(question, result))
+            await self._announce("Research finished", _landed(question, result),
+                                 opens={"surface": "research", "slug": str(result.get("slug") or "")})
 
     async def notice_seen(self, client: _Client, message: dict) -> None:
         """The owner has seen the notices, or opened one: the orb lets them go.
@@ -1912,17 +1923,20 @@ class Gateway:
 
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
-        terminal: str | None = None, quiet: bool = False,
+        terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
         outside daemon to hand it to and no second notification system to build.
-        `quiet` keeps it to its Activity row: no toast, no orange line."""
+        `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
+        the cockpit panel its Activity row's double-click leads to."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
         if terminal:
             data["terminal"] = terminal
         if quiet:
             data["quiet"] = True
+        if opens:
+            data["open"] = opens
         await self.ingest_bus({"type": "notification", "data": data})
 
     async def _research_frame(self, connection: ServerConnection, name: str, value: dict) -> None:

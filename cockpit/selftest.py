@@ -5508,6 +5508,19 @@ def main() -> int:
             return fail(f"facts were archived before the owner clicked: {MEMORY_ARCHIVES}")
         (shot.with_name("cockpit-selftest-dusk-memory.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # ⛶ spreads the review over the whole page, its list uncapped, and puts it back.
+        grow = ("(() => { const b = document.getElementById('agenda-max'); b.click();"
+                " const p = b.closest('.panel').getBoundingClientRect();"
+                " return {pressed: b.getAttribute('aria-pressed'), w: p.width, h: p.height,"
+                " vw: innerWidth, vh: innerHeight,"
+                " cap: getComputedStyle(document.getElementById('memory-list')).maxHeight}; })()")
+        big = cdp.evaluate(grow)
+        (shot.with_name("cockpit-selftest-dusk-memory-max.png")).write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        small = cdp.evaluate(grow)
+        if (big["pressed"] != "true" or big["w"] != big["vw"] or big["h"] != big["vh"]
+                or big["cap"] != "none" or small["pressed"] != "false" or small["w"] >= small["vw"]):
+            return fail(f"the memory review's ⛶ did not fill the page and put it back: {big} {small}")
         cdp.evaluate("document.getElementById('memory-archive').click()")
         until(lambda: MEMORY_ARCHIVES, bool, 5)
         if MEMORY_ARCHIVES != [["Dentist is tomorrow at nine"]]:

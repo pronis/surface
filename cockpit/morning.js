@@ -1358,6 +1358,11 @@ export function initMorning(sendFn) {
     }) ? "Logging in…" : "Not connected to hai-surface.";
   };
 
+  $("agenda-max").onclick = () => {
+    const on = $("agenda-max").closest(".panel").classList.toggle("max");
+    $("agenda-max").setAttribute("aria-pressed", String(on));
+  };
+
   $("memory-archive").onclick = () => {
     const texts = [...$("memory-list").querySelectorAll("input")]
       .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);

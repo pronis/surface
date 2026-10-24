@@ -95,7 +95,7 @@ own rules are in `../CLAUDE.md`.
 - A page-wide chord that must work inside a terminal (Ctrl+1..9 picks a tab) listens in the capture phase: xterm handles the key on its textarea and stops it before it bubbles (`cockpit/terminal.js`).
 - That claim is computed in one place from the whole page, never posted per event — two owners sending their own claim and free race, and the loser's press closes the overlay and the cockpit behind it.
 - A button whose click removes it (an approval card's) cancels its `mousedown`, so it never takes focus: the focus falls to `<body>` with it, out of the terminal and freeing Escape.
-- `.terminal-panel.max` sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a terminal is maximised (`style.css`).
+- `.panel.max` (the terminal's and the agenda's toggle) sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a panel is maximised (`style.css`).
 - A digit shortcut reads `e.code` (`Digit1`), never `e.key`: on AZERTY the digit row sends `&é"'(` unshifted. Ctrl+digit is a tab while a terminal has focus (`terminal.js`), a page everywhere else (`modes.js`).
 - Chrome can leave the focus in a closed `<dialog>`'s field, where the next digit is typed instead of picking a page: blur the field before `close()` (`modes.js` palette `pick`).
 - `localStorage` throws when a profile blocks storage: a classic script or `app.js` reads and writes it through `window.haiStore` (`keyboard.js`), never directly, so a blocked profile still authenticates and names its tabs.
@@ -103,7 +103,7 @@ own rules are in `../CLAUDE.md`.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).
 - `integration/selftest.py` points `HOME` at an empty directory before importing `hai_surface`; anything the gateway needs from the real home (the Playwright browser) is linked into it there.
-- A cockpit panel is itself the grid item, and `.grid-stack-item` forces its size and margin with `!important`; a panel taken out of the grid (`.terminal-panel.max`) overrides all of them.
+- A cockpit panel is itself the grid item, and `.grid-stack-item` forces its size and margin with `!important`; a panel taken out of the grid (`.panel.max`) overrides all of them.
 - GridStack runs only in edit mode (`HaiLayout.setEditing`, a fresh `auto:false` instance each entry); outside it `layout.js` writes the `--gs-*` properties and `gs-*` attributes itself and `style.css` places them, so `el.gridstack` and `gridstackNode` exist only while editing.
 - F11 is the window's, at the cockpit level only: fullscreen plus a page zoom (`fullscreen_zoom`), and the screen's size is never persisted as the dashboard's.
 - A GridStack container holding only absolutely positioned items has no height of its own; a cell height computed from that container's own height collapses every row to a pixel — compute it from the scrolling parent instead.

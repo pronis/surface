@@ -9,6 +9,8 @@
 /* With the changes below it the facts no longer take the panel's remaining height: they keep
    their own height (scrolling past it) and the panel scrolls to the changes. */
 #memory #memory-list { flex: none; max-height: 45vh; }
+/* Maximised (morning.js #agenda-max), the panel scrolls; the list need not. */
+.panel.max #memory #memory-list { max-height: none; }
 .prop {
   padding: 7px 8px; margin: 0 21px 4px 0; border-left: 2px solid rgba(var(--violet), .5);
   border-radius: var(--r-s); background: var(--layer-2);

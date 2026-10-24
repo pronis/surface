@@ -753,7 +753,10 @@ try {
   <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
        come (agenda.py); it rides in the same morning.read as the mail. -->
   <section class="panel mail agenda" data-surface="agenda">
-    <h2>Agenda <button id="cal-plus" type="button" class="cal-plus" title="Calendars: add one by its iCal address, or remove one" aria-expanded="false" aria-controls="cal-manage">+</button></h2>
+    <h2>Agenda <button id="cal-plus" type="button" class="cal-plus" title="Calendars: add one by its iCal address, or remove one" aria-expanded="false" aria-controls="cal-manage">+</button>
+      <!-- The terminal's toggle (style.css .term-max), so the memory review reads up close. -->
+      <button type="button" id="agenda-max" class="term-max" aria-pressed="false"
+              title="Fill the cockpit with this panel; click again to put it back">⛶</button></h2>
     <!-- The calendars HAI OS keeps beside Thunderbird's (calendars.js, calendars.py). -->
     <div id="cal-manage" class="cal-manage" hidden>
       <form id="cal-form" class="cal-form" autocomplete="off">

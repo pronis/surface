@@ -403,7 +403,7 @@ header:has(.strip:not(:empty)) .dock-lines {
 .notify-stack > * { pointer-events: auto; }
 /* A maximised terminal (z-index 20) covers the page, and a parked call is most
    often its own agent waiting: the cards stay over it. */
-body:has(.terminal-panel.max) .notify-stack { z-index: 21; }
+body:has(.panel.max) .notify-stack { z-index: 21; }
 /* A finished box draws nothing here at all (app.js hides it): the title's dot
    already says installed, and a card repeating it is a fact nobody asked for —
    unless the owner just asked, below (.setup.ok). */
@@ -1273,7 +1273,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
   color: var(--ink); border-color: var(--hair);
 }
-.terminal-panel.max {
+.panel.max {
   position: fixed !important; inset: 0 !important; margin: 0 !important;
   width: auto !important; height: auto !important; padding: 10px 14px !important;
   z-index: 20; border-radius: 0; background: var(--bg);

@@ -1921,7 +1921,8 @@ TERMINAL_APPROVALS = """[...document.querySelectorAll('#stream .kind-approval')]
 
 # The approval rows' state and the colour of their mark: an answer lands on
 # the request's own row (app.js approvalOutcome), which turns green.
-APPROVAL_ROWS = """[...document.querySelectorAll('#stream .kind-approval')].filter(r => r._terminal).map(r => ({
+APPROVAL_ROWS = """[...document.querySelectorAll('#stream .kind-approval')]
+  .filter(r => r._terminal).map(r => ({
   resolved: r.classList.contains('resolved'), text: r._full,
   color: getComputedStyle(r.querySelector('.tag')).color }))"""
 
@@ -7060,14 +7061,16 @@ def main() -> int:
                       {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
         ):
             away = cdp.evaluate(f"""(() => {{
-              const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === {json.dumps(surface)}));
+              const p = window.HaiLayout.pages.find(
+                p => !p.items.some(it => it.surface === {json.dumps(surface)}));
               document.querySelector(`#modes button[data-mode="${{p.id}}"]`).click();
               return p.id; }})()""")
             for frame in frames:
                 send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
                    else '#stream .kind-say')
-            until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+            until(lambda row=row: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"),
+                  bool, 5)
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

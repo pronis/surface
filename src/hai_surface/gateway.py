@@ -1609,7 +1609,8 @@ class Gateway:
                                  opens={"surface": "research"})
         else:
             await self._announce("Research finished", _landed(question, result),
-                                 opens={"surface": "research", "slug": str(result.get("slug") or "")})
+                                 opens={"surface": "research",
+                                        "slug": str(result.get("slug") or "")})
 
     async def notice_seen(self, client: _Client, message: dict) -> None:
         """The owner has seen the notices, or opened one: the orb lets them go.

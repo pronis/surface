@@ -340,7 +340,9 @@ async def resolve_approval(
 
     Never an AG-UI event — the client's decision reaches the engine as a plain
     POST, same as any other approvals-UI caller. `message` rides a denial only:
-    it is what the asking agent is told to do instead.
+    it is what the asking agent is told to do instead. Sent as the cockpit, never
+    under `openjarvis_key`: only the owner's socket reaches this, and the engine
+    lets only `cockpit` approve an always-ask tool, since agent children hold `surface`.
     """
     if decision not in ("approve", "deny"):
         raise ValueError(f"unknown approval decision: {decision!r}")
@@ -349,7 +351,7 @@ async def resolve_approval(
         body = {"always": always}
     else:
         body = {"message": message} if message else None
-    headers = {"Authorization": f"Bearer {config.openjarvis_key}"} if config.openjarvis_key else {}
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         response = await client.post(url, json=body, headers=headers)
         response.raise_for_status()

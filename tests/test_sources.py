@@ -82,6 +82,16 @@ async def test_resolve_approval_posts_a_denials_message():
     assert fake.decisions == [("a1", "deny", False, "use mkdir")]
 
 
+async def test_resolve_approval_answers_as_the_cockpit():
+    # Only the owner's socket reaches this, and the engine lets only `cockpit`
+    # approve an always-ask tool: `surface` is also held by agent children.
+    fake = FakeApprovals()
+    fake.queue("a1", action_type="tool_call")
+    config = Config(tokens={"gateway": TOKEN, "cockpit": "ck", "surface": "sf"})
+    await sources.resolve_approval(config, "a1", "approve", transport=fake.transport)
+    assert fake.bearers == ["Bearer ck"]
+
+
 async def test_resolve_approval_rejects_an_unknown_decision():
     with pytest.raises(ValueError):
         await sources.resolve_approval(Config(tokens={"gateway": TOKEN}), "a1", "maybe")

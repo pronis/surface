@@ -50,6 +50,7 @@ class FakeApprovals:
     def __init__(self) -> None:
         self.pending: dict[str, dict] = {}
         self.decisions: list[tuple[str, str, bool, str]] = []
+        self.bearers: list[str] = []
 
     def queue(self, action_id: str, **fields) -> None:
         self.pending[action_id] = {"id": action_id, **fields}
@@ -59,6 +60,7 @@ class FakeApprovals:
             return httpx.Response(200, json={"actions": list(self.pending.values())})
         action_id, decision = request.url.path.split("/")[-2:]
         body = json.loads(request.content or b"{}")
+        self.bearers.append(request.headers.get("authorization", ""))
         self.pending.pop(action_id, None)
         self.decisions.append(
             (action_id, decision, bool(body.get("always")), body.get("message", ""))

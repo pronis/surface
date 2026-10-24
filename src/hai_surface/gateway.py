@@ -216,7 +216,7 @@ def notices_path() -> Path:
 
 
 class _Client:
-    __slots__ = ("queue", "desynced", "voice", "principal")
+    __slots__ = ("queue", "desynced", "voice", "principal", "turn")
 
     def __init__(self, principal: str | None = None) -> None:
         # Whose token opened this socket; a policy write is the cockpit's alone.
@@ -225,6 +225,8 @@ class _Client:
         self.desynced = False
         # The one live utterance this connection is mid-recording, if any.
         self.voice: _VoiceUtterance | None = None
+        # The chat turn this connection started and has not seen end.
+        self.turn: asyncio.Task | None = None
 
     def offer(self, event: dict) -> None:
         try:
@@ -662,7 +664,17 @@ class Gateway:
             client.desynced = True
             client.offer({"type": "RESYNC"})
         elif kind == "chat" and self._chat is not None:
-            await self.run_chat(message)
+            # A task, not an await: an approval sent on this socket during the turn
+            # is read by this loop, and the turn may run until it is answered.
+            if client.turn is not None and not client.turn.done():
+                await connection.send(json.dumps(self.stamp(event(
+                    AG.CUSTOM, self.translator.session_id, name="refused",
+                    value={"type": kind, "error": "a reply is still coming; ask once it ends"},
+                ))))
+            else:
+                client.turn = asyncio.create_task(self._chat_turn(message))
+                self._brief_tasks.add(client.turn)
+                client.turn.add_done_callback(self._brief_tasks.discard)
         elif kind in INBOX_ACTIONS:
             # The owner's conversations and his replies to them: the cockpit's alone,
             # answered privately, and never an event, so never in the session log.
@@ -2340,6 +2352,12 @@ class Gateway:
                 + [event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
                          value={"on": False, "interrupted": interrupted})]
             )
+
+    async def _chat_turn(self, request: dict) -> None:
+        try:
+            await self.run_chat(request)
+        except Exception:  # noqa: BLE001 - a task's exception is otherwise read by nobody
+            logger.exception("chat turn failed")
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

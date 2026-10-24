@@ -10,6 +10,7 @@ from websockets.asyncio.client import connect
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
+from tests.fakes import chunk
 
 TOKEN = "cockpit-secret"
 
@@ -110,5 +111,45 @@ async def test_a_drafting_failure_of_any_shape_is_logged_and_the_loop_ends_quiet
         caplog.clear()
         await gateway._inbox_drafts()  # must not raise
         assert "drafting stopped" in caplog.text, type(exc).__name__
+
+
+async def test_an_approval_is_read_while_a_chat_turn_is_still_running():
+    from tests.fakes import approval_resolver
+
+    release = asyncio.Event()
+    gateway = cockpit_gateway()
+
+    async def slow(request):
+        yield chunk("chatcmpl-slow")
+        await release.wait()
+        yield chunk("chatcmpl-slow", finish="stop")
+
+    gateway._chat = slow
+    calls: list = []
+    gateway._approvals = approval_resolver(calls)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await settled(ws)
+            try:
+                await ws.send(json.dumps({"type": "chat", "messages": [ask("x")]}))
+                await asyncio.sleep(0.2)
+                await ws.send(json.dumps({"type": "approval", "id": "a1", "decision": "deny"}))
+                for _ in range(50):
+                    if calls:
+                        break
+                    await asyncio.sleep(0.02)
+                assert calls, "the approval waited behind the chat turn"
+                # One turn per connection: a second ask while this one runs is refused.
+                await ws.send(json.dumps({"type": "chat", "messages": [ask("y")]}))
+                while True:
+                    ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                    if ev.get("name") == "refused":
+                        break
+                release.set()
+                while ev["type"] != AG.RUN_FINISHED:
+                    ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            finally:
+                release.set()  # a failing run must not hang the server's close
 
 

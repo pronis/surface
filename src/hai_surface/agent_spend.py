@@ -216,13 +216,15 @@ class AgentSpend:
         # A file that shrank was replaced, not appended to: start it over.
         if size < offset:
             offset = 0
-        with path.open("r", errors="replace") as handle:
+        # Binary, so the offset counts bytes on disk: a byte that is not UTF-8 reads as
+        # U+FFFD (3 bytes) in text mode and would push the offset past the next record.
+        with path.open("rb") as handle:
             handle.seek(offset)
-            for line in handle:
-                if not line.endswith("\n"):  # a record still being written
+            for raw in handle:
+                if not raw.endswith(b"\n"):  # a record still being written
                     break
-                offset += len(line.encode("utf-8", errors="replace"))
-                self._count(line, path)
+                offset += len(raw)
+                self._count(raw.decode("utf-8", errors="replace"), path)
         self._offsets[path] = offset
 
     def _count(self, line: str, path: Path) -> None:
@@ -279,10 +281,15 @@ class AgentSpend:
 
     def _refresh(self) -> None:
         try:
-            for path in self._files():
-                self._ingest(path)
-        except OSError as exc:  # a vanished session file, a permission change
+            files = self._files()
+        except OSError as exc:
             logger.info("agent spend scan incomplete (%s)", exc)
+            return
+        for path in files:
+            try:
+                self._ingest(path)
+            except OSError as exc:  # a vanished session file, a permission change
+                logger.info("agent spend skipped %s (%s)", path.name, exc)
 
     def by_place(self, day: str) -> dict[tuple[str, tuple[str, ...]], float]:
         """`{(cwd, places): list-price USD}` for one local day (`YYYY-MM-DD`):

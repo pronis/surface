@@ -125,3 +125,29 @@ def test_a_subagents_turns_are_counted(tmp_path):
         _turn("claude-opus-5", now, "req_2") + "\n"
     )
     assert agent_spend.AgentSpend(tmp_path).totals()["spent_today_usd"] == 50.0
+
+
+def test_an_undecodable_byte_does_not_shift_the_next_pass(tmp_path):
+    """The offset counts file bytes: a bad byte read as U+FFFD is 3 bytes in text, 1 on disk."""
+    (tmp_path / "proj").mkdir()
+    session = tmp_path / "proj" / "a.jsonl"
+    now = datetime.now().astimezone()
+    first = _turn("claude-opus-5", now, "req_1").encode() + b"\n"
+    bad = b'{"type": "user", "text": "\xff\xff\xff"}\n'
+    session.write_bytes(bad + first)
+    spend = agent_spend.AgentSpend(tmp_path)
+    assert spend.totals()["spent_today_usd"] == 25.0
+    with session.open("ab") as out:
+        out.write(_turn("claude-opus-5", now, "req_2").encode() + b"\n")
+    assert spend.totals()["spent_today_usd"] == 50.0
+
+
+def test_one_vanished_file_does_not_stop_the_scan(tmp_path):
+    (tmp_path / "proj").mkdir()
+    dead = tmp_path / "proj" / "dead.jsonl"
+    dead.symlink_to(tmp_path / "nowhere")
+    good = tmp_path / "proj" / "good.jsonl"
+    good.write_text(_turn("claude-opus-5", datetime.now().astimezone(), "req_1") + "\n")
+    spend = agent_spend.AgentSpend(tmp_path)
+    spend._files = lambda: [dead, good]
+    assert spend.totals()["spent_today_usd"] == 25.0

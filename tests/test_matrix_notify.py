@@ -10,9 +10,10 @@ import time
 import httpx
 import pytest
 
-from hai_surface import gateway, matrix_notify
+from hai_surface import matrix_notify
 from hai_surface.config import COCKPIT, SURFACE
 from hai_surface.gateway import Gateway, _Client
+from hai_surface.handlers import inbox as inbox_area
 from tests.test_models import config
 
 ME = "@alex:box"
@@ -207,10 +208,10 @@ async def test_the_gateway_tells_only_cockpit_clients_when_the_count_changes():
     gw = Gateway(config())
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gw._clients |= {cockpit, surface}
-    await gw.set_matrix_unread(2)
-    await gw.set_matrix_unread(2)
+    await inbox_area.set_matrix_unread(gw, 2)
+    await inbox_area.set_matrix_unread(gw, 2)
     assert cockpit.queue.get_nowait() == {"type": "matrix.unread", "count": 2}
-    await gw.set_matrix_unread(0)
+    await inbox_area.set_matrix_unread(gw, 0)
     assert cockpit.queue.get_nowait() == {"type": "matrix.unread", "count": 0}
     assert cockpit.queue.empty() and surface.queue.empty()
 
@@ -328,7 +329,7 @@ async def test_the_gateway_shows_the_text_to_the_cockpit_alone():
     gw = Gateway(config())
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gw._clients |= {cockpit, surface}
-    await gw.announce_message("friend", "a friend D", "secret words")
+    await inbox_area.announce_message(gw, "friend", "a friend D", "secret words")
     seen = cockpit.queue.get_nowait()["value"]
     assert (seen["summary"], seen["body"]) == ("a friend D", "secret words")
     other = surface.queue.get_nowait()["value"]
@@ -344,16 +345,16 @@ async def test_a_message_read_in_another_client_lets_its_notice_go():
     gw = Gateway(config())
     cockpit = _Client(COCKPIT)
     gw._clients.add(cockpit)
-    await gw.announce_message("friend", "a friend D", "hi", "$e1")
+    await inbox_area.announce_message(gw, "friend", "a friend D", "hi", "$e1")
     key = cockpit.queue.get_nowait()["timestamp"]
 
     def seen():
         return [f["value"] for f in frames(cockpit) if f.get("name") == "notification.seen"]
-    await gw.matrix_read({"$e9"})
+    await inbox_area.matrix_read(gw, {"$e9"})
     assert seen() == []
-    await gw.matrix_read({"$e1"})
+    await inbox_area.matrix_read(gw, {"$e1"})
     assert seen() == [{"key": key}]
-    await gw.matrix_read({"$e1"})  # told once
+    await inbox_area.matrix_read(gw, {"$e1"})  # told once
     assert seen() == []
 
 
@@ -372,8 +373,8 @@ async def test_the_dot_is_messages_not_yet_seen_here():
     gw = Gateway(config())
     cockpit = _Client(COCKPIT)
     gw._clients.add(cockpit)
-    await gw.announce_message("friend", "friend", "New message", "$e1")
-    await gw.announce_message("sam", "sam", "New message", "$e2")
+    await inbox_area.announce_message(gw, "friend", "friend", "New message", "$e1")
+    await inbox_area.announce_message(gw, "sam", "sam", "New message", "$e2")
     keys = [f["timestamp"] for f in frames(cockpit) if f.get("name") == "notification"]
     assert gw.matrix_unread == 2
     # its row opened in activity: that one is seen
@@ -383,18 +384,18 @@ async def test_the_dot_is_messages_not_yet_seen_here():
     await gw.notice_seen(cockpit, {"type": "notification.seen"})
     assert gw.matrix_unread == 1
     # Messages opened: nothing left unseen until the next message
-    await gw.matrix_opened(cockpit)
+    await inbox_area.matrix_opened(gw, cockpit)
     assert dots(cockpit) == [0]
-    await gw.announce_message("friend", "friend", "New message", "$e3")
+    await inbox_area.announce_message(gw, "friend", "friend", "New message", "$e3")
     assert dots(cockpit) == [1]
-    await gw.matrix_read({"$e3"})
+    await inbox_area.matrix_read(gw, {"$e3"})
     assert dots(cockpit) == [0]
 
 
 async def test_only_the_cockpit_clears_the_dot():
     gw = Gateway(config())
-    await gw.announce_message("friend", "friend", "New message", "$e1")
-    await gw.matrix_opened(_Client(SURFACE))
+    await inbox_area.announce_message(gw, "friend", "friend", "New message", "$e1")
+    await inbox_area.matrix_opened(gw, _Client(SURFACE))
     assert gw.matrix_unread == 1
 
 
@@ -402,7 +403,7 @@ async def test_an_unreadable_message_is_the_same_for_everyone():
     gw = Gateway(config())
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gw._clients |= {cockpit, surface}
-    await gw.announce_message("friend", "friend", "New message")
+    await inbox_area.announce_message(gw, "friend", "friend", "New message")
     assert cockpit.queue.get_nowait() == surface.queue.get_nowait()
 
 
@@ -494,7 +495,8 @@ async def test_the_route_reaches_the_cockpit_alone():
     gw = Gateway(config())
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gw._clients |= {cockpit, surface}
-    await gw.announce_message("friend", "friend", "New message", "$e1", "/home/%21r%3Ab/%24e1/")
+    await inbox_area.announce_message(
+        gw, "friend", "friend", "New message", "$e1", "/home/%21r%3Ab/%24e1/")
     assert cockpit.queue.get_nowait()["value"]["cinny"] == "/home/%21r%3Ab/%24e1/"
     assert "cinny" not in surface.queue.get_nowait()["value"]
     assert "%21r%3Ab" not in json.dumps(gw.log.replay(gw.translator.session_id))
@@ -524,12 +526,12 @@ async def test_a_quiet_message_reaches_the_event_and_its_redacted_twin():
     gw = Gateway(config())
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gw._clients |= {cockpit, surface}
-    await gw.announce_message("friend", "Team", "friend: secret", "$e1", "", True)
+    await inbox_area.announce_message(gw, "friend", "Team", "friend: secret", "$e1", "", True)
     assert cockpit.queue.get_nowait()["value"]["quiet"] is True
     assert surface.queue.get_nowait()["value"]["quiet"] is True
     cockpit.queue.get_nowait()  # the unread count
     assert cockpit.queue.get_nowait() == {"type": "inbox.changed", "waiting": 1}
-    await gw.announce_message("friend", "a friend D", "hello", "$e2", "", False)
+    await inbox_area.announce_message(gw, "friend", "a friend D", "hello", "$e2", "", False)
     assert "quiet" not in cockpit.queue.get_nowait()["value"]
 
 
@@ -649,13 +651,13 @@ async def test_a_receipt_after_a_restart_still_lets_the_old_notice_go(tmp_path):
     first = Gateway(config())
     cockpit = _Client(COCKPIT)
     first._clients.add(cockpit)
-    await first.announce_message("friend", "a friend D", "hi", "$old")
+    await inbox_area.announce_message(first, "friend", "a friend D", "hi", "$old")
     key = cockpit.queue.get_nowait()["timestamp"]
 
     second = Gateway(config())  # the restart: same state dir, new process
     fresh = _Client(COCKPIT)
     second._clients.add(fresh)
-    await second.matrix_read({"$old"})
+    await inbox_area.matrix_read(second, {"$old"})
     assert [f["value"] for f in frames(fresh) if f.get("name") == "notification.seen"] == [
         {"key": key}]
     assert "$old" not in Gateway(config())._matrix_notices  # and it stays told
@@ -664,13 +666,13 @@ async def test_a_receipt_after_a_restart_still_lets_the_old_notice_go(tmp_path):
 async def test_the_notice_map_is_pruned_and_a_corrupt_file_starts_empty(tmp_path):
     gw = Gateway(config())
     now = time.time()
-    gw._matrix_notices = {"$ancient": now - gateway.NOTICE_KEEP_S - 10, "$new": now}
-    gw._save_notices()
+    gw._matrix_notices = {"$ancient": now - inbox_area.NOTICE_KEEP_S - 10, "$new": now}
+    inbox_area._save_notices(gw)
     assert list(Gateway(config())._matrix_notices) == ["$new"]
-    gw._matrix_notices = {f"$e{i}": now - i for i in range(gateway.NOTICE_KEEP + 5)}
-    gw._save_notices()
+    gw._matrix_notices = {f"$e{i}": now - i for i in range(inbox_area.NOTICE_KEEP + 5)}
+    inbox_area._save_notices(gw)
     kept = Gateway(config())._matrix_notices
-    assert len(kept) == gateway.NOTICE_KEEP and "$e0" in kept and "$e504" not in kept
+    assert len(kept) == inbox_area.NOTICE_KEEP and "$e0" in kept and "$e504" not in kept
     gw._notices_path.write_text("{not json")
     assert Gateway(config())._matrix_notices == {}
 

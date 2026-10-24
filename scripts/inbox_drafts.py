@@ -13,8 +13,9 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from hai_surface import gateway, inbox, runs
+from hai_surface import inbox, runs
 from hai_surface.config import SURFACE, Config, token_for
+from hai_surface.handlers import inbox as inbox_area
 
 
 async def run(box: inbox.Inbox, token: str) -> int:
@@ -24,7 +25,7 @@ async def run(box: inbox.Inbox, token: str) -> int:
     drafted = 0
     while (job := box.next_draft(collected=True, skip=tried)) is not None:
         tried.add(job["id"])
-        if job["quiet_s"] >= gateway.INBOX_SETTLE_S:
+        if job["quiet_s"] >= inbox_area.INBOX_SETTLE_S:
             await inbox.draft_thread(box, job, token)
             drafted += 1
     return drafted

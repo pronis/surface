@@ -1,0 +1,454 @@
+"""The voice channel: the microphone in (streamed or one-shot, live partials) and the
+spoken reply out (sentence queue, hush, talk-over)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import contextlib
+import json
+import logging
+import re
+from typing import TYPE_CHECKING
+
+from websockets.asyncio.server import ServerConnection
+from websockets.exceptions import ConnectionClosed
+
+from hai_surface import voice
+from hai_surface.agui import EventType as AG
+from hai_surface.agui import event
+from hai_surface.handlers import handles
+
+if TYPE_CHECKING:
+    from hai_surface.gateway import _Client
+
+logger = logging.getLogger(__name__)
+
+
+@handles("voice.toggle")
+async def on_voice_toggle(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await voice_toggle(gw, client)
+
+
+@handles("voice.hush")
+async def on_voice_hush(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The orb's stop button: the same cut as talking over the reply, without the mic.
+    await hush(gw)
+
+
+@handles("voice")
+async def on_voice(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    if message.get("end"):
+        await voice_end(gw, connection, client)
+    elif "chunk" in message:
+        await voice_chunk(gw, connection, client, message)
+    else:
+        await transcribe(gw, connection, message)
+
+
+async def voice_toggle(gw, sender: _Client) -> None:
+    """Ask the attached bodies to start or stop recording.
+
+    This is how a key pressed with no hai window focused reaches the
+    microphone: the compositor runs `hai-surface --voice-toggle`, which
+    connects, sends this, and leaves. Only a page can open a microphone, so
+    the gateway can do nothing here but pass the press on.
+
+    Not `emit`: nothing happened to the system, and a toggle in the session
+    log would have a replay reach for the owner's microphone. The sender is
+    skipped because it is the hotkey's own short-lived connection, which has
+    no page and no microphone behind it.
+    """
+    toggle = gw.stamp(
+        event(AG.CUSTOM, gw.translator.session_id, name="voice.toggle", value={})
+    )
+    for client in gw._clients:
+        if client is not sender:
+            client.offer(toggle)
+
+
+async def voice_chunk(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """One block of live PCM; starts the streaming process on an utterance's first chunk."""
+    try:
+        pcm = base64.b64decode(message.get("chunk") or "", validate=True)
+    except (ValueError, binascii.Error) as exc:
+        logger.warning("voice chunk was not base64: %s", exc)
+        return
+    utt = client.voice
+    if utt is None:
+        # The barge-in: the owner has started talking, so the box stops. It
+        # happens on the recording's first chunk rather than on its
+        # transcript, because a reply that keeps going until the sentence
+        # interrupting it has been decoded is not an interruption.
+        await hush(gw)
+        utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
+        utt.live = await _take_live(gw)
+        if utt.live is not None:
+            utt.pump = asyncio.create_task(_pump_partials(gw, connection, utt.live))
+    if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
+        utt.over_budget = True
+        await _stop_voice(gw, client)
+        await _send_voice(gw, connection, {
+            "error": f"{len(utt.pcm) + len(pcm)} bytes of audio is more than this accepts",
+        })
+        return
+    utt.pcm.extend(pcm)
+    if utt.live is not None:
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            await utt.live.feed(pcm)
+
+
+async def voice_end(gw, connection: ServerConnection, client: _Client) -> None:
+    """Stop the live process and answer with the transcript of the whole utterance.
+
+    Which process answers is `HAI_VOICE_DOUBLE_SHOT` (`voice.py` says why).
+    The batch engine is also the fallback whenever the streaming one never
+    started or never reached its closing line, so a transcript still arrives
+    when the stream has died rather than nothing at all.
+    """
+    double_shot = gw.config.voice_double_shot
+    utt = await _stop_voice(gw, client, drain=not double_shot)
+    if utt is None or utt.over_budget:
+        return  # nothing recorded, or the cap already answered with an error
+    streamed = utt.live.final if utt.live is not None else None
+    if not double_shot and streamed is not None:
+        value = {"text": streamed}
+    else:
+        value = await _transcribe(gw, bytes(utt.pcm), utt.rate)
+    await _send_voice(gw, connection, value)
+
+
+async def transcribe(gw, connection: ServerConnection, message: dict) -> None:
+    """Turn the dock's recording into text, and answer only the page that sent it.
+
+    Deliberately not `emit`: a transcript is not something that happened to
+    the system, it is a draft in one person's input box. Broadcasting it
+    would put the owner's half-formed sentence on every connected client
+    and into the session log, before he has decided to say it.
+    """
+    try:
+        pcm = base64.b64decode(message.get("audio") or "", validate=True)
+    except (ValueError, binascii.Error) as exc:
+        await _send_voice(gw, connection, {"error": str(exc)})
+        return
+    value = await _transcribe(gw, pcm, int(message.get("rate") or voice.RATE))
+    await _send_voice(gw, connection, value)
+
+
+async def _stop_voice(
+    gw, client: _Client, *, drain: bool = False
+) -> _VoiceUtterance | None:
+    """Tear down whatever live utterance a connection has in progress, closed or not.
+
+    `drain` ends the utterance the way the streaming protocol expects — stdin
+    closed, then its reader run to EOF — which is what pads the tail, decodes
+    it and fills `live.final`. Without it the process is killed where it
+    stands, because the caller is about to re-decode the whole recording.
+    """
+    utt = client.voice
+    client.voice = None
+    if utt is None:
+        return None
+    if drain and utt.live is not None and utt.pump is not None:
+        utt.live.close_stdin()
+        with contextlib.suppress(TimeoutError, asyncio.CancelledError):
+            await asyncio.wait_for(utt.pump, STREAM_DRAIN_S)
+    if utt.live is not None:
+        await utt.live.close()
+    if utt.pump is not None:
+        utt.pump.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await utt.pump
+    _prewarm(gw)
+    return utt
+
+
+def _prewarm(gw) -> None:
+    """Load the next streaming process now, so the next press does not wait on it.
+
+    Nothing stops it at shutdown and nothing needs to: the process ends its
+    own utterance at EOF on stdin, which is what closing the gateway's pipe
+    gives it.
+    """
+    if gw.config.voice_prewarm and gw._spare is None:
+        gw._spare = asyncio.create_task(_start_live(gw))
+
+
+async def _start_live(gw) -> voice.LiveTranscriber | None:
+    """A streaming process, or `None` — a missing one costs partials, not the turn."""
+    try:
+        return await voice.LiveTranscriber.start()
+    except voice.VoiceError as exc:
+        logger.warning("live transcriber unavailable, continuing without partials: %s", exc)
+        return None
+
+
+async def _take_live(gw) -> voice.LiveTranscriber | None:
+    """The pre-warmed process if one is ready or loading, otherwise a new one."""
+    spare, gw._spare = gw._spare, None
+    return await spare if spare is not None else await _start_live(gw)
+
+
+async def _pump_partials(
+    gw, connection: ServerConnection, live: voice.LiveTranscriber
+) -> None:
+    """Fan the live process's growing hypothesis to the one connection that started it.
+
+    Same private, never-broadcast, never-logged path as `transcribe()` — a
+    partial is even more of a half-formed sentence than a final one.
+    """
+    thread = gw.translator.session_id
+    try:
+        async for partial in live.partials():
+            await connection.send(json.dumps(gw.stamp(
+                event(AG.CUSTOM, thread, name="voice.partial", value={"text": partial})
+            )))
+    except ConnectionClosed:
+        pass
+
+
+async def _transcribe(gw, pcm: bytes, rate: int) -> dict:
+    try:
+        return {"text": await voice.transcribe(pcm, rate)}
+    except voice.VoiceError as exc:
+        logger.warning("voice transcription failed: %s", exc)
+        return {"error": str(exc)}
+
+
+async def _send_voice(gw, connection: ServerConnection, value: dict) -> None:
+    thread = gw.translator.session_id
+    await connection.send(json.dumps(gw.stamp(
+        event(AG.CUSTOM, thread, name="voice.transcript", value=value)
+    )))
+
+
+async def say(gw, text: str) -> asyncio.Future[bool] | None:
+    """Queue one piece of a reply to be spoken, if this box speaks at all.
+
+    Returns as soon as it is queued, never when it is heard — same
+    contract as `voice.Speaker.say` — but with a future that resolves once
+    hai-voice reports this utterance finished (True if a barge-in cut it
+    off), so a caller feeding a reply piece by piece can wait for one
+    before sending the next. None if the box does not speak, the text is
+    blank, or the synthesizer would not take it — never raises at the
+    caller, because a synthesizer that will not start is a box that
+    answers in text, which is what it did before it could talk, and not a
+    failed turn.
+    """
+    if not gw.config.speak or not text.strip():
+        return None
+    speaker = await _voice_out(gw)
+    if speaker is None:
+        return None
+    waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+    gw._say_waiters.append(waiter)
+    try:
+        await speaker.say(text)
+    except voice.VoiceError as exc:
+        logger.warning("the synthesizer would not take the reply: %s", exc)
+        gw._say_waiters.remove(waiter)
+        await _drop_speaker(gw)
+        return None
+    return waiter
+
+
+async def hush(gw) -> None:
+    """Cut off whatever is being said, and stop the turn behind it from
+    queuing its next sentence. Silent when nothing is being said.
+
+    hai-voice's own `stop` only drops the utterance playing right now
+    (hai-voice/src/hai_voice/__main__.py:298-304 kills the speaker and sets
+    the cut flag, but never touches what is already sitting in its
+    `incoming` queue) — so without the flag below, a barge-in would cut
+    one sentence and the next would start immediately anyway.
+    """
+    if gw._active_speech_hush is not None:
+        gw._active_speech_hush.set()
+    if gw._speaker is None:
+        return
+    try:
+        await gw._speaker.stop()
+    except voice.VoiceError as exc:
+        logger.warning("the synthesizer would not stop: %s", exc)
+        await _drop_speaker(gw)
+
+
+async def _voice_out(gw) -> voice.Speaker | None:
+    """The speaking process, started once and shared by every later reply."""
+    if gw._speaker is not None:
+        return gw._speaker
+    if gw._speaker_task is None:
+        gw._speaker_task = asyncio.create_task(voice.Speaker.start())
+    try:
+        gw._speaker = await gw._speaker_task
+    except voice.VoiceError as exc:
+        logger.warning("this box cannot speak: %s", exc)
+        gw._speaker_task = None
+        return None
+    gw._speaker_pump = asyncio.create_task(_pump_speaking(gw))
+    return gw._speaker
+
+
+async def _pump_speaking(gw) -> None:
+    """Resolve each `say()` waiter, in the order hai-voice reports them finished.
+
+    `Speaker.finished()` yields once per queued utterance in queued order,
+    and every `say()` appended its waiter to `_say_waiters` in that same
+    order, so the leftmost one is always the one this event belongs to.
+    """
+    speaker = gw._speaker
+    assert speaker is not None
+    async for done in speaker.finished():
+        if gw._say_waiters:
+            waiter = gw._say_waiters.popleft()
+            if not waiter.done():
+                waiter.set_result(done)
+
+
+async def _drop_speaker(gw) -> None:
+    """Forget a synthesizer that has died, so the next reply starts a new one."""
+    speaker, gw._speaker, gw._speaker_task = gw._speaker, None, None
+    if gw._speaker_pump is not None:
+        gw._speaker_pump.cancel()
+        gw._speaker_pump = None
+    while gw._say_waiters:
+        waiter = gw._say_waiters.popleft()
+        if not waiter.done():
+            waiter.cancel()
+    if speaker is not None:
+        await speaker.close()
+
+
+async def _speak_turn(
+    gw, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
+) -> None:
+    """Feed one turn's sentences to the speaker one at a time.
+
+    Each is only sent once the last has been heard out or cut off, so
+    `hush()` setting `hushed` always lands before the next one is queued —
+    see `hush()`'s docstring for why that has to be true one at a time
+    rather than checked once up front. `voice.speaking` brackets the whole
+    turn, once, regardless of how many sentences it took: announcing per
+    utterance was the thing worth avoiding here, or the orb would strobe
+    between every sentence.
+    """
+    started = False
+    interrupted = False
+    while True:
+        sentence = await sentences.get()
+        if sentence is None or hushed.is_set():
+            break
+        waiter = await say(gw, sentence)
+        if waiter is None:
+            continue
+        if not started:
+            started = True
+            await gw.emit(
+                gw.translator.speaking(True)
+                + [event(AG.CUSTOM, gw.translator.session_id, name="voice.speaking",
+                         value={"on": True, "listen": gw.config.open_mic})]
+            )
+        if await waiter:
+            interrupted = True
+            hushed.set()
+            break
+    if started:
+        await gw.emit(
+            gw.translator.speaking(False)
+            + [event(AG.CUSTOM, gw.translator.session_id, name="voice.speaking",
+                     value={"on": False, "interrupted": interrupted})]
+        )
+
+
+class _SentenceSplitter:
+    """Turns a stream of text fragments into whole sentences, holding back
+    whatever hasn't been confirmed complete yet.
+
+    Speaking a reply as it streams means deciding, from a partial string,
+    where one sentence ends and the next begins — and a period alone does not
+    say that ("Dr.", "3.14", "v1.2.3" all contain one that isn't a sentence
+    end). Requiring the terminator to be followed by whitespace already rules
+    out a decimal or a version number, whose internal dots never have space
+    after them; only the abbreviation and initial cases need a lookback.
+    """
+
+    def __init__(self) -> None:
+        self._buffer = ""
+
+    def feed(self, text: str) -> list[str]:
+        """Whole sentences newly confirmed by `text`; the rest stays buffered."""
+        self._buffer += text
+        sentences = []
+        pos = 0
+        for match in _TERMINATOR_RE.finditer(self._buffer):
+            if match.start() < pos or self._is_false_end(match.start()):
+                continue
+            sentences.append(self._buffer[pos:match.end()])
+            pos = match.end()
+        self._buffer = self._buffer[pos:]
+        return sentences
+
+    def flush(self) -> str:
+        """Whatever never reached a confirmed sentence end, once the stream is done."""
+        remainder, self._buffer = self._buffer, ""
+        return remainder
+
+    def _is_false_end(self, period_index: int) -> bool:
+        """True for an abbreviation or an initial — a "." the splitter must not act on."""
+        if self._buffer[period_index] != ".":
+            return False  # "!" and "?" have no abbreviated form to guard against
+        start = period_index
+        while start > 0 and not self._buffer[start - 1].isspace():
+            start -= 1
+        token = self._buffer[start:period_index].strip("\"'()[]{}")
+        if token.lower() in _ABBREVIATIONS:
+            return True
+        return len(token) == 1 and token.isalpha() and token.isupper()
+
+
+class _VoiceUtterance:
+    """One in-progress recording: the live process (if one could start) and the raw PCM for it.
+
+    The PCM is kept only for the length of the utterance, in memory, to hand
+    to the accurate one-shot `voice.transcribe()` at `end` — never written to
+    disk here, never logged, same rule as the one-shot path.
+    """
+
+    __slots__ = ("live", "pcm", "rate", "pump", "over_budget")
+
+    def __init__(self, rate: int) -> None:
+        self.live: voice.LiveTranscriber | None = None
+        self.pcm = bytearray()
+        self.rate = rate
+        self.pump: asyncio.Task | None = None
+        self.over_budget = False
+
+
+# How long the streaming process gets to pad its tail and print its closing line
+# once the recording stops. It is a fraction of a second of work; past this the
+# process is not answering and the batch engine takes the utterance instead.
+STREAM_DRAIN_S = 5.0
+
+
+# A period after one of these (case-insensitively) is an abbreviation, not a
+# sentence end. Multi-dot ones ("e.g.", "i.e.") are keyed by everything but
+# the final dot, since that dot is the one the splitter is deciding about.
+_ABBREVIATIONS = {
+    "dr", "mr", "mrs", "ms", "prof", "st", "vs", "e.g", "i.e", "etc", "fig", "no",
+}
+
+
+# A terminator not followed by whitespace is either mid-word (an abbreviation
+# like "Dr.Smith" has none of this class's exceptions to worry about, since
+# there is nothing here to split on yet) or inside a number ("3.14", "v1.2.3")
+# — both cases the splitter should leave for the next `feed()` to resolve.
+_TERMINATOR_RE = re.compile(r"[.!?]\s+")

@@ -11,6 +11,7 @@ import pytest
 from hai_surface import coding, models, sources
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
+from hai_surface.handlers import models as models_area
 
 GATEWAY_TOKEN = "gateway-secret"
 SURFACE_TOKEN = "surface-secret"
@@ -303,7 +304,7 @@ async def test_the_menu_marks_the_loaded_model_although_the_engine_answers_an_al
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded(str(loaded)))
     monkeypatch.setattr(sources, "cloud_options", _options)
 
-    menu = await Gateway(config()).model_menu()
+    menu = await models_area.model_menu(Gateway(config()))
 
     assert menu["selected"] == models.LOCAL_PREFIX + str(loaded)
     assert [m["active"] for m in menu["local"]] == [False, True]

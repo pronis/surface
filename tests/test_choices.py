@@ -12,6 +12,7 @@ import pytest
 from hai_surface import choices, coding, dreamfile, llm, sources, subscription
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
+from hai_surface.handlers import models as models_area
 
 LOCAL = [
     {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf", "active": True},
@@ -379,7 +380,7 @@ async def test_the_local_tier_in_the_header_is_the_loaded_gguf_not_a_kept_pick(
 async def test_the_menu_carries_every_pickers_list_and_morning_keeps_its_own_pick(gateway):
     first = gateway()
     await first.select_morning_model(_Client(COCKPIT), {"model": "tier:opus"})
-    menu = await first.model_menu()
+    menu = await models_area.model_menu(first)
 
     assert set(menu["choices"]) == set(choices.CONSUMERS)
     assert menu["choices"]["morning"]["selected"] == "tier:opus"
@@ -392,7 +393,8 @@ async def test_the_menu_carries_every_pickers_list_and_morning_keeps_its_own_pic
     await first.select_morning_model(_Client(COCKPIT), {"model": "local"})
     assert choices.read_pick("morning") == ""
     # No Morning pick shows as the local tier, which is the request the brief always sent.
-    assert (await first.model_menu())["choices"]["morning"]["selected"] == "tier:ctx-local"
+    menu = await models_area.model_menu(first)
+    assert menu["choices"]["morning"]["selected"] == "tier:ctx-local"
 
 
 def test_only_the_cockpit_sets_the_subscription_limit(gateway):

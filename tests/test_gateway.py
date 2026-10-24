@@ -28,6 +28,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
 from hai_surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, Gateway, Handler, _Client
+from hai_surface.handlers import chat as chat_area
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
@@ -223,7 +224,7 @@ async def test_an_approval_answer_is_posted_never_emitted(running):
     gateway, url = running
     calls = []
     gateway._approvals = approval_resolver(calls)
-    await gateway.resolve_approval({"id": "a1", "decision": "approve", "always": True})
+    await chat_area.resolve_approval(gateway, {"id": "a1", "decision": "approve", "always": True})
     assert calls == [("a1", "approve", True, "")]
 
 
@@ -231,7 +232,8 @@ async def test_a_denial_carries_the_owners_message_to_the_resolver(running):
     gateway, url = running
     calls = []
     gateway._approvals = approval_resolver(calls)
-    await gateway.resolve_approval({"id": "a1", "decision": "deny", "message": " use mkdir "})
+    await chat_area.resolve_approval(
+        gateway, {"id": "a1", "decision": "deny", "message": " use mkdir "})
     assert calls == [("a1", "deny", False, "use mkdir")]
 
 
@@ -240,7 +242,7 @@ async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(runn
     gateway._approvals = failing_approval_resolver("upstream exploded")
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
-        await gateway.resolve_approval({"id": "a1", "decision": "approve"})
+        await chat_area.resolve_approval(gateway, {"id": "a1", "decision": "approve"})
         failed = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert failed["type"] == AG.CUSTOM
     assert failed["name"] == "approval.failed"
@@ -249,14 +251,14 @@ async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(runn
 
 async def test_an_approval_answer_with_no_resolver_configured_is_a_noop():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
-    await gateway.resolve_approval({"id": "a1", "decision": "approve"})  # does not raise
+    await chat_area.resolve_approval(gateway, {"id": "a1", "decision": "approve"})  # does not raise
 
 
 async def test_an_unknown_decision_never_reaches_the_resolver():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     calls = []
     gateway._approvals = approval_resolver(calls)
-    await gateway.resolve_approval({"id": "a1", "decision": "maybe"})
+    await chat_area.resolve_approval(gateway, {"id": "a1", "decision": "maybe"})
     assert calls == []
 
 

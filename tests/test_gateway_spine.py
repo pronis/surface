@@ -10,6 +10,7 @@ from websockets.asyncio.client import connect
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
+from hai_surface.handlers import inbox as inbox_area
 from tests.fakes import chunk
 
 TOKEN = "cockpit-secret"
@@ -124,7 +125,7 @@ async def test_a_drafting_failure_of_any_shape_is_logged_and_the_loop_ends_quiet
 
         monkeypatch.setattr(inbox, "draft_thread", fails)
         caplog.clear()
-        await gateway._inbox_drafts()  # must not raise
+        await inbox_area._inbox_drafts(gateway)  # must not raise
         assert "drafting stopped" in caplog.text, type(exc).__name__
 
 

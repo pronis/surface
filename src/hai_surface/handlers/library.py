@@ -1,0 +1,175 @@
+"""Pages that read the box's own files: transcripts, notes, the library, the layout and the jobs."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from websockets.asyncio.server import ServerConnection
+
+from hai_surface import jobs, layout, library, memory_open, notes, transcripts
+from hai_surface.handlers import COCKPIT_ONLY, handles
+
+if TYPE_CHECKING:
+    from hai_surface.gateway import _Client
+
+
+@handles("transcripts")
+async def on_transcripts(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Two lengths only, the panel's two: a page never picks how many logs get opened.
+    limit = 100 if message.get("limit") == 100 else 50
+    order = "started" if message.get("order") == "started" else "used"
+    gw._background(gw.private(connection, "transcript.list",
+                                  lambda: {"sessions": transcripts.sessions(limit, order)}))
+
+
+@handles("transcript")
+async def on_transcript(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "transcript.read", lambda: transcripts.read(
+        str(message.get("agent") or ""), str(message.get("id") or "")))
+
+
+@handles("transcript.delete", principal=COCKPIT_ONLY)
+async def on_transcript_delete(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "transcript.deleted", lambda: delete_transcript(gw,
+        client, str(message.get("agent") or ""), str(message.get("id") or "")))
+
+
+@handles("note")
+async def on_note(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "note.read",
+                       lambda: notes.read(str(message.get("path") or "")))
+
+
+@handles("memory.open", principal=COCKPIT_ONLY)
+async def on_memory_open(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # A memory tier opened on the desktop (Obsidian or the file manager):
+    # the page names the tier, memory_open.py finds its store.
+    await gw.private(connection, "memory.opened",
+                       lambda: open_memory(gw, client, message.get("tier")))
+
+
+@handles("library")
+async def on_library(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # What this box is governed by: the constitution and the user model
+    # it runs on, the CLAUDE.md files a coding agent loads, and the
+    # documents describing the composition. The index is names only.
+    await gw.private(connection, "library.index", library.index)
+
+
+@handles("library.read")
+async def on_library_read(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Answered only to the client that asked: the constitution carries
+    # the owner's rulebook, and a file that outranks everything else in
+    # a turn is not an event.
+    await gw.private(connection, "library.file",
+                       lambda: library.read(message.get("id")))
+
+
+@handles("library.save", principal=COCKPIT_ONLY)
+async def on_library_save(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # SOUL.md and USER.md outrank everything else in a turn, and a coding
+    # agent holds the surface token: only the cockpit may write them.
+    await gw.private(connection, "library.saved",
+                       lambda: save_library(gw,
+                           client, message.get("id"), message.get("text"),
+                           message.get("base")))
+
+
+@handles("layout")
+async def on_layout(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The owner's own arrangement of the page, answered only to the
+    # client that asked for it — `private`, not `emit`, for the same
+    # reason a note is: nothing happened, and a layout broadcast to
+    # every open client would rearrange a window nobody touched.
+    await gw.private(connection, "layout.read",
+                       lambda: {"layout": layout.read()})
+
+
+@handles("layout.save")
+async def on_layout_save(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "layout.saved",
+                       lambda: {"layout": layout.write(message.get("layout"))})
+
+
+@handles("jobs")
+async def on_jobs(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # hai-os's background jobs, read off disk for the panel that edits
+    # them — private for the reason a dial click is.
+    await gw.private(connection, "jobs.read", lambda: jobs.read(
+        gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs))
+
+
+@handles("jobs.save")
+async def on_jobs_save(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "jobs.saved", lambda: jobs.save(
+        gw.config.jobs_toml, gw.config.dream_toml, message.get("change"),
+        gw.config.job_runs))
+
+
+@handles("jobs.stop", principal=COCKPIT_ONLY)
+async def on_jobs_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "jobs.saved", lambda: stop_job(gw, client, message))
+
+
+@handles("jobs.start", principal=COCKPIT_ONLY)
+async def on_jobs_start(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "jobs.saved", lambda: start_job(gw, client, message))
+
+
+def open_memory(gw, client: _Client, tier) -> dict:
+    # Every coding agent's child holds the surface token: it has no business
+    # throwing windows over the owner's desktop.
+    return memory_open.open_tier(str(tier or ""))
+
+
+def delete_transcript(gw, client: _Client, agent: str, session_id: str) -> dict:
+    # A coding agent holds the surface token too: only the cockpit throws a session away.
+    return transcripts.trash(agent, session_id)
+
+
+def save_library(
+    gw, client: _Client, file_id: object, text: object, base: object = None
+) -> dict:
+    return library.write(file_id, text, base)
+
+
+def stop_job(gw, client: _Client, message: dict) -> dict:
+    """End a background job's running child. The cockpit's principal only: an
+    agent holding the surface token must not be able to kill the owner's jobs."""
+    jobs.stop(message.get("job"), gw.config.job_runs)
+    return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)
+
+
+def start_job(gw, client: _Client, message: dict) -> dict:
+    """Run a background job now. The cockpit's principal only, like `stop_job`:
+    a job spends money and holds gigabytes, so an agent's token may not start one."""
+    jobs.start(message.get("job"), gw.config.jobs_toml, gw.config.job_runs)
+    return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)

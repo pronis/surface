@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import agent_spend, dnd, gateway, inbox, morning, talks
+from hai_surface import agent_spend, dnd, inbox, morning, talks
+from hai_surface.handlers import inbox as inbox_area
 
 # A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
 # test windows would otherwise wake a suspended NVIDIA card (2026-10-16).
@@ -70,7 +71,7 @@ def inbox_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_INBOX_DIR", str(tmp_path / "inbox"))
     monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     monkeypatch.setenv("HAI_BRIDGES_FILE", str(tmp_path / "bridges"))
-    monkeypatch.setattr(gateway, "INBOX_SETTLE_S", 0.0)
+    monkeypatch.setattr(inbox_area, "INBOX_SETTLE_S", 0.0)
 
     def no_model(*_args, **_kwargs):
         raise RuntimeError("no local model in the suite")

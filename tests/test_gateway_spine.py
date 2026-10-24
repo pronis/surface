@@ -23,6 +23,19 @@ def cockpit_gateway(**kwargs) -> Gateway:
     return Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), **kwargs)
 
 
+async def test_a_turn_that_fails_mid_stream_leaves_no_message_open():
+    gateway = cockpit_gateway()
+
+    async def half(request):
+        yield chunk("chatcmpl-x")
+        yield chunk("chatcmpl-x", content="half a sentence")
+        raise RuntimeError("upstream dropped")
+
+    gateway._chat = half
+    await gateway.run_chat({"messages": [{"role": "user", "content": "x"}]})
+    assert not gateway.state.replying(), "a failed turn must not block switch_talk"
+
+
 async def settled(ws, type_=AG.MESSAGES_SNAPSHOT):
     """Everything up to the first frame of `type_`, which every connect and resync carries."""
     seen = []
@@ -153,3 +166,20 @@ async def test_an_approval_is_read_while_a_chat_turn_is_still_running():
                 release.set()  # a failing run must not hang the server's close
 
 
+async def test_the_hotkey_presents_a_token_voice_toggle_accepts_with_many_tokens():
+    from hai_surface.__main__ import voice_toggle
+
+    tokens = {"cockpit": TOKEN, "gateway": "gw", "surface": "sf", "omp": "omp"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as page:
+            await settled(page)
+            await voice_toggle(Config(tokens=tokens, host="127.0.0.1", port=port))
+            async with asyncio.timeout(5):
+                while True:
+                    ev = json.loads(await page.recv())
+                    assert ev.get("name") != "refused", ev
+                    if ev.get("name") == "voice.toggle":
+                        break

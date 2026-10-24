@@ -19,7 +19,7 @@ import sys
 import threading
 
 from hai_surface import matrix_notify, models, shutdown
-from hai_surface.config import GATEWAY, Config, ConfigError, token_for
+from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
@@ -126,7 +126,8 @@ async def voice_toggle(config: Config) -> None:
     """Tell the running gateway to toggle the microphone, then get out of the way."""
     from websockets.asyncio.client import connect
 
-    token = token_for(config.tokens, GATEWAY)
+    # voice.toggle is cockpit-only: with a multi-token store the gateway's own is refused.
+    token = token_for(config.tokens, COCKPIT)
     url = f"ws://{config.host}:{config.port}"
     async with connect(url, additional_headers={"x-hai-token": token}) as ws:
         await ws.send(json.dumps({"type": "voice.toggle"}))

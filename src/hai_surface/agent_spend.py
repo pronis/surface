@@ -81,20 +81,29 @@ PRICES: dict[str, tuple[float, float, float, float, float]] = {
     "claude-mythos-5-1": (10.0, 12.50, 20.0, 0.25, 50.0),
     "claude-fable-5": (10.0, 12.50, 20.0, 1.00, 50.0),
     "claude-mythos-5": (10.0, 12.50, 20.0, 1.00, 50.0),
+    # Opus 5.5 reads cache at 0.05x base (read 2026-10-24).
+    "claude-opus-5-5": (4.0, 5.0, 8.0, 0.20, 20.0),
     "claude-opus-5": (5.0, 6.25, 10.0, 0.50, 25.0),
     "claude-opus-4-8": (5.0, 6.25, 10.0, 0.50, 25.0),
+    "claude-sonnet-5-5": (2.0, 2.50, 4.0, 0.20, 10.0),
     "claude-sonnet-5": (2.0, 2.50, 4.0, 0.20, 10.0),
     "claude-sonnet-4-6": (3.0, 3.75, 6.0, 0.30, 15.0),
+    "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),
     "claude-haiku-4-5": (1.0, 1.25, 2.0, 0.10, 5.0),
+}
+#: Models whose whole record moves to a second row once its prompt (input plus
+#: cache reads and writes) passes the threshold, in tokens.
+LONG_PROMPT: dict[str, tuple[int, tuple[float, float, float, float, float]]] = {
+    "claude-haiku-5-5": (100_000, (0.50, 0.625, 1.0, 0.05, 2.50)),
 }
 #: The bare family names Claude Code also writes, each meaning that family's
 #: current generation. Written out rather than derived: "sonnet" is only
 #: `claude-sonnet-5` until the next one ships, and a guess that ages badly
 #: prices the day wrong without ever saying so.
 ALIASES = {
-    "opus": "claude-opus-5",
-    "sonnet": "claude-sonnet-5",
-    "haiku": "claude-haiku-4-5",
+    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5",
 }
 #: What the transcript writes when there is no billable model behind a record
 #: (a local echo, a synthetic error turn). Skipped silently; anything else
@@ -123,7 +132,6 @@ def cost_of(usage: dict, model: str) -> float | None:
     row = price_of(model)
     if row is None:
         return None
-    base_in, write_5m, write_1h, read, out = row
     creation = usage.get("cache_creation") or {}
     # The split is the authority when present; `cache_creation_input_tokens` is
     # its total and stands in for transcripts written before the split existed.
@@ -133,11 +141,17 @@ def cost_of(usage: dict, model: str) -> float | None:
     else:
         tokens_5m = usage.get("cache_creation_input_tokens", 0) or 0
         tokens_1h = 0
+    tokens_in = usage.get("input_tokens", 0) or 0
+    tokens_read = usage.get("cache_read_input_tokens", 0) or 0
+    for known, (threshold, long_row) in LONG_PROMPT.items():
+        if row is PRICES[known] and tokens_in + tokens_read + tokens_5m + tokens_1h > threshold:
+            row = long_row
+    base_in, write_5m, write_1h, read, out = row
     return (
-        (usage.get("input_tokens", 0) or 0) * base_in
+        tokens_in * base_in
         + tokens_5m * write_5m
         + tokens_1h * write_1h
-        + (usage.get("cache_read_input_tokens", 0) or 0) * read
+        + tokens_read * read
         + (usage.get("output_tokens", 0) or 0) * out
     ) / 1_000_000
 
@@ -459,7 +473,9 @@ def demo() -> None:
     """Self-check: pricing, the cache split, dedupe, and the day boundary."""
     assert price_of("claude-opus-5") == PRICES["claude-opus-5"]
     assert price_of("claude-opus-5-20260401") == PRICES["claude-opus-5"]
-    assert price_of("sonnet") == PRICES["claude-sonnet-5"], "bare alias must resolve"
+    assert price_of("sonnet") == PRICES["claude-sonnet-5-5"], "bare alias must resolve"
+    # A longer known id wins over its prefix: 5.5 is not priced as 5.
+    assert price_of("claude-opus-5-5") == PRICES["claude-opus-5-5"]
     assert price_of("gpt-4") is None
 
     # 1M of each column, so the cost is the price row itself.
@@ -476,6 +492,11 @@ def demo() -> None:
     assert cost_of(million, "nothing-known") is None
     # No split: the total counts as a 5m write, never as free.
     assert cost_of({"cache_creation_input_tokens": 1_000_000}, "claude-opus-5") == 6.25
+    # Haiku 5.5 bills the whole record at the long-prompt row past 100K tokens.
+    short = {"input_tokens": 50_000, "cache_read_input_tokens": 50_000, "output_tokens": 1_000_000}
+    assert abs((cost_of(short, "claude-haiku-5-5") or 0.0) - (0.005 + 0.0005 + 0.50)) < 1e-9
+    long = {**short, "input_tokens": 50_001}
+    assert abs((cost_of(long, "claude-haiku-5-5") or 0.0) - (0.0250005 + 0.0025 + 2.50)) < 1e-9
 
     import tempfile
 

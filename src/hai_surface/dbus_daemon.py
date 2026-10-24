@@ -43,7 +43,7 @@ from jeepney import (
 )
 from jeepney.io.asyncio import open_dbus_connection
 
-from hai_surface import terminal
+from hai_surface import statefile, terminal
 from hai_surface.dbus_notify import urgency_of
 
 logger = logging.getLogger(__name__)
@@ -255,12 +255,24 @@ async def _reply(conn, msg, signature: str | None, body: tuple) -> None:
     await conn.send(new_method_return(msg, signature, body))
 
 
+#: The argument signatures of the calls whose body `_handle_call` unpacks.
+_SIGNATURES = {"Notify": "susssasa{sv}i", "CloseNotification": "u"}
+
+
 async def _handle_call(
     conn, msg, next_id: Callable[[], int], bus: str = "SESSION"
 ) -> dict | None:
     """Answer one `org.freedesktop.Notifications` call; return a bus frame for
     `Notify` and `CloseNotification`."""
     member = msg.header.fields.get(HeaderFields.member)
+    signature = msg.header.fields.get(HeaderFields.signature)
+    if member in _SIGNATURES and signature != _SIGNATURES[member]:
+        # A wrong call is that caller's error, never a reason to drop the connection
+        # (and the name) every other app's notifications ride on.
+        await conn.send(new_error(
+            msg, "org.freedesktop.DBus.Error.InvalidArgs", "s",
+            (f"{member} takes ({_SIGNATURES[member]})",)))
+        return None
     if member == "Notify":
         app_name, _replaces_id, _icon, summary, body, actions, hints, _expire = msg.body
         sent_from = await _sender(msg, bus)
@@ -428,12 +440,19 @@ async def silence_holder(
                             "the avatar", comm)
                 return
             steps, restore = entry
+            # The way back is on disk before the first step: a crash between a step
+            # and the record would leave the owner's popups off for good.
+            try:
+                statefile.write_json(silenced_file, list(restore))
+            except OSError as exc:
+                logger.warning("cannot record how to restore %s's popups (%s); not "
+                               "silencing them", comm, exc)
+                await asyncio.sleep(delay)
+                continue
             for step in steps:
                 if not await run(step):
                     break
             else:
-                silenced_file.parent.mkdir(parents=True, exist_ok=True)
-                silenced_file.write_text(json.dumps(list(restore)))
                 logger.info("%s's popups switched off; the avatar shows notifications", comm)
                 return
         await asyncio.sleep(delay)

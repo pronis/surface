@@ -368,3 +368,95 @@ async def test_takeover_drops_the_monitors_copies_once_the_name_is_owned():
 
 async def _value(v):
     return v
+
+
+async def test_the_restore_record_exists_before_the_first_step_runs(tmp_path):
+    silenced = tmp_path / "silenced.json"
+    seen = []
+
+    async def run(argv):
+        seen.append(silenced.exists())  # a crash after this step must leave a way back
+        return False
+
+    owned = iter([False, True])
+    await silence_holder(
+        lambda: _value("shell"), lambda: next(owned),
+        silencers={"shell": ((("true", "off"),), ("true", "on"))},
+        silenced_file=silenced, run=run, delay=0,
+    )
+    assert seen == [True] and json.loads(silenced.read_text()) == ["true", "on"]
+
+
+async def test_an_unwritable_record_runs_no_step_and_does_not_kill_the_task(tmp_path):
+    blocker = tmp_path / "state"
+    blocker.write_text("a file where the folder should be")
+    ran = []
+
+    async def run(argv):
+        ran.append(argv)
+        return True
+
+    owned = iter([False, False, True])
+    await silence_holder(
+        lambda: _value("shell"), lambda: next(owned),
+        silencers={"shell": ((("true", "off"),), ("true", "on"))},
+        silenced_file=blocker / "silenced.json", run=run, delay=0,
+    )
+    assert ran == []  # silencing with no record to undo it would strand the owner
+
+
+_MALFORMED = textwrap.dedent("""
+    import asyncio, json, sys, threading
+    sys.path.insert(0, sys.argv[1])
+    from hai_surface.dbus_daemon import own_notifications
+    from jeepney import DBusAddress, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+
+    owned = threading.Event()
+    result = {}
+
+    def send():
+        owned.wait(10)
+        notifications = DBusAddress(
+            "/org/freedesktop/Notifications", bus_name="org.freedesktop.Notifications",
+            interface="org.freedesktop.Notifications")
+        sender = open_dbus_connection(bus="SESSION")
+        try:
+            for name, signature, body in (
+                    ("Notify", "s", ("only one",)),
+                    ("Notify", "uuuuuuuu", (1, 2, 3, 4, 5, 6, 7, 8)),
+                    ("CloseNotification", "ss", ("a", "b"))):
+                reply = sender.send_and_get_reply(
+                    new_method_call(notifications, name, signature, body), timeout=10)
+                result[name + signature] = reply.header.message_type.name
+            reply = sender.send_and_get_reply(new_method_call(
+                notifications, "Notify", "susssasa{sv}i",
+                ("TestApp", 0, "", "Summary", "Body", [], {}, -1)), timeout=10)
+            result["good"] = reply.header.message_type.name
+        finally:
+            sender.close()
+
+    async def main():
+        gen = own_notifications(on_owned=owned.set)
+        thread = threading.Thread(target=send)
+        thread.start()
+        frame = await asyncio.wait_for(gen.__anext__(), 20)
+        await asyncio.to_thread(thread.join, 10)
+        await gen.aclose()
+        print(json.dumps([result, frame["data"]["summary"]]))
+
+    asyncio.run(main())
+    """)
+
+
+@pytest.mark.skipif(not _af_unix_available(), reason=_SKIP_REASON)
+def test_a_malformed_call_gets_an_error_and_the_daemon_keeps_serving(tmp_path):
+    driver = tmp_path / "driver.py"
+    driver.write_text(_MALFORMED)
+    run = subprocess.run(["dbus-run-session", "--", sys.executable, str(driver), REPO_SRC],
+                         capture_output=True, text=True, timeout=40)
+    assert run.returncode == 0, run.stderr
+    result, summary = json.loads(run.stdout.strip().splitlines()[-1])
+    assert result == {"Notifys": "error", "Notifyuuuuuuuu": "error",
+                      "CloseNotificationss": "error", "good": "method_return"}
+    assert summary == "Summary"

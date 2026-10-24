@@ -120,7 +120,7 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import transcripts
+from hai_surface import statefile, transcripts
 from hai_surface.sources import read_dial
 
 logger = logging.getLogger(__name__)
@@ -354,14 +354,25 @@ def _render_user_table(terms: dict[str, Any]) -> str:
     ]
     for key in sorted(terms):
         spec = terms[key]
-        argv_toml = ", ".join(json.dumps(a) for a in spec["argv"])
+        argv_toml = ", ".join(json.dumps(a, ensure_ascii=False) for a in spec["argv"])
         parts.append(
             f"\n[terminals.{key}]\n"
-            f"title = {json.dumps(spec.get('title') or key)}\n"
+            f"title = {json.dumps(spec.get('title') or key, ensure_ascii=False)}\n"
             f"argv = [{argv_toml}]\n"
-            f"cwd = {json.dumps(spec.get('cwd') or '~')}\n"
+            f"cwd = {json.dumps(spec.get('cwd') or '~', ensure_ascii=False)}\n"
         )
     return "".join(parts)
+
+
+def _save_user_table(user_path: Path, terms: dict[str, Any]) -> None:
+    """Write the custom table, only if what is written reads back: a file
+    `load_table` cannot parse leaves no terminal able to open on any connect."""
+    text = _render_user_table(terms)
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise TerminalError(f"refusing to write a custom table that does not parse: {exc}") from exc
+    statefile.write_text(user_path, text)
 
 
 def add_custom_terminal(
@@ -386,7 +397,7 @@ def add_custom_terminal(
     user_path = _user_table_path(default_path)
     terms = _load_user_terms(user_path)
     terms[key] = {"title": (title or key).strip()[:80], "argv": argv, "cwd": "~"}
-    user_path.write_text(_render_user_table(terms))
+    _save_user_table(user_path, terms)
     return load_table(default_path)
 
 
@@ -401,7 +412,7 @@ def remove_custom_terminal(
     if key not in terms:
         raise TerminalError(f"{key!r} is not a custom terminal")
     del terms[key]
-    user_path.write_text(_render_user_table(terms))
+    _save_user_table(user_path, terms)
     return load_table(default_path)
 
 

@@ -1544,3 +1544,23 @@ def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch)
     # A fresh tab of its own later takes the same name; the old record stays out.
     monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert terminal._records() == {}
+
+
+def test_an_emoji_in_a_custom_terminal_title_still_loads(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    table = terminal.add_custom_terminal("lazy", "git 🚀", ["/usr/bin/lazygit"], default_path=path)
+    assert table["lazy"]["title"] == "git 🚀"
+    assert terminal.load_table(path)["lazy"]["title"] == "git 🚀", "the next connect read it back"
+
+
+def test_a_table_that_would_not_parse_is_refused_and_the_file_stays(tmp_path, monkeypatch):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    terminal.add_custom_terminal("keep", "keep", ["/usr/bin/true"], default_path=path)
+    user = terminal._user_table_path(path)
+    before = user.read_text()
+    monkeypatch.setattr(terminal, "_render_user_table", lambda terms: "[broken\n")
+    with pytest.raises(terminal.TerminalError, match="refusing"):
+        terminal.add_custom_terminal("more", "more", ["/usr/bin/true"], default_path=path)
+    assert user.read_text() == before

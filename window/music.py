@@ -64,6 +64,10 @@ class Music:
         self._fade = None
         self.bin = Gst.ElementFactory.make("playbin", "hai-music")
         spectrum = Gst.ElementFactory.make("spectrum", None)
+        # None without gst-plugins-base/-good: the caller falls back to the page's own
+        # player on ValueError, where an AttributeError below restart-looped the window.
+        if self.bin is None or spectrum is None:
+            raise ValueError("GStreamer's playbin or spectrum element is missing")
         spectrum.set_property("bands", BANDS)
         spectrum.set_property("threshold", FLOOR_DB)
         spectrum.set_property("interval", SPECTRUM_NS)

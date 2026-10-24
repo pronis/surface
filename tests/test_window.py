@@ -683,3 +683,31 @@ def test_the_title_names_the_focused_terminal_for_activitywatch():
     # The page's words reach the compositor: no control characters, capped length.
     assert hai_window.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
     assert hai_window.window_title("x" * 500) == "x" * hai_window.PROJECT_MAX + " — HAI OS avatar"
+
+
+def test_a_missing_gstreamer_element_is_a_value_error_the_window_survives():
+    # `Gst.ElementFactory.make` answers None without the plugin; the window catches
+    # ImportError and ValueError only, and restart-looped on the AttributeError.
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import music
+music.Gst.init(None)
+real = music.Gst.ElementFactory.make
+music.Gst.ElementFactory.make = lambda name, *a: None if name == "spectrum" else real(name, *a)
+try:
+    music.Music(__import__("pathlib").Path("."), print)
+except ValueError as exc:
+    print("ValueError", exc)
+"""
+    window_dir = str(pathlib.Path(__file__).resolve().parent.parent / "window")
+    # The gates' shared registry (gpu-quiet.sh): a fresh one rescans every plugin and
+    # starts CUDA on a suspended NVIDIA card.
+    registry = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")).expanduser()
+    env = {**os.environ, "VK_LOADER_DRIVERS_DISABLE": "*nvidia*",
+           "GST_REGISTRY": str(registry / "hai-gate" / "gst-registry.bin")}
+    run = subprocess.run(["python3", "-c", code, window_dir], capture_output=True, text=True,
+                         env=env)
+    if "No module named 'gi'" in run.stderr or "Namespace Gst" in run.stderr:
+        pytest.skip("GStreamer typelib not installed")
+    assert run.stdout.startswith("ValueError"), run.stderr

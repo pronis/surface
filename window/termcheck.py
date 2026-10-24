@@ -68,7 +68,7 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
 <button id="terminal-stop" hidden>stop</button><div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
-<script src="terminal.js"></script>
+<script src="keyboard.js"></script><script src="terminal.js"></script>
 <script>window.webkit?.messageHandlers?.hai?.postMessage({ placed: true })</script>
 </body></html>"""
 

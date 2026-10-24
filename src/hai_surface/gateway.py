@@ -45,7 +45,6 @@ from hai_surface import (
     proposals,
     prospects,
     prospects_panel,
-    research,
     shutdown,
     sources,
     subscription,
@@ -183,22 +182,6 @@ class _SentenceSplitter:
         return len(token) == 1 and token.isalpha() and token.isupper()
 
 
-CODER_OPENS = {"surface": "coder"}
-
-
-def _landed(question: str, result: dict) -> str:
-    """The body of the notification a finished research run announces itself with.
-
-    Title and source count, never the page: a toast the owner reads in passing
-    says what landed and how well cited it is, and the page itself is already on
-    every surface as a panel."""
-    title = str(result.get("title") or question)
-    sources = result.get("sources")
-    count = len(sources) if isinstance(sources, list) else 0
-    cited = f"{count} source{'' if count == 1 else 's'}"
-    if result.get("unverified"):
-        cited += ", some claims unverified"
-    return f"{title} ({cited})."
 
 
 def notices_path() -> Path:
@@ -774,20 +757,6 @@ class Gateway:
                                client, message.get("id"), message.get("text"),
                                message.get("base")))
 
-    @handles("coding.list")
-    async def _on_coding_list(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(
-            connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
-        )
-
-    @handles("coding.run")
-    async def _on_coding_run(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.coding_run(connection, client, message)
-
     @handles("layout")
     async def _on_layout(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -987,26 +956,6 @@ class Gateway:
     ) -> None:
         # The dots under the face: the server node and anyone else online.
         self._background(self.private_async(connection, "tailnet.read", tailnet.read))
-
-    @handles("research.list")
-    async def _on_research_list(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # A CLI spawn, 0.3 s at best: off the queue like `models`.
-        self._background(self.private_async(connection, "research.list", research.listing))
-
-    @handles("research.read")
-    async def _on_research_read(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private_async(connection, "research.read",
-                                 lambda: research.read(str(message.get("slug") or "")))
-
-    @handles("research.run", principal=ANY)
-    async def _on_research_run(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.research_run(connection, message, client)
 
     @handles("talk.list", principal=COCKPIT_ONLY)
     async def _on_talk_list(
@@ -1438,201 +1387,6 @@ class Gateway:
     ) -> dict:
         return library.write(file_id, text, base)
 
-    async def coding_run(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        """Start one `coder.py --goal` run on a branch of its own, broadcast to every body.
-
-        Only the cockpit may start one: the run spends money and commits, and the
-        coding agent inside every run (and the metered terminal's) holds the
-        surface token and can open this socket on 127.0.0.1. Everything else a
-        run could be refused for is checked before a process exists."""
-        async def refuse(error: str) -> None:
-            await self._research_frame(connection, "coding.error", {"error": error})
-
-        if client.principal != COCKPIT:
-            await refuse(f"principal {client.principal!r} may not start a coding run")
-            return
-        if self._coding_task is not None and not self._coding_task.done():
-            await refuse("a coding run is already going")
-            return
-        goal = str(message.get("goal") or "").strip()
-        check = str(message.get("check") or "").strip()
-        planner = str(message.get("planner") or "")
-        coder = str(message.get("coder") or "")
-        try:
-            repo = coding.validate(
-                goal, str(message.get("repo") or ""), check, planner=planner, coder=coder
-            )
-        except coding.CodingError as exc:
-            await refuse(str(exc))
-            return
-        # Claimed before anything awaits, for the reason `research_run` gives.
-        self._coding_task = asyncio.create_task(
-            self._run_coding(goal, repo, check, planner, coder)
-        )
-        started = {"goal": goal, "repo": str(repo), "planner": planner, "coder": coder}
-        await self.emit([event(AG.CUSTOM, self.translator.session_id, name="coding.started",
-                               value=started)])
-
-    async def _run_coding(
-        self, goal: str, repo: Path, check: str, planner: str, coder: str
-    ) -> None:
-        thread = self.translator.session_id
-        try:
-            result = await coding.run(
-                goal, repo, check, token=self.config.tokens.get(OMP, ""), planner=planner,
-                coder=coder
-            )
-        except Exception as exc:  # noqa: BLE001 - a crashed lane must not kill the socket
-            logger.warning("coding.run failed: %s", exc)
-            await self.emit([event(AG.CUSTOM, thread, name="coding.error",
-                                   value={"error": str(exc)})])
-            await self._announce("Coding run failed", f"{goal[:120]}\n\n{exc}", urgency=2,
-                                 opens=CODER_OPENS)
-            return
-        summary = coding.summary(result)
-        await self.emit([event(AG.CUSTOM, thread, name="coding.done", value=summary)])
-        where = f"on {summary['branch']}" if summary["branch"] else "and changed nothing"
-        await self._announce(
-            "Coding run finished" if summary["ok"] else "Coding run stopped",
-            f"{goal[:120]}: {summary['kept']} of {summary['tasks']} tasks kept {where}"
-            f" (${summary['cost_usd'] or 0:.2f}).",
-            opens=CODER_OPENS,
-        )
-
-    async def research_run(
-        self, connection: ServerConnection, message: dict, client: _Client
-    ) -> None:
-        """Start one `hai-research ask`, broadcast to every attached body.
-
-        A refusal below is private — it answers a request only this client
-        made — but the run itself is not: the engine starts one through
-        hai-research's plugin, whose socket is not the window the owner is
-        watching, so a private `research.started` would leave the cockpit's
-        research page blank for the whole run.
-
-        Checked and refused here, before anything is spawned: a question that
-        cannot succeed (empty, or past hai-research's own cap) and a second
-        run while one is already going, which would either race the first
-        into the same wiki or double the minutes-long wait for no reason.
-        """
-        question = str(message.get("question") or "").strip()
-        if self._research_task is not None and not self._research_task.done():
-            await self._research_frame(
-                connection, "research.error", {"error": "a research run is already going"}
-            )
-            return
-        if not question or len(question) > research.MAX_QUESTION:
-            await self._research_frame(connection, "research.error", {
-                "error": f"a research question must be 1-{research.MAX_QUESTION} characters",
-            })
-            return
-        sources = message.get("sources", research.DEFAULT_SOURCES)
-        # A bool is an int to Python; `true` is never a count of pages.
-        if (
-            isinstance(sources, bool)
-            or not isinstance(sources, int)
-            or not 1 <= sources <= research.MAX_SOURCES
-        ):
-            await self._research_frame(connection, "research.error", {
-                "error": f"research sources must be a whole number 1-{research.MAX_SOURCES}",
-            })
-            return
-        where = message.get("where", list(research.DEFAULT_WHERE))
-        if (
-            not isinstance(where, list)
-            or not where
-            or not all(isinstance(p, str) and p in research.PLACES for p in where)
-        ):
-            await self._research_frame(connection, "research.error", {
-                "error": f"research where must be a non-empty list of {', '.join(research.PLACES)}",
-            })
-            return
-        where = list(dict.fromkeys(where))
-        # The research lane's own token reads untrusted pages: it must never start
-        # a vault search. The engine's `research_private` asks the owner first and
-        # then connects as the gateway.
-        if "vault" in where and client.principal not in (COCKPIT, GATEWAY):
-            await self._research_frame(connection, "research.error", {
-                "error": "the private vault is only searched from the cockpit "
-                         "or the engine after approval",
-            })
-            return
-        # The task is created — and so claims the "one run at a time" slot —
-        # before anything here awaits. Sending `research.started` first and
-        # scheduling the task after would leave a gap where a second
-        # `research.run`, arriving while that send is in flight, reads
-        # `_research_task` as still empty and starts a race instead of a
-        # refusal.
-        self._research_task = asyncio.create_task(self._run_research(question, sources, where))
-        await self.emit(
-            self.translator.research(True)
-            + [event(AG.CUSTOM, self.translator.session_id,
-                     name="research.started",
-                     value={"question": question, "where": where})]
-        )
-
-    async def _run_research(self, question: str, sources: int, where: list[str]) -> None:
-        """The run itself, off the message handler so the socket stays live for it.
-
-        A crashed or slow CLI ends the run with `research.error` rather than
-        raising: the surface stays up and the orb comes back off `research`
-        either way, which a raised exception here would not do.
-        """
-        private = "vault" in where
-        try:
-            result = await research.run(question, sources=sources, where=where)
-        except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
-            logger.warning("research.run failed: %s", exc)
-            failed = event(AG.CUSTOM, self.translator.session_id,
-                           name="research.error", value={"error": str(exc)})
-            if private:  # an error can quote the vault; only the cockpit reads it
-                failed["redacted"] = {"error": "private research failed"}
-            await self.emit(self.translator.research(False) + [failed])
-            if private:
-                await self._announce("Private research failed", question, urgency=2,
-                                     opens={"surface": "research"})
-            else:
-                await self._announce("Research failed", f"{question}\n\n{exc}", urgency=2,
-                                     opens={"surface": "research"})
-            return
-        # Broadcast: the finished panel is the one part every attached body
-        # should show, and `state.REPLAYED_CUSTOM` already carries
-        # `a2ui.panel`, so a client that reconnects later gets it back free.
-        thread = self.translator.session_id
-        # Only a panel that is actually there is broadcast. A `null` value would
-        # reach every attached body and render as the catalog's unknown-node
-        # placeholder — a visible artifact in everyone's window for a run that
-        # otherwise succeeded, and the asking client still gets the whole
-        # payload below either way.
-        panel = result.get("panel")
-        # A vault run's text reaches the cockpit alone (`_view` hands everyone else,
-        # the log and the replay the `redacted` twin).
-        if isinstance(panel, dict):
-            shown = event(AG.CUSTOM, thread, name="a2ui.panel", value=panel)
-            if private:
-                shown["redacted"] = {"type": "panel", "title": "Private research"}
-            await self.emit([shown])
-        done = event(AG.CUSTOM, thread, name="research.done", value=result)
-        if private:
-            done["redacted"] = {"private": True}
-        await self.emit(self.translator.research(False) + [done])
-        # A run takes minutes and outlives the reply that started it, so the
-        # owner is somewhere else when it lands. `research.done` reaches an
-        # attached body that renders panels and nobody else; a notification is
-        # what the avatar actually draws (2026-09-14). Same door a desktop
-        # `Notify` comes through, so it replays on reconnect like any other.
-        # A double-click on its Activity line opens the page itself; a private
-        # run's slug stays off the log, so that line opens the panel alone.
-        if private:
-            await self._announce("Private research finished", question,
-                                 opens={"surface": "research"})
-        else:
-            await self._announce("Research finished", _landed(question, result),
-                                 opens={"surface": "research",
-                                        "slug": str(result.get("slug") or "")})
-
     async def notice_seen(self, client: _Client, message: dict) -> None:
         """The owner has seen the notices, or opened one: the orb lets them go.
 
@@ -1962,18 +1716,6 @@ class Gateway:
         if opens:
             data["open"] = opens
         await self.ingest_bus({"type": "notification", "data": data})
-
-    async def _research_frame(self, connection: ServerConnection, name: str, value: dict) -> None:
-        """One private CUSTOM frame to the asking client, quiet if it has since disconnected.
-
-        `research.run` can take minutes; the page that asked is free to close
-        in the meantime, and a dead socket here is not this gateway's problem
-        to raise — same suppression `_pump_partials` uses for the same reason.
-        """
-        with contextlib.suppress(ConnectionClosed):
-            await connection.send(json.dumps(
-                self.stamp(event(AG.CUSTOM, self.translator.session_id, name=name, value=value))
-            ))
 
     async def transcribe(self, connection: ServerConnection, message: dict) -> None:
         """Turn the dock's recording into text, and answer only the page that sent it.
@@ -2413,6 +2155,7 @@ class Gateway:
 
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
+from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 from hai_surface.handlers import setup as setup_area  # noqa: E402,F401
 from hai_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401

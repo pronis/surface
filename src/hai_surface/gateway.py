@@ -2355,9 +2355,15 @@ class Gateway:
                         sentences.put_nowait(sentence)
         except Exception as exc:  # noqa: BLE001 - a failed turn is a surface event
             logger.warning("chat relay failed: %s", exc)
+            # Only TEXT_MESSAGE_END closes a message: one left open keeps
+            # `replying()` true and `switch_talk` refusing until a restart.
+            thread = self.translator.session_id
             await self.emit(
-                self.translator.named("agent_tick_error", {"error": str(exc)})
+                [event(AG.TEXT_MESSAGE_END, thread, messageId=mid)
+                 for mid, m in list(self.state._open.items()) if m["role"] == "assistant"]
+                + self.translator.named("agent_tick_error", {"error": str(exc)})
             )
+            self.translator._messages.clear()
             # Whatever was already split off and queued still gets said — it
             # is finished text. What was never confirmed complete is not.
             sentences.put_nowait(None)

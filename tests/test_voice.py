@@ -25,6 +25,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import voice  # noqa: E402
+from hai_surface.handlers import speech as speech_area  # noqa: E402
 from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild  # noqa: E402
 
 # Prints a fixed transcript, so the pipe is what is under test and not a model.
@@ -437,7 +438,7 @@ async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_
     )
     async with warm.serve():
         assert warm._spare is not None, "prewarm is on and nothing was loaded"
-        live = await warm._take_live()
+        live = await speech_area._take_live(warm)
         try:
             assert live is not None
             assert warm._spare is None, "the spare was handed out and not cleared"

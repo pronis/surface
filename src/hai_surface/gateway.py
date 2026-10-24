@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import contextlib
 import hmac
 import json
 import logging
-import re
 import time
 import uuid
 from collections import deque
@@ -39,6 +36,7 @@ from hai_surface.agui import Sequencer, event
 from hai_surface.config import COCKPIT, GATEWAY, OMP, Config
 from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, handles  # noqa: F401
 from hai_surface.handlers import inbox as inbox_area
+from hai_surface.handlers import speech as speech_area
 from hai_surface.handlers.inbox import notices_path
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
@@ -51,11 +49,6 @@ CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
-# How long the streaming process gets to pad its tail and print its closing line
-# once the recording stops. It is a fraction of a second of work; past this the
-# process is not answering and the batch engine takes the utterance instead.
-STREAM_DRAIN_S = 5.0
-
 ChatRunner = Callable[[dict], AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
 
@@ -87,63 +80,6 @@ def reply_text(chunk: dict) -> str:
     return str((choices[0].get("delta") or {}).get("content") or "")
 
 
-# A period after one of these (case-insensitively) is an abbreviation, not a
-# sentence end. Multi-dot ones ("e.g.", "i.e.") are keyed by everything but
-# the final dot, since that dot is the one the splitter is deciding about.
-_ABBREVIATIONS = {
-    "dr", "mr", "mrs", "ms", "prof", "st", "vs", "e.g", "i.e", "etc", "fig", "no",
-}
-# A terminator not followed by whitespace is either mid-word (an abbreviation
-# like "Dr.Smith" has none of this class's exceptions to worry about, since
-# there is nothing here to split on yet) or inside a number ("3.14", "v1.2.3")
-# — both cases the splitter should leave for the next `feed()` to resolve.
-_TERMINATOR_RE = re.compile(r"[.!?]\s+")
-
-
-class _SentenceSplitter:
-    """Turns a stream of text fragments into whole sentences, holding back
-    whatever hasn't been confirmed complete yet.
-
-    Speaking a reply as it streams means deciding, from a partial string,
-    where one sentence ends and the next begins — and a period alone does not
-    say that ("Dr.", "3.14", "v1.2.3" all contain one that isn't a sentence
-    end). Requiring the terminator to be followed by whitespace already rules
-    out a decimal or a version number, whose internal dots never have space
-    after them; only the abbreviation and initial cases need a lookback.
-    """
-
-    def __init__(self) -> None:
-        self._buffer = ""
-
-    def feed(self, text: str) -> list[str]:
-        """Whole sentences newly confirmed by `text`; the rest stays buffered."""
-        self._buffer += text
-        sentences = []
-        pos = 0
-        for match in _TERMINATOR_RE.finditer(self._buffer):
-            if match.start() < pos or self._is_false_end(match.start()):
-                continue
-            sentences.append(self._buffer[pos:match.end()])
-            pos = match.end()
-        self._buffer = self._buffer[pos:]
-        return sentences
-
-    def flush(self) -> str:
-        """Whatever never reached a confirmed sentence end, once the stream is done."""
-        remainder, self._buffer = self._buffer, ""
-        return remainder
-
-    def _is_false_end(self, period_index: int) -> bool:
-        """True for an abbreviation or an initial — a "." the splitter must not act on."""
-        if self._buffer[period_index] != ".":
-            return False  # "!" and "?" have no abbreviated form to guard against
-        start = period_index
-        while start > 0 and not self._buffer[start - 1].isspace():
-            start -= 1
-        token = self._buffer[start:period_index].strip("\"'()[]{}")
-        if token.lower() in _ABBREVIATIONS:
-            return True
-        return len(token) == 1 and token.isalpha() and token.isupper()
 
 
 
@@ -158,7 +94,7 @@ class _Client:
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=CLIENT_QUEUE)
         self.desynced = False
         # The one live utterance this connection is mid-recording, if any.
-        self.voice: _VoiceUtterance | None = None
+        self.voice: speech_area._VoiceUtterance | None = None
         # The chat turn this connection started and has not seen end.
         self.turn: asyncio.Task | None = None
 
@@ -169,23 +105,6 @@ class _Client:
             # Spec 1: on overflow the surface does not replay, it resnapshots.
             self.desynced = True
 
-
-class _VoiceUtterance:
-    """One in-progress recording: the live process (if one could start) and the raw PCM for it.
-
-    The PCM is kept only for the length of the utterance, in memory, to hand
-    to the accurate one-shot `voice.transcribe()` at `end` — never written to
-    disk here, never logged, same rule as the one-shot path.
-    """
-
-    __slots__ = ("live", "pcm", "rate", "pump", "over_budget")
-
-    def __init__(self, rate: int) -> None:
-        self.live: voice.LiveTranscriber | None = None
-        self.pcm = bytearray()
-        self.rate = rate
-        self.pump: asyncio.Task | None = None
-        self.over_budget = False
 
 
 #: Largest websocket frame accepted: the paste limit plus base64 and JSON framing.
@@ -418,7 +337,7 @@ class Gateway:
             pass
         finally:
             self._clients.discard(client)
-            await self._stop_voice(client)
+            await speech_area._stop_voice(self, client)
 
     async def principal(self, connection: ServerConnection) -> str | None:
         """The name of the caller whose token was presented, or None for no/unknown token."""
@@ -601,30 +520,6 @@ class Gateway:
         self, connection: ServerConnection, client: _Client, message: dict
     ) -> None:
         await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
-
-    @handles("voice.toggle")
-    async def _on_voice_toggle(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.voice_toggle(client)
-
-    @handles("voice.hush")
-    async def _on_voice_hush(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The orb's stop button: the same cut as talking over the reply, without the mic.
-        await self.hush()
-
-    @handles("voice")
-    async def _on_voice(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        if message.get("end"):
-            await self.voice_end(connection, client)
-        elif "chunk" in message:
-            await self.voice_chunk(connection, client, message)
-        else:
-            await self.transcribe(connection, message)
 
     @handles("talk.list", principal=COCKPIT_ONLY)
     async def _on_talk_list(
@@ -1000,173 +895,6 @@ class Gateway:
             data["open"] = opens
         await self.ingest_bus({"type": "notification", "data": data})
 
-    async def transcribe(self, connection: ServerConnection, message: dict) -> None:
-        """Turn the dock's recording into text, and answer only the page that sent it.
-
-        Deliberately not `emit`: a transcript is not something that happened to
-        the system, it is a draft in one person's input box. Broadcasting it
-        would put the owner's half-formed sentence on every connected client
-        and into the session log, before he has decided to say it.
-        """
-        try:
-            pcm = base64.b64decode(message.get("audio") or "", validate=True)
-        except (ValueError, binascii.Error) as exc:
-            await self._send_voice(connection, {"error": str(exc)})
-            return
-        value = await self._transcribe(pcm, int(message.get("rate") or voice.RATE))
-        await self._send_voice(connection, value)
-
-    async def voice_toggle(self, sender: _Client) -> None:
-        """Ask the attached bodies to start or stop recording.
-
-        This is how a key pressed with no hai window focused reaches the
-        microphone: the compositor runs `hai-surface --voice-toggle`, which
-        connects, sends this, and leaves. Only a page can open a microphone, so
-        the gateway can do nothing here but pass the press on.
-
-        Not `emit`: nothing happened to the system, and a toggle in the session
-        log would have a replay reach for the owner's microphone. The sender is
-        skipped because it is the hotkey's own short-lived connection, which has
-        no page and no microphone behind it.
-        """
-        toggle = self.stamp(
-            event(AG.CUSTOM, self.translator.session_id, name="voice.toggle", value={})
-        )
-        for client in self._clients:
-            if client is not sender:
-                client.offer(toggle)
-
-    async def voice_chunk(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        """One block of live PCM; starts the streaming process on an utterance's first chunk."""
-        try:
-            pcm = base64.b64decode(message.get("chunk") or "", validate=True)
-        except (ValueError, binascii.Error) as exc:
-            logger.warning("voice chunk was not base64: %s", exc)
-            return
-        utt = client.voice
-        if utt is None:
-            # The barge-in: the owner has started talking, so the box stops. It
-            # happens on the recording's first chunk rather than on its
-            # transcript, because a reply that keeps going until the sentence
-            # interrupting it has been decoded is not an interruption.
-            await self.hush()
-            utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
-            utt.live = await self._take_live()
-            if utt.live is not None:
-                utt.pump = asyncio.create_task(self._pump_partials(connection, utt.live))
-        if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
-            utt.over_budget = True
-            await self._stop_voice(client)
-            await self._send_voice(connection, {
-                "error": f"{len(utt.pcm) + len(pcm)} bytes of audio is more than this accepts",
-            })
-            return
-        utt.pcm.extend(pcm)
-        if utt.live is not None:
-            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-                await utt.live.feed(pcm)
-
-    async def voice_end(self, connection: ServerConnection, client: _Client) -> None:
-        """Stop the live process and answer with the transcript of the whole utterance.
-
-        Which process answers is `HAI_VOICE_DOUBLE_SHOT` (`voice.py` says why).
-        The batch engine is also the fallback whenever the streaming one never
-        started or never reached its closing line, so a transcript still arrives
-        when the stream has died rather than nothing at all.
-        """
-        double_shot = self.config.voice_double_shot
-        utt = await self._stop_voice(client, drain=not double_shot)
-        if utt is None or utt.over_budget:
-            return  # nothing recorded, or the cap already answered with an error
-        streamed = utt.live.final if utt.live is not None else None
-        if not double_shot and streamed is not None:
-            value = {"text": streamed}
-        else:
-            value = await self._transcribe(bytes(utt.pcm), utt.rate)
-        await self._send_voice(connection, value)
-
-    async def _stop_voice(
-        self, client: _Client, *, drain: bool = False
-    ) -> _VoiceUtterance | None:
-        """Tear down whatever live utterance a connection has in progress, closed or not.
-
-        `drain` ends the utterance the way the streaming protocol expects — stdin
-        closed, then its reader run to EOF — which is what pads the tail, decodes
-        it and fills `live.final`. Without it the process is killed where it
-        stands, because the caller is about to re-decode the whole recording.
-        """
-        utt = client.voice
-        client.voice = None
-        if utt is None:
-            return None
-        if drain and utt.live is not None and utt.pump is not None:
-            utt.live.close_stdin()
-            with contextlib.suppress(TimeoutError, asyncio.CancelledError):
-                await asyncio.wait_for(utt.pump, STREAM_DRAIN_S)
-        if utt.live is not None:
-            await utt.live.close()
-        if utt.pump is not None:
-            utt.pump.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await utt.pump
-        self._prewarm()
-        return utt
-
-    def _prewarm(self) -> None:
-        """Load the next streaming process now, so the next press does not wait on it.
-
-        Nothing stops it at shutdown and nothing needs to: the process ends its
-        own utterance at EOF on stdin, which is what closing the gateway's pipe
-        gives it.
-        """
-        if self.config.voice_prewarm and self._spare is None:
-            self._spare = asyncio.create_task(self._start_live())
-
-    async def _start_live(self) -> voice.LiveTranscriber | None:
-        """A streaming process, or `None` — a missing one costs partials, not the turn."""
-        try:
-            return await voice.LiveTranscriber.start()
-        except voice.VoiceError as exc:
-            logger.warning("live transcriber unavailable, continuing without partials: %s", exc)
-            return None
-
-    async def _take_live(self) -> voice.LiveTranscriber | None:
-        """The pre-warmed process if one is ready or loading, otherwise a new one."""
-        spare, self._spare = self._spare, None
-        return await spare if spare is not None else await self._start_live()
-
-    async def _pump_partials(
-        self, connection: ServerConnection, live: voice.LiveTranscriber
-    ) -> None:
-        """Fan the live process's growing hypothesis to the one connection that started it.
-
-        Same private, never-broadcast, never-logged path as `transcribe()` — a
-        partial is even more of a half-formed sentence than a final one.
-        """
-        thread = self.translator.session_id
-        try:
-            async for partial in live.partials():
-                await connection.send(json.dumps(self.stamp(
-                    event(AG.CUSTOM, thread, name="voice.partial", value={"text": partial})
-                )))
-        except ConnectionClosed:
-            pass
-
-    async def _transcribe(self, pcm: bytes, rate: int) -> dict:
-        try:
-            return {"text": await voice.transcribe(pcm, rate)}
-        except voice.VoiceError as exc:
-            logger.warning("voice transcription failed: %s", exc)
-            return {"error": str(exc)}
-
-    async def _send_voice(self, connection: ServerConnection, value: dict) -> None:
-        thread = self.translator.session_id
-        await connection.send(json.dumps(self.stamp(
-            event(AG.CUSTOM, thread, name="voice.transcript", value=value)
-        )))
-
     def _session_list(self) -> dict:
         """R8: which past sessions the cockpit's replay view can pick from."""
         return event(AG.CUSTOM, self.translator.session_id, name="session.list",
@@ -1223,138 +951,6 @@ class Gateway:
                 )
             ])
 
-    async def say(self, text: str) -> asyncio.Future[bool] | None:
-        """Queue one piece of a reply to be spoken, if this box speaks at all.
-
-        Returns as soon as it is queued, never when it is heard — same
-        contract as `voice.Speaker.say` — but with a future that resolves once
-        hai-voice reports this utterance finished (True if a barge-in cut it
-        off), so a caller feeding a reply piece by piece can wait for one
-        before sending the next. None if the box does not speak, the text is
-        blank, or the synthesizer would not take it — never raises at the
-        caller, because a synthesizer that will not start is a box that
-        answers in text, which is what it did before it could talk, and not a
-        failed turn.
-        """
-        if not self.config.speak or not text.strip():
-            return None
-        speaker = await self._voice_out()
-        if speaker is None:
-            return None
-        waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        self._say_waiters.append(waiter)
-        try:
-            await speaker.say(text)
-        except voice.VoiceError as exc:
-            logger.warning("the synthesizer would not take the reply: %s", exc)
-            self._say_waiters.remove(waiter)
-            await self._drop_speaker()
-            return None
-        return waiter
-
-    async def hush(self) -> None:
-        """Cut off whatever is being said, and stop the turn behind it from
-        queuing its next sentence. Silent when nothing is being said.
-
-        hai-voice's own `stop` only drops the utterance playing right now
-        (hai-voice/src/hai_voice/__main__.py:298-304 kills the speaker and sets
-        the cut flag, but never touches what is already sitting in its
-        `incoming` queue) — so without the flag below, a barge-in would cut
-        one sentence and the next would start immediately anyway.
-        """
-        if self._active_speech_hush is not None:
-            self._active_speech_hush.set()
-        if self._speaker is None:
-            return
-        try:
-            await self._speaker.stop()
-        except voice.VoiceError as exc:
-            logger.warning("the synthesizer would not stop: %s", exc)
-            await self._drop_speaker()
-
-    async def _voice_out(self) -> voice.Speaker | None:
-        """The speaking process, started once and shared by every later reply."""
-        if self._speaker is not None:
-            return self._speaker
-        if self._speaker_task is None:
-            self._speaker_task = asyncio.create_task(voice.Speaker.start())
-        try:
-            self._speaker = await self._speaker_task
-        except voice.VoiceError as exc:
-            logger.warning("this box cannot speak: %s", exc)
-            self._speaker_task = None
-            return None
-        self._speaker_pump = asyncio.create_task(self._pump_speaking())
-        return self._speaker
-
-    async def _pump_speaking(self) -> None:
-        """Resolve each `say()` waiter, in the order hai-voice reports them finished.
-
-        `Speaker.finished()` yields once per queued utterance in queued order,
-        and every `say()` appended its waiter to `_say_waiters` in that same
-        order, so the leftmost one is always the one this event belongs to.
-        """
-        speaker = self._speaker
-        assert speaker is not None
-        async for done in speaker.finished():
-            if self._say_waiters:
-                waiter = self._say_waiters.popleft()
-                if not waiter.done():
-                    waiter.set_result(done)
-
-    async def _drop_speaker(self) -> None:
-        """Forget a synthesizer that has died, so the next reply starts a new one."""
-        speaker, self._speaker, self._speaker_task = self._speaker, None, None
-        if self._speaker_pump is not None:
-            self._speaker_pump.cancel()
-            self._speaker_pump = None
-        while self._say_waiters:
-            waiter = self._say_waiters.popleft()
-            if not waiter.done():
-                waiter.cancel()
-        if speaker is not None:
-            await speaker.close()
-
-    async def _speak_turn(
-        self, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
-    ) -> None:
-        """Feed one turn's sentences to the speaker one at a time.
-
-        Each is only sent once the last has been heard out or cut off, so
-        `hush()` setting `hushed` always lands before the next one is queued —
-        see `hush()`'s docstring for why that has to be true one at a time
-        rather than checked once up front. `voice.speaking` brackets the whole
-        turn, once, regardless of how many sentences it took: announcing per
-        utterance was the thing worth avoiding here, or the orb would strobe
-        between every sentence.
-        """
-        started = False
-        interrupted = False
-        while True:
-            sentence = await sentences.get()
-            if sentence is None or hushed.is_set():
-                break
-            waiter = await self.say(sentence)
-            if waiter is None:
-                continue
-            if not started:
-                started = True
-                await self.emit(
-                    self.translator.speaking(True)
-                    + [event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
-                             value={"on": True, "listen": self.config.open_mic})]
-                )
-            if await waiter:
-                interrupted = True
-                hushed.set()
-                break
-        if started:
-            await self.emit(
-                self.translator.speaking(False)
-                + [event(AG.CUSTOM, self.translator.session_id, name="voice.speaking",
-                         value={"on": False, "interrupted": interrupted})]
-            )
-
     async def _chat_turn(self, request: dict) -> None:
         try:
             await self.run_chat(request)
@@ -1389,11 +985,11 @@ class Gateway:
         # slow-to-speak turn never stalls this loop's own text streaming or
         # the connection's read loop (which is what a later barge-in needs
         # free to arrive on).
-        splitter = _SentenceSplitter()
+        splitter = speech_area._SentenceSplitter()
         hushed = asyncio.Event()
         self._active_speech_hush = hushed
         sentences: asyncio.Queue[str | None] = asyncio.Queue()
-        self._speak_task = asyncio.create_task(self._speak_turn(sentences, hushed))
+        self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
         try:
             async for chunk in self._chat(request):
                 if not started:
@@ -1431,7 +1027,7 @@ class Gateway:
 
     def serve(self):
         """Async context manager yielding the running server."""
-        self._prewarm()
+        speech_area._prewarm(self)
         # A pasted image is allowed up to 10 MiB (terminal.py); websockets' default
         # 1 MiB cap closed the socket on an ordinary screenshot, and base64 adds a third.
         return serve(self.handler, self.config.host, self.config.port, max_size=MAX_FRAME_BYTES)

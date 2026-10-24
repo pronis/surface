@@ -20,7 +20,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface.config import COCKPIT, Config  # noqa: E402
-from hai_surface.gateway import Gateway, _Client, _SentenceSplitter, reply_text  # noqa: E402
+from hai_surface.gateway import Gateway, _Client, reply_text  # noqa: E402
+from hai_surface.handlers import speech as speech_area  # noqa: E402
+from hai_surface.handlers.speech import _SentenceSplitter  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
 
 TOKEN = "shared-local-token"
@@ -129,7 +131,7 @@ async def test_a_finished_reply_is_said_out_loud(tmp_path, monkeypatch):
     spoken = await until(lambda: said(log))
     # The whole reply, assembled from its chunks — not one line per token.
     assert spoken == [{"text": "hi there"}]
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_a_box_told_not_to_speak_never_starts_a_synthesizer(tmp_path, monkeypatch):
@@ -155,7 +157,7 @@ async def test_speaking_is_announced_so_the_face_is_not_lying(tmp_path, monkeypa
     )
     assert events[0]["value"] == {"on": True, "listen": False}
     assert events[1]["value"] == {"on": False, "interrupted": False}
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_the_mode_the_room_reads_turns_speaking_only_when_the_voice_does(
@@ -192,7 +194,7 @@ async def test_the_mode_the_room_reads_turns_speaking_only_when_the_voice_does(
     # frame go out in one emit, mode first, so the announcement is the pair.
     assert min(i for i, mode in modes if mode == "speaking") == said_at - 1
     assert modes[-1][1] == "idle"
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_open_mic_is_carried_to_the_pages_that_own_the_microphone(tmp_path, monkeypatch):
@@ -204,7 +206,7 @@ async def test_open_mic_is_carried_to_the_pages_that_own_the_microphone(tmp_path
 
     events = await until(lambda: speaking_events(client, collected))
     assert events[0]["value"] == {"on": True, "listen": True}
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_talking_over_the_box_stops_it(tmp_path, monkeypatch):
@@ -216,7 +218,7 @@ async def test_talking_over_the_box_stops_it(tmp_path, monkeypatch):
     await until(lambda: said(log))
 
     recorder = _Client()
-    await gateway.voice_chunk(
+    await speech_area.voice_chunk(gateway, 
         connection=None,
         client=recorder,
         message={"type": "voice", "rate": 16000,
@@ -225,8 +227,8 @@ async def test_talking_over_the_box_stops_it(tmp_path, monkeypatch):
 
     stopped = await until(lambda: [m for m in said(log) if m.get("stop")])
     assert stopped == [{"stop": True}]
-    await gateway._stop_voice(recorder)
-    await gateway._drop_speaker()
+    await speech_area._stop_voice(gateway, recorder)
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_the_orbs_stop_button_stops_it_without_the_microphone(tmp_path, monkeypatch):
@@ -240,7 +242,7 @@ async def test_the_orbs_stop_button_stops_it_without_the_microphone(tmp_path, mo
 
     stopped = await until(lambda: [m for m in said(log) if m.get("stop")])
     assert stopped == [{"stop": True}]
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path, monkeypatch):
@@ -296,7 +298,7 @@ async def test_a_multi_sentence_reply_reaches_the_speaker_as_several_utterances(
     spoken = await until(lambda: said(log) if len(said(log)) >= 3 else None)
     assert [m["text"] for m in spoken] == ["First one. ", "Second one. ", "Third one."]
     assert "".join(m["text"] for m in spoken) == reply
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_voice_speaking_fires_once_each_way_across_a_multi_sentence_reply(
@@ -318,7 +320,7 @@ async def test_voice_speaking_fires_once_each_way_across_a_multi_sentence_reply(
     assert len(events) == 2, events
     assert events[0]["value"] == {"on": True, "listen": False}
     assert events[1]["value"] == {"on": False, "interrupted": False}
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_an_abbreviation_is_not_read_as_a_sentence_break(tmp_path, monkeypatch):
@@ -328,7 +330,7 @@ async def test_an_abbreviation_is_not_read_as_a_sentence_break(tmp_path, monkeyp
 
     spoken = await until(lambda: said(log))
     assert spoken == [{"text": "Dr. Smith called."}]
-    await gateway._drop_speaker()
+    await speech_area._drop_speaker(gateway)
 
 
 async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
@@ -345,18 +347,18 @@ async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monk
     first_queued = asyncio.Event()
     first_waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
 
-    async def fake_say(text: str) -> asyncio.Future[bool] | None:
+    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
         calls.append(text)
         first_queued.set()
         return first_waiter
 
-    monkeypatch.setattr(gateway, "say", fake_say)
+    monkeypatch.setattr(speech_area, "say", fake_say)
     sentences: asyncio.Queue[str | None] = asyncio.Queue()
     hushed = asyncio.Event()
     sentences.put_nowait("First. ")
     sentences.put_nowait("Second.")
     sentences.put_nowait(None)
-    task = asyncio.create_task(gateway._speak_turn(sentences, hushed))
+    task = asyncio.create_task(speech_area._speak_turn(gateway, sentences, hushed))
 
     # The first sentence is in flight — this is the barge-in landing mid-utterance.
     await first_queued.wait()

@@ -1,0 +1,263 @@
+"""What was open: the per-box session record, resume flags and the restore after a restart."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import re
+import shutil
+import socket
+import uuid
+from pathlib import Path
+from typing import Any
+
+from hai_surface import transcripts
+from hai_surface.terminals import tmux
+from hai_surface.terminals.table import TerminalError
+
+logger = logging.getLogger(__name__)
+
+
+#: Where a terminal's own resumable state lives: the record of what was open
+#: (`sessions-<hostname>.json`, plus the old shared `sessions.json` read once
+#: as a migration) and, for omp, one session directory per tab. It sits
+#: inside the composition root rather than under `~/.local/state/hai` because
+#: this directory is a Syncthing folder and that one is not — omp's
+#: transcripts have to reach the other box for `--resume` to have anything to
+#: read there. Claude Code needs
+#: nothing here: `~/.claude/projects` already syncs.
+STATE_DIR = Path(
+    os.environ.get("HAI_TERMINAL_STATE")
+    or Path(__file__).resolve().parents[4] / ".hai-shared" / "terminals"
+)
+
+#: Name to `{key, cwd, session_id}` for every session meant to survive the
+#: tmux server dying. tmux itself is still the truth about what is *live*
+#: (`_list_sessions`); this file only says what should be brought back.
+#: The pre-per-host name; only ever read, as a one-time migration.
+SESSIONS_FILE = "sessions.json"
+
+#: A pasted image's own directory, one per live session so two tabs' pastes
+#: can never land in, or overwrite, the same place.
+PASTE_DIR = "pastes"
+
+#: The launchers that carry a conversation worth resuming. Everything else in
+#: the table is a command that is cheap to simply run again.
+OMP_KEYS = frozenset({"omp", "omp-hai"})
+
+
+def _record_reported_ids(reported: dict[str, str]) -> None:
+    """Write back the conversation id each pane says it is actually in.
+
+    Called from the once-a-second list every open socket makes, and it writes
+    only when a record disagrees with its pane — so the file is touched when an
+    agent starts or resumes, not on every poll. A name with no record of its own
+    is ignored: `stop` and a program that ended have already forgotten it, and
+    this is not the place that decides a tab is worth bringing back.
+    """
+    records = _records()
+    changed = False
+    for name, session_id in reported.items():
+        record = records.get(name)
+        if record is None or record.get("session_id") == session_id:
+            continue
+        record["session_id"] = session_id
+        changed = True
+    if changed:
+        _write_records(records)
+
+
+def _host_records_file() -> Path:
+    """This box's own record file. The folder is shared over Syncthing, so a
+    file both boxes write is a race and a restore of the other box's live tabs;
+    one file per hostname has exactly one writer."""
+    host = re.sub(r"[^A-Za-z0-9._-]", "_", socket.gethostname()) or "host"
+    return STATE_DIR / f"sessions-{host}.json"
+
+
+class _Unreadable(dict):
+    """Stands for a record file that is there but could not be read: empty to
+    every reader, and `_write_records` refuses it, so no write replaces the
+    file with what a failed read could not see."""
+
+
+def _read_record_file(path: Path) -> dict[str, dict[str, Any]] | None:
+    """The records in `path`, `None` when it does not exist. A file that cannot
+    be read is logged loudly and, if it parsed wrong, set aside as `<name>.corrupt`
+    for the owner: reading it as empty would let the next write replace it and
+    drop every tab, and raising would stop the gateway's connect over a record."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        logger.error("terminal: cannot read %s, not writing over it: %s", path, exc)
+        return _Unreadable()
+    try:
+        loaded = json.loads(text)
+        if not isinstance(loaded, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as exc:
+        aside = path.with_name(path.name + ".corrupt")
+        logger.error("terminal: %s is corrupt (%s); kept as %s, starting empty", path, exc, aside)
+        with contextlib.suppress(OSError):
+            os.replace(path, aside)
+        return {}
+    return loaded
+
+
+def _records() -> dict[str, dict[str, Any]]:
+    """What was open last time the cockpit was up on *this* box.
+
+    Before this box has a file of its own, the old shared `sessions.json` is read
+    for the sessions live on this box's tmux server only, so the tabs open at the
+    upgrade survive and the other box, rebooted onto an empty server, never
+    restores them; it is never deleted.
+
+    The migration is written as this box's file the moment it is read: the live
+    filter only means something while the tabs are live, and waiting for the
+    next tab change lost every tab to a reboot that came first.
+    """
+    found = _read_record_file(_host_records_file())
+    if found is None:
+        live = tmux._list_sessions()
+        found = {name: record
+                 for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
+                 if name in live}
+        _write_records(found)
+    return found
+
+
+def _write_records(records: dict[str, dict[str, Any]]) -> None:
+    if isinstance(records, _Unreadable):
+        return
+    path = _host_records_file()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(records, indent=2, sort_keys=True))
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.error("terminal: cannot write %s: %s", path, exc)
+
+
+def _remember(name: str, record: dict[str, Any]) -> None:
+    records = _records()
+    records[name] = record
+    _write_records(records)
+
+
+def _forget(name: str) -> None:
+    """Dropped the moment a session ends on purpose or on its own: what stays
+    in the file is only what the owner would expect back. Its pastes go with
+    it — a session that is gone can never be typed into again, so there is
+    nothing left for those files' paths to reach."""
+    records = _records()
+    if records.pop(name, None) is not None:
+        _write_records(records)
+    with contextlib.suppress(OSError):
+        shutil.rmtree(STATE_DIR / PASTE_DIR / name)
+
+
+def _newest_session(directory: Path) -> Path | None:
+    """omp names a session file `<ISO timestamp>_<id>.jsonl`, so the newest is
+    the last by name — no stat call, and no tie for two written in one second."""
+    with contextlib.suppress(OSError):
+        if files := sorted(directory.rglob("*.jsonl")):
+            return files[-1]
+    return None
+
+
+def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool) -> list[str]:
+    """The flags that make this tab the same conversation it was before.
+
+    Claude Code is given a session id we mint, so resuming it is that id again
+    — and because `~/.claude/projects` is a Syncthing folder, the id resolves on
+    the other box too. omp has no such flag, so each tab gets a session
+    directory of its own under `STATE_DIR` and resumes the newest file in it;
+    that directory syncs for the same reason.
+
+    Mutates `record` for Claude Code: the minted id has to be written down, and
+    this is the one place that knows it.
+    """
+    if key in tmux.CLAUDE_KEYS:
+        record["session_id"] = record.get("session_id") or str(uuid.uuid4())
+        return ["--resume" if resuming else "--session-id", record["session_id"]]
+    if key in OMP_KEYS:
+        directory = STATE_DIR / "omp" / name
+        with contextlib.suppress(OSError):
+            directory.mkdir(parents=True, exist_ok=True)
+        args = ["--session-dir", str(directory)]
+        if resuming and (previous := _newest_session(directory)):
+            args += ["--resume", str(previous)]
+        return args
+    return []
+
+
+def _launch_args(key: str, name: str, record: dict[str, Any], resume: Any) -> list[str]:
+    """`_resume_args` for a fresh launch, or for a launch that reopens a past
+    session. The id is validated and only ever becomes an argv element."""
+    if resume is None:
+        return _resume_args(key, name, record, resuming=False)
+    if not isinstance(resume, str) or not transcripts.SAFE_ID.match(resume):
+        raise TerminalError("not a session id")
+    if key in tmux.CLAUDE_KEYS:
+        # The restore path resumes record["session_id"], so the tab outlives a restart.
+        record["session_id"] = resume
+        return ["--resume", resume]
+    if key in OMP_KEYS:
+        path, _ = transcripts._find("oh-my-pi", resume)
+        return [*_resume_args(key, name, record, resuming=False), "--resume", str(path)]
+    raise TerminalError(f"{key!r} cannot resume a session")
+
+
+def restore_sessions(
+    table: dict[str, dict[str, Any]],
+    token: str,
+    *,
+    dream_toml: str | None = None,
+    cols: int = 80,
+    rows: int = 24,
+) -> list[str]:
+    """Start again every remembered session tmux does not already have.
+
+    Called on every connect rather than once at boot: the tmux server dies with
+    a reboot or a logout, and the first page to open afterwards is exactly when
+    the tabs should come back. The second socket of that page finds a server
+    that is no longer empty and does nothing, so two connects cannot double a
+    tab; tmux refusing a name it already has is the backstop.
+
+    A launcher that has since left the table, or a name that is not ours, is
+    forgotten. A session that simply fails to start (a cwd that exists only on
+    the other box) is kept and tried again next time.
+
+    Nothing is restored while the tmux server still holds a session: a
+    remembered name missing from a *live* server is one whose program ended
+    with nobody attached to notice, and bringing that back would be resurrecting
+    a terminal the owner watched finish. A server with nothing in it is the only
+    unambiguous "this box was restarted".
+    """
+    records = _records()
+    live = tmux._list_sessions()
+    if live:
+        return []
+    restored: list[str] = []
+    for name, record in sorted(records.items()):
+        key = str(record.get("key", ""))
+        if not tmux.SESSION_RE.match(name) or key not in table:
+            _forget(name)
+            continue
+        cwd = str(record.get("cwd") or table[key]["cwd"])
+        try:
+            tmux._create_session(
+                name, table[key], token, cwd, cols, rows,
+                key=key, dream_toml=dream_toml,
+                extra=_resume_args(key, name, record, resuming=True),
+            )
+        except TerminalError as exc:
+            logger.warning("terminal: could not restore %s: %s", name, exc)
+            continue
+        restored.append(name)
+    return restored

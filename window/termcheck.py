@@ -44,6 +44,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import websockets  # noqa: E402
 
 from hai_surface import terminal  # noqa: E402
+from hai_surface.terminals import records as terminal_records  # noqa: E402
+from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "tui_fixture.py"
 TOKEN = "termcheck-" + uuid.uuid4().hex[:8]
@@ -256,15 +258,15 @@ def main() -> int:
             print(f"SKIP: {tool} not installed, terminal check not run")
             return 0
     state = pathlib.Path(tempfile.mkdtemp(prefix="termcheck-"))
-    terminal.TMUX_SOCKET = f"hai-termcheck-{uuid.uuid4().hex[:8]}"
-    terminal.STATE_DIR = state / "terminal-state"
+    terminal_tmux.TMUX_SOCKET = f"hai-termcheck-{uuid.uuid4().hex[:8]}"
+    terminal_records.STATE_DIR = state / "terminal-state"
     # The pane's display is this run's virtual one, never the owner's: without
     # this, `_desktop_env` reads the user manager and a fixture's xclip writes
     # the real desktop clipboard.
     virtual = {"DISPLAY": os.environ["DISPLAY"]}
     if os.environ.get("XAUTHORITY"):
         virtual["XAUTHORITY"] = os.environ["XAUTHORITY"]
-    terminal._desktop_env = lambda: dict(virtual)
+    terminal_tmux._desktop_env = lambda: dict(virtual)
 
     table = table_for(state)
     httpd = http.server.ThreadingHTTPServer(
@@ -410,7 +412,7 @@ def main() -> int:
     finally:
         terminal._tmux("kill-server")
         tmux_dir = pathlib.Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
-        (tmux_dir / terminal.TMUX_SOCKET).unlink(missing_ok=True)
+        (tmux_dir / terminal_tmux.TMUX_SOCKET).unlink(missing_ok=True)
     if failures:
         print(f"FAIL: {len(failures)} terminal check(s) failed")
         return 1

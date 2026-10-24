@@ -1,0 +1,267 @@
+"""What the session records must keep true: one file per host, written whole,
+never read as empty; resume hands back the conversation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+import subprocess
+
+import pytest
+
+from hai_surface.terminals import records as terminal_records
+from hai_surface.terminals import serve as terminal_serve
+from hai_surface.terminals import tmux as terminal_tmux
+from tests.support.terminal_kit import FakeConnection, _resume, _resume_table
+
+pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
+
+
+def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
+    """Claude Code owns its conversation id, so the record follows the pane.
+
+    A resume of a session Claude still considers running comes back as a copy
+    under a new id. Left alone the record keeps pointing at the id the tab was
+    launched with, and the next restore resumes a conversation that no longer
+    exists — which is how three tabs came back empty on 2026-09-17.
+    """
+    name = "hai-cat-1"
+    terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_records._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "launched-with"})
+    terminal_tmux._tmux(
+        "set-option", "-p", "-t", name, terminal_tmux.SESSION_ID_OPTION, "what-it-is-really-in",
+    )
+
+    [session] = terminal_serve._sessions_frame(table)["sessions"]
+
+    assert terminal_records._records()[name]["session_id"] == "what-it-is-really-in"
+    assert session["session_id"] == "what-it-is-really-in"
+
+
+def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):
+    """Only Claude Code's hook writes that option; a launcher without one — omp,
+    a shell, a doctor run — must not have its record blanked by the poll."""
+    name = "hai-cat-1"
+    terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_records._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "keep-me"})
+
+    terminal_serve._sessions_frame(table)
+
+    assert terminal_records._records()[name]["session_id"] == "keep-me"
+
+
+async def test_the_terminals_that_were_open_come_back_after_a_restart(table):
+    """What the owner asked for: the tmux server dies with a reboot, and the
+    first page to open afterwards has its tabs back rather than an empty row."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    conn.hang_up()
+    await served
+
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
+    assert terminal_tmux._list_sessions() == {}, "the reboot this stands in for did not happen"
+
+    back = FakeConnection()
+    back.hang_up()
+    await terminal_serve.serve(back, "token", table)
+
+    listed = [s["name"] for s in back.of_type("sessions")[-1]["sessions"]]
+    assert listed == [name], f"the tab did not come back: {listed}"
+
+
+async def test_a_tab_still_attached_when_the_box_powers_off_comes_back(table):
+    """A poweroff stops the tmux scope while the gateway, and the window's
+    socket attached to the tab, are still up: the attach ending must not read
+    as the owner closing the tab, or every open tab is forgotten on the way down."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
+    await conn.wait_for("exit")
+    conn.hang_up()
+    await served
+
+    back = FakeConnection()
+    back.hang_up()
+    await terminal_serve.serve(back, "token", table)
+    listed = [s["name"] for s in back.of_type("sessions")[-1]["sessions"]]
+    assert listed == [name], f"the tab did not come back: {listed}"
+
+
+async def test_a_session_the_owner_stopped_is_not_brought_back(table):
+    """A stop is a decision, and the file is the record of what he would expect
+    back — not of everything that ever ran."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    conn.push({"stop": name})
+    await conn.wait_for("stopped")
+    conn.hang_up()
+    await served
+
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
+    back = FakeConnection()
+    back.hang_up()
+    await terminal_serve.serve(back, "token", table)
+    assert back.of_type("sessions")[-1]["sessions"] == [], "a stopped terminal came back"
+
+
+async def test_nothing_is_restored_while_the_server_still_holds_a_session(table):
+    """A remembered name missing from a live server is a program that ended with
+    nobody attached; restoring it would resurrect a terminal he watched finish."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.hang_up()
+    await served
+
+    terminal_records._remember("hai-cat-7", {"key": "cat", "cwd": "/tmp"})
+    assert terminal_records.restore_sessions(table, "token") == []
+    assert "hai-cat-7" not in terminal_tmux._list_sessions()
+
+
+def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypatch):
+    """Claude Code is given an id we mint, so resuming is that same id; omp has
+    no such flag, so it gets a session directory of its own and resumes the
+    newest file in it. Everything else in the table resumes with nothing."""
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path)
+    record: dict = {}
+    first = terminal_records._resume_args("claude", "hai-claude-1", record, resuming=False)
+    assert first[0] == "--session-id" and first[1] == record["session_id"]
+    again = terminal_records._resume_args("claude", "hai-claude-1", record, resuming=True)
+    assert again == ["--resume", record["session_id"]], "resumed a different conversation"
+    # The composition's own Claude launcher resumes the same way, or a tab restored
+    # after a reboot comes back empty.
+    other: dict = {}
+    resumed = terminal_records._resume_args(
+        "claude-hai", "hai-claude-hai-1", other, resuming=False
+    )
+    assert resumed[0] == "--session-id"
+
+    session_dir = tmp_path / "omp" / "hai-omp-1"
+    fresh = terminal_records._resume_args("omp", "hai-omp-1", {}, resuming=False)
+    assert fresh == ["--session-dir", str(session_dir)]
+    assert terminal_records._resume_args("omp", "hai-omp-1", {}, resuming=True) == fresh, (
+        "resumed a session directory that has nothing in it"
+    )
+    (session_dir / "2026-09-01T00-00-00Z_old.jsonl").write_text("{}\n")
+    (session_dir / "2026-09-02T00-00-00Z_new.jsonl").write_text("{}\n")
+    assert terminal_records._resume_args("omp", "hai-omp-1", {}, resuming=True) == [
+        *fresh, "--resume", str(session_dir / "2026-09-02T00-00-00Z_new.jsonl"),
+    ]
+
+    assert terminal_records._resume_args("cat", "hai-cat-1", {}, resuming=True) == []
+
+
+async def test_a_claude_resume_passes_the_id_and_records_it(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(terminal_tmux, "_create_session",
+                        lambda *a, **kw: seen.update(extra=kw["extra"]))
+    monkeypatch.setattr(
+        terminal_records, "_remember", lambda name, record: seen.update(record=record)
+    )
+    conn = await _resume(_resume_table(tmp_path), "claude", "f8503e97")
+    assert seen["extra"] == ["--resume", "f8503e97"]
+    assert seen["record"]["session_id"] == "f8503e97"
+    assert conn.of_type("started")
+
+
+async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_path, monkeypatch):
+    root = tmp_path / "omp"
+    (root / "proj").mkdir(parents=True)
+    log = root / "proj" / "abc123.jsonl"
+    log.write_text("{}\n")
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
+    seen = {}
+    monkeypatch.setattr(terminal_tmux, "_create_session",
+                        lambda *a, **kw: seen.update(extra=kw["extra"]))
+    await _resume(_resume_table(tmp_path), "omp", "abc123")
+    assert seen["extra"][-2:] == ["--resume", str(log)]
+
+
+@pytest.mark.parametrize("key,resume", [
+    ("cat", "f8503e97"), ("claude", "../x"), ("claude", "-rf"), ("claude", 7),
+    ("omp", "nosuchid"),
+])
+async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
+        tmp_path, monkeypatch, key, resume):
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "empty"))
+    started = []
+    monkeypatch.setattr(terminal_tmux, "_create_session", lambda *a, **kw: started.append(1))
+    conn = await _resume(_resume_table(tmp_path), key, resume)
+    assert conn.of_type("error") and not conn.of_type("started")
+    assert not started
+
+
+def test_records_are_one_file_per_host_written_whole(monkeypatch):
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
+    monkeypatch.setattr(socket, "gethostname", lambda: "box-b")
+    assert terminal_records._records() == {}, "box B read box A's tabs"
+    terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == [
+        "sessions-box-a.json", "sessions-box-b.json"]
+    assert list(terminal_records._records()) == ["hai-cat-2"]
+
+
+def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal_records.STATE_DIR / "sessions-box-a.json"
+    record.write_text('{"hai-cat-1": {"key": "ca')
+    with caplog.at_level("ERROR"):
+        assert terminal_records._records() == {}
+    assert "is corrupt" in caplog.text
+    kept = terminal_records.STATE_DIR / "sessions-box-a.json.corrupt"
+    assert kept.read_text() == '{"hai-cat-1": {"key": "ca'
+    terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+    assert kept.exists(), "the next write replaced the evidence"
+
+
+def test_an_unreadable_record_file_is_never_written_over(caplog):
+    terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal_records.STATE_DIR / "sessions-box-a.json"
+    before = record.read_text()
+    record.chmod(0)
+    try:
+        if os.access(record, os.R_OK):
+            pytest.skip("running as a user that reads anything")
+        with caplog.at_level("ERROR"):
+            assert terminal_records._records() == {}
+            terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+            terminal_records._forget("hai-cat-1")
+        assert "cannot read" in caplog.text
+    finally:
+        record.chmod(0o600)
+    assert record.read_text() == before, "a failed read let the next write erase the records"
+
+
+def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
+    terminal_records.STATE_DIR.mkdir(parents=True)
+    legacy = terminal_records.STATE_DIR / terminal_records.SESSIONS_FILE
+    legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
+                                  "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
+    # This box, with one of them still live: only that one is migrated.
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
+    assert list(terminal_records._records()) == ["hai-cat-1"]
+    # Then a reboot before any tab opened or closed: the migrated tab is still there.
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})
+    assert list(terminal_records._records()) == ["hai-cat-1"], "the reboot dropped the migrated tab"
+    terminal_records._forget("hai-cat-1")
+    assert terminal_records._records() == {}, "the migration came back after the host file existed"
+    assert legacy.exists()
+
+
+def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch):
+    terminal_records.STATE_DIR.mkdir(parents=True)
+    (terminal_records.STATE_DIR / terminal_records.SESSIONS_FILE).write_text(
+        json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
+    # The other box, rebooted onto an empty server: none of these tabs are its own.
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})
+    assert terminal_records._records() == {}
+    # A fresh tab of its own later takes the same name; the old record stays out.
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
+    assert terminal_records._records() == {}

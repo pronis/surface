@@ -1,0 +1,468 @@
+"""What the tmux layer must keep true: one environment per pane, states read
+honestly, held messages answered only in their own pane."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from hai_surface.terminals import serve as terminal_serve
+from hai_surface.terminals import table as terminal_table
+from hai_surface.terminals import tmux as terminal_tmux
+from tests.support.terminal_kit import (
+    HELD_SCREEN,
+    FakeConnection,
+    _env_file,
+    _fixture_table,
+    _held_pane,
+    _launched,
+    _pane,
+    _until,
+    _wait_for,
+)
+
+pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
+
+
+def test_the_tmux_server_runs_outside_this_process_cgroup(table):
+    """The one thing that keeps a terminal alive across `systemctl restart`.
+
+    A tmux server forked straight from the gateway sits in
+    `hai-surface.service`'s cgroup, and systemd kills that whole cgroup when the
+    unit stops — which is how a restart took six live sessions with it on
+    2026-09-17. The first session therefore starts inside a systemd scope, and
+    what this asserts is the consequence: the server is in a cgroup of its own,
+    not in the one this process is in.
+    """
+    probe = subprocess.run(
+        ["systemd-run", "--user", "--scope", "--quiet", "true"],
+        capture_output=True, timeout=10,
+    )
+    if probe.returncode != 0:
+        pytest.skip("no usable systemd user manager here")
+    terminal_tmux._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    pid = terminal_tmux._tmux("display-message", "-p", "#{pid}").stdout.strip()
+    server = open(f"/proc/{pid}/cgroup").read()
+    assert ".scope" in server, f"the server is not in a scope of its own: {server}"
+    assert server != open("/proc/self/cgroup").read(), "the server shares this cgroup"
+
+
+async def test_a_session_carries_the_title_and_state_its_agent_set(table):
+    """A tab is named by what the program inside says it is doing — Claude Code
+    titles its pane with the task — and marked by what its hooks say it is
+    doing. tmux's own default title is the host name, which names nothing, so
+    until a program sets one there is no title at all."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+    [session] = terminal_serve._sessions_frame(table)["sessions"]
+    assert (session["task"], session["state"]) == ("", "")
+
+    # Both are written from inside the pane, never through this socket, and
+    # the page still has to hear of them.
+    terminal_tmux._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal_tmux.STATE_OPTION, "waiting")
+    async with asyncio.timeout(5):
+        while not any(s["state"] == "waiting"
+                      for f in conn.of_type("sessions") for s in f["sessions"]):
+            await asyncio.sleep(0.05)
+    [session] = conn.of_type("sessions")[-1]["sessions"]
+    assert session["task"] == "✳ Fix the tab row"
+
+    # A value no hook writes is not a state the page is handed.
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal_tmux.STATE_OPTION, "<b>pwned</b>")
+    [session] = terminal_serve._sessions_frame(table)["sessions"]
+    assert session["state"] == ""
+
+    conn.hang_up()
+    await served
+
+
+def test_a_done_agent_with_a_command_still_running_is_flagged(tmp_path):
+    """A finished agent that left a command in the background (a watch loop, a
+    dev server) keeps its tab's unread green. The pane program here stands in
+    for the agent: a shell child is such a command, a plain `sleep` child is
+    the shape of an MCP server and must not count."""
+    table_path = tmp_path / "terminals.toml"
+    table_path.write_text(
+        '[terminals.bg]\nargv = ["/bin/sh", "-c", '
+        '"sh -c \'sleep 31.5; true\' & sleep 32.5 & exec sleep 60"]\ncwd = "/tmp"\n'
+    )
+    table = terminal_table.load_table(table_path)
+    name = "hai-bg-1"
+    terminal_tmux._create_session(name, table["bg"], "token", "/tmp", 80, 24, key="bg")
+
+    def session():
+        [s] = terminal_serve._sessions_frame(table)["sessions"]
+        return s
+
+    pane = terminal_tmux._tmux("display-message", "-p", "-t", name, "#{pane_pid}").stdout.strip()
+    deadline = time.time() + 5
+    while not terminal_tmux.runs_shell(pane):
+        assert time.time() < deadline, "the pane's shell child never appeared"
+        time.sleep(0.05)
+    # Only a done agent is flagged: a working one runs commands as its job.
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal_tmux.STATE_OPTION, "working")
+    assert session()["shells"] is False
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal_tmux.STATE_OPTION, "done")
+    assert session()["shells"] is True
+
+    # By pid, never `pkill -f`: that pattern matches whatever shell ran pytest.
+    [shell] = subprocess.run(["pgrep", "-P", pane, "-x", "sh"], capture_output=True,
+                             text=True).stdout.split()
+    subprocess.run(["pkill", "-P", shell])
+    os.kill(int(shell), 15)
+    deadline = time.time() + 5
+    while session()["shells"]:
+        assert time.time() < deadline, "a finished command still reads as running"
+        time.sleep(0.05)
+    subprocess.run(["pkill", "-P", pane])
+
+
+async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(table):
+    """The allowlist is only worth what tmux's own keys leave of it: a bound
+    prefix opens a new window running a shell, and nothing on the socket would
+    ever see it. The shipped config is what closes that, so assert on a server
+    started exactly the way `terminal.py` starts one."""
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    name = (await conn.wait_for("started"))["session"]
+
+    # The mouse is bound back gesture by gesture (terminal.tmux.conf). Each
+    # binding may only scroll, select or forward: every verb that could start
+    # a process — run-shell, a shell `if-shell` without -F, new-window,
+    # split-window, respawn, a pipe out of copy mode, a prompt — is absent.
+    bound = terminal_tmux._tmux("list-keys").stdout.splitlines()
+    assert bound, "the mouse bindings did not load"
+    allowed = {"bind-key", "-T", "root", "copy-mode", "if-shell", "-F",
+               "send-keys", "-M", "-X", "-N", "3", "-e", "{", "}", "Up", "Down",
+               "cancel", "scroll-up", "scroll-down-and-cancel", "begin-selection",
+               "copy-selection-and-cancel", ";", "WheelUpPane", "WheelDownPane",
+               "MouseDrag1Pane", "MouseDragEnd1Pane", "Any"}
+    for line in bound:
+        words = [w for w in line.replace(";", " ; ").split() if not w.startswith('"#{')]
+        assert set(words) <= allowed, f"a binding can do more than scroll or select: {line}"
+    for option in ("prefix", "prefix2"):
+        value = terminal_tmux._tmux("show-options", "-g", option).stdout.strip()
+        assert value.endswith("None"), f"{option} is set: {value!r}"
+
+    # The session really is up, so the emptiness above is a live server's
+    # answer and not a config that failed to load and took the keys with it.
+    assert name in terminal_tmux._list_sessions()
+
+    # A one-shot launcher (status, doctor, smoke) is only readable because the
+    # pane outlives it: without remain-on-exit the session dies with the
+    # program and the tab closes on the last line it printed.
+    assert terminal_tmux._tmux(
+        "show-options", "-wg", "remain-on-exit"
+    ).stdout.strip() == "remain-on-exit on"
+
+    conn.hang_up()
+    await served
+
+
+async def test_every_pane_gets_its_own_environment_and_no_other_panes(tmp_path):
+    """tmux builds a pane from the server's environment, which is whatever the
+    first session's client had: a variable meant for a later session never
+    reached it, and the first one's token reached every session after it. A
+    server is started by one launcher here and a second is checked against it."""
+    table = _fixture_table(tmp_path)
+    table["plain"]["token_env"] = "LEAKED_TOKEN"
+    first, first_served, _ = await _launched(table, "plain", token="first-secret")
+    second, second_served, _ = await _launched(table, "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    got = subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "show-environment", "-g"],
+                         capture_output=True, text=True).stdout
+    assert "first-secret" not in got, "a launcher's token is in the server's environment"
+    assert "TUI_LOG" not in got
+    assert env, "the second session's table environment never reached its pane"
+    for conn, served in ((first, first_served), (second, second_served)):
+        conn.hang_up()
+        await served
+
+
+async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch):
+    """Claude Code copies and reads pasted images through `xclip`, which needs
+    the display. The gateway starts before the desktop exports it, so the pane
+    must get what `_desktop_env` reads at spawn, not the gateway's own boot
+    environment — asserted on a server that was started without it."""
+    table = _fixture_table(tmp_path)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {})
+    first, first_served, _ = await _launched(table, "plain")
+    monkeypatch.setattr(terminal_tmux, "_desktop_env",
+                        lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
+    conn, served, _ = await _launched(table, "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    assert env["DISPLAY"] == ":77" and env["XAUTHORITY"] == "/tmp/xauth-test", env
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
+
+
+def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
+    tmp_path, monkeypatch
+):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "systemctl"
+    fake.write_text("#!/bin/sh\necho HOME=/x\necho DISPLAY=:9\necho XAUTHORITY=/tmp/a\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("DISPLAY", ":0-stale")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert terminal_tmux._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}
+
+
+async def test_the_wheel_reaches_a_program_that_asked_for_the_mouse(tmp_path):
+    """Claude Code's fullscreen renderer scrolls its own conversation, so the
+    wheel must arrive as the SGR report the page's xterm sends — and never as
+    arrow keys, which Claude Code reads as prompt history."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "fullscreen")
+    await conn.wait_for_text("FULLSCREEN READY")
+    conn.push({"input": "\x1b[<64;10;10M\x1b[<65;10;10M"})
+    log = tmp_path / "fullscreen.log"
+    got = await _until(lambda: b"\x1b[<65;" in log.read_bytes() and log.read_bytes())
+    assert b"\x1b[<64;" in got and b"\x1b[A" not in got and b"\x1bOA" not in got, got
+    assert _pane(name, "#{pane_in_mode}") == "0", "the wheel put a mouse program in copy mode"
+    conn.hang_up()
+    await served
+
+
+async def test_a_drag_in_a_mouse_program_is_its_copy_and_reaches_the_page(tmp_path):
+    """Claude Code copies its own selection on release and says so with an
+    OSC 52; tmux must pass that up to the page, which is the clipboard."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "fullscreen")
+    await conn.wait_for_text("FULLSCREEN READY")
+    conn.push({"input": "\x1b[<0;3;5M\x1b[<32;9;5M\x1b[<0;9;5m"})
+    seen = await conn.wait_for_text("\x1b]52;")
+    import base64 as b64
+    payload = seen.split("\x1b]52;", 1)[1].split(";", 1)[1].split("\x07", 1)[0].split("\x1b", 1)[0]
+    assert b64.b64decode(payload).decode() == "fixture-selection-text"
+    conn.hang_up()
+    await served
+
+
+async def test_the_wheel_scrolls_history_on_the_normal_screen_and_typing_leaves_it(tmp_path):
+    """A program on the normal screen has its scrollback in tmux: the first
+    notch already scrolls, scrolling back down to the bottom leaves history,
+    a key leaves it too — and the program never sees an arrow key."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "classic")
+    await conn.wait_for_text("CLASSIC READY")
+    conn.push({"input": "\x1b[<64;10;10M"})
+    assert await _until(lambda: _pane(name, "#{scroll_position}") not in ("", "0"))
+    conn.push({"input": "\x1b[<65;10;10M" * 5})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "0")
+    conn.push({"input": "\x1b[<64;10;10M"})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "1")
+    conn.push({"input": "x"})
+    await _until(lambda: _pane(name, "#{pane_in_mode}") == "0")
+    conn.push({"input": "typed"})
+    log = tmp_path / "classic.log"
+    got = await _until(lambda: b"typed" in log.read_bytes() and log.read_bytes())
+    assert b"\x1b[A" not in got and b"\x1b[<" not in got, got
+    conn.hang_up()
+    await served
+
+
+async def test_a_drag_on_the_normal_screen_copies_to_the_page(tmp_path):
+    """No program owns the mouse there, so tmux selects, and the release hands
+    the text to the page as OSC 52 — the page's only way to the clipboard."""
+    table = _fixture_table(tmp_path)
+    conn, served, name = await _launched(table, "classic")
+    await conn.wait_for_text("CLASSIC READY")
+    # One event per write, the way the page's xterm sends a drag: tmux drops
+    # the copy's OSC 52 for a client with a redraw still pending, so a whole
+    # drag arriving in one read (no human does that) copies to tmux alone.
+    for event in ("\x1b[<0;1;3M", "\x1b[<32;6;3M", "\x1b[<32;14;3M", "\x1b[<0;14;3m"):
+        conn.push({"input": event})
+        await asyncio.sleep(0.15)
+    seen = await conn.wait_for_text("\x1b]52;")
+    import base64 as b64
+    payload = seen.split("\x1b]52;", 1)[1].split(";", 1)[1].split("\x07", 1)[0].split("\x1b", 1)[0]
+    assert b64.b64decode(payload).decode().startswith("history line"), payload
+    assert _pane(name, "#{pane_in_mode}") == "0", "the copy left the pane in copy mode"
+    conn.hang_up()
+    await served
+
+
+def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
+    """tmux's own `session_activity` does not move with output (measured
+    2026-09-12) — `window_activity` does, and that difference is the whole
+    reason the avatar can tell a coding turn from a prompt waiting for input.
+
+    tmux reports that stamp in whole seconds, so up to a second of the window
+    is lost to truncation alone: the window here is two seconds, which still
+    leaves the quiet session (2.5s old) outside it. A one-second window failed
+    whenever the read fell late in a second, and more often on a loaded box.
+    """
+    terminal_tmux._tmux(
+        "new-session", "-d", "-s", "hai-omp-1",
+        "sh", "-c", "while true; do echo tick; sleep 0.1; done",
+    )
+    terminal_tmux._tmux("new-session", "-d", "-s", "hai-omp-2", "sleep", "30")
+    time.sleep(2.5)
+
+    active = terminal_tmux.active_sessions(within_s=2.0)
+
+    assert "hai-omp-1" in active, "a window writing output is the busy signal"
+    assert "hai-omp-2" not in active, "a quiet session must not pin the orb to working"
+
+
+def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatch):
+    """The parse, with no timing in it: only our own session names count, a
+    stamp tmux could not print is skipped rather than raising, and the cutoff
+    is exclusive of anything older than the window."""
+    listing = "hai-omp-1\t1000\nhai-omp-2\t900\nsomeone-elses\t1000\nhai-omp-3\tnot-a-number\n"
+    monkeypatch.setattr(terminal_tmux, "_tmux",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
+    )
+    assert terminal_tmux.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1"]
+
+
+def test_active_sessions_is_empty_with_no_server_running():
+    assert terminal_tmux.active_sessions() == []
+
+
+def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
+    """A box with no tmux installed at all. `_tmux` promises its callers a
+    `returncode` to read, so the missing binary is answered as 127 — a
+    FileNotFoundError here escaped `poll_terminal_activity` into the pump
+    `__main__.run` gathers and closed the gateway's own :18700 listener."""
+    def no_tmux(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "tmux")
+
+    # Undone inside the test: `subprocess` here is the same module object the
+    # socket fixture's teardown calls, and it would inherit the patch.
+    with monkeypatch.context() as patched:
+        patched.setattr(subprocess, "run", no_tmux)
+        assert terminal_tmux._tmux("list-windows").returncode == 127
+        assert terminal_tmux.active_sessions() == []
+        assert terminal_tmux._list_sessions() == {}
+
+
+def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
+    """Both Claude launchers follow the dial; every other launcher, and every
+    other dial, gets its argv back unchanged."""
+    dream_toml = tmp_path / "dream.toml"
+    spec = {"argv": ["~/.local/bin/claude"]}
+
+    dream_toml.write_text('dial = "experimental"\n')
+    for key in sorted(terminal_tmux.CLAUDE_KEYS):
+        assert terminal_tmux._argv_for(key, spec, str(dream_toml)) == [
+            "~/.local/bin/claude", terminal_tmux.SKIP_PERMISSIONS_FLAG,
+        ], f"{key} does not follow the dial"
+    # A different launcher keeps its own gate even at Experimental.
+    assert terminal_tmux._argv_for("omp-hai", spec, str(dream_toml)) == spec["argv"]
+
+    dream_toml.write_text('dial = "partner"\n')
+    assert terminal_tmux._argv_for("claude", spec, str(dream_toml)) == spec["argv"]
+
+    # No dream_toml configured: never touch argv rather than guess.
+    assert terminal_tmux._argv_for("claude", spec, None) == spec["argv"]
+
+
+def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():
+    """The hooks are edges: one write when a turn starts, one when it ends. An
+    agent killed, or a Stop swallowed behind a background task, leaves the last
+    edge unwritten and the tab teal for the rest of the day — so `working` is
+    believed only while the pane is still drawing."""
+    assert terminal_tmux.effective_state("working", 1000.0, now=1005.0) == "working"
+    assert terminal_tmux.effective_state("working", 1000.0, now=1100.0) == "done"
+    # The other two are the agent's own word about itself and expire with it:
+    # a pane waiting on the owner is quiet by definition.
+    assert terminal_tmux.effective_state("waiting", 1000.0, now=1100.0) == "waiting"
+    assert terminal_tmux.effective_state("done", 1000.0, now=1100.0) == "done"
+    # Unchanged: only what a hook writes is a state, and a pane with no stamp
+    # is taken at its word rather than guessed about.
+    assert terminal_tmux.effective_state("<b>pwned</b>", 1000.0, now=1000.0) == ""
+    assert terminal_tmux.effective_state("working", None, now=1e9) == "working"
+
+
+def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monkeypatch):
+    """What the orb is built on: output alone lit it, so the owner scrolling a
+    finished agent's screen read as a coding session still going."""
+    listing = (
+        "hai-omp-1\t1000\tworking\n"
+        "hai-omp-2\t1000\tdone\n"
+        "hai-omp-3\t1000\twaiting\n"
+        "hai-omp-4\t1000\t\n"
+        "hai-omp-5\t900\tworking\n"
+    )
+    monkeypatch.setattr(terminal_tmux, "_tmux",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
+    )
+    # 4 has no hooks at all — output is all there is to go on, and it counts.
+    assert terminal_tmux.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1", "hai-omp-4"]
+
+
+def test_held_message_keys_walk_the_focus_to_the_asked_option():
+    assert terminal_tmux.held_message_keys(HELD_SCREEN, "approve") == ["Down", "Enter"]
+    assert terminal_tmux.held_message_keys(HELD_SCREEN, "deny") == ["Enter"]
+    moved = HELD_SCREEN.replace("  ❯ Deny", "    Deny").replace("    Deliver", "  ❯ Deliver")
+    assert terminal_tmux.held_message_keys(moved, "approve") == ["Enter"]
+    assert terminal_tmux.held_message_keys(moved, "deny") == ["Up", "Enter"]
+    # Gone from the screen, or no focus to read: nothing is typed.
+    assert terminal_tmux.held_message_keys("❯ some prompt", "approve") is None
+    assert terminal_tmux.held_message_keys(HELD_SCREEN.replace("❯", " "), "approve") is None
+    assert terminal_tmux.held_message_keys(HELD_SCREEN, "always") is None
+
+
+def test_approving_a_held_message_types_down_then_enter_into_its_pane(tmp_path):
+    name, typed = _held_pane(tmp_path, HELD_SCREEN)
+    assert terminal_tmux.answer_held_message(name, "approve") is True
+    assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_no_key_reaches_a_pane_the_dialog_has_left(tmp_path):
+    name, typed = _held_pane(tmp_path, "Deliver? no, just a prompt\n")
+    assert terminal_tmux.answer_held_message(name, "approve") is False
+    assert terminal_tmux.answer_held_message("not-a-cockpit-session", "approve") is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == ""
+
+
+def test_a_gone_session_never_answers_for_one_whose_name_it_prefixes(tmp_path):
+    """tmux prefix-matches `-t hai-claude-1` onto the live `hai-claude-10`."""
+    name, typed = _held_pane(tmp_path, HELD_SCREEN)
+    live = "hai-claude-10"
+    terminal_tmux._tmux("rename-session", "-t", name, live)
+    assert terminal_tmux.answer_held_message("hai-claude-1", "approve") is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == "", "the keys landed in the wrong pane"
+    assert terminal_tmux.answer_held_message(live, "approve") is True
+    assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_a_tmux_that_hangs_answers_a_timeout_instead_of_raising(tmp_path, monkeypatch):
+    """A raise here left `_sessions_frame` and ended `_watch_sessions` silently."""
+    fake = tmp_path / "bin" / "tmux"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nexec sleep 5\n")
+    fake.chmod(0o755)
+    # Undone inside the test: the socket fixture's teardown calls the real tmux.
+    with monkeypatch.context() as patched:
+        patched.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+        started = time.monotonic()
+        result = terminal_tmux._tmux("list-sessions", timeout=0.3)
+    assert result.returncode == 124
+    assert time.monotonic() - started < 3
+
+
+def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path, monkeypatch):
+    listing = Path.iterdir
+    # Name order, so the vanished one is met first whatever the filesystem does.
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(sorted(listing(self))))
+    pane = tmp_path / "%1"
+    pane.mkdir()
+    (pane / "a").symlink_to(pane / "missing")
+    (pane / "b").write_text("")
+    assert terminal_tmux.has_subagents("%1", now=time.time(), root=tmp_path) is True

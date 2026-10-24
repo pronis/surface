@@ -1709,7 +1709,7 @@ class Handler(BaseHTTPRequestHandler):
                 ).encode(), mask=False)
             if isinstance(msg.get("paste_image"), dict):
                 # Real refusal/save logic is terminal.py's, already proven in
-                # tests/test_terminal.py; this fake only has to remember it
+                # tests/test_terminal_serve.py; this fake only has to remember it
                 # arrived, so the coding-mode leg can assert the page actually
                 # sent one rather than silently pasting the image as text.
                 with TERMINAL_LOCK:

@@ -1,10 +1,17 @@
 import os
+import socket
+import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
 
 from hai_surface import agent_spend, dnd, inbox, morning, talks
 from hai_surface.handlers import inbox as inbox_area
+from hai_surface.terminals import records as terminal_records
+from hai_surface.terminals import table as terminal_table
+from hai_surface.terminals import tmux as terminal_tmux
+from tests.support.terminal_kit import TABLE
 
 # A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
 # test windows would otherwise wake a suspended NVIDIA card (2026-10-16).
@@ -77,3 +84,35 @@ def inbox_in_tmp(monkeypatch, tmp_path):
         raise RuntimeError("no local model in the suite")
 
     monkeypatch.setattr(inbox, "chat", no_model)
+
+
+# The terminal tests' isolation, asked for by name (a file's `pytestmark`), never autouse:
+# an autouse tmux socket would start a server for every test in the suite.
+@pytest.fixture
+def _terminal_state(monkeypatch, tmp_path):
+    """The record of what was open is a real file in the composition root; no
+    test may write there, and each one starts with nothing remembered."""
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
+
+
+@pytest.fixture
+def _tmux_test_socket(monkeypatch):
+    """Every test's tmux traffic goes to a socket of its own, never `-L hai`,
+    so a bug here can never reach, or need to clean up, a real session. tmux
+    keeps no state between sessions with different `-L` names, so a random
+    one per test is also test isolation for free."""
+    name = f"hai-test-{uuid.uuid4().hex[:10]}"
+    monkeypatch.setattr(terminal_tmux, "TMUX_SOCKET", name)
+    yield
+    subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5)
+    # tmux 3.4 leaves the socket file behind a killed server; one per test adds up.
+    tmux_dir = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
+    (tmux_dir / name).unlink(missing_ok=True)
+
+
+@pytest.fixture
+def table(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    return terminal_table.load_table(path)

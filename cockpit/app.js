@@ -46,6 +46,7 @@ const PREVIEW = 140;
 const ROW_CAP = 300;
 const MAX_ROWS = 300;
 const MAX_SENSES = 50;
+const MAX_CHAT = 40; // messages a turn carries as context; the gateway's snapshot is the whole transcript
 const MAX_PANELS = 20;
 const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 
@@ -1593,8 +1594,9 @@ el.composeForm.onsubmit = (e) => {
   e.preventDefault();
   const text = el.composeInput.value.trim();
   if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
-  model.chatMessages.push({ role: "user", content: text });
-  socket.send(JSON.stringify({ type: "chat", messages: model.chatMessages }));
+  // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,
+  // the same way a turn typed on the avatar page reaches this history.
+  socket.send(JSON.stringify({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] }));
   el.composeInput.value = "";
 };
 
@@ -2071,7 +2073,7 @@ function handle(ev) {
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,
       // never from whatever the client happened to send itself meanwhile.
-      model.chatMessages = (ev.messages || []).map((m) => ({ role: m.role, content: m.content }));
+      model.chatMessages = (ev.messages || []).slice(-MAX_CHAT).map((m) => ({ role: m.role, content: m.content }));
       transcriptReset(ev.messages || []);
       break;
     case "ACTIVITY_SNAPSHOT":
@@ -2140,13 +2142,16 @@ function handle(ev) {
       break;
     }
     case "TEXT_MESSAGE_END": {
-      // Folded into model.chatMessages so the next turn carries this reply as
-      // context — the gateway's own MESSAGES_SNAPSHOT is still the resync truth.
-      // The user's own turn is already in there (pushed on submit), so only an
-      // assistant bubble needs folding in here.
+      // Folded into model.chatMessages by role, so the next turn carries what the feed
+      // shows: this reply, and a user turn typed anywhere (the avatar page's echo too).
+      // A replayed one is in the MESSAGES_SNAPSHOT that precedes it already.
       const bubble = msgNodes.get(ev.messageId);
-      if (bubble && !bubble.classList.contains("msg-user")) {
-        model.chatMessages.push({ role: "assistant", content: bubble.textContent });
+      if (bubble && !ev.replay) {
+        model.chatMessages.push({
+          role: bubble.classList.contains("msg-user") ? "user" : "assistant",
+          content: bubble.textContent,
+        });
+        model.chatMessages.splice(0, model.chatMessages.length - MAX_CHAT);
       }
       break;
     }

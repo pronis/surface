@@ -29,6 +29,7 @@ const $ = (id) => document.getElementById(id);
 let socket = null;
 let backoff = 500;
 const chat = [];
+const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as context
 
 /* What the box is doing, as a stack rather than a value: a tool call finishing
    reveals the step still running underneath, where a single slot would report
@@ -222,6 +223,7 @@ function openNotice(notice) {
    owner's own turn back on its own id, and the two must not overwrite each
    other's text mid-sentence. */
 const said = new Map();
+const roles = new Map(); // message id -> user | assistant, for the history fold
 
 function handle(ev) {
   switch (ev.type) {
@@ -271,6 +273,7 @@ function handle(ev) {
       break;
     case "TEXT_MESSAGE_START":
       said.set(ev.messageId, "");
+      roles.set(ev.messageId, ev.role === "user" ? "user" : "assistant");
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const text = (said.get(ev.messageId) || "") + (ev.delta || "");
@@ -278,6 +281,19 @@ function handle(ev) {
       showSaid(text);
       break;
     }
+    case "TEXT_MESSAGE_END":
+      // Fold the finished message into the history by role, as the cockpit does; a replayed
+      // one is already in the MESSAGES_SNAPSHOT before it. The entries go so `said` stays small.
+      if (said.has(ev.messageId) && !ev.replay) {
+        chat.push({ role: roles.get(ev.messageId), content: said.get(ev.messageId) });
+        chat.splice(0, chat.length - MAX_CHAT);
+      }
+      said.delete(ev.messageId);
+      roles.delete(ev.messageId);
+      break;
+    case "MESSAGES_SNAPSHOT":
+      chat.splice(0, chat.length, ...(ev.messages || []).slice(-MAX_CHAT).map((m) => ({ role: m.role, content: m.content })));
+      break;
     case "dnd":
       showDnd(ev.on);
       break;
@@ -524,8 +540,8 @@ function connect() {
    would show it twice. */
 function say(text) {
   if (!text || !socket || socket.readyState !== WebSocket.OPEN) return false;
-  chat.push({ role: "user", content: text });
-  socket.send(JSON.stringify({ type: "chat", messages: chat }));
+  // Not pushed: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END.
+  socket.send(JSON.stringify({ type: "chat", messages: [...chat, { role: "user", content: text }] }));
   return true;
 }
 

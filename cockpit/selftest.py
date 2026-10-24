@@ -4094,11 +4094,13 @@ def main() -> int:
         if not desc_at:
             return fail("the jobs panel's description is not on the Setup page")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=desc_at["x"], y=desc_at["y"])
-        hovered = cdp.evaluate("getComputedStyle(document.querySelector('#jobs-list .job-desc')).whiteSpace")
+        hovered = cdp.evaluate("getComputedStyle(document.querySelector('#jobs-list .job-desc'))"
+                               ".whiteSpace")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
         if (desc_at["wrap"], hovered) != ("nowrap", "normal"):
-            return fail(f"hovering a job did not unfold its description: {desc_at['wrap']} -> {hovered}")
+            return fail(f"hovering a job did not unfold its description: "
+                        f"{desc_at['wrap']} -> {hovered}")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(

@@ -277,9 +277,25 @@ def _unfold(text: str) -> list[str]:
 
 
 def _prop(line: str) -> tuple[str, dict[str, str], str]:
-    head, _, value = line.partition(":")
-    name, *params = head.split(";")
-    return name.upper(), dict(p.split("=", 1) for p in params if "=" in p), value
+    # A quoted parameter value (TZID="(UTC+01:00) Brussels") may hold ':' and ';'.
+    cuts, quoted = [], False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif not quoted and ch in ";:":
+            cuts.append(i)
+            if ch == ":":
+                break
+    if not cuts or line[cuts[-1]] != ":":
+        return "", {}, ""
+    parts, start = [], 0
+    for i in cuts:
+        parts.append(line[start:i])
+        start = i + 1
+    name, *params = parts
+    return (name.upper(),
+            dict((k, v.strip('"')) for k, v in (p.split("=", 1) for p in params if "=" in p)),
+            line[start:])
 
 
 def _stamp(value: str, params: dict[str, str]) -> tuple[datetime, bool]:

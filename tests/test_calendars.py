@@ -241,3 +241,14 @@ def test_monthly_bymonthday_takes_a_list_and_negative_days():
     days = [date(2026, 11, n) for n in (1, 2, 15, 29, 30)]
     got = _parsed("FREQ=MONTHLY;BYMONTHDAY=1,15,-1", days)
     assert [d for d, t in got.items() if "R" in t] == ["2026-11-01", "2026-11-15", "2026-11-30"]
+
+
+def test_a_quoted_tzid_holding_a_colon_still_parses():
+    body = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:w\n"
+            'DTSTART;TZID="(UTC+01:00) Brussels; Paris":20261024T090000\n'
+            'DTEND;TZID="(UTC+01:00) Brussels; Paris":20261024T100000\n'
+            "SUMMARY:Windows zone\nEND:VEVENT\nEND:VCALENDAR\n")
+
+    got = calendars.parse(body, [date(2026, 10, 24)])[date(2026, 10, 24)]
+
+    assert [(e["title"], e["start"]) for e in got] == [("Windows zone", "09:00")]

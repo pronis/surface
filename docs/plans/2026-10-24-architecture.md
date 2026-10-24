@@ -11,8 +11,12 @@ Every chunk keeps behaviour: the same frames on the socket, the same pages,
 the same checks passing. A chunk changes files no other chunk touches, lands
 one logical step per commit with a pathspec, and runs its own tests before
 the gate (`./.conductor-check`, unsandboxed; nothing is committed while it
-runs). The window is changed only in a git worktree (`hai-window.service`
-runs this checkout) and tested only through the xvfb launchers.
+runs). Every chunk from 1b on is made in a git worktree and merged `--no-ff`:
+`hai-window.service` and `hai-surface.service` both run this checkout live,
+and git_sync restarts a unit on every commit, so an agent's half-written
+`gateway.py` took the gateway down for 23 s on 2026-10-24 (the restart after
+chunk S loaded it mid-edit). The window is tested only through the xvfb
+launchers.
 
 ## S. The shell gate covers custom terminals too
 
@@ -160,6 +164,10 @@ most code that runs live and gains only testability.
 
 ## Status
 
+- 1a: done (`a760858`). `onStatus("live")` now fires before `onOpen`, so the
+  cockpit's `layout` ask follows the live event; nothing reads the order.
+- 2a: done (`de4fb62`). 88 kinds, 49 cockpit-only, 3 any; eleven inner
+  checks stay in methods that tests or other code call directly.
 - S: done. `sh -c '...'` stays allowed: the help page documents it for pipes
   and static pages and the socket test freezes one; only a shell with no
   `-c` script (`bash`, `zsh -l`, `sh -i`) is gated.

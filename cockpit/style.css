@@ -87,7 +87,7 @@ header::after {
 }
 h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
 }
 /* The title's dot is the whole box's health, not just the socket's: green when
    the link is live, every part is wired and install.sh has finished here; amber

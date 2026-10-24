@@ -385,7 +385,21 @@ LIBRARY_INDEX = {"tabs": [
 PAGE_VIEW = {
     "id": "blueprint", "editable": True, "path": "/tmp/hai-os-blueprint.html",
     "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "html",
-    "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>",
+    # The same shape as the blueprint's "Open the details" links and bridge
+    # (docs/hai-os-blueprint.html `docLinks`): a link carrying a library id,
+    # and a click on it posting {hai: 'doc', id} to the parent when framed.
+    "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>"
+            "<a data-doc=\"soul\" href=\"../SOUL.md\" style=\"position:fixed;left:0;top:0;"
+            "width:240px;height:60px;display:block;background:#fff\">SOUL.md</a>"
+            "<script>document.addEventListener('click',e=>{const a=e.target.closest('a[data-doc]');"
+            "if(!a||window.parent===window)return;e.preventDefault();"
+            "window.parent.postMessage({hai:'doc',id:a.dataset.doc,title:a.textContent},'*');});"
+            "</script>",
+}
+HANDBOOK_VIEW = {
+    "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
+    "title": "HAI OS — Documentation", "max_chars": 0, "drift": False, "kind": "html",
+    "text": "<!DOCTYPE html><title>HAI OS</title><h1>What HAI OS is</h1>",
 }
 PROSPECT_VIEW = {
     "id": "prospect", "editable": True, "path": "/tmp/prospect.toml",
@@ -402,7 +416,7 @@ RESEARCH_DOC_VIEW = {
     "title": "Research", "max_chars": 0, "drift": False, "kind": "markdown",
     "text": "# Research\n\nA web question becomes a page of cited claims.\n",
 }
-LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
+LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW, "handbook": HANDBOOK_VIEW,
                  "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
                  "research": RESEARCH_DOC_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
@@ -3239,6 +3253,32 @@ def main() -> int:
         page_box = cdp.evaluate(reader_box)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
             return fail(f"an HTML page did not open full window: {page_box}")
+        # A page's own link to a library entry opens it; a message from anywhere
+        # but the frame does not (the frame's origin is opaque, so this is the
+        # only check the cockpit can make).
+        reader_title = "document.getElementById('reader-title').textContent"
+        cdp.evaluate("window.postMessage({hai: 'doc', id: 'claude'}, '*')")
+        time.sleep(0.5)
+        if cdp.evaluate(reader_title) != "HAI OS — Blueprint":
+            return fail("a forged doc message from the cockpit's own window opened a file")
+        frame_at = cdp.evaluate("(() => { const r = document.querySelector('#reader-body iframe')"
+                                ".getBoundingClientRect(); return {x: r.left, y: r.top}; })()")
+        cdp.click(frame_at["x"] + 60, frame_at["y"] + 30)
+        opened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "SOUL.md", 5)
+        if opened != "SOUL.md":
+            return fail(f"a details link inside the page did not open its entry: {opened!r}")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        if missed:
+            return fail(missed)
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-row", "Blueprint")),
+                       lambda v: v == "", 5)
+        if missed:
+            return fail(missed)
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5) != "HAI OS — Blueprint":
+            return fail("the blueprint did not reopen after its link was followed")
+        page_box = cdp.evaluate(reader_box)
+        if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
+            return fail(f"the reopened page did not fill the window: {page_box}")
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
         if missed:
             return fail(missed)
@@ -3249,6 +3289,23 @@ def main() -> int:
         index_box = cdp.evaluate(reader_box)
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")
+
+        # The name top left is the way to the introduction, before any panel.
+        cdp.evaluate("document.getElementById('link').click()")
+        intro = until(lambda: cdp.evaluate(
+            "(() => { const f = document.querySelector('#reader-body iframe'); return {"
+            "title: document.getElementById('reader-title').textContent,"
+            "drawn: !!f && f.srcdoc.includes('What HAI OS is')}; })()"),
+            lambda v: v.get("drawn"), 5)
+        if not intro or intro.get("title") != "HAI OS — Documentation":
+            return fail(f"the hai title did not open the documentation page: {intro}")
+        if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
+            return fail("the hai title does not say it opens anything")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        if missed:
+            return fail(missed)
+        if not until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5):
+            return fail("back from the documentation page did not return to the library")
 
         # A CLAUDE.md renders as prose first, and Edit is the way to write it.
         missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "Instructions"))

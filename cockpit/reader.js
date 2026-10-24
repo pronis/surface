@@ -366,6 +366,15 @@ export function renderDocPage(host, text) {
   host.replaceChildren(frame);
   // A page was laid out for a screen, not for an overlay's box.
   host.closest("dialog")?.classList.add("full");
+  // The page's one way back in: a link carrying a library id asks for that
+  // entry. Only this frame's own window is heard; the listener outlives the
+  // frame only until the next message, which finds it gone.
+  const onDoc = (e) => {
+    if (!frame.isConnected) { window.removeEventListener("message", onDoc); return; }
+    if (e.source !== frame.contentWindow || e.data?.hai !== "doc" || typeof e.data.id !== "string") return;
+    document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id) } }));
+  };
+  window.addEventListener("message", onDoc);
 }
 
 export function renderLibrary(host, data, onPick, tabId) {

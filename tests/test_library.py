@@ -394,3 +394,23 @@ def test_a_facts_save_without_the_text_it_was_edited_from_is_refused(box):
     with pytest.raises(LibraryError, match="edited from"):
         library.write("facts", "")
     assert stored(box) == before
+
+
+def test_the_blueprint_points_only_at_pages_the_library_has():
+    """The blueprint's "Open the details" links name library ids (`DOCS`/`DOC` in
+    docs/hai-os-blueprint.html) and relative paths. Each id is a manifest entry
+    and each path is a file, so a renamed page fails here, not under a click."""
+    import re
+    page = (Path(__file__).parents[2] / "docs" / "hai-os-blueprint.html").read_text()
+    docs_line = re.search(r"^const DOCS = (\{.*\});$", page, re.M)
+    doc_block = re.search(r"^const DOC = \{.*?\n\};$", page, re.M | re.S)
+    assert docs_line and doc_block, "the blueprint lost its DOCS or DOC table"
+    used = set(re.findall(r"'([a-z-]+)'", docs_line.group(1)))
+    entries = dict(re.findall(r"'?([a-z-]+)'?:\['[^']*','([^']+)'\]", doc_block.group(0)))
+    assert len(used) > 15 and len(entries) > 15, "the tables are nearly empty: the markup changed shape"
+    ids = {e.id for e in library.MANIFEST}
+    assert sorted(used - ids) == [], "blueprint docs ids the library lacks"
+    assert sorted(used - set(entries)) == [], "blueprint docs ids with no title and path"
+    docs_dir = Path(__file__).parents[2] / "docs"
+    missing = sorted(p for p in entries.values() if not (docs_dir / p).is_file())
+    assert missing == [], f"blueprint doc paths that are not files: {missing}"

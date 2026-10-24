@@ -249,6 +249,7 @@ function renderLight() {
     !model.setup || model.setup.error ? null
       : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
         : "install.sh has finished here",
+    "click: what HAI OS is",
   ].filter(Boolean).join(" · ");
 }
 
@@ -1216,6 +1217,9 @@ function openGoverning(entry) {
 }
 
 $("avatar-canvas")?.addEventListener("click", () => openLibrary());
+// The name top left opens the introduction: what the box is, before any panel.
+el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: "HAI OS — Documentation",
+  blurb: "What the box is and how its parts fit" }));
 // A file's way back is to the tab it is listed under, not the index's first.
 const tabOf = (id) => libraryIndex?.tabs.find((t) =>
   t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;

@@ -55,6 +55,19 @@ def test_workarea_subtracts_the_reserved_zone_and_scales_down():
     assert "hl.get_active_monitor()" in run.calls[0][-1]
 
 
+def test_a_timeout_is_told_from_a_refusal_so_placement_can_ask_again():
+    def wedged(cmd, **_):
+        raise subprocess.TimeoutExpired(cmd, 3)
+
+    for call in (lambda: hypr.workarea(run=wedged), lambda: hypr.geometry(1, "t", run=wedged)):
+        with pytest.raises(hypr.HyprTimeout):
+            call()
+    assert issubclass(hypr.HyprTimeout, hypr.HyprError)  # every old handler still catches it
+    with pytest.raises(hypr.HyprError) as refused:
+        hypr.workarea(run=FakeRun(stdout="error: no monitor"))
+    assert not isinstance(refused.value, hypr.HyprTimeout)
+
+
 def test_a_monitor_index_picks_that_monitor_one_based_in_lua():
     run = FakeRun(stdout="1536 0 1536 864")
     hypr.workarea(1, run=run)

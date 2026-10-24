@@ -1084,7 +1084,7 @@ def main(argv=None):
                     return False
             except hypr.HyprError as exc:
                 print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
-                return False
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
                 print("hai-window: hyprland never mapped the window", file=sys.stderr)
                 return False
@@ -1257,7 +1257,7 @@ def main(argv=None):
                         return False
             except hypr.HyprError as exc:
                 print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
-                return False
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
                 print("hai-window: hyprland never mapped the notification stack", file=sys.stderr)
                 return False

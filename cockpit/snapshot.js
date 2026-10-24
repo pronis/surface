@@ -17,6 +17,9 @@
   // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
   const token = () => window.haiToken || window.haiStore.get("hai.token") || "";
   const $ = (id) => document.getElementById(id);
+  // Snapshot text is data: a link it names is drawn only for a scheme the page would let leave
+  // (the siblings' guard, prospects.js and morning.js).
+  const safeHref = (href) => /^(https?|obsidian):\/\//i.test(String(href));
 
   const node = (tag, cls, text) => {
     const el = document.createElement(tag);
@@ -43,7 +46,7 @@
       for (const [cls, value, href, hover] of cells(item)) {
         const td = node("td", cls);
         if (hover) td.title = hover;
-        if (href) {
+        if (href && safeHref(href)) {
           const a = node("a", null, value);
           a.href = href;
           td.append(a);
@@ -210,7 +213,7 @@
       };
       const noteCell = (x) => {
         const a = node("a", "note-link", x.note);
-        a.href = x.href;
+        if (safeHref(x.href)) a.href = x.href;
         a.onclick = open(x.note, x.href);
         return a;
       };

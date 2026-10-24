@@ -17,6 +17,7 @@ is one click from running whatever its scheme opens.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -25,7 +26,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
-from . import agenda, notes
+from . import agenda, notes, statefile
 
 LINKS_ENV = "HAI_MORNING_LINKS"
 #: The view of the clippings, written beside them on first read.
@@ -223,7 +224,10 @@ def links() -> list[dict]:
         view = where / VIEW
         if not view.exists():
             # A view he edits in Obsidian is his from then on: written once, never again.
-            view.write_text(BASE.format(folder=where.name), encoding="utf-8")
+            # Whole or not at all (a half file would count as his edit), and a vault
+            # that cannot be written costs the view, never the row.
+            with contextlib.suppress(OSError):
+                statefile.write_text(view, BASE.format(folder=where.name))
         # The notes steering the jobs open in the cockpit's library, where they save.
         if (where / "Profile").is_dir():
             out.append({"label": "Sources", "library": "instructions"})

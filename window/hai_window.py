@@ -38,6 +38,7 @@ import socket
 import subprocess
 import sys
 import threading
+import traceback
 import urllib.parse
 
 # Run as a script, `window/` is already sys.path[0]; loaded any other way
@@ -160,6 +161,41 @@ def checkout_head():
     return out.stdout.strip()
 
 
+def guarded(fn, keep):
+    """`fn` as a GLib source callback that answers `keep` whatever `fn` does: a callback
+    that raises is removed from the loop silently, which left the window deaf to SIGUSR1."""
+    def run():
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - the boundary of a main-loop source
+            traceback.print_exc()
+        return keep
+    return run
+
+
+def coalesced(schedule, run):
+    """A `request()` that has `schedule` queue `run` once however often it is called until
+    `run` starts: a burst of compositor events must not queue a main-loop call each."""
+    pending = {"on": False}
+
+    def once():
+        pending["on"] = False  # before the work, so an event during it asks again
+        return run()
+
+    def request():
+        if not pending["on"]:
+            pending["on"] = True
+            schedule(once)
+
+    return request
+
+
+def head_moved(now, loaded):
+    """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
+    (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
+    return bool(now) and now != loaded
+
+
 def derive_cockpit_url(avatar_url):
     """The cockpit URL on the same server as `avatar_url`, if any.
 
@@ -178,8 +214,11 @@ def derive_cockpit_url(avatar_url):
     return None
 
 
-def token_script(token):
+def token_script(token, origins):
     """Page script handing the cockpit token over as `window.haiToken`, or None.
+
+    Only a page whose `location.origin` is one of `origins` (`own_origin` form) gets
+    it: WebKit's URL patterns ignore the port, so the pattern is only a prefilter.
 
     The gateway takes the token as the socket's first frame, and a browser
     cannot set a header on a WebSocket, so the page needs the token itself.
@@ -188,11 +227,49 @@ def token_script(token):
     to the journal, so the token showed up in the journal. A missing token
     hands nothing: an empty one would sign the socket in as nobody.
     """
-    return f"window.haiToken = {json.dumps(token)};" if token else None
+    if not token:
+        return None
+    return (f"if ({json.dumps(sorted(origins))}.includes(location.origin)) "
+            f"window.haiToken = {json.dumps(token)};")
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def own_origin(uri):
+    """`scheme://host[:port]` of `uri`, as a page's `location.origin` spells it (a default
+    port left out), or None when `uri` names no host."""
+    try:
+        parts = urllib.parse.urlsplit(uri or "")
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not host:
+        return None
+    host = f"[{host}]" if ":" in host else host
+    port = f":{port}" if port and port != DEFAULT_PORTS.get(parts.scheme) else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+def navigation_verdict(uri, origins):
+    """What the orb's and the cockpit's views do with a navigation to `uri`: "allow" for
+    this window's own origins (and `about:`/`blob:`, which a srcdoc or error page uses),
+    "external" for a link the default browser may open, else "block".
+
+    A page navigated away to would keep the `hai` message handler and the microphone.
+    """
+    if (urllib.parse.urlsplit(uri or "").scheme.lower() in ("about", "blob")
+            or own_origin(uri) in origins):
+        return "allow"
+    return "external" if external_url(uri) else "block"
 
 
 def own_pages(*urls):
-    """WebKit URL patterns for the hosts this window's own pages come from."""
+    """WebKit URL patterns for the hosts this window's own pages come from.
+
+    The port is dropped because WebKit's pattern syntax has none: this only narrows
+    where the token script runs, the script itself checks the exact origin.
+    """
     hosts = {urllib.parse.urlsplit(u)[:2] for u in urls if u}
     return sorted(f"{scheme}://{host.rsplit(':', 1)[0]}/*" for scheme, host in hosts)
 
@@ -734,9 +811,16 @@ def main(argv=None):
     if visual is not None:
         win.set_visual(visual)
 
-    def on_permission(_view, request):
+    page_origins = {own_origin(u) for u in (
+        args.url, args.cockpit_url or derive_cockpit_url(args.url))} - {None}
+
+    def on_own_page(view):
+        """Whether the view now shows one of this window's own pages."""
+        return own_origin(view.get_uri()) in page_origins
+
+    def on_permission(view, request):
         """Grant capture to our own page, refuse everything else explicitly."""
-        if isinstance(request, WebKit2.UserMediaPermissionRequest):
+        if isinstance(request, WebKit2.UserMediaPermissionRequest) and on_own_page(view):
             request.allow()
         else:
             request.deny()
@@ -759,22 +843,39 @@ def main(argv=None):
         ctx.initialize_notification_permissions(
             [WebKit2.SecurityOrigin.new_for_uri(other_base)] if other_base else [], [])))
 
+    def launch_external(uri):
+        if not uri:
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+        except GLib.Error as exc:
+            print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+
     def on_policy(_view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""
         if kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
             return False
-        uri = external_url(decision.get_navigation_action().get_request().get_uri())
-        if uri:
-            try:
-                Gio.AppInfo.launch_default_for_uri(uri, None)
-            except GLib.Error as exc:
-                print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+        launch_external(external_url(decision.get_navigation_action().get_request().get_uri()))
         decision.ignore()
         return True
 
-    # Only on this window's own hosts and only in the top frame, so neither a
-    # page navigated away to nor a frame inside the cockpit can read the token.
-    hand_token = token_script(read_token(args.token_file))
+    def on_view_policy(view, decision, kind):
+        """`on_policy` for the orb and the cockpit, which stay on this window's own origins."""
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            uri = decision.get_navigation_action().get_request().get_uri()
+            verdict = navigation_verdict(uri, page_origins)
+            if verdict == "allow":
+                return False
+            if verdict == "external":
+                launch_external(uri)
+            decision.ignore()
+            return True
+        return on_policy(view, decision, kind)
+
+    # The script runs only in the top frame and only where `location.origin` is one of
+    # this window's own, so neither a frame inside the cockpit nor a page on another
+    # port of the same host (the pattern below ignores ports) can read the token.
+    hand_token = token_script(read_token(args.token_file), sorted(page_origins))
     token_pages = own_pages(args.url, args.cockpit_url or derive_cockpit_url(args.url))
 
     def make_view():
@@ -795,7 +896,7 @@ def main(argv=None):
         # a script error) goes to stdout and from there to the unit's journal.
         view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
         view.connect("permission-request", on_permission)
-        view.connect("decide-policy", on_policy)
+        view.connect("decide-policy", on_view_policy)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         return view
 
@@ -996,7 +1097,7 @@ def main(argv=None):
                     return False
             except hypr.HyprError as exc:
                 print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
-                return False
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
                 print("hai-window: hyprland never mapped the window", file=sys.stderr)
                 return False
@@ -1041,6 +1142,8 @@ def main(argv=None):
                 win.show()
         return False
 
+    follow_soon = coalesced(GLib.idle_add, follow_fullscreen)
+
     def uncover():
         """Out of the way of a card's click: the fullscreen window steps down,
         and its `fullscreen` event shows the avatar again (`follow_fullscreen`)."""
@@ -1055,7 +1158,7 @@ def main(argv=None):
         try:
             for name in hypr.events():
                 if name in hypr.FULLSCREEN_EVENTS:
-                    GLib.idle_add(follow_fullscreen)
+                    follow_soon()
                 elif name == "configreloaded":
                     # A reload rebuilds the bindings from the config files and
                     # drops every one asked for at runtime — and Hyprland
@@ -1167,7 +1270,7 @@ def main(argv=None):
                         return False
             except hypr.HyprError as exc:
                 print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
-                return False
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
                 print("hai-window: hyprland never mapped the notification stack", file=sys.stderr)
                 return False
@@ -1209,9 +1312,10 @@ def main(argv=None):
 
     def drop_card(card):
         toast_text.pop(card, None)
-        if card.get_parent() is not None:
-            stack.remove(card)
-            card.destroy()
+        if card.get_parent() is None:
+            return False  # already gone (a timer after a click): nothing to restack
+        stack.remove(card)
+        card.destroy()
         restack()
         return False
 
@@ -1333,7 +1437,7 @@ def main(argv=None):
     # it: the one surface that reaches him while he is working in another
     # window, with nothing to open first. A toast says a thing once and goes;
     # this one stays until the question is answered anywhere.
-    ask = {"card": None, "widgets": ()}
+    ask = {"card": None, "widgets": (), "id": None, "lines": ()}
 
     def answer_ask(decision, message=""):
         """Hand the answer to the page, which owns the socket and the queue.
@@ -1364,9 +1468,24 @@ def main(argv=None):
             return
         # An agent is blocked on this answer: a hidden window must not hide it.
         summon()
+        if ask["card"] is not None and asked.get("id") is not None and asked["id"] == ask["id"]:
+            # The page reposts the question it is already showing (the queue count moved,
+            # or an answer failed): redraw its lines, keep what was typed and the focus.
+            what, detail, more = ask["lines"]
+            what.set_text(str(asked.get("what") or "a tool call"))
+            detail.set_text(str(asked.get("detail") or ""))
+            detail.set_visible(bool(asked.get("detail")))
+            waiting = int(asked.get("more") or 0)
+            more.set_text(f"{waiting} more waiting" if waiting > 0 else "")
+            more.set_visible(waiting > 0)
+            for widget in ask["widgets"]:
+                widget.set_sensitive(True)  # a failed answer re-raises it with the controls live
+            restack()  # a line may have appeared or gone
+            return
         hide_ask()  # the previous question, answered or superseded
         card = new_card("hai-ask")
-        add_line(card, "what", 1).set_text(str(asked.get("what") or "a tool call"))
+        what = add_line(card, "what", 1)
+        what.set_text(str(asked.get("what") or "a tool call"))
         detail = add_line(card, "detail", 2)
         detail.set_text(str(asked.get("detail") or ""))
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
@@ -1390,6 +1509,7 @@ def main(argv=None):
         stack.pack_start(card, False, False, 0)
         stack.reorder_child(card, 0)  # the one thing here that is waiting on him
         ask["card"], ask["widgets"] = card, (*buttons.get_children(), message)
+        ask["id"], ask["lines"] = asked.get("id"), (what, detail, more)
         notif_win.set_title(ASK_TITLE)
         restack()
 
@@ -1433,6 +1553,8 @@ def main(argv=None):
         # holds the cockpit fullscreen.
         if ui["level"] == 1 and not ui["full"]:
             ui["size"] = (event.width, event.height)
+            # The next open grows to what was dragged, not to the startup size.
+            args.dashboard_size = ui["size"]
             persist_size_soon(ui["size"])
         # The cards are anchored to the orb, not to the screen: dragging the
         # orb across the desktop carries whatever is waiting beside it, rather
@@ -1531,6 +1653,19 @@ def main(argv=None):
         for v in cinny["views"].values():
             v.set_zoom_level(cockpit_view.get_zoom_level())
 
+    def cockpit_stale():
+        return cockpit["state"] != "ready" or head_moved(checkout_head(), loaded_at["cockpit"])
+
+    def load_cockpit(terminal, messages):
+        url = cockpit_url
+        asked = {k: v for k, v in (("terminal", terminal), ("messages", messages)) if v}
+        if asked:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
+        cockpit["state"] = "loading"
+        loaded_at["cockpit"] = checkout_head()
+        cockpit_view.load_uri(url)
+
     def show(level, terminal=None, messages=None):
         """Switch to `level`. The cockpit is loaded by its first open only
         (with `?terminal=` when `terminal` names a tab to select, `?messages=`
@@ -1540,6 +1675,10 @@ def main(argv=None):
         if level == 1 and not cockpit_url:
             return
         if level == ui["level"]:
+            # Already open, but a tab or a Messages route was asked for of a cockpit that
+            # is not loaded (or is stale): load it with the ask, or the click does nothing.
+            if level == 1 and (terminal or messages) and cockpit_stale():
+                load_cockpit(terminal, messages)
             return
         set_full(False)
         ui["level"] = level
@@ -1555,18 +1694,11 @@ def main(argv=None):
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
-            fresh = cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]
+            fresh = cockpit_stale()
             resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
             if fresh:
-                url = cockpit_url
-                asked = {k: v for k, v in (("terminal", terminal), ("messages", messages)) if v}
-                if asked:
-                    sep = "&" if "?" in url else "?"
-                    url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
-                cockpit["state"] = "loading"
-                loaded_at["cockpit"] = checkout_head()
-                cockpit_view.load_uri(url)
+                load_cockpit(terminal, messages)
             else:
                 # The page may still hold a dialog or a focused terminal.
                 cockpit_view.run_javascript(
@@ -1576,7 +1708,7 @@ def main(argv=None):
         else:
             name_project("")  # the orb shows no terminal
             ui["orb"] = orb_edge()
-            stale = checkout_head() != loaded_at["orb"]
+            stale = head_moved(checkout_head(), loaded_at["orb"])
             resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:
@@ -1608,7 +1740,7 @@ def main(argv=None):
         """
         if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
             return
-        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
+        if cockpit_stale():
             show(1, terminal=name)
             return
         show(1)
@@ -1624,7 +1756,7 @@ def main(argv=None):
         if not (isinstance(path, str) and (path.startswith("/") or path == "other:")
                 and cockpit_url):
             return
-        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
+        if cockpit_stale():
             show(1, messages=path)
             return
         show(1)
@@ -1705,8 +1837,8 @@ def main(argv=None):
             def back():
                 minimised["timer"] = None
                 summon()
-                return False
-            minimised["timer"] = GLib.timeout_add(round(args.minimise_minutes * 60000), back)
+            minimised["timer"] = GLib.timeout_add(
+                round(args.minimise_minutes * 60000), guarded(back, False))
 
     def on_window_message(asked):
         if not isinstance(asked, dict):
@@ -1724,7 +1856,7 @@ def main(argv=None):
     # same on every desktop, since it needs neither a compositor nor xdotool.
     GLib.unix_signal_add(
         GLib.PRIORITY_HIGH, signal.SIGUSR1,
-        lambda: (summon() if minimised["on"] else minimise(), True)[1])
+        guarded(lambda: summon() if minimised["on"] else minimise(), True))
 
     def show_dashboard():
         show(1)
@@ -2120,7 +2252,8 @@ def main(argv=None):
         # running (its sockets, its timers) and must not move the window.
         content.connect(
             "script-message-received::hai",
-            lambda manager, message: view is shown() and on_page_message(manager, message))
+            lambda manager, message: (
+                view is shown() and on_own_page(view) and on_page_message(manager, message)))
 
         view.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK

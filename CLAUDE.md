@@ -42,7 +42,7 @@ own rules are in `../CLAUDE.md`.
 
 ## WebKitGTK
 
-- The window hands its pages the cockpit token as `window.haiToken` (a top-frame user script, `hai_window.token_script`), never in a URL: WebKit names the load URL as the source of every console line it writes to the journal.
+- The window hands its pages the cockpit token as `window.haiToken` (a top-frame user script, `hai_window.token_script`), never in a URL: WebKit names the load URL as the source of every console line it writes to the journal. The script assigns it only where `location.origin` is one of the window's own exact origins (WebKit's URL pattern ignores the port), and the orb and cockpit views ignore a navigation to any other origin, answer the `hai` handler and the microphone only on their own (`navigation_verdict`, `on_own_page`).
 - WebKitGTK hands a key the page did not use back to the toplevel, so one press arrives twice; guard a window-level key handler on `event.time`.
 - WebKitGTK keeps a cross-origin frame's localStorage and IndexedDB in memory only: a page whose storage must survive a restart (Cinny) is a top-level view in the same web context, as Messages does (`hai_window.py` `make_cinny`, `chat.js` `place()`; D.81). `window/cinnycheck.py` is its proof.
 - A view whose page failed to load keeps WebKit's error page until something loads it again, and the error page arrives as a second load whose STARTED and FINISHED look clean: judge a load by the main resource's HTTP response (`hai_window.served`), never by the load events. The Messages view retries on its own (`on_cinny_failed`), since the window can start before `hai-cinny`.

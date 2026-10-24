@@ -44,6 +44,10 @@ class HyprError(RuntimeError):
     """hyprctl could not be reached, or answered with an error."""
 
 
+class HyprTimeout(HyprError):
+    """hyprctl did not answer in `TIMEOUT_S`: a busy compositor, worth asking again."""
+
+
 def active(env: dict[str, str] | None = None) -> bool:
     """True when this process is talking to a running Hyprland (so, Omarchy).
 
@@ -60,6 +64,8 @@ def lua(code: str, run=None) -> str:
     run = run or DEFAULT_RUN
     try:
         done = run([HYPRCTL, "repl", code], capture_output=True, text=True, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise HyprTimeout(str(exc)) from exc
     except (OSError, subprocess.SubprocessError) as exc:  # not installed, or wedged
         raise HyprError(str(exc)) from exc
     out = (done.stdout or "").strip()
@@ -221,6 +227,8 @@ def _json(what: str, run=None):
     run = run or DEFAULT_RUN
     try:
         done = run([HYPRCTL, "-j", what], capture_output=True, text=True, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise HyprTimeout(str(exc)) from exc
     except (OSError, subprocess.SubprocessError) as exc:
         raise HyprError(str(exc)) from exc
     if done.returncode != 0:

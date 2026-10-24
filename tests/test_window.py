@@ -145,12 +145,83 @@ def test_a_url_that_is_not_an_avatar_page_derives_nothing():
 def test_the_token_reaches_the_page_as_a_script_not_in_the_url():
     # WebKit names the URL a page loaded with as the source of each console
     # line the window writes to the journal, so `?token=` put the token there.
-    assert hai_window.token_script('ab"c') == 'window.haiToken = "ab\\"c";'
+    script = hai_window.token_script('ab"c', ["http://127.0.0.1:18704"])
+    assert script == ('if (["http://127.0.0.1:18704"].includes(location.origin)) '
+                      'window.haiToken = "ab\\"c";')
 
 
 def test_no_token_hands_the_page_nothing():
     # An empty token would sign the socket in as nobody over a good stored one.
-    assert hai_window.token_script("") is None
+    assert hai_window.token_script("", ["http://127.0.0.1:18704"]) is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_token_script_assigns_only_on_an_exact_origin():
+    # The URL pattern ignores ports, so the script is what keeps another loopback
+    # port (a page the cockpit navigated to, a dev server) from reading the token.
+    script = hai_window.token_script("t0k", ["http://127.0.0.1:18704"])
+
+    def haiToken(origin):
+        js = (f"var location = {{origin: {origin!r}}}, window = {{}}; {script}; "
+              "console.log(window.haiToken)")
+        return subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout.strip()
+
+    assert haiToken("http://127.0.0.1:18704") == "t0k"
+    assert haiToken("http://127.0.0.1:9999") == "undefined"
+    assert haiToken("http://127.0.0.1") == "undefined"
+    assert haiToken("https://127.0.0.1:18704") == "undefined"
+
+
+def test_a_raising_main_loop_callback_is_logged_and_its_source_kept(capsys):
+    def boom():
+        raise RuntimeError("summon failed")
+
+    assert hai_window.guarded(boom, True)() is True  # SIGUSR1's source stays installed
+    assert hai_window.guarded(boom, False)() is False  # a timer still fires once only
+    assert "summon failed" in capsys.readouterr().err
+    assert hai_window.guarded(lambda: None, True)() is True
+
+
+def test_a_burst_of_events_queues_one_main_loop_call():
+    queued, ran = [], []
+    request = hai_window.coalesced(queued.append, lambda: ran.append(1) or False)
+    for _ in range(50):  # a workspace switch
+        request()
+    assert len(queued) == 1
+    assert queued[0]() is False and ran == [1]  # the idle source's value passes through
+    request()  # an event after the work started queues the next one
+    assert len(queued) == 2
+
+
+def test_a_git_failure_is_not_a_moved_head():
+    assert hai_window.head_moved("b" * 40, "a" * 40)
+    assert not hai_window.head_moved("a" * 40, "a" * 40)
+    assert not hai_window.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
+
+
+def test_an_origin_is_spelled_as_a_page_s_location_origin():
+    assert hai_window.own_origin("http://127.0.0.1:18704/avatar/index.html?x=1") == "http://127.0.0.1:18704"
+    assert hai_window.own_origin("http://Example.org:80/") == "http://example.org"
+    assert hai_window.own_origin("https://x.org:443/") == "https://x.org"
+    assert hai_window.own_origin("http://[::1]:8000/") == "http://[::1]:8000"
+    for uri in ("about:blank", "", None, "file:///etc/passwd", "http://x:notaport/"):
+        assert hai_window.own_origin(uri) is None, uri
+
+
+def test_the_orb_and_cockpit_views_stay_on_the_window_s_own_origins():
+    own = {"http://127.0.0.1:18704"}
+    verdict = lambda uri: hai_window.navigation_verdict(uri, own)  # noqa: E731
+    # the cockpit reloaded onto a terminal or Messages, its docs reader's srcdoc, an error page
+    for uri in ("http://127.0.0.1:18704/index.html?terminal=t1", "http://127.0.0.1:18704/",
+                "about:blank", "about:srcdoc", "blob:http://127.0.0.1:18704/abc"):
+        assert verdict(uri) == "allow", uri
+    # another port of the same host is another origin: it would get the handler and the mic
+    assert verdict("http://127.0.0.1:9999/") == "external"
+    assert verdict("https://evil.example/") == "external"
+    assert verdict("obsidian://open?vault=v") == "external"
+    for uri in ("file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "smb://h/s",
+                "", None):
+        assert verdict(uri) == "block", uri
 
 
 def test_the_token_goes_only_to_the_window_s_own_hosts():
@@ -612,3 +683,31 @@ def test_the_title_names_the_focused_terminal_for_activitywatch():
     # The page's words reach the compositor: no control characters, capped length.
     assert hai_window.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
     assert hai_window.window_title("x" * 500) == "x" * hai_window.PROJECT_MAX + " — HAI OS avatar"
+
+
+def test_a_missing_gstreamer_element_is_a_value_error_the_window_survives():
+    # `Gst.ElementFactory.make` answers None without the plugin; the window catches
+    # ImportError and ValueError only, and restart-looped on the AttributeError.
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import music
+music.Gst.init(None)
+real = music.Gst.ElementFactory.make
+music.Gst.ElementFactory.make = lambda name, *a: None if name == "spectrum" else real(name, *a)
+try:
+    music.Music(__import__("pathlib").Path("."), print)
+except ValueError as exc:
+    print("ValueError", exc)
+"""
+    window_dir = str(pathlib.Path(__file__).resolve().parent.parent / "window")
+    # The gates' shared registry (gpu-quiet.sh): a fresh one rescans every plugin and
+    # starts CUDA on a suspended NVIDIA card.
+    registry = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")).expanduser()
+    env = {**os.environ, "VK_LOADER_DRIVERS_DISABLE": "*nvidia*",
+           "GST_REGISTRY": str(registry / "hai-gate" / "gst-registry.bin")}
+    run = subprocess.run(["python3", "-c", code, window_dir], capture_output=True, text=True,
+                         env=env)
+    if "No module named 'gi'" in run.stderr or "Namespace Gst" in run.stderr:
+        pytest.skip("GStreamer typelib not installed")
+    assert run.stdout.startswith("ValueError"), run.stderr

@@ -1566,6 +1566,13 @@ def test_a_table_that_would_not_parse_is_refused_and_the_file_stays(tmp_path, mo
     assert user.read_text() == before
 
 
+@pytest.mark.parametrize("pattern", ["SESSION_RE", "CUSTOM_KEY_RE"])
+def test_a_name_with_a_trailing_newline_is_not_a_name(pattern):
+    good = {"SESSION_RE": "hai-cat-1", "CUSTOM_KEY_RE": "lazy"}[pattern]
+    regex = getattr(terminal, pattern)
+    assert regex.match(good) and regex.match(good + "\n") is None
+
+
 def test_a_gone_session_never_answers_for_one_whose_name_it_prefixes(tmp_path):
     """tmux prefix-matches `-t hai-claude-1` onto the live `hai-claude-10`."""
     name, typed = _held_pane(tmp_path, HELD_SCREEN)

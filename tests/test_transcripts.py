@@ -213,6 +213,10 @@ def test_a_session_id_that_is_not_a_filename_is_refused(stores, session_id):
         transcripts.read("claude-code", session_id)
 
 
+def test_a_session_id_with_a_trailing_newline_is_not_a_filename():
+    assert transcripts.SAFE_ID.match("abc\n") is None
+
+
 def test_an_unknown_agent_reads_nothing(stores):
     with pytest.raises(transcripts.TranscriptError):
         transcripts.read("some-other-agent", "f8503e97")

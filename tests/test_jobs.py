@@ -162,6 +162,8 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"job": "observe", "gates": "afk"},
     {"job": "observe", "min_interval": "7 days"},
     {"job": "observe", "start": "5pm"},
+    {"job": "observe", "min_interval": "30m\n"},
+    {"job": "observe", "start": "17:00\n"},
     {"job": "observe", "start": "24:00"},
     {"job": "observe", "priority": "high"},
     {"job": "observe", "priority": 1.5},

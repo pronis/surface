@@ -57,7 +57,7 @@ def test_one_unreadable_talk_is_skipped_and_logged_not_the_whole_list(caplog):
     assert "ba9876543210.json" in caplog.text and "aaaaaaaaaaaa.json" in caplog.text
 
 
-@pytest.mark.parametrize("bad", ["../../etc/passwd", "", "0123456789AB", "x" * 12])
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "", "0123456789AB", "x" * 12, "0123456789ab\n"])
 def test_an_id_off_the_socket_never_becomes_a_path(bad):
     with pytest.raises(ValueError):
         talks.load(bad)

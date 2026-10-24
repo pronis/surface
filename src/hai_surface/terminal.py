@@ -152,7 +152,7 @@ TMUX_CONF = Path(__file__).resolve().parent.parent.parent / "terminal.tmux.conf"
 # `<key>` is whatever terminals.toml allows, which may itself contain hyphens
 # (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
-SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)$")
+SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)\Z")
 
 #: What every terminal this module opens calls itself. Never inherited: a
 #: systemd user service has no TERM at all, and `tmux attach` under one fails
@@ -251,7 +251,7 @@ OMP_KEYS = frozenset({"omp", "omp-hai"})
 #: — it becomes both a TOML table name and a tmux session-name component
 #: (`SESSION_RE`), so the same shape that keeps a launcher key safe there
 #: keeps one typed in from the cockpit safe here too.
-CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
 
 
 def _expand_home(arg: str) -> str:

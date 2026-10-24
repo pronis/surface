@@ -48,7 +48,7 @@ def new_id() -> str:
 
 def _path(talk_id: str) -> Path:
     # The id arrives off the socket: only our own shape may become a path.
-    if not _ID.match(talk_id):
+    if not _ID.fullmatch(talk_id):
         raise ValueError(f"not a talk id: {talk_id!r}")
     return talks_dir() / f"{talk_id}.json"
 

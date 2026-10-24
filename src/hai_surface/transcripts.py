@@ -39,7 +39,7 @@ HOME = Path.home()
 
 #: A session id is a filename, so it is checked like one: anything with a
 #: separator, a dot-dot or an odd character is refused before it reaches a path.
-SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}\Z")
 #: The tail scanned for a title record, and the head scanned as a fallback.
 #: Claude Code rewrites `ai-title` as the session goes, so the last one is the
 #: current title; oh-my-pi writes its title near the top.

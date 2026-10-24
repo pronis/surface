@@ -230,7 +230,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
             floor = change["min_interval"]
             if floor == "" or floor is None:
                 todo.append((table, "min_interval", None))
-            elif isinstance(floor, str) and _INTERVAL.match(floor):
+            elif isinstance(floor, str) and _INTERVAL.fullmatch(floor):
                 todo.append((table, "min_interval", floor))
             else:
                 raise JobsError("min_interval is one whole number and a unit: 30m, 12h, 7d")
@@ -238,7 +238,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
             at = change["start"]
             if at == "" or at is None:
                 todo.append((table, "start", None))
-            elif isinstance(at, str) and _START.match(at):
+            elif isinstance(at, str) and _START.fullmatch(at):
                 todo.append((table, "start", at))
             else:
                 raise JobsError("start is a local time of day as HH:MM, e.g. 17:00")

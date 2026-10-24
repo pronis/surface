@@ -39,6 +39,7 @@ import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected,
   morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
 import { qs, GATEWAY, DOCTOR, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_RUNS, MAX_CHAT, MAX_PANELS,
   OK_STATUS, $, el, model, text, clip, clock, node, applyPatch, tokensOf, svg } from "./model.js";
+import { send, sendQuiet, link, useLink } from "./wire.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -1147,24 +1148,6 @@ function docButtons(index) {
   }
 }
 
-// Phase 4's editor saves through layout.js, which has no socket of its own.
-// Silent when the gateway is down, deliberately: a save is a background write
-// the owner did not ask to watch, and layout.js keeps the document in memory
-// either way rather than reporting a failure into the reader overlay.
-document.addEventListener("hai:layout-save", (e) => {
-  if (!link.send({ type: "layout.save", layout: e.detail.layout })) return;
-  // A DOM event dispatches synchronously, so the caller reads this back the
-  // moment dispatchEvent returns — that is how layout.js learns whether the
-  // socket was even open, without holding one of its own.
-  e.detail.sent = true;
-});
-
-function send(message) {
-  if (link.send(message)) return true;
-  readerMessage("The gateway is not connected, so this cannot be read here yet.");
-  return false;
-}
-
 // A dot's link, or none: an <a> without href is not a link at all.
 function setHref(a, url) {
   if (url) a.href = url;
@@ -1197,16 +1180,6 @@ function renderTailnet(v) {
   setHref(others, (v.commits || [])[0]?.forgejo);
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
-
-/* `send` answers a dead socket by opening the reader, which is the right answer
-   only for the three things the reader is the destination for — a transcript, a
-   logged run, a note. A press on the research page's own button is not one of
-   them: it has a status line to say so in place, and throwing a full-bleed
-   overlay over the dashboard instead would bury that line under a modal nobody
-   asked for. Same check, no side effect. */
-function sendQuiet(message) {
-  return link.send(message);
-}
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
@@ -1830,7 +1803,7 @@ function setLink(status, why) {
   document.dispatchEvent(new CustomEvent("hai:link", { detail: { status } }));
 }
 
-const link = createLink({
+useLink(createLink({
   url: GATEWAY,
   token: readToken,
   onStatus: setLink,
@@ -1881,7 +1854,7 @@ const link = createLink({
     $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
   },
-});
+}));
 
 function ingestActivity(id, row) {
   model.state.activity[id] = row;

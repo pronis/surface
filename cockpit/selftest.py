@@ -1024,6 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
         "/inbox.js": "inbox.js",
         "/inbox.css": "inbox.css",
         "/chat.js": "chat.js",
+        "/wire.js": "wire.js",
         "/model.js": "model.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",

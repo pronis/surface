@@ -727,7 +727,8 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
      "change": {"type": "branch"}},
     {"id": "skill-20261012T090000-aaaaaaaa", "at": "2026-10-12T09:00:00Z", "host": "box",
      "kind": "skill", "state": "applied", "title": "Skill <b>tea</b>",
-     "why": "Learned from two runs.", "diff": SKILL_DIFF, "change": {"type": "files"}},
+     "why": "Learned from two runs.", "diff": SKILL_DIFF, "change": {"type": "files"},
+     "review": {"junk": True, "text": "Fifty copies of one <i>line</i>, no instructions."}},
 ]}
 PROPOSAL_ACTS: list[tuple[str, str]] = []
 #: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
@@ -5519,8 +5520,10 @@ def main() -> int:
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         small = cdp.evaluate(grow)
         if (big["pressed"] != "true" or big["w"] != big["vw"] or big["h"] != big["vh"]
-                or big["cap"] != "none" or small["pressed"] != "false" or small["w"] >= small["vw"]):
-            return fail(f"the memory review's ⛶ did not fill the page and put it back: {big} {small}")
+                or big["cap"] != "none" or small["pressed"] != "false"
+                or small["w"] >= small["vw"]):
+            return fail(f"the memory review's ⛶ did not fill the page and put it back: "
+                        f"{big} {small}")
         cdp.evaluate("document.getElementById('memory-archive').click()")
         until(lambda: MEMORY_ARCHIVES, bool, 5)
         if MEMORY_ARCHIVES != [["Dentist is tomorrow at nine"]]:
@@ -5538,7 +5541,9 @@ def main() -> int:
             " id: c.dataset.id, kind: c.querySelector('.prop-kind').textContent,"
             " title: c.querySelector('.prop-title').textContent,"
             " buttons: [...c.querySelectorAll('.prop-btn')].map((b) => b.textContent),"
-            " injected: c.querySelectorAll('img, b').length,"
+            " injected: c.querySelectorAll('img, b, i').length,"
+            " review: c.querySelector('.prop-review')?.className,"
+            " reviewText: c.querySelector('.prop-review')?.textContent,"
             " classes: [...c.querySelectorAll('.dl')].map((l) => l.className.replace('dl dl-', '')"
             "  .replace(' dl-extra', '+')),"
             " extraShown: [...c.querySelectorAll('.dl-extra')]"
@@ -5548,6 +5553,9 @@ def main() -> int:
                 or [c["title"] for c in cards] != ["Skill <b>tea</b>", "Merge hai-coder/run-7"]
                 or [c["buttons"] for c in cards] != [["Cancel"], ["Approve", "Reject"]]
                 or any(c["injected"] for c in cards)
+                or cards[0].get("review") != "prop-review junk" or "review" in cards[1]
+                or cards[0].get("reviewText")
+                != "likely junkFifty copies of one <i>line</i>, no instructions."
                 or cards[0]["classes"][:4] != ["file", "file", "hunk", "add"]
                 or cards[0]["classes"][-1] != "del+" or cards[0]["extraShown"]
                 or cards[1]["classes"] != ["hunk", "del", "add"]):

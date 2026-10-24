@@ -4,11 +4,14 @@
      -> {"type":"proposals.list"}
      -> {"type":"proposals.act", id, action:"approve"|"cancel"|"reject"}
      <- CUSTOM proposals.listed {host, proposals:[{id, at, host, kind:"skill"|"page"|"repo"|"code",
-                                  state:"applied"|"pending"|..., title, why, diff}]} | {error}
+                                  state:"applied"|"pending"|..., title, why, diff,
+                                  review?:{text, junk}}]} | {error}
+   `review` is the local model's reading of the change (the work-summary job,
+   proposals.review): one sentence, and junk when it judged the change not worth keeping.
    An applied change is already live and offers Cancel; a pending one is not and offers
    Approve and Reject. Cancel and Reject arm on a first click and run on the second:
    confirm() freezes WebKitGTK. A change from another host that is files or a branch
-   shows no buttons (that box alone can act on it). Title, why and diff are
+   shows no buttons (that box alone can act on it). Title, why, review and diff are
    untrusted text: textContent only, never innerHTML. */
 
 const $ = (id) => document.getElementById(id);
@@ -102,6 +105,12 @@ function card(p, here) {
   const meta = node("div", "prop-meta", `${p.at || ""} · ${p.host || ""}`);
   li.append(top, meta);
   if (p.why) li.append(node("p", "prop-why", p.why));
+  if (p.review) {
+    const review = node("p", p.review.junk ? "prop-review junk" : "prop-review");
+    review.append(node("span", "tag", p.review.junk ? "likely junk" : "local model"),
+      node("span", null, p.review.text));
+    li.append(review);
+  }
   if (p.diff) li.append(diffNode(p.diff));
   const foot = node("div", "prop-foot");
   // proposals.py refuses files and branch changes made on another box.

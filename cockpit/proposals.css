@@ -25,6 +25,10 @@
   color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08);
 }
 .prop-why { margin: 4px 0 0; font-size: var(--fs-2); overflow-wrap: anywhere; }
+/* The local model's reading; amber when it calls the change junk. */
+.prop-review { margin: 4px 0 0; display: flex; gap: 6px; align-items: baseline; font-size: var(--fs-2); color: var(--dim); overflow-wrap: anywhere; }
+.prop-review .tag { flex: none; }
+.prop-review.junk .tag { color: var(--st-impaired); border-color: var(--st-impaired); }
 
 /* A diff as GitHub draws it: added green, removed red, hunk headers muted, file headers bold. */
 .prop-diff { margin-top: 6px; border: 1px solid var(--hair); border-radius: var(--r-s); overflow: hidden; }

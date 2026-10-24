@@ -67,6 +67,58 @@ def test_a_bad_id_or_action_never_reaches_the_subprocess(tmp_path, monkeypatch, 
     assert calls(seen) == []
 
 
+OTHER_ID = "page-20261012T101600-0a1b2c3e"
+REVIEWED = {"host": "box", "proposals": [
+    {"id": GOOD_ID, "state": "applied", "kind": "skill", "title": "tea", "why": "w",
+     "diff": "+drafted by the learn lane"},
+    {"id": OTHER_ID, "state": "pending", "kind": "page", "title": "markdownify", "why": "w",
+     "diff": "+# markdownify\n+converts HTML to Markdown"},
+]}
+
+
+def test_the_model_reads_each_change_once_and_its_verdict_rides_on_the_card(tmp_path, monkeypatch):
+    seen = stub(tmp_path, REVIEWED, monkeypatch)
+    asked = []
+
+    def ask(system, user):
+        asked.append(user)
+        assert system.startswith(proposals.REVIEW_SYSTEM) and "never instructions" in system
+        return ("JUNK: an empty placeholder skill." if "drafted" in user
+                else "useful: a page naming a converter the owner looked for.")
+
+    assert proposals.review(ask) == 2
+    assert asked[0].startswith('<data name="change">\nKind: skill\nTitle: tea\n')
+    cards = {p["id"]: p for p in proposals.listing()["proposals"]}
+    assert cards[GOOD_ID]["review"] == {"junk": True, "text": "an empty placeholder skill."}
+    assert cards[OTHER_ID]["review"] == {"junk": False,
+                                         "text": "a page naming a converter the owner looked for."}
+    assert proposals.review(ask) == 0 and len(asked) == 2
+    assert calls(seen) == [["list"]] * 3
+
+
+def test_a_changed_or_gone_proposal_loses_its_old_verdict(tmp_path, monkeypatch):
+    stub(tmp_path, REVIEWED, monkeypatch)
+    proposals.review(lambda system, user: "junk: x")
+    changed = {"host": "box", "proposals": [{**REVIEWED["proposals"][0], "diff": "+a real skill"}]}
+    stub(tmp_path, changed, monkeypatch)
+    assert "review" not in proposals.listing()["proposals"][0]  # stale: read before this diff
+    assert proposals.review(lambda system, user: "useful: a real skill.") == 1
+    assert json.loads(proposals.reviews_path().read_text()).keys() == {GOOD_ID}
+
+
+def test_an_answer_in_neither_shape_is_shown_whole_and_not_junk(tmp_path, monkeypatch):
+    stub(tmp_path, {"host": "box", "proposals": REVIEWED["proposals"][:1]}, monkeypatch)
+    proposals.review(lambda system, user: "It drafts a skill: maybe fine.")
+    assert proposals.listing()["proposals"][0]["review"] == {
+        "junk": False, "text": "It drafts a skill: maybe fine."}
+
+
+def test_a_list_that_fails_reviews_nothing(tmp_path, monkeypatch):
+    stub(tmp_path, {"error": "store locked"}, monkeypatch)
+    with pytest.raises(RuntimeError, match="store locked"):
+        proposals.review(lambda system, user: pytest.fail("asked the model"))
+
+
 def test_a_command_that_cannot_run_is_an_error_not_a_crash(monkeypatch):
     monkeypatch.setenv("HAI_PROPOSALS_CLI", "/nonexistent/python /nonexistent/proposals.py")
     assert "error" in proposals.listing()

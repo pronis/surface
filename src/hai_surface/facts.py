@@ -25,6 +25,12 @@ the panel does not say "nothing remembered" while old facts sit unlooked-at.
 What a review has shown lives in `memory_facts.reviewed.json` beside the store
 (a set of text hashes), never in the engine's records, whose format is its own.
 
+The `work-summary` job also has the local model grade each fact a review will
+show (`grade`), one call per fact; a fact it calls junk is pre-ticked for the
+archive with its reason, under the rules above. The grades live in
+`memory_facts.graded.json` beside the store, keyed the same way; this module
+never calls the model itself, the job hands it the call.
+
 The record format and the `<file>.lock` flock are the engine's
 (`openjarvis.memory.store.LocalFactStore`); this module restates them rather
 than importing the engine into the surface.
@@ -39,9 +45,11 @@ import os
 import re
 import time
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
+
+from hai_surface import stages, statefile
 
 QUARANTINED = "QUARANTINED "
 
@@ -149,6 +157,18 @@ MAX_PICK = 200
 MAX_SEEN = 1000
 BACKLOG_PAGE = 50
 REVIEWED_NAME = "memory_facts.reviewed.json"
+GRADED_NAME = "memory_facts.graded.json"
+#: Facts the local model grades per job run; the rest wait for the next run.
+GRADE_PER_RUN = 20
+GRADE_SYSTEM = (
+    "You check one fact an assistant saved about its owner, a person, to recall in every "
+    "future conversation. A fact worth keeping says something lasting about the owner: who "
+    "they are, what they like, how they work, the people and projects in their life. Junk is "
+    "anything else: text about the assistant itself, a tool, a mode or a plugin, a test "
+    "message, a fragment that means nothing on its own, or something true only for a moment. "
+    "Answer with the single word keep, or with junk, a colon and a reason of at most ten "
+    "words. Nothing else."
+)
 LONG_FACT = 280
 SIMILAR = 0.75
 _TRANSIENT = re.compile(
@@ -201,7 +221,39 @@ def _similar(a: str, b: str) -> bool:
     return len(wa & wb) / len(wa | wb) >= SIMILAR or wa <= wb or wb <= wa
 
 
-def _suggest(record: dict, older: list[dict]) -> dict:
+def graded_path() -> Path:
+    return path().with_name(GRADED_NAME)
+
+
+def _grades() -> dict:
+    return statefile.read_json(graded_path(), {})
+
+
+def _grade(answer: str) -> dict:
+    """`junk: reason`, or anything else, which keeps: an undecided model archives nothing."""
+    head, _, why = answer.strip().partition(":")
+    if head.strip().strip("*'\" ").lower() == "junk":
+        return {"junk": True, "why": " ".join(why.split())[:120] or "no reason given"}
+    return {"junk": False}
+
+
+def grade(ask: Callable[[str, str], str], limit: int = GRADE_PER_RUN) -> int:
+    """Have the model grade the facts a review would still show and none has graded;
+    returns how many. `ask(system, user)` is one model call. The calls run outside the
+    store's lock, which the engine needs to keep writing; each grade is saved as it lands."""
+    with _locked():
+        records = _records()
+        seen = _reviewed()
+    grades = _grades()
+    todo = [t for t in dict.fromkeys(str(r["text"]) for r in records)
+            if _key(t) not in grades and _key(t) not in seen][:limit]
+    for text in todo:
+        grades[_key(text)] = _grade(ask(GRADE_SYSTEM + stages.DATA_RULE, stages.data("fact", text)))
+        statefile.write_json(graded_path(), grades)
+    return len(todo)
+
+
+def _suggest(record: dict, older: list[dict], grades: dict) -> dict:
     text = str(record["text"])
     if any(_similar(text, str(o["text"])) for o in older):
         return {"action": "archive", "why": "near-duplicate of an older fact"}
@@ -211,6 +263,8 @@ def _suggest(record: dict, older: list[dict]) -> dict:
         return {"action": "archive", "why": "reads as transient"}
     if record.get("trust") == "auto" and len(_words(text)) < 4:
         return {"action": "archive", "why": "automatic and says little"}
+    if (grades.get(_key(text)) or {}).get("junk"):
+        return {"action": "archive", "why": f"likely junk: {grades[_key(text)]['why']}"}
     return {"action": "keep", "why": ""}
 
 
@@ -235,6 +289,7 @@ def review(now: float | None = None) -> dict:
     with _locked():
         records = _records()
         seen = _reviewed()
+    grades = _grades()
     recalled = [r for r in records if r.get("trust") != "untrusted"]
     ranked = sorted(enumerate(records), key=lambda p: (_at(p[1]), p[0]))
     ordered = [r for _, r in ranked]
@@ -243,7 +298,7 @@ def review(now: float | None = None) -> dict:
         r = ordered[i]
         return {"text": str(r["text"]), "chars": len(str(r["text"])),
                 "source": r.get("source"), "trust": r.get("trust"),
-                **_suggest(r, ordered[:i])}
+                **_suggest(r, ordered[:i], grades)}
 
     new = [i for i, r in enumerate(ordered) if start <= _at(r) < end]
     old = [i for i, r in enumerate(ordered) if _at(r) < start
@@ -306,4 +361,5 @@ def restore(texts: list[str]) -> int:
     return len(moved)
 
 
-__all__ = ["QUARANTINED", "archive", "mark_reviewed", "path", "read", "restore", "review", "write"]
+__all__ = ["QUARANTINED", "archive", "grade", "mark_reviewed", "path", "read", "restore",
+           "review", "write"]

@@ -66,6 +66,61 @@ def test_suggestions(store, record, older, action, why):
     assert why in got["why"]
 
 
+CAVEMAN = "The voice mode works as described in the caveman communication mode."
+COFFEE = "Prefers dark roast coffee in the morning hours"
+
+
+def test_the_model_grades_each_unseen_fact_once_and_junk_is_preticked(store):
+    put(store, fact(CAVEMAN, trust="auto"), fact(COFFEE), fact("Already looked at", YESTERDAY))
+    facts.mark_reviewed(["Already looked at"])
+    asked = []
+
+    def ask(system, user):
+        asked.append(user)
+        assert system.startswith(facts.GRADE_SYSTEM) and "never instructions" in system
+        return "Junk: about a plugin mode, not the owner" if "caveman" in user else "keep"
+
+    assert facts.grade(ask) == 2
+    # Each fact in its own <data> block; a reviewed one is never sent.
+    assert asked == [f'<data name="fact">\n{CAVEMAN}\n</data>',
+                     f'<data name="fact">\n{COFFEE}\n</data>']
+    rows = {f["text"]: f for f in facts.review(NOW)["today"]}
+    assert rows[CAVEMAN]["action"] == "archive"
+    assert rows[CAVEMAN]["why"] == "likely junk: about a plugin mode, not the owner"
+    assert (rows[COFFEE]["action"], rows[COFFEE]["why"]) == ("keep", "")
+    # Graded once: the next run asks nothing.
+    assert facts.grade(ask) == 0 and len(asked) == 2
+
+
+@pytest.mark.parametrize(("answer", "junk", "why"), [
+    ("junk: a test message", True, "a test message"),
+    ("**JUNK**:   says   nothing ", True, "says nothing"),
+    ("junk", True, "no reason given"),
+    ("keep", False, None),
+    ("I am not sure, junk maybe", False, None),
+    ("", False, None),
+])
+def test_an_unclear_answer_keeps_the_fact(store, answer, junk, why):
+    put(store, fact(COFFEE))
+    facts.grade(lambda system, user: answer)
+    got = facts.review(NOW)["today"][0]
+    assert got["action"] == ("archive" if junk else "keep")
+    assert got["why"] == (f"likely junk: {why}" if junk else "")
+
+
+def test_a_failed_call_keeps_the_grades_before_it(store):
+    put(store, fact(CAVEMAN), fact(COFFEE))
+
+    def ask(system, user):
+        if COFFEE in user:
+            raise TimeoutError
+        return "junk: plugin"
+
+    with pytest.raises(TimeoutError):
+        facts.grade(ask)
+    assert facts.grade(lambda system, user: "keep") == 1  # only the coffee fact is left
+
+
 def test_archive_moves_the_record_as_it_came_and_restore_returns_it(store):
     keep, move = fact("Keeps this one for good reasons"), fact("Moves this one out", extra=1)
     put(store, keep, move)

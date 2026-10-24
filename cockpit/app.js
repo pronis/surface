@@ -46,6 +46,7 @@ const PREVIEW = 140;
 const ROW_CAP = 300;
 const MAX_ROWS = 300;
 const MAX_SENSES = 50;
+const MAX_RUNS = 200;
 const MAX_CHAT = 40; // messages a turn carries as context; the gateway's snapshot is the whole transcript
 const MAX_PANELS = 20;
 const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
@@ -795,7 +796,12 @@ function amend(key, extra, cls) {
 
 function ledgerRow(runId) {
   let row = model.runs.get(runId);
-  if (!row) { row = { runId, agent: "", status: "running" }; model.runs.set(runId, row); }
+  if (!row) {
+    row = { runId, agent: "", status: "running" };
+    model.runs.set(runId, row);
+    // Oldest first: a long-lived page would otherwise keep, and redraw, every run it ever saw.
+    if (model.runs.size > MAX_RUNS) model.runs.delete(model.runs.keys().next().value);
+  }
   return row;
 }
 
@@ -806,7 +812,17 @@ el.ledger.addEventListener("click", (e) => {
   if (td && !String(getSelection())) td.classList.toggle("open");
 });
 
+/* A reconnect replays one ACTIVITY_* per run, each asking for a redraw of the whole table: the
+   asks are folded into one draw a moment later instead of one table build per row. */
+let ledgerTimer = 0;
 function renderLedger() {
+  if (!ledgerTimer) ledgerTimer = setTimeout(() => { ledgerTimer = 0; drawLedger(); }, 50);
+}
+
+function drawLedger() {
+  // A cell the owner opened stays open across the rebuild.
+  const opened = new Set([...el.ledger.querySelectorAll("td.fold.open")]
+    .map((td) => td.parentNode.dataset.run + ":" + td.cellIndex));
   el.ledger.replaceChildren();
   let tokens = 0;
   let cost = 0;
@@ -823,7 +839,11 @@ function renderLedger() {
       row.cost == null ? "—" : "$" + Number(row.cost).toFixed(4),
     ];
     // run and agent carry free text (a research question): folded to one line, opened by a click.
-    cells.forEach((c, i) => tr.append(node("td", i < 2 ? "fold" : null, c)));
+    cells.forEach((c, i) => {
+      const td = node("td", i < 2 ? "fold" : null, c);
+      if (opened.has(row.runId + ":" + i)) td.classList.add("open");
+      tr.append(td);
+    });
     el.ledger.append(tr);
     if (row.tokens != null) tokens += Number(row.tokens);
     if (row.cost != null) { cost += Number(row.cost); costed = true; }

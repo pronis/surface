@@ -1,0 +1,239 @@
+"""What the allowlist must keep true: only a named launcher runs,
+a custom one is frozen, a shell is gated."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from hai_surface.terminals import table as terminal_table
+from hai_surface.terminals import tmux as terminal_tmux
+from tests.support.terminal_kit import TABLE
+
+pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
+
+
+def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch):
+    """`shell` runs with no allowlist inside it, so it exists in the table
+    only for a run that has deliberately opted in with HAI_TERMINAL_SHELL=1."""
+    path = tmp_path / "terminals.toml"
+    path.write_text('[terminals.shell]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
+
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    assert "shell" not in terminal_table.load_table(path)
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "0")
+    assert "shell" not in terminal_table.load_table(path), 'only "1" may opt in'
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    assert "shell" in terminal_table.load_table(path)
+
+
+def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):
+    """`add_custom` is the cockpit's "+": typing `bash` there must not open the
+    raw shell the shipped `shell` entry is gated for."""
+    path = tmp_path / "terminals.toml"
+    path.write_text('[terminals.omp]\nargv = ["omp"]\ncwd = "~"\n')
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+
+    for argv in (["bash"], ["/usr/bin/zsh", "-l"], ["sh", "-i"]):
+        with pytest.raises(terminal_table.TerminalError, match="HAI_TERMINAL_SHELL"):
+            terminal_table.add_custom_terminal("sh1", "sh1", argv, default_path=path)
+    assert "sh1" not in terminal_table.load_table(path)
+    # Any other program is the owner's own choice, and a shell handed a fixed
+    # script runs only that script: both are what the help page documents.
+    assert "lazygit" in terminal_table.add_custom_terminal(
+        "lazygit", "", ["lazygit"], default_path=path
+    )
+    table = terminal_table.add_custom_terminal(
+        "cat", "", ["sh", "-c", "cat ~/x"], default_path=path
+    )
+    assert "cat" in table
+    pipe = ["bash", "-lc", "ls | head"]
+    assert "pipe" in terminal_table.add_custom_terminal("pipe", "", pipe, default_path=path)
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    assert "sh1" in terminal_table.add_custom_terminal("sh1", "sh1", ["bash"], default_path=path)
+
+
+def test_a_custom_terminal_is_frozen_once_and_never_edited(tmp_path):
+    """The write-then-frozen contract: a second add of the same key is
+    refused rather than replacing the command, and only removing it first
+    opens the name back up."""
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+
+    table = terminal_table.add_custom_terminal(
+        "lazygit", "lazygit", ["/usr/bin/lazygit"], default_path=path
+    )
+    assert table["lazygit"]["argv"] == ["/usr/bin/lazygit"]
+    assert table["lazygit"]["title"] == "lazygit"
+    # The shipped entries are untouched by a custom one landing beside them.
+    assert table["echo"]["argv"][0] == "/bin/sh"
+
+    with pytest.raises(terminal_table.TerminalError, match="already a terminal"):
+        terminal_table.add_custom_terminal(
+            "lazygit", "lazygit", ["/usr/bin/htop"], default_path=path
+        )
+    # The refused second write did not overwrite the file with the new argv.
+    assert terminal_table.load_table(path)["lazygit"]["argv"] == ["/usr/bin/lazygit"]
+
+    with pytest.raises(terminal_table.TerminalError, match="already a terminal"):
+        terminal_table.add_custom_terminal("echo", "echo", ["/usr/bin/true"], default_path=path)
+
+    table = terminal_table.remove_custom_terminal("lazygit", default_path=path)
+    assert "lazygit" not in table
+
+    with pytest.raises(terminal_table.TerminalError, match="not a custom terminal"):
+        terminal_table.remove_custom_terminal("lazygit", default_path=path)
+    with pytest.raises(terminal_table.TerminalError, match="not a custom terminal"):
+        # A shipped entry is never removable through this path.
+        terminal_table.remove_custom_terminal("echo", default_path=path)
+
+    table = terminal_table.add_custom_terminal(
+        "lazygit", "lazygit", ["/usr/bin/htop"], default_path=path
+    )
+    assert table["lazygit"]["argv"] == ["/usr/bin/htop"], "the name is free again once removed"
+
+
+def test_a_custom_terminal_key_is_checked_the_same_way_a_session_name_is(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    for bad in ["Has-Caps", "-leading-dash", "has space", "semi;colon", ""]:
+        with pytest.raises(terminal_table.TerminalError, match="not a valid terminal name"):
+            terminal_table.add_custom_terminal(bad, bad, ["/usr/bin/true"], default_path=path)
+    with pytest.raises(terminal_table.TerminalError, match="needs a command"):
+        terminal_table.add_custom_terminal("empty", "empty", [], default_path=path)
+
+
+def test_a_malformed_table_is_refused_whole(tmp_path):
+    """Half a launcher table is a table nobody can predict by reading it."""
+    bad = tmp_path / "terminals.toml"
+    bad.write_text('[terminals.oops]\nargv = "not a list"\n')
+    with pytest.raises(terminal_table.TerminalError, match="non-empty list"):
+        terminal_table.load_table(bad)
+
+    with pytest.raises(terminal_table.TerminalError, match="no launcher table"):
+        terminal_table.load_table(tmp_path / "absent.toml")
+
+
+def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
+    """The repo's own table, read as the gateway reads it — with `shell`
+    itself dropped, since this run does not opt in to it."""
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    table = terminal_table.load_table()
+    assert set(table) == {
+        "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke", "install",
+        "companions", "openjarvis",
+    }
+    for key, spec in table.items():
+        assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
+        assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
+            f"{key} starts a shell, which makes the launcher table decorative"
+        )
+    # Only the launcher that routes through the composition is handed the token,
+    # and it is handed a variable name — the table never holds a secret.
+    assert [k for k, s in table.items() if s["token_env"]] == ["omp-hai"]
+    assert table["omp-hai"]["token_env"] == "HAI_TOKEN"
+    assert "--profile" in table["omp-hai"]["argv"], (
+        "omp-hai must run in its own profile, or it uses the owner's own providers"
+    )
+    # The metered path covers what the agent says to a model, not what it does
+    # to the machine; the hook is the half that gates its tool calls, and it
+    # fails closed, so losing it here would quietly widen this launcher.
+    assert any(a.startswith("--hook=") for a in table["omp-hai"]["argv"]), (
+        "omp-hai must carry the policy hook, or its tool calls are ungoverned"
+    )
+    # claude-hai is the owner's binary under this composition's configuration alone:
+    # its own settings file, project setting sources only, and no MCP server but the
+    # one this repo declares. Losing any of the three silently makes it a second copy
+    # of `claude` running his setup, which is the entry it exists to be different from.
+    hai_argv = table["claude-hai"]["argv"]
+    assert "claude_hai_settings.json" in " ".join(hai_argv), (
+        "claude-hai must carry its own settings file, or an edit there reaches the owner"
+    )
+    assert hai_argv[hai_argv.index("--setting-sources") + 1] == "project", (
+        "claude-hai must load project settings only, or the owner's user settings load"
+    )
+    assert "--strict-mcp-config" in hai_argv and "--mcp-config" in hai_argv, (
+        "claude-hai must name its MCP config, or the owner's user-scope servers load"
+    )
+    assert table["claude"]["argv"] != hai_argv, "the two Claude launchers start the same way"
+
+    assert not table["omp"]["token_env"], "the plain omp launcher must not get the token"
+    assert not table["claude"]["token_env"], (
+        "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "
+        "the token would route nothing and leak it into a child's environment"
+    )
+    # The setup banner's button starts this one and no argument reaches it from
+    # the page: `install.sh` re-run bare is idempotent, while its own `--trust`
+    # would set the autonomy preset from a click.
+    assert table["install"]["argv"] == [
+        os.path.expanduser("~/Documents/GitHub/hai-os/machine/install/install.sh")
+    ]
+
+
+def test_the_shipped_table_names_no_home_but_this_ones():
+    """No launcher hands a child a path under somebody else's home — wherever in
+    the argument it appears. Three were `--hook=<abs>`, one was `--settings
+    <abs>`, and `omp-hai`'s `--model` carried one inside a routing name, which
+    nothing expands at all. On any checkout but the authoring box that is a tab
+    that opens and vanishes: `claude --settings <missing>` exits before tmux
+    draws it."""
+    table = terminal_table.load_table()
+    assert table, "the shipped table parsed to nothing"
+    home = str(Path.home()) + "/"
+    for key, spec in table.items():
+        for arg in spec["argv"]:
+            at = arg.find("/home/")
+            assert at == -1 or arg[at:].startswith(home), f"{key}: {arg}"
+
+
+def test_a_flag_carrying_a_tilde_path_is_expanded_too():
+    """`Path.expanduser` only looks at the front of a string, which is why the
+    `--hook=` entries could not use `~` before."""
+    home = str(Path.home())
+    assert terminal_table._expand_home("~/x") == f"{home}/x"
+    assert terminal_table._expand_home("--hook=~/x") == f"--hook={home}/x"
+    # Not a path, and a `~` that is not the start of the value: left alone.
+    assert terminal_table._expand_home("--model") == "--model"
+    assert terminal_table._expand_home("hai/~/x") == "hai/~/x"
+
+
+def test_an_emoji_in_a_custom_terminal_title_still_loads(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    table = terminal_table.add_custom_terminal(
+        "lazy", "git 🚀", ["/usr/bin/lazygit"], default_path=path
+    )
+    assert table["lazy"]["title"] == "git 🚀"
+    reread = terminal_table.load_table(path)["lazy"]["title"]
+    assert reread == "git 🚀", "the next connect read it back"
+
+
+def test_a_table_that_would_not_parse_is_refused_and_the_file_stays(tmp_path, monkeypatch):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE)
+    terminal_table.add_custom_terminal("keep", "keep", ["/usr/bin/true"], default_path=path)
+    user = terminal_table._user_table_path(path)
+    before = user.read_text()
+    monkeypatch.setattr(terminal_table, "_render_user_table", lambda terms: "[broken\n")
+    with pytest.raises(terminal_table.TerminalError, match="refusing"):
+        terminal_table.add_custom_terminal("more", "more", ["/usr/bin/true"], default_path=path)
+    assert user.read_text() == before
+
+
+@pytest.mark.parametrize("pattern", ["SESSION_RE", "CUSTOM_KEY_RE"])
+def test_a_name_with_a_trailing_newline_is_not_a_name(pattern):
+    good = {"SESSION_RE": "hai-cat-1", "CUSTOM_KEY_RE": "lazy"}[pattern]
+    owner = {"SESSION_RE": terminal_tmux, "CUSTOM_KEY_RE": terminal_table}[pattern]
+    regex = getattr(owner, pattern)
+    assert regex.match(good) and regex.match(good + "\n") is None
+
+
+def test_a_shell_is_gated_whatever_its_name_in_the_set():
+    """`ksh` is a shell the gate names; `bwrap` is not one (the runs_shell set differs)."""
+    assert terminal_table.reads_commands_interactively(["ksh"])
+    assert not terminal_table.reads_commands_interactively(["bwrap", "--", "/bin/true"])

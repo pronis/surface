@@ -1312,9 +1312,10 @@ def main(argv=None):
 
     def drop_card(card):
         toast_text.pop(card, None)
-        if card.get_parent() is not None:
-            stack.remove(card)
-            card.destroy()
+        if card.get_parent() is None:
+            return False  # already gone (a timer after a click): nothing to restack
+        stack.remove(card)
+        card.destroy()
         restack()
         return False
 

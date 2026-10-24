@@ -1312,7 +1312,7 @@ function setHref(a, url) {
 // names no Forgejo account, so being online does not pick whose.
 function renderTailnet(v) {
   const box = $("tailnet");
-  box.hidden = !v || !!v.error;
+  box.hidden = !v || !!v.error || !v.server || !v.others; // an answer with neither: nothing to draw
   if (box.hidden) return;
   const server = $("tailnet-server"), others = $("tailnet-others");
   const state = (n) => n.online ? "online"
@@ -2261,7 +2261,7 @@ function custom(ev) {
     // Same shape as a dial click: the budget STATE_DELTA behind it repaints
     // the boxes off disk, so a refused number never sits in one looking saved.
     if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
-  } else if (ev.name.startsWith("layout.")) {
+  } else if (ev.name?.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather
     // than as a second connection of its own, the way hai:note already does
@@ -2429,7 +2429,7 @@ function custom(ev) {
     if (value.error) {
       el.modelSelect.disabled = false;
       el.modelSelect.title = value.error;
-      socket.send(JSON.stringify({ type: "models" }));
+      sendQuiet({ type: "models" });
     } else {
       model.models = value;
       renderModels();

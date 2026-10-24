@@ -663,7 +663,9 @@ function renderMail(mail) {
     items.push(li);
   });
   if (!items.length) {
-    items.push(node("li", "empty", offline.length
+    items.push(node("li", "empty", mail?.error
+      ? "Mail could not be read."
+      : offline.length
       ? "Nothing in the inboxes."
       : mail?.profile
         ? "Nothing in the inboxes Thunderbird keeps offline."
@@ -675,6 +677,7 @@ function renderMail(mail) {
   $("mail-synced").textContent = newest ? `fetched ${ago(Date.now() - newest)}` : "";
   $("mail-note").textContent = [
     mailSummary(mail),
+    mail?.error ? `Could not read the mail: ${mail.error}` : "",
     refused.length
       ? `${refused.map((a) => a.name).join(", ")} refused the login: add ${refused.length > 1 ? "them" : "it"} `
         + "again below with a new app password."
@@ -794,6 +797,7 @@ function renderAgenda(today) {
   for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`, e.suggested ? " suggested" : "");
   if (tasks.length) items.push(node("li", "mail-section", "Due"));
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
+  if (today?.error) items.unshift(node("li", "mail-note", `Could not read the calendar: ${today.error}`));
   if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing on the calendar that day." : "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
   renderCalendars(today?.calendars);

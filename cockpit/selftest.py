@@ -4936,6 +4936,9 @@ def main() -> int:
             "  last = rows[rows.length - 1].getBoundingClientRect(),"
             "  under = document.getElementById('suggest-list').getBoundingClientRect();"
             "  return last.height > 0 && last.bottom <= under.top + 1; })(),"
+            # Neither list scrolls on its own: the panel body scrolls the day and the suggestions as one.
+            " agenda_one_scroll: ['agenda-list', 'suggest-list'].every((id) =>"
+            "  getComputedStyle(document.getElementById(id)).overflowY === 'visible'),"
             " weather: document.getElementById('dawn-weather').textContent,"
             " quote_shown: (() => { const q = document.getElementById('direction-quote')"
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
@@ -5081,6 +5084,8 @@ def main() -> int:
             return fail(f"the agenda did not list the day's events and due tasks: {dawn}")
         if not dawn["agenda_whole"]:
             return fail("the agenda's last row is hidden under the suggestions")
+        if not dawn["agenda_one_scroll"]:
+            return fail("the agenda's lists scroll on their own instead of with the panel")
         # The "+" under the agenda opens the form for a calendar HAI OS keeps itself; an add
         # lists it with its host and fetch time, a failed fetch shows its error, and a remove
         # arms on the first click and goes on the second. Reaching each control is graded by

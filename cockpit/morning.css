@@ -201,9 +201,10 @@ body[data-phase="dusk"] .dawn {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
-/* Suggested events (prospects.py): apart from the calendar, each with its answer. */
+/* Suggested events (prospects.py): apart from the calendar, each with its answer.
+   Neither list scrolls on its own: the panel body scrolls the day and the suggestions as one. */
 .agenda #agenda-list { flex: none; overflow: visible; }
-.agenda .suggest-list { flex: 1; min-height: 0; margin-top: 8px; }
+.agenda .suggest-list { flex: none; overflow: visible; margin-top: 8px; }
 .mail-row.suggested .mail-from::after { content: " ✦"; color: rgba(var(--violet), .8); }
 .suggest { position: relative; padding-right: 64px; border-left-color: rgba(var(--violet), .45); }
 .suggest.accepted { padding-right: 36px; }

@@ -15,7 +15,7 @@
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
   // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
-  const token = () => window.haiToken || localStorage.getItem("hai.token") || "";
+  const token = () => window.haiToken || window.haiStore.get("hai.token") || "";
   const $ = (id) => document.getElementById(id);
 
   const node = (tag, cls, text) => {

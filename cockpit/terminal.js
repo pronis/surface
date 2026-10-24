@@ -56,7 +56,7 @@
   const LAST_TAB = "hai.terminal.tab";
   // Session name -> the `since` stamp of the finish last seen on screen.
   const SEEN = "hai.terminal.seen";
-  const seenMap = () => { try { return JSON.parse(localStorage.getItem(SEEN)) || {}; } catch { return {}; } };
+  const seenMap = () => { try { return JSON.parse(window.haiStore.get(SEEN)) || {}; } catch { return {}; } };
   // Once per load: a restore must never pull a tab out from under someone who
   // has already picked one, and `reconcileTabs` runs on every broadcast.
   let restored = false;
@@ -71,7 +71,7 @@
   // Same source app.js reads, and in the same order: this script runs first, so
   // on a `?token=` load localStorage has not been written yet and the query
   // parameter is the only copy — app.js strips it from the URL a moment later.
-  const token = () => window.haiToken || qs.get("token") || localStorage.getItem("hai.token") || "";
+  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
 
   const say = (msg, bad) => {
     status.textContent = msg;
@@ -276,7 +276,7 @@
   // shown, and writing only in `activate` recorded nothing at all for the tab
   // most likely to be the one being watched.
   function remember(tab) {
-    if (tab === activeTab && tab.name) localStorage.setItem(LAST_TAB, tab.name);
+    if (tab === activeTab && tab.name) window.haiStore.set(LAST_TAB, tab.name);
   }
 
   // Shows one tab and hides whatever was showing. The newly-shown tab is
@@ -364,7 +364,7 @@
       const map = seenMap();
       if (tab === activeTab && tab.host?.clientHeight && !document.hidden && map[tab.name] !== tab.since) {
         map[tab.name] = tab.since;
-        localStorage.setItem(SEEN, JSON.stringify(map));
+        window.haiStore.set(SEEN, JSON.stringify(map));
       }
       seen = map[tab.name] === tab.since;
     }
@@ -419,8 +419,8 @@
       activeTab = null;
       // The session just named there is gone: leaving it recorded would spend
       // the next load looking for a tab that cannot come back.
-      if (tab.name && localStorage.getItem(LAST_TAB) === tab.name) {
-        localStorage.removeItem(LAST_TAB);
+      if (tab.name && window.haiStore.get(LAST_TAB) === tab.name) {
+        window.haiStore.remove(LAST_TAB);
       }
       // Closing the tab on screen shows its neighbour, as a browser's tab row
       // does: the one that slid into its place, else the one before it.
@@ -446,7 +446,7 @@
     const map = seenMap();
     if (Object.keys(map).some((n) => !names.has(n))) {
       for (const n of Object.keys(map)) if (!names.has(n)) delete map[n];
-      localStorage.setItem(SEEN, JSON.stringify(map));
+      window.haiStore.set(SEEN, JSON.stringify(map));
     }
     for (const tab of [...openTabs]) {
       if (tab.name && !names.has(tab.name)) removeTab(tab);
@@ -492,7 +492,7 @@
     if (!restored && !activeTab) {
       restored = true;
       if (wantedTab && window.openTerminal(wantedTab)) return;
-      const want = localStorage.getItem(LAST_TAB);
+      const want = window.haiStore.get(LAST_TAB);
       const tab = want && openTabs.find((t) => t.name === want);
       // `select` is the same path a click takes, so the screen comes back the
       // way any other attach does: history replayed, then the live stream —

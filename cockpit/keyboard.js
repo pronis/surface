@@ -45,4 +45,14 @@
   });
 
   window.haiKeyboard = { refresh };
+
+  // localStorage throws when the profile blocks storage; the page must run
+  // without it, so every classic script and app.js reads and writes through here
+  // (this is the first script loaded, and the only one all of them can reach).
+  const guard = (fn, fallback) => (...args) => { try { return fn(...args); } catch { return fallback; } };
+  window.haiStore = {
+    get: guard((k) => localStorage.getItem(k), null),
+    set: guard((k, v) => localStorage.setItem(k, v)),
+    remove: guard((k) => localStorage.removeItem(k)),
+  };
 })();

@@ -129,13 +129,13 @@ window.__cockpit = model;
 function readToken() {
   const given = qs.get("token");
   if (given) {
-    localStorage.setItem("hai.token", given);
+    window.haiStore.set("hai.token", given);
     qs.delete("token");
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
   // The window hands its token as `window.haiToken`, never in the URL (hai_window.token_script).
-  return window.haiToken || localStorage.getItem("hai.token") || "";
+  return window.haiToken || window.haiStore.get("hai.token") || "";
 }
 
 const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));

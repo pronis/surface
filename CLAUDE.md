@@ -98,6 +98,7 @@ own rules are in `../CLAUDE.md`.
 - `.terminal-panel.max` sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a terminal is maximised (`style.css`).
 - A digit shortcut reads `e.code` (`Digit1`), never `e.key`: on AZERTY the digit row sends `&é"'(` unshifted. Ctrl+digit is a tab while a terminal has focus (`terminal.js`), a page everywhere else (`modes.js`).
 - Chrome can leave the focus in a closed `<dialog>`'s field, where the next digit is typed instead of picking a page: blur the field before `close()` (`modes.js` palette `pick`).
+- `localStorage` throws when a profile blocks storage: a classic script or `app.js` reads and writes it through `window.haiStore` (`keyboard.js`), never directly, so a blocked profile still authenticates and names its tabs.
 - A documentation file written as a page (`docs/*.html`, `kind: "html"` in the manifest) opens in an `iframe` with `sandbox="allow-scripts"` and `srcdoc`, never the Markdown renderer.
 - `cockpit/selftest.py` serves a fixed path whitelist, not a directory — a new module the page imports 404s there and the whole page fails to render.
 - `integration/selftest.py` serves any `.js`/`.css` under `cockpit/` but drives the real gateway, so whatever `check_render` grades from a fake-gateway fixture (the setup view) is pinned there by env (`HAI_SETUP_CLI`).

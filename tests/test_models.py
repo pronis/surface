@@ -356,9 +356,9 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     menu = await gateway.select_model(_Client(COCKPIT), {"model": models.ON_DEMAND})
 
     assert menu["on_demand"] is True
+    sleep = f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S + 30}"'
     for unit in BACKENDS:
-        conf = tmp_path / "units" / f"{unit}.d" / "sleep.conf"
-        assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S + 30}"' in conf.read_text()
+        assert sleep in (tmp_path / "units" / f"{unit}.d" / "sleep.conf").read_text()
     # A sleeping llama-server still keeps the NVIDIA card out of runtime D3 (measured
     # 2026-10-07), so the proxy exits after the same idle time and the server stops with it.
     proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()

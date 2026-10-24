@@ -63,7 +63,7 @@ try {
                terminal: "hai-2" } },
   ];
   await call("Page.navigate",
-    { url: `${origin}/index.html?events=${encodeURIComponent(JSON.stringify(events))}&step=50` });
+    { url: `${origin}/avatar/index.html?events=${encodeURIComponent(JSON.stringify(events))}&step=50` });
   const shown = async (text) => {
     for (let i = 0; i < 100; i++) {
       if ((await value("document.getElementById('notice')?.textContent")) === text) return;

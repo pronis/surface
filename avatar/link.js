@@ -18,16 +18,14 @@
    thing here that loads another page. */
 
 import { createMicrophone } from "./mic.js";
-import { createReplayGuard, noticeOpen } from "./state.js";
+import { noticeOpen } from "./state.js";
+import { createLink } from "../gateway.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
-const RETRY_MAX = 10000;
 
 const $ = (id) => document.getElementById(id);
 
-let socket = null;
-let backoff = 500;
 const chat = [];
 const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as context
 
@@ -175,8 +173,8 @@ window.haiShown = () => {
    instead, which is the answer that is neither yes nor a dead end. */
 function answerAsk(decision, message = "") {
   const id = asks.keys().next().value;
-  if (!id || !socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ type: "approval", id, decision, message }));
+  if (!id) return;
+  link.send({ type: "approval", id, decision, message });
   // Not dropped here: the card goes when the queue says the row is resolved,
   // so a POST that failed leaves the question on screen instead of losing it.
 }
@@ -214,9 +212,7 @@ function openNotice(notice) {
   if (!notice) return;
   notices = notices.filter((n) => n.key !== notice.key);
   showNotice();
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "notification.open", key: notice.key, id: notice.id }));
-  }
+  link.send({ type: "notification.open", key: notice.key, id: notice.id });
 }
 
 /* The reply as it streams. Kept per message id because the gateway echoes the
@@ -482,8 +478,8 @@ function showDnd(on) {
 
 function hush() {
   if (speaking) {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "voice.hush" }));
+    if (link.isOpen()) {
+      link.send({ type: "voice.hush" });
     }
   } else if (music) {
     window.webkit?.messageHandlers?.hai?.postMessage(
@@ -504,51 +500,33 @@ function drop(key) {
   showDoing();
 }
 
-const drawnBefore = createReplayGuard();
-
-function connect() {
-  setLink("connecting");
-  socket = new WebSocket(GATEWAY);
-  socket.onopen = () => {
-    // A browser cannot set a header on a WebSocket, so the token goes as the
-    // first frame — the form the gateway accepts for exactly this reason.
-    // In the window the token is `window.haiToken`, kept out of the URL (hai_window.token_script).
-    socket.send(JSON.stringify({ token: window.haiToken || qs.get("token") || "" }));
-    setLink("live");
-    backoff = 500;
+const link = createLink({
+  url: GATEWAY,
+  // In the window the token is `window.haiToken`, kept out of the URL (hai_window.token_script).
+  token: () => window.haiToken || qs.get("token") || "",
+  onStatus: setLink,
+  // One entry point: `attachLink` chains this file's own handler onto the
+  // body's, so a scripted check feeding `feedAvatarEvent` drives the dock too.
+  onEvent: (ev) => {
+    if (typeof window.feedAvatarEvent === "function") window.feedAvatarEvent(ev);
+    else handle(ev);
+  },
+  onOpen: () => {
     showDnd(false);
     // Whether install.sh ever finished here: the third fact the dot is, and the
     // only one that does not arrive on its own. Asked again on every reconnect,
     // because a run of the installer is exactly what a reconnect follows.
-    socket.send(JSON.stringify({ type: "setup" }));
-  };
-  socket.onmessage = (m) => {
-    let ev;
-    try { ev = JSON.parse(m.data); } catch { return; }
-    if (drawnBefore(ev)) return;
-    // One entry point: `attachLink` chains this file's own handler onto the
-    // body's, so a scripted check feeding `feedAvatarEvent` drives the dock too.
-    if (typeof window.feedAvatarEvent === "function") window.feedAvatarEvent(ev);
-    else handle(ev);
-  };
-  socket.onclose = (e) => {
-    setLink(e.code === 1008 ? "unauthorized" : "offline");
-    // 1008 is the gateway refusing the token: retrying cannot fix a wrong
-    // secret, and a window reconnecting forever hides that it is wrong.
-    if (e.code === 1008) return;
-    backoff = Math.min(backoff * 2, RETRY_MAX);
-    setTimeout(connect, backoff);
-  };
-  socket.onerror = () => socket.close();
-}
+    link.send({ type: "setup" });
+  },
+});
 
 /* Typed or spoken, a turn leaves by the same door. No local echo: the gateway
    sends the owner's own turn back as TEXT_MESSAGE_*, and drawing it here too
    would show it twice. */
 function say(text) {
-  if (!text || !socket || socket.readyState !== WebSocket.OPEN) return false;
+  if (!text || !link.isOpen()) return false;
   // Not pushed: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END.
-  socket.send(JSON.stringify({ type: "chat", messages: [...chat, { role: "user", content: text }] }));
+  link.send({ type: "chat", messages: [...chat, { role: "user", content: text }] });
   return true;
 }
 
@@ -587,8 +565,7 @@ export function attachLink() {
   if (mic && navigator.mediaDevices?.getUserMedia) {
     const microphone = createMicrophone({
       send: (message) => {
-        if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-        socket.send(JSON.stringify(message));
+        if (!link.send(message)) return false;
         return true;
       },
       report: (state, detail) => {
@@ -651,8 +628,8 @@ export function attachLink() {
   const dndButton = $("dnd");
   if (dndButton) {
     dndButton.onclick = () => {
-      if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: "dnd.set", on: !dndButton.classList.contains("on") }));
+      if (link.isOpen()) {
+        link.send({ type: "dnd.set", on: !dndButton.classList.contains("on") });
       }
     };
   }
@@ -661,7 +638,7 @@ export function attachLink() {
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without
   // credentials must not sit retrying a socket that will never answer.
-  if (window.haiToken || qs.has("token") || qs.has("gw")) connect();
+  if (window.haiToken || qs.has("token") || qs.has("gw")) link.connect();
   else setLink("offline");
   // Everything the body is fed reaches the dock too, in one place: the socket
   // above, and a scripted `?events=` check, both go through this one function.
@@ -673,5 +650,5 @@ export function attachLink() {
   window.openNotice = openNotice;
   window.clickNotice = clickNotice;
   // For the checks: what the window believes, without scraping its pixels.
-  window.__link = { doing, said, asks, socket: () => socket, feed: handle };
+  window.__link = { doing, said, asks, socket: link.socket, feed: handle };
 }

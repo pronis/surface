@@ -29,8 +29,9 @@ node state.check.mjs || { echo "FAIL: state.js mapping"; exit 1; }
 B="$(echo "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | cut -d' ' -f1)"
 [ -x "$B" ] || { echo "FAIL: chrome-headless-shell not found"; exit 1; }
 . ./checklib.sh
+# Served from cockpit/ like production: link.js imports ../gateway.js, one level above avatar/.
 PORT=$(free_port)
-python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & srv=$!
+python3 -m http.server $PORT --bind 127.0.0.1 --directory ../cockpit >/dev/null 2>&1 & srv=$!
 trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
 # The line under the orb, pressed: the dumps below read the DOM and never click.
@@ -52,7 +53,7 @@ dump() {
   chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/avatar/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -61,7 +62,7 @@ dumpAsk() {
   chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/avatar/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="ask-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -70,7 +71,7 @@ dumpToast() {
   chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/avatar/index.html?$1" 2>/dev/null \
     | grep -o '<pre id="toast-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
@@ -79,7 +80,7 @@ dumpNotice() {
   chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/index.html?$1" 2>/dev/null \
+    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/avatar/index.html?$1" 2>/dev/null \
     | grep -o '<p id="notice"[^>]*>[^<]*</p>' | sed 's/<[^>]*>//g'
 }
 
@@ -131,7 +132,7 @@ shoot() {
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,320 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
     --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \
-    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
+    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/avatar/index.html?$2" 2>/dev/null
 }
 
 # At the height the window grows to for a card (hai_window.py's `grow_dock`),
@@ -142,7 +143,7 @@ shoot_tall() {
     --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu --hide-scrollbars \
     --window-size=320,460 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
     --virtual-time-budget=1500 --user-data-dir="$(mktemp -d -p "$PROFILES")" \
-    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/index.html?$2" 2>/dev/null
+    --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/avatar/index.html?$2" 2>/dev/null
 }
 
 # Dumps first: the 14000ms one is the long pole, the shots fill in beside it.

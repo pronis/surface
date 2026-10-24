@@ -988,7 +988,8 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     static = {
         "/": "index.html", "/index.html": "index.html",
-        "/app.js": "app.js", "/style.css": "style.css", "/modes.js": "modes.js",
+        "/app.js": "app.js", "/gateway.js": "gateway.js",
+        "/style.css": "style.css", "/modes.js": "modes.js",
         "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
         "/edit.js": "edit.js", "/keyboard.js": "keyboard.js",
         "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js", "/tip.js": "tip.js",

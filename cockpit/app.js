@@ -19,7 +19,8 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
-import { createAvatarBridge, createReplayGuard } from "./avatar/state.js";
+import { createAvatarBridge } from "./avatar/state.js";
+import { createLink } from "./gateway.js";
 import { createMicrophone } from "./avatar/mic.js";
 import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderEvents,
   renderLibrary, renderMarkdown, renderTurns } from "./reader.js";
@@ -630,9 +631,7 @@ $("stream-read").addEventListener("click", () => {
     keys.push(...(li._keys || [li._key]).filter(Boolean));
   }
   showTopNotice();
-  if (keys.length && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "notification.open", keys }));
-  }
+  if (keys.length) link.send({ type: "notification.open", keys });
 });
 $("stream-filter").addEventListener("click", () => {
   const names = Object.keys(FILTERS);
@@ -731,11 +730,8 @@ el.stream.addEventListener("click", (e) => {
   if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
     li.classList.add("seen");
     showTopNotice();
-    if (li._keys?.length > 1 && socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "notification.open", keys: li._keys }));
-    } else if (li._key && socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "notification.open", key: li._key }));
-    }
+    if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
+    else if (li._key) link.send({ type: "notification.open", key: li._key });
   }
   // One row open at a time: opening this one closes the last.
   for (const other of el.stream.querySelectorAll(".row.open")) {
@@ -758,8 +754,8 @@ el.stream.addEventListener("dblclick", (e) => {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
   else if (li._cinny) window.openMessages?.(li._cinny);
-  else if (li._action && li._nid && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "notification.open", key: li._key, id: li._nid }));
+  else if (li._action && li._nid && link.isOpen()) {
+    link.send({ type: "notification.open", key: li._key, id: li._nid });
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -859,8 +855,7 @@ const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
 /** Send only on a live socket — a queued write would land on a box whose
     dream.toml may have moved on under it. */
 function sendGate(message) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify(message));
+  link.send(message);
 }
 
 // One click, one write: the socket answers `dial.saved`, and the gateway
@@ -1046,8 +1041,8 @@ function loadReplay(sessionId, events) {
 
 el.replayLoad.onclick = () => {
   const sessionId = el.replaySession.value;
-  if (!sessionId || !socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ type: "replay", sessionId }));
+  if (!sessionId) return;
+  link.send({ type: "replay", sessionId });
 };
 el.replayScrubber.oninput = () => renderReplayAt(Number(el.replayScrubber.value));
 
@@ -1096,9 +1091,7 @@ function renderHistory() {
         setTimeout(() => { del.classList.remove("armed"); del.title = "Move this session to the Trash"; }, 3000);
         return;
       }
-      if (socket?.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: "transcript.delete", agent: session.agent, id: session.id }));
-      }
+      link.send({ type: "transcript.delete", agent: session.agent, id: session.id });
     };
     const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");
     play.type = "button";
@@ -1148,9 +1141,7 @@ const expandedSessions = new Set();
 document.addEventListener("hai:terminal-sessions", renderHistory);
 
 const askHistory = () => {
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder }));
-  }
+  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
 };
 
 el.historyCount.onclick = () => {
@@ -1283,8 +1274,7 @@ function docButtons(index) {
 // the owner did not ask to watch, and layout.js keeps the document in memory
 // either way rather than reporting a failure into the reader overlay.
 document.addEventListener("hai:layout-save", (e) => {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify({ type: "layout.save", layout: e.detail.layout }));
+  if (!link.send({ type: "layout.save", layout: e.detail.layout })) return;
   // A DOM event dispatches synchronously, so the caller reads this back the
   // moment dispatchEvent returns — that is how layout.js learns whether the
   // socket was even open, without holding one of its own.
@@ -1292,10 +1282,7 @@ document.addEventListener("hai:layout-save", (e) => {
 });
 
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify(message));
-    return true;
-  }
+  if (link.send(message)) return true;
   readerMessage("The gateway is not connected, so this cannot be read here yet.");
   return false;
 }
@@ -1340,11 +1327,7 @@ setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
    overlay over the dashboard instead would bury that line under a modal nobody
    asked for. Same check, no side effect. */
 function sendQuiet(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify(message));
-    return true;
-  }
-  return false;
+  return link.send(message);
 }
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
@@ -1566,12 +1549,12 @@ document.addEventListener("hai:layout", renderApprovalNotices);
     /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —
     so the page never holds the upstream key. */
 function answer(id, decision) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  if (!link.isOpen()) return;
   model.answering.add(id);
   renderApprovals();
   const held = model.approvals.get(id)?.held;
-  socket.send(JSON.stringify(held ? { type: "held.answer", terminal: held, decision }
-                                  : { type: "approval", id, decision }));
+  link.send(held ? { type: "held.answer", terminal: held, decision }
+                 : { type: "approval", id, decision });
 }
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
@@ -1613,10 +1596,10 @@ function appendBubble(id, delta) {
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
   const text = el.composeInput.value.trim();
-  if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+  if (!text || !link.isOpen()) return;
   // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,
   // the same way a turn typed on the avatar page reaches this history.
-  socket.send(JSON.stringify({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] }));
+  link.send({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] });
   el.composeInput.value = "";
 };
 
@@ -1667,19 +1650,19 @@ function renderChatMode(chat) {
 
 if (el.composeMode) {
   el.composeMode.onclick = () => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!link.isOpen()) return;
     const other = el.composeMode.dataset.mode === "agent" ? "completion" : "agent";
-    socket.send(JSON.stringify({ type: "chat.mode", mode: other }));
+    link.send({ type: "chat.mode", mode: other });
   };
 }
 
 if (el.modelSelect) {
   mountModelSelect(el.modelSelect, "header", {
     onpick: (id, menu) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      if (!link.isOpen()) return;
       // Loading a GGUF takes seconds; the menu says so rather than looking idle.
       menu.disabled = true;
-      socket.send(JSON.stringify({ type: "model.select", model: id }));
+      link.send({ type: "model.select", model: id });
     },
   });
 }
@@ -1722,9 +1705,7 @@ function endDoing(key) {
    lets them go (gateway.notice_seen). On connect and each time the page comes
    back into view, never from a tab in the background. */
 function noticesSeen() {
-  if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "notification.seen" }));
-  }
+  if (document.visibilityState === "visible") link.send({ type: "notification.seen" });
 }
 document.addEventListener("visibilitychange", noticesSeen);
 
@@ -1780,11 +1761,7 @@ dragRegion(document.querySelector("header"));
 let voicePrefix = null;
 
 const microphone = createMicrophone({
-  send: (message) => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-    socket.send(JSON.stringify(message));
-    return true;
-  },
+  send: (message) => link.send(message),
   report: (state, detail) => {
     el.composeMic.classList.toggle("recording", state === "recording");
     el.composeMic.textContent = state === "recording" ? "Stop" : "Talk";
@@ -1959,9 +1936,6 @@ $("head-stop").onclick = () => askConfirm(
 
 // -- the socket -------------------------------------------------------------
 
-let socket = null;
-let backoff = 500;
-
 /* The socket's state, on the title's own dot — the page's one link indicator.
    The detail is the title's tooltip: the strip already spells an impaired
    gateway out in words, so the header spends no width saying it twice. */
@@ -1978,15 +1952,12 @@ function setLink(status, why) {
   document.dispatchEvent(new CustomEvent("hai:link", { detail: { status } }));
 }
 
-const drawnBefore = createReplayGuard();
-
-function connect() {
-  setLink("connecting");
-  socket = new WebSocket(GATEWAY);
-  socket.onopen = () => {
-    // The browser cannot set a header on a WebSocket, so the token goes as the
-    // first frame — the form the gateway accepts for exactly this reason.
-    socket.send(JSON.stringify({ token: readToken() }));
+const link = createLink({
+  url: GATEWAY,
+  token: readToken,
+  onStatus: setLink,
+  onEvent: (ev) => { avatar.feed(ev); handle(ev); },
+  onOpen: () => {
     // The owner's own arrangement of the panels, if he has ever rearranged
     // them: a private answer on this connection alone, never broadcast and
     // never logged (layout.py). layout.js renders whichever of it and the
@@ -1995,61 +1966,44 @@ function connect() {
     // gateway answers one connection's frames in order and the dashboard
     // waits on this one: behind `transcripts` (a scan of every session log)
     // it came back 130-180 ms later.
-    socket.send(JSON.stringify({ type: "layout" }));
-    setLink("live");
-    backoff = 500;
-    socket.send(JSON.stringify({ type: "sessions" }));
+    link.send({ type: "layout" });
+    link.send({ type: "sessions" });
     askHistory();
     // The research page's past pages, the same "ask on open, resend on
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
-    socket.send(JSON.stringify({ type: "research.list" }));
+    link.send({ type: "research.list" });
     prospectsOpen();
     // The Talk panel's past conversations (talks.py), same treatment.
-    socket.send(JSON.stringify({ type: "talk.list" }));
+    link.send({ type: "talk.list" });
     // The coder panel's past runs, read off the disk by the gateway (coding.py).
-    socket.send(JSON.stringify({ type: "coding.list" }));
+    link.send({ type: "coding.list" });
     // What the metered coding agent is judged against (gate.js), asked on open
     // like the rest: the engine holds it, this socket only relays it.
-    socket.send(JSON.stringify({ type: "policy" }));
+    link.send({ type: "policy" });
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
-    socket.send(JSON.stringify({ type: "jobs" }));
+    link.send({ type: "jobs" });
     // The Inbox's threads and the owner's picks; inbox.changed asks again.
-    socket.send(JSON.stringify({ type: "inbox" }));
+    link.send({ type: "inbox" });
     // Whether install.sh ever finished here — asked on open, and again from
     // the banner's own button after a run.
-    socket.send(JSON.stringify({ type: "setup" }));
+    link.send({ type: "setup" });
     // Which model answers, for the header's menu.
-    socket.send(JSON.stringify({ type: "models" }));
-    socket.send(JSON.stringify({ type: "tailnet" }));
+    link.send({ type: "models" });
+    link.send({ type: "tailnet" });
     // The Morning page's greeting and mail; morning.js asks again on its own timer.
-    socket.send(JSON.stringify({ type: "morning" }));
+    link.send({ type: "morning" });
     // The local model's text for the Morning page, written once a day and cached.
     briefAsk();
-    socket.send(JSON.stringify({ type: "shutdown" }));
+    link.send({ type: "shutdown" });
     // The library's index, for the doc buttons on the panels it names.
-    socket.send(JSON.stringify({ type: "library" }));
+    link.send({ type: "library" });
     // The gateway sends do not disturb and the unread count on connect only while on / above 0.
     renderDnd(false);
     $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
-  };
-  socket.onmessage = (m) => {
-    let ev;
-    try { ev = JSON.parse(m.data); } catch { return; }
-    if (!drawnBefore(ev)) {
-      avatar.feed(ev);
-      handle(ev);
-    }
-  };
-  socket.onclose = (e) => {
-    setLink(e.code === 1008 ? "unauthorized" : "offline", e.code === 1008 ? "bad or missing token" : "");
-    if (e.code === 1008) return;
-    backoff = Math.min(backoff * 2, 10000);
-    setTimeout(connect, backoff);
-  };
-  socket.onerror = () => socket.close();
-}
+  },
+});
 
 function ingestActivity(id, row) {
   model.state.activity[id] = row;
@@ -2600,4 +2554,4 @@ initMorning(sendQuiet);
 initProposals(sendQuiet);
 loadDoctor();
 loadCatalog();
-connect();
+link.connect();

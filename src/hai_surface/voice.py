@@ -208,7 +208,8 @@ class LiveTranscriber:
                 *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                # Nothing reads it: a PIPE would fill and stall the child mid-utterance.
+                stderr=asyncio.subprocess.DEVNULL,
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
             )
         except FileNotFoundError as exc:
@@ -295,7 +296,8 @@ class Speaker:
                 *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                # Nothing reads it: a PIPE would fill and stall the child mid-utterance.
+                stderr=asyncio.subprocess.DEVNULL,
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
             )
         except FileNotFoundError as exc:

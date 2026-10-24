@@ -495,3 +495,27 @@ async def test_a_timed_out_transcription_takes_its_children_with_it(monkeypatch,
     with pytest.raises(voice.VoiceError, match="timed out"):
         await voice.transcribe(tone(), voice.RATE, hangs_with_a_grandchild(pidfile))
     assert_grandchild_killed(pidfile)
+
+
+NOISY = [
+    sys.executable, "-c",
+    "import sys, json\n"
+    "sys.stderr.write('x' * 300000); sys.stderr.flush()\n"
+    "print(json.dumps({'ready': True}), flush=True)\n"
+    "print(json.dumps({'partial': 'hi'}), flush=True)\n"
+    "sys.stdin.read()\n",
+]
+
+
+async def test_a_chatty_stderr_does_not_stall_the_speaker():
+    speaker = await asyncio.wait_for(voice.Speaker.start(NOISY), 5)
+    await speaker.close()
+
+
+async def test_a_chatty_stderr_does_not_stall_the_transcriber():
+    live = await voice.LiveTranscriber.start(NOISY)
+    try:
+        got = await asyncio.wait_for(anext(live.partials()), 5)
+    finally:
+        await live.close()
+    assert got == "hi"

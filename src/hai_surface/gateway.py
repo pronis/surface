@@ -17,7 +17,6 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import NamedTuple
 
 import httpx
 from websockets.asyncio.server import ServerConnection, serve
@@ -63,6 +62,7 @@ from hai_surface import (
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config, token_for
+from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, handles  # noqa: F401
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
@@ -78,41 +78,6 @@ CLIENT_QUEUE = 256
 # once the recording stops. It is a fraction of a second of work; past this the
 # process is not answering and the batch engine takes the utterance instead.
 STREAM_DRAIN_S = 5.0
-# Who may send a kind: `ANY` is every token (the stream's own resync, HAI OS's notices
-# from machine/notify.py and the omp gate, the engine's research tool), `OWNER` the
-# cockpit or a box still on the one shared secret, `COCKPIT_ONLY` the cockpit's own
-# socket alone. A kind with no handler is `OWNER`'s to send and is ignored.
-OWNER, COCKPIT_ONLY, ANY = "owner", "cockpit", "any"
-
-
-class Handler(NamedTuple):
-    fn: Callable[..., Awaitable[None]]
-    principal: str
-
-
-HANDLERS: dict[str, Handler] = {}
-
-
-def handles(*kinds: str, principal: str = OWNER):
-    """Register a `Gateway` method as the handler of message kinds.
-
-    One table instead of an `if/elif` chain: the principal rule of every kind sits
-    beside its handler and `_dispatch` enforces it in one place, so a kind added
-    without a rule is the owner's by default, never open to an agent's token (an agent
-    can read its own token off its environment), and the whole set can be enumerated
-    by a test.
-    """
-
-    def register(fn):
-        for kind in kinds:
-            if kind in HANDLERS:
-                raise ValueError(f"message kind {kind!r} is handled twice")
-            HANDLERS[kind] = Handler(fn, principal)
-        return fn
-
-    return register
-
-
 # `notify` is open to every agent token: what it may put on the owner's screen is bounded.
 NOTIFY_SUMMARY_MAX, NOTIFY_BODY_MAX, NOTIFY_APP_MAX = 200, 2000, 100
 

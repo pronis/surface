@@ -270,12 +270,25 @@ def test_read_carries_a_jobs_description_and_empty_when_absent(files):
     assert by_id["dream-tick"]["description"] == ""
 
 
-def test_running_needs_a_live_pid_whose_argv_is_the_recorded_one(files, tmp_path):
+def sleeper(argv):
+    """Start `argv` and return once it has exec'd: until then its /proc cmdline is
+    still pytest's own, and `running()` would not recognise it."""
     import subprocess
+    child = subprocess.Popen(argv)
+    want = [a.encode() for a in argv]
+    for _ in range(100):
+        if Path(f"/proc/{child.pid}/cmdline").read_bytes().rstrip(b"\0").split(b"\0") == want:
+            return child
+        time.sleep(0.05)
+    child.kill()
+    raise AssertionError(f"{argv} never exec'd")
+
+
+def test_running_needs_a_live_pid_whose_argv_is_the_recorded_one(files, tmp_path):
     import sys
     jobs, dream = files
     argv = [sys.executable, "-c", "import time; time.sleep(60)"]
-    child = subprocess.Popen(argv)
+    child = sleeper(argv)
     runs = tmp_path / "runs.jsonl"
     row = {"id": "a", "job": "observe", "at": "2026-10-14T20:00:00+00:00", "status": "running"}
 
@@ -313,7 +326,6 @@ def test_an_order_rewrites_every_rank_in_one_write_and_the_list_follows_it(files
 
 def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(
         files, tmp_path, monkeypatch):
-    import subprocess
     import sys
     import time
     jobs, _ = files
@@ -331,7 +343,7 @@ def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(
     with pytest.raises(JobsError, match="no job"):
         start("nope", jobs, runs)
     argv = [sys.executable, "-c", "import time; time.sleep(60)"]
-    child = subprocess.Popen(argv)
+    child = sleeper(argv)
     runs.write_text(json.dumps({"id": "a", "job": "observe", "at": "2026-10-14T20:00:00+00:00",
                                 "status": "running", "pid": child.pid, "argv": argv}) + "\n")
     try:

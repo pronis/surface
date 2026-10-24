@@ -129,3 +129,10 @@ def test_one_unreadable_rule_leaves_the_rest_of_the_day(tmp_path):
         ("ok", "Fine", None, _us("2026-10-01T11:00"), _us("2026-10-01T12:00"), tz, None),
     ], [("bad", "RRULE:FREQ=MONTHLY;INTERVAL=x"), ("ok", "RRULE:FREQ=DAILY")])
     assert [e["title"] for e in agenda.events(tmp_path, TODAY)] == ["Fine"]
+
+
+def test_a_task_line_with_an_impossible_date_is_skipped(tmp_path, monkeypatch):
+    note = tmp_path / "Focus point.md"
+    note.write_text("- [ ] bad @2026-02-30\n- [ ] good @2026-10-01\n- [ ] worse @2026-13-45\n")
+    monkeypatch.setenv(agenda.TASKS_ENV, str(note))
+    assert [t["text"] for t in agenda.tasks(TODAY)] == ["good"]

@@ -69,7 +69,10 @@ def tasks(today: date) -> list[dict]:
         return []
     found = []
     for m in TASK.finditer(path.read_text(encoding="utf-8", errors="replace")):
-        due = date.fromisoformat(m.group(2))
+        try:
+            due = date.fromisoformat(m.group(2))
+        except ValueError:  # @2026-02-30 passes the pattern
+            continue
         if due <= today:
             text = re.sub(r"\s*\(?@\d{4}-\d{2}-\d{2}\)?", "", m.group(1)).strip()
             found.append({"text": text, "due": due.isoformat(), "overdue": due < today})

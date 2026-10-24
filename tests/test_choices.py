@@ -410,3 +410,14 @@ def test_a_window_exactly_at_the_limit_refuses(tmp_path):
     assert "at or over your 50% limit" in subscription.refusal(cfg.dream_toml)
     subscription.keep({"five_hour": {"used": 0.49, "resets_at": time.time() + 60}})
     assert subscription.refusal(cfg.dream_toml) is None
+
+
+def test_a_corrupt_settings_file_is_never_overwritten_by_a_pick(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    path = choices.state_file("morning")
+    path.parent.mkdir(parents=True)
+    path.write_text("{half", encoding="utf-8")
+
+    with pytest.raises(choices.ChoiceError):
+        choices.write_pick("morning", "cloud:reason", key="mode")
+    assert path.read_text(encoding="utf-8") == "{half"

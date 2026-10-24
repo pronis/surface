@@ -56,7 +56,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import facts, llm, matrix_notify, stages
+from hai_surface import facts, llm, matrix_notify, stages, statefile
 from hai_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
@@ -390,6 +390,7 @@ def conversation(messages: list[dict], who: str) -> str:
     for m in messages:
         stamp = time.strftime("%a %H:%M", time.localtime(m["at"]))
         sender = "You" if m.get("from_me") else m.get("who") or who
+        sender = " ".join(str(sender).split())  # a name with a newline must not forge a line
         lines.append(f"[{stamp}] {sender}: {clean(m['text']).replace(chr(10), ' ')}")
     return "\n".join(lines)
 
@@ -537,11 +538,18 @@ class Inbox:
     def _prefs_path(self) -> Path:
         return self.root / "prefs.json"
 
-    def prefs(self) -> dict:
+    @staticmethod
+    def _read(path: Path) -> dict:
+        """The saved object, {} when never saved. A corrupt file raises OSError (the
+        gateway's callers already catch it): read as empty, the next save would erase it."""
         try:
-            raw = json.loads(self._prefs_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = {}
+            raw = statefile.read_json(path, {})
+        except ValueError as exc:
+            raise OSError(str(exc)) from exc
+        return raw if isinstance(raw, dict) else {}
+
+    def prefs(self) -> dict:
+        raw = self._read(self._prefs_path())
         apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
         people = [p for p in raw.get("people") or [] if isinstance(p, str)]
         return {"apps": apps, "people": people, "read_clears": raw.get("read_clears") is not False,
@@ -552,10 +560,7 @@ class Inbox:
 
     def abouts(self) -> dict[str, str]:
         """The owner's notes, by contact (`_about_key`)."""
-        try:
-            raw = json.loads(self._about_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        raw = self._read(self._about_path())
         return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)}
 
     def save_about(self, who: object, text: object) -> None:
@@ -563,16 +568,14 @@ class Inbox:
         conversation with them that he has not edited is drafted again with it."""
         if not isinstance(who, str) or not who.strip() or not isinstance(text, str):
             raise ValueError("inbox.about needs a contact and a note")
-        notes = self.abouts()
         key = _about_key(who)
-        if text.strip():
-            notes[key] = " ".join(text.split())[:MAX_ABOUT]
-        else:
-            notes.pop(key, None)
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self._about_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self._about_path())
+        with statefile.locked(self._about_path()):
+            notes = self.abouts()
+            if text.strip():
+                notes[key] = " ".join(text.split())[:MAX_ABOUT]
+            else:
+                notes.pop(key, None)
+            statefile.write_json(self._about_path(), notes, indent=2, ensure_ascii=False)
         with self._db() as db:
             for row in db.execute("SELECT id, who FROM threads WHERE state = 'waiting' "
                                   "AND edited = 0").fetchall():
@@ -608,8 +611,10 @@ class Inbox:
         return self._messaging(name), False
 
     def _person(self, who: str, prefs: dict) -> bool:
-        low = who.lower()
-        return any(p.strip().lower() in low for p in prefs["people"] if len(p.strip()) >= 2)
+        low = _about_key(who)
+        # Whole words: "Al" is Al Smith, not Walmart.
+        return any(re.search(rf"(?<!\w){re.escape(_about_key(p))}(?!\w)", low)
+                   for p in prefs["people"] if len(p.strip()) >= 2)
 
     # -- intake -----------------------------------------------------------
 
@@ -876,17 +881,15 @@ class Inbox:
         for person in people:
             if isinstance(person, str) and person.strip() and person.strip() not in names:
                 names.append(person.strip()[:MAX_PERSON])
-        self.root.mkdir(parents=True, exist_ok=True)
         path = self._prefs_path()
-        tmp = path.with_suffix(".tmp")
-        kept = self.prefs()
-        tmp.write_text(json.dumps({"apps": chosen, "people": names[:MAX_PEOPLE],
-                                "read_clears": (read_clears if isinstance(read_clears, bool)
-                                                else kept["read_clears"]),
-                                "tab_count": (tab_count if isinstance(tab_count, bool)
-                                              else kept["tab_count"])}, indent=2),
-                       encoding="utf-8")
-        tmp.replace(path)
+        with statefile.locked(path):
+            kept = self.prefs()
+            statefile.write_json(path, {
+                "apps": chosen, "people": names[:MAX_PEOPLE],
+                "read_clears": (read_clears if isinstance(read_clears, bool)
+                                else kept["read_clears"]),
+                "tab_count": (tab_count if isinstance(tab_count, bool)
+                              else kept["tab_count"])}, indent=2)
 
     def route_wanted(self, thread_id: object) -> tuple[str, str] | None:
         """(network key, chat name) for a card a desktop app raised for a network

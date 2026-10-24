@@ -23,7 +23,7 @@ import os
 import re
 from pathlib import Path
 
-from hai_surface import models
+from hai_surface import models, statefile
 
 TIER = "tier:"
 #: The local model through hai-context, one completion: Morning's default, and the chat's
@@ -193,15 +193,15 @@ def read_pick(consumer: str, key: str = "model") -> str:
 
 
 def write_pick(consumer: str, pick: str, key: str = "model") -> None:
-    """Keep the pick atomically (a half-written file is the unreadable case above)."""
+    """Keep the pick atomically. A settings file that is there and unreadable raises, as
+    `read_pick` does: writing over it would erase the owner's other settings with it."""
     path = state_file(consumer)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-        kept = kept if isinstance(kept, dict) else {}
-    except (OSError, ValueError):
-        kept = {}
-    kept[key] = pick
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(kept), encoding="utf-8")
-    tmp.replace(path)
+    with statefile.locked(path):
+        try:
+            kept = statefile.read_json(path, {})
+        except ValueError as exc:
+            raise ChoiceError(f"{path} is not a settings object") from exc
+        if not isinstance(kept, dict):
+            raise ChoiceError(f"{path} is not a settings object")
+        kept[key] = pick
+        statefile.write_json(path, kept)

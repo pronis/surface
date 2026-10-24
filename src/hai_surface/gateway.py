@@ -17,6 +17,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
 from websockets.asyncio.server import ServerConnection, serve
@@ -77,11 +78,40 @@ CLIENT_QUEUE = 256
 # once the recording stops. It is a fraction of a second of work; past this the
 # process is not answering and the batch engine takes the utterance instead.
 STREAM_DRAIN_S = 5.0
-# Every message a token other than the cockpit's may send: the stream's own resync,
-# HAI OS's notices (machine/notify.py, the omp gate) and the engine's research tool.
-# Everything else is the owner's: an agent can read its own token off its environment,
-# so a kind left out of here is one no agent can send.
-ANY_PRINCIPAL = frozenset({"resync", "notify", "research.run"})
+# Who may send a kind: `ANY` is every token (the stream's own resync, HAI OS's notices
+# from machine/notify.py and the omp gate, the engine's research tool), `OWNER` the
+# cockpit or a box still on the one shared secret, `COCKPIT_ONLY` the cockpit's own
+# socket alone. A kind with no handler is `OWNER`'s to send and is ignored.
+OWNER, COCKPIT_ONLY, ANY = "owner", "cockpit", "any"
+
+
+class Handler(NamedTuple):
+    fn: Callable[..., Awaitable[None]]
+    principal: str
+
+
+HANDLERS: dict[str, Handler] = {}
+
+
+def handles(*kinds: str, principal: str = OWNER):
+    """Register a `Gateway` method as the handler of message kinds.
+
+    One table instead of an `if/elif` chain: the principal rule of every kind sits
+    beside its handler and `_dispatch` enforces it in one place, so a kind added
+    without a rule is the owner's by default, never open to an agent's token (an agent
+    can read its own token off its environment), and the whole set can be enumerated
+    by a test.
+    """
+
+    def register(fn):
+        for kind in kinds:
+            if kind in HANDLERS:
+                raise ValueError(f"message kind {kind!r} is handled twice")
+            HANDLERS[kind] = Handler(fn, principal)
+        return fn
+
+    return register
+
 
 # `notify` is open to every agent token: what it may put on the owner's screen is bounded.
 NOTIFY_SUMMARY_MAX, NOTIFY_BODY_MAX, NOTIFY_APP_MAX = 200, 2000, 100
@@ -390,8 +420,6 @@ class Gateway:
         turn was half done instead of reading as a click that did nothing.
         An engine older than the `sandboxed` context refuses that one bar.
         """
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not turn the dial")
         written = await asyncio.to_thread(self._set_dial, value)
         kept = []
         for context, bar in dial.BARS[written].items():
@@ -410,8 +438,6 @@ class Gateway:
         The cockpit's principal only: a cap raised by the agent's own token is
         money the agent granted itself.
         """
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not set a cap")
         lit = sources.read_dial(self.config.dream_toml)
         if lit is None:
             raise caps.CapError(f"no dial set in {self.config.dream_toml}")
@@ -650,7 +676,13 @@ class Gateway:
         if not isinstance(message, dict):
             return
         kind = message.get("type")
-        if not self.owner(client.principal) and kind not in ANY_PRINCIPAL:
+        handler = HANDLERS.get(kind)
+        rule = handler.principal if handler else OWNER
+        if rule == COCKPIT_ONLY:
+            allowed = client.principal == COCKPIT
+        else:
+            allowed = rule == ANY or self.owner(client.principal)
+        if not allowed:
             logger.warning("refused %r from principal %r", kind, client.principal)
             await connection.send(json.dumps(self.stamp(event(
                 AG.CUSTOM, self.translator.session_id, name="refused",
@@ -660,339 +692,631 @@ class Gateway:
                 },
             ))))
             return
-        if kind == "resync":
-            client.desynced = True
-            client.offer({"type": "RESYNC"})
-        elif kind == "chat" and self._chat is not None:
-            # A task, not an await: an approval sent on this socket during the turn
-            # is read by this loop, and the turn may run until it is answered.
-            if client.turn is not None and not client.turn.done():
-                await connection.send(json.dumps(self.stamp(event(
-                    AG.CUSTOM, self.translator.session_id, name="refused",
-                    value={"type": kind, "error": "a reply is still coming; ask once it ends"},
-                ))))
-            else:
-                client.turn = asyncio.create_task(self._chat_turn(message))
-                self._brief_tasks.add(client.turn)
-                client.turn.add_done_callback(self._brief_tasks.discard)
-        elif kind in INBOX_ACTIONS:
-            # The owner's conversations and his replies to them: the cockpit's alone,
-            # answered privately, and never an event, so never in the session log.
-            await self.private(connection, "inbox.read",
-                               lambda: self.inbox_act(client, message))
-            # A plain read changes nothing: pushing after it made the page read again, forever.
-            if kind != "inbox":
-                await self._inbox_push()
-                self._inbox_kick()
-        elif kind == "inbox.open":
-            await self.private_async(connection, "inbox.opened",
-                                     lambda: self.inbox_open(client, message.get("id")))
-        elif kind == "approval":
-            await self.resolve_approval(message)
-        elif kind == "held.answer":
-            await self.private(connection, "held.answered",
-                               lambda: self.answer_held(client, message))
-        elif kind == "models":
-            # A page asks for this and the reads below on every load, and the
-            # socket takes asks one at a time: off its queue, so the page's
-            # other answers, the Morning page's first, do not wait behind them.
-            self._background(self.private_async(connection, "models.list", self.model_menu))
-        elif kind == "model.select":
-            await self.private_async(
-                connection, "models.list", lambda: self.select_model(client, message)
-            )
-        elif kind == "chat.mode":
-            await self.private_async(
-                connection, "models.list", lambda: self.select_chat_mode(client, message)
-            )
-        elif kind == "brief.model":
-            await self.private_async(
-                connection, "models.list", lambda: self.select_morning_model(client, message)
-            )
-        elif kind == "sessions":
-            await connection.send(json.dumps(self._session_list()))
-        elif kind == "replay":
-            await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
-        elif kind == "voice.toggle":
-            await self.voice_toggle(client)
-        elif kind == "voice.hush":
-            # The orb's stop button: the same cut as talking over the reply, without the mic.
-            await self.hush()
-        elif kind == "voice" and message.get("end"):
+        if handler is not None:
+            await handler.fn(self, connection, client, message)
+
+    @handles("resync", principal=ANY)
+    async def _on_resync(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        client.desynced = True
+        client.offer({"type": "RESYNC"})
+
+    @handles("chat")
+    async def _on_chat(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        if self._chat is None:
+            return
+        kind = message.get("type")
+        # A task, not an await: an approval sent on this socket during the turn
+        # is read by this loop, and the turn may run until it is answered.
+        if client.turn is not None and not client.turn.done():
+            await connection.send(json.dumps(self.stamp(event(
+                AG.CUSTOM, self.translator.session_id, name="refused",
+                value={"type": kind, "error": "a reply is still coming; ask once it ends"},
+            ))))
+        else:
+            client.turn = asyncio.create_task(self._chat_turn(message))
+            self._brief_tasks.add(client.turn)
+            client.turn.add_done_callback(self._brief_tasks.discard)
+
+    @handles(*INBOX_ACTIONS, principal=COCKPIT_ONLY)
+    async def _on_inbox(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        # The owner's conversations and his replies to them: the cockpit's alone,
+        # answered privately, and never an event, so never in the session log.
+        await self.private(connection, "inbox.read",
+                           lambda: self.inbox_act(client, message))
+        # A plain read changes nothing: pushing after it made the page read again, forever.
+        if kind != "inbox":
+            await self._inbox_push()
+            self._inbox_kick()
+
+    @handles("inbox.open", principal=COCKPIT_ONLY)
+    async def _on_inbox_open(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(connection, "inbox.opened",
+                                 lambda: self.inbox_open(client, message.get("id")))
+
+    @handles("approval")
+    async def _on_approval(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.resolve_approval(message)
+
+    @handles("held.answer", principal=COCKPIT_ONLY)
+    async def _on_held_answer(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "held.answered",
+                           lambda: self.answer_held(client, message))
+
+    @handles("models")
+    async def _on_models(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # A page asks for this and the reads below on every load, and the
+        # socket takes asks one at a time: off its queue, so the page's
+        # other answers, the Morning page's first, do not wait behind them.
+        self._background(self.private_async(connection, "models.list", self.model_menu))
+
+    @handles("model.select", principal=COCKPIT_ONLY)
+    async def _on_model_select(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(
+            connection, "models.list", lambda: self.select_model(client, message)
+        )
+
+    @handles("chat.mode", principal=COCKPIT_ONLY)
+    async def _on_chat_mode(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(
+            connection, "models.list", lambda: self.select_chat_mode(client, message)
+        )
+
+    @handles("brief.model", principal=COCKPIT_ONLY)
+    async def _on_brief_model(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(
+            connection, "models.list", lambda: self.select_morning_model(client, message)
+        )
+
+    @handles("sessions")
+    async def _on_sessions(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await connection.send(json.dumps(self._session_list()))
+
+    @handles("replay")
+    async def _on_replay(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
+
+    @handles("voice.toggle")
+    async def _on_voice_toggle(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.voice_toggle(client)
+
+    @handles("voice.hush")
+    async def _on_voice_hush(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The orb's stop button: the same cut as talking over the reply, without the mic.
+        await self.hush()
+
+    @handles("voice")
+    async def _on_voice(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        if message.get("end"):
             await self.voice_end(connection, client)
-        elif kind == "voice" and "chunk" in message:
+        elif "chunk" in message:
             await self.voice_chunk(connection, client, message)
-        elif kind == "voice":
+        else:
             await self.transcribe(connection, message)
-        elif kind == "transcripts":
-            # Two lengths only, the panel's two: a page never picks how many logs get opened.
-            limit = 100 if message.get("limit") == 100 else 50
-            order = "started" if message.get("order") == "started" else "used"
-            self._background(self.private(connection, "transcript.list",
-                                          lambda: {"sessions": transcripts.sessions(limit, order)}))
-        elif kind == "transcript":
-            await self.private(connection, "transcript.read", lambda: transcripts.read(
-                str(message.get("agent") or ""), str(message.get("id") or "")))
-        elif kind == "transcript.delete":
-            await self.private(connection, "transcript.deleted", lambda: self.delete_transcript(
-                client, str(message.get("agent") or ""), str(message.get("id") or "")))
-        elif kind == "note":
-            await self.private(connection, "note.read",
-                               lambda: notes.read(str(message.get("path") or "")))
-        elif kind == "memory.open":
-            # A memory tier opened on the desktop (Obsidian or the file manager):
-            # the page names the tier, memory_open.py finds its store.
-            await self.private(connection, "memory.opened",
-                               lambda: self.open_memory(client, message.get("tier")))
-        elif kind == "library":
-            # What this box is governed by: the constitution and the user model
-            # it runs on, the CLAUDE.md files a coding agent loads, and the
-            # documents describing the composition. The index is names only.
-            await self.private(connection, "library.index", library.index)
-        elif kind == "library.read":
-            # Answered only to the client that asked: the constitution carries
-            # the owner's rulebook, and a file that outranks everything else in
-            # a turn is not an event.
-            await self.private(connection, "library.file",
-                               lambda: library.read(message.get("id")))
-        elif kind == "library.save":
-            # SOUL.md and USER.md outrank everything else in a turn, and a coding
-            # agent holds the surface token: only the cockpit may write them.
-            await self.private(connection, "library.saved",
-                               lambda: self.save_library(
-                                   client, message.get("id"), message.get("text"),
-                                   message.get("base")))
-        elif kind == "coding.list":
-            await self.private(
-                connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
-            )
-        elif kind == "coding.run":
-            await self.coding_run(connection, client, message)
-        elif kind == "layout":
-            # The owner's own arrangement of the page, answered only to the
-            # client that asked for it — `private`, not `emit`, for the same
-            # reason a note is: nothing happened, and a layout broadcast to
-            # every open client would rearrange a window nobody touched.
-            await self.private(connection, "layout.read",
-                               lambda: {"layout": layout.read()})
-        elif kind == "layout.save":
-            await self.private(connection, "layout.saved",
-                               lambda: {"layout": layout.write(message.get("layout"))})
-        elif kind == "dial":
-            # The owner's own trust level, not an event: like a layout save,
-            # answered only to the client that clicked it. `sources.read_dial`
-            # picks the new value up on its next poll and republishes it as
-            # `/budget`'s `dial` field the way every other dial change already
-            # reaches the panel; nothing here broadcasts it directly.
-            await self.private_async(
-                connection, "dial.saved",
-                lambda: self.turn_dial(client, message.get("dial")),
-            )
-            # Unconditional, and off the file rather than off the message: a
-            # refused click republishes the dial that is still on disk, which
-            # is the truth either way.
-            await self.republish_budget()
-        elif kind == "cap":
-            # One of the three caps of the level that is lit — what he may
-            # spend per task, per day, per month. Written into `dream.toml` so
-            # the dream tick reads the same number, and published where
-            # hai-context reads it so the next escalation is judged against it.
-            # `null` clears it back to the level's preset.
-            await self.private(
-                connection, "cap.saved",
-                lambda: {
-                    "field": message.get("field"),
-                    "usd": self._set_cap(client, message.get("field"), message.get("usd")),
-                },
-            )
-            await self.republish_budget()
-        elif kind == "subscription.limit":
-            # The usage limit on subscription chat (subscription.py), a number of his
-            # own like a cap, so the cockpit's alone.
-            await self.private(
-                connection, "subscription.saved",
-                lambda: {"limit_percent": self._set_subscription_limit(
-                    client, message.get("percent"))},
-            )
-            await self.republish_budget()
-        elif kind == "jobs":
-            # hai-os's background jobs, read off disk for the panel that edits
-            # them — private for the reason a dial click is.
-            await self.private(connection, "jobs.read", lambda: jobs.read(
-                self.config.jobs_toml, self.config.dream_toml, self.config.job_runs))
-        elif kind == "jobs.save":
-            await self.private(connection, "jobs.saved", lambda: jobs.save(
-                self.config.jobs_toml, self.config.dream_toml, message.get("change"),
-                self.config.job_runs))
-        elif kind == "jobs.stop":
-            await self.private(connection, "jobs.saved", lambda: self.stop_job(client, message))
-        elif kind == "jobs.start":
-            await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
-        elif kind == "policy":
-            # What the metered coding agent's tool calls are judged against —
-            # read for the client that asked, like a layout, never broadcast.
-            await self.private_async(connection, "policy.read",
-                                     lambda: sources.read_policy(self.config))
-        elif kind in ("policy.rule", "policy.bar"):
-            await self.private_async(connection, "policy.read",
-                                     lambda: self.write_policy(client, kind, message))
-        elif kind == "setup":
-            # Has install.sh finished on this box — asked of hai-os's own check,
-            # private like a layout: nothing happened, and every open client
-            # asks for itself on connect anyway.
-            self._background(self.private_async(connection, "setup.read", setup.read))
-        elif kind == "morning":
-            # The Morning page's greeting and mail (morning.py), read off
-            # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
-            # parsing, so beside the socket's other messages, not ahead of them.
-            self._background(self.private(
-                connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
-        elif kind in ("calendars.add", "calendars.remove"):
-            # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
-            # address (up to 10 s), so in the background like the morning's.
-            self._background(self.private(connection, "calendars.list", lambda: {
-                "calendars": (calendars.add(client.principal, message.get("name"),
-                                            message.get("address"))
-                              if kind == "calendars.add"
-                              else calendars.remove(client.principal, message.get("id")))}))
-        elif kind == "mail.connect":
-            # One more account for the mail panel, connected through the engine
-            # (sources.connect_mail); its login takes seconds, so in the background.
-            self._background(self.private(
-                connection, "mail.connected", lambda: self.connect_mail(client, message)))
-        elif kind == "mail.seen":
-            # An opened message marked read on its server (sources.mark_seen).
-            self._background(self.private(
-                connection, "mail.marked", lambda: self.mark_seen(client, message)))
-        elif kind == "prospects.answer":
-            # The owner's yes or no to a suggested event (prospects.py): the
-            # cockpit's alone, like the mail the same page reads.
-            await self.private(connection, "prospects.read", lambda: self.answer_prospect(
-                client, message.get("id"), message.get("status")))
-        elif kind in ("prospects.sources", "prospects.log", "prospects.news",
-                      "prospects.calendar"):
-            # The Prospects page's reads (prospects_panel.py), answered to the asker only.
-            await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
-        elif kind in prospects_panel.WRITES:
-            # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
-            await self.private_async(
-                connection, "prospects.sources",
-                lambda: prospects_panel.change(client.principal, kind, message))
-        elif kind == "day":
-            # The evening half of that page (day.py): commits, desk time, runs.
-            # ~2 s of git subprocesses: in the background like the morning's.
-            self._background(self.private(
-                connection, "day.read", lambda: self.read_day(client, message.get("date"))))
-        elif kind == "memory.review":
-            # The evening's look at what the fact store adds to every prompt.
-            await self.private(connection, "memory.reviewed",
-                               lambda: self.review_memory(client, message.get("date")))
-        elif kind == "memory.archive":
-            await self.private(connection, "memory.archived", lambda: self.archive_memory(
-                client, message.get("texts"), message.get("restore") is True,
-                message.get("seen")))
-        elif kind in ("proposals.list", "proposals.act"):
-            # The evening's look at what the machine changed or proposes (proposals.py).
-            # An act can run git or hai-memory: in the background, off the socket's loop.
-            self._background(self.private(
-                connection, "proposals.listed", lambda: self.review_proposals(client, message)))
-        elif kind == "brief":
-            # The local model's start-of-day direction or evening reflection
-            # (brief.py). Slow, so it runs beside the socket's other messages.
-            self._background(self.private(
-                connection, "brief.read",
-                lambda: self.read_brief(client, message.get("part"), message.get("force"),
-                                        message.get("date"))))
-        elif kind == "brief.edit":
-            # The owner's rewrite of that text; answered as the text itself.
-            await self.private(connection, "brief.read", lambda: self.edit_brief(
-                client, message.get("part"), message.get("text")))
-        elif kind == "work":
-            # One local-model summary per repository committed to today (brief.work).
-            self._background(self.private(
-                connection, "work.read", lambda: self.read_work(client, message.get("date"))))
-        elif kind == "mail.rank":
-            # Which mail the local model would show first (brief.important).
-            self._background(self.private(
-                connection, "mail.ranked", lambda: self.rank_mail(client)))
-        elif kind == "journal.save":
-            # Writes into the owner's vault, so the cockpit's alone too.
-            await self.private(connection, "journal.saved",
-                               lambda: self.save_journal(client, message.get("text"),
-                                                                 message.get("base", ""),
-                                                                 message.get("section")))
-        elif kind == "tailnet":
-            # The dots under the face: the server node and anyone else online.
-            self._background(self.private_async(connection, "tailnet.read", tailnet.read))
-        elif kind == "setup.apply":
-            # The engine-config keys the owner ticked on the setup card. It edits
-            # the engine's config and restarts it, so only the cockpit's own
-            # socket may ask — the same bar as a change to the agent's gate.
-            await self.private_async(connection, "setup.read",
-                                     lambda: self.apply_setup(client, message.get("keys")))
-        elif kind == "setup.messages":
-            # The setup card's *Messages* answer (D.76): it decides whether this
-            # box runs a server others can reach, so the cockpit's alone.
-            await self.private_async(connection, "setup.read",
-                                     lambda: self.choose_messages(client, message.get("choice")))
-        elif kind == "setup.other":
-            # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
-            await self.private_async(connection, "setup.read",
-                                     lambda: self.choose_other(client, message.get("choice")))
-        elif kind == "setup.companions":
-            # The companion apps ticked on the setup card; installing them runs
-            # downloads on this box, so the cockpit's alone, like the rest.
-            await self.private_async(connection, "setup.read",
-                                     lambda: self.choose_companions(client, message.get("ids")))
-        elif kind == "shutdown":
-            await self.private(connection, "shutdown.read",
-                               lambda: self.shutdown.status(time.time()))
-        elif kind == "stack.down":
-            await self.private(connection, "stack.down", lambda: self.stack_down(client))
-        elif kind in ("shutdown.arm", "shutdown.cancel"):
-            await self.private(connection, "shutdown.read",
-                               lambda: self.set_shutdown(client, kind == "shutdown.arm"))
-        elif kind == "dnd.set":
-            await self.private_async(connection, "dnd.read",
-                                     lambda: self.set_dnd(client, message.get("on")))
-        elif kind == "research.list":
-            # A CLI spawn, 0.3 s at best: off the queue like `models`.
-            self._background(self.private_async(connection, "research.list", research.listing))
-        elif kind == "research.read":
-            await self.private_async(connection, "research.read",
-                                     lambda: research.read(str(message.get("slug") or "")))
-        elif kind == "research.run":
-            await self.research_run(connection, message, client)
-        elif kind == "talk.list":
-            await self.private(connection, "talk.list", lambda: self.talk_listing(client))
-        elif kind in ("talk.new", "talk.open"):
-            await self.private_async(connection, "talk.list",
-                                     lambda: self.switch_talk(client, message))
-        elif kind in ("notification.seen", "notification.open"):
-            await self.notice_seen(client, message)
-        elif kind == "matrix.opened":
-            await self.matrix_opened(client)
-        elif kind == "notify":
-            # HAI OS's own notices (machine/notify.py) come in here rather than
-            # through `notify-send`, so on Omarchy — where the shell owns the
-            # desktop name and route `off` leaves it alone — they show on the
-            # avatar once instead of on both. No `terminal` is taken from the
-            # message: the sending process is walked to its pane as a bus
-            # caller is, so the row dims when that tab is shown. The sender is
-            # still alive here: its close waits for this loop to read the frame.
-            urgency = message.get("urgency")
-            sent_from = await asyncio.to_thread(
-                dbus_daemon.socket_terminal,
-                connection.remote_address[1], connection.local_address[1],
-            )
-            await self._announce(
-                _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
-                _capped(message.get("body"), NOTIFY_BODY_MAX),
-                urgency=urgency if urgency in (0, 1, 2) else 1,
-                app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
-                terminal=sent_from,
-                quiet=message.get("quiet") is True,
-            )
+
+    @handles("transcripts")
+    async def _on_transcripts(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # Two lengths only, the panel's two: a page never picks how many logs get opened.
+        limit = 100 if message.get("limit") == 100 else 50
+        order = "started" if message.get("order") == "started" else "used"
+        self._background(self.private(connection, "transcript.list",
+                                      lambda: {"sessions": transcripts.sessions(limit, order)}))
+
+    @handles("transcript")
+    async def _on_transcript(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "transcript.read", lambda: transcripts.read(
+            str(message.get("agent") or ""), str(message.get("id") or "")))
+
+    @handles("transcript.delete", principal=COCKPIT_ONLY)
+    async def _on_transcript_delete(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "transcript.deleted", lambda: self.delete_transcript(
+            client, str(message.get("agent") or ""), str(message.get("id") or "")))
+
+    @handles("note")
+    async def _on_note(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "note.read",
+                           lambda: notes.read(str(message.get("path") or "")))
+
+    @handles("memory.open", principal=COCKPIT_ONLY)
+    async def _on_memory_open(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # A memory tier opened on the desktop (Obsidian or the file manager):
+        # the page names the tier, memory_open.py finds its store.
+        await self.private(connection, "memory.opened",
+                           lambda: self.open_memory(client, message.get("tier")))
+
+    @handles("library")
+    async def _on_library(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # What this box is governed by: the constitution and the user model
+        # it runs on, the CLAUDE.md files a coding agent loads, and the
+        # documents describing the composition. The index is names only.
+        await self.private(connection, "library.index", library.index)
+
+    @handles("library.read")
+    async def _on_library_read(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # Answered only to the client that asked: the constitution carries
+        # the owner's rulebook, and a file that outranks everything else in
+        # a turn is not an event.
+        await self.private(connection, "library.file",
+                           lambda: library.read(message.get("id")))
+
+    @handles("library.save", principal=COCKPIT_ONLY)
+    async def _on_library_save(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # SOUL.md and USER.md outrank everything else in a turn, and a coding
+        # agent holds the surface token: only the cockpit may write them.
+        await self.private(connection, "library.saved",
+                           lambda: self.save_library(
+                               client, message.get("id"), message.get("text"),
+                               message.get("base")))
+
+    @handles("coding.list")
+    async def _on_coding_list(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(
+            connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
+        )
+
+    @handles("coding.run")
+    async def _on_coding_run(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.coding_run(connection, client, message)
+
+    @handles("layout")
+    async def _on_layout(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The owner's own arrangement of the page, answered only to the
+        # client that asked for it — `private`, not `emit`, for the same
+        # reason a note is: nothing happened, and a layout broadcast to
+        # every open client would rearrange a window nobody touched.
+        await self.private(connection, "layout.read",
+                           lambda: {"layout": layout.read()})
+
+    @handles("layout.save")
+    async def _on_layout_save(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "layout.saved",
+                           lambda: {"layout": layout.write(message.get("layout"))})
+
+    @handles("dial", principal=COCKPIT_ONLY)
+    async def _on_dial(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The owner's own trust level, not an event: like a layout save,
+        # answered only to the client that clicked it. `sources.read_dial`
+        # picks the new value up on its next poll and republishes it as
+        # `/budget`'s `dial` field the way every other dial change already
+        # reaches the panel; nothing here broadcasts it directly.
+        await self.private_async(
+            connection, "dial.saved",
+            lambda: self.turn_dial(client, message.get("dial")),
+        )
+        # Unconditional, and off the file rather than off the message: a
+        # refused click republishes the dial that is still on disk, which
+        # is the truth either way.
+        await self.republish_budget()
+
+    @handles("cap", principal=COCKPIT_ONLY)
+    async def _on_cap(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # One of the three caps of the level that is lit — what he may
+        # spend per task, per day, per month. Written into `dream.toml` so
+        # the dream tick reads the same number, and published where
+        # hai-context reads it so the next escalation is judged against it.
+        # `null` clears it back to the level's preset.
+        await self.private(
+            connection, "cap.saved",
+            lambda: {
+                "field": message.get("field"),
+                "usd": self._set_cap(client, message.get("field"), message.get("usd")),
+            },
+        )
+        await self.republish_budget()
+
+    @handles("subscription.limit", principal=COCKPIT_ONLY)
+    async def _on_subscription_limit(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The usage limit on subscription chat (subscription.py), a number of his
+        # own like a cap, so the cockpit's alone.
+        await self.private(
+            connection, "subscription.saved",
+            lambda: {"limit_percent": self._set_subscription_limit(
+                client, message.get("percent"))},
+        )
+        await self.republish_budget()
+
+    @handles("jobs")
+    async def _on_jobs(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # hai-os's background jobs, read off disk for the panel that edits
+        # them — private for the reason a dial click is.
+        await self.private(connection, "jobs.read", lambda: jobs.read(
+            self.config.jobs_toml, self.config.dream_toml, self.config.job_runs))
+
+    @handles("jobs.save")
+    async def _on_jobs_save(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "jobs.saved", lambda: jobs.save(
+            self.config.jobs_toml, self.config.dream_toml, message.get("change"),
+            self.config.job_runs))
+
+    @handles("jobs.stop", principal=COCKPIT_ONLY)
+    async def _on_jobs_stop(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "jobs.saved", lambda: self.stop_job(client, message))
+
+    @handles("jobs.start", principal=COCKPIT_ONLY)
+    async def _on_jobs_start(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
+
+    @handles("policy")
+    async def _on_policy(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # What the metered coding agent's tool calls are judged against —
+        # read for the client that asked, like a layout, never broadcast.
+        await self.private_async(connection, "policy.read",
+                                 lambda: sources.read_policy(self.config))
+
+    @handles("policy.rule", "policy.bar", principal=COCKPIT_ONLY)
+    async def _on_policy_write(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        await self.private_async(connection, "policy.read",
+                                 lambda: self.write_policy(client, kind, message))
+
+    @handles("setup")
+    async def _on_setup(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # Has install.sh finished on this box — asked of hai-os's own check,
+        # private like a layout: nothing happened, and every open client
+        # asks for itself on connect anyway.
+        self._background(self.private_async(connection, "setup.read", setup.read))
+
+    @handles("morning", principal=COCKPIT_ONLY)
+    async def _on_morning(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The Morning page's greeting and mail (morning.py), read off
+        # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
+        # parsing, so beside the socket's other messages, not ahead of them.
+        self._background(self.private(
+            connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
+
+    @handles("calendars.add", "calendars.remove")
+    async def _on_calendars_change(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
+        # address (up to 10 s), so in the background like the morning's.
+        self._background(self.private(connection, "calendars.list", lambda: {
+            "calendars": (calendars.add(client.principal, message.get("name"),
+                                        message.get("address"))
+                          if kind == "calendars.add"
+                          else calendars.remove(client.principal, message.get("id")))}))
+
+    @handles("mail.connect", principal=COCKPIT_ONLY)
+    async def _on_mail_connect(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # One more account for the mail panel, connected through the engine
+        # (sources.connect_mail); its login takes seconds, so in the background.
+        self._background(self.private(
+            connection, "mail.connected", lambda: self.connect_mail(client, message)))
+
+    @handles("mail.seen", principal=COCKPIT_ONLY)
+    async def _on_mail_seen(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # An opened message marked read on its server (sources.mark_seen).
+        self._background(self.private(
+            connection, "mail.marked", lambda: self.mark_seen(client, message)))
+
+    @handles("prospects.answer", principal=COCKPIT_ONLY)
+    async def _on_prospects_answer(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The owner's yes or no to a suggested event (prospects.py): the
+        # cockpit's alone, like the mail the same page reads.
+        await self.private(connection, "prospects.read", lambda: self.answer_prospect(
+            client, message.get("id"), message.get("status")))
+
+    @handles("prospects.sources", "prospects.log", "prospects.news", "prospects.calendar")
+    async def _on_prospects_read(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        # The Prospects page's reads (prospects_panel.py), answered to the asker only.
+        await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
+
+    @handles(*prospects_panel.WRITES)
+    async def _on_prospects_write(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
+        await self.private_async(
+            connection, "prospects.sources",
+            lambda: prospects_panel.change(client.principal, kind, message))
+
+    @handles("day", principal=COCKPIT_ONLY)
+    async def _on_day(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The evening half of that page (day.py): commits, desk time, runs.
+        # ~2 s of git subprocesses: in the background like the morning's.
+        self._background(self.private(
+            connection, "day.read", lambda: self.read_day(client, message.get("date"))))
+
+    @handles("memory.review", principal=COCKPIT_ONLY)
+    async def _on_memory_review(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The evening's look at what the fact store adds to every prompt.
+        await self.private(connection, "memory.reviewed",
+                           lambda: self.review_memory(client, message.get("date")))
+
+    @handles("memory.archive", principal=COCKPIT_ONLY)
+    async def _on_memory_archive(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "memory.archived", lambda: self.archive_memory(
+            client, message.get("texts"), message.get("restore") is True,
+            message.get("seen")))
+
+    @handles("proposals.list", "proposals.act", principal=COCKPIT_ONLY)
+    async def _on_proposals(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The evening's look at what the machine changed or proposes (proposals.py).
+        # An act can run git or hai-memory: in the background, off the socket's loop.
+        self._background(self.private(
+            connection, "proposals.listed", lambda: self.review_proposals(client, message)))
+
+    @handles("brief", principal=COCKPIT_ONLY)
+    async def _on_brief(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The local model's start-of-day direction or evening reflection
+        # (brief.py). Slow, so it runs beside the socket's other messages.
+        self._background(self.private(
+            connection, "brief.read",
+            lambda: self.read_brief(client, message.get("part"), message.get("force"),
+                                    message.get("date"))))
+
+    @handles("brief.edit", principal=COCKPIT_ONLY)
+    async def _on_brief_edit(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The owner's rewrite of that text; answered as the text itself.
+        await self.private(connection, "brief.read", lambda: self.edit_brief(
+            client, message.get("part"), message.get("text")))
+
+    @handles("work", principal=COCKPIT_ONLY)
+    async def _on_work(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # One local-model summary per repository committed to today (brief.work).
+        self._background(self.private(
+            connection, "work.read", lambda: self.read_work(client, message.get("date"))))
+
+    @handles("mail.rank", principal=COCKPIT_ONLY)
+    async def _on_mail_rank(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # Which mail the local model would show first (brief.important).
+        self._background(self.private(
+            connection, "mail.ranked", lambda: self.rank_mail(client)))
+
+    @handles("journal.save", principal=COCKPIT_ONLY)
+    async def _on_journal_save(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # Writes into the owner's vault, so the cockpit's alone too.
+        await self.private(connection, "journal.saved",
+                           lambda: self.save_journal(client, message.get("text"),
+                                                             message.get("base", ""),
+                                                             message.get("section")))
+
+    @handles("tailnet")
+    async def _on_tailnet(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The dots under the face: the server node and anyone else online.
+        self._background(self.private_async(connection, "tailnet.read", tailnet.read))
+
+    @handles("setup.apply", principal=COCKPIT_ONLY)
+    async def _on_setup_apply(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The engine-config keys the owner ticked on the setup card. It edits
+        # the engine's config and restarts it, so only the cockpit's own
+        # socket may ask — the same bar as a change to the agent's gate.
+        await self.private_async(connection, "setup.read",
+                                 lambda: self.apply_setup(client, message.get("keys")))
+
+    @handles("setup.messages", principal=COCKPIT_ONLY)
+    async def _on_setup_messages(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The setup card's *Messages* answer (D.76): it decides whether this
+        # box runs a server others can reach, so the cockpit's alone.
+        await self.private_async(connection, "setup.read",
+                                 lambda: self.choose_messages(client, message.get("choice")))
+
+    @handles("setup.other", principal=COCKPIT_ONLY)
+    async def _on_setup_other(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
+        await self.private_async(connection, "setup.read",
+                                 lambda: self.choose_other(client, message.get("choice")))
+
+    @handles("setup.companions", principal=COCKPIT_ONLY)
+    async def _on_setup_companions(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # The companion apps ticked on the setup card; installing them runs
+        # downloads on this box, so the cockpit's alone, like the rest.
+        await self.private_async(connection, "setup.read",
+                                 lambda: self.choose_companions(client, message.get("ids")))
+
+    @handles("shutdown")
+    async def _on_shutdown(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "shutdown.read",
+                           lambda: self.shutdown.status(time.time()))
+
+    @handles("stack.down", principal=COCKPIT_ONLY)
+    async def _on_stack_down(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "stack.down", lambda: self.stack_down(client))
+
+    @handles("shutdown.arm", "shutdown.cancel", principal=COCKPIT_ONLY)
+    async def _on_shutdown_set(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        kind = message.get("type")
+        await self.private(connection, "shutdown.read",
+                           lambda: self.set_shutdown(client, kind == "shutdown.arm"))
+
+    @handles("dnd.set", principal=COCKPIT_ONLY)
+    async def _on_dnd_set(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(connection, "dnd.read",
+                                 lambda: self.set_dnd(client, message.get("on")))
+
+    @handles("research.list")
+    async def _on_research_list(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # A CLI spawn, 0.3 s at best: off the queue like `models`.
+        self._background(self.private_async(connection, "research.list", research.listing))
+
+    @handles("research.read")
+    async def _on_research_read(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(connection, "research.read",
+                                 lambda: research.read(str(message.get("slug") or "")))
+
+    @handles("research.run", principal=ANY)
+    async def _on_research_run(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.research_run(connection, message, client)
+
+    @handles("talk.list", principal=COCKPIT_ONLY)
+    async def _on_talk_list(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private(connection, "talk.list", lambda: self.talk_listing(client))
+
+    @handles("talk.new", "talk.open", principal=COCKPIT_ONLY)
+    async def _on_talk_switch(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.private_async(connection, "talk.list",
+                                 lambda: self.switch_talk(client, message))
+
+    @handles("notification.seen", "notification.open", principal=COCKPIT_ONLY)
+    async def _on_notification(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.notice_seen(client, message)
+
+    @handles("matrix.opened")
+    async def _on_matrix_opened(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        await self.matrix_opened(client)
+
+    @handles("notify", principal=ANY)
+    async def _on_notify(
+        self, connection: ServerConnection, client: _Client, message: dict
+    ) -> None:
+        # HAI OS's own notices (machine/notify.py) come in here rather than
+        # through `notify-send`, so on Omarchy — where the shell owns the
+        # desktop name and route `off` leaves it alone — they show on the
+        # avatar once instead of on both. No `terminal` is taken from the
+        # message: the sending process is walked to its pane as a bus
+        # caller is, so the row dims when that tab is shown. The sender is
+        # still alive here: its close waits for this loop to read the frame.
+        urgency = message.get("urgency")
+        sent_from = await asyncio.to_thread(
+            dbus_daemon.socket_terminal,
+            connection.remote_address[1], connection.local_address[1],
+        )
+        await self._announce(
+            _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
+            _capped(message.get("body"), NOTIFY_BODY_MAX),
+            urgency=urgency if urgency in (0, 1, 2) else 1,
+            app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
+            terminal=sent_from,
+            quiet=message.get("quiet") is True,
+        )
+
 
     async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
         """One change to the coding agent's gate, answered with the policy as it now stands.
@@ -1002,10 +1326,6 @@ class Gateway:
         child holds the surface token, can open this socket too, and must never
         borrow the cockpit's right to loosen its own gate.
         """
-        if client.principal != COCKPIT:
-            raise PermissionError(
-                f"principal {client.principal!r} may not change the agent policy"
-            )
         if kind == "policy.rule":
             body = {key: message.get(key) for key in ("tool", "class", "decision")}
             await sources.write_policy(self.config, "rules", body)
@@ -1017,8 +1337,6 @@ class Gateway:
     def stack_down(self, client: _Client) -> dict:
         """Stop the whole interface (`haictl down`). The cockpit's principal only: an
         agent's token reaches this socket and must not be able to switch HAI OS off."""
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not shut HAI OS down")
         stack.down()
         return {"stopping": True}
 
@@ -1050,23 +1368,15 @@ class Gateway:
         return {"type": "dnd", "on": self.dnd}
 
     async def apply_setup(self, client: _Client, ids: object) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not edit the engine config")
         return await setup.apply(ids)
 
     async def choose_messages(self, client: _Client, value: object) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not choose Messages")
         return await setup.choose_messages(value)
 
     async def choose_other(self, client: _Client, value: object) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not answer for Messages")
         return await setup.choose_other(value)
 
     async def choose_companions(self, client: _Client, value: object) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not choose companion apps")
         return await setup.choose_companions(value)
 
     @staticmethod
@@ -1260,16 +1570,12 @@ class Gateway:
     def stop_job(self, client: _Client, message: dict) -> dict:
         """End a background job's running child. The cockpit's principal only: an
         agent holding the surface token must not be able to kill the owner's jobs."""
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not stop a job")
         jobs.stop(message.get("job"), self.config.job_runs)
         return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
 
     def start_job(self, client: _Client, message: dict) -> dict:
         """Run a background job now. The cockpit's principal only, like `stop_job`:
         a job spends money and holds gigabytes, so an agent's token may not start one."""
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not start a job")
         jobs.start(message.get("job"), self.config.jobs_toml, self.config.job_runs)
         return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
 
@@ -1286,8 +1592,6 @@ class Gateway:
         the same event a connecting page resumes from, so the orb and a second
         cockpit agree with the page that asked.
         """
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not switch the talk")
         if self.state.replying():
             raise RuntimeError("a reply is still coming; switch once it ends")
         if message.get("type") == "talk.open":
@@ -1310,8 +1614,6 @@ class Gateway:
     def read_morning(self, client: _Client, when=None) -> dict:
         # Every coding agent's child holds the surface token and reaches this
         # socket: the owner's inbox is not theirs to read.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not read the mail")
         past = day.parse_date(when)
         if past:
             # Mail has no history: a past day never asks the engine for it.
@@ -1330,37 +1632,25 @@ class Gateway:
     def connect_mail(self, client: _Client, message: dict) -> dict:
         # The same principal as the read: an agent holding the surface token must
         # not attach a mailbox of its choosing to the owner's page and index.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not add a mail account")
         return sources.connect_mail(self.config, message)
 
     def open_memory(self, client: _Client, tier) -> dict:
         # Every coding agent's child holds the surface token: it has no business
         # throwing windows over the owner's desktop.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not open a memory store")
         return memory_open.open_tier(str(tier or ""))
 
     def mark_seen(self, client: _Client, message: dict) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not mark the mail read")
         return sources.mark_seen(self.config, message)
 
     def answer_prospect(self, client, event_id, status):
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not answer a suggestion")
         return prospects.answer(event_id, status,
                                 morning.find_profile(morning.THUNDERBIRD.expanduser()))
 
     def read_day(self, client, when=None):
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not read the day")
         past = day.parse_date(when)
         return day.read(day.noon(past) if past else None)
 
     def review_memory(self, client, when=None):
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not review the facts")
         past = day.parse_date(when)
         if past:
             return {"date": past.isoformat(), **facts.review(day.noon(past).timestamp())}
@@ -1370,8 +1660,6 @@ class Gateway:
         # Moves the owner's remembered facts out of every prompt: the cockpit's alone.
         # `seen` is every text the review listed; acting on the panel marks them all
         # reviewed, so `texts` may be empty ("keep all") when something was seen.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not archive facts")
         seen = [] if seen is None else seen
         if (not isinstance(texts, list) or len(texts) > facts.MAX_PICK
                 or not isinstance(seen, list) or len(seen) > facts.MAX_SEEN
@@ -1385,16 +1673,12 @@ class Gateway:
 
     def review_proposals(self, client, message):
         # Approving puts code and repositories into force: the cockpit's alone.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not act on proposals")
         if message.get("type") == "proposals.list":
             return proposals.listing()
         return proposals.act(message.get("id"), message.get("action"))
 
     def read_brief(self, client, part, force, when=None):
         # The model reads the owner's private files and mail: the cockpit alone.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not read the brief")
         if past := day.parse_date(when):
             # A day that is over is read from the cache and never written: no model call.
             return brief.past(part, day.noon(past))
@@ -1402,14 +1686,10 @@ class Gateway:
 
     def edit_brief(self, client, part, text):
         # It becomes the journal note's reflection: the cockpit alone.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not edit the brief")
         return brief.edit(part, text)
 
     def read_work(self, client, when=None):
         # Commit text is the owner's: the cockpit alone. Summaries come from the work-summary job.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not read the work")
         if past := day.parse_date(when):
             # The summaries a past day kept; the model is not asked for the rest.
             kept = brief.work_cached(day.noon(past)) or {}
@@ -1421,8 +1701,6 @@ class Gateway:
 
     def rank_mail(self, client):
         # Mail is the owner's and strangers' text: the cockpit alone.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not rank the mail")
         return brief.important(token_for(self.config.tokens, SURFACE))
 
     def _background(self, coro) -> None:
@@ -1436,8 +1714,6 @@ class Gateway:
         task.add_done_callback(self._brief_tasks.discard)
 
     def save_journal(self, client, text, base="", section=None):
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not write the journal")
         if not isinstance(text, str) or not isinstance(base, str):
             raise ValueError("journal.save needs a text and its base")
         if section == "objective":
@@ -1448,15 +1724,11 @@ class Gateway:
 
     def delete_transcript(self, client: _Client, agent: str, session_id: str) -> dict:
         # A coding agent holds the surface token too: only the cockpit throws a session away.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not delete a session")
         return transcripts.trash(agent, session_id)
 
     def save_library(
         self, client: _Client, file_id: object, text: object, base: object = None
     ) -> dict:
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not write the library")
         return library.write(file_id, text, base)
 
     async def coding_run(
@@ -1929,8 +2201,6 @@ class Gateway:
     def inbox_act(self, client: _Client, message: dict) -> dict:
         # A coding agent holds the surface token and reaches this socket: the owner's
         # conversations, and what he answers in them, are not its to read or write.
-        if client.principal != COCKPIT:
-            raise PermissionError(f"principal {client.principal!r} may not use the inbox")
         kind, thread = message.get("type"), message.get("id")
         if kind == "inbox.prefs":
             self.inbox.save_prefs(message.get("apps"), message.get("people"),
@@ -2433,3 +2703,7 @@ class Gateway:
         # A pasted image is allowed up to 10 MiB (terminal.py); websockets' default
         # 1 MiB cap closed the socket on an ordinary screenshot, and base64 adds a third.
         return serve(self.handler, self.config.host, self.config.port, max_size=MAX_FRAME_BYTES)
+
+
+# Every kind a token other than the cockpit's may send.
+ANY_PRINCIPAL = frozenset(kind for kind, h in HANDLERS.items() if h.principal == ANY)

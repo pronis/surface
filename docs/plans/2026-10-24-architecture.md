@@ -82,17 +82,17 @@ house shape.
 
 ## 2. The gateway's handler table
 
-`gateway.py`'s `_dispatch` (line 643) is one `if/elif` over about 90 message
-kinds; the principal rule is a module-level `ANY_PRINCIPAL` set plus
-seventeen `if client.principal != COCKPIT: raise PermissionError` lines
-inside the handlers they protect. A kind added without its check is open to
+`gateway.py`'s `_dispatch` (line 643) is one `if/elif` over 72 branches (88 message
+kinds); the principal rule is a module-level `ANY_PRINCIPAL` set plus
+39 `if client.principal != COCKPIT: raise PermissionError` lines inside the
+handlers they protect. A kind added without its check is open to
 every token holder, and nothing enumerates the set.
 
 **2a. The table in `gateway.py`.** A `HANDLERS: dict[str, Handler]` filled by
 a decorator `@handles("dial", principal=COCKPIT)` on methods; `_dispatch`
 looks the kind up, checks the kind's principal rule in one place, calls the
 handler, and answers `refused`/`error` as today. `principal` takes `OWNER`
-(the default, today's `owner()` rule), `COCKPIT` (the seventeen stricter
+(the default, today's `owner()` rule), `COCKPIT` (the 49 stricter
 ones) or `ANY` (today's `ANY_PRINCIPAL`). The per-handler `raise
 PermissionError` lines go, their tests stay and still pass because the
 refusal now comes from the table.

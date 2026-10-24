@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 from datetime import date
+from pathlib import Path
 
 import pytest
 from websockets.asyncio.client import connect
@@ -26,7 +27,7 @@ from hai_surface import (
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
-from hai_surface.gateway import Gateway
+from hai_surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, Gateway, Handler, _Client
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
@@ -1214,3 +1215,78 @@ async def test_a_past_morning_leaves_the_mail_out(monkeypatch):
     answer = await ask_over_the_socket({"type": "morning", "date": "2026-10-07"})
     assert answer["value"] == {"ok": 1}
     assert seen == [{"past": date(2026, 10, 7)}]
+
+
+# ---- the handler table: one place for who may send what -------------------------------
+
+
+# What a handler guarded with `principal != COCKPIT` before the table: pinned by name,
+# because a kind demoted to `OWNER` would otherwise just drop out of the enumeration.
+GUARDED = (
+    "brief", "brief.edit", "brief.model", "cap", "chat.mode", "day", "dial", "dnd.set",
+    "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
+    "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.start", "jobs.stop",
+    "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",
+    "memory.archive", "memory.open", "memory.review", "model.select", "morning",
+    "notification.open", "notification.seen", "policy.bar", "policy.rule", "proposals.act",
+    "proposals.list", "prospects.answer", "setup.apply", "setup.companions",
+    "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "stack.down",
+    "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete", "work",
+)
+
+
+def _kinds_ruled(rule: str) -> list[str]:
+    return sorted(kind for kind, h in HANDLERS.items() if h.principal == rule)
+
+
+def _kinds_the_pages_send() -> list[str]:
+    path = Path(__file__).parent / "support" / "message_kinds.txt"
+    kinds = path.read_text().split()
+    assert len(kinds) > 60 and "layout.save" in kinds and "dial" in kinds
+    return kinds
+
+
+async def _send_as(principal: str, kind: str, monkeypatch) -> tuple[list, list[dict]]:
+    """One `kind` through `_dispatch` from `principal`, its handler replaced by a spy."""
+    calls: list = []
+
+    async def spy(_gateway, _connection, _client, message):
+        calls.append(message)
+
+    monkeypatch.setitem(HANDLERS, kind, Handler(spy, HANDLERS[kind].principal))
+    sent: list[dict] = []
+
+    class Connection:
+        async def send(self, frame):
+            sent.append(json.loads(frame))
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, principal: "x"}), chat=chat_source([]))
+    await gateway._dispatch(Connection(), _Client(principal), json.dumps({"type": kind}))
+    return calls, sent
+
+
+@pytest.mark.parametrize("kind", _kinds_the_pages_send())
+def test_every_kind_a_page_sends_has_a_handler(kind):
+    assert kind in HANDLERS, f"{kind!r} is sent by a page and handled by nothing"
+
+
+@pytest.mark.parametrize("kind", GUARDED)
+async def test_a_cockpit_only_kind_is_refused_to_another_token(kind, monkeypatch):
+    assert HANDLERS[kind].principal == COCKPIT_ONLY, f"{kind!r} lost its cockpit-only rule"
+    calls, sent = await _send_as("evals", kind, monkeypatch)
+    assert calls == [], f"{kind!r} is cockpit-only and ran for the evals token"
+    assert [(f["name"], f["value"]["type"]) for f in sent] == [("refused", kind)]
+
+
+@pytest.mark.parametrize("kind", _kinds_ruled(ANY))
+async def test_an_open_kind_is_accepted_from_another_token(kind, monkeypatch):
+    calls, sent = await _send_as("evals", kind, monkeypatch)
+    assert len(calls) == 1 and sent == []
+
+
+def test_the_open_kinds_are_the_three_an_agent_may_send():
+    assert set(_kinds_ruled(ANY)) == {"resync", "notify", "research.run"}
+
+
+def test_no_kind_is_cockpit_only_unpinned():
+    assert set(_kinds_ruled(COCKPIT_ONLY)) == set(GUARDED)

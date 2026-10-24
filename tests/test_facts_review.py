@@ -134,3 +134,11 @@ def test_a_restored_fact_stays_reviewed_and_the_state_sits_beside_the_store(stor
     assert facts.review(NOW)["backlog"] == []
     assert store.with_name("memory_facts.reviewed.json").exists()
     assert "Old fact" not in store.with_name("memory_facts.reviewed.json").read_text()
+
+
+def test_a_fact_with_a_text_or_garbage_time_still_reviews(store):
+    put(store, fact("Prefers dark roast coffee in the morning hours", str(MORNING)),
+        fact("Keeps the garden notes in a paper notebook", "yesterday"))
+    got = facts.review(NOW)
+    assert [f["text"] for f in got["today"]] == ["Prefers dark roast coffee in the morning hours"]
+    assert got["total"] == 2

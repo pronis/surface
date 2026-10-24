@@ -214,6 +214,14 @@ def _suggest(record: dict, older: list[dict]) -> dict:
     return {"action": "keep", "why": ""}
 
 
+def _at(record: dict) -> float:
+    """created_at as a number; a missing or unreadable one counts as 0 (oldest)."""
+    try:
+        return float(record.get("created_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def review(now: float | None = None) -> dict:
     """Today's facts (local midnight to midnight; `now` names another day), each with
     a suggestion; the older facts no review has shown yet (`backlog`, oldest first, one
@@ -228,7 +236,7 @@ def review(now: float | None = None) -> dict:
         records = _records()
         seen = _reviewed()
     recalled = [r for r in records if r.get("trust") != "untrusted"]
-    ranked = sorted(enumerate(records), key=lambda p: (float(p[1].get("created_at") or 0), p[0]))
+    ranked = sorted(enumerate(records), key=lambda p: (_at(p[1]), p[0]))
     ordered = [r for _, r in ranked]
 
     def row(i: int) -> dict:
@@ -237,8 +245,8 @@ def review(now: float | None = None) -> dict:
                 "source": r.get("source"), "trust": r.get("trust"),
                 **_suggest(r, ordered[:i])}
 
-    new = [i for i, r in enumerate(ordered) if start <= float(r.get("created_at") or 0) < end]
-    old = [i for i, r in enumerate(ordered) if float(r.get("created_at") or 0) < start
+    new = [i for i, r in enumerate(ordered) if start <= _at(r) < end]
+    old = [i for i, r in enumerate(ordered) if _at(r) < start
            and _key(str(r["text"])) not in seen]
     return {"today": [row(i) for i in new], "backlog": [row(i) for i in old[:BACKLOG_PAGE]],
             "backlog_total": len(old), "total": len(recalled),

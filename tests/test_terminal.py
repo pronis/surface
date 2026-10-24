@@ -1633,7 +1633,10 @@ def test_a_failed_attach_closes_the_pty_it_opened(monkeypatch):
     assert len(os.listdir("/proc/self/fd")) == before
 
 
-def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path):
+def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path, monkeypatch):
+    listing = terminal.Path.iterdir
+    # Name order, so the vanished one is met first whatever the filesystem does.
+    monkeypatch.setattr(terminal.Path, "iterdir", lambda self: iter(sorted(listing(self))))
     pane = tmp_path / "%1"
     pane.mkdir()
     (pane / "a").symlink_to(pane / "missing")

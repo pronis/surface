@@ -1,4 +1,4 @@
-"""The background jobs panel's reads and in-place edits of jobs.toml and dream.toml."""
+"""The background jobs panel: reads of jobs.toml and dream.toml, edits of their overlays."""
 
 from __future__ import annotations
 
@@ -64,24 +64,48 @@ def test_read_lists_jobs_in_running_order_with_their_last_pass(files, tmp_path):
                              "max_coding_sessions": 2}
 
 
-def test_switching_a_job_off_adds_one_line_under_its_own_header(files):
+def overlay(jobs):
+    return Path(jobs).with_name("jobs.local.toml")
+
+
+def test_switching_a_job_off_lands_in_this_machines_overlay_only(files):
     jobs, dream = files
     view = save(jobs, dream, {"job": "observe", "enabled": False})
     assert [j["enabled"] for j in view["jobs"]] == [True, False]
-    assert open(jobs).read() == JOBS.replace(
-        "[jobs.observe]\n", "[jobs.observe]\nenabled = false\n")
+    assert open(jobs).read() == JOBS, "the tracked manifest is never the panel's to dirty"
+    assert overlay(jobs).read_text() == "[jobs.observe]\nenabled = false\n"
 
     save(jobs, dream, {"job": "observe", "enabled": True})
-    assert "enabled = true" in open(jobs).read()
-    assert open(jobs).read().count("enabled") == 1
+    assert overlay(jobs).read_text().count("enabled") == 1
+    assert "enabled = true" in overlay(jobs).read_text()
+    assert open(jobs).read() == JOBS
+
+
+def test_the_overlay_wins_key_by_key_over_the_tracked_manifest(files):
+    jobs, dream = files
+    overlay(jobs).write_text('[jobs.observe]\nenabled = false\ngates = ["afk"]\n')
+    by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
+    assert by_id["observe"]["enabled"] is False and by_id["observe"]["gates"] == ["afk"]
+    assert by_id["dream-tick"]["enabled"] is True, "an untouched job keeps the tracked value"
+    assert by_id["dream-tick"]["gates"] == ["afk", "change", "soft-budget"]
+
+
+def test_an_overlay_entry_for_a_job_the_manifest_dropped_is_ignored(files):
+    jobs, dream = files
+    overlay(jobs).write_text('[jobs.gone]\nenabled = false\npriority = 50\n')
+    assert [j["id"] for j in read(jobs, dream)["jobs"]] == ["dream-tick", "observe"]
+    with pytest.raises(JobsError):
+        start("gone", jobs)
+    with pytest.raises(JobsError):
+        save(jobs, dream, {"job": "gone", "enabled": True})
 
 
 def test_a_raised_priority_moves_the_job_to_the_top_of_the_list(files):
     jobs, dream = files
     view = save(jobs, dream, {"job": "observe", "priority": 5})
     assert [j["id"] for j in view["jobs"]] == ["observe", "dream-tick"]
-    assert "priority = 5" in open(jobs).read()
-    assert "# a comment between jobs" in open(jobs).read()
+    assert "priority = 5" in overlay(jobs).read_text()
+    assert open(jobs).read() == JOBS
 
     # Equal ranks fall back to the order the manifest lists them in, which is
     # `runner.load_jobs`'s own tie-break.
@@ -92,19 +116,29 @@ def test_a_raised_priority_moves_the_job_to_the_top_of_the_list(files):
 def test_gates_and_floor_rewrite_only_their_lines(files):
     jobs, dream = files
     save(jobs, dream, {"job": "dream-tick", "gates": ["soft-budget", "afk"], "min_interval": "12h"})
-    text = open(jobs).read()
+    text = overlay(jobs).read_text()
     assert 'gates = ["afk", "soft-budget"]' in text
     assert 'min_interval = "12h"' in text
-    assert "# a comment between jobs" in text
+    assert open(jobs).read() == JOBS
 
     save(jobs, dream, {"job": "dream-tick", "min_interval": ""})
-    assert "min_interval" not in open(jobs).read()
+    assert "min_interval" not in overlay(jobs).read_text()
 
     view = save(jobs, dream, {"job": "dream-tick", "start": "17:00"})
-    assert 'start = "17:00"' in open(jobs).read()
+    assert 'start = "17:00"' in overlay(jobs).read_text()
     assert {j["id"]: j["start"] for j in view["jobs"]}["dream-tick"] == "17:00"
     save(jobs, dream, {"job": "dream-tick", "start": ""})
-    assert "start" not in open(jobs).read()
+    assert "start" not in overlay(jobs).read_text()
+
+
+def test_clearing_a_value_the_tracked_manifest_sets_brings_it_back(files):
+    jobs, dream = files
+    Path(jobs).write_text(JOBS.replace('trigger = "idle"\ngates = ["afk"',
+                                       'trigger = "idle"\nmin_interval = "1h"\ngates = ["afk"', 1))
+    save(jobs, dream, {"job": "dream-tick", "min_interval": "6h"})
+    assert {j["id"]: j["min_interval"] for j in read(jobs, dream)["jobs"]}["dream-tick"] == "6h"
+    view = save(jobs, dream, {"job": "dream-tick", "min_interval": ""})
+    assert {j["id"]: j["min_interval"] for j in view["jobs"]}["dream-tick"] == "1h"
 
 
 def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
@@ -155,6 +189,7 @@ def test_a_refused_change_writes_nothing(files, change):
     assert open(jobs).read() == JOBS
     assert open(dream).read() == DREAM
     assert not Path(dream).with_name("dream.local.toml").exists()
+    assert not overlay(jobs).exists()
 
 
 def test_a_value_spread_over_lines_is_refused_rather_than_half_edited():
@@ -202,7 +237,8 @@ def test_picking_a_tier_rewrites_only_that_jobs_model_line(picked):
     before = open(jobs).read()
     view = save(jobs, dream, {"job": "prospect-event", "model": "ctx-local"})
     assert {j["id"]: j["model"] for j in view["jobs"]}["prospect-event"] == "ctx-local"
-    assert open(jobs).read() == before.replace('model = "sonnet"', 'model = "ctx-local"')
+    assert open(jobs).read() == before
+    assert overlay(jobs).read_text() == '[jobs.prospect-event]\nmodel = "ctx-local"\n'
 
 
 @pytest.mark.parametrize("change", [
@@ -262,10 +298,12 @@ def test_an_order_rewrites_every_rank_in_one_write_and_the_list_follows_it(files
     view = save(jobs, dream, {"order": ["observe", "dream-tick"]})
     assert [j["id"] for j in view["jobs"]] == ["observe", "dream-tick"]
     assert [j["priority"] for j in view["jobs"]] == [2, 1]
-    assert "# a comment between jobs" in open(jobs).read()
+    assert open(jobs).read() == JOBS
+    assert overlay(jobs).read_text() == (
+        "[jobs.observe]\npriority = 2\n\n[jobs.dream-tick]\npriority = 1\n")
     view = save(jobs, dream, {"order": ["dream-tick", "observe"]})
     assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"]
-    assert not Path(jobs).with_name("jobs.toml.tmp").exists()
+    assert not Path(jobs).with_name("jobs.local.toml.tmp").exists()
 
 
 def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(

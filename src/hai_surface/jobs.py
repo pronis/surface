@@ -1,12 +1,12 @@
 """The background jobs, read for the cockpit and edited in place.
 
 hai-os's `background/jobs.toml` is the runner's manifest and `dream.toml`'s
-`[operator.gates]` holds the gates every job shares. A save rewrites only the
-key the owner changed and leaves every other line on disk alone; a dream knob
-lands in the owner's `dream.local.toml` overlay, never the tracked file
-(`dreamfile.py`). `runner.py` reads both fresh
-on every timer pass, so a save takes effect on the next pass with nothing to
-restart.
+`[operator.gates]` holds the gates every job shares. Neither tracked file is
+written here: a job edit lands in `jobs.local.toml` (this machine's, D.95) and
+a dream knob in `dream.local.toml` (`dreamfile.py`), each changing only the key
+the owner touched. Every reader merges the overlay over the tracked file, and
+`runner.py` reads them fresh on every timer pass, so a save takes effect on the
+next pass with nothing to restart.
 
 What the page may change is a fixed list, validated here: whether a job is on,
 which gates it waits for, its cadence floor, its priority, the model tier its
@@ -123,8 +123,7 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     while the job's child is alive, so a double click never starts two.
     `HAI_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `HAI_CODER_CLI` does."""
     manifest = Path(jobs_toml).expanduser()
-    listed = tomllib.loads(_text(manifest)).get("jobs") or {}
-    if not isinstance(job_id, str) or job_id not in listed:
+    if not isinstance(job_id, str) or job_id not in _manifest(manifest):
         raise JobsError(f"no job {job_id!r} in {manifest.name}")
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
@@ -154,7 +153,7 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
     offers them a turn, so the list itself is the ranking.
     """
     jobs_path = Path(jobs_toml).expanduser()
-    manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
+    manifest = _manifest(jobs_path)
     try:
         gates = _gates_table(dreamfile.load(dream_toml))
     except OSError as exc:
@@ -209,16 +208,15 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if not isinstance(change, dict):
         raise JobsError("a change is an object")
     jobs_path = Path(jobs_toml).expanduser()
-    edits: dict[Path, list[tuple[str, str, object]]] = {}
+    todo: list[tuple[str, str, object]] = []
     knob_edits: list[tuple[str, object]] = []
 
     job = change.get("job")
     if job is not None:
-        manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
+        manifest = _manifest(jobs_path)
         if not isinstance(job, str) or job not in manifest:
             raise JobsError(f"no job {job!r} in {jobs_path.name}")
         table = f"jobs.{job}"
-        todo = edits.setdefault(jobs_path, [])
         if "enabled" in change:
             if not isinstance(change["enabled"], bool):
                 raise JobsError("enabled is true or false")
@@ -264,13 +262,12 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
         # the whole order lands in one write, so a reader never sees half of it.
-        manifest = tomllib.loads(_text(jobs_path)).get("jobs") or {}
+        manifest = _manifest(jobs_path)
         order = change["order"]
         if (not isinstance(order, list) or sorted(order, key=str) != sorted(manifest)
                 or len(manifest) > PRIORITY_RANGE[1]):
             raise JobsError("order lists every job in the manifest once")
         top = len(order)
-        todo = edits.setdefault(jobs_path, [])
         todo.extend((f"jobs.{job}", "priority", top - i) for i, job in enumerate(order))
 
     knobs = change.get("dream")
@@ -286,13 +283,11 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
                 raise JobsError(f"{key} is a whole number")
             knob_edits.append((key, kind(raw)))
 
-    if not any(edits.values()) and not knob_edits:
+    if not todo and not knob_edits:
         raise JobsError("nothing to change")
-    for path, todo in edits.items():
-        text = _text(path)
-        for table, key, value in todo:
-            text = set_key(text, table, key, value)
-        _save(path, text)
+    # Clearing a floor or a start removes the overlay's key, so the tracked
+    # manifest's own value, if it has one, shows again.
+    dreamfile.write_many(jobs_path, todo)
     for key, value in knob_edits:
         dreamfile.write(dream_toml, "operator.gates", key, value)
     return read(jobs_toml, dream_toml, runs)
@@ -322,10 +317,13 @@ def _text(path: Path) -> str:
         raise JobsError(f"can't read {path}: {exc}") from exc
 
 
-def _save(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+def _manifest(path: Path) -> dict:
+    """`[jobs]` with this machine's overlay merged over it, as `runner.load_jobs`
+    reads it. An overlay entry for a job the tracked file no longer has is
+    dropped: it would be a job with no repo or entrypoint."""
+    tracked = tomllib.loads(_text(path)).get("jobs") or {}  # unreadable: JobsError
+    merged = dreamfile.load(path).get("jobs") or {}
+    return {job_id: spec for job_id, spec in merged.items() if job_id in tracked}
 
 
 def _priority(raw: object) -> int:

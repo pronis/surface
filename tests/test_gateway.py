@@ -448,9 +448,11 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
     assert [j["enabled"] for j in listed["value"]["jobs"]] == [True]
     assert saved["name"] == "jobs.saved"
     assert [j["enabled"] for j in saved["value"]["jobs"]] == [False]
-    assert "enabled = false" in jobs_toml.read_text()
+    assert "enabled" not in jobs_toml.read_text(), "the tracked manifest stays untouched"
+    assert "enabled = false" in (tmp_path / "jobs.local.toml").read_text()
     assert "error" in refused["value"]
     assert "evil" not in jobs_toml.read_text()
+    assert "evil" not in (tmp_path / "jobs.local.toml").read_text()
 
 
 async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):

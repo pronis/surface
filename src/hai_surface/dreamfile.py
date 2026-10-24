@@ -1,4 +1,4 @@
-"""hai-os's `dream.toml`, read with the owner's local overlay on top.
+"""hai-os's `dream.toml` and `jobs.toml`, read with the local overlay on top.
 
 `dream.toml` is tracked: its gates, schedule and agent prompt ship with the
 code, and its `dial` is the default a fresh box starts on. What the owner sets
@@ -6,6 +6,9 @@ from the cockpit (the dial, a level's caps, the dream knobs) is his, so it is
 written to `dream.local.toml` beside it: gitignored, carried between his boxes
 by Syncthing. Every reader merges the two, the local file winning key by key;
 every cockpit write goes to the local file only (D.59).
+
+`jobs.toml` takes the same shape (D.95), with one difference: its overlay,
+`jobs.local.toml`, is per machine and Syncthing does not carry it.
 
 `background/trust.py`'s `load_dream` is the same merge for hai-os's own
 readers, restated rather than imported for the reason `dial.py` gives.
@@ -55,17 +58,31 @@ def load(dream_toml: str | Path) -> dict:
 
 
 def write(dream_toml: str | Path, table: str, key: str, value: object) -> None:
-    """Set (or with None, remove) one key of the owner's local overlay."""
+    """Set (or with None, remove) one key of the local overlay."""
+    write_many(dream_toml, [(table, key, value)])
+
+
+def write_many(dream_toml: str | Path, edits: list[tuple[str, str, object]]) -> None:
+    """Apply `(table, key, value)` edits to the local overlay in one atomic write.
+
+    Removing a key the overlay lacks changes nothing, and a missing `[table]`
+    header is appended. Every edit lands or none does: a reader never sees half
+    of a reordering.
+    """
     target = local_of(dream_toml)
     try:
-        text = target.read_text(encoding="utf-8")
+        before = target.read_text(encoding="utf-8")
     except FileNotFoundError:
-        text = ""
-    if not re.search(rf"^\[{re.escape(table)}\][ \t]*$", text, re.MULTILINE):
-        if value is None:
-            return
-        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"[{table}]\n"
-    text = set_key(text, table, key, value)
+        before = ""
+    text = before
+    for table, key, value in edits:
+        if not re.search(rf"^\[{re.escape(table)}\][ \t]*$", text, re.MULTILINE):
+            if value is None:
+                continue
+            text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"[{table}]\n"
+        text = set_key(text, table, key, value)
+    if text == before:
+        return
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)

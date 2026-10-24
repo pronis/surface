@@ -61,6 +61,7 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | `src/hai_surface/sources.py` | the OpenJarvis feeds and the budget poll, as async iterators |
 | `src/hai_surface/sessionlog.py` | PRD R8's accountability log |
 | `src/hai_surface/config.py` | environment plus the one shared secret file |
+| `src/hai_surface/statefile.py` | the one way a small state file is written (unique temp, then rename), read (missing gives the default, corrupt raises) and locked for a read-modify-write |
 | `src/hai_surface/dbus_daemon.py` | session-bus notification daemon (route 1, owns the name) |
 | `src/hai_surface/dbus_notify.py` | session-bus monitor (route 2, shadow) |
 | `src/hai_surface/tailnet.py` | the two dots under the face: whether the server node is on the tailnet (green) and whether anyone else is (blue), with each person's newest commit across the composition's repos. Each dot links to a Forgejo activity feed — every push that person made, in every repo — on the Forgejo behind the root's `forgejo` remote: green to the owner's, blue to the newest other committer's. Forgejo names the accounts itself (`/api/v1/user` for the owner, the commit by hash for anyone else), asked with the credential `git_sync` pushes with, so no box needs a setting; where it cannot answer, the link is Forgejo's user search for the name. |

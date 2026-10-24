@@ -662,9 +662,13 @@ def has_subagents(pane_id: str, *, now: float, root: Path | None = None) -> bool
     """Whether a subagent started under `pane_id` and has not stopped, within `SUBAGENT_MAX_S`."""
     try:
         files = list(((root or SUBAGENT_DIR) / pane_id).iterdir())
-        return any(now - f.stat().st_mtime <= SUBAGENT_MAX_S for f in files)
     except OSError:
         return False
+    for f in files:
+        with contextlib.suppress(OSError):  # one removed under us is not the rest
+            if now - f.stat().st_mtime <= SUBAGENT_MAX_S:
+                return True
+    return False
 
 
 def background_sessions(

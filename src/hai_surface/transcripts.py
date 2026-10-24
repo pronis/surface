@@ -25,12 +25,14 @@ which record types carry a turn.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import mmap
 import os
 import re
 import shutil
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -203,6 +205,16 @@ def _project(agent: str, path: Path, root: Path, cwd: str | None) -> str:
     return parent
 
 
+def _mtimes(paths: Iterable[Path]) -> list[tuple[float, Path]]:
+    """`(mtime, path)` for each one still there: a file deleted between a
+    listing and its `stat` is gone, not an error."""
+    found = []
+    for p in paths:
+        with contextlib.suppress(OSError):
+            found.append((p.stat().st_mtime, p))
+    return found
+
+
 def _subagents(path: Path) -> list[dict]:
     """The subagents one Claude Code session spawned, in the order they last wrote.
 
@@ -212,8 +224,7 @@ def _subagents(path: Path) -> list[dict]:
     which is the only name it has.
     """
     out = []
-    for log in sorted((path.parent / path.stem / "subagents").glob("*.jsonl"),
-                      key=lambda p: p.stat().st_mtime):
+    for at, log in sorted(_mtimes((path.parent / path.stem / "subagents").glob("*.jsonl"))):
         try:
             meta = json.loads(log.with_suffix(".meta.json").read_text())
         except (OSError, ValueError):
@@ -224,7 +235,7 @@ def _subagents(path: Path) -> list[dict]:
             "id": log.stem,
             "title": meta.get("description") if isinstance(meta.get("description"), str) else None,
             "kind": meta.get("agentType") if isinstance(meta.get("agentType"), str) else None,
-            "at": log.stat().st_mtime,
+            "at": at,
         })
     return out
 
@@ -239,8 +250,7 @@ def recent_cwds(limit: int = 200) -> list[str]:
     found: list[tuple[float, Path]] = []
     for root in roots().values():
         if root.is_dir():
-            found += [(p.stat().st_mtime, p) for p in root.rglob("*.jsonl")
-                      if p.parent.name != "subagents"]
+            found += _mtimes(p for p in root.rglob("*.jsonl") if p.parent.name != "subagents")
     found.sort(key=lambda row: row[0], reverse=True)
     out = []
     for _, path in found[:limit]:
@@ -303,16 +313,18 @@ def sessions(limit: int = 50, order: str = "used") -> list[dict]:
     for agent, root in roots().items():
         if not root.is_dir():
             continue
-        found += [(_stamps(p), agent, p) for p in root.rglob("*.jsonl")
-                  if p.parent.name != "subagents"]
+        for p in root.rglob("*.jsonl"):
+            if p.parent.name != "subagents":
+                with contextlib.suppress(OSError):
+                    found.append((_stamps(p), agent, p))
     found.sort(key=lambda row: row[0][key], reverse=True)
     out = []
     # Every log gives up its two ends for the ordering (16 KB each, 581 logs
     # here); only the ones that will be drawn are read for a title.
     for (started, used), agent, path in found[:limit]:
-        title, cwd = _summary(path)
-        out.append(
-            {
+        try:
+            title, cwd = _summary(path)
+            row = {
                 "agent": agent,
                 "id": path.stem,
                 "project": _project(agent, path, roots()[agent], cwd),
@@ -323,7 +335,9 @@ def sessions(limit: int = 50, order: str = "used") -> list[dict]:
                 "megabytes": round(path.stat().st_size / 1e6, 2),
                 "subagents": _subagents(path),
             }
-        )
+        except OSError:  # deleted since the listing
+            continue
+        out.append(row)
     return out
 
 

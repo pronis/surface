@@ -1631,3 +1631,11 @@ def test_a_failed_attach_closes_the_pty_it_opened(monkeypatch):
         with pytest.raises(ZeroDivisionError):
             terminal.Attachment("hai-cat-1", 80, 24)
     assert len(os.listdir("/proc/self/fd")) == before
+
+
+def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path):
+    pane = tmp_path / "%1"
+    pane.mkdir()
+    (pane / "a").symlink_to(pane / "missing")
+    (pane / "b").write_text("")
+    assert terminal.has_subagents("%1", now=time.time(), root=tmp_path) is True

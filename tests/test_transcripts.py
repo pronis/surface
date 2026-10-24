@@ -531,3 +531,20 @@ def test_a_log_without_timestamps_is_ordered_by_its_mtime(stores):
     os.utime(bare, (3_000_000, 3_000_000))
     (row,) = transcripts.sessions()
     assert row["started"] == row["used"] == row["at"] == 3_000_000.0
+
+
+def test_a_log_that_vanishes_mid_listing_is_skipped_not_fatal(stores):
+    """A dangling `.jsonl` is what `rglob` shows for a file deleted between the
+    listing and its `stat`."""
+    claude, omp = stores
+    claude_session(claude, "proj", "keep")
+    omp_session(omp, "proj", "keep-omp")
+    (claude / "proj" / "gone.jsonl").symlink_to(claude / "proj" / "missing")
+    parent = claude_session(claude, "proj", "parent")
+    sub = parent.parent / "parent" / "subagents"
+    write_jsonl(sub / "agent-a.jsonl", [{"type": "user"}])
+    (sub / "agent-b.jsonl").symlink_to(sub / "missing")
+    rows = {r["id"]: r for r in transcripts.sessions()}
+    assert sorted(rows) == ["keep", "keep-omp", "parent"]
+    assert [a["id"] for a in rows["parent"]["subagents"]] == ["agent-a"]
+    assert transcripts.recent_cwds() == ["/home/someone/code"]

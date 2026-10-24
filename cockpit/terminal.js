@@ -738,12 +738,14 @@
     };
   }
 
+  let controlRetry = 500;
   function connectControl() {
     controlSocket = new WebSocket(GATEWAY);
     controlSocket.onopen = () => controlSocket.send(JSON.stringify({ token: token() }));
     controlSocket.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      controlRetry = 500; // the gateway answered: the next drop starts the backoff over
       if (handleCommon(msg)) return;
       // Only an add_custom/remove_custom refusal lands here unhandled — a
       // tab socket's own launch/attach errors are written into its xterm
@@ -754,7 +756,10 @@
     // Same restart as a tab's: without it the launchers, the directory row and
     // add/remove custom all went dead until the page was reloaded.
     controlSocket.onclose = (e) => {
-      if (e.code !== 1008) setTimeout(connectControl, 2000);
+      // The tab sockets' backoff: a gateway that stays down is not asked every 2s for good.
+      if (e.code === 1008) return;
+      controlRetry = Math.min(controlRetry * 2, 10000);
+      setTimeout(connectControl, controlRetry);
     };
   }
 

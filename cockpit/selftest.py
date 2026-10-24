@@ -1932,6 +1932,7 @@ SUMMARY = """(() => {
     kind: r.dataset.kind,
     label: r.querySelector('.label').textContent,
     preview: r.querySelector('.preview').textContent,
+    labelShown: r.querySelector('.label').checkVisibility(),
   }));
   return {
     link: document.getElementById('link').dataset.link,
@@ -7175,10 +7176,11 @@ def check_render(s: dict) -> list[str]:
         bad.append("no step in the activity stream")
     if not any(r["kind"] == "run" for r in s["rows"]):
         bad.append("no run in the activity stream")
-    # A panel's row names what it is about, never its root component ("panel").
-    panel_rows = [r["label"] for r in s["rows"] if r["kind"] == "panel"]
-    if panel_rows != ["local LLM eval frameworks"]:
-        bad.append(f"panel row does not name its heading: {panel_rows}")
+    # A panel's row names what it is about, never its root component ("panel"),
+    # in the preview's full width: the 14ch label cut a heading to "How does the …".
+    panel_rows = [(r["preview"], r["labelShown"]) for r in s["rows"] if r["kind"] == "panel"]
+    if panel_rows != [("local LLM eval frameworks", False)]:
+        bad.append(f"panel row does not name its heading in the preview: {panel_rows}")
     alpha = [r for r in s["ledger"] if r[0] == "alpha"]
     if not alpha:
         bad.append(f"finished run missing from the ledger: {s['ledger']}")

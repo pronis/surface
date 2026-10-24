@@ -2198,12 +2198,12 @@ function custom(ev) {
     model.panels.unshift(value);
     model.panels.length = Math.min(model.panels.length, MAX_PANELS);
     renderPanels();
-    pushRow("panel", a2uiTitle(value) || "panel", "", ev.timestamp);
+    pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
   } else if (ev.name === "a2ui.page") {
     // A whole-page rewrite: the previous page is replaced outright, never merged.
     model.page = value;
     renderPage();
-    pushRow("page", a2uiTitle(value) || "page", "", ev.timestamp);
+    pushRow("page", "page", a2uiTitle(value), ev.timestamp);
   } else if (ev.name === "held.answered") {
     if (value.error) {
       model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));

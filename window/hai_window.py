@@ -160,6 +160,12 @@ def checkout_head():
     return out.stdout.strip()
 
 
+def head_moved(now, loaded):
+    """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
+    (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
+    return bool(now) and now != loaded
+
+
 def derive_cockpit_url(avatar_url):
     """The cockpit URL on the same server as `avatar_url`, if any.
 
@@ -1597,7 +1603,7 @@ def main(argv=None):
             v.set_zoom_level(cockpit_view.get_zoom_level())
 
     def cockpit_stale():
-        return cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]
+        return cockpit["state"] != "ready" or head_moved(checkout_head(), loaded_at["cockpit"])
 
     def load_cockpit(terminal, messages):
         url = cockpit_url
@@ -1651,7 +1657,7 @@ def main(argv=None):
         else:
             name_project("")  # the orb shows no terminal
             ui["orb"] = orb_edge()
-            stale = checkout_head() != loaded_at["orb"]
+            stale = head_moved(checkout_head(), loaded_at["orb"])
             resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:

@@ -172,6 +172,12 @@ def test_the_token_script_assigns_only_on_an_exact_origin():
     assert haiToken("https://127.0.0.1:18704") == "undefined"
 
 
+def test_a_git_failure_is_not_a_moved_head():
+    assert hai_window.head_moved("b" * 40, "a" * 40)
+    assert not hai_window.head_moved("a" * 40, "a" * 40)
+    assert not hai_window.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
+
+
 def test_an_origin_is_spelled_as_a_page_s_location_origin():
     assert hai_window.own_origin("http://127.0.0.1:18704/avatar/index.html?x=1") == "http://127.0.0.1:18704"
     assert hai_window.own_origin("http://Example.org:80/") == "http://example.org"

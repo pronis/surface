@@ -91,7 +91,7 @@ _AGENT = "Coding agents run on"
 _SELF = "This box runs on"
 _DOCS = "How it is put together"
 _GUIDES = "Step by step"
-_PAGES = "Written as pages"
+_PAGES = "Start here"
 _PROSPECTING = "Prospecting reads"
 
 MANIFEST: tuple[Entry, ...] = (
@@ -191,6 +191,11 @@ MANIFEST: tuple[Entry, ...] = (
                   "ingest", "managed", "sessions")),
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",)),
+    Entry("handbook", "HAI OS — Documentation",
+          "What HAI OS is and why: the introduction, rendered",
+          "docs/HAI-OS.html", HOW_TO, _PAGES, kind="html"),
+    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
+          "docs/hai-os-blueprint.html", HOW_TO, _PAGES, kind="html"),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
           "docs/tutorials/first-box.md", HOW_TO, _GUIDES),
     Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
@@ -209,10 +214,6 @@ MANIFEST: tuple[Entry, ...] = (
           "What a bridge risks, connecting one, and enabling them by setup",
           "docs/how-to/how-to-connect-your-messaging-apps.md", HOW_TO, _GUIDES,
           panels=("messages",)),
-    Entry("handbook", "HAI OS — Documentation", "The documentation page, rendered",
-          "docs/HAI-OS.html", DOCUMENTATION, _PAGES, kind="html"),
-    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
-          "docs/hai-os-blueprint.html", DOCUMENTATION, _PAGES, kind="html"),
 )
 
 BY_ID = {entry.id: entry for entry in MANIFEST}

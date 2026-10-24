@@ -75,10 +75,10 @@ def test_the_index_is_three_tabs_how_to_first_and_names_only(box):
     index = library.index()
 
     assert [tab["title"] for tab in index["tabs"]] == ["How-to", "Documentation", "Instructions"]
-    assert set(entries(index, library.HOW_TO)) == {"backup"}
+    assert set(entries(index, library.HOW_TO)) == {"handbook", "backup"}
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "facts", "claude"}
     assert set(entries(index, library.DOCUMENTATION)) == {
-        "readme", "handbook", "coding-lane", "dreaming", "research", "run-ledger",
+        "readme", "coding-lane", "dreaming", "research", "run-ledger",
         "terminal"}
     assert not any(
         "text" in entry for entry in entries(index, library.INSTRUCTIONS).values()
@@ -87,9 +87,10 @@ def test_the_index_is_three_tabs_how_to_first_and_names_only(box):
 
 def test_a_page_says_it_is_one_so_the_reader_does_not_render_its_tags(box):
     shown = entries(library.index(), library.DOCUMENTATION)
+    how_to = entries(library.index(), library.HOW_TO)
 
     assert shown["readme"]["kind"] == "markdown"
-    assert shown["handbook"]["kind"] == "html"
+    assert how_to["handbook"]["kind"] == "html"
     assert library.read("handbook")["kind"] == "html"
     assert library.read("handbook")["text"].startswith("<!DOCTYPE html>")
 

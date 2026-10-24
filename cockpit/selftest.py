@@ -342,6 +342,10 @@ CLAUDE_VIEW = {
 }
 LIBRARY_INDEX = {"tabs": [
     {"id": "how-to", "title": "How-to", "groups": [
+        {"title": "Start here", "entries": [
+            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
+             "editable": True, "kind": "html"},
+        ]},
         {"title": "Step by step", "entries": [
             {"id": "backup", "title": "Back up and restore", "blurb": "What to save",
              "editable": True},
@@ -367,10 +371,6 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "messaging", "title": "Messages",
              "blurb": "Encrypted chat between the people on the Forgejo server",
              "editable": True, "panels": ["messages"]},
-        ]},
-        {"title": "Written as pages", "entries": [
-            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
-             "editable": True, "kind": "html"},
         ]},
     ]},
     {"id": "instructions", "title": "Instructions", "groups": [
@@ -3206,7 +3206,8 @@ def main() -> int:
             return fail(f"the open reader never claimed Escape from the window: {claim!r}")
         if not index or index.get("tabs") != ["How-to", "Documentation", "Instructions"]:
             return fail(f"a click on the face did not open the library: {index}")
-        if index.get("active") != ["How-to"] or index.get("rows") != ["Back up and restore"]:
+        how_to_rows = ["HAI OS — Blueprint", "Back up and restore"]
+        if index.get("active") != ["How-to"] or index.get("rows") != how_to_rows:
             return fail(f"the library did not open on the how-to guides alone: {index}")
         if index.get("span", 0) < 0.95:
             return fail(f"the library's rows stop short of the dialog's width: {index}")
@@ -3225,8 +3226,11 @@ def main() -> int:
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
         if docs.get("rows") != ["README.md", "Research", "Prospecting", "Memory", "Trust",
-                                "The terminal", "Messages", "HAI OS — Blueprint"]:
+                                "The terminal", "Messages"]:
             return fail(f"the Documentation tab did not show its own files alone: {docs}")
+        missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "How-to"))
+        if missed:
+            return fail(missed)
 
         # A document written as a page keeps its own layout: it goes in a frame
         # that may run its scripts and may not reach this page.
@@ -3285,8 +3289,8 @@ def main() -> int:
             return fail(missed)
         from_page = until(lambda: cdp.evaluate(LIBRARY_OPEN),
                           lambda v: bool(v and v.get("rows")), 5)
-        if not from_page or from_page.get("active") != ["Documentation"]:
-            return fail(f"back from a Documentation page did not return to its tab: {from_page}")
+        if not from_page or from_page.get("active") != ["How-to"]:
+            return fail(f"back from a How-to page did not return to its tab: {from_page}")
         index_box = cdp.evaluate(reader_box)
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")

@@ -1564,3 +1564,15 @@ def test_a_table_that_would_not_parse_is_refused_and_the_file_stays(tmp_path, mo
     with pytest.raises(terminal.TerminalError, match="refusing"):
         terminal.add_custom_terminal("more", "more", ["/usr/bin/true"], default_path=path)
     assert user.read_text() == before
+
+
+def test_a_gone_session_never_answers_for_one_whose_name_it_prefixes(tmp_path):
+    """tmux prefix-matches `-t hai-claude-1` onto the live `hai-claude-10`."""
+    name, typed = _held_pane(tmp_path, HELD_SCREEN)
+    live = "hai-claude-10"
+    terminal._tmux("rename-session", "-t", name, live)
+    assert terminal.answer_held_message("hai-claude-1", "approve") is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == "", "the keys landed in the wrong pane"
+    assert terminal.answer_held_message(live, "approve") is True
+    assert _wait_for(typed) == "\x1b[B\n"

@@ -768,11 +768,12 @@ def answer_held_message(name: str, decision: str) -> bool:
     """Answer the held-message dialog in cockpit terminal `name`; False if it is not up."""
     if not SESSION_RE.match(name):
         return False
-    shown = _tmux("capture-pane", "-p", "-t", name)
+    # `=name:` is tmux's exact session match: bare `hai-claude-1` also finds `hai-claude-10`.
+    shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
     keys = held_message_keys(shown.stdout, decision) if shown.returncode == 0 else None
     if keys is None:
         return False
-    return _tmux("send-keys", "-t", name, *keys).returncode == 0
+    return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
 
 
 def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
@@ -1131,7 +1132,7 @@ class Attachment:
         _set_size(self.master, cols, rows)
         try:
             self.proc = subprocess.Popen(  # noqa: S603 - argv is fixed; name is validated before this runs
-                ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), "attach", "-t", name],
+                ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), "attach", "-t", f"={name}"],
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
@@ -1331,7 +1332,7 @@ async def serve(
                     continue
                 if attached == name:
                     await _detach()
-                _tmux("kill-session", "-t", name)
+                _tmux("kill-session", "-t", f"={name}")
                 _forget(name)
                 await connection.send(json.dumps({"stopped": name}))
                 await _broadcast_sessions(table)
@@ -1401,7 +1402,7 @@ async def serve(
                 # Snapshotted before the live pump starts, so this is the pane
                 # exactly as the last client left it and never a live frame
                 # doubled into the history.
-                history = _tmux("capture-pane", "-p", "-e", "-S", "-", "-t", name)
+                history = _tmux("capture-pane", "-p", "-e", "-S", "-", "-t", f"={name}:")
                 if history.returncode == 0 and history.stdout:
                     # capture-pane ends lines with a bare LF, which on the live
                     # stream means "down, same column"; the page no longer turns

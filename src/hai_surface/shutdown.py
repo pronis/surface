@@ -31,13 +31,12 @@ the current boot is restored: one left by a crash or a power cut is dropped.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hai_surface import terminal
+from hai_surface import statefile, terminal
 
 logger = logging.getLogger(__name__)
 
@@ -121,9 +120,7 @@ def _save(watch: Watch) -> None:
         if watch.armed_at is None:
             ARMED_FILE.unlink(missing_ok=True)
         else:
-            ARMED_FILE.parent.mkdir(parents=True, exist_ok=True)
-            saved = {"armed_at": watch.armed_at, "minutes": watch.minutes}
-            ARMED_FILE.write_text(json.dumps(saved))
+            statefile.write_json(ARMED_FILE, {"armed_at": watch.armed_at, "minutes": watch.minutes})
     except OSError as exc:
         logger.warning("shutdown: could not record the armed state: %s", exc)
 
@@ -146,9 +143,13 @@ def restore(watch: Watch) -> None:
     would otherwise boot, find no terminals and power off five minutes later.
     """
     try:
-        saved = json.loads(ARMED_FILE.read_text())
+        saved = statefile.read_json(ARMED_FILE)
+        if saved is None:
+            return
         armed_at, minutes = float(saved["armed_at"]), float(saved["minutes"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        # Stays disarmed: a box that cannot read its record must not power itself off.
+        logger.warning("shutdown: could not read %s, left disarmed: %s", ARMED_FILE, exc)
         return
     if armed_at < booted_at():
         logger.info("shutdown: armed before this boot, dropped")

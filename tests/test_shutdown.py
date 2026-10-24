@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 import time
 
 import pytest
@@ -102,6 +104,29 @@ def test_an_arming_from_before_this_boot_is_dropped(monkeypatch):
     back = shutdown.Watch()
     shutdown.restore(back)
     assert back.armed_at is None and not shutdown.ARMED_FILE.exists()
+
+
+def test_a_failed_save_leaves_the_armed_record_whole(monkeypatch):
+    shutdown.arm(shutdown.Watch())
+    before = shutdown.ARMED_FILE.read_text()
+
+    def dies(*_a, **_k):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(os, "replace", dies)
+    shutdown.arm(shutdown.Watch())
+    assert shutdown.ARMED_FILE.read_text() == before
+    assert [p.name for p in shutdown.ARMED_FILE.parent.iterdir()] == ["shutdown.json"]
+
+
+def test_a_corrupt_armed_record_is_logged_not_silently_ignored(caplog):
+    shutdown.ARMED_FILE.parent.mkdir(parents=True)
+    shutdown.ARMED_FILE.write_text("{half")
+    back = shutdown.Watch()
+    with caplog.at_level(logging.WARNING):
+        shutdown.restore(back)
+    assert back.armed_at is None
+    assert "shutdown" in caplog.text and "shutdown.json" in caplog.text
 
 
 def test_only_the_cockpit_may_arm_or_cancel():

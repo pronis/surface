@@ -1,0 +1,166 @@
+"""The chat page's own kinds: resync, a chat turn, approvals, held answers, talks, and the
+session list and replay."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import TYPE_CHECKING
+
+from websockets.asyncio.server import ServerConnection
+
+from hai_surface import talks
+from hai_surface.agui import EventType as AG
+from hai_surface.agui import event
+from hai_surface.handlers import ANY, COCKPIT_ONLY, handles
+
+if TYPE_CHECKING:
+    from hai_surface.gateway import _Client
+
+logger = logging.getLogger(__name__)
+
+
+@handles("resync", principal=ANY)
+async def on_resync(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    client.desynced = True
+    client.offer({"type": "RESYNC"})
+
+
+@handles("chat")
+async def on_chat(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    if gw._chat is None:
+        return
+    kind = message.get("type")
+    # A task, not an await: an approval sent on this socket during the turn
+    # is read by this loop, and the turn may run until it is answered.
+    if client.turn is not None and not client.turn.done():
+        await connection.send(json.dumps(gw.stamp(event(
+            AG.CUSTOM, gw.translator.session_id, name="refused",
+            value={"type": kind, "error": "a reply is still coming; ask once it ends"},
+        ))))
+    else:
+        client.turn = asyncio.create_task(gw._chat_turn(message))
+        gw._brief_tasks.add(client.turn)
+        client.turn.add_done_callback(gw._brief_tasks.discard)
+
+
+@handles("approval")
+async def on_approval(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await resolve_approval(gw, message)
+
+
+@handles("held.answer", principal=COCKPIT_ONLY)
+async def on_held_answer(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "held.answered",
+                       lambda: gw.answer_held(client, message))
+
+
+@handles("sessions")
+async def on_sessions(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await connection.send(json.dumps(_session_list(gw)))
+
+
+@handles("replay")
+async def on_replay(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await connection.send(json.dumps(_session_replay(gw, message.get("sessionId"))))
+
+
+@handles("talk.list", principal=COCKPIT_ONLY)
+async def on_talk_list(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "talk.list", lambda: gw.talk_listing(client))
+
+
+@handles("talk.new", "talk.open", principal=COCKPIT_ONLY)
+async def on_talk_switch(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "talk.list",
+                             lambda: switch_talk(gw, client, message))
+
+
+def _session_list(gw) -> dict:
+    """R8: which past sessions the cockpit's replay view can pick from."""
+    return event(AG.CUSTOM, gw.translator.session_id, name="session.list",
+                 value={"sessions": gw.log.sessions()})
+
+
+def _session_replay(gw, session_id: str | None) -> dict:
+    """R8: one session's full logged sequence, for deterministic scrubbing."""
+    events = gw.log.replay(session_id) if session_id else []
+    return event(AG.CUSTOM, gw.translator.session_id, name="session.replay",
+                 value={"sessionId": session_id, "events": events})
+
+
+async def switch_talk(gw, client: _Client, message: dict) -> dict:
+    """Put the live thread away and start a new one, or bring a saved one back.
+
+    Every attached body is handed the new thread as a `MESSAGES_SNAPSHOT`,
+    the same event a connecting page resumes from, so the orb and a second
+    cockpit agree with the page that asked.
+    """
+    if gw.state.replying():
+        raise RuntimeError("a reply is still coming; switch once it ends")
+    if message.get("type") == "talk.open":
+        talk_id = str(message.get("id") or "")
+        messages = (await asyncio.to_thread(talks.load, talk_id))["messages"]
+    else:
+        talk_id, messages = talks.new_id(), []
+    _save_talk(gw)
+    gw._talk_id = talk_id
+    gw.state.replace_messages(messages)
+    await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
+                           messages=list(gw.state.messages))])
+    return gw.talk_listing(client)
+
+
+def _save_talk(gw) -> None:
+    # In the loop, not a thread: one small file, and awaiting here would let
+    # the turn's speaker task run ahead of `run_chat` returning.
+    talks.save(gw._talk_id, list(gw.state.messages))
+
+
+async def resolve_approval(gw, message: dict) -> None:
+    """One approval answer: POST to the existing REST, no event on success.
+
+    A failed POST still can't kill the socket, but the operator's card must
+    not sit "answered" while nothing actually happened upstream — so failure
+    gets a CUSTOM event the cockpit can use to unstick it.
+    """
+    if gw._approvals is None:
+        return
+    action_id = message.get("id")
+    decision = message.get("decision")
+    if not action_id or decision not in ("approve", "deny"):
+        return
+    try:
+        await gw._approvals(
+            str(action_id),
+            decision,
+            always=bool(message.get("always")),
+            message=str(message.get("message") or "").strip(),
+        )
+    except Exception as exc:  # noqa: BLE001 - a failed POST must not kill the socket
+        logger.warning("approval %s %s failed: %s", action_id, decision, exc)
+        await gw.emit([
+            event(
+                AG.CUSTOM,
+                gw.translator.session_id,
+                name="approval.failed",
+                value={"id": str(action_id), "decision": decision, "reason": str(exc)},
+            )
+        ])

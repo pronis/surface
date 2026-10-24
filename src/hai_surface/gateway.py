@@ -34,6 +34,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import COCKPIT, GATEWAY, OMP, Config
 from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, handles  # noqa: F401
+from hai_surface.handlers import chat as chat_area
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.handlers import models as models_area
 from hai_surface.handlers import speech as speech_area
@@ -437,70 +438,6 @@ class Gateway:
         if handler is not None:
             await handler.fn(self, connection, client, message)
 
-    @handles("resync", principal=ANY)
-    async def _on_resync(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        client.desynced = True
-        client.offer({"type": "RESYNC"})
-
-    @handles("chat")
-    async def _on_chat(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        if self._chat is None:
-            return
-        kind = message.get("type")
-        # A task, not an await: an approval sent on this socket during the turn
-        # is read by this loop, and the turn may run until it is answered.
-        if client.turn is not None and not client.turn.done():
-            await connection.send(json.dumps(self.stamp(event(
-                AG.CUSTOM, self.translator.session_id, name="refused",
-                value={"type": kind, "error": "a reply is still coming; ask once it ends"},
-            ))))
-        else:
-            client.turn = asyncio.create_task(self._chat_turn(message))
-            self._brief_tasks.add(client.turn)
-            client.turn.add_done_callback(self._brief_tasks.discard)
-
-    @handles("approval")
-    async def _on_approval(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.resolve_approval(message)
-
-    @handles("held.answer", principal=COCKPIT_ONLY)
-    async def _on_held_answer(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "held.answered",
-                           lambda: self.answer_held(client, message))
-
-    @handles("sessions")
-    async def _on_sessions(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await connection.send(json.dumps(self._session_list()))
-
-    @handles("replay")
-    async def _on_replay(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await connection.send(json.dumps(self._session_replay(message.get("sessionId"))))
-
-    @handles("talk.list", principal=COCKPIT_ONLY)
-    async def _on_talk_list(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "talk.list", lambda: self.talk_listing(client))
-
-    @handles("talk.new", "talk.open", principal=COCKPIT_ONLY)
-    async def _on_talk_switch(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private_async(connection, "talk.list",
-                                 lambda: self.switch_talk(client, message))
-
 
     def set_shutdown(self, client: _Client, armed: bool) -> dict:
         """Arm or cancel the poweroff. The cockpit's principal only: every agent in a
@@ -668,32 +605,6 @@ class Gateway:
             raise PermissionError(f"principal {client.principal!r} may not read the talks")
         return {"current": self._talk_id, **talks.listing()}
 
-    async def switch_talk(self, client: _Client, message: dict) -> dict:
-        """Put the live thread away and start a new one, or bring a saved one back.
-
-        Every attached body is handed the new thread as a `MESSAGES_SNAPSHOT`,
-        the same event a connecting page resumes from, so the orb and a second
-        cockpit agree with the page that asked.
-        """
-        if self.state.replying():
-            raise RuntimeError("a reply is still coming; switch once it ends")
-        if message.get("type") == "talk.open":
-            talk_id = str(message.get("id") or "")
-            messages = (await asyncio.to_thread(talks.load, talk_id))["messages"]
-        else:
-            talk_id, messages = talks.new_id(), []
-        self._save_talk()
-        self._talk_id = talk_id
-        self.state.replace_messages(messages)
-        await self.emit([event(AG.MESSAGES_SNAPSHOT, self.translator.session_id,
-                               messages=list(self.state.messages))])
-        return self.talk_listing(client)
-
-    def _save_talk(self) -> None:
-        # In the loop, not a thread: one small file, and awaiting here would let
-        # the turn's speaker task run ahead of `run_chat` returning.
-        talks.save(self._talk_id, list(self.state.messages))
-
     def _background(self, coro) -> None:
         async def quietly() -> None:
             # The page may have closed while the model was thinking.
@@ -807,17 +718,6 @@ class Gateway:
             data["open"] = opens
         await self.ingest_bus({"type": "notification", "data": data})
 
-    def _session_list(self) -> dict:
-        """R8: which past sessions the cockpit's replay view can pick from."""
-        return event(AG.CUSTOM, self.translator.session_id, name="session.list",
-                     value={"sessions": self.log.sessions()})
-
-    def _session_replay(self, session_id: str | None) -> dict:
-        """R8: one session's full logged sequence, for deterministic scrubbing."""
-        events = self.log.replay(session_id) if session_id else []
-        return event(AG.CUSTOM, self.translator.session_id, name="session.replay",
-                     value={"sessionId": session_id, "events": events})
-
     def answer_held(self, client: _Client, message: dict) -> dict:
         """Answer a Claude Code held-message dialog by typing into its pane.
 
@@ -831,37 +731,6 @@ class Gateway:
         decision = str(message.get("decision") or "")
         return {"terminal": name, "decision": decision,
                 "ok": terminal.answer_held_message(name, decision)}
-
-    async def resolve_approval(self, message: dict) -> None:
-        """One approval answer: POST to the existing REST, no event on success.
-
-        A failed POST still can't kill the socket, but the operator's card must
-        not sit "answered" while nothing actually happened upstream — so failure
-        gets a CUSTOM event the cockpit can use to unstick it.
-        """
-        if self._approvals is None:
-            return
-        action_id = message.get("id")
-        decision = message.get("decision")
-        if not action_id or decision not in ("approve", "deny"):
-            return
-        try:
-            await self._approvals(
-                str(action_id),
-                decision,
-                always=bool(message.get("always")),
-                message=str(message.get("message") or "").strip(),
-            )
-        except Exception as exc:  # noqa: BLE001 - a failed POST must not kill the socket
-            logger.warning("approval %s %s failed: %s", action_id, decision, exc)
-            await self.emit([
-                event(
-                    AG.CUSTOM,
-                    self.translator.session_id,
-                    name="approval.failed",
-                    value={"id": str(action_id), "decision": decision, "reason": str(exc)},
-                )
-            ])
 
     async def _chat_turn(self, request: dict) -> None:
         try:
@@ -929,13 +798,13 @@ class Gateway:
             # Whatever was already split off and queued still gets said — it
             # is finished text. What was never confirmed complete is not.
             sentences.put_nowait(None)
-            self._save_talk()
+            chat_area._save_talk(self)
             return
         tail = splitter.flush()
         if tail:
             sentences.put_nowait(tail)
         sentences.put_nowait(None)
-        self._save_talk()
+        chat_area._save_talk(self)
 
     def serve(self):
         """Async context manager yielding the running server."""

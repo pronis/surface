@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from hai_surface import caps, dreamfile
 
 TRACKED = (
@@ -45,3 +47,29 @@ def test_clearing_a_cap_nobody_set_creates_nothing(tmp_path):
     tracked.write_text(TRACKED)
     caps.write_override(tracked, "partner", "per_day_usd", None)
     assert not (tmp_path / "dream.local.toml").exists()
+
+
+def test_two_writers_never_lose_each_others_key(tmp_path):
+    """Concurrent edits (two gateway threads, or the gateway and a dial click) all land."""
+    tracked = tmp_path / "dream.toml"
+    tracked.write_text(TRACKED)
+    workers, rounds = 8, 25
+    for r in range(rounds):
+        gate = threading.Barrier(workers)
+        errors = []
+
+        def edit(i, r=r, gate=gate, errors=errors):
+            gate.wait()
+            try:
+                dreamfile.write(tracked, "t", f"k{r}_{i}", i)
+            except Exception as exc:  # noqa: BLE001 - the test reports whatever a writer hit
+                errors.append(exc)
+
+        threads = [threading.Thread(target=edit, args=(i,)) for i in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+    keys = dreamfile.load(tracked)["t"]
+    assert len(keys) == workers * rounds

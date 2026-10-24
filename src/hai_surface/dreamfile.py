@@ -21,6 +21,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from hai_surface import statefile
+
 
 class DreamFileError(ValueError):
     """A key the local file could not take in place."""
@@ -70,22 +72,22 @@ def write_many(dream_toml: str | Path, edits: list[tuple[str, str, object]]) -> 
     of a reordering.
     """
     target = local_of(dream_toml)
-    try:
-        before = target.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        before = ""
-    text = before
-    for table, key, value in edits:
-        if not re.search(rf"^\[{re.escape(table)}\][ \t]*$", text, re.MULTILINE):
-            if value is None:
-                continue
-            text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"[{table}]\n"
-        text = set_key(text, table, key, value)
-    if text == before:
-        return
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(target)
+    # The lock spans the read: two writers each reading the old text would
+    # otherwise each write back only their own edit.
+    with statefile.locked(target):
+        try:
+            before = target.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            before = ""
+        text = before
+        for table, key, value in edits:
+            if not re.search(rf"^\[{re.escape(table)}\][ \t]*$", text, re.MULTILINE):
+                if value is None:
+                    continue
+                text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"[{table}]\n"
+            text = set_key(text, table, key, value)
+        if text != before:
+            statefile.write_text(target, text)
 
 
 def set_key(text: str, table: str, key: str, value: object) -> str:

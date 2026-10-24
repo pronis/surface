@@ -10,6 +10,10 @@ never leaves this module: not to the page (`listing()` has the host only), not i
 log, and not into a stored or raised error, which names a status code or an exception
 class and nothing the library put in its message.
 
+An address must be a public internet host (`require_public`): one that is or
+resolves to loopback, a private range or the metadata address is refused on add and
+on every fetch.
+
 A page read never waits on the network. It parses the last file, and a calendar whose
 last attempt is older than `HAI_CALENDAR_REFRESH_MINUTES` (30) is fetched again on a
 background thread, one at a time per calendar. An add is the one fetch the caller
@@ -25,11 +29,13 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
+import socket
 import threading
 import time
 from collections.abc import Iterable
@@ -129,6 +135,26 @@ def check_url(url: object) -> str:
     return text
 
 
+def _addresses(host: str) -> list[str]:
+    try:
+        return sorted({str(i[4][0]) for i in socket.getaddrinfo(host, None)})
+    except (OSError, UnicodeError):
+        return []
+
+
+def require_public(url: str) -> None:
+    """Refuse an address that is, or resolves to, anything but a public internet host:
+    an add would otherwise make this box fetch its own services or the cloud metadata
+    address, and the stored error says what answered.
+    shortcut: resolved here, again by httpx at connect, so DNS rebinding in between
+    still gets through; upgrade by pinning the connection to the checked address."""
+    host = _host(url)
+    found = _addresses(host) if host else []
+    # A scoped IPv6 literal (fe80::1%eth0) is link-local; ip_address rejects the scope.
+    if not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+        raise CalendarError("a calendar must be a public internet address")
+
+
 # -- writes ------------------------------------------------------------------------
 
 
@@ -140,7 +166,9 @@ def add(principal: str, name: object, address: object) -> list[dict]:
     label = name.strip() if isinstance(name, str) else ""
     if not label or len(label) > MAX_NAME:
         raise CalendarError(f"a calendar has a name of up to {MAX_NAME} characters")
-    entry = {"id": secrets.token_hex(4), "name": label, "url": check_url(address),
+    url = check_url(address)
+    require_public(url)
+    entry = {"id": secrets.token_hex(4), "name": label, "url": url,
              "fetched": None, "attempted": 0, "error": None}
 
     def append(found: list[dict]) -> None:
@@ -169,6 +197,7 @@ def remove(principal: str, cal_id: object) -> list[dict]:
 
 def _download(url: str) -> bytes:
     """The body, at most `MAX_BYTES`; anything else raises `CalendarError` with a safe text."""
+    require_public(url)
     _fetching.on = True
     try:
         with httpx.stream("GET", url, timeout=FETCH_TIMEOUT_S, follow_redirects=False) as r:

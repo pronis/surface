@@ -41,6 +41,12 @@ ICS = "\r\n".join([
     "END:VCALENDAR", ""])
 
 
+@pytest.fixture(autouse=True)
+def _public_dns(monkeypatch):
+    """The fake hosts here resolve nowhere; make them a public address."""
+    monkeypatch.setattr(calendars, "_addresses", lambda host: ["93.184.216.34"])
+
+
 def keep(body: str = ICS, *, attempted: float | None = None, cal_id: str = "abcd0123") -> str:
     """A calendar on disk as the fetch leaves it, tried just now so nothing refetches."""
     calendars._edit(lambda found: found.append(
@@ -252,3 +258,20 @@ def test_a_quoted_tzid_holding_a_colon_still_parses():
     got = calendars.parse(body, [date(2026, 10, 24)])[date(2026, 10, 24)]
 
     assert [(e["title"], e["start"]) for e in got] == [("Windows zone", "09:00")]
+
+
+def test_an_address_on_this_box_or_its_network_is_never_fetched(monkeypatch):
+    def reached(*args, **kwargs):
+        raise AssertionError("an internal address was fetched")
+
+    monkeypatch.setattr(httpx, "stream", reached)
+    monkeypatch.setattr(calendars, "_addresses", lambda host: {
+        "rebind.example": ["10.0.0.5"], "mixed.example": ["93.184.216.34", "127.0.0.1"],
+    }.get(host, [host]))
+    for url in ("http://127.0.0.1:8080/a.ics", "http://169.254.169.254/latest/meta-data",
+                "http://[::1]/a.ics", "https://rebind.example/a.ics", "https://mixed.example/a"):
+        with pytest.raises(calendars.CalendarError, match="public"):
+            calendars.add("cockpit", "Work", url)
+        with pytest.raises(calendars.CalendarError, match="public"):
+            calendars._download(url)
+    assert calendars.listing() == []

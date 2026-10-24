@@ -22,8 +22,7 @@
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderLibrary, renderMarkdown,
-  renderTurns } from "./reader.js";
+import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
 import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
@@ -47,6 +46,7 @@ import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js"
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { renderSetup } from "./setup.js";
+import { renderHistory, askHistory, sinceEpoch, transcriptList, transcriptDeleted, transcriptRead } from "./history.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -317,141 +317,6 @@ function amend(key, extra, cls) {
   if (extra !== undefined) setPreview(li, extra);
   if (cls) li.classList.add(cls);
   return li;
-}
-
-// -- past coding sessions (transcripts.py, over the socket) ------------------
-//
-// The board can say how many sessions each agent has left behind; it cannot
-// say what happened in one, because a transcript may not go in the snapshot
-// file (that file is served with no token at all). So the list and the reading
-// both come over this socket, on request, and neither is broadcast or logged.
-
-function renderHistory() {
-  el.history.replaceChildren();
-  el.historyCount.textContent = model.history.length;
-  if (!model.history.length) {
-    el.history.append(node("p", "empty",
-      "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
-    return;
-  }
-  for (const session of model.history) {
-    const row = node("button", "session");
-    row.type = "button";
-    row.append(node("span", "session-title", session.title || "(untitled session)"));
-    const meta = node("span", "session-meta");
-    meta.append(
-      node("span", "chip", session.agent),
-      node("span", null, shortProject(session.project)),
-      node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
-    );
-    row.append(meta);
-    row.onclick = () => openSession(session);
-    // An open session's log is still being written: its bin is off, and play
-    // jumps to the tab it runs in rather than resuming it a second time.
-    const tab = window.terminalFor?.(session.id);
-    // A bin, two clicks like edit mode's ×: confirm() would freeze WebKitGTK. The
-    // log goes to the desktop Trash, its subagents with it.
-    const del = node("button", "session-del");
-    del.innerHTML = svg("M2.5 4.5h11 M6.5 4.5V2.5h3v2 M4 4.5l.75 9h6.5l.75-9 M6.75 7v4 M9.25 7v4");
-    del.setAttribute("aria-label", "Delete session");
-    del.type = "button";
-    del.title = tab ? "Open in a terminal tab; close it there to delete" : "Move this session to the Trash";
-    del.disabled = !!tab;
-    del.onclick = () => {
-      if (!del.classList.contains("armed")) {
-        del.classList.add("armed");
-        del.title = "Click again to delete";
-        setTimeout(() => { del.classList.remove("armed"); del.title = "Move this session to the Trash"; }, 3000);
-        return;
-      }
-      link.send({ type: "transcript.delete", agent: session.agent, id: session.id });
-    };
-    const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");
-    play.type = "button";
-    play.title = tab ? "Go to the tab this session is open in" : "Resume this session in a terminal";
-    play.onclick = () => tab ? window.openTerminal?.(tab) : window.startTerminal?.(
-      session.agent === "claude-code" ? "claude" : "omp",
-      { cd: session.project, resume: session.id });
-    const children = session.subagents || [];
-    const group = node("div", "session-group");
-    if (!children.length) {
-      group.append(row, play, del);
-      el.history.append(group);
-      continue;
-    }
-    // The fold is its own button beside the row, never the row's click: the
-    // row reads the session, the caret shows what it spawned. Left, because
-    // WebKitGTK's overlay scrollbar takes every click on the panel's right edge.
-    const open = expandedSessions.has(session.id);
-    const fold = node("button", "session-fold", `${open ? "▾" : "▸"} ${children.length}`);
-    fold.type = "button";
-    fold.title = `${children.length} subagent${children.length > 1 ? "s" : ""} — ${open ? "hide" : "show"}`;
-    fold.setAttribute("aria-expanded", String(open));
-    fold.onclick = () => {
-      if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
-      renderHistory();
-    };
-    group.append(fold, row, play, del);
-    el.history.append(group);
-    if (!open) continue;
-    for (const child of children) {
-      const sub = node("button", "session subagent");
-      sub.type = "button";
-      sub.append(node("span", "session-title", child.title || child.id));
-      const subMeta = node("span", "session-meta");
-      subMeta.append(
-        node("span", "chip", child.kind || "subagent"),
-        node("span", "session-when", child.at ? sinceEpoch(child.at) : ""),
-      );
-      sub.append(subMeta);
-      sub.onclick = () => openSession({ ...child, agent: session.agent, project: session.project });
-      el.history.append(sub);
-    }
-  }
-}
-
-const expandedSessions = new Set();
-document.addEventListener("hai:terminal-sessions", renderHistory);
-
-const askHistory = () => {
-  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
-};
-
-el.historyCount.onclick = () => {
-  model.historyLimit = model.historyLimit === 50 ? 100 : 50;
-  el.historyCount.title = `Show the newest ${model.historyLimit === 50 ? 100 : 50}`;
-  askHistory();
-};
-
-// Started or last used: a session resumed days later sits at the top by use
-// and where it began by start; the file's mtime said neither.
-el.historyOrder.onclick = () => {
-  const byStart = model.historyOrder === "used";
-  model.historyOrder = byStart ? "started" : "used";
-  el.historyOrder.textContent = byStart ? "by start" : "by use";
-  el.historyOrder.title = byStart
-    ? "Ordered by when each session started; click to order by when it was last used"
-    : "Ordered by when each was last used; click to order by when it started";
-  askHistory();
-};
-
-const sinceEpoch = (seconds) => {
-  const mins = Math.round((Date.now() - seconds * 1000) / 60000);
-  if (!Number.isFinite(mins)) return "";
-  if (mins < 60) return `${mins}m ago`;
-  if (mins < 1440) return `${Math.round(mins / 60)}h ago`;
-  return `${Math.round(mins / 1440)}d ago`;
-};
-
-const shortProject = (path) => {
-  const parts = String(path || "").split("/").filter(Boolean);
-  return parts.length > 2 ? parts.slice(-2).join("/") : (path || "—");
-};
-
-function openSession(session) {
-  openReader(session.title || session.id, `${session.agent} · ${shortProject(session.project)}`);
-  readerMessage("Reading the session…");
-  send({ type: "transcript", agent: session.agent, id: session.id });
 }
 
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
@@ -1413,21 +1278,11 @@ function custom(ev) {
   } else if (ev.name === "session.replay") {
     loadReplay(value.sessionId, value.events || []);
   } else if (ev.name === "transcript.list") {
-    model.history = value.sessions || [];
-    renderHistory();
+    transcriptList(value);
   } else if (ev.name === "transcript.deleted") {
-    if (value.error) readerMessage(value.error);
-    else {
-      model.history = model.history.filter((s) => !(s.agent === value.agent && s.id === value.id));
-      renderHistory();
-    }
+    transcriptDeleted(value);
   } else if (ev.name === "transcript.read") {
-    if (value.error) readerMessage(value.error);
-    else {
-      const host = openReader(value.title || value.id,
-        `${value.agent} · ${shortProject(value.project)} · ${value.messages} messages`);
-      renderTurns(host, value);
-    }
+    transcriptRead(value);
   } else if (ev.name === "memory.opened") {
     // The opening happened on the desktop; only a failure has anything to show here.
     if (value.error) {

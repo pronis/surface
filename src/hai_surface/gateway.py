@@ -23,14 +23,10 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
-    brief,
-    calendars,
     choices,
     coding,
-    day,
     dbus_daemon,
     dnd,
-    facts,
     gpu,
     inbox,
     jobs,
@@ -40,15 +36,10 @@ from hai_surface import (
     matrix_tunnel,
     memory_open,
     models,
-    morning,
     notes,
-    proposals,
-    prospects,
-    prospects_panel,
     shutdown,
     sources,
     subscription,
-    tailnet,
     talks,
     terminal,
     transcripts,
@@ -804,159 +795,6 @@ class Gateway:
     ) -> None:
         await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
 
-    @handles("morning", principal=COCKPIT_ONLY)
-    async def _on_morning(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The Morning page's greeting and mail (morning.py), read off
-        # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
-        # parsing, so beside the socket's other messages, not ahead of them.
-        self._background(self.private(
-            connection, "morning.read", lambda: self.read_morning(client, message.get("date"))))
-
-    @handles("calendars.add", "calendars.remove")
-    async def _on_calendars_change(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
-        # address (up to 10 s), so in the background like the morning's.
-        self._background(self.private(connection, "calendars.list", lambda: {
-            "calendars": (calendars.add(client.principal, message.get("name"),
-                                        message.get("address"))
-                          if kind == "calendars.add"
-                          else calendars.remove(client.principal, message.get("id")))}))
-
-    @handles("mail.connect", principal=COCKPIT_ONLY)
-    async def _on_mail_connect(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # One more account for the mail panel, connected through the engine
-        # (sources.connect_mail); its login takes seconds, so in the background.
-        self._background(self.private(
-            connection, "mail.connected", lambda: self.connect_mail(client, message)))
-
-    @handles("mail.seen", principal=COCKPIT_ONLY)
-    async def _on_mail_seen(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # An opened message marked read on its server (sources.mark_seen).
-        self._background(self.private(
-            connection, "mail.marked", lambda: self.mark_seen(client, message)))
-
-    @handles("prospects.answer", principal=COCKPIT_ONLY)
-    async def _on_prospects_answer(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The owner's yes or no to a suggested event (prospects.py): the
-        # cockpit's alone, like the mail the same page reads.
-        await self.private(connection, "prospects.read", lambda: self.answer_prospect(
-            client, message.get("id"), message.get("status")))
-
-    @handles("prospects.sources", "prospects.log", "prospects.news", "prospects.calendar")
-    async def _on_prospects_read(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        # The Prospects page's reads (prospects_panel.py), answered to the asker only.
-        await self.private(connection, kind, getattr(prospects_panel, kind[10:]))
-
-    @handles(*prospects_panel.WRITES)
-    async def _on_prospects_write(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
-        await self.private_async(
-            connection, "prospects.sources",
-            lambda: prospects_panel.change(client.principal, kind, message))
-
-    @handles("day", principal=COCKPIT_ONLY)
-    async def _on_day(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The evening half of that page (day.py): commits, desk time, runs.
-        # ~2 s of git subprocesses: in the background like the morning's.
-        self._background(self.private(
-            connection, "day.read", lambda: self.read_day(client, message.get("date"))))
-
-    @handles("memory.review", principal=COCKPIT_ONLY)
-    async def _on_memory_review(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The evening's look at what the fact store adds to every prompt.
-        await self.private(connection, "memory.reviewed",
-                           lambda: self.review_memory(client, message.get("date")))
-
-    @handles("memory.archive", principal=COCKPIT_ONLY)
-    async def _on_memory_archive(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "memory.archived", lambda: self.archive_memory(
-            client, message.get("texts"), message.get("restore") is True,
-            message.get("seen")))
-
-    @handles("proposals.list", "proposals.act", principal=COCKPIT_ONLY)
-    async def _on_proposals(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The evening's look at what the machine changed or proposes (proposals.py).
-        # An act can run git or hai-memory: in the background, off the socket's loop.
-        self._background(self.private(
-            connection, "proposals.listed", lambda: self.review_proposals(client, message)))
-
-    @handles("brief", principal=COCKPIT_ONLY)
-    async def _on_brief(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The local model's start-of-day direction or evening reflection
-        # (brief.py). Slow, so it runs beside the socket's other messages.
-        self._background(self.private(
-            connection, "brief.read",
-            lambda: self.read_brief(client, message.get("part"), message.get("force"),
-                                    message.get("date"))))
-
-    @handles("brief.edit", principal=COCKPIT_ONLY)
-    async def _on_brief_edit(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The owner's rewrite of that text; answered as the text itself.
-        await self.private(connection, "brief.read", lambda: self.edit_brief(
-            client, message.get("part"), message.get("text")))
-
-    @handles("work", principal=COCKPIT_ONLY)
-    async def _on_work(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # One local-model summary per repository committed to today (brief.work).
-        self._background(self.private(
-            connection, "work.read", lambda: self.read_work(client, message.get("date"))))
-
-    @handles("mail.rank", principal=COCKPIT_ONLY)
-    async def _on_mail_rank(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # Which mail the local model would show first (brief.important).
-        self._background(self.private(
-            connection, "mail.ranked", lambda: self.rank_mail(client)))
-
-    @handles("journal.save", principal=COCKPIT_ONLY)
-    async def _on_journal_save(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # Writes into the owner's vault, so the cockpit's alone too.
-        await self.private(connection, "journal.saved",
-                           lambda: self.save_journal(client, message.get("text"),
-                                                             message.get("base", ""),
-                                                             message.get("section")))
-
-    @handles("tailnet")
-    async def _on_tailnet(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The dots under the face: the server node and anyone else online.
-        self._background(self.private_async(connection, "tailnet.read", tailnet.read))
-
     @handles("talk.list", principal=COCKPIT_ONLY)
     async def _on_talk_list(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -1267,97 +1105,10 @@ class Gateway:
         # the turn's speaker task run ahead of `run_chat` returning.
         talks.save(self._talk_id, list(self.state.messages))
 
-    def read_morning(self, client: _Client, when=None) -> dict:
-        # Every coding agent's child holds the surface token and reaches this
-        # socket: the owner's inbox is not theirs to read.
-        past = day.parse_date(when)
-        if past:
-            # Mail has no history: a past day never asks the engine for it.
-            return morning.read(past=past)
-        try:
-            engine = sources.engine_mail(self.config)
-        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-            # The engine down or refusing leaves Thunderbird's accounts on the page.
-            engine = {"error": str(exc)}
-        try:
-            waiting = self.inbox.morning()
-        except (OSError, sqlite3.Error) as exc:
-            waiting = {"error": str(exc), "waiting": 0, "threads": []}
-        return {**morning.read(engine), "inbox": waiting, "objective": day.objective()}
-
-    def connect_mail(self, client: _Client, message: dict) -> dict:
-        # The same principal as the read: an agent holding the surface token must
-        # not attach a mailbox of its choosing to the owner's page and index.
-        return sources.connect_mail(self.config, message)
-
     def open_memory(self, client: _Client, tier) -> dict:
         # Every coding agent's child holds the surface token: it has no business
         # throwing windows over the owner's desktop.
         return memory_open.open_tier(str(tier or ""))
-
-    def mark_seen(self, client: _Client, message: dict) -> dict:
-        return sources.mark_seen(self.config, message)
-
-    def answer_prospect(self, client, event_id, status):
-        return prospects.answer(event_id, status,
-                                morning.find_profile(morning.THUNDERBIRD.expanduser()))
-
-    def read_day(self, client, when=None):
-        past = day.parse_date(when)
-        return day.read(day.noon(past) if past else None)
-
-    def review_memory(self, client, when=None):
-        past = day.parse_date(when)
-        if past:
-            return {"date": past.isoformat(), **facts.review(day.noon(past).timestamp())}
-        return facts.review()
-
-    def archive_memory(self, client, texts, restore, seen=None):
-        # Moves the owner's remembered facts out of every prompt: the cockpit's alone.
-        # `seen` is every text the review listed; acting on the panel marks them all
-        # reviewed, so `texts` may be empty ("keep all") when something was seen.
-        seen = [] if seen is None else seen
-        if (not isinstance(texts, list) or len(texts) > facts.MAX_PICK
-                or not isinstance(seen, list) or len(seen) > facts.MAX_SEEN
-                or not 0 < len(texts) + len(seen)
-                or not all(isinstance(t, str) for t in texts + seen)):
-            raise ValueError(f"memory.archive needs 1 to {facts.MAX_PICK} fact texts")
-        moved = (facts.restore if restore else facts.archive)(texts) if texts else 0
-        if seen and not restore:
-            facts.mark_reviewed(seen)
-        return {"moved": moved, "restored": restore, **facts.review()}
-
-    def review_proposals(self, client, message):
-        # Approving puts code and repositories into force: the cockpit's alone.
-        if message.get("type") == "proposals.list":
-            return proposals.listing()
-        return proposals.act(message.get("id"), message.get("action"))
-
-    def read_brief(self, client, part, force, when=None):
-        # The model reads the owner's private files and mail: the cockpit alone.
-        if past := day.parse_date(when):
-            # A day that is over is read from the cache and never written: no model call.
-            return brief.past(part, day.noon(past))
-        return brief.read(token_for(self.config.tokens, SURFACE), part, force is True)
-
-    def edit_brief(self, client, part, text):
-        # It becomes the journal note's reflection: the cockpit alone.
-        return brief.edit(part, text)
-
-    def read_work(self, client, when=None):
-        # Commit text is the owner's: the cockpit alone. Summaries come from the work-summary job.
-        if past := day.parse_date(when):
-            # The summaries a past day kept; the model is not asked for the rest.
-            kept = brief.work_cached(day.noon(past)) or {}
-            return {"date": past.isoformat(), "repos": kept.get("repos") or {},
-                    "overall": kept.get("overall") or ""}
-        kept = brief.work_cached() or {}
-        return {"date": time.strftime("%Y-%m-%d"), "repos": kept.get("repos") or {},
-                "overall": kept.get("overall") or ""}
-
-    def rank_mail(self, client):
-        # Mail is the owner's and strangers' text: the cockpit alone.
-        return brief.important(token_for(self.config.tokens, SURFACE))
 
     def _background(self, coro) -> None:
         async def quietly() -> None:
@@ -1368,15 +1119,6 @@ class Gateway:
         task = asyncio.create_task(quietly())
         self._brief_tasks.add(task)
         task.add_done_callback(self._brief_tasks.discard)
-
-    def save_journal(self, client, text, base="", section=None):
-        if not isinstance(text, str) or not isinstance(base, str):
-            raise ValueError("journal.save needs a text and its base")
-        if section == "objective":
-            return day.save_objective(text, base)
-        if section not in (None, "journal"):
-            raise ValueError(f"no journal section {section!r}")
-        return day.save(text, base, reflection=brief.reflection(), work=brief.work_cached())
 
     def delete_transcript(self, client: _Client, agent: str, session_id: str) -> dict:
         # A coding agent holds the surface token too: only the cockpit throws a session away.
@@ -2156,6 +1898,7 @@ class Gateway:
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
 from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
+from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 from hai_surface.handlers import setup as setup_area  # noqa: E402,F401
 from hai_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401

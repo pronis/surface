@@ -36,8 +36,8 @@ import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
-import { qs, GATEWAY, DOCTOR, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_CHAT, MAX_PANELS, OK_STATUS, $,
-  el, model, text, clip, clock, node, applyPatch, tokensOf, svg } from "./model.js";
+import { qs, GATEWAY, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_CHAT, MAX_PANELS, $, el, model, text,
+  clip, clock, node, applyPatch, tokensOf, svg } from "./model.js";
 import { send, sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showTopNotice, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
@@ -45,6 +45,7 @@ import { modelsList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
+import { renderStrip, renderLight, loadDoctor } from "./health.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -64,82 +65,6 @@ function readToken() {
   }
   // The window hands its token as `window.haiToken`, never in the URL (hai_window.token_script).
   return window.haiToken || window.haiStore.get("hai.token") || "";
-}
-
-// -- the impaired strip (R12) -----------------------------------------------
-
-/** Doctor parts, read tolerantly: a bare false, or {wired,ok,status,detail}. */
-function doctorChips(report) {
-  const parts = report?.parts || report?.checks || report?.components || report || {};
-  const chips = [];
-  for (const [name, value] of Object.entries(parts)) {
-    if (value === false) { chips.push({ part: name, detail: "wired:false", source: "doctor" }); continue; }
-    if (!value || typeof value !== "object") continue;
-    const wired = value.wired !== false;
-    const status = value.status === undefined ? null : String(value.status).toLowerCase();
-    const ok = value.ok !== false && (status === null || OK_STATUS.includes(status));
-    if (wired && ok) continue;
-    chips.push({
-      part: name,
-      detail: value.detail || value.error || status || (wired ? "impaired" : "wired:false"),
-      source: "doctor",
-    });
-  }
-  return chips;
-}
-
-function renderStrip() {
-  const chips = Object.entries(model.state.impaired || {})
-    .map(([part, detail]) => ({ part, detail: text(detail), source: "bus" }))
-    .concat(doctorChips(model.doctor));
-  if (model.link !== "live") {
-    chips.unshift({ part: "surface gateway", detail: model.link, source: "link" });
-  }
-  model.impaired = chips;
-  el.strip.className = "strip " + (chips.length ? "bad" : "ok");
-  el.strip.replaceChildren();
-  // A healthy box draws nothing here. "Every part wired" as a green pill is the
-  // light beside the title saying the same thing a second time, in more words
-  // and more pixels — the strip is for the exception, the dot is for the state.
-  if (chips.length) {
-    el.strip.append(node("span", "chip-label", "impaired"));
-    for (const c of chips) {
-      const chip = node("span", "chip bad");
-      chip.dataset.part = c.part;
-      chip.dataset.source = c.source;
-      chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
-      el.strip.append(chip);
-    }
-  }
-  renderLight();
-}
-
-// -- the health light -------------------------------------------------------
-/* One dot, three questions: is the socket up, is every part wired, was this box
-   ever installed. It is green only when all three answer yes, amber while
-   something is merely unfinished, red when something is down — and its tooltip
-   spells all three out in words. Nothing else on the page says "healthy": the
-   strip and the setup banner draw only what is wrong, so a good box has a
-   header with a title in it and nothing more. The avatar window's own dot
-   (avatar/link.js) is fed the same three facts, so the small window answers
-   the question without opening this one. */
-function renderLight() {
-  const short = model.setupShort;
-  const down = model.link !== "live" || model.impaired.length;
-  el.link.dataset.health = down ? "bad" : short.length ? "warn" : "ok";
-  el.link.title = [
-    model.link === "live" ? "link live"
-      : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
-    model.impaired.length
-      ? `impaired: ${model.impaired.map((c) => c.part).join(", ")}`
-      : "every part wired",
-    // No setup line at all until the gateway has answered: an absent claim
-    // beats a wrong one, and the dot stays keyed off the two facts it has.
-    !model.setup || model.setup.error ? null
-      : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
-        : "install.sh has finished here",
-    "click: what HAI OS is",
-  ].filter(Boolean).join(" · ");
 }
 
 // -- the setup notice --------------------------------------------------------
@@ -410,16 +335,6 @@ document.addEventListener("hai:terminal-done", (e) => {
   if (e.detail.key !== "install" && e.detail.key !== "companions") return;
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });
-
-async function loadDoctor() {
-  // "When present": D5 writes machine/doctor/last.json, and nothing breaks without it.
-  try {
-    const res = await fetch(DOCTOR, { cache: "no-store" });
-    if (!res.ok) return;
-    model.doctor = await res.json();
-  } catch { return; }
-  renderStrip();
-}
 
 async function loadCatalog() {
   // "When present": an empty catalog just means every component renders as

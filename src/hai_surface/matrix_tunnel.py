@@ -202,6 +202,8 @@ async def _bridge_op(http, base, token, user_id, req) -> dict:
         return {"error": str(e)}
     except httpx.HTTPError as e:
         return {"error": f"The Messages server did not answer ({type(e).__name__})."}
+    except (KeyError, TypeError):
+        return {"error": "The Messages server or hai-texting answered something unexpected."}
     return {"error": "unknown operation"}
 
 

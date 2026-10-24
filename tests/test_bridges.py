@@ -228,3 +228,11 @@ async def test_install_passes_only_the_choices_the_row_offers(world, tmp_path):
 
 def fake_auth(f):
     return f.seen[-1]["auth"]
+
+
+async def test_a_server_answer_missing_its_room_id_is_an_error_not_a_hang(world):
+    world.set_enabled()
+    base = world.answer
+    world.answer = lambda m, p, b: (200, {}) if p.endswith("/createRoom") else base(m, p, b)
+    r = await op("c" * 64, op="bridges.open", net="whatsapp")
+    assert "unexpected" in r["error"] and world.sent == []

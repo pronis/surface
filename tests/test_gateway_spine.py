@@ -116,7 +116,9 @@ async def test_a_drafting_failure_of_any_shape_is_logged_and_the_loop_ends_quiet
 
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "s"}, host="127.0.0.1", port=0))
     monkeypatch.setattr(gateway.inbox, "next_draft", lambda *a, **k: {"quiet_s": 999})
-    for exc in (KeyError("text"), IndexError("choices"), TypeError("not a dict")):
+    # ZeroDivisionError: a shape nobody listed, caught only by the outermost boundary.
+    for exc in (KeyError("text"), IndexError("choices"), TypeError("not a dict"),
+                ZeroDivisionError("surprise")):
         async def fails(*args, _exc=exc):
             raise _exc
 

@@ -57,12 +57,12 @@ def test_a_single_oversized_session_is_kept_whole_even_over_cap():
 def test_a_prune_never_vacuums_and_leaves_headroom_below_the_cap(tmp_path):
     """A VACUUM per dropped session rewrote the whole file on the event loop."""
     path = tmp_path / "sessions.db"
-    log = SessionLog(path, max_bytes=24_000)
+    log = SessionLog(path, max_bytes=100_000)
     statements: list[str] = []
     log._conn.set_trace_callback(statements.append)
     padding = "x" * 200
     pruned_at = []
-    for session in range(40):
+    for session in range(300):
         for i in range(5):
             mark = len(statements)
             log.append(f"session-{session}", {"seq": i, "padding": padding})
@@ -72,8 +72,8 @@ def test_a_prune_never_vacuums_and_leaves_headroom_below_the_cap(tmp_path):
     assert not [s for s in statements if s.strip().upper().startswith("VACUUM")]
     # Low water: after a prune the next one is not due at once.
     gaps = [b - a for a, b in zip(pruned_at, pruned_at[1:], strict=False)]
-    assert gaps and min(gaps) > 5, gaps
-    assert path.stat().st_size <= 24_000
+    assert gaps and min(gaps) >= 40, gaps
+    assert path.stat().st_size <= 100_000
 
 
 def test_a_store_made_without_auto_vacuum_is_converted_on_open(tmp_path):

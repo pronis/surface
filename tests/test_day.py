@@ -1,6 +1,7 @@
 import sqlite3
 import subprocess
-from datetime import date, datetime
+import time
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -447,3 +448,19 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
         {"subscription_usd": 2.5},   # r1, moved off hai-os by its second record
         {"subscription_usd": 6.25},  # half of r2, all of r4 and r5
     ]
+
+
+@pytest.mark.parametrize("when, midnight_utc", [
+    # Clocks go back at 03:00 on 25 Oct: midnight is still summer time (+02:00).
+    (datetime(2026, 10, 25, 15, 0), datetime(2026, 10, 24, 22, 0, tzinfo=UTC)),
+    # Clocks go forward at 02:00 on 29 Mar: midnight is still winter time (+01:00).
+    (datetime(2026, 3, 29, 15, 0), datetime(2026, 3, 28, 23, 0, tzinfo=UTC)),
+])
+def test_midnight_on_a_clock_change_day_is_the_real_local_midnight(monkeypatch, when, midnight_utc):
+    monkeypatch.setenv("TZ", "Europe/Brussels")
+    time.tzset()
+    try:
+        assert day.midnight(when).timestamp() == midnight_utc.timestamp()
+    finally:
+        monkeypatch.undo()
+        time.tzset()

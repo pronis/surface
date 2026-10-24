@@ -38,7 +38,7 @@ import tempfile
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -81,7 +81,9 @@ def journal_dir() -> Path | None:
 
 def midnight(now: datetime | None = None) -> datetime:
     now = (now or datetime.now()).astimezone()
-    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # From the date, so the offset is the one in force at midnight: replace() would
+    # keep now's, an hour off on the day the clocks change.
+    return datetime.combine(now.date(), time.min).astimezone()
 
 
 def parse_date(value: object, today: date | None = None) -> date | None:

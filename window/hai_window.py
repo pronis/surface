@@ -1504,6 +1504,8 @@ def main(argv=None):
         # holds the cockpit fullscreen.
         if ui["level"] == 1 and not ui["full"]:
             ui["size"] = (event.width, event.height)
+            # The next open grows to what was dragged, not to the startup size.
+            args.dashboard_size = ui["size"]
             persist_size_soon(ui["size"])
         # The cards are anchored to the orb, not to the screen: dragging the
         # orb across the desktop carries whatever is waiting beside it, rather

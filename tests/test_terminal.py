@@ -1518,6 +1518,24 @@ def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
     assert kept.exists(), "the next write replaced the evidence"
 
 
+def test_an_unreadable_record_file_is_never_written_over(caplog):
+    terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
+    record = terminal.STATE_DIR / "sessions-box-a.json"
+    before = record.read_text()
+    record.chmod(0)
+    try:
+        if os.access(record, os.R_OK):
+            pytest.skip("running as a user that reads anything")
+        with caplog.at_level("ERROR"):
+            assert terminal._records() == {}
+            terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
+            terminal._forget("hai-cat-1")
+        assert "cannot read" in caplog.text
+    finally:
+        record.chmod(0o600)
+    assert record.read_text() == before, "a failed read let the next write erase the records"
+
+
 def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
     terminal.STATE_DIR.mkdir(parents=True)
     legacy = terminal.STATE_DIR / terminal.SESSIONS_FILE

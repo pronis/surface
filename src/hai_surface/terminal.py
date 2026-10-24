@@ -914,6 +914,12 @@ def _host_records_file() -> Path:
     return STATE_DIR / f"sessions-{host}.json"
 
 
+class _Unreadable(dict):
+    """Stands for a record file that is there but could not be read: empty to
+    every reader, and `_write_records` refuses it, so no write replaces the
+    file with what a failed read could not see."""
+
+
 def _read_record_file(path: Path) -> dict[str, dict[str, Any]] | None:
     """The records in `path`, `None` when it does not exist. A file that cannot
     be read is logged loudly and, if it parsed wrong, set aside as `<name>.corrupt`
@@ -924,8 +930,8 @@ def _read_record_file(path: Path) -> dict[str, dict[str, Any]] | None:
     except FileNotFoundError:
         return None
     except OSError as exc:
-        logger.error("terminal: cannot read %s: %s", path, exc)
-        return {}
+        logger.error("terminal: cannot read %s, not writing over it: %s", path, exc)
+        return _Unreadable()
     try:
         loaded = json.loads(text)
         if not isinstance(loaded, dict):
@@ -958,10 +964,12 @@ def _records() -> dict[str, dict[str, Any]]:
                  for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
                  if name in live}
         _write_records(found)
-    return found or {}
+    return found
 
 
 def _write_records(records: dict[str, dict[str, Any]]) -> None:
+    if isinstance(records, _Unreadable):
+        return
     path = _host_records_file()
     tmp = path.with_name(path.name + ".tmp")
     try:

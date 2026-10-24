@@ -29,20 +29,14 @@ from hai_surface import (
     dnd,
     gpu,
     inbox,
-    jobs,
-    layout,
-    library,
     matrix_notify,
     matrix_tunnel,
-    memory_open,
     models,
-    notes,
     shutdown,
     sources,
     subscription,
     talks,
     terminal,
-    transcripts,
     voice,
 )
 from hai_surface.agui import EventType as AG
@@ -678,123 +672,6 @@ class Gateway:
         else:
             await self.transcribe(connection, message)
 
-    @handles("transcripts")
-    async def _on_transcripts(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # Two lengths only, the panel's two: a page never picks how many logs get opened.
-        limit = 100 if message.get("limit") == 100 else 50
-        order = "started" if message.get("order") == "started" else "used"
-        self._background(self.private(connection, "transcript.list",
-                                      lambda: {"sessions": transcripts.sessions(limit, order)}))
-
-    @handles("transcript")
-    async def _on_transcript(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "transcript.read", lambda: transcripts.read(
-            str(message.get("agent") or ""), str(message.get("id") or "")))
-
-    @handles("transcript.delete", principal=COCKPIT_ONLY)
-    async def _on_transcript_delete(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "transcript.deleted", lambda: self.delete_transcript(
-            client, str(message.get("agent") or ""), str(message.get("id") or "")))
-
-    @handles("note")
-    async def _on_note(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "note.read",
-                           lambda: notes.read(str(message.get("path") or "")))
-
-    @handles("memory.open", principal=COCKPIT_ONLY)
-    async def _on_memory_open(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # A memory tier opened on the desktop (Obsidian or the file manager):
-        # the page names the tier, memory_open.py finds its store.
-        await self.private(connection, "memory.opened",
-                           lambda: self.open_memory(client, message.get("tier")))
-
-    @handles("library")
-    async def _on_library(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # What this box is governed by: the constitution and the user model
-        # it runs on, the CLAUDE.md files a coding agent loads, and the
-        # documents describing the composition. The index is names only.
-        await self.private(connection, "library.index", library.index)
-
-    @handles("library.read")
-    async def _on_library_read(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # Answered only to the client that asked: the constitution carries
-        # the owner's rulebook, and a file that outranks everything else in
-        # a turn is not an event.
-        await self.private(connection, "library.file",
-                           lambda: library.read(message.get("id")))
-
-    @handles("library.save", principal=COCKPIT_ONLY)
-    async def _on_library_save(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # SOUL.md and USER.md outrank everything else in a turn, and a coding
-        # agent holds the surface token: only the cockpit may write them.
-        await self.private(connection, "library.saved",
-                           lambda: self.save_library(
-                               client, message.get("id"), message.get("text"),
-                               message.get("base")))
-
-    @handles("layout")
-    async def _on_layout(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The owner's own arrangement of the page, answered only to the
-        # client that asked for it — `private`, not `emit`, for the same
-        # reason a note is: nothing happened, and a layout broadcast to
-        # every open client would rearrange a window nobody touched.
-        await self.private(connection, "layout.read",
-                           lambda: {"layout": layout.read()})
-
-    @handles("layout.save")
-    async def _on_layout_save(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "layout.saved",
-                           lambda: {"layout": layout.write(message.get("layout"))})
-
-    @handles("jobs")
-    async def _on_jobs(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # hai-os's background jobs, read off disk for the panel that edits
-        # them — private for the reason a dial click is.
-        await self.private(connection, "jobs.read", lambda: jobs.read(
-            self.config.jobs_toml, self.config.dream_toml, self.config.job_runs))
-
-    @handles("jobs.save")
-    async def _on_jobs_save(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "jobs.saved", lambda: jobs.save(
-            self.config.jobs_toml, self.config.dream_toml, message.get("change"),
-            self.config.job_runs))
-
-    @handles("jobs.stop", principal=COCKPIT_ONLY)
-    async def _on_jobs_stop(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "jobs.saved", lambda: self.stop_job(client, message))
-
-    @handles("jobs.start", principal=COCKPIT_ONLY)
-    async def _on_jobs_start(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
-
     @handles("talk.list", principal=COCKPIT_ONLY)
     async def _on_talk_list(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -1061,18 +938,6 @@ class Gateway:
             self.stamp(event(AG.CUSTOM, thread, name=name, value=value))
         ))
 
-    def stop_job(self, client: _Client, message: dict) -> dict:
-        """End a background job's running child. The cockpit's principal only: an
-        agent holding the surface token must not be able to kill the owner's jobs."""
-        jobs.stop(message.get("job"), self.config.job_runs)
-        return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
-
-    def start_job(self, client: _Client, message: dict) -> dict:
-        """Run a background job now. The cockpit's principal only, like `stop_job`:
-        a job spends money and holds gigabytes, so an agent's token may not start one."""
-        jobs.start(message.get("job"), self.config.jobs_toml, self.config.job_runs)
-        return jobs.read(self.config.jobs_toml, self.config.dream_toml, self.config.job_runs)
-
     def talk_listing(self, client: _Client) -> dict:
         # The owner's conversations: not for a coding agent holding the surface token.
         if client.principal != COCKPIT:
@@ -1105,11 +970,6 @@ class Gateway:
         # the turn's speaker task run ahead of `run_chat` returning.
         talks.save(self._talk_id, list(self.state.messages))
 
-    def open_memory(self, client: _Client, tier) -> dict:
-        # Every coding agent's child holds the surface token: it has no business
-        # throwing windows over the owner's desktop.
-        return memory_open.open_tier(str(tier or ""))
-
     def _background(self, coro) -> None:
         async def quietly() -> None:
             # The page may have closed while the model was thinking.
@@ -1119,15 +979,6 @@ class Gateway:
         task = asyncio.create_task(quietly())
         self._brief_tasks.add(task)
         task.add_done_callback(self._brief_tasks.discard)
-
-    def delete_transcript(self, client: _Client, agent: str, session_id: str) -> dict:
-        # A coding agent holds the surface token too: only the cockpit throws a session away.
-        return transcripts.trash(agent, session_id)
-
-    def save_library(
-        self, client: _Client, file_id: object, text: object, base: object = None
-    ) -> dict:
-        return library.write(file_id, text, base)
 
     async def notice_seen(self, client: _Client, message: dict) -> None:
         """The owner has seen the notices, or opened one: the orb lets them go.
@@ -1898,6 +1749,7 @@ class Gateway:
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
 from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
+from hai_surface.handlers import library as library_area  # noqa: E402,F401
 from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 from hai_surface.handlers import setup as setup_area  # noqa: E402,F401

@@ -168,6 +168,12 @@ most code that runs live and gains only testability.
   cockpit's `layout` ask follows the live event; nothing reads the order.
 - 2a: done (`de4fb62`). 88 kinds, 49 cockpit-only, 3 any; eleven inner
   checks stay in methods that tests or other code call directly.
+- 2b: done (`4f716b4`, merged `--no-ff` from a worktree). `gateway.py` is 826
+  lines; the areas are `handlers/{chat,inbox,speech,models,policy,setup,
+  shutdown,agents,pages,library}.py`. Handlers are module-level
+  `on_<kind>(gw, ...)`, so `__main__.py` binds the inbox pumps with
+  `functools.partial`; the eleven methods with inner principal checks stay on
+  `Gateway`. Gate all OK (1388 passed, 1 skipped); the unit restarted clean.
 - S: done. `sh -c '...'` stays allowed: the help page documents it for pipes
   and static pages and the socket test freezes one; only a shell with no
   `-c` script (`bash`, `zsh -l`, `sh -i`) is gated.

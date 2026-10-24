@@ -501,9 +501,19 @@ def _default_cwd(table: dict[str, dict[str, Any]]) -> Path:
     return _resolve(counts.most_common(1)[0][0]) if counts else BROWSE_ROOT
 
 
-def _set_size(fd: int, cols: int, rows: int) -> None:
-    cols = max(2, min(int(cols), 1000))
-    rows = max(2, min(int(rows), 1000))
+def _dim(value: Any, default: int | None = None) -> int | None:
+    """A terminal side from whatever the socket sent, clamped to 2..1000; `default`
+    for what is not a number (null, a string, Infinity)."""
+    try:
+        return max(2, min(int(value), 1000))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _set_size(fd: int, cols: Any, rows: Any) -> None:
+    cols, rows = _dim(cols), _dim(rows)
+    if cols is None or rows is None:
+        raise ValueError("not a terminal size")
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
@@ -1133,8 +1143,8 @@ class Attachment:
     def __init__(self, name: str, cols: int, rows: int) -> None:
         self.name = name
         self.master, slave = pty.openpty()
-        _set_size(self.master, cols, rows)
         try:
+            _set_size(self.master, cols, rows)
             self.proc = subprocess.Popen(  # noqa: S603 - argv is fixed; name is validated before this runs
                 ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), "attach", "-t", f"={name}"],
                 stdin=slave,
@@ -1150,6 +1160,9 @@ class Attachment:
                 # the gateway process itself.
                 start_new_session=True,
             )
+        except BaseException:
+            os.close(self.master)
+            raise
         finally:
             os.close(slave)
 
@@ -1361,7 +1374,7 @@ async def serve(
                     }))
                     continue
                 name = _next_name(key, _list_sessions())
-                cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+                cols, rows = _dim(msg.get("cols"), 80), _dim(msg.get("rows"), 24)
                 record: dict[str, Any] = {"key": key, "cwd": str(cwd)}
                 try:
                     extra = _launch_args(key, name, record, msg.get("resume"))
@@ -1397,7 +1410,7 @@ async def serve(
                     await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
                     continue
                 key = SESSION_RE.match(name).group("key")
-                cols, rows = msg.get("cols", 80), msg.get("rows", 24)
+                cols, rows = _dim(msg.get("cols"), 80), _dim(msg.get("rows"), 24)
                 attachment = Attachment(name, cols, rows)
                 attached = name
                 await connection.send(json.dumps({

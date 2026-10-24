@@ -1598,3 +1598,36 @@ def test_a_tmux_that_hangs_answers_a_timeout_instead_of_raising(tmp_path, monkey
         result = terminal._tmux("list-sessions", timeout=0.3)
     assert result.returncode == 124
     assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize("bad", [[None, 1], [float("inf"), 1], ["x", "y"], [float("nan"), 3]])
+async def test_a_malformed_resize_leaves_the_socket_serving(table, bad):
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.push({"resize": bad})
+    conn.push({"input": "still-here\n"})
+    await conn.wait_for_text("still-here")
+    assert not served.done(), "serve died on the resize"
+    conn.hang_up()
+    await served
+
+
+async def test_an_attach_with_a_null_size_still_attaches(table):
+    conn = FakeConnection({"launch": "cat", "cols": None, "rows": float("inf")})
+    served = asyncio.ensure_future(terminal.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.push({"input": "sized\n"})
+    await conn.wait_for_text("sized")
+    conn.hang_up()
+    await served
+
+
+def test_a_failed_attach_closes_the_pty_it_opened(monkeypatch):
+    before = len(os.listdir("/proc/self/fd"))
+    with monkeypatch.context() as patched:
+        patched.setenv("PATH", "/nonexistent")
+        patched.setattr(terminal.subprocess, "Popen", lambda *a, **k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            terminal.Attachment("hai-cat-1", 80, 24)
+    assert len(os.listdir("/proc/self/fd")) == before

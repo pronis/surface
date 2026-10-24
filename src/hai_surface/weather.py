@@ -16,6 +16,8 @@ import urllib.request
 
 URL = "https://api.open-meteo.com/v1/forecast"
 KEEP_S = 30 * 60
+#: A failed fetch is tried again after this, not after the half hour a good one is kept.
+RETRY_S = 60
 #: WMO weather interpretation codes, as Open-Meteo documents them, in words.
 SKY = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog",
        51: "drizzle", 53: "drizzle", 55: "drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
@@ -32,8 +34,9 @@ def read() -> dict | None:
     where = tuple(os.environ.get(k, "").strip() for k in ("HAI_WEATHER_LAT", "HAI_WEATHER_LON"))
     if not all(where):
         return None
-    if _kept and _kept[1] == where and time.monotonic() - _kept[0] < KEEP_S:
-        return _kept[2]
+    if _kept and _kept[1] == where:
+        if time.monotonic() - _kept[0] < (KEEP_S if _kept[2] else RETRY_S):
+            return _kept[2]
     query = urllib.parse.urlencode({
         "latitude": where[0], "longitude": where[1], "timezone": "auto", "forecast_days": 1,
         "current": "temperature_2m,weather_code",

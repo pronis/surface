@@ -3924,6 +3924,22 @@ def main() -> int:
                             ".map(b => b.disabled))")
         if edge != [[True, False], [False, False], [False, True]]:
             return fail(f"the first row's up and the last row's down are not disabled: {edge}")
+        # Shift with an arrow sends the job to the top or the bottom, not one place;
+        # the round trip leaves the order the checks below expect.
+        for button, want in ((0, ["prospect-event", "observe", "dream-tick"]),
+                             (1, ["observe", "dream-tick", "prospect-event"])):
+            cdp.evaluate(f"""(() => {{
+              const row = [...document.querySelectorAll('#jobs-list .job')]
+                .find(r => r.querySelector('b').textContent === 'prospect-event');
+              row.querySelectorAll('.job-move button')[{button}].dispatchEvent(
+                new MouseEvent('click', {{bubbles: true, shiftKey: true}}));
+            }})()""")
+            moved = until(
+                lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
+                                     ".map(b => b.textContent)"),
+                lambda ids, want=want: ids == want, 5)
+            if moved != want or jobs_frames[-1].get("change") != {"order": want}:
+                return fail(f"shift-arrow did not send prospect-event to the end: {moved}")
         # General settings stand alone at the top; the dream numbers sit right
         # above the dream job they steer, not in a footer.
         blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > *')].map(n =>

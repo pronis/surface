@@ -148,18 +148,26 @@ function jobRow(job, gates, tiers, index, ids) {
 }
 
 // The list is the priority, top first. Nothing moves here: the arrow sends the
-// whole order with this row swapped one place, and the answer redraws the list.
+// whole order with this row swapped one place (with Shift, sent to the top or
+// the bottom), and the answer redraws the list.
 function moveButtons(index, ids) {
   const box = node("span", "job-move");
   for (const [text, by, word] of [["▲", -1, "earlier"], ["▼", 1, "later"]]) {
     const btn = node("button", "chip", text);
     btn.type = "button";
-    btn.title = `run before ${word === "earlier" ? "the job above" : "the job below"} when several are due`;
+    btn.title = `run before ${word === "earlier" ? "the job above" : "the job below"} when several are due`
+      + ` (Shift: ${word === "earlier" ? "first" : "last"})`;
     btn.setAttribute("aria-label", `move ${ids[index]} ${word}`);
     btn.disabled = index + by < 0 || index + by >= ids.length;
-    btn.onclick = () => {
+    btn.onclick = (event) => {
       const order = [...ids];
-      [order[index], order[index + by]] = [order[index + by], order[index]];
+      if (event.shiftKey) {
+        order.splice(index, 1);
+        if (by < 0) order.unshift(ids[index]);
+        else order.push(ids[index]);
+      } else {
+        [order[index], order[index + by]] = [order[index + by], order[index]];
+      }
       save({ order });
     };
     box.append(btn);

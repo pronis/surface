@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import terminal  # noqa: E402
 from hai_surface.terminals import table as terminal_table  # noqa: E402
+from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
 TABLE = """
 [terminals.echo]
@@ -55,7 +56,7 @@ def _tmux_test_socket(monkeypatch):
     keeps no state between sessions with different `-L` names, so a random
     one per test is also test isolation for free."""
     name = f"hai-test-{uuid.uuid4().hex[:10]}"
-    monkeypatch.setattr(terminal, "TMUX_SOCKET", name)
+    monkeypatch.setattr(terminal_tmux, "TMUX_SOCKET", name)
     yield
     subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5)
     # tmux 3.4 leaves the socket file behind a killed server; one per test adds up.
@@ -165,8 +166,8 @@ async def test_a_named_launcher_runs_and_its_output_comes_back(table):
             if s["name"] == name and s["state"] == "done"
         ]:
             await asyncio.sleep(0.05)
-    assert name in terminal._list_sessions(), "the session died with its program"
-    assert "hello-from-the-pty" in terminal._tmux("capture-pane", "-p", "-t", name).stdout
+    assert name in terminal_tmux._list_sessions(), "the session died with its program"
+    assert "hello-from-the-pty" in terminal_tmux._tmux("capture-pane", "-p", "-t", name).stdout
     assert started["title"] == "echo"
     assert started["session"].startswith("hai-echo-")
     conn.hang_up()
@@ -247,7 +248,7 @@ async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
     # The pane, not the stream: a repaint under load sent the 120-character path
     # as a cursor jump plus its tail, so the stream never held it whole. -J
     # joins the lines the 80-column pane wrapped it over.
-    pane = terminal._tmux("capture-pane", "-p", "-J", "-t", started["session"]).stdout
+    pane = terminal_tmux._tmux("capture-pane", "-p", "-J", "-t", started["session"]).stdout
     assert str(files[0]) in pane, "the typed path must be the file just written"
     assert conn.of_type("error") == []
 
@@ -400,9 +401,9 @@ def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
     exists — which is how three tabs came back empty on 2026-09-17.
     """
     name = "hai-cat-1"
-    terminal._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
     terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "launched-with"})
-    terminal._tmux(
+    terminal_tmux._tmux(
         "set-option", "-p", "-t", name, terminal.SESSION_ID_OPTION, "what-it-is-really-in",
     )
 
@@ -416,7 +417,7 @@ def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):
     """Only Claude Code's hook writes that option; a launcher without one — omp,
     a shell, a doctor run — must not have its record blanked by the poll."""
     name = "hai-cat-1"
-    terminal._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
     terminal._remember(name, {"key": "cat", "cwd": "/tmp", "session_id": "keep-me"})
 
     terminal._sessions_frame(table)
@@ -440,8 +441,8 @@ def test_the_tmux_server_runs_outside_this_process_cgroup(table):
     )
     if probe.returncode != 0:
         pytest.skip("no usable systemd user manager here")
-    terminal._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
-    pid = terminal._tmux("display-message", "-p", "#{pid}").stdout.strip()
+    terminal_tmux._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    pid = terminal_tmux._tmux("display-message", "-p", "#{pid}").stdout.strip()
     server = open(f"/proc/{pid}/cgroup").read()
     assert ".scope" in server, f"the server is not in a scope of its own: {server}"
     assert server != open("/proc/self/cgroup").read(), "the server shares this cgroup"
@@ -455,14 +456,14 @@ async def test_a_session_survives_its_socket_closing(table):
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     name = (await conn.wait_for("started"))["session"]
 
-    pane_pid = terminal._tmux("list-panes", "-t", name, "-F", "#{pane_pid}").stdout.strip()
+    pane_pid = terminal_tmux._tmux("list-panes", "-t", name, "-F", "#{pane_pid}").stdout.strip()
     assert pane_pid, "the session never started a pane"
     os.kill(int(pane_pid), 0)  # alive, blocked reading its pty
 
     conn.hang_up()
     await served
 
-    assert name in terminal._list_sessions(), "the session was killed with the socket"
+    assert name in terminal_tmux._list_sessions(), "the session was killed with the socket"
     os.kill(int(pane_pid), 0)  # still alive: only the one client detached
 
 
@@ -478,7 +479,7 @@ async def test_a_resize_after_attaching_reaches_the_tmux_window(table):
     size = ""
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        size = terminal._tmux("list-windows", "-t", name, "-F",
+        size = terminal_tmux._tmux("list-windows", "-t", name, "-F",
                               "#{window_width}x#{window_height}").stdout.strip()
         if size == "100x40":
             break
@@ -502,8 +503,8 @@ async def test_a_session_carries_the_title_and_state_its_agent_set(table):
 
     # Both are written from inside the pane, never through this socket, and
     # the page still has to hear of them.
-    terminal._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
-    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "waiting")
+    terminal_tmux._tmux("select-pane", "-t", name, "-T", "✳ Fix the tab row")
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "waiting")
     async with asyncio.timeout(5):
         while not any(s["state"] == "waiting"
                       for f in conn.of_type("sessions") for s in f["sessions"]):
@@ -512,7 +513,7 @@ async def test_a_session_carries_the_title_and_state_its_agent_set(table):
     assert session["task"] == "✳ Fix the tab row"
 
     # A value no hook writes is not a state the page is handed.
-    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "<b>pwned</b>")
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "<b>pwned</b>")
     [session] = terminal._sessions_frame(table)["sessions"]
     assert session["state"] == ""
 
@@ -532,21 +533,21 @@ def test_a_done_agent_with_a_command_still_running_is_flagged(tmp_path):
     )
     table = terminal.load_table(table_path)
     name = "hai-bg-1"
-    terminal._create_session(name, table["bg"], "token", "/tmp", 80, 24, key="bg")
+    terminal_tmux._create_session(name, table["bg"], "token", "/tmp", 80, 24, key="bg")
 
     def session():
         [s] = terminal._sessions_frame(table)["sessions"]
         return s
 
-    pane = terminal._tmux("display-message", "-p", "-t", name, "#{pane_pid}").stdout.strip()
+    pane = terminal_tmux._tmux("display-message", "-p", "-t", name, "#{pane_pid}").stdout.strip()
     deadline = time.time() + 5
     while not terminal.runs_shell(pane):
         assert time.time() < deadline, "the pane's shell child never appeared"
         time.sleep(0.05)
     # Only a done agent is flagged: a working one runs commands as its job.
-    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "working")
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "working")
     assert session()["shells"] is False
-    terminal._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "done")
+    terminal_tmux._tmux("set-option", "-p", "-t", name, terminal.STATE_OPTION, "done")
     assert session()["shells"] is True
 
     # By pid, never `pkill -f`: that pattern matches whatever shell ran pytest.
@@ -565,9 +566,9 @@ def test_sessions_are_listed_oldest_first_not_by_name(table):
     """The tab row reads in this order. A launch takes the lowest free number,
     so a new terminal can be named into a gap between two older ones; listed
     by name it then appeared in the middle of the row instead of at its end."""
-    terminal._create_session("hai-cat-2", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_tmux._create_session("hai-cat-2", table["cat"], "token", "/tmp", 80, 24, key="cat")
     time.sleep(1.1)  # session_created counts whole seconds
-    terminal._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
+    terminal_tmux._create_session("hai-cat-1", table["cat"], "token", "/tmp", 80, 24, key="cat")
     names = [s["name"] for s in terminal._sessions_frame(table)["sessions"]]
     assert names == ["hai-cat-2", "hai-cat-1"]
 
@@ -627,7 +628,7 @@ async def test_stop_kills_only_the_named_session_and_broadcasts_to_everyone(tabl
     stopper.hang_up()
     await served_stopper
 
-    live = terminal._list_sessions()
+    live = terminal_tmux._list_sessions()
     assert name_b in live, "the session that was not stopped disappeared too"
     assert name_a not in live, "the stop did not actually end the session"
 
@@ -639,7 +640,7 @@ async def test_stop_kills_only_the_named_session_and_broadcasts_to_everyone(tabl
 
     bystander.hang_up()
     await served_bystander
-    terminal._tmux("kill-session", "-t", name_b)
+    terminal_tmux._tmux("kill-session", "-t", name_b)
 
 
 async def test_a_malformed_name_is_refused_before_reaching_tmux(table):
@@ -716,7 +717,7 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     # binding may only scroll, select or forward: every verb that could start
     # a process — run-shell, a shell `if-shell` without -F, new-window,
     # split-window, respawn, a pipe out of copy mode, a prompt — is absent.
-    bound = terminal._tmux("list-keys").stdout.splitlines()
+    bound = terminal_tmux._tmux("list-keys").stdout.splitlines()
     assert bound, "the mouse bindings did not load"
     allowed = {"bind-key", "-T", "root", "copy-mode", "if-shell", "-F",
                "send-keys", "-M", "-X", "-N", "3", "-e", "{", "}", "Up", "Down",
@@ -727,17 +728,17 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
         words = [w for w in line.replace(";", " ; ").split() if not w.startswith('"#{')]
         assert set(words) <= allowed, f"a binding can do more than scroll or select: {line}"
     for option in ("prefix", "prefix2"):
-        value = terminal._tmux("show-options", "-g", option).stdout.strip()
+        value = terminal_tmux._tmux("show-options", "-g", option).stdout.strip()
         assert value.endswith("None"), f"{option} is set: {value!r}"
 
     # The session really is up, so the emptiness above is a live server's
     # answer and not a config that failed to load and took the keys with it.
-    assert name in terminal._list_sessions()
+    assert name in terminal_tmux._list_sessions()
 
     # A one-shot launcher (status, doctor, smoke) is only readable because the
     # pane outlives it: without remain-on-exit the session dies with the
     # program and the tab closes on the last line it printed.
-    assert terminal._tmux(
+    assert terminal_tmux._tmux(
         "show-options", "-wg", "remain-on-exit"
     ).stdout.strip() == "remain-on-exit on"
 
@@ -773,7 +774,7 @@ async def _launched(table, key, token="the-shared-token"):
 
 
 def _pane(name, fmt):
-    return terminal._tmux("display", "-p", "-t", name, fmt).stdout.strip()
+    return terminal_tmux._tmux("display", "-p", "-t", name, fmt).stdout.strip()
 
 
 async def _until(fn, timeout=5.0):
@@ -799,7 +800,7 @@ async def test_every_pane_gets_its_own_environment_and_no_other_panes(tmp_path):
     first, first_served, _ = await _launched(table, "plain", token="first-secret")
     second, second_served, _ = await _launched(table, "classic")
     env = await _until(lambda: _env_file(tmp_path, "classic"))
-    got = subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "show-environment", "-g"],
+    got = subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "show-environment", "-g"],
                          capture_output=True, text=True).stdout
     assert "first-secret" not in got, "a launcher's token is in the server's environment"
     assert "TUI_LOG" not in got
@@ -816,9 +817,9 @@ async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch
     environment — asserted on a server that was started without it."""
     table = _fixture_table(tmp_path)
     monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.setattr(terminal, "_desktop_env", lambda: {})
+    monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {})
     first, first_served, _ = await _launched(table, "plain")
-    monkeypatch.setattr(terminal, "_desktop_env",
+    monkeypatch.setattr(terminal_tmux, "_desktop_env",
                         lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
     conn, served, _ = await _launched(table, "classic")
     env = await _until(lambda: _env_file(tmp_path, "classic"))
@@ -839,7 +840,7 @@ def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("DISPLAY", ":0-stale")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    assert terminal._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}
+    assert terminal_tmux._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}
 
 
 async def test_the_wheel_reaches_a_program_that_asked_for_the_mouse(tmp_path):
@@ -1148,11 +1149,11 @@ def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
     leaves the quiet session (2.5s old) outside it. A one-second window failed
     whenever the read fell late in a second, and more often on a loaded box.
     """
-    terminal._tmux(
+    terminal_tmux._tmux(
         "new-session", "-d", "-s", "hai-omp-1",
         "sh", "-c", "while true; do echo tick; sleep 0.1; done",
     )
-    terminal._tmux("new-session", "-d", "-s", "hai-omp-2", "sleep", "30")
+    terminal_tmux._tmux("new-session", "-d", "-s", "hai-omp-2", "sleep", "30")
     time.sleep(2.5)
 
     active = terminal.active_sessions(within_s=2.0)
@@ -1166,8 +1167,7 @@ def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatc
     stamp tmux could not print is skipped rather than raising, and the cutoff
     is exclusive of anything older than the window."""
     listing = "hai-omp-1\t1000\nhai-omp-2\t900\nsomeone-elses\t1000\nhai-omp-3\tnot-a-number\n"
-    monkeypatch.setattr(
-        terminal, "_tmux",
+    monkeypatch.setattr(terminal_tmux, "_tmux",
         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
     )
     assert terminal.active_sessions(within_s=50, now=1000.0) == ["hai-omp-1"]
@@ -1216,9 +1216,9 @@ def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
     # socket fixture's teardown calls, and it would inherit the patch.
     with monkeypatch.context() as patched:
         patched.setattr(subprocess, "run", no_tmux)
-        assert terminal._tmux("list-windows").returncode == 127
+        assert terminal_tmux._tmux("list-windows").returncode == 127
         assert terminal.active_sessions() == []
-        assert terminal._list_sessions() == {}
+        assert terminal_tmux._list_sessions() == {}
 
 
 def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
@@ -1269,8 +1269,8 @@ async def test_the_terminals_that_were_open_come_back_after_a_restart(table):
     conn.hang_up()
     await served
 
-    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
-    assert terminal._list_sessions() == {}, "the reboot this stands in for did not happen"
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
+    assert terminal_tmux._list_sessions() == {}, "the reboot this stands in for did not happen"
 
     back = FakeConnection()
     back.hang_up()
@@ -1288,7 +1288,7 @@ async def test_a_tab_still_attached_when_the_box_powers_off_comes_back(table):
     served = asyncio.ensure_future(terminal.serve(conn, "token", table))
     name = (await conn.wait_for("started"))["session"]
 
-    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
     await conn.wait_for("exit")
     conn.hang_up()
     await served
@@ -1311,7 +1311,7 @@ async def test_a_session_the_owner_stopped_is_not_brought_back(table):
     conn.hang_up()
     await served
 
-    subprocess.run(["tmux", "-L", terminal.TMUX_SOCKET, "kill-server"], capture_output=True)
+    subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "kill-server"], capture_output=True)
     back = FakeConnection()
     back.hang_up()
     await terminal.serve(back, "token", table)
@@ -1329,7 +1329,7 @@ async def test_nothing_is_restored_while_the_server_still_holds_a_session(table)
 
     terminal._remember("hai-cat-7", {"key": "cat", "cwd": "/tmp"})
     assert terminal.restore_sessions(table, "token") == []
-    assert "hai-cat-7" not in terminal._list_sessions()
+    assert "hai-cat-7" not in terminal_tmux._list_sessions()
 
 
 def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypatch):
@@ -1391,8 +1391,7 @@ def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monke
         "hai-omp-4\t1000\t\n"
         "hai-omp-5\t900\tworking\n"
     )
-    monkeypatch.setattr(
-        terminal, "_tmux",
+    monkeypatch.setattr(terminal_tmux, "_tmux",
         lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""),
     )
     # 4 has no hooks at all — output is all there is to go on, and it counts.
@@ -1427,10 +1426,10 @@ def _held_pane(tmp_path, screen: str) -> tuple[str, Path]:
     """A real pane showing `screen`, whose keys land in the returned file."""
     name, typed, shown = "hai-claude-1", tmp_path / "typed", tmp_path / "screen"
     shown.write_text(screen)
-    terminal._tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "20",
+    terminal_tmux._tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "20",
                    f"cat {shown}; cat > {typed}")
     until = time.monotonic() + 5
-    while "Deliver" not in terminal._tmux("capture-pane", "-p", "-t", name).stdout:
+    while "Deliver" not in terminal_tmux._tmux("capture-pane", "-p", "-t", name).stdout:
         assert time.monotonic() < until, "the pane never drew the dialog"
         time.sleep(0.05)
     return name, typed
@@ -1483,7 +1482,7 @@ def _write_table(tmp_path):
 
 async def test_a_claude_resume_passes_the_id_and_records_it(tmp_path, monkeypatch):
     seen = {}
-    monkeypatch.setattr(terminal, "_create_session",
+    monkeypatch.setattr(terminal_tmux, "_create_session",
                         lambda *a, **kw: seen.update(extra=kw["extra"]))
     monkeypatch.setattr(terminal, "_remember", lambda name, record: seen.update(record=record))
     conn = await _resume(_resume_table(tmp_path), "claude", "f8503e97")
@@ -1499,7 +1498,7 @@ async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_p
     log.write_text("{}\n")
     monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
     seen = {}
-    monkeypatch.setattr(terminal, "_create_session",
+    monkeypatch.setattr(terminal_tmux, "_create_session",
                         lambda *a, **kw: seen.update(extra=kw["extra"]))
     await _resume(_resume_table(tmp_path), "omp", "abc123")
     assert seen["extra"][-2:] == ["--resume", str(log)]
@@ -1513,7 +1512,7 @@ async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
         tmp_path, monkeypatch, key, resume):
     monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "empty"))
     started = []
-    monkeypatch.setattr(terminal, "_create_session", lambda *a, **kw: started.append(1))
+    monkeypatch.setattr(terminal_tmux, "_create_session", lambda *a, **kw: started.append(1))
     conn = await _resume(_resume_table(tmp_path), key, resume)
     assert conn.of_type("error") and not conn.of_type("started")
     assert not started
@@ -1567,10 +1566,10 @@ def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
     legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
                                   "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
     # This box, with one of them still live: only that one is migrated.
-    monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert list(terminal._records()) == ["hai-cat-1"]
     # Then a reboot before any tab opened or closed: the migrated tab is still there.
-    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})
     assert list(terminal._records()) == ["hai-cat-1"], "the reboot dropped the migrated tab"
     terminal._forget("hai-cat-1")
     assert terminal._records() == {}, "the migration came back after the host file existed"
@@ -1582,10 +1581,10 @@ def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch)
     (terminal.STATE_DIR / terminal.SESSIONS_FILE).write_text(
         json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
     # The other box, rebooted onto an empty server: none of these tabs are its own.
-    monkeypatch.setattr(terminal, "_list_sessions", lambda: {})
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})
     assert terminal._records() == {}
     # A fresh tab of its own later takes the same name; the old record stays out.
-    monkeypatch.setattr(terminal, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
+    monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert terminal._records() == {}
 
 
@@ -1620,7 +1619,7 @@ def test_a_gone_session_never_answers_for_one_whose_name_it_prefixes(tmp_path):
     """tmux prefix-matches `-t hai-claude-1` onto the live `hai-claude-10`."""
     name, typed = _held_pane(tmp_path, HELD_SCREEN)
     live = "hai-claude-10"
-    terminal._tmux("rename-session", "-t", name, live)
+    terminal_tmux._tmux("rename-session", "-t", name, live)
     assert terminal.answer_held_message("hai-claude-1", "approve") is False
     time.sleep(0.3)
     assert not typed.exists() or typed.read_text() == "", "the keys landed in the wrong pane"
@@ -1638,7 +1637,7 @@ def test_a_tmux_that_hangs_answers_a_timeout_instead_of_raising(tmp_path, monkey
     with monkeypatch.context() as patched:
         patched.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
         started = time.monotonic()
-        result = terminal._tmux("list-sessions", timeout=0.3)
+        result = terminal_tmux._tmux("list-sessions", timeout=0.3)
     assert result.returncode == 124
     assert time.monotonic() - started < 3
 

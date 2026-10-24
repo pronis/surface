@@ -358,7 +358,7 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     assert menu["on_demand"] is True
     for unit in BACKENDS:
         conf = tmp_path / "units" / f"{unit}.d" / "sleep.conf"
-        assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S}"' in conf.read_text()
+        assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S + 30}"' in conf.read_text()
     # A sleeping llama-server still keeps the NVIDIA card out of runtime D3 (measured
     # 2026-10-07), so the proxy exits after the same idle time and the server stops with it.
     proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()
@@ -435,7 +435,7 @@ async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):
 
     conf.write_text('[Service]\nEnvironment="LLAMA_SLEEP_ARGS=--sleep-idle-seconds 300"\n')
     assert await models.keep_idle_current() is True
-    assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S}"' in conf.read_text()
+    assert f'"LLAMA_SLEEP_ARGS=--sleep-idle-seconds {models.SLEEP_IDLE_S + 30}"' in conf.read_text()
     proxy = (units / f"{PROXY}.d" / "sleep.conf").read_text()
     assert f'"LLAMA_PROXY_ARGS=--exit-idle-time={models.SLEEP_IDLE_S}"' in proxy
     assert ("try-restart", *BACKENDS, PROXY, EMBED_PROXY) in ran
@@ -446,3 +446,5 @@ async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):
     assert await models.keep_idle_current() is False
     assert ran == []
     assert models.SLEEP_IDLE_S == 60
+    # The server sleeps after its proxy exits, never at the same moment (SLEEP_AFTER_EXIT_S).
+    assert models.SLEEP_AFTER_EXIT_S == 30

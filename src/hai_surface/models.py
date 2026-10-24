@@ -55,6 +55,16 @@ NONE = "none"
 ON_DEMAND = "on-demand"
 SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
 SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "60"))
+#: llama-server's own sleep fires this much later than the proxy's exit. Its SIGTERM
+#: handler takes the task-queue mutex that the sleep path holds while it unloads the
+#: model, so a stop landing in that window deadlocks until systemd's SIGKILL 90 s later
+#: (the embedder, 5 of 92 stops, 2026-10-24). Later, never earlier: the proxy stops the
+#: process first, and the sleep remains for a server something keeps connected.
+SLEEP_AFTER_EXIT_S = 30
+
+
+def _sleep_args() -> str:
+    return f"--sleep-idle-seconds {SLEEP_IDLE_S + SLEEP_AFTER_EXIT_S}"
 
 
 def local_models(active: str | None = None) -> list[dict]:
@@ -110,8 +120,7 @@ def on_demand() -> bool:
 async def set_on_demand(on: bool) -> None:
     """Turn idle sleep on or off for both backends and the proxy, and restart the ones
     running."""
-    settings = {unit: ("LLAMA_SLEEP_ARGS", f"--sleep-idle-seconds {SLEEP_IDLE_S}")
-                for unit in SLEEPING_UNITS}
+    settings = {unit: ("LLAMA_SLEEP_ARGS", _sleep_args()) for unit in SLEEPING_UNITS}
     for proxy in (PROXY, EMBED_PROXY):
         settings[proxy] = ("LLAMA_PROXY_ARGS", f"--exit-idle-time={SLEEP_IDLE_S}")
     for unit, (name, args) in settings.items():
@@ -138,7 +147,7 @@ async def keep_idle_current() -> bool:
         text = _sleep_conf(UNIT).read_text(encoding="utf-8")
     except FileNotFoundError:
         return False
-    if "--sleep-idle-seconds" not in text or f"--sleep-idle-seconds {SLEEP_IDLE_S}\"" in text:
+    if "--sleep-idle-seconds" not in text or f"{_sleep_args()}\"" in text:
         return False
     await set_on_demand(True)
     return True

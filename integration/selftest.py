@@ -115,6 +115,7 @@ STATIC = {
     "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
     "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
     "/gateway.js": "cockpit/gateway.js",
+    "/trust.js": "cockpit/trust.js",
     "/ledger.js": "cockpit/ledger.js",
     "/answering.js": "cockpit/answering.js",
     "/compose.js": "cockpit/compose.js",

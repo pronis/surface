@@ -1024,6 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
         "/inbox.js": "inbox.js",
         "/inbox.css": "inbox.css",
         "/chat.js": "chat.js",
+        "/trust.js": "trust.js",
         "/ledger.js": "ledger.js",
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",

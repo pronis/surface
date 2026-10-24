@@ -1,0 +1,181 @@
+/* Trust: the dial, today's spend against its cap, the cloud ledger. */
+
+import { el, model } from "./model.js";
+import { link } from "./wire.js";
+
+// -- trust (state.budget: the dial, today's spend against its cap, the cloud ledger)
+
+const usd = (v) => (v == null ? "—" : "$" + Number(v).toFixed(2));
+
+/** Send only on a live socket — a queued write would land on a box whose
+    dream.toml may have moved on under it. */
+function sendGate(message) {
+  link.send(message);
+}
+
+// One click, one write: the socket answers `dial.saved`, and the gateway
+// republishes the budget right behind it — the click does not paint a guess
+// ahead of what the box actually did.
+for (const s of el.trustDial.children) {
+  s.onclick = () => sendGate({ type: "dial", dial: s.dataset.dial });
+}
+
+// The three boxes are the lit level's own money. An edit names the field and
+// the level is read on the gateway's side — the page never says which level it
+// meant, so a dial that moved between the click and the blur cannot be written
+// with the previous level's number. An emptied box clears the override.
+const CAP_INPUTS = [...el.trustCaps.querySelectorAll("input[data-cap]")];
+for (const input of CAP_INPUTS) {
+  input.onchange = () => {
+    const raw = input.value.trim();
+    sendGate({ type: "cap", field: input.dataset.cap, usd: raw === "" ? null : Number(raw) });
+  };
+}
+
+// The subscription's own limit (subscription.py): a percent of a usage window, off when empty.
+el.trustSubLimit.onchange = () => {
+  const raw = el.trustSubLimit.value.trim();
+  sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
+};
+
+function renderCaps(b) {
+  const caps = b.caps || null;
+  const own = new Set(b.caps_set_here || []);
+  for (const input of CAP_INPUTS) {
+    const cap = caps ? caps[input.dataset.cap] : null;
+    input.disabled = !caps;
+    // Never overwrite the box he is typing in: the poll lands every 30s.
+    if (document.activeElement !== input) input.value = cap == null ? "" : cap;
+    input.classList.toggle("set", own.has(input.dataset.cap));
+  }
+  el.trustCapsNote.textContent = !caps
+    ? "no caps for this dial"
+    : own.size
+      ? `${[...own].length} of 3 set by you · empty a box for the preset`
+      : "the level's presets";
+}
+
+export function renderTrust() {
+  const b = model.state.budget;
+  for (const s of el.trustDial.children) s.classList.toggle("lit", !!b && s.dataset.dial === b.dial);
+  if (!b) return;
+  renderCaps(b);
+  // The bar is the money cap — the dial's daily_usd, which every dial has.
+  // The token line below it is the other stop, and Experimental has none.
+  const spentUsd = Number(b.spent_usd) || 0;
+  const capUsd = Number(b.daily_usd) || 0;
+  const pct = capUsd ? Math.min(100, (spentUsd / capUsd) * 100) : 0;
+  el.trustFill.style.width = pct.toFixed(1) + "%";
+  el.trustFill.dataset.pct = pct.toFixed(1);
+  // The soft line marks a fraction of the cap, so it means nothing on a dial
+  // this build cannot identify: mark the bar only when there is a cap to mark.
+  el.trustSoft.hidden = !capUsd;
+  el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
+  const usdMode = b.usd_mode;
+  el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
+  // The headline is the day's money: the fenced spend plus the part of the
+  // lane's runs no ledger row holds (`sources.budget_frame`). The cloud line
+  // below still shows the fenced half on its own, and the agents line stays
+  // out of this figure — the owner's own sessions are not work this box
+  // decided to do.
+  // Terse on purpose: this line shares a row with the mode word, and the day
+  // it counts is named in the heading, so "today" is repetition the side
+  // column has no width for.
+  el.trustSpend.textContent = capUsd
+    ? `${usd(spentUsd)}/${usd(capUsd)}`
+    : `${usd(spentUsd)} today, no cap for this dial`;
+  el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
+  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote : usdMode || "";
+  const tokens = Number(b.tokens_spent) || 0;
+  const capTokens = Number(b.daily_tokens) || 0;
+  // Three token lines, not two: a dial with an allowance, Experimental with
+  // none by design, and a dial this build does not recognise.
+  el.trustTokens.textContent = capTokens
+    ? `${tokens.toLocaleString()} / ${capTokens.toLocaleString()} tokens${b.mode ? " · " + b.mode : ""}`
+    : b.unlimited
+      ? `${tokens.toLocaleString()} tokens, no daily limit`
+      : `${tokens.toLocaleString()} tokens, no allowance for this dial`;
+  el.trustTokens.title = "Tokens through hai-context today, local and cloud together."
+    + " A count, not money.";
+  const c = b.cloud || {};
+  el.trustCloud.textContent = c.configured === false
+    ? "no cloud route"
+    : `cloud ${usd(c.spent_today_usd)} billed today, ${usd(c.spent_this_month_usd)} month · `
+      + (c.allow_auto ? "auto allowed" : "asks first");
+  el.trustCloud.title = "What OpenRouter billed for calls through hai-context's egress fence,"
+    + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on.";
+  // Only the part of the lane's runs the cloud line does not already hold (claude
+  // tiers are subscription and never money here, `run_totals`), so
+  // the two lines add up to the headline. Printing the whole run figure here
+  // counted the omp runs twice, once at OpenRouter's bill and once at omp's
+  // own estimate, and no line matched any other. An empty block means a
+  // gateway that does not send it yet — say nothing rather than print a zero
+  // that reads as "nothing ran today".
+  const r = b.runs || {};
+  el.trustRuns.textContent = r.spent_today_usd === undefined
+    ? ""
+    : `+ coder runs ${usd(r.unfenced_today_usd)} today, ${usd(r.unfenced_this_month_usd)} month`
+      + ` · ${r.runs_today || 0} runs`;
+  el.trustRuns.title = r.spent_today_usd === undefined
+    ? ""
+    : "Coder-lane and bench runs that paid OpenRouter without going through"
+      + " hai-context (before D.43), so the cloud line does not hold them. Claude"
+      + " tiers run on the subscription and add nothing here; the count includes them."
+      + ` Today's omp runs by omp's own estimate: ${usd(r.spent_today_usd)}`
+      + " (~/.local/state/hai/coder/runs.jsonl).";
+  const a = b.agents || {};
+  const agentsUsd = Number(a.spent_today_usd) || 0;
+  // An empty block means this build polled a gateway that does not send the
+  // agents' spend yet — say nothing rather than print a zero that reads as
+  // "the agents did nothing today".
+  // Terser than the cloud line above it and for the same reason: the column is
+  // ~47 characters wide and these numbers are the larger ones. "today" is the
+  // date in the heading; the caveat the word "uncapped" compresses is on hover.
+  el.trustAgents.textContent = a.spent_today_usd === undefined
+    ? ""
+    : `agents ${usd(agentsUsd)} · ${usd(a.spent_this_month_usd)} month · `
+      + (a.unpriced && a.unpriced.length ? `${a.unpriced.length} unpriced` : "uncapped");
+  el.trustAgents.title = a.spent_today_usd === undefined
+    ? ""
+    : "The owner's own Claude Code sessions, valued at list API prices from their"
+      + " own transcripts. Subscription work this box did not decide to do: no cap"
+      + " refuses it, no invoice bills it, and it is outside the day's budget."
+      + (a.unpriced && a.unpriced.length ? ` Not priced: ${a.unpriced.join(", ")}.` : "");
+  const sub = b.subscription || {};
+  const win = sub.windows || {};
+  const share = (w) => `${Math.round(w.used * 100)}%`;
+  el.trustSubscription.textContent = r.chat_today === undefined ? "" :
+    `subscription chat ${r.chat_today || 0} turns today`
+    + (win.five_hour ? ` · 5h ${share(win.five_hour)}` : "") + (win.seven_day ? ` · 7d ${share(win.seven_day)}` : "")
+    + (!win.five_hour && !win.seven_day ? " · usage unknown" : "");
+  el.trustSubscription.title = r.chat_today === undefined ? "" :
+    `Cockpit chat turns answered by a Claude tier (no tools, no memory): list-price equivalent ${usd(r.chat_list_price_today_usd)}`
+    + ` today, ${usd(r.chat_list_price_month_usd)} month. A flat subscription, so no money is spent or capped.`
+    + " The usage shares come from Claude's own report after a call and count your interactive Claude Code too;"
+    + " they are unknown until a call, and a window that has reset is dropped.";
+  if (document.activeElement !== el.trustSubLimit) el.trustSubLimit.value = sub.limit_percent || "";
+  el.trustDay.textContent = b.day ? `· ${b.day}` : "";
+}
+
+export function dialSaved(value) {
+  // Written straight into dream.toml. The whole panel — lit position, the
+  // dial's caps, the mode they imply — moves on the budget
+  // STATE_DELTA the gateway republishes right behind this, so nothing here
+  // paints a half-frame of its own. A rejected click (bad name, unreadable
+  // file, a bar the engine kept) is the one case with nothing else to show
+  // it, so it borrows the mode line — held in the model, because the budget
+  // repaint right behind this answer would otherwise wipe it at once.
+  model.dialNote = value.error || "";
+  if (model.dialNote) el.trustMode.textContent = "dial: " + model.dialNote;
+}
+
+export function subscriptionSaved(value) {
+  // The budget frame behind it repaints the box; only a refusal needs saying.
+  if (value.error) el.trustSubscription.textContent = "limit: " + value.error;
+}
+
+export function capSaved(value) {
+  // Same shape as a dial click: the budget STATE_DELTA behind it repaints
+  // the boxes off disk, so a refused number never sits in one looking saved.
+  if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
+}

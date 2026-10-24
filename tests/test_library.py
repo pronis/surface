@@ -110,6 +110,47 @@ def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
         assert f'data-surface="{surface}"' in html, f"{surface} is not a cockpit panel"
 
 
+def headed_surfaces(html: str) -> set[str]:
+    """Every `data-surface` element in the markup with an `<h2>` as a direct child:
+    the panels a `?` can sit on (app.js docButtons looks for exactly that)."""
+    from html.parser import HTMLParser
+
+    class Headings(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack: list[str | None] = []
+            self.found: set[str] = set()
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "h2" and self.stack and self.stack[-1]:
+                self.found.add(self.stack[-1])
+            if tag in ("br", "img", "input", "hr", "meta", "link", "path", "circle",
+                       "rect", "line", "ellipse", "use"):
+                return
+            self.stack.append(dict(attrs).get("data-surface"))
+
+        def handle_endtag(self, tag):
+            if self.stack:
+                self.stack.pop()
+
+    parser = Headings()
+    parser.feed(html)
+    return parser.found
+
+
+def test_every_panel_with_a_heading_has_a_page_behind_its_question_mark():
+    """The drift guard: a panel a person can see explains itself through its `?`,
+    so every surface with a heading is named by some entry's `panels`. A new panel
+    lands with its page or this fails on it by name."""
+    html = (Path(__file__).parents[1] / "cockpit" / "index.html").read_text()
+    headed = headed_surfaces(html)
+    assert len(headed) > 10, "the parser found almost no panels: the markup changed shape"
+    assert {"terminal", "talk", "jobs"} <= headed
+    named = {p for e in library.MANIFEST for p in e.panels}
+    orphans = sorted(headed - named)
+    assert not orphans, f"panels with a heading and no ? page: {orphans}"
+
+
 def test_a_file_this_box_does_not_have_is_left_out(box):
     assert "claude-voice" not in entries(library.index(), library.INSTRUCTIONS)
 

@@ -27,7 +27,6 @@ import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, ren
 import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
-import { feedModels, mount as mountModelSelect } from "./model-select.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
@@ -42,6 +41,7 @@ import { qs, GATEWAY, DOCTOR, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_RUNS, 
 import { send, sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showTopNotice, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
+import { modelsList } from "./answering.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -1410,60 +1410,6 @@ function answer(id, decision) {
                  : { type: "approval", id, decision });
 }
 
-// -- which model answers ----------------------------------------------------
-
-/* Two groups, because they are two different acts: picking a local GGUF
-   restarts the backend onto it (so the menu is disabled until the gateway
-   answers with the model that is live), picking a cloud purpose escalates the
-   next turn through hai-context instead. The gateway holds the choice — the
-   page only shows it, so a second surface agrees with this one. */
-function renderModels() {
-  const menu = el.modelSelect;
-  if (!menu) return;
-  const value = model.models;
-  // Every picker is the same module (model-select.js); the gateway sends each its list.
-  feedModels(value ? value.choices : null);
-  if (!value) return;
-  menu.disabled = false;
-  menu.title = value.error ? value.error : "Which model answers";
-  renderChatMode(value.chat);
-}
-
-/* The compose box's switch: how the header's model runs the chat. The gateway holds the
-   mode and the modes the pick allows; a model that can only complete has nothing to switch. */
-const MODE_LABEL = { agent: "agent", completion: "one completion" };
-function renderChatMode(chat) {
-  const btn = el.composeMode;
-  if (!btn || !chat) return;
-  btn.textContent = MODE_LABEL[chat.mode] || chat.mode;
-  btn.setAttribute("aria-pressed", String(chat.mode === "agent"));
-  btn.dataset.mode = chat.mode;
-  const only = chat.modes.length < 2;
-  btn.disabled = only;
-  btn.title = only
-    ? "This model answers in one completion only for now"
-    : "agent: tools and memory, approval cards apply. one completion: a single answer, no tools. Click to switch.";
-}
-
-if (el.composeMode) {
-  el.composeMode.onclick = () => {
-    if (!link.isOpen()) return;
-    const other = el.composeMode.dataset.mode === "agent" ? "completion" : "agent";
-    link.send({ type: "chat.mode", mode: other });
-  };
-}
-
-if (el.modelSelect) {
-  mountModelSelect(el.modelSelect, "header", {
-    onpick: (id, menu) => {
-      if (!link.isOpen()) return;
-      // Loading a GGUF takes seconds; the menu says so rather than looking idle.
-      menu.disabled = true;
-      link.send({ type: "model.select", model: id });
-    },
-  });
-}
-
 // -- the microphone ---------------------------------------------------------
 
 /* Talk instead of type. The capture, the downsample and the framing are shared
@@ -2094,16 +2040,7 @@ function custom(ev) {
     }
     if (row.title) row.classList.add("to-terminal");
   } else if (ev.name === "models.list") {
-    // A refused pick answers on this same name with an error and no menu (private_async);
-    // the menu that is drawn stays, and the gateway is asked what is actually live.
-    if (value.error) {
-      el.modelSelect.disabled = false;
-      el.modelSelect.title = value.error;
-      sendQuiet({ type: "models" });
-    } else {
-      model.models = value;
-      renderModels();
-    }
+    modelsList(value);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();

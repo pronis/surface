@@ -19,6 +19,11 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   let grid = null;
   let doc = null;
   let current = null;
+  // A fitting page's cellHeight depends on the container's live height,
+  // so a window resize (not just a page switch) has to recompute it; a
+  // content page's cellHeight is fixed and the container scrolls instead,
+  // so a resize never touches it. Made once: renderDoc runs up to twice a load.
+  new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
 
   // page.rows sets the cell height only, never a ceiling: "Fit" (edit.js)
   // writes it as a one-time squeeze — cellHeight is the container's live
@@ -344,11 +349,6 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     doc = document_;
     window.HaiLayout.doc = doc;
     window.HaiLayout.pages = doc.pages;
-    // A fitting page's cellHeight depends on the container's live height,
-    // so a window resize (not just a page switch) has to recompute it; a
-    // content page's cellHeight is fixed and the container scrolls instead,
-    // so a resize never touches it.
-    new ResizeObserver(() => { if (current?.rows) fitPage(current); }).observe(main);
     for (const el of document.querySelectorAll("section[data-surface]")) describe(el);
     // Built here for every page, not only in showPage(): modes.js lists its
     // jump targets off the DOM once, on the event below.

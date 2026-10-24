@@ -82,10 +82,12 @@ def open_tier(tier: str) -> dict:
     """Open `tier` on the desktop; the answer names what was opened."""
     target = uri(tier)
     env = {**os.environ, **_desktop_env()}
-    # xdg-open hands off to the app and returns; the timeout only guards a
-    # desktop with no handler that would leave this thread waiting.
-    done = subprocess.run(["xdg-open", target], env=env, capture_output=True,
-                          text=True, timeout=15, check=False)
-    if done.returncode:
-        raise RuntimeError(f"xdg-open {target}: {done.stderr.strip() or done.returncode}")
+    # Fire and forget: a desktop with no handler leaves xdg-open waiting, and the
+    # gateway thread that called this must not wait with it.
+    try:
+        subprocess.Popen(["xdg-open", target], env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as exc:
+        raise RuntimeError(f"xdg-open {target}: {exc}") from exc
     return {"tier": tier, "opened": target}

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 
 import pytest
 from websockets.asyncio.client import connect
@@ -82,3 +84,22 @@ async def test_only_the_cockpit_opens_a_memory_store(monkeypatch, token, allowed
         assert answer["value"] == {"tier": "facts", "opened": "x"} and asked == ["facts"]
     else:
         assert "may not send" in answer["value"]["error"] and asked == []
+
+
+def test_a_handler_that_never_returns_does_not_hold_the_caller(box, tmp_path, monkeypatch):
+    """xdg-open that lingers (a desktop with no handler) must not park the gateway thread."""
+    fake = tmp_path / "bin" / "xdg-open"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nexec sleep 20\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    started = time.monotonic()
+    answer = memory_open.open_tier("facts")
+    assert answer["tier"] == "facts"
+    assert time.monotonic() - started < 5
+
+
+def test_a_missing_xdg_open_is_an_error_not_a_crash(box, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(RuntimeError, match="xdg-open"):
+        memory_open.open_tier("facts")

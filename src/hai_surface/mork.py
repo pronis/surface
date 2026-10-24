@@ -69,6 +69,8 @@ def _dict(text: str, i: int, cols: dict, atoms: dict) -> int:
             return i + 1
         if c == "<":  # the dictionary's meta, e.g. <(a=c)>
             end = text.find(">", i)
+            if end < 0:  # truncated mid-dictionary
+                return n
             if "a=c" in text[i:end]:
                 target = cols
             i = end + 1
@@ -76,6 +78,8 @@ def _dict(text: str, i: int, cols: dict, atoms: dict) -> int:
             i = _skip_comment(text, i)
         elif c == "(":
             eq = text.find("=", i)
+            if eq < 0:
+                return n
             key = text[i + 1:eq].strip().upper()
             value, i = _value(text, eq + 1)
             target[key] = value
@@ -114,15 +118,23 @@ def _row(text: str, i: int, cols: dict, atoms: dict, rows: dict, table_scope: st
                 name = cols.get(col.upper(), col)
             else:
                 eq = text.find("=", j)
+                if eq < 0:  # truncated mid-cell
+                    return n
                 name, j = text[j:eq], eq
             if text.startswith("^", j):  # the value is an atom
                 ref, j = _token(text, j + 1, _CELL_END)
                 cells[name] = atoms.get(ref.upper(), "")
-                i = text.find(")", j) + 1
+                close = text.find(")", j)
+                if close < 0:
+                    return n
+                i = close + 1
             else:
                 cells[name], i = _value(text, j + 1)
         elif c == "{":  # a row's meta
-            i = text.find("}", i) + 1
+            close = text.find("}", i)
+            if close < 0:
+                return n
+            i = close + 1
         else:
             i += 1
     rows[key] = cells

@@ -111,7 +111,6 @@ import struct
 import subprocess
 import termios
 import time
-import tomllib
 import uuid
 from collections import Counter
 from collections.abc import Callable
@@ -120,35 +119,57 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import statefile, transcripts
+from hai_surface import transcripts
 from hai_surface.sources import read_dial
+from hai_surface.terminals.table import (
+    CUSTOM_KEY_RE,
+    DEFAULT_TABLE,
+    SHELLS,
+    TerminalError,
+    _expand_home,
+    _load_user_terms,
+    _user_table_path,
+    add_custom_terminal,
+    load_table,
+    remove_custom_terminal,
+)
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent / "terminals.toml"
+
 # One read is one frame to the browser; xterm.js is happy with far more than
 # this, and a smaller buffer only means more frames for the same bytes.
 READ_BYTES = 65536
+
 # A child that ignores SIGHUP still dies: the socket closing is the owner
 # leaving, and nothing may outlive that.
 KILL_GRACE_S = 2.0
+
 # Where the owner's own tools live, prepended to the child's PATH.
 USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
+
 # The directory tree the page may walk. Everything a coding agent is started on
 # lives under it, and a path the socket sends is pinned inside it.
 BROWSE_ROOT = Path.home()
+
 # One row of buttons, not a file manager: past this many the list is cut.
 BROWSE_LIMIT = 60
+
 # How long the row's "used lately" counts are reused: each refresh opens the
 # heads of the newest agent logs, and a row is redrawn on every hop.
 USAGE_TTL_S = 300.0
+
+
 _usage: tuple[float, list[str]] = (float("-inf"), [])
+
+
 # Our own tmux server, never the owner's interactive one: every session this
 # module creates lives behind this socket name, under this config, so a
 # `kill-server` in a test's teardown can never reach a real session. Tests
 # monkeypatch TMUX_SOCKET; nothing here needs its own copy of the config.
 TMUX_SOCKET = "hai"
 TMUX_CONF = Path(__file__).resolve().parent.parent.parent / "terminal.tmux.conf"
+
 # `<key>` is whatever terminals.toml allows, which may itself contain hyphens
 # (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
@@ -191,22 +212,17 @@ STATES = frozenset({"working", "waiting", "done"})
 #: would notice them change.
 WATCH_S = 1.0
 
-
 #: The Claude Code launchers: `[terminals.claude]`, the owner's own as he runs it
 #: everywhere else, and `[terminals.claude-hai]`, the same binary with this
 #: composition's configuration and none of his. Both mint and resume a session id
 #: and both follow the dial — the difference between them is which settings,
 #: setting sources and MCP servers load, which argv already carries.
 CLAUDE_KEYS = frozenset({"claude", "claude-hai"})
+
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
 #: `omp`/`omp-hai`'s, which keep their own gate (`--hook`) regardless of dial.
 SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
-
-
-class TerminalError(RuntimeError):
-    """The launcher table cannot be used as given."""
-
 
 #: Where a terminal's own resumable state lives: the record of what was open
 #: (`sessions-<hostname>.json`, plus the old shared `sessions.json` read once
@@ -220,6 +236,7 @@ STATE_DIR = Path(
     os.environ.get("HAI_TERMINAL_STATE")
     or Path(__file__).resolve().parents[3] / ".hai-shared" / "terminals"
 )
+
 #: Name to `{key, cwd, session_id}` for every session meant to survive the
 #: tmux server dying. tmux itself is still the truth about what is *live*
 #: (`_list_sessions`); this file only says what should be brought back.
@@ -229,6 +246,7 @@ SESSIONS_FILE = "sessions.json"
 #: A pasted image's own directory, one per live session so two tabs' pastes
 #: can never land in, or overwrite, the same place.
 PASTE_DIR = "pastes"
+
 #: Accepted clipboard media types and the extension each is written with —
 #: chosen here, never taken from the client's own `type` string, so nothing
 #: the page sends can put an arbitrary suffix on a file this process writes.
@@ -238,213 +256,15 @@ PASTE_MEDIA_TYPES = {
     "image/gif": "gif",
     "image/webp": "webp",
 }
+
 #: Refused outright past this, never truncated: a partial image on disk is
 #: worse than none, since Claude Code would read the truncated bytes as a
 #: real, merely-corrupt file rather than nothing at all.
 MAX_PASTE_BYTES = 10 * 1024 * 1024
+
 #: The launchers that carry a conversation worth resuming. Everything else in
 #: the table is a command that is cheap to simply run again.
 OMP_KEYS = frozenset({"omp", "omp-hai"})
-
-
-#: A custom terminal's own key: lowercase, short, no path or shell characters
-#: — it becomes both a TOML table name and a tmux session-name component
-#: (`SESSION_RE`), so the same shape that keeps a launcher key safe there
-#: keeps one typed in from the cockpit safe here too.
-CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
-#: The programs that run whatever text arrives on the socket with nobody asking
-#: first. `claude` and `omp` ask the owner before each command, so a stolen
-#: token still needs him in the loop; these do not, and so they exist in the
-#: table only for a run that opted in with HAI_TERMINAL_SHELL=1 — whether the
-#: entry is the shipped `shell` or one typed into the cockpit's "+".
-SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
-
-
-def shell_opted_in() -> bool:
-    return os.environ.get("HAI_TERMINAL_SHELL") == "1"
-
-
-def reads_commands_interactively(argv: list[str]) -> bool:
-    """A shell with nothing to run but what is typed into it. `sh -c '...'` is
-    a fixed script, the documented way to put a pipe or a static file in a
-    tab, and runs only what was frozen, so it passes.
-
-    shortcut: `sh -c 'bash'` still opens a shell; the owner typed that one
-    on purpose and the gate is for the one-click entry, not for him."""
-    if Path(argv[0]).name not in SHELLS:
-        return False
-    return not any(
-        a == "--command" or (a.startswith("-") and not a.startswith("--") and "c" in a)
-        for a in argv[1:]
-    )
-
-
-def _expand_home(arg: str) -> str:
-    """`~/x` expanded — in a bare argument, and after a `--flag=` too.
-
-    `--hook=~/…` is one argv entry, so testing only the first character left it
-    unexpanded and the table had to carry an absolute path, which is then the
-    author's home directory on everyone else's box.
-    """
-    if arg.startswith("~"):
-        return str(Path(arg).expanduser())
-    flag, sep, rest = arg.partition("=")
-    if sep and rest.startswith("~"):
-        return f"{flag}={Path(rest).expanduser()}"
-    return arg
-
-
-def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """One file's `[terminals.*]` tables, expanded and checked.
-
-    Shared by `terminals.toml` and the custom table so both are held to the
-    one rule that makes either trustworthy: an entry that cannot be parsed
-    raises rather than being dropped.
-    """
-    table: dict[str, dict[str, Any]] = {}
-    for key, spec in raw_terms.items():
-        argv = spec.get("argv")
-        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
-            raise TerminalError(f"terminals.{key}.argv must be a non-empty list of strings")
-        table[key] = {
-            # `~` expanded here rather than written out, so the table is the
-            # same file on every box, not only the one it was written on.
-            "argv": [_expand_home(a) for a in argv],
-            "cwd": str(Path(spec.get("cwd", "~")).expanduser()),
-            "env": {str(k): str(v) for k, v in (spec.get("env") or {}).items()},
-            "title": spec.get("title") or key,
-            # Named rather than pasted, so the table never holds the secret and
-            # a reader of this file can see exactly which launchers get it.
-            "token_env": spec.get("token_env"),
-        }
-    return table
-
-
-def _user_table_path(default_path: Path) -> Path:
-    """Beside `terminals.toml` itself, never a fixed repo path: a test that
-    points `load_table` at a `tmp_path` copy must not also pick up whatever
-    custom entries this machine's real cockpit has saved."""
-    return default_path.parent / "user_terminals.toml"
-
-
-def _load_user_terms(user_path: Path) -> dict[str, Any]:
-    if not user_path.exists():
-        return {}
-    try:
-        raw = tomllib.loads(user_path.read_text())
-    except tomllib.TOMLDecodeError as exc:
-        raise TerminalError(f"{user_path} is not valid TOML: {exc}") from exc
-    return raw.get("terminals") or {}
-
-
-def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    """The allowlist, parsed and checked: the shipped table plus whatever the
-    cockpit has frozen into the custom one beside it (`add_custom_terminal`).
-
-    Raises rather than silently dropping a malformed entry: a launcher table
-    that half-loads is a table whose contents nobody can predict from reading
-    it, which is the one property it exists to have.
-    """
-    path = path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
-    try:
-        raw = tomllib.loads(path.read_text())
-    except FileNotFoundError as exc:
-        raise TerminalError(f"no launcher table at {path}") from exc
-    except tomllib.TOMLDecodeError as exc:
-        raise TerminalError(f"{path} is not valid TOML: {exc}") from exc
-
-    table = _parse_terms(raw.get("terminals") or {})
-    # A custom key never shadows a shipped one: the shipped table is edited by
-    # hand and reviewed like any other file here, the custom one is written by
-    # this process on the owner's own say-so, and the two must never resolve
-    # to the same launcher by write order.
-    user_terms = _parse_terms(_load_user_terms(_user_table_path(path)))
-    table.update({k: v for k, v in user_terms.items() if k not in table})
-    # `shell` runs a login shell with no allowlist inside it (`SHELLS`): it
-    # stays in the table only when the owner has opted in for this run.
-    if "shell" in table and not shell_opted_in():
-        del table["shell"]
-    return table
-
-
-def _render_user_table(terms: dict[str, Any]) -> str:
-    parts = [
-        "# Custom terminals, added from the cockpit's own \"+\" and frozen here.\n"
-        "# Edited by hai-surface when you add or remove one there — hand-editing\n"
-        "# this file works too, but the cockpit never re-reads a key it already\n"
-        "# wrote, so change a command by removing the entry and adding it again.\n"
-    ]
-    for key in sorted(terms):
-        spec = terms[key]
-        argv_toml = ", ".join(json.dumps(a, ensure_ascii=False) for a in spec["argv"])
-        parts.append(
-            f"\n[terminals.{key}]\n"
-            f"title = {json.dumps(spec.get('title') or key, ensure_ascii=False)}\n"
-            f"argv = [{argv_toml}]\n"
-            f"cwd = {json.dumps(spec.get('cwd') or '~', ensure_ascii=False)}\n"
-        )
-    return "".join(parts)
-
-
-def _save_user_table(user_path: Path, terms: dict[str, Any]) -> None:
-    """Write the custom table, only if what is written reads back: a file
-    `load_table` cannot parse leaves no terminal able to open on any connect."""
-    text = _render_user_table(terms)
-    try:
-        tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise TerminalError(f"refusing to write a custom table that does not parse: {exc}") from exc
-    statefile.write_text(user_path, text)
-
-
-def add_custom_terminal(
-    key: str, title: str, argv: list[str], *, default_path: Path | None = None
-) -> dict[str, dict[str, Any]]:
-    """Freeze one fixed command into the custom table, once.
-
-    There is deliberately no "edit": a key already in the shipped or the
-    custom table is refused outright, so the only way to change a command is
-    `remove_custom_terminal` then this again — "set once, cancel after" is a
-    write-then-frozen entry, not an editable one, since an editable command
-    reopens the exact hole `terminals.toml`'s own header warns about: the
-    socket choosing what runs rather than only which allowed thing does.
-    """
-    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
-    if not CUSTOM_KEY_RE.match(key):
-        raise TerminalError(f"{key!r} is not a valid terminal name")
-    if not argv or not all(isinstance(a, str) and a.strip() for a in argv):
-        raise TerminalError("a custom terminal needs a command")
-    # The same gate the shipped `shell` entry passes: a custom `bash` is that
-    # entry under another name, and the "+" must not be the way around it.
-    if reads_commands_interactively(argv) and not shell_opted_in():
-        raise TerminalError(
-            f"{argv[0]!r} is a shell, which runs commands with nobody asking first; "
-            "give it a fixed script with -c, or set HAI_TERMINAL_SHELL=1 in the "
-            "gateway's environment to allow one"
-        )
-    if key in load_table(default_path):
-        raise TerminalError(f"{key!r} is already a terminal")
-    user_path = _user_table_path(default_path)
-    terms = _load_user_terms(user_path)
-    terms[key] = {"title": (title or key).strip()[:80], "argv": argv, "cwd": "~"}
-    _save_user_table(user_path, terms)
-    return load_table(default_path)
-
-
-def remove_custom_terminal(
-    key: str, *, default_path: Path | None = None
-) -> dict[str, dict[str, Any]]:
-    """Drop one entry the cockpit itself added. Never touches `terminals.toml`
-    — a custom terminal is the only kind the socket may ever remove."""
-    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
-    user_path = _user_table_path(default_path)
-    terms = _load_user_terms(user_path)
-    if key not in terms:
-        raise TerminalError(f"{key!r} is not a custom terminal")
-    del terms[key]
-    _save_user_table(user_path, terms)
-    return load_table(default_path)
-
 
 #: What a program in a pane needs to reach the owner's desktop: Claude Code
 #: copies a selection with `xclip` and reads a pasted image with it, and both
@@ -653,7 +473,7 @@ def _stamp(text: str) -> float | None:
 #: What a command an agent runs looks like from its pane: Claude Code's Bash
 #: tool runs each one as `$SHELL -c`, a sandboxed one under `bwrap`. The agent's
 #: other children, its MCP servers (npm, uv, node, socat, python), never match.
-SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "bwrap"})
+SHELL_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "fish", "bwrap"})
 
 
 def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
@@ -675,7 +495,7 @@ def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
             comm, _, rest = (proc / child / "stat").read_text().partition("(")[2].rpartition(")")
         except OSError:
             continue
-        if comm in SHELLS and rest.split()[:1] != ["Z"]:
+        if comm in SHELL_PROGRAMS and rest.split()[:1] != ["Z"]:
             return True
     return False
 
@@ -1573,3 +1393,16 @@ async def _pump(
     finally:
         with contextlib.suppress(ValueError, OSError):
             loop.remove_reader(attachment.master)
+
+
+__all__ = [
+    "ACTIVE_WITHIN_S", "Attachment", "CLAUDE_KEYS", "CUSTOM_KEY_RE", "DEFAULT_TABLE",
+    "MAX_PASTE_BYTES", "PASTE_DIR", "SESSIONS_FILE", "SESSION_ID_OPTION", "SESSION_RE",
+    "SHELLS", "SHELL_PROGRAMS", "SKIP_PERMISSIONS_FLAG", "STATE_OPTION", "SUBAGENT_MAX_S",
+    "TMUX_CONF", "TerminalError", "USER_BIN", "_argv_for", "_child_env", "_create_session",
+    "_desktop_env", "_expand_home", "_forget", "_list_sessions", "_listed_sessions", "_listing",
+    "_pump", "_records", "_remember", "_resume_args", "_sessions_frame", "_tmux",
+    "_user_table_path", "active_sessions", "add_custom_terminal", "answer_held_message",
+    "background_sessions", "effective_state", "has_subagents", "held_message_keys",
+    "load_table", "remove_custom_terminal", "restore_sessions", "runs_shell", "serve",
+]

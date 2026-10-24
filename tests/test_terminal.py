@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import terminal  # noqa: E402
+from hai_surface.terminals import table as terminal_table  # noqa: E402
 
 TABLE = """
 [terminals.echo]
@@ -43,7 +45,7 @@ def _terminal_state(monkeypatch, tmp_path):
     """The record of what was open is a real file in the composition root; no
     test may write there, and each one starts with nothing remembered."""
     monkeypatch.setattr(terminal, "STATE_DIR", tmp_path / "state")
-    monkeypatch.setattr(terminal.socket, "gethostname", lambda: "box-a")
+    monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
 
 
 @pytest.fixture(autouse=True)
@@ -1213,7 +1215,7 @@ def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
     # Undone inside the test: `subprocess` here is the same module object the
     # socket fixture's teardown calls, and it would inherit the patch.
     with monkeypatch.context() as patched:
-        patched.setattr(terminal.subprocess, "run", no_tmux)
+        patched.setattr(subprocess, "run", no_tmux)
         assert terminal._tmux("list-windows").returncode == 127
         assert terminal.active_sessions() == []
         assert terminal._list_sessions() == {}
@@ -1520,7 +1522,7 @@ async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
 def test_records_are_one_file_per_host_written_whole(monkeypatch):
     terminal._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
     assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
-    monkeypatch.setattr(terminal.socket, "gethostname", lambda: "box-b")
+    monkeypatch.setattr(socket, "gethostname", lambda: "box-b")
     assert terminal._records() == {}, "box B read box A's tabs"
     terminal._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
     assert sorted(p.name for p in terminal.STATE_DIR.iterdir()) == [
@@ -1601,7 +1603,7 @@ def test_a_table_that_would_not_parse_is_refused_and_the_file_stays(tmp_path, mo
     terminal.add_custom_terminal("keep", "keep", ["/usr/bin/true"], default_path=path)
     user = terminal._user_table_path(path)
     before = user.read_text()
-    monkeypatch.setattr(terminal, "_render_user_table", lambda terms: "[broken\n")
+    monkeypatch.setattr(terminal_table, "_render_user_table", lambda terms: "[broken\n")
     with pytest.raises(terminal.TerminalError, match="refusing"):
         terminal.add_custom_terminal("more", "more", ["/usr/bin/true"], default_path=path)
     assert user.read_text() == before
@@ -1668,18 +1670,24 @@ def test_a_failed_attach_closes_the_pty_it_opened(monkeypatch):
     before = len(os.listdir("/proc/self/fd"))
     with monkeypatch.context() as patched:
         patched.setenv("PATH", "/nonexistent")
-        patched.setattr(terminal.subprocess, "Popen", lambda *a, **k: 1 / 0)
+        patched.setattr(subprocess, "Popen", lambda *a, **k: 1 / 0)
         with pytest.raises(ZeroDivisionError):
             terminal.Attachment("hai-cat-1", 80, 24)
     assert len(os.listdir("/proc/self/fd")) == before
 
 
 def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path, monkeypatch):
-    listing = terminal.Path.iterdir
+    listing = Path.iterdir
     # Name order, so the vanished one is met first whatever the filesystem does.
-    monkeypatch.setattr(terminal.Path, "iterdir", lambda self: iter(sorted(listing(self))))
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(sorted(listing(self))))
     pane = tmp_path / "%1"
     pane.mkdir()
     (pane / "a").symlink_to(pane / "missing")
     (pane / "b").write_text("")
     assert terminal.has_subagents("%1", now=time.time(), root=tmp_path) is True
+
+
+def test_a_shell_is_gated_whatever_its_name_in_the_set():
+    """`ksh` is a shell the gate names; `bwrap` is not one (the runs_shell set differs)."""
+    assert terminal_table.reads_commands_interactively(["ksh"])
+    assert not terminal_table.reads_commands_interactively(["bwrap", "--", "/bin/true"])

@@ -552,17 +552,8 @@ class Gateway:
         try:
             for ev in snapshot:
                 await connection.send(json.dumps(ev))
-            if client.principal == COCKPIT and self.dnd:  # a page assumes off
-                await connection.send(json.dumps(self._dnd_frame()))
-            if client.principal == COCKPIT and self.matrix_unread:
-                await connection.send(json.dumps(self._unread_frame()))
-            if client.principal == COCKPIT and self._gpu_frame:
-                await connection.send(json.dumps(self._gpu_frame))
+            await self._push_badges(connection, client)
             if client.principal == COCKPIT:
-                # Like the Messages dot: only while something waits, so a page assumes 0.
-                frame = await self._inbox_frame()
-                if frame["waiting"]:
-                    await connection.send(json.dumps(frame))
                 self._inbox_kick()
             pump = asyncio.create_task(self._pump(connection, client))
             try:
@@ -598,6 +589,22 @@ class Gateway:
                 return name
         return None
 
+    async def _push_badges(self, connection: ServerConnection, client: _Client) -> None:
+        """The cockpit's dots and counts that are not events: what a connect and a
+        resync both owe a page, since the snapshot carries none of them."""
+        if client.principal != COCKPIT:
+            return
+        if self.dnd:  # a page assumes off
+            await connection.send(json.dumps(self._dnd_frame()))
+        if self.matrix_unread:
+            await connection.send(json.dumps(self._unread_frame()))
+        if self._gpu_frame:
+            await connection.send(json.dumps(self._gpu_frame))
+        # Like the Messages dot: only while something waits, so a page assumes 0.
+        frame = await self._inbox_frame()
+        if frame["waiting"]:
+            await connection.send(json.dumps(frame))
+
     async def _pump(self, connection: ServerConnection, client: _Client) -> None:
         while True:
             ev = await client.queue.get()
@@ -610,10 +617,7 @@ class Gateway:
                     resync = self._resume(client.principal)
                 for item in resync:
                     await connection.send(json.dumps(item))
-                if client.principal == COCKPIT and self.dnd:
-                    await connection.send(json.dumps(self._dnd_frame()))
-                if client.principal == COCKPIT and self.matrix_unread:
-                    await connection.send(json.dumps(self._unread_frame()))
+                await self._push_badges(connection, client)
                 continue
             await connection.send(json.dumps(ev))
 

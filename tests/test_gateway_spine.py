@@ -79,3 +79,19 @@ async def test_a_notify_is_capped_in_every_text_field():
     assert len(value["app"]) <= 100
 
 
+async def test_a_resync_resends_the_gpu_and_inbox_frames_the_connect_sent(monkeypatch):
+    gateway = cockpit_gateway()
+    gateway._gpu_frame = {"type": "gpu.changed", "dot": "awake"}
+    monkeypatch.setattr(gateway.inbox, "waiting_count", lambda: 3)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await settled(ws, "inbox.changed")  # the connect's own push, last of its frames
+            await ws.send(json.dumps({"type": "resync"}))
+            seen = []
+            while not any(e["type"] == "inbox.changed" for e in seen):
+                seen.append(json.loads(await asyncio.wait_for(ws.recv(), 5)))
+    assert any(e["type"] == "gpu.changed" for e in seen)
+    assert [e["waiting"] for e in seen if e["type"] == "inbox.changed"] == [3]
+
+

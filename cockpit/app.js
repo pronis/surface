@@ -2054,6 +2054,11 @@ function handle(ev) {
       model.state.activity = model.state.activity || {};
       model.runs.clear();
       for (const [id, row] of Object.entries(model.state.activity)) ingestActivity(id, row);
+      // What is running is what the snapshot says: a RUN_FINISHED missed while offline would pin
+      // the dock busy for good. The replay that follows drops a RUN_STARTED already drawn, so the
+      // runs still going are put back from the ledger here, and RUN_STARTED never doubles one.
+      doing.length = 0;
+      for (const [id, row] of model.runs) if (row.status === "running") startDoing("run:" + id, "run " + id);
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       // voice.speaking is never replayed: a page opened mid-reply learns it here.
       setSpeaking(model.state.avatar?.mode === "speaking");
@@ -2088,7 +2093,7 @@ function handle(ev) {
     case "RUN_STARTED":
       ledgerRow(ev.runId).status = "running";
       renderLedger();
-      startDoing("run:" + ev.runId, "run " + ev.runId);
+      if (!doing.some((d) => d.key === "run:" + ev.runId)) startDoing("run:" + ev.runId, "run " + ev.runId);
       pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
       break;
     case "RUN_FINISHED": {

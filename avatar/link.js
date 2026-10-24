@@ -228,7 +228,7 @@ const roles = new Map(); // message id -> user | assistant, for the history fold
 function handle(ev) {
   switch (ev.type) {
     case "RUN_STARTED":
-      doing.push({ key: `run:${ev.runId}`, label: "thinking" });
+      if (!doing.some((d) => d.key === `run:${ev.runId}`)) doing.push({ key: `run:${ev.runId}`, label: "thinking" });
       showDoing();
       break;
     case "RUN_FINISHED":
@@ -254,6 +254,13 @@ function handle(ev) {
     // connect, one path per part after that (`translate.py::_impaired`). Only
     // /impaired is read — the rest of the state is the cockpit's business.
     case "STATE_SNAPSHOT":
+      // What is running is what the snapshot says: a RUN_FINISHED missed offline would pin the
+      // dock busy. A RUN_STARTED the replay drops as drawn is put back here, never doubled below.
+      doing.length = 0;
+      for (const [id, row] of Object.entries(ev.snapshot?.activity || {})) {
+        if (row.activityType === "run" && row.status === "running") doing.push({ key: `run:${id}`, label: "thinking" });
+      }
+      showDoing();
       impaired.clear();
       for (const [part, why] of Object.entries(ev.snapshot?.impaired || {})) impaired.set(part, why);
       showLink();

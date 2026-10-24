@@ -585,7 +585,8 @@ class Gateway:
         if not isinstance(presented, str) or not presented:
             return None
         for name, secret in self.config.tokens.items():
-            if hmac.compare_digest(presented, secret):
+            # bytes: compare_digest raises TypeError on a non-ASCII str.
+            if hmac.compare_digest(presented.encode(), secret.encode()):
                 return name
         return None
 

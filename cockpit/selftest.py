@@ -2945,6 +2945,16 @@ def main() -> int:
         only = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice", "1"], 5)
         if only != ["notice", "1"]:
             return fail(f"the messages filter did not leave the one message: {only}")
+        # Each page's Activity keeps its own filter: Coding's still shows
+        # every row, and coming back finds Cockpit's on the messages alone.
+        filter_on = ("[document.body.dataset.mode,"
+                     " document.getElementById('stream-filter').getAttribute('aria-label')]")
+        mode_btn = "document.querySelector('#modes button[data-mode=\"{}\"]').click()"
+        for mode, want in (("coding", "Filter: all"), ("cockpit", "Filter: messages")):
+            cdp.evaluate(mode_btn.format(mode))
+            seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
+            if seen != [mode, want]:
+                return fail(f"the {mode} page's Activity did not keep its own filter: {seen}")
         cdp.evaluate("document.getElementById('stream-filter').click()")
         notices = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice"] * 4 + ["4"], 5)
         if notices != ["notice"] * 4 + ["4"]:

@@ -588,7 +588,8 @@ const NOTICE_ICON = {
 /* The filter beside the sort: every row, the messages alone, every notice, or
    the agents' rows (the engine's runs, steps, tool calls and replies, approvals,
    and a notice from a cockpit terminal). style.css hides the rest by
-   #stream[data-filter]; the count follows. */
+   #stream[data-filter]; the count follows. Each page's Activity keeps its own
+   filter, by page id; the old app-wide choice is the default of a page never set. */
 const STREAM_FILTER = "hai.activity-filter";
 const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice",
   agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
@@ -597,7 +598,15 @@ const FILTER_ICON = { all: svg("M3 4.5h10 M3 8h10 M3 11.5h10"),
   messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
   agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
 let streamFilter = "all";
-try { const kept = localStorage.getItem(STREAM_FILTER); if (kept in FILTERS) streamFilter = kept; } catch { /* private mode */ }
+let streamPage = "";
+function keptFilter() {
+  let kept = null;
+  try {
+    kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
+  } catch { /* private mode */ }
+  streamFilter = kept in FILTERS ? kept : "all";
+}
+keptFilter();
 const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
 function filterStream() {
   const btn = $("stream-filter");
@@ -625,7 +634,13 @@ $("stream-read").addEventListener("click", () => {
 $("stream-filter").addEventListener("click", () => {
   const names = Object.keys(FILTERS);
   streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
-  try { localStorage.setItem(STREAM_FILTER, streamFilter); } catch { /* private mode: this session only */ }
+  try { localStorage.setItem(`${STREAM_FILTER}.${streamPage}`, streamFilter); } catch { /* private mode: this session only */ }
+  filterStream();
+});
+document.addEventListener("hai:layout", (e) => {
+  if (!e.detail.current) return;
+  streamPage = e.detail.current.id;
+  keptFilter();
   filterStream();
 });
 filterStream();

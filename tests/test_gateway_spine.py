@@ -44,3 +44,19 @@ async def test_a_non_ascii_token_is_refused_not_a_crash():
     assert ws.close_code == 1008
 
 
+async def test_a_handler_that_raises_is_answered_and_the_socket_stays(monkeypatch):
+    gateway = cockpit_gateway()
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await settled(ws)
+            # A page's garbage: the real int() in voice_chunk raises on it.
+            await ws.send(json.dumps({"type": "voice", "chunk": "AAAA", "rate": "garbage"}))
+            reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            assert (reply["type"], reply["name"]) == (AG.CUSTOM, "error")
+            assert reply["value"]["type"] == "voice"
+            # Still the same socket, still served.
+            await ws.send(json.dumps({"type": "sessions"}))
+            assert json.loads(await asyncio.wait_for(ws.recv(), 5))["name"] == "session.list"
+
+

@@ -613,6 +613,23 @@ class Gateway:
         self, connection: ServerConnection, client: _Client, raw: str | bytes
     ) -> None:
         try:
+            await self._dispatch(connection, client, raw)
+        except ConnectionClosed:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the socket's outermost boundary: one bad message must not close it
+            kind = None
+            with contextlib.suppress(ValueError, AttributeError):
+                kind = json.loads(raw).get("type")
+            logger.exception("message %r failed", kind)
+            await connection.send(json.dumps(self.stamp(event(
+                AG.CUSTOM, self.translator.session_id, name="error",
+                value={"type": kind, "error": f"{type(exc).__name__}: {exc}"},
+            ))))
+
+    async def _dispatch(
+        self, connection: ServerConnection, client: _Client, raw: str | bytes
+    ) -> None:
+        try:
             message = json.loads(raw)
         except ValueError:
             return

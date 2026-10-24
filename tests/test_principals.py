@@ -138,7 +138,7 @@ async def test_the_budget_poll_presents_the_surfaces_own_token(tmp_path):
 
 
 def dispatched_kinds() -> set[str]:
-    """Every `type` `_on_client_message` acts on, read out of its own source."""
+    """Every `type` `_dispatch` acts on, read out of its own source."""
     import ast
     import inspect
     import textwrap
@@ -146,7 +146,7 @@ def dispatched_kinds() -> set[str]:
     from hai_surface import gateway as gw
     from hai_surface import prospects_panel
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(gw.Gateway._on_client_message)))
+    tree = ast.parse(textwrap.dedent(inspect.getsource(gw.Gateway._dispatch)))
     kinds: set[str] = set(gw.INBOX_ACTIONS) | set(prospects_panel.WRITES)
     for node in ast.walk(tree):
         if isinstance(node, ast.Compare) and getattr(node.left, "id", None) == "kind":

@@ -172,6 +172,16 @@ def test_the_token_script_assigns_only_on_an_exact_origin():
     assert haiToken("https://127.0.0.1:18704") == "undefined"
 
 
+def test_a_raising_main_loop_callback_is_logged_and_its_source_kept(capsys):
+    def boom():
+        raise RuntimeError("summon failed")
+
+    assert hai_window.guarded(boom, True)() is True  # SIGUSR1's source stays installed
+    assert hai_window.guarded(boom, False)() is False  # a timer still fires once only
+    assert "summon failed" in capsys.readouterr().err
+    assert hai_window.guarded(lambda: None, True)() is True
+
+
 def test_a_burst_of_events_queues_one_main_loop_call():
     queued, ran = [], []
     request = hai_window.coalesced(queued.append, lambda: ran.append(1) or False)

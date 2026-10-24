@@ -38,6 +38,7 @@ import socket
 import subprocess
 import sys
 import threading
+import traceback
 import urllib.parse
 
 # Run as a script, `window/` is already sys.path[0]; loaded any other way
@@ -158,6 +159,18 @@ def checkout_head():
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip()
+
+
+def guarded(fn, keep):
+    """`fn` as a GLib source callback that answers `keep` whatever `fn` does: a callback
+    that raises is removed from the loop silently, which left the window deaf to SIGUSR1."""
+    def run():
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - the boundary of a main-loop source
+            traceback.print_exc()
+        return keep
+    return run
 
 
 def coalesced(schedule, run):
@@ -1807,8 +1820,8 @@ def main(argv=None):
             def back():
                 minimised["timer"] = None
                 summon()
-                return False
-            minimised["timer"] = GLib.timeout_add(round(args.minimise_minutes * 60000), back)
+            minimised["timer"] = GLib.timeout_add(
+                round(args.minimise_minutes * 60000), guarded(back, False))
 
     def on_window_message(asked):
         if not isinstance(asked, dict):
@@ -1826,7 +1839,7 @@ def main(argv=None):
     # same on every desktop, since it needs neither a compositor nor xdotool.
     GLib.unix_signal_add(
         GLib.PRIORITY_HIGH, signal.SIGUSR1,
-        lambda: (summon() if minimised["on"] else minimise(), True)[1])
+        guarded(lambda: summon() if minimised["on"] else minimise(), True))
 
     def show_dashboard():
         show(1)

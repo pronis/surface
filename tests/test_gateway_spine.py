@@ -183,3 +183,18 @@ async def test_the_hotkey_presents_a_token_voice_toggle_accepts_with_many_tokens
                     assert ev.get("name") != "refused", ev
                     if ev.get("name") == "voice.toggle":
                         break
+
+
+async def test_a_pump_that_raises_is_restarted_not_fatal(caplog):
+    from hai_surface.__main__ import supervised
+
+    runs = []
+
+    async def flaky():
+        runs.append(1)
+        if len(runs) < 3:
+            raise RuntimeError("bus went away")
+
+    await asyncio.wait_for(supervised(flaky, backoff_s=0.01), 5)
+    assert len(runs) == 3
+    assert "flaky" in caplog.text and "bus went away" in caplog.text

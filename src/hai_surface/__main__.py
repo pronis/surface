@@ -17,6 +17,7 @@ import os
 import signal
 import sys
 import threading
+import time
 
 from hai_surface import matrix_notify, models, shutdown
 from hai_surface.config import COCKPIT, Config, ConfigError, token_for
@@ -34,6 +35,23 @@ from hai_surface.sources import (
     resolve_approval,
 )
 from hai_surface.state import feed_cache
+
+
+async def supervised(pump, *, backoff_s: float = 1.0, max_backoff_s: float = 60.0) -> None:
+    """Run one pump; when it raises, log it and run it again after a growing wait.
+    One pump's failure (the bus down, a bad frame) must not end the gateway."""
+    delay = backoff_s
+    while True:
+        started = time.monotonic()
+        try:
+            return await pump()
+        except Exception:  # noqa: BLE001 - the pumps' outermost boundary
+            logging.getLogger("hai_surface").exception(
+                "pump %s failed, restarting in %.1fs", pump.__name__, delay)
+        await asyncio.sleep(delay)
+        # A pump that ran a while before failing starts its backoff over.
+        delay = backoff_s if time.monotonic() - started > max_backoff_s else min(
+            delay * 2, max_backoff_s)
 
 
 async def run(config: Config) -> None:
@@ -114,12 +132,12 @@ async def run(config: Config) -> None:
         if await models.keep_idle_current():
             logging.getLogger("hai_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
-        pumps = [pump_bus(), pump_notifications(), pump_budget(), pump_terminal(), pump_runs(),
-                 watch_shutdown(), watch_matrix(), gateway.watch_inbox_replies(),
-                 gateway.watch_gpu()]
+        pumps = [pump_bus, pump_notifications, pump_budget, pump_terminal, pump_runs,
+                 watch_shutdown, watch_matrix, gateway.watch_inbox_replies,
+                 gateway.watch_gpu]
         if config.approvals_source == "poll":
-            pumps.append(pump_approvals())
-        await asyncio.gather(*pumps)
+            pumps.append(pump_approvals)
+        await asyncio.gather(*(supervised(pump) for pump in pumps))
 
 
 async def voice_toggle(config: Config) -> None:

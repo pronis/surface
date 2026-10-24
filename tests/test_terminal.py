@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import terminal  # noqa: E402
 from hai_surface.terminals import records as terminal_records  # noqa: E402
+from hai_surface.terminals import serve as terminal_serve  # noqa: E402
 from hai_surface.terminals import table as terminal_table  # noqa: E402
 from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -320,11 +321,11 @@ cwd = "/tmp"
 @pytest.fixture
 def browsable(tmp_path, monkeypatch):
     """A home of our own: three directories, one of them nested."""
-    monkeypatch.setattr(terminal, "BROWSE_ROOT", tmp_path)
+    monkeypatch.setattr(terminal_serve, "BROWSE_ROOT", tmp_path)
     # The row's usage counts read agent logs: never the owner's real ones here.
     monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
     monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
-    monkeypatch.setattr(terminal, "_usage", (float("-inf"), []))
+    monkeypatch.setattr(terminal_serve, "_usage", (float("-inf"), []))
     for name in ("Documents/GitHub", "Music", ".hidden"):
         (tmp_path / name).mkdir(parents=True)
     path = tmp_path / "terminals.toml"

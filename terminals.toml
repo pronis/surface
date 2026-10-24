@@ -151,7 +151,8 @@ cwd = "~/Documents/GitHub/hai-os"
 # command (claude, omp): a stolen token can start one but still needs him in
 # the loop. A raw shell has no such asking — it executes whatever text arrives
 # on the socket the instant it arrives — so it is opt-in per run, not a
-# standing entry in the allowlist.
+# standing entry in the allowlist. The same variable gates a shell typed into
+# the cockpit's "+" (terminal.SHELLS).
 [terminals.shell]
 title = "shell — a login shell, nothing asks before it runs a command"
 argv = ["/usr/bin/zsh", "-l"]

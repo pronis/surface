@@ -160,4 +160,6 @@ most code that runs live and gains only testability.
 
 ## Status
 
-- S: pending.
+- S: done. `sh -c '...'` stays allowed: the help page documents it for pipes
+  and static pages and the socket test freezes one; only a shell with no
+  `-c` script (`bash`, `zsh -l`, `sh -i`) is gated.

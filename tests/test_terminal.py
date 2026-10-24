@@ -678,6 +678,29 @@ def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monke
     assert "shell" in terminal.load_table(path)
 
 
+def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):
+    """`add_custom` is the cockpit's "+": typing `bash` there must not open the
+    raw shell the shipped `shell` entry is gated for."""
+    path = tmp_path / "terminals.toml"
+    path.write_text('[terminals.omp]\nargv = ["omp"]\ncwd = "~"\n')
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+
+    for argv in (["bash"], ["/usr/bin/zsh", "-l"], ["sh", "-i"]):
+        with pytest.raises(terminal.TerminalError, match="HAI_TERMINAL_SHELL"):
+            terminal.add_custom_terminal("sh1", "sh1", argv, default_path=path)
+    assert "sh1" not in terminal.load_table(path)
+    # Any other program is the owner's own choice, and a shell handed a fixed
+    # script runs only that script: both are what the help page documents.
+    assert "lazygit" in terminal.add_custom_terminal("lazygit", "", ["lazygit"], default_path=path)
+    table = terminal.add_custom_terminal("cat", "", ["sh", "-c", "cat ~/x"], default_path=path)
+    assert "cat" in table
+    pipe = ["bash", "-lc", "ls | head"]
+    assert "pipe" in terminal.add_custom_terminal("pipe", "", pipe, default_path=path)
+
+    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    assert "sh1" in terminal.add_custom_terminal("sh1", "sh1", ["bash"], default_path=path)
+
+
 async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(table):
     """The allowlist is only worth what tmux's own keys leave of it: a bound
     prefix opens a new window running a shell, and nothing on the socket would

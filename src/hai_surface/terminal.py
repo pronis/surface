@@ -252,6 +252,31 @@ OMP_KEYS = frozenset({"omp", "omp-hai"})
 #: (`SESSION_RE`), so the same shape that keeps a launcher key safe there
 #: keeps one typed in from the cockpit safe here too.
 CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
+#: The programs that run whatever text arrives on the socket with nobody asking
+#: first. `claude` and `omp` ask the owner before each command, so a stolen
+#: token still needs him in the loop; these do not, and so they exist in the
+#: table only for a run that opted in with HAI_TERMINAL_SHELL=1 — whether the
+#: entry is the shipped `shell` or one typed into the cockpit's "+".
+SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
+
+
+def shell_opted_in() -> bool:
+    return os.environ.get("HAI_TERMINAL_SHELL") == "1"
+
+
+def reads_commands_interactively(argv: list[str]) -> bool:
+    """A shell with nothing to run but what is typed into it. `sh -c '...'` is
+    a fixed script, the documented way to put a pipe or a static file in a
+    tab, and runs only what was frozen, so it passes.
+
+    shortcut: `sh -c 'bash'` still opens a shell; the owner typed that one
+    on purpose and the gate is for the one-click entry, not for him."""
+    if Path(argv[0]).name not in SHELLS:
+        return False
+    return not any(
+        a == "--command" or (a.startswith("-") and not a.startswith("--") and "c" in a)
+        for a in argv[1:]
+    )
 
 
 def _expand_home(arg: str) -> str:
@@ -335,12 +360,9 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     # to the same launcher by write order.
     user_terms = _parse_terms(_load_user_terms(_user_table_path(path)))
     table.update({k: v for k, v in user_terms.items() if k not in table})
-    # `shell` runs a login shell with no allowlist inside it: `claude` and
-    # `omp` ask the owner before each command, so a stolen token still needs
-    # him in the loop; a raw shell executes whatever arrives on the socket
-    # with nobody asking anything. It stays in the table only when he has
-    # deliberately opted in for this run.
-    if "shell" in table and os.environ.get("HAI_TERMINAL_SHELL") != "1":
+    # `shell` runs a login shell with no allowlist inside it (`SHELLS`): it
+    # stays in the table only when the owner has opted in for this run.
+    if "shell" in table and not shell_opted_in():
         del table["shell"]
     return table
 
@@ -392,6 +414,14 @@ def add_custom_terminal(
         raise TerminalError(f"{key!r} is not a valid terminal name")
     if not argv or not all(isinstance(a, str) and a.strip() for a in argv):
         raise TerminalError("a custom terminal needs a command")
+    # The same gate the shipped `shell` entry passes: a custom `bash` is that
+    # entry under another name, and the "+" must not be the way around it.
+    if reads_commands_interactively(argv) and not shell_opted_in():
+        raise TerminalError(
+            f"{argv[0]!r} is a shell, which runs commands with nobody asking first; "
+            "give it a fixed script with -c, or set HAI_TERMINAL_SHELL=1 in the "
+            "gateway's environment to allow one"
+        )
     if key in load_table(default_path):
         raise TerminalError(f"{key!r} is already a terminal")
     user_path = _user_table_path(default_path)

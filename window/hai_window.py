@@ -1437,7 +1437,7 @@ def main(argv=None):
     # it: the one surface that reaches him while he is working in another
     # window, with nothing to open first. A toast says a thing once and goes;
     # this one stays until the question is answered anywhere.
-    ask = {"card": None, "widgets": ()}
+    ask = {"card": None, "widgets": (), "id": None, "lines": ()}
 
     def answer_ask(decision, message=""):
         """Hand the answer to the page, which owns the socket and the queue.
@@ -1468,9 +1468,24 @@ def main(argv=None):
             return
         # An agent is blocked on this answer: a hidden window must not hide it.
         summon()
+        if ask["card"] is not None and asked.get("id") is not None and asked["id"] == ask["id"]:
+            # The page reposts the question it is already showing (the queue count moved,
+            # or an answer failed): redraw its lines, keep what was typed and the focus.
+            what, detail, more = ask["lines"]
+            what.set_text(str(asked.get("what") or "a tool call"))
+            detail.set_text(str(asked.get("detail") or ""))
+            detail.set_visible(bool(asked.get("detail")))
+            waiting = int(asked.get("more") or 0)
+            more.set_text(f"{waiting} more waiting" if waiting > 0 else "")
+            more.set_visible(waiting > 0)
+            for widget in ask["widgets"]:
+                widget.set_sensitive(True)  # a failed answer re-raises it with the controls live
+            restack()  # a line may have appeared or gone
+            return
         hide_ask()  # the previous question, answered or superseded
         card = new_card("hai-ask")
-        add_line(card, "what", 1).set_text(str(asked.get("what") or "a tool call"))
+        what = add_line(card, "what", 1)
+        what.set_text(str(asked.get("what") or "a tool call"))
         detail = add_line(card, "detail", 2)
         detail.set_text(str(asked.get("detail") or ""))
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
@@ -1494,6 +1509,7 @@ def main(argv=None):
         stack.pack_start(card, False, False, 0)
         stack.reorder_child(card, 0)  # the one thing here that is waiting on him
         ask["card"], ask["widgets"] = card, (*buttons.get_children(), message)
+        ask["id"], ask["lines"] = asked.get("id"), (what, detail, more)
         notif_win.set_title(ASK_TITLE)
         restack()
 

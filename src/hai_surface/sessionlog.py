@@ -21,6 +21,7 @@ import threading
 from pathlib import Path
 
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+LOW_WATER = 0.8
 
 
 class SessionLog:
@@ -37,6 +38,10 @@ class SessionLog:
         # auto_vacuum must be set before any table exists to shrink the file on delete.
         self._conn = sqlite3.connect(self._path, check_same_thread=False)
         self._conn.execute("PRAGMA auto_vacuum = FULL")
+        if self._conn.execute("PRAGMA auto_vacuum").fetchone()[0] != 1:
+            # A store made before the pragma was set: only a VACUUM applies it, and
+            # without it a delete never shrinks the file and pruning would drop everything.
+            self._conn.execute("VACUUM")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS events ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -81,10 +86,14 @@ class SessionLog:
         return os.path.getsize(self._path)
 
     def _prune(self) -> None:
-        while self._size_bytes() > self.max_bytes:
+        if self._size_bytes() <= self.max_bytes:
+            return
+        # Down to a low-water mark, not just under the cap, or every append at the cap
+        # prunes again. No VACUUM: auto_vacuum=FULL gives the pages back on each commit,
+        # and a VACUUM rewrote the whole file on the event loop (0.4s to 5.8s measured).
+        while self._size_bytes() > self.max_bytes * LOW_WATER:
             sessions = self.sessions()
             if len(sessions) <= 1:
                 return
             self._conn.execute("DELETE FROM events WHERE session_id = ?", (sessions[0],))
             self._conn.commit()
-            self._conn.execute("VACUUM")

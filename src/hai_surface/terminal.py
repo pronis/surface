@@ -567,6 +567,10 @@ def _tmux(
         # `async with gateway.serve()` block, closed :18700 and left the process
         # alive polling, which reads as a crash-loop on a box with no tmux.
         return subprocess.CompletedProcess(argv, 127, "", "tmux: not installed\n")
+    except subprocess.TimeoutExpired:
+        # A wedged tmux must not raise out of `_sessions_frame` and end the
+        # `_watch_sessions` task for good; 124 is `timeout(1)`'s own code.
+        return subprocess.CompletedProcess(argv, 124, "", "tmux: timed out\n")
 
 
 def _list_sessions() -> dict[str, str]:

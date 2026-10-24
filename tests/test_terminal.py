@@ -1583,3 +1583,18 @@ def test_a_gone_session_never_answers_for_one_whose_name_it_prefixes(tmp_path):
     assert not typed.exists() or typed.read_text() == "", "the keys landed in the wrong pane"
     assert terminal.answer_held_message(live, "approve") is True
     assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_a_tmux_that_hangs_answers_a_timeout_instead_of_raising(tmp_path, monkeypatch):
+    """A raise here left `_sessions_frame` and ended `_watch_sessions` silently."""
+    fake = tmp_path / "bin" / "tmux"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nexec sleep 5\n")
+    fake.chmod(0o755)
+    # Undone inside the test: the socket fixture's teardown calls the real tmux.
+    with monkeypatch.context() as patched:
+        patched.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+        started = time.monotonic()
+        result = terminal._tmux("list-sessions", timeout=0.3)
+    assert result.returncode == 124
+    assert time.monotonic() - started < 3

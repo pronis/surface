@@ -218,3 +218,26 @@ def test_a_real_fetch_logs_no_address(caplog):
     assert listed[0]["fetched"] and listed[0]["error"] is None
     assert caplog.records, "the capture saw no log record at all"
     assert TOKEN_IN_URL not in caplog.text
+
+
+def _parsed(rule: str, days: list[date]) -> dict[str, list[str]]:
+    body = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:ok\nDTSTART:20261001T090000\n"
+            "DTEND:20261001T093000\nSUMMARY:Daily\nRRULE:FREQ=DAILY\nEND:VEVENT\n"
+            "BEGIN:VEVENT\nUID:r\nDTSTART:20261001T100000\nDTEND:20261001T103000\nSUMMARY:R\n"
+            f"RRULE:{rule}\nEND:VEVENT\nEND:VCALENDAR\n")
+    return {d.isoformat(): [e["title"] for e in evs]
+            for d, evs in calendars.parse(body, days).items()}
+
+
+def test_a_bad_or_unsupported_rule_skips_its_event_and_keeps_the_others(caplog):
+    days = [date(2026, 11, 1), date(2026, 11, 8)]
+    for rule in ("FREQ=MONTHLY;INTERVAL=x", "FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYMONTHDAY=a"):
+        caplog.clear()
+        assert _parsed(rule, days) == {"2026-11-01": ["Daily"], "2026-11-08": ["Daily"]}, rule
+        assert "skipped RRULE" in caplog.text, rule  # logged, not silent
+
+
+def test_monthly_bymonthday_takes_a_list_and_negative_days():
+    days = [date(2026, 11, n) for n in (1, 2, 15, 29, 30)]
+    got = _parsed("FREQ=MONTHLY;BYMONTHDAY=1,15,-1", days)
+    assert [d for d, t in got.items() if "R" in t] == ["2026-11-01", "2026-11-15", "2026-11-30"]

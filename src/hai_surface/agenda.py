@@ -28,7 +28,9 @@ the lines whose day has come belong on a day's page.
 
 from __future__ import annotations
 
+import calendar
 import json
+import logging
 import os
 import re
 import shutil
@@ -39,6 +41,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from . import calendars as kept  # `calendars()` below is Thunderbird's registry
+
+log = logging.getLogger(__name__)
 
 TASKS_ENV = "HAI_TASKS_FILE"
 TASK = re.compile(r"^\s*- \[ \] (.*?@(\d{4}-\d{2}-\d{2}).*)$", re.M)
@@ -183,10 +187,22 @@ def _day(us: int | None, tz: str | None) -> date | None:
 def _occurs(rules: str, first: datetime, day: date) -> bool:
     """Whether a series starting at `first` has an occurrence on `day`.
 
-    ponytail: covers FREQ/INTERVAL/BYDAY/BYMONTH/BYMONTHDAY/UNTIL/EXDATE; COUNT
-    and BYSETPOS are ignored (a COUNT series shows past its end), swap in
-    dateutil.rrule if a calendar ever needs them.
+    A rule this cannot read or does not support skips its event (logged), never the
+    calendar: a wrong date on the page is worse than a missing one.
+
+    ponytail: covers FREQ/INTERVAL/BYDAY/BYMONTH/BYMONTHDAY (lists, negatives)/UNTIL/EXDATE;
+    COUNT and BYSETPOS are ignored (a COUNT series shows past its end), a BYDAY on a
+    MONTHLY or YEARLY rule ("2TU") is unsupported; swap in dateutil.rrule if a
+    calendar ever needs them.
     """
+    try:
+        return _expands(rules, first, day)
+    except ValueError as exc:
+        log.warning("skipped RRULE (%s): %s", exc, rules.replace("\n", " ")[:200])
+        return False
+
+
+def _expands(rules: str, first: datetime, day: date) -> bool:
     start = first.date()
     if day < start:
         return False
@@ -205,11 +221,15 @@ def _occurs(rules: str, first: datetime, day: date) -> bool:
         days = parts.get("BYDAY", WEEKDAYS[start.weekday()]).split(",")
         weeks = ((day - timedelta(day.weekday())) - (start - timedelta(start.weekday()))).days // 7
         return WEEKDAYS[day.weekday()] in days and weeks % every == 0
+    if freq in ("MONTHLY", "YEARLY") and "BYDAY" in parts:
+        raise ValueError("BYDAY on a monthly or yearly rule is unsupported")
+    monthdays = [int(n) for n in str(parts.get("BYMONTHDAY", start.day)).split(",")]
+    last = calendar.monthrange(day.year, day.month)[1]
+    on_day = day.day in monthdays or day.day - last - 1 in monthdays
     if freq == "MONTHLY":
         months = (day.year - start.year) * 12 + day.month - start.month
-        return day.day == int(parts.get("BYMONTHDAY", start.day)) and months % every == 0
+        return on_day and months % every == 0
     if freq == "YEARLY":
-        return (day.month == int(parts.get("BYMONTH", start.month))
-                and day.day == int(parts.get("BYMONTHDAY", start.day))
+        return (day.month == int(parts.get("BYMONTH", start.month)) and on_day
                 and (day.year - start.year) % every == 0)
     return False

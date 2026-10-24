@@ -120,3 +120,12 @@ def test_unreadable_names_only_enabled_network_calendars_with_no_offline_copy(tm
     assert "secret" not in repr(got)
     assert agenda.unreadable(tmp_path / "none") == []
     assert agenda.unreadable(None) == []
+
+
+def test_one_unreadable_rule_leaves_the_rest_of_the_day(tmp_path):
+    tz = "Europe/Brussels"
+    _calendar(tmp_path, [
+        ("bad", "Bad", None, _us("2026-10-01T09:00"), _us("2026-10-01T10:00"), tz, None),
+        ("ok", "Fine", None, _us("2026-10-01T11:00"), _us("2026-10-01T12:00"), tz, None),
+    ], [("bad", "RRULE:FREQ=MONTHLY;INTERVAL=x"), ("ok", "RRULE:FREQ=DAILY")])
+    assert [e["title"] for e in agenda.events(tmp_path, TODAY)] == ["Fine"]

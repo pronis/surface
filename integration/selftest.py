@@ -115,6 +115,7 @@ STATIC = {
     "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
     "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
     "/gateway.js": "cockpit/gateway.js",
+    "/model.js": "cockpit/model.js",
     "/avatar/body.js": "avatar/body.js", "/avatar/state.js": "avatar/state.js",
     # The header's own microphone button shares the compose box's capture path.
     "/avatar/mic.js": "avatar/mic.js",

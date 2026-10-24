@@ -25,12 +25,10 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import (
     brief,
     calendars,
-    caps,
     choices,
     coding,
     day,
     dbus_daemon,
-    dial,
     dnd,
     facts,
     gpu,
@@ -355,92 +353,11 @@ class Gateway:
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
         return await self.emit(self.translator.chat_chunk(chunk))
 
-    def _publish_caps(self, lit: str) -> None:
-        """The lit level's three caps, where hai-context reads them."""
-        caps.publish(
-            caps.caps_for(lit, caps.read_overrides(self.config.dream_toml))["caps"],
-            Path(self.config.caps_file).expanduser(),
-        )
-
-    def _set_dial(self, value: object) -> str:
-        """Write the level, then publish its caps where the proxy reads them.
-
-        In that order and in one step: a level whose money did not move with it
-        is a dial that only half-turned, and hai-context would keep judging
-        escalations against the level he just left.
-        """
-        written = dial.write(self.config.dream_toml, value)
-        self._publish_caps(written)
-        return written
-
-    async def turn_dial(self, client: _Client, value: object) -> dict:
-        """Write the dial and its caps, then set the engine's four bars to its own.
-
-        The cockpit's principal only, the same bar as `policy.bar`: the dial
-        now loosens what the agents may run, and the metered terminal's child
-        holds the surface token and can open this socket too.
-
-        The dial is written first and stays written when a bar is refused: the
-        answer then names each context the engine kept, so the panel says the
-        turn was half done instead of reading as a click that did nothing.
-        An engine older than the `sandboxed` context refuses that one bar.
-        """
-        written = await asyncio.to_thread(self._set_dial, value)
-        kept = []
-        for context, bar in dial.BARS[written].items():
-            try:
-                await sources.write_policy(self.config, "bar", {"context": context, "bar": bar})
-            except Exception as exc:  # noqa: BLE001 - one refused bar must not hide the others
-                kept.append(f"{context} ({exc})")
-        if kept:
-            return {"dial": written,
-                    "error": f"{written} set, but the engine kept its bar for " + "; ".join(kept)}
-        return {"dial": written, "bars": dial.BARS[written]}
-
-    def _set_cap(self, client: _Client, field: object, value: object) -> float | None:
-        """Set (or clear) one cap of the lit level, then publish the three.
-
-        The cockpit's principal only: a cap raised by the agent's own token is
-        money the agent granted itself.
-        """
-        lit = sources.read_dial(self.config.dream_toml)
-        if lit is None:
-            raise caps.CapError(f"no dial set in {self.config.dream_toml}")
-        if not isinstance(field, str):
-            raise caps.CapError(f"a cap needs a field name, got {field!r}")
-        written = caps.write_override(self.config.dream_toml, lit, field, value)
-        self._publish_caps(lit)
-        return written
-
     def _set_subscription_limit(self, client: _Client, value: object) -> int | None:
         if client.principal != COCKPIT:
             raise PermissionError(
                 f"principal {client.principal!r} may not set the subscription limit")
         return subscription.set_limit(self.config.dream_toml, value)
-
-    async def republish_budget(self) -> list[dict]:
-        """The budget frame again, with the dial re-read off disk.
-
-        `poll_budget` runs every `budget_poll_s` (30s), and the dial's own
-        allowance is derived from the dial rather than fetched, so without this
-        a dial click leaves the panel on the previous position's caps for
-        most of a minute and reads as a click that did nothing. Only the dial
-        is re-read from `dream.toml`: the spend and the cloud ledger are
-        hai-context's, and this reuses whatever the last poll put in the state
-        rather than asking for them again on a keystroke.
-        """
-        budget = self.state.state.get("budget")
-        if not budget:
-            return []
-        return await self.ingest_bus(
-            sources.budget_frame(
-                {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
-                budget.get("cloud") or {},
-                sources.read_dial(self.config.dream_toml),
-                caps.read_overrides(self.config.dream_toml),
-                usage=subscription.view(self.config.dream_toml),
-            )
-        )
 
     async def emit(self, events: list[dict]) -> list[dict]:
         """Number, fold into the state, then fan out — in that order, under one lock.
@@ -891,55 +808,6 @@ class Gateway:
         await self.private(connection, "layout.saved",
                            lambda: {"layout": layout.write(message.get("layout"))})
 
-    @handles("dial", principal=COCKPIT_ONLY)
-    async def _on_dial(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The owner's own trust level, not an event: like a layout save,
-        # answered only to the client that clicked it. `sources.read_dial`
-        # picks the new value up on its next poll and republishes it as
-        # `/budget`'s `dial` field the way every other dial change already
-        # reaches the panel; nothing here broadcasts it directly.
-        await self.private_async(
-            connection, "dial.saved",
-            lambda: self.turn_dial(client, message.get("dial")),
-        )
-        # Unconditional, and off the file rather than off the message: a
-        # refused click republishes the dial that is still on disk, which
-        # is the truth either way.
-        await self.republish_budget()
-
-    @handles("cap", principal=COCKPIT_ONLY)
-    async def _on_cap(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # One of the three caps of the level that is lit — what he may
-        # spend per task, per day, per month. Written into `dream.toml` so
-        # the dream tick reads the same number, and published where
-        # hai-context reads it so the next escalation is judged against it.
-        # `null` clears it back to the level's preset.
-        await self.private(
-            connection, "cap.saved",
-            lambda: {
-                "field": message.get("field"),
-                "usd": self._set_cap(client, message.get("field"), message.get("usd")),
-            },
-        )
-        await self.republish_budget()
-
-    @handles("subscription.limit", principal=COCKPIT_ONLY)
-    async def _on_subscription_limit(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The usage limit on subscription chat (subscription.py), a number of his
-        # own like a cap, so the cockpit's alone.
-        await self.private(
-            connection, "subscription.saved",
-            lambda: {"limit_percent": self._set_subscription_limit(
-                client, message.get("percent"))},
-        )
-        await self.republish_budget()
-
     @handles("jobs")
     async def _on_jobs(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -968,23 +836,6 @@ class Gateway:
         self, connection: ServerConnection, client: _Client, message: dict
     ) -> None:
         await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
-
-    @handles("policy")
-    async def _on_policy(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # What the metered coding agent's tool calls are judged against —
-        # read for the client that asked, like a layout, never broadcast.
-        await self.private_async(connection, "policy.read",
-                                 lambda: sources.read_policy(self.config))
-
-    @handles("policy.rule", "policy.bar", principal=COCKPIT_ONLY)
-    async def _on_policy_write(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        await self.private_async(connection, "policy.read",
-                                 lambda: self.write_policy(client, kind, message))
 
     @handles("setup")
     async def _on_setup(
@@ -1282,22 +1133,6 @@ class Gateway:
             quiet=message.get("quiet") is True,
         )
 
-
-    async def write_policy(self, client: _Client, kind: str, message: dict) -> dict:
-        """One change to the coding agent's gate, answered with the policy as it now stands.
-
-        The write reaches the engine under the cockpit's principal, so only a socket
-        that authenticated as the cockpit may ask for one: the metered terminal's
-        child holds the surface token, can open this socket too, and must never
-        borrow the cockpit's right to loosen its own gate.
-        """
-        if kind == "policy.rule":
-            body = {key: message.get(key) for key in ("tool", "class", "decision")}
-            await sources.write_policy(self.config, "rules", body)
-        else:
-            body = {"context": message.get("context"), "bar": message.get("bar")}
-            await sources.write_policy(self.config, "bar", body)
-        return await sources.read_policy(self.config)
 
     def stack_down(self, client: _Client) -> dict:
         """Stop the whole interface (`haictl down`). The cockpit's principal only: an
@@ -2669,6 +2504,9 @@ class Gateway:
         # 1 MiB cap closed the socket on an ordinary screenshot, and base64 adds a third.
         return serve(self.handler, self.config.host, self.config.port, max_size=MAX_FRAME_BYTES)
 
+
+# Each area registers its kinds into HANDLERS on import and never imports this module back.
+from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 
 # Every kind a token other than the cockpit's may send.
 ANY_PRINCIPAL = frozenset(kind for kind, h in HANDLERS.items() if h.principal == ANY)

@@ -1596,6 +1596,19 @@ def main(argv=None):
         for v in cinny["views"].values():
             v.set_zoom_level(cockpit_view.get_zoom_level())
 
+    def cockpit_stale():
+        return cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]
+
+    def load_cockpit(terminal, messages):
+        url = cockpit_url
+        asked = {k: v for k, v in (("terminal", terminal), ("messages", messages)) if v}
+        if asked:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
+        cockpit["state"] = "loading"
+        loaded_at["cockpit"] = checkout_head()
+        cockpit_view.load_uri(url)
+
     def show(level, terminal=None, messages=None):
         """Switch to `level`. The cockpit is loaded by its first open only
         (with `?terminal=` when `terminal` names a tab to select, `?messages=`
@@ -1605,6 +1618,10 @@ def main(argv=None):
         if level == 1 and not cockpit_url:
             return
         if level == ui["level"]:
+            # Already open, but a tab or a Messages route was asked for of a cockpit that
+            # is not loaded (or is stale): load it with the ask, or the click does nothing.
+            if level == 1 and (terminal or messages) and cockpit_stale():
+                load_cockpit(terminal, messages)
             return
         set_full(False)
         ui["level"] = level
@@ -1620,18 +1637,11 @@ def main(argv=None):
             # The cockpit never reports an orb, and a stale one from the avatar
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
-            fresh = cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]
+            fresh = cockpit_stale()
             resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
             if fresh:
-                url = cockpit_url
-                asked = {k: v for k, v in (("terminal", terminal), ("messages", messages)) if v}
-                if asked:
-                    sep = "&" if "?" in url else "?"
-                    url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
-                cockpit["state"] = "loading"
-                loaded_at["cockpit"] = checkout_head()
-                cockpit_view.load_uri(url)
+                load_cockpit(terminal, messages)
             else:
                 # The page may still hold a dialog or a focused terminal.
                 cockpit_view.run_javascript(
@@ -1673,7 +1683,7 @@ def main(argv=None):
         """
         if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
             return
-        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
+        if cockpit_stale():
             show(1, terminal=name)
             return
         show(1)
@@ -1689,7 +1699,7 @@ def main(argv=None):
         if not (isinstance(path, str) and (path.startswith("/") or path == "other:")
                 and cockpit_url):
             return
-        if cockpit["state"] != "ready" or checkout_head() != loaded_at["cockpit"]:
+        if cockpit_stale():
             show(1, messages=path)
             return
         show(1)

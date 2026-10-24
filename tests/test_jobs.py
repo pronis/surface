@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import signal
+import time
 from pathlib import Path
 
 import pytest
@@ -337,3 +340,33 @@ def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(
     finally:
         child.kill()
         child.wait()
+
+
+def test_stop_ends_the_jobs_children_too(files, tmp_path):
+    """The runner starts a job in its own session; a grandchild must not outlive Stop."""
+    import os
+    import subprocess
+    from hai_surface.jobs import stop
+    jobs, dream = files
+    argv = ["sh", "-c", "sleep 60 & echo $!; wait"]
+    child = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, start_new_session=True)
+    grandchild = int(child.stdout.readline())
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text(json.dumps({"id": "a", "job": "observe", "at": "2026-10-14T20:00:00+00:00",
+                                "status": "running", "pid": child.pid, "argv": argv}) + "\n")
+    try:
+        stop("observe", runs)
+        assert child.wait(5) == -15
+        for _ in range(100):
+            try:
+                os.kill(grandchild, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("the grandchild survived Stop")
+    finally:
+        child.kill()
+        child.wait()
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(grandchild, signal.SIGKILL)

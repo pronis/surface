@@ -105,14 +105,21 @@ def running(runs: str | Path | None = None) -> dict[str, dict]:
 
 
 def stop(job_id: object, runs: str | Path | None = None) -> None:
-    """End a job's running child by pid with SIGTERM. The runner sees the exit
+    """End a job's running child, and its own children, with SIGTERM. The runner sees the exit
     and records the run as failed; its next pass offers the job again by its own
     gates and cadence floor, so a stop is not a disable."""
     now = running(runs).get(job_id) if isinstance(job_id, str) else None
     if now is None:
         raise JobsError(f"{job_id} is not running")
+    pid = now["pid"]
     try:
-        os.kill(now["pid"], signal.SIGTERM)
+        # The runner starts each job as a session leader, so its group is the job
+        # and its children; a child that is not a leader shares someone else's
+        # group, which a group signal would also reach.
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, signal.SIGTERM)
+        else:
+            os.kill(pid, signal.SIGTERM)
     except OSError as exc:
         raise JobsError(f"could not stop {job_id}: {exc}") from exc
 

@@ -1517,6 +1517,8 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-status.bad { color: var(--bad); }
 .job-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 52px; }
+/* The row holds one line of what the job does; pointing at the job shows all of it. */
+.job:hover .job-desc { white-space: normal; }
 .job-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .job-running { display: flex; align-items: center; gap: 6px; }
 .job-move { display: flex; gap: 2px; }

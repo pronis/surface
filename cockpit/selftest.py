@@ -4081,6 +4081,24 @@ def main() -> int:
                              " d.textContent])")
         if descs != [["prospect-event", "Weekly, finds events worth your time."]]:
             return fail(f"the jobs panel did not show what prospect-event does: {descs}")
+        # One line until the pointer is on the job, then the whole description.
+        back = cdp.evaluate("document.body.dataset.mode")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=setup]').click()")
+        desc_js = ("(() => { const d = document.querySelector('#jobs-list .job-desc');"
+                   " if (!d.checkVisibility()) return null;"
+                   " d.scrollIntoView({block: 'center'});"
+                   " const r = d.getBoundingClientRect();"
+                   " return {x: r.left + 4, y: r.top + r.height / 2,"
+                   " wrap: getComputedStyle(d).whiteSpace}; })()")
+        desc_at = until(lambda: cdp.evaluate(desc_js), bool, 5)
+        if not desc_at:
+            return fail("the jobs panel's description is not on the Setup page")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=desc_at["x"], y=desc_at["y"])
+        hovered = cdp.evaluate("getComputedStyle(document.querySelector('#jobs-list .job-desc')).whiteSpace")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
+        if (desc_at["wrap"], hovered) != ("nowrap", "normal"):
+            return fail(f"hovering a job did not unfold its description: {desc_at['wrap']} -> {hovered}")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(

@@ -46,10 +46,8 @@ from hai_surface import (
     prospects,
     prospects_panel,
     research,
-    setup,
     shutdown,
     sources,
-    stack,
     subscription,
     tailnet,
     talks,
@@ -837,15 +835,6 @@ class Gateway:
     ) -> None:
         await self.private(connection, "jobs.saved", lambda: self.start_job(client, message))
 
-    @handles("setup")
-    async def _on_setup(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # Has install.sh finished on this box — asked of hai-os's own check,
-        # private like a layout: nothing happened, and every open client
-        # asks for itself on connect anyway.
-        self._background(self.private_async(connection, "setup.read", setup.read))
-
     @handles("morning", principal=COCKPIT_ONLY)
     async def _on_morning(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -999,70 +988,6 @@ class Gateway:
         # The dots under the face: the server node and anyone else online.
         self._background(self.private_async(connection, "tailnet.read", tailnet.read))
 
-    @handles("setup.apply", principal=COCKPIT_ONLY)
-    async def _on_setup_apply(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The engine-config keys the owner ticked on the setup card. It edits
-        # the engine's config and restarts it, so only the cockpit's own
-        # socket may ask — the same bar as a change to the agent's gate.
-        await self.private_async(connection, "setup.read",
-                                 lambda: self.apply_setup(client, message.get("keys")))
-
-    @handles("setup.messages", principal=COCKPIT_ONLY)
-    async def _on_setup_messages(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The setup card's *Messages* answer (D.76): it decides whether this
-        # box runs a server others can reach, so the cockpit's alone.
-        await self.private_async(connection, "setup.read",
-                                 lambda: self.choose_messages(client, message.get("choice")))
-
-    @handles("setup.other", principal=COCKPIT_ONLY)
-    async def _on_setup_other(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
-        await self.private_async(connection, "setup.read",
-                                 lambda: self.choose_other(client, message.get("choice")))
-
-    @handles("setup.companions", principal=COCKPIT_ONLY)
-    async def _on_setup_companions(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        # The companion apps ticked on the setup card; installing them runs
-        # downloads on this box, so the cockpit's alone, like the rest.
-        await self.private_async(connection, "setup.read",
-                                 lambda: self.choose_companions(client, message.get("ids")))
-
-    @handles("shutdown")
-    async def _on_shutdown(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "shutdown.read",
-                           lambda: self.shutdown.status(time.time()))
-
-    @handles("stack.down", principal=COCKPIT_ONLY)
-    async def _on_stack_down(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private(connection, "stack.down", lambda: self.stack_down(client))
-
-    @handles("shutdown.arm", "shutdown.cancel", principal=COCKPIT_ONLY)
-    async def _on_shutdown_set(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        kind = message.get("type")
-        await self.private(connection, "shutdown.read",
-                           lambda: self.set_shutdown(client, kind == "shutdown.arm"))
-
-    @handles("dnd.set", principal=COCKPIT_ONLY)
-    async def _on_dnd_set(
-        self, connection: ServerConnection, client: _Client, message: dict
-    ) -> None:
-        await self.private_async(connection, "dnd.read",
-                                 lambda: self.set_dnd(client, message.get("on")))
-
     @handles("research.list")
     async def _on_research_list(
         self, connection: ServerConnection, client: _Client, message: dict
@@ -1134,12 +1059,6 @@ class Gateway:
         )
 
 
-    def stack_down(self, client: _Client) -> dict:
-        """Stop the whole interface (`haictl down`). The cockpit's principal only: an
-        agent's token reaches this socket and must not be able to switch HAI OS off."""
-        stack.down()
-        return {"stopping": True}
-
     def set_shutdown(self, client: _Client, armed: bool) -> dict:
         """Arm or cancel the poweroff. The cockpit's principal only: every agent in a
         tab holds the surface token and reaches this socket, and must not be able to
@@ -1166,18 +1085,6 @@ class Gateway:
 
     def _dnd_frame(self) -> dict:
         return {"type": "dnd", "on": self.dnd}
-
-    async def apply_setup(self, client: _Client, ids: object) -> dict:
-        return await setup.apply(ids)
-
-    async def choose_messages(self, client: _Client, value: object) -> dict:
-        return await setup.choose_messages(value)
-
-    async def choose_other(self, client: _Client, value: object) -> dict:
-        return await setup.choose_other(value)
-
-    async def choose_companions(self, client: _Client, value: object) -> dict:
-        return await setup.choose_companions(value)
 
     @staticmethod
     def _saved_pick(key: str = "model") -> str:
@@ -2507,6 +2414,8 @@ class Gateway:
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
+from hai_surface.handlers import setup as setup_area  # noqa: E402,F401
+from hai_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401
 
 # Every kind a token other than the cockpit's may send.
 ANY_PRINCIPAL = frozenset(kind for kind, h in HANDLERS.items() if h.principal == ANY)

@@ -95,6 +95,20 @@ def _load() -> dict:
     return store
 
 
+def _num(value: object, default: int | float = 0) -> int | float:
+    """A number a model wrote: "8/10" reads as 8, "7.5" as 7.5, anything else as `default`."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return default
+    if isinstance(value, str):
+        m = re.match(r"\s*-?\d+(?:\.\d+)?", value)
+        if not m:
+            return default
+        value = float(m.group())
+    if value != value or value in (float("inf"), float("-inf")):
+        return default
+    return int(value) if float(value).is_integer() else value
+
+
 def _norm(title: object) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(title).lower()).strip()
 
@@ -149,7 +163,7 @@ def read(today: date | None = None, profile: Path | None = None) -> dict:
     upcoming = [{"id": k, **e} for k, e in store.items()
                 if isinstance(e, dict) and str(e.get("date", "")) >= day]
     pending = sorted((e for e in upcoming if e.get("status") == "pending"),
-                     key=lambda e: (e["date"], -int(e.get("score") or 0)))
+                     key=lambda e: (e["date"], -_num(e.get("score"))))
     pending = apply_calendar(pending, profile)[:MAX_PENDING]
     accepted = sorted((e for e in upcoming if e.get("status") == "accepted"),
                       key=lambda e: (e["date"], e.get("start") or ""))

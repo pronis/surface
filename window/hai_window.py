@@ -178,8 +178,11 @@ def derive_cockpit_url(avatar_url):
     return None
 
 
-def token_script(token):
+def token_script(token, origins):
     """Page script handing the cockpit token over as `window.haiToken`, or None.
+
+    Only a page whose `location.origin` is one of `origins` (`own_origin` form) gets
+    it: WebKit's URL patterns ignore the port, so the pattern is only a prefilter.
 
     The gateway takes the token as the socket's first frame, and a browser
     cannot set a header on a WebSocket, so the page needs the token itself.
@@ -188,11 +191,49 @@ def token_script(token):
     to the journal, so the token showed up in the journal. A missing token
     hands nothing: an empty one would sign the socket in as nobody.
     """
-    return f"window.haiToken = {json.dumps(token)};" if token else None
+    if not token:
+        return None
+    return (f"if ({json.dumps(sorted(origins))}.includes(location.origin)) "
+            f"window.haiToken = {json.dumps(token)};")
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def own_origin(uri):
+    """`scheme://host[:port]` of `uri`, as a page's `location.origin` spells it (a default
+    port left out), or None when `uri` names no host."""
+    try:
+        parts = urllib.parse.urlsplit(uri or "")
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not host:
+        return None
+    host = f"[{host}]" if ":" in host else host
+    port = f":{port}" if port and port != DEFAULT_PORTS.get(parts.scheme) else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+def navigation_verdict(uri, origins):
+    """What the orb's and the cockpit's views do with a navigation to `uri`: "allow" for
+    this window's own origins (and `about:`/`blob:`, which a srcdoc or error page uses),
+    "external" for a link the default browser may open, else "block".
+
+    A page navigated away to would keep the `hai` message handler and the microphone.
+    """
+    if (urllib.parse.urlsplit(uri or "").scheme.lower() in ("about", "blob")
+            or own_origin(uri) in origins):
+        return "allow"
+    return "external" if external_url(uri) else "block"
 
 
 def own_pages(*urls):
-    """WebKit URL patterns for the hosts this window's own pages come from."""
+    """WebKit URL patterns for the hosts this window's own pages come from.
+
+    The port is dropped because WebKit's pattern syntax has none: this only narrows
+    where the token script runs, the script itself checks the exact origin.
+    """
     hosts = {urllib.parse.urlsplit(u)[:2] for u in urls if u}
     return sorted(f"{scheme}://{host.rsplit(':', 1)[0]}/*" for scheme, host in hosts)
 
@@ -734,9 +775,16 @@ def main(argv=None):
     if visual is not None:
         win.set_visual(visual)
 
-    def on_permission(_view, request):
+    page_origins = {own_origin(u) for u in (
+        args.url, args.cockpit_url or derive_cockpit_url(args.url))} - {None}
+
+    def on_own_page(view):
+        """Whether the view now shows one of this window's own pages."""
+        return own_origin(view.get_uri()) in page_origins
+
+    def on_permission(view, request):
         """Grant capture to our own page, refuse everything else explicitly."""
-        if isinstance(request, WebKit2.UserMediaPermissionRequest):
+        if isinstance(request, WebKit2.UserMediaPermissionRequest) and on_own_page(view):
             request.allow()
         else:
             request.deny()
@@ -759,22 +807,39 @@ def main(argv=None):
         ctx.initialize_notification_permissions(
             [WebKit2.SecurityOrigin.new_for_uri(other_base)] if other_base else [], [])))
 
+    def launch_external(uri):
+        if not uri:
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+        except GLib.Error as exc:
+            print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+
     def on_policy(_view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""
         if kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
             return False
-        uri = external_url(decision.get_navigation_action().get_request().get_uri())
-        if uri:
-            try:
-                Gio.AppInfo.launch_default_for_uri(uri, None)
-            except GLib.Error as exc:
-                print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+        launch_external(external_url(decision.get_navigation_action().get_request().get_uri()))
         decision.ignore()
         return True
 
-    # Only on this window's own hosts and only in the top frame, so neither a
-    # page navigated away to nor a frame inside the cockpit can read the token.
-    hand_token = token_script(read_token(args.token_file))
+    def on_view_policy(view, decision, kind):
+        """`on_policy` for the orb and the cockpit, which stay on this window's own origins."""
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            uri = decision.get_navigation_action().get_request().get_uri()
+            verdict = navigation_verdict(uri, page_origins)
+            if verdict == "allow":
+                return False
+            if verdict == "external":
+                launch_external(uri)
+            decision.ignore()
+            return True
+        return on_policy(view, decision, kind)
+
+    # The script runs only in the top frame and only where `location.origin` is one of
+    # this window's own, so neither a frame inside the cockpit nor a page on another
+    # port of the same host (the pattern below ignores ports) can read the token.
+    hand_token = token_script(read_token(args.token_file), sorted(page_origins))
     token_pages = own_pages(args.url, args.cockpit_url or derive_cockpit_url(args.url))
 
     def make_view():
@@ -795,7 +860,7 @@ def main(argv=None):
         # a script error) goes to stdout and from there to the unit's journal.
         view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
         view.connect("permission-request", on_permission)
-        view.connect("decide-policy", on_policy)
+        view.connect("decide-policy", on_view_policy)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         return view
 
@@ -2120,7 +2185,8 @@ def main(argv=None):
         # running (its sockets, its timers) and must not move the window.
         content.connect(
             "script-message-received::hai",
-            lambda manager, message: view is shown() and on_page_message(manager, message))
+            lambda manager, message: (
+                view is shown() and on_own_page(view) and on_page_message(manager, message)))
 
         view.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK

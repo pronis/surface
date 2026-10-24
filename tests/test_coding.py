@@ -14,6 +14,7 @@ from websockets.asyncio.client import connect
 from hai_surface import coding, library, transcripts
 from hai_surface.agui import EventType as AG
 from hai_surface.gateway import Gateway
+from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild
 from tests.test_agent_policy import COCKPIT_TOKEN, OMP_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until
 
@@ -241,3 +242,10 @@ async def test_the_cockpit_still_writes_the_library(gate, monkeypatch):
             {"type": "library.save", "id": "facts", "text": "new", "base": "old"}))
         assert "error" not in (await until(ws, "library.saved"))["value"]
     assert written == [("soul", "mine", None), ("facts", "new", "old")]
+
+
+async def test_a_timed_out_run_takes_its_children_with_it(tmp_path):
+    pidfile = tmp_path / "pid"
+    with pytest.raises(coding.CodingError, match="stopped after"):
+        await coding.run("fix it", tmp_path, argv=hangs_with_a_grandchild(pidfile), timeout=0.5)
+    assert_grandchild_killed(pidfile)

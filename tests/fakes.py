@@ -158,3 +158,28 @@ def dream_toml(path, dial: str):
     path.write_text(f'[operator.gates]\ndial = "{dial}"\n')
     return str(path)
 
+
+
+def hangs_with_a_grandchild(pidfile) -> list[str]:
+    """An argv that leaves a `sleep` child behind and waits; the child's pid lands in `pidfile`."""
+    return ["sh", "-c", 'sleep 60 & echo $! > "$0"; wait', str(pidfile)]
+
+
+def assert_grandchild_killed(pidfile) -> None:
+    """The `sleep` of `hangs_with_a_grandchild` is gone, whatever signalled its parent."""
+    import os
+    import time
+    pid = int(pidfile.read_text())
+    try:
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        raise AssertionError("the grandchild outlived the timeout")
+    finally:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass

@@ -18,6 +18,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import setup  # noqa: E402
+from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild  # noqa: E402
 
 UNFINISHED = {"done": False, "launcher": "install", "steps": [
     {"id": "tokens", "label": "tokens", "ok": False, "missing": ["cockpit"],
@@ -368,3 +369,11 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
         allowed = await ask("c" * 64)
     assert ran.read_text() == "obsidian"
     assert allowed["companions_chosen"] == ["obsidian"]
+
+
+def test_a_timed_out_check_takes_its_children_with_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(setup, "TIMEOUT_S", 0.5)
+    pidfile = tmp_path / "pid"
+    with pytest.raises(setup.SetupError, match="timed out"):
+        asyncio.run(setup.read(hangs_with_a_grandchild(pidfile)))
+    assert_grandchild_killed(pidfile)

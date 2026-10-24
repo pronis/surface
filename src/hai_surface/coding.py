@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 from pathlib import Path
 
@@ -107,6 +108,16 @@ def tiers(argv: list[str] | None = None) -> list[dict]:
     return listed if isinstance(listed, list) else []
 
 
+def kill_group(proc: asyncio.subprocess.Process) -> None:
+    """SIGKILL a child started with `start_new_session=True` and everything it forked.
+
+    `proc.kill()` reaches only the child: a grandchild keeps the output pipe open
+    and keeps running after its caller reported the timeout.
+    """
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
 async def run(
     goal: str,
     repo: Path,
@@ -141,13 +152,14 @@ async def run(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
+            start_new_session=True,
         )
     except FileNotFoundError as exc:
         raise CodingError(f"no coding lane at {exc.filename}") from exc
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
-        proc.kill()
+        kill_group(proc)
         with contextlib.suppress(ProcessLookupError):
             await proc.wait()
         raise CodingError(f"the coding run was stopped after {timeout / 3600:.0f}h") from None

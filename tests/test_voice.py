@@ -25,6 +25,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface import voice  # noqa: E402
+from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild  # noqa: E402
 
 # Prints a fixed transcript, so the pipe is what is under test and not a model.
 SAYS_HELLO = [sys.executable, "-c", "import sys; print('hello from the microphone')"]
@@ -486,3 +487,11 @@ async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
     assert not [e for e in logged if e.get("name") == "voice.toggle"], (
         "the hotkey press reached the session log"
     )
+
+
+async def test_a_timed_out_transcription_takes_its_children_with_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(voice, "TIMEOUT_S", 0.5)
+    pidfile = tmp_path / "pid"
+    with pytest.raises(voice.VoiceError, match="timed out"):
+        await voice.transcribe(tone(), voice.RATE, hangs_with_a_grandchild(pidfile))
+    assert_grandchild_killed(pidfile)

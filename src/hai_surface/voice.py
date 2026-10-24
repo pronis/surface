@@ -52,6 +52,8 @@ import wave
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from .coding import kill_group
+
 logger = logging.getLogger(__name__)
 
 #: hai-voice's `live` dependency group, which is a venv of its own — the plain
@@ -161,11 +163,12 @@ async def transcribe(pcm: bytes, rate: int, argv: list[str] | None = None) -> st
             # the transcriber has no business reaching the network to decide
             # what he said. Offline also removes a hub round trip per press.
             env={**os.environ, "HF_HUB_OFFLINE": "1"},
+            start_new_session=True,
         )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT_S)
         except TimeoutError:
-            proc.kill()
+            kill_group(proc)
             with contextlib.suppress(ProcessLookupError):
                 await proc.wait()
             raise VoiceError(f"transcription timed out after {TIMEOUT_S:.0f}s") from None

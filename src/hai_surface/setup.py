@@ -30,6 +30,8 @@ import shlex
 import shutil
 from pathlib import Path
 
+from .coding import kill_group
+
 #: hai-os's own check, beside the installer it grades. Overridden whole with
 #: `HAI_SETUP_CLI` — which is also how a test points this at a stand-in.
 DEFAULT_COMMAND = "../machine/install/setup_state.py"
@@ -161,14 +163,15 @@ async def _json(argv: list[str]) -> dict:
     """One subprocess, one JSON object on its stdout."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
     except (FileNotFoundError, PermissionError) as exc:
         raise SetupError(f"no setup check at {argv[0]} — is hai-os beside this repo?") from exc
     try:
         out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT_S)
     except TimeoutError:
-        proc.kill()
+        kill_group(proc)
         with contextlib.suppress(ProcessLookupError):
             await proc.wait()
         raise SetupError(f"setup check timed out after {TIMEOUT_S:.0f}s") from None

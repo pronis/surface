@@ -60,3 +60,22 @@ async def test_a_handler_that_raises_is_answered_and_the_socket_stays(monkeypatc
             assert json.loads(await asyncio.wait_for(ws.recv(), 5))["name"] == "session.list"
 
 
+async def test_a_notify_is_capped_in_every_text_field():
+    gateway = cockpit_gateway()
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await settled(ws)
+            await ws.send(json.dumps({
+                "type": "notify", "summary": "s" * 10_000, "body": "b" * 100_000,
+                "app_name": "a" * 10_000}))
+            while True:
+                ev = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if ev.get("name") == "notification":
+                    break
+    value = ev["value"]
+    assert 100 < len(value["summary"]) <= 200 and value["summary"].endswith("…")
+    assert 1000 < len(value["body"]) <= 2000 and value["body"].endswith("…")
+    assert len(value["app"]) <= 100
+
+

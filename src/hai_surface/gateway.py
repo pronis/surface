@@ -82,6 +82,14 @@ STREAM_DRAIN_S = 5.0
 # Everything else is the owner's: an agent can read its own token off its environment,
 # so a kind left out of here is one no agent can send.
 ANY_PRINCIPAL = frozenset({"resync", "notify", "research.run"})
+
+# `notify` is open to every agent token: what it may put on the owner's screen is bounded.
+NOTIFY_SUMMARY_MAX, NOTIFY_BODY_MAX, NOTIFY_APP_MAX = 200, 2000, 100
+
+
+def _capped(value: object, limit: int) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 # What the Inbox panel may ask; each is answered with the panel's whole view.
 INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.done",
                  "inbox.reopen", "inbox.about")
@@ -962,10 +970,10 @@ class Gateway:
                 connection.remote_address[1], connection.local_address[1],
             )
             await self._announce(
-                str(message.get("summary") or ""),
-                str(message.get("body") or ""),
+                _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
+                _capped(message.get("body"), NOTIFY_BODY_MAX),
                 urgency=urgency if urgency in (0, 1, 2) else 1,
-                app_name=str(message.get("app_name") or "HAI OS"),
+                app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
                 terminal=sent_from,
                 quiet=message.get("quiet") is True,
             )

@@ -53,6 +53,9 @@ async def _become_monitor(conn) -> None:
     while True:
         msg = await conn.receive()
         if msg.header.fields.get(HeaderFields.reply_serial) == serial:
+            if msg.header.message_type == MessageType.error:
+                name = msg.header.fields.get(HeaderFields.error_name, "an error")
+                raise OSError(f"BecomeMonitor refused: {name}")  # the reconnect loop logs it
             return
 
 

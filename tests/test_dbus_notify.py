@@ -155,3 +155,26 @@ async def test_a_connection_failure_is_retried_not_fatal(monkeypatch):
         await task
     await gen.aclose()
     assert calls >= 2
+
+
+async def test_a_refused_become_monitor_is_not_taken_for_success():
+    """The bus can answer BecomeMonitor with an error (a policy that forbids monitors):
+    reading that reply as success would report a live monitor that sees nothing."""
+    import itertools
+
+    from jeepney import new_error
+
+    from hai_surface import dbus_notify
+
+    class Refusing:
+        outgoing_serial = itertools.count(1)
+
+        async def send(self, msg, serial=None):
+            msg.header.serial = serial
+            self.sent = msg
+
+        async def receive(self):
+            return new_error(self.sent, "org.freedesktop.DBus.Error.AccessDenied", "s", ("no",))
+
+    with pytest.raises(OSError, match="AccessDenied"):
+        await dbus_notify._become_monitor(Refusing())

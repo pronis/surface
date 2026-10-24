@@ -7,7 +7,7 @@
 
    Wire shapes (src/hai_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
-        a job's `description` ("" when the manifest has none) is the muted line under its head
+        a job's `description` ("" when the manifest has none) is the hover help on its name
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
      -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
@@ -98,6 +98,7 @@ function jobRow(job, gates, tiers, index, ids) {
   box.checked = job.enabled;
   box.onchange = () => save({ job: job.id, enabled: box.checked });
   label.append(box, node("b", null, job.id));
+  if (job.description) label.title = job.description;
   const status = node("span", "job-status");
   // `at` is when the runner last *looked* at this job, not when it last ran —
   // a disabled job is still visited every pass. Only a pass that ran the job
@@ -141,11 +142,6 @@ function jobRow(job, gates, tiers, index, ids) {
   chips.append(node("span", "job-floor", "model"),
                job.model != null ? modelPick(job, tiers) : node("span", "job-nomodel", "no model"));
   row.append(head);
-  if (job.description) {
-    const desc = node("div", "job-desc", job.description);
-    desc.title = job.description;
-    row.append(desc);
-  }
   row.append(chips);
   if (job.config) row.append(focusLine(job.config));
   return row;

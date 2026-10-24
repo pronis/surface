@@ -4100,32 +4100,38 @@ def main() -> int:
             return fail(f"typing a subscription limit sent the wrong message: {model_frames}")
         if ranked != ["observe", "dream-tick", "prospect-event"]:
             return fail(f"the saved answer did not reorder the jobs panel: {ranked}")
-        # What a job does shows under its name, and only on a job that says.
-        descs = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-desc')]"
-                             ".map(d => [d.closest('.job').querySelector('b').textContent,"
-                             " d.textContent])")
+        # What a job does is the hover help on its name, and only on a job that says.
+        descs = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-switch')]"
+                             ".filter(l => l.title || l.dataset.tip)"
+                             ".map(l => [l.querySelector('b').textContent,"
+                             " l.title || l.dataset.tip])")
         if descs != [["prospect-event", "Weekly, finds events worth your time."]]:
-            return fail(f"the jobs panel did not show what prospect-event does: {descs}")
-        # One line until the pointer is on the job, then the whole description.
+            return fail(f"the jobs panel's names did not carry what prospect-event does: {descs}")
+        if cdp.evaluate("document.querySelector('#jobs-list .job-desc')") is not None:
+            return fail("the jobs panel still prints a description line under the job")
+        # Pointing at the name draws it in #tip.
         back = cdp.evaluate("document.body.dataset.mode")
         cdp.evaluate("document.querySelector('#modes button[data-mode=setup]').click()")
-        desc_js = ("(() => { const d = document.querySelector('#jobs-list .job-desc');"
-                   " if (!d.checkVisibility()) return null;"
-                   " d.scrollIntoView({block: 'center'});"
-                   " const r = d.getBoundingClientRect();"
-                   " return {x: r.left + 4, y: r.top + r.height / 2,"
-                   " wrap: getComputedStyle(d).whiteSpace}; })()")
-        desc_at = until(lambda: cdp.evaluate(desc_js), bool, 5)
-        if not desc_at:
-            return fail("the jobs panel's description is not on the Setup page")
-        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=desc_at["x"], y=desc_at["y"])
-        hovered = cdp.evaluate("getComputedStyle(document.querySelector('#jobs-list .job-desc'))"
-                               ".whiteSpace")
+        name_js = ("(() => { const b = [...document.querySelectorAll('#jobs-list .job-switch b')]"
+                   ".find(b => b.textContent === 'prospect-event');"
+                   " if (!b.checkVisibility()) return null;"
+                   " b.scrollIntoView({block: 'center'});"
+                   " const r = b.getBoundingClientRect();"
+                   " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+        name_at = until(lambda: cdp.evaluate(name_js), bool, 5)
+        if not name_at:
+            return fail("the jobs panel's prospect-event is not on the Setup page")
+        # The page switch can still move the name after the first read: aim again on every poll.
+        def hover_tip():
+            at = cdp.evaluate(name_js) or name_at
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
+            return cdp.evaluate("(() => { const t = document.getElementById('tip');"
+                                " return t?.classList.contains('on') ? t.textContent : null; })()")
+        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 5)
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
-        if (desc_at["wrap"], hovered) != ("nowrap", "normal"):
-            return fail(f"hovering a job did not unfold its description: "
-                        f"{desc_at['wrap']} -> {hovered}")
+        if shown != "Weekly, finds events worth your time.":
+            return fail(f"hovering a job's name did not show what it does: {shown}")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(

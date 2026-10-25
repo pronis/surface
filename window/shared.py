@@ -1,0 +1,613 @@
+"""What the window's parts share: its constants, its pure helpers and its state.
+
+Everything here is plain Python with no GTK: `hai_window.py` re-exports it (the
+tests and the checks read these names off that module), and the job modules
+(`placement.py`, `pages.py`, `cards.py`, `messages.py`) import it, which they
+could not do from `hai_window.py` itself, as it imports them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import signal
+import subprocess
+import sys
+import traceback
+import urllib.parse
+from dataclasses import dataclass, field
+from typing import Any
+
+TITLE = "HAI OS avatar"
+# The longest focused-terminal label the title takes (`window_title`).
+PROJECT_MAX = 80
+# JavaScriptCore's thread-pause signal, moved off the SIGUSR1 the toggle owns (`main`).
+JSC_GC_SIGNAL = signal.SIGUSR2
+DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
+# One file per principal since 2026-09-08. This window hands its token to a
+# browser page, which puts it in a URL and then in localStorage — the most
+# exposed place any of these secrets lives — so it presents the cockpit's own
+# secret and never the gateway's, which alone may drive the cloud lane.
+DEFAULT_TOKEN_DIR = "~/.config/hai/tokens"
+COCKPIT = "cockpit"
+# The pre-migration shared file, still read when no per-principal store exists:
+# on that box every caller holds this one secret already, so nothing is widened.
+DEFAULT_TOKEN_FILE = "~/.config/hai/token"
+# Where the cockpit's own size — the one the owner last dragged the resize
+# grip to — is remembered across restarts. State, not config: the owner never
+# edits this file by hand, which is what puts it under `state` rather than
+# beside the token and the layout document under `config`.
+# The env override exists for the checks: they open a real cockpit under Xvfb,
+# which saves a size, and a check must never write into the owner's own state.
+WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
+# The per-box window options the cockpit header's small-orb button sets, off until the
+# owner turns one on: "mini" draws the closed orb as small as the face in the
+# cockpit's header. They live in `window.json` under "options", beside the saved
+# size; a key no longer named here (the retired "still") is ignored on load.
+OPTION_NAMES = ("mini",)
+# The cockpit header's face (`.dock-face canvas` in cockpit/style.css), in CSS
+# pixels: the mini orb's width, so the two read as one thing.
+MINI_CSS = 51
+# A minimised window comes back by itself after this long, so no state of the
+# window is ever a trap: a KDE box has no key bound to summon it until the owner
+# installs one. 0 turns the return off and leaves the key and the signal.
+MINIMISE_MINUTES = 30
+# Long enough for the page to paint its first frames before the pixbuf grab.
+SCREENSHOT_SETTLE_MS = 1200
+# Hyprland only: how long to keep asking the compositor to place a window it
+# has not mapped yet. 25 x 120ms is three seconds — far past the ~200ms a map
+# actually takes, and short enough that a window it will never map says so.
+PLACEMENT_RETRY_MS = 120
+PLACEMENT_TRIES = 25
+# `configure-event` fires on every pixel of an interactive resize; collecting
+# a whole drag into one write is the same idea as `cockpit/edit.js`'s own
+# `persistSoon()` debounce, for the same reason — the disk write is not free
+# and the pointer is still moving.
+STATE_SAVE_DEBOUNCE_MS = 400
+# How long the view may stay hidden across a page swap before it is shown
+# again whatever happened to the load — see `blank_for_swap`.
+SWAP_BLANK_MS = 1500
+# How long the window stays blank while it changes size under a view that is
+# already loaded (the orb and the cockpit both stay loaded once they have been
+# shown): long enough for the compositor to have taken the new size, so the
+# view is never drawn at the old one.
+REVEAL_MS = 150
+# The floor a resize drag may not take the cockpit below — see `resize_to`.
+MIN_DASHBOARD = (480, 320)
+# Notifications, and any question waiting on the owner, are drawn beside the
+# orb in one window holding a stack of cards — see `show_toast` and `show_ask`.
+# Width, gap from the window, and the title the checks find it by.
+TOAST_TITLE = "HAI OS toast"
+TOAST_WIDTH = 340
+TOAST_GAP = 12
+TOAST_MS = 12000  # avatar/index.html's own TOAST_MS
+# How many cards the stack may hold before the oldest toast is dropped: enough
+# that a burst piles up, few enough that it never covers the screen.
+TOAST_STACK_MAX = 5
+# The stack's title while a question is waiting in it. Nothing reads a title on
+# an undecorated window but the checks, which have no other way to tell a pile
+# of notifications from one that is waiting on an answer.
+ASK_TITLE = "HAI OS asks"
+# The cards mirror `#toast` in avatar/index.html, which a page outside this
+# window still draws over itself.
+TOAST_CSS = b"""
+.hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 14px; }
+.hai-toast label { color: #e8ebee; }
+.hai-toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
+.hai-toast .summary { font-weight: 600; }
+.hai-toast .body { opacity: 0.82; }
+.hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
+  color: #16324a; }
+/* The popup never takes focus, and a theme's `label:backdrop` colours every
+   label itself, beating the colour the card hands down: the labels need their own. */
+.hai-toast.light label { color: #16324a; }
+.hai-toast.light .app { color: #0f766e; }
+.hai-ask .what { font-weight: 600; color: #f59e0b; }
+.hai-ask .more { opacity: 0.7; font-size: 12px; }
+.hai-ask button { background-image: none; background-color: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.14); color: #e8ebee; padding: 2px 0; }
+.hai-ask button.approve { color: #4ade80; border-color: rgba(74,222,128,0.45); }
+.hai-ask button.deny { color: #f87171; border-color: rgba(248,113,113,0.45); }
+.hai-ask entry { background-image: none; background-color: #0d1117; color: #e8ebee;
+  border: 1px solid rgba(255,255,255,0.14); }
+"""
+AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
+
+
+def checkout_head():
+    """This checkout's HEAD commit, or "" when git cannot say.
+
+    The pages are loaded once and kept, and git_sync restarts this window only
+    when a Python file here changes: a pull that touched `cockpit/` or `avatar/`
+    is noticed by the HEAD moving, and the next open loads the page again.
+    shortcut: HEAD only, so uncommitted edits to a page show after a restart.
+    """
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=pathlib.Path(__file__).parent,
+                             capture_output=True, text=True, timeout=2, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip()
+
+
+def guarded(fn, keep):
+    """`fn` as a GLib source callback that answers `keep` whatever `fn` does: a callback
+    that raises is removed from the loop silently, which left the window deaf to SIGUSR1."""
+    def run():
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - the boundary of a main-loop source
+            traceback.print_exc()
+        return keep
+    return run
+
+
+def coalesced(schedule, run):
+    """A `request()` that has `schedule` queue `run` once however often it is called until
+    `run` starts: a burst of compositor events must not queue a main-loop call each."""
+    pending = {"on": False}
+
+    def once():
+        pending["on"] = False  # before the work, so an event during it asks again
+        return run()
+
+    def request():
+        if not pending["on"]:
+            pending["on"] = True
+            schedule(once)
+
+    return request
+
+
+def head_moved(now, loaded):
+    """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
+    (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
+    return bool(now) and now != loaded
+
+
+def derive_cockpit_url(avatar_url):
+    """The cockpit URL on the same server as `avatar_url`, if any.
+
+    The cockpit is the server's *root*, not a `/cockpit/` path under it:
+    `hai-cockpit.service` serves `hai-surface/cockpit/` as the document root,
+    and `cockpit/avatar` is a symlink pointing back out at `../avatar`. So the
+    avatar hanging at `/avatar/index.html` puts the cockpit at `/index.html`,
+    one level up — deriving `/cockpit/index.html` asked for a path that only
+    exists if someone serves the whole repo, and 404ed against the unit that
+    actually ships. `--cockpit-url` covers any other layout.
+    """
+    for marker in AVATAR_MARKERS:
+        idx = avatar_url.find(marker)
+        if idx != -1:
+            return avatar_url[:idx] + "/index.html"
+    return None
+
+
+def token_script(token, origins):
+    """Page script handing the cockpit token over as `window.haiToken`, or None.
+
+    Only a page whose `location.origin` is one of `origins` (`own_origin` form) gets
+    it: WebKit's URL patterns ignore the port, so the pattern is only a prefilter.
+
+    The gateway takes the token as the socket's first frame, and a browser
+    cannot set a header on a WebSocket, so the page needs the token itself.
+    It used to ride in the URL as `?token=`, and WebKit names the URL a page
+    was loaded with as the source of every console message the window writes
+    to the journal, so the token showed up in the journal. A missing token
+    hands nothing: an empty one would sign the socket in as nobody.
+    """
+    if not token:
+        return None
+    return (f"if ({json.dumps(sorted(origins))}.includes(location.origin)) "
+            f"window.haiToken = {json.dumps(token)};")
+
+
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def own_origin(uri):
+    """`scheme://host[:port]` of `uri`, as a page's `location.origin` spells it (a default
+    port left out), or None when `uri` names no host."""
+    try:
+        parts = urllib.parse.urlsplit(uri or "")
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not host:
+        return None
+    host = f"[{host}]" if ":" in host else host
+    port = f":{port}" if port and port != DEFAULT_PORTS.get(parts.scheme) else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+def navigation_verdict(uri, origins):
+    """What the orb's and the cockpit's views do with a navigation to `uri`: "allow" for
+    this window's own origins (and `about:`/`blob:`, which a srcdoc or error page uses),
+    "external" for a link the default browser may open, else "block".
+
+    A page navigated away to would keep the `hai` message handler and the microphone.
+    """
+    if (urllib.parse.urlsplit(uri or "").scheme.lower() in ("about", "blob")
+            or own_origin(uri) in origins):
+        return "allow"
+    return "external" if external_url(uri) else "block"
+
+
+def own_pages(*urls):
+    """WebKit URL patterns for the hosts this window's own pages come from.
+
+    The port is dropped because WebKit's pattern syntax has none: this only narrows
+    where the token script runs, the script itself checks the exact origin.
+    """
+    hosts = {urllib.parse.urlsplit(u)[:2] for u in urls if u}
+    return sorted(f"{scheme}://{host.rsplit(':', 1)[0]}/*" for scheme, host in hosts)
+
+
+def external_url(uri):
+    """`uri` when a link asking for a new window may go to the default browser, else None.
+
+    WebKitGTK drops a `target="_blank"` link unless the embedder handles it, so every
+    such link in the cockpit (a network's terms, a reader source) did nothing. Only
+    http(s) and `obsidian:` (a vault note, opened in Obsidian) leave the window: a
+    `file:` or `javascript:` link from a page never does.
+    """
+    scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
+    return uri if scheme in ("http", "https", "obsidian") else None
+
+
+def window_title(project):
+    """TITLE, led by the page's "<dir> : <launcher>" when it names one.
+
+    The page's words become a window title the compositor and every watcher see,
+    so only printable text goes in, capped; the suffix stays TITLE so the checks'
+    and hypr.py's lookups still find the window.
+    """
+    project = "".join(c for c in str(project) if c.isprintable()).strip()[:PROJECT_MAX]
+    return f"{project} — {TITLE}" if project else TITLE
+
+
+def loopback_base(base):
+    """`base` as a loopback http origin, or None. Cinny's views carry (HAI's) or sit beside
+    (the other account's) a window-side message handler, so only this box's own server
+    is loaded into one."""
+    if not isinstance(base, str):
+        return None
+    parts = urllib.parse.urlsplit(base)
+    if parts.scheme != "http" or parts.hostname not in ("127.0.0.1", "localhost"):
+        return None
+    return f"http://{parts.hostname}:{parts.port}" if parts.port else f"http://{parts.hostname}"
+
+
+def cinny_bases(cockpit_url):
+    """(HAI base, other account's base) as `cockpit/chat.js` reads them off the cockpit
+    URL: `?cinny=` (default 127.0.0.1:18708) and `?cinny_other=` (default: the same host
+    one port up). Either is None when it is not a loopback origin."""
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(cockpit_url or "").query)
+    hai = loopback_base(query.get("cinny", ["http://127.0.0.1:18708"])[0])
+    beside = f"http://{urllib.parse.urlsplit(hai).hostname}:18709" if hai else None
+    return hai, loopback_base(query.get("cinny_other", [beside])[0])
+
+
+def has_other_account(path):
+    """Setup's "Do you already have a Matrix account?" (`messages_choice.py`): yes or no."""
+    try:
+        return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip() == "yes"
+    except OSError:
+        return False
+
+
+def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
+    """The cockpit's own token file, or the pre-migration shared one.
+
+    Falling back rather than failing is deliberate: a box that has not re-run
+    `install.sh` has only the shared file, and on it every caller presents that
+    secret anyway. Once the store exists the window stops handing a browser
+    page the gateway's secret, without anyone having to migrate it by hand.
+    """
+    own = pathlib.Path(token_dir).expanduser() / COCKPIT
+    return str(own) if own.is_file() else legacy
+
+
+def read_token(path):
+    """This window's token, or "" — a missing one must not stop the window."""
+    try:
+        return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        print(f"hai-window: no shared token at {path} ({exc}); the cockpit will not connect",
+              file=sys.stderr)
+        return ""
+
+
+def anchored(workarea, size, inset):
+    """Position of a `size` window `inset` = (right, top) in from the top-right.
+
+    `workarea` is (x, y, w, h), `size` is (w, h). The inset is the whole state
+    of the placement: growing from the orb to the cockpit keeps the same corner
+    rather than re-deriving a position from whatever size the toolkit happens
+    to report, which is what walked the window across the screen on every
+    resize. A drag changes the inset; nothing else does.
+
+    Clamped at both ends so the window lands on the monitor whatever the inset
+    says — dragged past an edge, or larger than the area it is anchored in.
+    """
+    ax, ay, aw, ah = workarea
+    w, h = size
+    right, top = inset
+    return (
+        ax + min(max(aw - w - right, 0), max(aw - w, 0)),
+        ay + max(min(top, ah - h), 0),
+    )
+
+
+def top_right(workarea, size, margin):
+    """`anchored` at an equal margin in from the top and the right."""
+    return anchored(workarea, size, (margin, margin))
+
+
+def beside(workarea, window, width, gap):
+    """x for a `width`-wide toast next to `window` = (x, y, w, h).
+
+    On whichever side of the window has more room in `workarea` (x, y, w, h):
+    the orb in its top-right corner gets it on the left, one dragged against
+    the left edge gets it on the right. Clamped to the area when neither fits.
+    """
+    ax, _ay, aw, _ah = workarea
+    x, _y, w, _h = window
+    left_room, right_room = x - ax, ax + aw - (x + w)
+    want = x - gap - width if left_room >= right_room else x + w + gap
+    return max(ax, min(want, ax + aw - width))
+
+
+def parse_size(text):
+    """`WxH`, or `auto` — resolved from the monitor once there is one."""
+    if text is None or str(text).strip().lower() == "auto":
+        return None
+    w, _, h = str(text).lower().partition("x")
+    return int(w), int(h)
+
+
+def read_window_size(path=WINDOW_STATE_FILE):
+    """The window size last saved by a resize, as (width, height), or None.
+
+    Read at startup as the default for `--dashboard-size`. A missing file is
+    the ordinary case — nobody has dragged the grip yet — and a corrupt one
+    must not stop the window opening either: both come back as None rather
+    than raising, the same way `read_token` treats a missing token.
+    """
+    try:
+        data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
+        if "width" not in data and "height" not in data:
+            return None  # no size saved yet; a file holding only the options is ordinary
+        width, height = int(data["width"]), int(data["height"])
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
+              file=sys.stderr)
+        return None
+    if width <= 0 or height <= 0:
+        print(f"hai-window: {path} holds a non-positive size {width}x{height}; using the default",
+              file=sys.stderr)
+        return None
+    return width, height
+
+
+def _read_state(path):
+    """The whole saved state as a dict; an absent or unreadable file is {}."""
+    try:
+        data = json.loads(pathlib.Path(path).expanduser().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        print(f"hai-window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_state(data, path):
+    """Replace `path` whole through a temp file and a rename.
+
+    `configure-event` fires repeatedly while the pointer is still moving, and a
+    reader must never catch this file half-written (`layout.py`'s own `write`).
+    """
+    target = pathlib.Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(target)
+
+
+def write_window_size(size, path=WINDOW_STATE_FILE):
+    """Persist `size` = (width, height), keeping every other saved key."""
+    width, height = size
+    _write_state({**_read_state(path), "width": int(width), "height": int(height)}, path)
+
+
+def read_window_options(path=WINDOW_STATE_FILE):
+    """The owner's window options, off for any that is missing or not exactly true."""
+    saved = _read_state(path).get("options")
+    saved = saved if isinstance(saved, dict) else {}
+    return {name: saved.get(name) is True for name in OPTION_NAMES}
+
+
+def write_window_options(options, path=WINDOW_STATE_FILE):
+    """Persist `options`, keeping the saved size."""
+    _write_state({**_read_state(path),
+                  "options": {name: options.get(name) is True for name in OPTION_NAMES}}, path)
+
+
+def mini_size(scale):
+    """The mini orb's window: the face's width at `scale` window pixels per CSS
+    pixel, and the canvas's own 320x256 ratio tall. No dock, so nothing else."""
+    width = max(1, round(MINI_CSS * scale))
+    return width, max(1, round(width * 256 / 320))
+
+
+def default_dashboard_size(env, path=WINDOW_STATE_FILE):
+    """`--dashboard-size`'s own default: the env override, then the size the
+    owner last dragged the grip to, then the shipped constant.
+
+    A CLI `--dashboard-size` still wins over all three — argparse only reaches
+    this default when the flag was not passed on the command line.
+    """
+    explicit = env("HAI_WINDOW_DASHBOARD_SIZE")
+    if explicit:
+        return explicit
+    saved = read_window_size(path)
+    return f"{saved[0]}x{saved[1]}" if saved else "1280x800"
+
+
+#: The idle orb is the same share of every screen: its width is the monitor's
+#: width over this divisor, in the logical pixels the window itself is laid out
+#: in, so a 1536-wide desktop (1920 at 1.25) gets 120 and a 1920 one 150.
+#: Clamped at both ends — smaller than 100 is a dot, bigger than 300 furniture.
+IDLE_DIVISOR = 12.8
+IDLE_MIN = 100
+IDLE_MAX = 300
+#: Height added below the orb for the dock: the line saying what is running,
+#: the last thing said, and the compose row with its microphone. A fixed number
+#: rather than a ratio, because type does not get bigger with the panel — this
+#: is a line of status, a couple of lines of reply and the input row.
+DOCK_STRIP = 100
+#: The tallest the dock may make the closed window grow itself, for a card that
+#: does not fit the strip — an approval waiting on the owner. A ceiling rather
+#: than whatever the page asks for: the closed window sits over his desktop all
+#: day, and a page with a layout bug must not be able to cover it.
+DOCK_MAX = 340
+
+
+def dock_height(closed_height, wanted):
+    """Height the closed window takes for a dock asking for `wanted` pixels.
+
+    The strip is the floor — a page reporting less never shrinks the window
+    below the layout it was designed for — and `DOCK_MAX` the ceiling.
+    """
+    return (closed_height - DOCK_STRIP) + int(
+        max(DOCK_STRIP, min(round(wanted), DOCK_MAX))
+    )
+
+
+def fullscreen_zoom(window, screen):
+    """Page zoom that fills `screen` with the dashboard laid out at `window`.
+
+    The smaller of the two ratios, so the page's CSS viewport keeps the
+    window's size on that axis and gains only the leftover on the other: the
+    dashboard grows rather than reflowing into more columns.
+    """
+    (ww, wh), (sw, sh) = window, screen
+    if ww <= 0 or wh <= 0:
+        return 1.0
+    return max(1.0, min(sw / ww, sh / wh))
+
+
+#: The face is not square: avatar/index.html gives the canvas a 320x256 raster,
+#: which is the ring plus its glow and no more, and then pulls the dock up over
+#: the 22.5 rows of glow below the ring. The window has to know the ratio that
+#: leaves, or the height goes to the dock as empty space between the orb and the
+#: first line under it.
+FACE_RATIO = (256 - 22.5) / 320
+#: The ring's centre, as a share of the window's width down from its top: the
+#: canvas is as wide as the window and 256/320 of that tall, and body.js draws
+#: the ring in its middle. A notification is levelled on this line.
+ORB_CENTRE = 128 / 320
+def idle_size(width):
+    """Closed size on a monitor `width` logical pixels wide: the orb + its dock.
+
+    Logical, the unit the window is sized in, so the orb keeps its proportion of
+    the screen at any scale. Real pixels are not: GTK rounds a fractional scale
+    up to a whole one (1.25 reads as 2), and a size computed in them comes out
+    too big once the compositor scales the window again.
+
+    The width is the orb (avatar/index.html's `#face` fills it); the height is
+    the face at its own ratio plus the dock under it, because the closed window
+    is not a bare orb — it shows a notification and takes a sentence.
+    """
+    orb = max(IDLE_MIN, min(IDLE_MAX, int(round(max(width, 0) / IDLE_DIVISOR))))
+    return orb, int(round(orb * FACE_RATIO)) + DOCK_STRIP
+
+
+@dataclass
+class WindowState:
+    """The state the window's parts read and write together, in one place.
+
+    Each part (`placement.py`, `pages.py`, `cards.py`, `messages.py`) is handed this
+    object and keeps the dicts it uses as attributes of its own, so a change one part
+    makes is the one the others read. `args.size` and `args.dashboard_size` are
+    written too: the closed window's size and the cockpit's last dragged one.
+    """
+
+    args: Any
+    options: dict
+    # Hidden by the owner until summoned: see `minimise` and `summon`. Early, because
+    # the compositor-event thread reads it from the first event on.
+    minimised: dict = field(default_factory=lambda: {"on": False, "timer": None})
+    # Do not disturb, as the orb page reports it (the gateway keeps the switch): the
+    # orb is drawn small while it is on, whatever the owner's "small orb" option says,
+    # and goes back when it ends. Never written to window.json.
+    quiet: dict = field(default_factory=lambda: {"on": False})
+    # Hyprland draws a pinned window over a fullscreen one, where KWin lowers a
+    # keep-above window beneath it; so the avatar hides itself while another
+    # window is fullscreen on its monitor, and the map-event above re-anchors
+    # it when it comes back. `monitor` is remembered: a hidden window is not in
+    # the client list, and forgetting it would show the avatar straight back.
+    cover: dict = field(default_factory=lambda: {"monitor": None, "hidden": False})
+    # Whether a surface inside the page owns the keyboard right now. Only the
+    # page knows where focus is, and the window's one keyboard gesture — see
+    # `on_key` — has to stand aside while a terminal has it. Held here rather
+    # than asked for per keystroke: focus moves long before the key arrives, so
+    # a flag set on focus is settled by the time the key lands, where asking
+    # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
+    # it, and `resize_to` drops it with the document that made it.
+    keyboard: dict = field(default_factory=lambda: {"claimed": False})
+    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
+    # account's, and the owner's other Matrix account's, made when the cockpit says
+    # there is one), and "hai" is the only one that may ever be signed in by the cockpit.
+    cinny: dict = field(default_factory=lambda: {
+        "view": None, "views": {}, "hai": None, "ready": False, "hash": None,
+        "stale": False, "rect": None, "retry": {}})
+    # "ready" once the cockpit's first load has finished: from then on it is
+    # shown and hidden, never loaded again. Anything else loads it on the next open.
+    cockpit: dict = field(default_factory=lambda: {"state": None})
+    # The HEAD each page was loaded at; a different one now means the page is stale.
+    loaded_at: dict = field(default_factory=lambda: {"cockpit": "", "orb": ""})
+    # The pointer gesture in flight on a page: where it went down and what it armed.
+    press: dict = field(default_factory=lambda: {
+        "x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False})
+    # The cards' CSS scale and the width and gap it gives them (`Cards.rescale`).
+    card_metrics: dict = field(default_factory=lambda: {
+        "k": 0.0, "width": TOAST_WIDTH, "gap": TOAST_GAP})
+    ui: dict = field(init=False)
+
+    def __post_init__(self):
+        # Everything about where this window sits, in one place. `inset` is the
+        # distance from the work area's top-right corner and is the only thing a
+        # placement reads: `size` is passed in by whoever is resizing, because GTK
+        # keeps reporting the *previous* size until a resize has been through the
+        # compositor — deriving a position from `win.get_size()` here is what put
+        # the dock 166px off the right edge and the cockpit's Escape at mid-screen.
+        self.ui = {
+            "level": 0,
+            # Where the orb ends, in CSS pixels: everything above it is the handle
+            # that drags and opens, everything below is the dock's own form. The
+            # page reports the real number once it has laid out; until then this is
+            # the size the window was built at, so the first click is never dead.
+            "orb": self.orb_edge(),
+            # The buttons the page draws over the orb, each (x, y, w, h): their
+            # clicks are the page's. Reported by the page, like `orb`, never guessed here.
+            "hole": [],
+            "size": self.args.size,
+            "inset": (self.args.margin, self.args.margin),
+            "dragged": False,
+            # F11 on the cockpit: the screen filled, the page zoomed to match.
+            "full": False,
+        }
+
+    def small(self):
+        return self.options["mini"] or self.quiet["on"]
+
+    def orb_edge(self):
+        """Where the orb ends in the closed window: all of the mini orb (it has no dock
+        under it), the strip's top otherwise. Everything above it opens and drags."""
+        return self.args.size[1] if self.small() else self.args.size[1] - DOCK_STRIP

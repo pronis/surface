@@ -131,7 +131,8 @@ def main():
     # leg commits there to move HEAD, and the real checkout is never touched.
     copy = state_dir / "win"
     copy.mkdir()
-    for name in ("hai_window.py", "hypr.py", "music.py", "tray.py"):
+    for name in ("hai_window.py", "hypr.py", "music.py", "tray.py", "shared.py",
+                 "placement.py", "pages.py", "cards.py", "messages.py"):
         (copy / name).write_bytes((HERE / name).read_bytes())
     git = ["git", "-c", "user.name=keepcheck", "-c", "user.email=keepcheck@example.invalid"]
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True)

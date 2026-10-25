@@ -12,7 +12,7 @@
 
    A2UI panels (CUSTOM {name:"a2ui.panel"}, Spec 1) and a2ui pages (CUSTOM
    {name:"a2ui.page"}, PAGE_FORMAT.md) both render through the same catalog-driven
-   tree builder (a2uiNode, below), not through google/A2UI's own renderers (Lit,
+   tree builder (a2uiNode, in a2ui.js), not through google/A2UI's own renderers (Lit,
    React, Angular, Flutter — v0.9) or Vercel's json-render: both assume a bundler
    and a UI framework, and this page has neither by design (see above). A catalog
    entry maps one component type to a DOM tag/class/prop, which is the same shape

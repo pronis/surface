@@ -168,6 +168,18 @@ most code that runs live and gains only testability.
   cockpit's `layout` ask follows the live event; nothing reads the order.
 - 2a: done (`de4fb62`). 88 kinds, 49 cockpit-only, 3 any; eleven inner
   checks stay in methods that tests or other code call directly.
+- 1b: done (merge of `arch-1b`, 21 commits, from a worktree). `app.js` is 440
+  lines (from 2557); the sections are `cockpit/{model,wire,dock,compose,
+  answering,ledger,trust,replay,health,setup,history,library,tailnet,
+  approvals,stream,senses,a2ui,microphone,header}.js`, each preloaded in
+  `index.html` and routed in both selftests. Not verbatim: a `custom()`
+  branch that assigned a module's own `let` moved into that module as a
+  one-line call (an importer cannot assign an imported binding); the socket
+  handle is `wire.js`'s exported `let`, set once by `useLink()`. The handler
+  table for `app.js` was not needed: the file is under 500 lines without it.
+  Gate all OK (1389 passed, 1 skipped). Intermediate commits ran only the
+  cockpit leg, the preload test and `node --check`; the window and avatar
+  legs ran on the first two and the last.
 - 2b: done (`4f716b4`, merged `--no-ff` from a worktree). `gateway.py` is 826
   lines; the areas are `handlers/{chat,inbox,speech,models,policy,setup,
   shutdown,agents,pages,library}.py`. Handlers are module-level

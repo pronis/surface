@@ -2,6 +2,7 @@
 
 import { clip, el, model, node } from "./model.js";
 import { link } from "./wire.js";
+import { approvalTerminal, fromTerminal, pushRow, rows, setPreview } from "./stream.js";
 
 // -- approvals (R1) ---------------------------------------------------------
 
@@ -92,4 +93,60 @@ function answer(id, decision) {
   const held = model.approvals.get(id)?.held;
   link.send(held ? { type: "held.answer", terminal: held, decision }
                  : { type: "approval", id, decision });
+}
+
+/* What became of a request lands on the request's own row, which turns green
+   once resolved: the request and its answer are one line to read, not two.
+   A request that fell off the feed (or came before this page) gets a row here. */
+function approvalOutcome(id, what, outcome, ts, resolved) {
+  let li = rows.get("approval:" + id);
+  if (li?.isConnected) setPreview(li, [outcome, li._asked].filter(Boolean).join(" · "));
+  else li = fromTerminal(pushRow("approval", what, outcome, ts, "approval:" + id), approvalTerminal.get(id), ts);
+  li.classList.toggle("resolved", resolved);
+  li.querySelector(".tag").title = resolved ? "approval, resolved" : "approval";
+}
+
+export function approvalRequested(value, ev) {
+  const id = approvalId(value);
+  model.approvals.set(id, value);
+  if (value.terminal) approvalTerminal.set(id, value.terminal);
+  renderApprovals();
+  const asked = fromTerminal(pushRow("approval", approvalWhat(value, id),
+          (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp,
+          "approval:" + id),
+    value.terminal, ev.timestamp);
+  asked._asked = asked._full;
+}
+
+export function approvalResolved(value, ev) {
+  const id = approvalId(value);
+  model.approvals.delete(id);
+  model.answering.delete(id);
+  renderApprovals();
+  approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
+}
+
+export function heldAnswered(value, ev) {
+  if (value.error) {
+    model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));
+    renderApprovals();
+    pushRow("error", "held message", value.error, ev.timestamp);
+    return;
+  }
+  const id = `held:${value.terminal}`;
+  model.approvals.delete(id);
+  model.answering.delete(id);
+  renderApprovals();
+  // Not answered here: the dialog had already gone (answered in the pane,
+  // or a newer one replaced it), so the terminal is where to look.
+  if (!value.ok) window.openTerminal?.(value.terminal);
+  fromTerminal(pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp),
+    value.terminal, ev.timestamp);
+}
+
+export function approvalFailed(value, ev) {
+  const id = approvalId(value);
+  model.answering.delete(id);
+  renderApprovals();
+  approvalOutcome(id, id, "retry: " + (value.reason || "failed"), ev.timestamp, false);
 }

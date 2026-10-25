@@ -1,0 +1,353 @@
+"""Where the window sits: anchoring it to the work area, following its size, and
+stepping aside for a fullscreen window.
+
+One class, `Placement`, built by `hai_window.main()` with the window and the shared
+`WindowState`. It owns the size-save debounce, the blank-across-a-swap timer and the
+fullscreen follower; everything it needs from the parts built after it is a hook
+attribute `main()` assigns before the window is shown.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import hypr
+from gi.repository import Gdk, GLib
+from shared import (
+    MIN_DASHBOARD,
+    ORB_CENTRE,
+    PLACEMENT_RETRY_MS,
+    PLACEMENT_TRIES,
+    STATE_SAVE_DEBOUNCE_MS,
+    SWAP_BLANK_MS,
+    TITLE,
+    anchored,
+    beside,
+    coalesced,
+    dock_height,
+    fullscreen_zoom,
+    mini_size,
+    write_window_size,
+)
+
+
+class Placement:
+    """Hooks, set by `main()` before the window is shown: `holder`, `cockpit_view`,
+    `css_scale`, `shown`, `tell_pages`, `set_rules`, `bind_voice`, `bind_summon`,
+    `stack`, `restack`."""
+
+    def __init__(self, win, state, on_hyprland, normal_size):
+        self.win = win
+        self.state = state
+        self.on_hyprland = on_hyprland
+        self.normal_size = normal_size
+        self.args = state.args
+        self.ui = state.ui
+        self.cover = state.cover
+        self.minimised = state.minimised
+        self.cinny = state.cinny
+        self.card_metrics = state.card_metrics
+        self.swap = {"timer": None}
+        self.state_save = {"timer": None}
+        self.follow_soon = coalesced(GLib.idle_add, self.follow_fullscreen)
+
+    def workarea_x11(self):
+        display = Gdk.Display.get_default()
+        monitor = display.get_monitor(self.args.monitor) if self.args.monitor >= 0 else None
+        monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_workarea()
+        return area.x, area.y, area.width, area.height
+
+    def adopt_drag(self):
+        """Make wherever the owner dropped the window the new anchor.
+
+        Read before anything resizes, so both numbers are settled: after a drag
+        the window has been standing still since the button came up. X11 only —
+        a Wayland client is not told where it is, so on Hyprland a dragged
+        window returns to the anchor at the next resize.
+        """
+        if not self.ui["dragged"] or self.on_hyprland:
+            self.ui["dragged"] = False
+            return
+        self.ui["dragged"] = False
+        ax, ay, aw, _ah = self.workarea_x11()
+        x, y = self.win.get_position()
+        w, _h = self.win.get_size()
+        self.ui["inset"] = (ax + aw - (x + w), y - ay)
+
+    def anchor_x11(self, size):
+        area = self.workarea_x11()
+        where = anchored(area, size, self.ui["inset"])
+        # One request carrying both the position and the size, not `win.move()`
+        # after `win.resize()`. A window manager clamps a move so the window
+        # stays on screen, and it clamps against the size it currently knows:
+        # asking a 1280-wide cockpit to move to the orb's own x put its left
+        # edge at screen width minus 1280 — and the shrink that followed left
+        # the orb sitting at that clamped position instead of the top right
+        # corner. Measured under KWin originally; the check now runs openbox,
+        # which clamps the same way.
+        gdk_win = self.win.get_window()
+        if gdk_win is None:
+            self.win.move(*where)
+            return False
+        # The minimum-size hint is clamped against too, and GTK only writes a
+        # new one on its own idle: asking for the orb's position while the
+        # cockpit's 480px floor was still the published minimum put the window
+        # at screen width minus 480. This publishes the floor for the size
+        # being asked for first, in the same call stack.
+        hints = Gdk.Geometry()
+        hints.min_width, hints.min_height = MIN_DASHBOARD if self.ui["level"] == 1 else size
+        gdk_win.set_geometry_hints(hints, Gdk.WindowHints.MIN_SIZE)
+        gdk_win.move_resize(where[0], where[1], size[0], size[1])
+        return False
+
+    def anchor_hyprland(self, size):
+        """Ask the compositor to float, pin and corner the window at `size`.
+
+        Hyprland maps a window a beat after the client shows it, and refuses to
+        place one it has not mapped, so this retries on its own timer instead of
+        hanging off `map-event` — GTK considers the window mapped first.
+        """
+        tries = [PLACEMENT_TRIES]
+
+        def attempt():
+            tries[0] -= 1
+            try:
+                x, y = anchored(hypr.workarea(self.args.monitor), size, self.ui["inset"])
+                if hypr.place(os.getpid(), x, y, size, title=TITLE):
+                    return False
+            except hypr.HyprError as exc:
+                print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
+            if tries[0] <= 0:
+                print("hai-window: hyprland never mapped the window", file=sys.stderr)
+                return False
+            return True
+
+        GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
+
+    def anchor(self, *_):
+        # `ui["size"]`, never `win.get_size()`: the size this window means to
+        # be is state it keeps, and the toolkit's answer lags a resize.
+        if self.on_hyprland:
+            self.anchor_hyprland(self.ui["size"])
+        else:
+            self.anchor_x11(self.ui["size"])
+        return False
+
+    def follow_fullscreen(self):
+        try:
+            mine, covered = hypr.fullscreen_state(os.getpid(), TITLE)
+        except hypr.HyprError as exc:
+            print(f"hai-window: fullscreen check failed: {exc}", file=sys.stderr)
+            return False
+        if mine is not None:
+            self.cover["monitor"] = mine
+        if self.cover["monitor"] in covered and not self.cover["hidden"]:
+            self.cover["hidden"] = True
+            self.win.hide()
+        elif self.cover["monitor"] not in covered and self.cover["hidden"]:
+            self.cover["hidden"] = False
+            if not self.minimised["on"]:  # a minimised window stays away until summoned
+                self.win.show()
+        return False
+
+    def uncover(self):
+        """Out of the way of a card's click: the fullscreen window steps down,
+        and its `fullscreen` event shows the avatar again (`follow_fullscreen`)."""
+        if not (self.on_hyprland and self.cover["hidden"]):
+            return
+        try:
+            hypr.leave_fullscreen(os.getpid(), self.cover["monitor"])
+        except hypr.HyprError as exc:
+            print(f"hai-window: leaving fullscreen failed: {exc}", file=sys.stderr)
+
+    def watch_fullscreen(self):
+        try:
+            for name in hypr.events():
+                if name in hypr.FULLSCREEN_EVENTS:
+                    self.follow_soon()
+                elif name == "configreloaded":
+                    # A reload rebuilds the bindings from the config files and
+                    # drops every one asked for at runtime — and Hyprland
+                    # reloads on its own whenever one of those files is saved.
+                    # The window rules go with them: a card mapped after a
+                    # reload filled half the screen tiled, then shrank.
+                    self.set_rules()
+                    self.bind_voice()
+                    self.bind_summon()
+        except OSError as exc:
+            print(f"hai-window: hyprland event socket lost: {exc}", file=sys.stderr)
+
+    def spot_beside(self, popup, area, frame):
+        """(x, y, height) putting `popup` on the orb's free side, its middle on
+        the ring's centre, for the orb's window at `frame` = (x, y, w, h).
+
+        The height is asked for after the caller has filled the card, so it is
+        this card's.
+        """
+        x = beside(area, frame, self.card_metrics["width"], self.card_metrics["gap"])
+        _minimum, natural = popup.get_preferred_size()
+        y = max(area[1], frame[1] + round(frame[2] * ORB_CENTRE) - natural.height // 2)
+        return x, y, natural.height
+
+    def place_beside(self, popup):
+        """X11: the frame's own position, not `ui["inset"]` — a dragged window
+        only becomes the new anchor at the next resize (`adopt_drag`)."""
+        frame = self.win.get_window().get_frame_extents()
+        x, y, _height = self.spot_beside(
+            popup, self.workarea_x11(), (frame.x, frame.y, frame.width, frame.height))
+        popup.resize(1, 1)  # down to the cards' own height
+        popup.move(x, y)
+
+    def place_beside_hyprland(self, popup):
+        """Hyprland: the same spot, asked of the compositor, which alone knows
+        where the orb is. The popup maps floating and pinned by `popup_rule`;
+        this moves it, retrying like `anchor_hyprland` until it has mapped.
+        """
+        tries = [PLACEMENT_TRIES]
+
+        def attempt():
+            if not popup.get_visible():
+                return False  # emptied and hidden before it ever mapped
+            tries[0] -= 1
+            try:
+                frame = hypr.geometry(os.getpid(), TITLE)
+                if frame is None and self.cover["hidden"]:
+                    # Hidden under a fullscreen window, the orb has no frame to
+                    # ask for; unplaced, Hyprland centres the stack on screen.
+                    x, y = anchored(
+                        hypr.workarea(self.args.monitor), self.ui["size"], self.ui["inset"])
+                    frame = (x, y, *self.ui["size"])
+                if frame is not None:
+                    x, y, height = self.spot_beside(popup, hypr.workarea(self.args.monitor), frame)
+                    if hypr.place(os.getpid(), x, y, (self.card_metrics["width"], height),
+                                  title=popup.get_title()):
+                        return False
+            except hypr.HyprError as exc:
+                print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
+                return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
+            if tries[0] <= 0:
+                print("hai-window: hyprland never mapped the notification stack", file=sys.stderr)
+                return False
+            return True
+
+        GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
+
+    def persist_size_soon(self, size):
+        if self.state_save["timer"] is not None:
+            GLib.source_remove(self.state_save["timer"])
+
+        def flush():
+            self.state_save["timer"] = None
+            try:
+                write_window_size(size)
+            except OSError as exc:
+                print(f"hai-window: could not save the window size: {exc}", file=sys.stderr)
+            return False
+
+        self.state_save["timer"] = GLib.timeout_add(STATE_SAVE_DEBOUNCE_MS, flush)
+
+    def on_configure(self, _widget, event):
+        # Only the dashboard size is ever worth remembering: the idle orb's
+        # size is `--size`'s own business (it is never dragged), and saving
+        # it here would overwrite a good saved dashboard size with the orb's
+        # on every ordinary open/close toggle. Nor the screen's, while F11
+        # holds the cockpit fullscreen.
+        if self.ui["level"] == 1 and not self.ui["full"]:
+            self.ui["size"] = (event.width, event.height)
+            # The next open grows to what was dragged, not to the startup size.
+            self.args.dashboard_size = self.ui["size"]
+            self.persist_size_soon(self.ui["size"])
+        # The cards are anchored to the orb, not to the screen: dragging the
+        # orb across the desktop carries whatever is waiting beside it, rather
+        # than leaving it standing where the orb used to be. Every pixel of the
+        # drag, so they travel with it instead of jumping at the drop.
+        elif self.stack.get_children():
+            self.restack()
+        return False
+
+    def resize_to(self, size, blank=None):
+        """Grow or shrink; with `blank` (ms) the window is hidden across the change.
+
+        The dock passes none, which is the whole point of it: the orb and the
+        chat are one document at two sizes, so stepping between them never
+        drops the socket or the reply on screen.
+        """
+        if blank is not None:
+            self.blank_for_swap(blank)
+        self.adopt_drag()  # before the resize: the position is only settled until then
+        width, height = size
+        self.ui["size"] = size
+        self.win.set_size_request(width, height)
+        self.win.resize(width, height)
+        # The size request is also the WM's minimum-size hint, so leaving it at
+        # the size just asked for would let the edit-mode grip grow the window
+        # and never shrink it. Relaxed to a floor once the resize has been
+        # asked for: small enough that any deliberate drag inward is honoured,
+        # large enough that the cockpit never becomes a sliver nothing can be
+        # read in or grabbed back from.
+        if self.ui["level"] == 1:
+            self.win.set_size_request(*MIN_DASHBOARD)
+        if self.on_hyprland:
+            self.anchor_hyprland(size)
+        else:
+            self.anchor_x11(size)
+
+    def unblank(self):
+        if self.swap["timer"] is not None:
+            GLib.source_remove(self.swap["timer"])
+            self.swap["timer"] = None
+        self.holder.show()
+        v = self.cinny["view"]
+        (v if v is not None and v.get_visible() else self.shown()).grab_focus()
+        return False
+
+    def blank_for_swap(self, ms=SWAP_BLANK_MS):
+        self.holder.hide()
+        if self.swap["timer"] is not None:
+            GLib.source_remove(self.swap["timer"])
+        # A load that never finishes — a dead cockpit server, a 404 — must not
+        # leave an invisible window with no way back.
+        self.swap["timer"] = GLib.timeout_add(ms, self.unblank)
+
+    def set_full(self, on):
+        """Fill the screen with the cockpit, scaled up rather than reflowed."""
+        if on == self.ui["full"]:
+            return
+        self.ui["full"] = on
+        if on:
+            monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
+            geometry = monitor.get_geometry()
+            self.cockpit_view.set_zoom_level(
+                fullscreen_zoom(self.win.get_size(), (geometry.width, geometry.height))
+            )
+            self.win.fullscreen()
+        else:
+            self.cockpit_view.set_zoom_level(1.0)
+            self.win.unfullscreen()
+        for v in self.cinny["views"].values():
+            v.set_zoom_level(self.cockpit_view.get_zoom_level())
+
+    def fit_orb(self, was):
+        """The closed window takes the small or the normal size after `small()` changed."""
+        if self.state.small() != was:
+            self.args.size = mini_size(self.css_scale()) if self.state.small() else self.normal_size
+            if self.ui["level"] == 0:
+                self.ui["orb"] = self.state.orb_edge()
+                self.resize_to(self.args.size)
+        self.tell_pages()
+
+    def grow_dock(self, wanted):
+        """Height the closed window for a dock asking for more than the strip.
+
+        Only closed: the cockpit is sized by the owner's own drag, and a dock
+        height reported by the page it left would fight it.
+        """
+        if self.ui["level"] != 0 or self.state.small():  # the mini orb has no dock to grow
+            return
+        height = dock_height(self.args.size[1], wanted)
+        if height == self.ui["size"][1]:
+            return
+        self.resize_to((self.args.size[0], height))

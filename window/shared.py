@@ -16,6 +16,8 @@ import subprocess
 import sys
 import traceback
 import urllib.parse
+from dataclasses import dataclass, field
+from typing import Any
 
 TITLE = "HAI OS avatar"
 # The longest focused-terminal label the title takes (`window_title`).
@@ -524,3 +526,88 @@ def idle_size(width):
     """
     orb = max(IDLE_MIN, min(IDLE_MAX, int(round(max(width, 0) / IDLE_DIVISOR))))
     return orb, int(round(orb * FACE_RATIO)) + DOCK_STRIP
+
+
+@dataclass
+class WindowState:
+    """The state the window's parts read and write together, in one place.
+
+    Each part (`placement.py`, `pages.py`, `cards.py`, `messages.py`) is handed this
+    object and keeps the dicts it uses as attributes of its own, so a change one part
+    makes is the one the others read. `args.size` and `args.dashboard_size` are
+    written too: the closed window's size and the cockpit's last dragged one.
+    """
+
+    args: Any
+    options: dict
+    # Hidden by the owner until summoned: see `minimise` and `summon`. Early, because
+    # the compositor-event thread reads it from the first event on.
+    minimised: dict = field(default_factory=lambda: {"on": False, "timer": None})
+    # Do not disturb, as the orb page reports it (the gateway keeps the switch): the
+    # orb is drawn small while it is on, whatever the owner's "small orb" option says,
+    # and goes back when it ends. Never written to window.json.
+    quiet: dict = field(default_factory=lambda: {"on": False})
+    # Hyprland draws a pinned window over a fullscreen one, where KWin lowers a
+    # keep-above window beneath it; so the avatar hides itself while another
+    # window is fullscreen on its monitor, and the map-event above re-anchors
+    # it when it comes back. `monitor` is remembered: a hidden window is not in
+    # the client list, and forgetting it would show the avatar straight back.
+    cover: dict = field(default_factory=lambda: {"monitor": None, "hidden": False})
+    # Whether a surface inside the page owns the keyboard right now. Only the
+    # page knows where focus is, and the window's one keyboard gesture — see
+    # `on_key` — has to stand aside while a terminal has it. Held here rather
+    # than asked for per keystroke: focus moves long before the key arrives, so
+    # a flag set on focus is settled by the time the key lands, where asking
+    # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
+    # it, and `resize_to` drops it with the document that made it.
+    keyboard: dict = field(default_factory=lambda: {"claimed": False})
+    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
+    # account's, and the owner's other Matrix account's, made when the cockpit says
+    # there is one), and "hai" is the only one that may ever be signed in by the cockpit.
+    cinny: dict = field(default_factory=lambda: {
+        "view": None, "views": {}, "hai": None, "ready": False, "hash": None,
+        "stale": False, "rect": None, "retry": {}})
+    # "ready" once the cockpit's first load has finished: from then on it is
+    # shown and hidden, never loaded again. Anything else loads it on the next open.
+    cockpit: dict = field(default_factory=lambda: {"state": None})
+    # The HEAD each page was loaded at; a different one now means the page is stale.
+    loaded_at: dict = field(default_factory=lambda: {"cockpit": "", "orb": ""})
+    # The pointer gesture in flight on a page: where it went down and what it armed.
+    press: dict = field(default_factory=lambda: {
+        "x": 0.0, "y": 0.0, "armed": False, "drag": False, "resize": False})
+    # The cards' CSS scale and the width and gap it gives them (`Cards.rescale`).
+    card_metrics: dict = field(default_factory=lambda: {
+        "k": 0.0, "width": TOAST_WIDTH, "gap": TOAST_GAP})
+    ui: dict = field(init=False)
+
+    def __post_init__(self):
+        # Everything about where this window sits, in one place. `inset` is the
+        # distance from the work area's top-right corner and is the only thing a
+        # placement reads: `size` is passed in by whoever is resizing, because GTK
+        # keeps reporting the *previous* size until a resize has been through the
+        # compositor — deriving a position from `win.get_size()` here is what put
+        # the dock 166px off the right edge and the cockpit's Escape at mid-screen.
+        self.ui = {
+            "level": 0,
+            # Where the orb ends, in CSS pixels: everything above it is the handle
+            # that drags and opens, everything below is the dock's own form. The
+            # page reports the real number once it has laid out; until then this is
+            # the size the window was built at, so the first click is never dead.
+            "orb": self.orb_edge(),
+            # The buttons the page draws over the orb, each (x, y, w, h): their
+            # clicks are the page's. Reported by the page, like `orb`, never guessed here.
+            "hole": [],
+            "size": self.args.size,
+            "inset": (self.args.margin, self.args.margin),
+            "dragged": False,
+            # F11 on the cockpit: the screen filled, the page zoomed to match.
+            "full": False,
+        }
+
+    def small(self):
+        return self.options["mini"] or self.quiet["on"]
+
+    def orb_edge(self):
+        """Where the orb ends in the closed window: all of the mini orb (it has no dock
+        under it), the strip's top otherwise. Everything above it opens and drags."""
+        return self.args.size[1] if self.small() else self.args.size[1] - DOCK_STRIP

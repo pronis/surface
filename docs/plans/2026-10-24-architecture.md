@@ -174,6 +174,17 @@ most code that runs live and gains only testability.
   `on_<kind>(gw, ...)`, so `__main__.py` binds the inbox pumps with
   `functools.partial`; the eleven methods with inner principal checks stay on
   `Gateway`. Gate all OK (1388 passed, 1 skipped); the unit restarted clean.
+- 3a: done (`a471f79`, merged `--no-ff` from a worktree). `terminal.py` is 72
+  lines re-exporting 50 names; `terminals/{table,tmux,records,serve}.py` are
+  218, 466, 263 and 608 lines; the tests split to match, patching the owning
+  module, with the shared fixtures in `tests/support/terminal_kit.py` and
+  `conftest.py`. The split surfaced a shadowed constant: `SHELLS` was defined
+  twice, and `runs_shell`'s set (with `bwrap`, without `ksh`) was the one the
+  custom-terminal gate used since chunk S; the gate now has its own set and
+  `runs_shell`'s is `SHELL_PROGRAMS`. `STATE_DIR` and `TMUX_SOCKET` are not
+  re-exported, so a stale patch on `terminal` raises instead of patching a
+  dead alias. Gate all OK (1389 passed, 1 skipped); the unit restarted clean
+  and the six live tmux sessions survived it.
 - S: done. `sh -c '...'` stays allowed: the help page documents it for pipes
   and static pages and the socket test freezes one; only a shell with no
   `-c` script (`bash`, `zsh -l`, `sh -i`) is gated.

@@ -22,7 +22,6 @@
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { createMicrophone } from "./avatar/mic.js";
-import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
 import { initTalk, talkList } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
@@ -37,7 +36,7 @@ import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected,
   morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
 import { qs, GATEWAY, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_CHAT, MAX_PANELS, $, el, model, text,
   clip, clock, node, applyPatch, tokensOf, svg } from "./model.js";
-import { send, sendQuiet, link, useLink } from "./wire.js";
+import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showTopNotice, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
 import { modelsList } from "./answering.js";
@@ -47,6 +46,7 @@ import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, sinceEpoch, transcriptList, transcriptDeleted, transcriptRead } from "./history.js";
+import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -317,94 +317,6 @@ function amend(key, extra, cls) {
   if (extra !== undefined) setPreview(li, extra);
   if (cls) li.classList.add(cls);
   return li;
-}
-
-// A note is read here rather than handed to Obsidian: snapshot.js draws the
-// vault tile with no socket of its own (it must render with the gateway down),
-// so it asks for a note by event and this is what answers.
-document.addEventListener("hai:note", (e) => {
-  openReader(e.detail.title || e.detail.path, "vault note");
-  readerMessage("Reading the note…");
-  send({ type: "note", path: e.detail.path });
-});
-
-// A memory tier clicked on the Memory panel opens on the desktop, in Obsidian or
-// the file manager; the gateway finds its store from the tier's name.
-document.addEventListener("hai:memory-open", (e) => {
-  send({ type: "memory.open", tier: e.detail.tier });
-});
-
-// The face is the handle on what the box is running under: the constitution at
-// the top of every prompt it builds, the user model beside it, and the files a
-// coding agent loads before it touches anything. Clicking the avatar opens the
-// index of them rather than one file, so nothing else has to know a path.
-let fileEditor = null;
-let libraryIndex = null;
-// The index is asked for on every socket open (for the panels' doc buttons),
-// so its answer draws the reader only when the face asked for it; `libraryTab`
-// is the tab it opens on (the first when unset).
-let libraryWanted = false;
-let libraryTab = null;
-const LIBRARY_TITLE = "What this box runs under";
-const LIBRARY_SUB = "the files every agent here is handed, and the ones that describe them";
-
-function openLibrary(tabId = null) {
-  fileEditor = null;
-  libraryWanted = true;
-  libraryTab = tabId;
-  const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
-  if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning, tabId);
-  else readerMessage("Reading what this box runs under…");
-  send({ type: "library" });
-}
-
-function openGoverning(entry) {
-  fileEditor = null;
-  libraryWanted = false;
-  openReader(entry.title, entry.blurb || "");
-  readerMessage("Reading…");
-  send({ type: "library.read", id: entry.id });
-}
-
-$("avatar-canvas")?.addEventListener("click", () => openLibrary());
-// The name top left opens the introduction: what the box is, before any panel.
-el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: "HAI OS — Documentation",
-  blurb: "What the box is and how its parts fit" }));
-// A file's way back is to the tab it is listed under, not the index's first.
-const tabOf = (id) => libraryIndex?.tabs.find((t) =>
-  t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;
-// The jobs panel opens a job's config file here, where the library's answers land.
-document.addEventListener("hai:library", (e) => openGoverning(e.detail));
-// The Morning page's Sources link opens the library on the tab its notes are under.
-document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
-// A button carrying `data-doc` (a library.py id) opens that file the same way.
-document.addEventListener("click", (e) => {
-  const btn = e.target.closest?.("[data-doc]");
-  if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip });
-});
-
-// A library entry names the panels it explains (`panels` in library.py), and
-// each such panel on this page gets a button on its heading that opens it, so
-// a document added to the manifest lights its panels with no change here.
-function docButtons(index) {
-  for (const entry of index.tabs.flatMap((t) => t.groups.flatMap((g) => g.entries))) {
-    for (const surface of entry.panels || []) {
-      const h2 = document.querySelector(`section[data-surface="${CSS.escape(surface)}"] > h2`);
-      if (!h2 || h2.querySelector(":scope > .doc-btn")) continue;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "doc-btn";
-      btn.textContent = "?";
-      btn.title = `${entry.title} — ${entry.blurb}`;
-      btn.setAttribute("aria-label", `Documentation: ${entry.title}`);
-      // GridStack arms a drag on mousedown anywhere on the item in edit mode
-      // (edit.js's "x" does the same).
-      btn.addEventListener("mousedown", (e) => e.stopPropagation());
-      btn.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
-        { detail: { id: entry.id, title: entry.title, blurb: entry.blurb } }));
-      h2.append(btn);
-    }
-  }
 }
 
 // A dot's link, or none: an <a> without href is not a link at all.
@@ -1284,61 +1196,15 @@ function custom(ev) {
   } else if (ev.name === "transcript.read") {
     transcriptRead(value);
   } else if (ev.name === "memory.opened") {
-    // The opening happened on the desktop; only a failure has anything to show here.
-    if (value.error) {
-      const p = document.createElement("p");
-      p.className = "empty err";
-      p.textContent = value.error;
-      $("board-memory")?.append(p);
-    }
+    memoryOpened(value);
   } else if (ev.name === "library.index") {
-    libraryIndex = value.error ? null : value;
-    if (!value.error) docButtons(value);
-    if (libraryWanted) {
-      libraryWanted = false;
-      if (value.error) readerMessage(value.error);
-      else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
-    }
+    libraryIndexRead(value);
   } else if (ev.name === "library.file") {
-    if (value.error) readerMessage(value.error);
-    else {
-      const host = openReader(value.title, value.path);
-      const edit = () => {
-        fileEditor = renderEditor(
-          host,
-          { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
-          // The fact store merges against `base`: the engine writes it while this is open.
-          (text) => send({ type: "library.save", id: value.id, text,
-                           ...(value.id === "facts" && { base: value.text }) }),
-        );
-        readerBack(host, () => openLibrary(tabOf(value.id)));
-      };
-      // A file the prompt reads verbatim, or a config file, opens as its source;
-      // everything else is read far more than written, so it renders and offers an Edit.
-      if (value.max_chars || value.kind === "text") edit();
-      else {
-        // A page keeps its own layout: it was written as one, and the Markdown
-        // renderer would only show its tags.
-        if (value.kind === "html") renderDocPage(host, value.text);
-        else renderMarkdown(host, value.text);
-        readerBack(host, () => openLibrary(tabOf(value.id)), edit);
-      }
-    }
+    libraryFile(value);
   } else if (ev.name === "library.saved") {
-    // The save answers with the file as it now stands, so a refusal leaves the
-    // owner's own text in the box to fix rather than throwing it away.
-    if (!fileEditor) return;
-    // What the personas line says is what each audience will actually be handed
-    // on the next turn — the one part of a save nothing else on the page shows.
-    fileEditor.done(value.error
-      ? value.error
-      : `Saved${value.id === "soul" ? " · rulebook mirrored to the vault" : ""}`
-        + (value.personas ? ` · ${value.personas}` : "")
-        + (value.commit ? " · committed"
-          : value.not_committed ? ` · not committed: ${value.not_committed}` : ""));
+    librarySaved(value);
   } else if (ev.name === "note.read") {
-    if (value.error) readerMessage(value.error);
-    else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
+    noteRead(value);
   } else if (ev.name === "talk.list") {
     talkList(value);
   } else if (ev.name === "research.list") {

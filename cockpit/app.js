@@ -48,6 +48,7 @@ import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
+import { approvalId, approvalWhat, renderApprovals, HELD_NOTICE } from "./approvals.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -454,97 +455,6 @@ function renderPage() {
   el.page.replaceChildren();
   if (!model.page) { el.page.append(node("p", "empty", "No page yet.")); return; }
   el.page.append(a2uiNode(model.page, model.state));
-}
-
-// -- approvals (R1) ---------------------------------------------------------
-
-function approvalId(value) {
-  return String(value.approval_id ?? value.id ?? value.action_id ?? "");
-}
-
-// `/v1/approvals/pending` nests the tool, the agent and the arguments inside
-// `payload`, and leaves `description` at the top; read payload first, or every
-// row reads "action".
-function approvalWhat(value, fallback) {
-  const payload = value.payload || {};
-  return payload.tool || value.tool || payload.action || value.action
-    || value.capability || value.summary || value.description || fallback;
-}
-
-/** One pending approval as a card with its Approve and Deny, the same card in
-    the panel and in #notify-stack. */
-function approvalCard(id, value) {
-  const card = node("div", "approval");
-  card.dataset.approval = id;
-  const payload = value.payload || {};
-  card.append(node("h3", null, String(approvalWhat(value, "action"))));
-  const who = payload.agent || value.agent_name || value.agent || value.agent_id;
-  const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
-  card.append(meta);
-  const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
-  if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
-  const buttons = node("div", "buttons");
-  const answered = model.answering.has(id);
-  card.classList.toggle("answered", answered);
-  for (const decision of ["approve", "deny"]) {
-    const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
-    b.dataset.decision = decision;
-    b.disabled = answered;
-    // Clicked, never focused: the card goes the moment it is answered, and the
-    // focus it took would fall to <body> with it — out of the terminal the
-    // owner was typing in, and freeing Escape to shrink the window.
-    b.onmousedown = (e) => e.preventDefault();
-    b.onclick = () => answer(id, decision);
-    buttons.append(b);
-  }
-  card.append(buttons);
-  return card;
-}
-
-function renderApprovals() {
-  el.approvals.replaceChildren();
-  el.approvalsCount.textContent = model.approvals.size;
-  el.approvalsCount.classList.toggle("hot", model.approvals.size > 0);
-  if (!model.approvals.size) el.approvals.append(node("p", "empty", "Nothing waiting."));
-  for (const [id, value] of model.approvals) el.approvals.append(approvalCard(id, value));
-  renderApprovalNotices();
-}
-
-/* A parked call is a question an agent is waiting on, so on a page without the
-   approvals panel (coding, research, board) it floats in #notify-stack under
-   the header. The orb's own Approve/Deny card cannot stand in: hai_window.py
-   draws it only at the orb's size, and this page replaces the avatar page that
-   feeds it. Newest first: an older row is usually one its agent already gave up
-   waiting on (omp_hook.js's APPROVAL_WAIT_MS), still answerable for its retry.
-   On a page that carries the panel the panel is the answer, and a second copy
-   would sit over it. */
-const NOTICE_APPROVALS_MAX = 3;
-// What Claude Code's `permission_prompt` notification says for a held peer message.
-const HELD_NOTICE = "A message from another session needs your approval";
-
-function renderApprovalNotices() {
-  const panel = el.approvals.closest("[data-surface]");
-  const waiting = panel && !panel.hidden ? [] : [...model.approvals].reverse();
-  el.approvalNotices.replaceChildren(
-    ...waiting.slice(0, NOTICE_APPROVALS_MAX).map(([id, value]) => approvalCard(id, value)));
-  if (waiting.length > NOTICE_APPROVALS_MAX) {
-    el.approvalNotices.append(node("p", "more", `${waiting.length - NOTICE_APPROVALS_MAX} more waiting`));
-  }
-}
-
-// layout.js announces every page it shows, which is when the panel comes and goes.
-document.addEventListener("hai:layout", renderApprovalNotices);
-
-/** The answer is not an AG-UI event: the gateway POSTs it to
-    /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —
-    so the page never holds the upstream key. */
-function answer(id, decision) {
-  if (!link.isOpen()) return;
-  model.answering.add(id);
-  renderApprovals();
-  const held = model.approvals.get(id)?.held;
-  link.send(held ? { type: "held.answer", terminal: held, decision }
-                 : { type: "approval", id, decision });
 }
 
 // -- the microphone ---------------------------------------------------------

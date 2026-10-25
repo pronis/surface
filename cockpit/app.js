@@ -34,10 +34,10 @@ import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
-import { qs, GATEWAY, CATALOG, ROW_CAP, MAX_ROWS, MAX_SENSES, MAX_CHAT, MAX_PANELS, $, el, model, text,
-  clip, clock, node, applyPatch, tokensOf, svg } from "./model.js";
+import { qs, GATEWAY, CATALOG, MAX_SENSES, MAX_CHAT, MAX_PANELS, $, el, model, text, node, applyPatch,
+  tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
-import { doing, startDoing, endDoing, noticesSeen, showTopNotice, showSaid } from "./dock.js";
+import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
 import { modelsList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -48,7 +48,9 @@ import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
-import { approvalId, approvalWhat, renderApprovals, HELD_NOTICE } from "./approvals.js";
+import { approvalId, approvalWhat, renderApprovals } from "./approvals.js";
+import { rows, pushRow, fromTerminal, approvalTerminal, setPreview, amend, notificationSeen,
+  notificationRead } from "./stream.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -82,243 +84,6 @@ async function loadCatalog() {
   // An a2ui.page CUSTOM frame can arrive over the socket before this fetch
   // resolves and render against an empty catalog; re-render now it's in.
   renderPage();
-}
-
-// -- the activity stream ----------------------------------------------------
-
-const rows = new Map(); // toolCallId / messageId -> <li>, for rows that grow in place
-
-/* "priority" lists by the notice's own importance (translate.importance, 0-3),
-   newest first within a level; a row the owner has to act on ranks with a
-   direct message, every other row with an ordinary notice. "unread" lists the
-   rows not yet seen first (.seen), then every other row newest first; only a
-   notice or a row from a cockpit terminal can be seen, the engine's own runs
-   and tool calls are a log. */
-const STREAM_SORT = "hai.activity-sort";
-const ACT_ON = new Set(["approval", "error", "security"]);
-let streamSort = "time";
-const SORTS = ["time", "priority", "unread"];
-try { const kept = localStorage.getItem(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; } catch { /* private mode */ }
-let rowSeq = 0;
-const unread = (r) => (r.classList.contains("kind-notice") || r._terminal) && !r.classList.contains("seen");
-function ahead(a, b) {
-  if (streamSort === "priority" && a._rank !== b._rank) return a._rank > b._rank;
-  if (streamSort === "unread" && unread(a) !== unread(b)) return unread(a);
-  return a._seq > b._seq;
-}
-
-/* A row's kind is a mark, not a word: the word on every notice said nothing.
-   Its colour is the kind's, and a notice's is its importance (style.css);
-   the word stays on hover and for a screen reader. */
-const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", run: "▸", step: "›",
-  tool: "◇", say: "❝", sense: "◉", panel: "▣", page: "▤" };
-const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
-/* A notice's mark says what sent it: a messenger (translate.is_message), a
-   cockpit terminal, or anything else. Drawn in currentColor, so the importance
-   colour still holds. */
-const NOTICE_ICON = {
-  message: ["message", svg("M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z")],
-  terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
-  notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
-};
-
-/* The filter beside the sort: every row, the messages alone, every notice, or
-   the agents' rows (the engine's runs, steps, tool calls and replies, approvals,
-   and a notice from a cockpit terminal). style.css hides the rest by
-   #stream[data-filter]; the count follows. Each page's Activity keeps its own
-   filter, by page id; the old app-wide choice is the default of a page never set. */
-const STREAM_FILTER = "hai.activity-filter";
-const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice",
-  agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
-// The pill shows only the filter's icon; its word is the hover and the spoken name.
-const FILTER_ICON = { all: svg("M3 4.5h10 M3 8h10 M3 11.5h10"),
-  messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
-  agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
-let streamFilter = "all";
-let streamPage = "";
-function keptFilter() {
-  let kept = null;
-  try {
-    kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
-  } catch { /* private mode */ }
-  streamFilter = kept in FILTERS ? kept : "all";
-}
-keptFilter();
-const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
-function filterStream() {
-  const btn = $("stream-filter");
-  btn.innerHTML = FILTER_ICON[streamFilter];
-  btn.title = `Showing ${streamFilter === "all" ? "every row" : streamFilter}; click for all, messages, notices, agents`;
-  btn.setAttribute("aria-label", `Filter: ${streamFilter}`);
-  el.stream.dataset.filter = streamFilter;
-  btn.setAttribute("aria-pressed", String(streamFilter !== "all"));
-  countStream();
-}
-/* Every notice not yet seen is read at once: one frame with their keys, which
-   the gateway replays like a click on each line, and no app is clicked. */
-$("stream-read").innerHTML = svg("M3 8.5l3 3 7-7");
-$("stream-read").addEventListener("click", () => {
-  const keys = [];
-  for (const li of el.stream.querySelectorAll(".kind-notice:not(.seen)")) {
-    li.classList.add("seen");
-    keys.push(...(li._keys || [li._key]).filter(Boolean));
-  }
-  showTopNotice();
-  if (keys.length) link.send({ type: "notification.open", keys });
-});
-$("stream-filter").addEventListener("click", () => {
-  const names = Object.keys(FILTERS);
-  streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
-  try { localStorage.setItem(`${STREAM_FILTER}.${streamPage}`, streamFilter); } catch { /* private mode: this session only */ }
-  filterStream();
-});
-document.addEventListener("hai:layout", (e) => {
-  if (!e.detail.current) return;
-  streamPage = e.detail.current.id;
-  keptFilter();
-  filterStream();
-});
-filterStream();
-
-function pushRow(kind, label, preview, ts, key, rank) {
-  const li = node("li", "row kind-" + kind);
-  li._rank = rank ?? (ACT_ON.has(kind) ? 3 : 1);
-  li.dataset.kind = kind;
-  li.dataset.rank = li._rank;
-  const mark = node("span", "tag", MARK[kind] || "•");
-  mark.title = kind === "notice" ? `notice, ${IMPORTANCE[li._rank] || li._rank}` : kind;
-  mark.setAttribute("aria-label", mark.title);
-  li.append(node("time", null, clock(ts)), mark, node("span", "label", label));
-  const code = node("code", "preview");
-  li.append(code);
-  li._preview = code;
-  li._seq = ++rowSeq;
-  setPreview(li, preview);
-  el.stream.insertBefore(li, [...el.stream.children].find((r) => ahead(li, r)) || null);
-  // ponytail: under "priority" the trim drops the lowest-ranked rows, not the oldest.
-  while (el.stream.children.length > MAX_ROWS) el.stream.lastElementChild.remove();
-  if (key) rows.set(key, li);
-  countStream();
-  return li;
-}
-
-/* A row from a cockpit terminal (a notice, an approval) is seen once that terminal is on screen,
-   on the page shown and the window in view; its row fades (style.css .seen).
-   The newest one seen per terminal is kept: a reload of the page (a window
-   restart) replays the feed, and the replay would bring those rows back lit
-   until each tab was shown again. A closed window hides the page, which
-   `visibilityState` reports, so nothing is seen while it is closed. */
-const TERMINAL_SEEN = "hai.activity.terminal-seen";
-const terminalSeenAt = () => { try { return JSON.parse(localStorage.getItem(TERMINAL_SEEN)) || {}; } catch { return {}; } };
-function terminalSeen() {
-  const screen = document.getElementById("terminal-screen");
-  const name = screen?.dataset.tab;
-  if (!name || document.visibilityState !== "visible" || !screen.checkVisibility?.()) return;
-  let newest = 0;
-  for (const li of el.stream.querySelectorAll(".row:not(.seen)")) {
-    if (li._terminal === name) {
-      li.classList.add("seen");
-      newest = Math.max(newest, li._key || 0);
-    }
-  }
-  showTopNotice();
-  const map = terminalSeenAt();
-  if (newest > (map[name] || 0)) {
-    map[name] = newest;
-    try { localStorage.setItem(TERMINAL_SEEN, JSON.stringify(map)); } catch { /* private mode: this load only */ }
-  }
-}
-for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
-  document.addEventListener(type, terminalSeen);
-}
-/** Ties a row to the terminal it came from; already seen if that terminal was shown since. */
-function fromTerminal(row, terminal, ts) {
-  if (!terminal) return row;
-  Object.assign(row, { _terminal: terminal, _key: ts });
-  if (ts <= (terminalSeenAt()[terminal] || 0)) row.classList.add("seen");
-  terminalSeen();
-  if (streamSort === "unread") sortStream(); // placed before it could count as unread
-  return row;
-}
-/* An approval's terminal by its id: resolving one deletes it from the
-   model, and its resolved row still came from that terminal. */
-const approvalTerminal = new Map();
-let lastNotice = null; // the newest notice row, which the next one from the same sender joins
-
-/** The row keeps the whole text; the line shows it capped, an open row in full. */
-function setPreview(li, v) {
-  li._full = text(v);
-  li._preview.textContent = li.classList.contains("open") ? li._full : clip(li._full, ROW_CAP);
-}
-
-// A click opens the row onto its whole text and closes it again. A click that
-// ends a text selection is a copy, not a toggle; a double-click is what leads
-// somewhere (below), and its second click toggles nothing.
-el.stream.addEventListener("click", (e) => {
-  const li = e.target.closest(".row");
-  if (!li || e.detail > 1 || String(getSelection())) return;
-  // A notice clicked is read. Through the gateway (key only, so the sending app is
-  // not clicked too): a reload of the page replays the feed, and the replay
-  // of notification.seen is what keeps the row dim.
-  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
-    li.classList.add("seen");
-    showTopNotice();
-    if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
-    else if (li._key) link.send({ type: "notification.open", key: li._key });
-  }
-  // One row open at a time: opening this one closes the last.
-  for (const other of el.stream.querySelectorAll(".row.open")) {
-    if (other !== li) { other.classList.remove("open"); setPreview(other, other._full); }
-  }
-  li.classList.toggle("open");
-  setPreview(li, li._full);
-});
-
-/* The panel a row of each kind leads to when nothing more exact is known: a
-   reply is in the chat, a panel or page where it was drawn, an approval in its
-   list, a run in the ledger. A notice names its own (gateway `_announce`). */
-const KIND_OPENS = { say: "talk", panel: "panels", page: "page", approval: "approvals", run: "ledger" };
-
-// A double-click opens where the row came from, as a click on its popup card does.
-el.stream.addEventListener("dblclick", (e) => {
-  const li = e.target.closest(".row");
-  if (!li) return;
-  getSelection().removeAllRanges(); // the word a double-click selects is not a copy
-  const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
-  if (li._terminal) window.openTerminal?.(li._terminal);
-  else if (li._cinny) window.openMessages?.(li._cinny);
-  else if (li._action && li._nid && link.isOpen()) {
-    link.send({ type: "notification.open", key: li._key, id: li._nid });
-  } else if (opens) {
-    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
-    if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
-    // The reply itself, not the end of the chat: it may be several turns back.
-    if (li.dataset.kind === "say") msgNodes.get(li._msg)?.scrollIntoView({ block: "nearest" });
-  }
-});
-
-function sortStream() {
-  const btn = $("stream-sort");
-  btn.textContent = streamSort === "time" ? "newest" : streamSort;
-  btn.setAttribute("aria-pressed", String(streamSort !== "time"));
-  el.stream.append(...[...el.stream.children].sort((a, b) => (ahead(a, b) ? -1 : 1)));
-}
-// A row turning seen while sorted by unread drops below the ones still unread.
-new MutationObserver(() => { if (streamSort === "unread") sortStream(); })
-  .observe(el.stream, { subtree: true, attributeFilter: ["class"] });
-$("stream-sort").addEventListener("click", () => {
-  streamSort = SORTS[(SORTS.indexOf(streamSort) + 1) % SORTS.length];
-  try { localStorage.setItem(STREAM_SORT, streamSort); } catch { /* private mode: this session only */ }
-  sortStream();
-});
-sortStream();
-
-function amend(key, extra, cls) {
-  const li = rows.get(key);
-  if (!li) return null;
-  if (extra !== undefined) setPreview(li, extra);
-  if (cls) li.classList.add(cls);
-  return li;
 }
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
@@ -982,84 +747,9 @@ function custom(ev) {
       microphone.toggle();
     }
   } else if (ev.name === "notification.seen") {
-    // One notice let go: its card clicked (key) or closed by its app (id).
-    // "before" is only this page on screen, which is not having read a row.
-    for (const li of el.stream.querySelectorAll(".kind-notice")) {
-      // A daemon id counts from 1 again after a restart: only this run's rows carry it.
-      if ((value.id && li._nid === value.id && li._thread === ev.threadId)
-          || (value.key && li._key === value.key)
-          || value.keys?.includes(li._key)) li.classList.add("seen");
-    }
-    showTopNotice();
+    notificationSeen(value, ev);
   } else if (ev.name === "notification") {
-    /* The engine's push channel: a message the system chose to send, rather
-       than a reply to a turn. It reached this page already and matched no
-       branch here, so it went nowhere — the dock is where it belongs. */
-    // A summary that only repeats the app name ("Claude Code") says nothing
-    // the label column doesn't already.
-    const summary = value.summary === value.app && value.body ? "" : value.summary;
-    const said = [summary, value.body].filter(Boolean).join(" — ");
-    const rank = value.importance ?? 1;
-    // An app that sends the same notice again (a device plugged, a site nagging
-    // every second) gets one row, the newest, not one per send.
-    const same = `${value.app || "hai"}\n${said}`;
-    /* A run of notices from one sender (a messenger's summary is the person or
-       the room) is one row, newest text first, until a notice from anyone else
-       lands; the run's keys ride along so a click reads all of them. */
-    const group = `${value.app || "hai"}\n${value.summary || ""}\n${value.terminal || ""}`;
-    const run = lastNotice?.isConnected && lastNotice._group === group ? lastNotice : null;
-    const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
-    const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
-    run?.remove();
-    for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
-    const shown = bodies.length > 1
-      ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
-    const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
-    lastNotice = row;
-    const sender = value.message ? "message" : value.terminal ? "terminal" : "notice";
-    const tag = row.querySelector(".tag");
-    row.dataset.notice = sender;
-    tag.innerHTML = NOTICE_ICON[sender][1];
-    // The icon stands for the app: its name is on hover (style.css hides the label).
-    tag.title = `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
-    tag.setAttribute("aria-label", tag.title);
-    countStream();
-    // A run's row is never a repeat to drop: that would take its earlier messages with it.
-    Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
-      _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
-      _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
-      _quiet: !!value.quiet });
-    fromTerminal(row, value.terminal, ev.timestamp);
-    showTopNotice(!value.quiet && !row.classList.contains("seen"));
-    /* Claude Code holding a peer session's message: a question with no hook
-       behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
-       terminal, and the gateway answers it with keys into that pane. Only a
-       traced terminal gets one — anywhere else there is no pane to answer. */
-    if (value.terminal && value.app === "Claude Code" && String(value.body).includes(HELD_NOTICE)) {
-      model.approvals.set(`held:${value.terminal}`, {
-        action: "Held message from another session",
-        payload: { agent: `Claude Code · ${value.terminal}` },
-        detail: "Deliver it to that session's Claude?",
-        held: value.terminal,
-      });
-      renderApprovals();
-    }
-    // What a double-click opens (the stream's dblclick handler), as the toast
-    // beside the orb does: the terminal it was sent from, Messages on that
-    // message, or else the app itself when it takes a click.
-    if (value.terminal) row.title = `Double-click to open ${value.terminal}`;
-    // A Messages notice from before routes were sent (9227d8c) opens Messages unchosen.
-    if (value.cinny || value.app === "Messages") {
-      row._cinny = value.cinny || "/home/";
-      row.title = "Double-click to open in Messages";
-    } else if (!value.terminal && value.action) {
-      row._action = value.action;
-      row.title = `Double-click to open ${value.app || "it"}`;
-    } else if (!value.terminal && value.open) {
-      row._open = value.open;
-      row.title = "Double-click to open it";
-    }
-    if (row.title) row.classList.add("to-terminal");
+    notificationRead(value, ev);
   } else if (ev.name === "models.list") {
     modelsList(value);
   } else if (ev.name === "session.list") {

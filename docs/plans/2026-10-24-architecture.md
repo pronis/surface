@@ -185,6 +185,18 @@ most code that runs live and gains only testability.
   re-exported, so a stale patch on `terminal` raises instead of patching a
   dead alias. Gate all OK (1389 passed, 1 skipped); the unit restarted clean
   and the six live tmux sessions survived it.
+- 3b: done (`fea8aba`, merged `--no-ff` from a worktree). `hai_window.py` is
+  903 lines; `window/{placement,pages,cards,messages}.py` are 353, 289, 337
+  and 252, and `window/shared.py` (613) holds `WindowState` and the pure
+  helpers, re-exported by `hai_window` for the tests and `selftest.py`. The
+  closure had no `nonlocal`: its shared dicts are `WindowState` fields.
+  `main()` builds the four objects, assigns their cross-references as
+  attributes before `show_all()`, and starts the Hyprland fullscreen thread
+  after that wiring. Gate: every leg OK, 1389 passed, 1 skipped (the closing
+  line was a dirty-tree FAIL on sandbox stub files under `.claude/`, not
+  code). `hai-window.service` restarted clean at 10:00 on 2026-10-25. Not
+  verified live: the Hyprland-only placement paths, which only the other box
+  runs.
 - S: done. `sh -c '...'` stays allowed: the help page documents it for pipes
   and static pages and the socket test freezes one; only a shell with no
   `-c` script (`bash`, `zsh -l`, `sh -i`) is gated.

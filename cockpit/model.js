@@ -1,0 +1,129 @@
+/* What the cockpit's panels share: the query parameters, the limits, the page's
+   elements (`el`), the state they all draw from (`model`) and the small helpers
+   several of them use. Nothing here talks to the socket or draws a panel. */
+
+export const qs = new URLSearchParams(location.search);
+export const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
+export const DOCTOR = qs.get("doctor") || "doctor/last.json";
+export const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
+export const PREVIEW = 140;
+// A closed activity row holds this much of its text (one line shows of it);
+// clicking the row shows the rest, wrapped.
+export const ROW_CAP = 300;
+export const MAX_ROWS = 300;
+export const MAX_SENSES = 50;
+export const MAX_RUNS = 200;
+export const MAX_CHAT = 40; // messages a turn carries as context; the gateway's snapshot is the whole transcript
+export const MAX_PANELS = 20;
+export const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
+
+export const $ = (id) => document.getElementById(id);
+export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCount: $("stream-count"),
+  approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
+  approvalNotices: $("approval-notices"),
+  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
+  avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
+  panels: $("panels"), panelsCount: $("panels-count"),
+  replaySession: $("replay-session"), replayLoad: $("replay-load"),
+  replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
+  replayEvent: $("replay-event"),
+  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
+  transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
+  composeMic: $("compose-mic"), composeMode: $("compose-mode"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
+  headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
+  dockDoing: $("dock-doing"), dockSay: $("dock-say"),
+  page: $("page"),
+  trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
+  trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
+  trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
+  trustAgents: $("trust-agents"), trustDay: $("trust-day"),
+  trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
+  trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
+  trustSubLimit: $("trust-sub-limit") };
+
+export const model = {
+  state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
+  runs: new Map(),       // runId -> ledger row
+  approvals: new Map(),  // approvalId -> request payload
+  answering: new Set(),  // approvalIds answered here and not yet resolved: their buttons stay dead
+  senses: [],            // Spec 2's ingest contract, triaged, most recent first
+  panels: [],            // a2ui.panel values, most recent first
+  page: null,            // a2ui.page value, the one authored dashboard page (PAGE_FORMAT.md)
+  catalog: {},           // the a2ui component catalog, once loaded
+  doctor: null,
+  setup: null,        // machine/install/setup_state.py's verdict, relayed by the gateway
+  setupTicked: new Set(), // engine-config keys ticked on the setup card, not yet sent
+  setupCompanions: new Set(), // companion app ids ticked on the card, not yet sent
+  setupNote: "",      // the last add's outcome, shown on the card
+  // A finished install run or add, said on the card even when nothing is short
+  // any more — the card otherwise hides itself at the very moment it worked.
+  // "pending" while the re-check the install tab's end triggered is in flight.
+  setupDone: null,
+  dialNote: "",       // a dial click the box refused or only half made
+  // The three facts the title's dot is: what the socket is, what is impaired,
+  // which installer steps are short. Derived, kept here so renderLight() reads
+  // them without re-deriving what the two renderers above already have.
+  impaired: [],
+  setupShort: [],
+  // The signature of the short steps last dismissed from the card, or null.
+  // In memory only, never persisted: a reload (or the always-on window
+  // swapping back from the orb) starts undismissed, which is what keeps a
+  // real unfinished install from going quiet forever rather than just for
+  // the rest of this page's life.
+  setupDismissed: null,
+  link: "connecting",
+  history: [],           // past coding-agent sessions, listed by transcripts.py
+  historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
+  historyOrder: "used",  // or "started": the button beside the count flips it
+  replaySessions: [],    // R8: past sessions the gateway's log can replay
+  replayEvents: [],      // the loaded session's full logged sequence
+  chatMessages: [],      // {role, content} sent back on the next turn, for context
+  models: null,          // what may answer: local GGUFs, cloud routes, and the pick
+};
+
+// Diagnostics/test hook, same spirit as the avatar's window.__avatar: read-only
+// access to client state from outside, for the gate's browser to assert on.
+window.__cockpit = model;
+
+export const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
+export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
+export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)
+  .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+export function node(tag, cls, txt) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (txt !== undefined) n.textContent = txt;
+  return n;
+}
+
+/** JSON Patch (RFC 6902) add/replace/remove — the subset STATE_DELTA carries. */
+export function applyPatch(target, patch) {
+  for (const op of patch || []) {
+    const parts = String(op.path || "").split("/").slice(1)
+      .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+    if (!parts.length) continue;
+    let cursor = target;
+    for (const part of parts.slice(0, -1)) {
+      if (typeof cursor[part] !== "object" || cursor[part] === null) cursor[part] = {};
+      cursor = cursor[part];
+    }
+    const key = parts[parts.length - 1];
+    if (op.op === "remove") delete cursor[key];
+    else cursor[key] = op.value;
+  }
+}
+
+export function tokensOf(result) {
+  const t = result.tokens ?? result.usage;
+  if (typeof t === "number") return t;
+  if (t && typeof t === "object") {
+    const summed = (t.prompt_tokens || 0) + (t.completion_tokens || 0);
+    return t.total_tokens ?? t.total ?? (summed || null);
+  }
+  return null;
+}
+
+export const svg = (d) => `<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor"`
+  + ` stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${d}"/></svg>`;

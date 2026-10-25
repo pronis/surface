@@ -32,7 +32,7 @@ something page JSON can invent.** This is the safety property, stated plainly
 so the ceiling is honest: the model never gets to run code, only to select
 from a fixed, reviewed vocabulary of tag/class/prop rules. If a dashboard
 needs a component that doesn't exist yet, that's a small PR against the
-catalog and `a2uiNode` in `app.js` — never a workaround in the page JSON.
+catalog and `a2uiNode` in `a2ui.js` — never a workaround in the page JSON.
 
 Today's page-shaped entries: `page`, `section`, `statRow`, `stat`, plus
 everything panels already use (`list`, `text`, `heading`, `claim`, `badge`,
@@ -60,7 +60,7 @@ fumble the JSON. None of these ever blank the page or throw:
   isn't an array — renders as a placeholder rather than throwing; the tree
   walk keeps going past it.
 
-`a2uiNode` (`cockpit/app.js`) wraps every node in a `try`/`catch` as a last
+`a2uiNode` (`cockpit/a2ui.js`) wraps every node in a `try`/`catch` as a last
 line of defense beyond those three checks, so nothing this format cannot
 anticipate can still blank the page.
 

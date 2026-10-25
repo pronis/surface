@@ -1,0 +1,152 @@
+/* Approvals (R1): the cards, the notices beside them, and the answer back. */
+
+import { clip, el, model, node } from "./model.js";
+import { link } from "./wire.js";
+import { approvalTerminal, fromTerminal, pushRow, rows, setPreview } from "./stream.js";
+
+// -- approvals (R1) ---------------------------------------------------------
+
+export function approvalId(value) {
+  return String(value.approval_id ?? value.id ?? value.action_id ?? "");
+}
+
+// `/v1/approvals/pending` nests the tool, the agent and the arguments inside
+// `payload`, and leaves `description` at the top; read payload first, or every
+// row reads "action".
+export function approvalWhat(value, fallback) {
+  const payload = value.payload || {};
+  return payload.tool || value.tool || payload.action || value.action
+    || value.capability || value.summary || value.description || fallback;
+}
+
+/** One pending approval as a card with its Approve and Deny, the same card in
+    the panel and in #notify-stack. */
+function approvalCard(id, value) {
+  const card = node("div", "approval");
+  card.dataset.approval = id;
+  const payload = value.payload || {};
+  card.append(node("h3", null, String(approvalWhat(value, "action"))));
+  const who = payload.agent || value.agent_name || value.agent || value.agent_id;
+  const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
+  card.append(meta);
+  const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
+  if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
+  const buttons = node("div", "buttons");
+  const answered = model.answering.has(id);
+  card.classList.toggle("answered", answered);
+  for (const decision of ["approve", "deny"]) {
+    const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
+    b.dataset.decision = decision;
+    b.disabled = answered;
+    // Clicked, never focused: the card goes the moment it is answered, and the
+    // focus it took would fall to <body> with it — out of the terminal the
+    // owner was typing in, and freeing Escape to shrink the window.
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => answer(id, decision);
+    buttons.append(b);
+  }
+  card.append(buttons);
+  return card;
+}
+
+export function renderApprovals() {
+  el.approvals.replaceChildren();
+  el.approvalsCount.textContent = model.approvals.size;
+  el.approvalsCount.classList.toggle("hot", model.approvals.size > 0);
+  if (!model.approvals.size) el.approvals.append(node("p", "empty", "Nothing waiting."));
+  for (const [id, value] of model.approvals) el.approvals.append(approvalCard(id, value));
+  renderApprovalNotices();
+}
+
+/* A parked call is a question an agent is waiting on, so on a page without the
+   approvals panel (coding, research, board) it floats in #notify-stack under
+   the header. The orb's own Approve/Deny card cannot stand in: hai_window.py
+   draws it only at the orb's size, and this page replaces the avatar page that
+   feeds it. Newest first: an older row is usually one its agent already gave up
+   waiting on (omp_hook.js's APPROVAL_WAIT_MS), still answerable for its retry.
+   On a page that carries the panel the panel is the answer, and a second copy
+   would sit over it. */
+const NOTICE_APPROVALS_MAX = 3;
+// What Claude Code's `permission_prompt` notification says for a held peer message.
+export const HELD_NOTICE = "A message from another session needs your approval";
+
+function renderApprovalNotices() {
+  const panel = el.approvals.closest("[data-surface]");
+  const waiting = panel && !panel.hidden ? [] : [...model.approvals].reverse();
+  el.approvalNotices.replaceChildren(
+    ...waiting.slice(0, NOTICE_APPROVALS_MAX).map(([id, value]) => approvalCard(id, value)));
+  if (waiting.length > NOTICE_APPROVALS_MAX) {
+    el.approvalNotices.append(node("p", "more", `${waiting.length - NOTICE_APPROVALS_MAX} more waiting`));
+  }
+}
+
+// layout.js announces every page it shows, which is when the panel comes and goes.
+document.addEventListener("hai:layout", renderApprovalNotices);
+
+/** The answer is not an AG-UI event: the gateway POSTs it to
+    /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —
+    so the page never holds the upstream key. */
+function answer(id, decision) {
+  if (!link.isOpen()) return;
+  model.answering.add(id);
+  renderApprovals();
+  const held = model.approvals.get(id)?.held;
+  link.send(held ? { type: "held.answer", terminal: held, decision }
+                 : { type: "approval", id, decision });
+}
+
+/* What became of a request lands on the request's own row, which turns green
+   once resolved: the request and its answer are one line to read, not two.
+   A request that fell off the feed (or came before this page) gets a row here. */
+function approvalOutcome(id, what, outcome, ts, resolved) {
+  let li = rows.get("approval:" + id);
+  if (li?.isConnected) setPreview(li, [outcome, li._asked].filter(Boolean).join(" · "));
+  else li = fromTerminal(pushRow("approval", what, outcome, ts, "approval:" + id), approvalTerminal.get(id), ts);
+  li.classList.toggle("resolved", resolved);
+  li.querySelector(".tag").title = resolved ? "approval, resolved" : "approval";
+}
+
+export function approvalRequested(value, ev) {
+  const id = approvalId(value);
+  model.approvals.set(id, value);
+  if (value.terminal) approvalTerminal.set(id, value.terminal);
+  renderApprovals();
+  const asked = fromTerminal(pushRow("approval", approvalWhat(value, id),
+          (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp,
+          "approval:" + id),
+    value.terminal, ev.timestamp);
+  asked._asked = asked._full;
+}
+
+export function approvalResolved(value, ev) {
+  const id = approvalId(value);
+  model.approvals.delete(id);
+  model.answering.delete(id);
+  renderApprovals();
+  approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
+}
+
+export function heldAnswered(value, ev) {
+  if (value.error) {
+    model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));
+    renderApprovals();
+    pushRow("error", "held message", value.error, ev.timestamp);
+    return;
+  }
+  const id = `held:${value.terminal}`;
+  model.approvals.delete(id);
+  model.answering.delete(id);
+  renderApprovals();
+  // Not answered here: the dialog had already gone (answered in the pane,
+  // or a newer one replaced it), so the terminal is where to look.
+  if (!value.ok) window.openTerminal?.(value.terminal);
+  fromTerminal(pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp),
+    value.terminal, ev.timestamp);
+}
+
+export function approvalFailed(value, ev) {
+  const id = approvalId(value);
+  model.answering.delete(id);
+  renderApprovals();
+  approvalOutcome(id, id, "retry: " + (value.reason || "failed"), ev.timestamp, false);
+}

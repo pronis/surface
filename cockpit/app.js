@@ -34,8 +34,7 @@ import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
-import { qs, GATEWAY, CATALOG, MAX_SENSES, MAX_CHAT, MAX_PANELS, $, el, model, text, node, applyPatch,
-  tokensOf } from "./model.js";
+import { qs, GATEWAY, CATALOG, MAX_CHAT, MAX_PANELS, $, el, model, text, node, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
@@ -50,6 +49,7 @@ import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } f
 import { renderTailnet } from "./tailnet.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
 import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } from "./stream.js";
+import { renderSenses, senseMessage } from "./senses.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -83,24 +83,6 @@ async function loadCatalog() {
   // An a2ui.page CUSTOM frame can arrive over the socket before this fetch
   // resolves and render against an empty catalog; re-render now it's in.
   renderPage();
-}
-
-// -- senses feed (Spec 2's ingest contract, triaged) -------------------------
-
-function renderSenses() {
-  el.senses.replaceChildren();
-  el.sensesCount.textContent = model.senses.length;
-  for (const row of model.senses) {
-    const tr = node("tr", "decision-" + (row.decision || "unknown"));
-    tr.append(
-      node("td", null, row.source ?? "—"),
-      node("td", null, row.kind ?? "—"),
-      node("td", null, typeof row.urgency === "number" ? row.urgency.toFixed(2) : "—"),
-      node("td", "decision", row.decision ?? "—"),
-      node("td", "reason", row.reason ?? ""),
-    );
-    el.senses.append(tr);
-  }
 }
 
 // -- a2ui panels (Spec 1's generative-panel channel) -------------------------
@@ -626,13 +608,7 @@ function custom(ev) {
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
-    pushRow("sense", value.source || value.channel || "channel", value.reason ?? value.text ?? value.body ?? value, ev.timestamp);
-    model.senses.unshift({
-      source: value.source, kind: value.kind, urgency: value.urgency,
-      decision: value.decision, reason: value.reason,
-    });
-    model.senses.length = Math.min(model.senses.length, MAX_SENSES);
-    renderSenses();
+    senseMessage(value, ev);
   } else if (ev.name === "dial.saved") {
     dialSaved(value);
   } else if (ev.name === "subscription.saved") {

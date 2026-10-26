@@ -1,7 +1,7 @@
 import sqlite3
 import subprocess
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -159,6 +159,38 @@ def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
     # The page records the conflict as its base; the second save replaces it.
     day.save("From the page, longer.", base="Fixed in Obsidian.", now=NOW)
     assert "## Journal · 21:30\n\nFrom the page, longer.\n\n## The day" in note.read_text()
+
+
+def test_an_earlier_days_journal_is_edited_and_its_machine_part_kept(quiet_day, monkeypatch):
+    from hai_surface.handlers.pages import save_journal
+
+    today = date.today()
+    written = datetime.combine(today, datetime.min.time()).replace(hour=9, minute=5).astimezone()
+    monkeypatch.setattr(day, "_written", lambda: written)
+    past, older = (today - timedelta(days=1)).isoformat(), (today - timedelta(days=2)).isoformat()
+    quiet_day.mkdir()
+    note = quiet_day / f"{past}.md"
+    note.write_text("## Journal · 22:00\n\nTired.\n\n## The day · 22:00\n\n- Kept.\n\n"
+                    "## Reflection #llmwritten · 22:00\n\nThat night's.\n")
+    answer = save_journal(None, None, "Tired.\nThen a walk.", "Tired.", date=past)
+    assert answer == {"note": f"{past}.md", "created": False}
+    # Only the journal moved, stamped with the day it was written on.
+    assert note.read_text() == (f"## Journal · {written:%-d %b} 09:05\n\nTired.\nThen a walk.\n\n"
+                                "## The day · 22:00\n\n- Kept.\n\n"
+                                "## Reflection #llmwritten · 22:00\n\nThat night's.\n")
+    # Edited in Obsidian since the page read it: left alone, as today's note is.
+    assert save_journal(None, None, "Overwrite.", "Tired.", date=past) == \
+        {"note": f"{past}.md", "conflict": "Tired.\nThen a walk."}
+    # A day with no note gets one with the owner's words and that day's facts, never
+    # today's reflection.
+    assert save_journal(None, None, "Forgot to write.", "", date=older) == \
+        {"note": f"{older}.md", "created": True}
+    made = (quiet_day / f"{older}.md").read_text()
+    assert "Forgot to write." in made and "## The day" in made and "Reflection" not in made
+    with pytest.raises(ValueError, match="objective"):
+        save_journal(None, None, "Aim.", "", section="objective", date=past)
+    with pytest.raises(ValueError, match="future"):
+        save_journal(None, None, "Later.", "", date=(today + timedelta(days=1)).isoformat())
 
 
 def test_a_note_with_its_journal_last_is_rewritten_journal_first(quiet_day):

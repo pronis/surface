@@ -187,7 +187,8 @@ async def on_journal_save(
     await gw.private(connection, "journal.saved",
                        lambda: save_journal(gw, client, message.get("text"),
                                                          message.get("base", ""),
-                                                         message.get("section")))
+                                                         message.get("section"),
+                                                         message.get("date")))
 
 
 @handles("tailnet")
@@ -297,9 +298,15 @@ def rank_mail(gw, client):
     return brief.important(token_for(gw.config.tokens, SURFACE))
 
 
-def save_journal(gw, client, text, base="", section=None):
+def save_journal(gw, client, text, base="", section=None, date=None):
     if not isinstance(text, str) or not isinstance(base, str):
         raise ValueError("journal.save needs a text and its base")
+    if past := day.parse_date(date):
+        # An earlier day's journal: that note alone, with that day's facts and
+        # never today's reflection; its objective was the morning's and stays.
+        if section not in (None, "journal"):
+            raise ValueError("only an earlier day's journal can be edited, not its objective")
+        return day.save(text, base, now=day.noon(past))
     if section == "objective":
         return day.save_objective(text, base)
     if section not in (None, "journal"):

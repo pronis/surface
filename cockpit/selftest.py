@@ -690,6 +690,8 @@ DAY_VIEW = {
     "journal": {"on": True, "written": False, "text": ""},
 }
 JOURNAL_SAVES: list[str] = []
+#: The saves it was asked for into an earlier day's note, whole ({text, base, date}).
+PAST_JOURNAL_SAVES: list[dict] = []
 #: The texts it asked to save as the day's objective, the morning's section.
 OBJECTIVE_SAVES: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
@@ -1496,6 +1498,12 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "brief.read",
                          "value": {**BRIEF[message["part"]], "text": message["text"],
                                    "date": time.strftime("%Y-%m-%d")}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "journal.save" and message.get("date"):
+                PAST_JOURNAL_SAVES.append(message)
+                reply = {"type": "CUSTOM", "name": "journal.saved",
+                         "value": {"note": f"{message['date']}.md", "created": False}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "journal.save":
@@ -5677,7 +5685,8 @@ def main() -> int:
                      5)
         if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
                 or past["direction_shown"] or past["buttons"] or past["mail_shown"]
-                or past["note"] != PAST_NOTE or not past["read_only"] or past["hint"]
+                or past["note"] != PAST_NOTE or past["read_only"]
+                or past["hint"] != "Add to that day's journal"
                 or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
                 or past["agenda"] != ["Past standup"]):
             return fail(f"previous did not show yesterday as it was stored: {past}")
@@ -5686,6 +5695,22 @@ def main() -> int:
             return fail(f"the page does not say which day it is on: {past['label']!r}")
         if PAST_TEXT in past["kept"] or PAST_NOTE in past["kept"] or "past: one" in past["kept"]:
             return fail("an earlier day was written into the page's same-day copy")
+        # That day's journal takes a line on its own note, and none of it reaches today's draft.
+        added = PAST_NOTE + "\nA walk after."
+        cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
+                     f" t.value = {json.dumps(added)}; t.dispatchEvent(new Event('input'));"
+                     " t.dispatchEvent(new Event('blur')); })()")
+        edited = until(lambda: cdp.evaluate(
+            "[document.getElementById('journal-status').textContent,"
+            " Object.keys(localStorage).filter((k) => k.startsWith('hai.journal.'))"
+            "  .map((k) => localStorage.getItem(k)).join('')]"),
+            lambda v: v[0].startswith("Saved"), 5)
+        if (PAST_JOURNAL_SAVES != [{"type": "journal.save", "text": added, "base": PAST_NOTE,
+                                    "date": YESTERDAY}]
+                or edited[0] != f"Saved to {YESTERDAY}.md in the Daily Journal."
+                or "A walk after." in edited[1]):
+            return fail(f"an earlier day's journal edit did not reach that day's note alone: "
+                        f"{PAST_JOURNAL_SAVES} {edited}")
         cdp.evaluate("document.getElementById('day-prev').click()")
         gone = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]

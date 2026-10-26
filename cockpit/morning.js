@@ -1132,9 +1132,16 @@ function renderBrief() {
   const commits = lastDay.commits.reduce((n, r) => n + r.subjects.length, 0);
   if (commits) parts.push(`${commits} commits across ${lastDay.commits.length} repositories`);
   $("dawn-brief").textContent = parts.length ? `${parts.join(", ")}.` : "A quiet day, by what the box saw.";
-  if (!lastDay.journal.on) {
-    $("journal-status").textContent = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
-  }
+  showJournalOn(lastDay.journal.on);
+}
+
+const JOURNAL_OFF = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
+
+// Every read says whether the journal is on: a server restarted with it set clears the line.
+function showJournalOn(on) {
+  const status = $("journal-status");
+  if (!on) status.textContent = JOURNAL_OFF;
+  else if (status.textContent === JOURNAL_OFF) status.textContent = "";
 }
 
 // A repository's agent cost (day.priced), each source in its own look: only the
@@ -1415,9 +1422,7 @@ export function morningRead(value) {
   renderWeather(value.weather);
   if (value.objective && boxSection === "objective" && !viewDate) {
     fillBox(value.objective.text);
-    if (!value.objective.on) {
-      $("journal-status").textContent = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
-    }
+    showJournalOn(value.objective.on);
   }
   renderBrief();
   if (lastDay) renderDay(lastDay);

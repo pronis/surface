@@ -5384,6 +5384,15 @@ def main() -> int:
         # The evening: pinning the phase turns the same page over within a
         # tick — the day in the mail panel's place, the brief summing it, and a
         # journal entry reaching the gateway as typed.
+        # A server restarted with the journal on clears the page's "off" line.
+        journal_on = cdp.evaluate(
+            f"import('./morning.js').then(m => {{ const v = {json.dumps(MORNING_VIEW)};"
+            " m.morningRead({...v, objective: {on: false, text: ''}});"
+            " const off = document.getElementById('journal-status').textContent;"
+            " m.morningRead({...v, objective: {on: true, text: ''}});"
+            " return [off, document.getElementById('journal-status').textContent]; })")
+        if not journal_on or not journal_on[0].startswith("The journal is off") or journal_on[1]:
+            return fail(f"the journal's off line outlived the server turning it on: {journal_on}")
         # Before 17:00 the same box takes the day's objective, its own section.
         aim = "Ship the objective box."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"

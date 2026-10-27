@@ -24,6 +24,9 @@ CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "HAI_JOB_MODEL"
 ASK_TIMEOUT_S = 300.0
 LOCAL_MODEL = "hai-local"
+# hai-context records it on the exchange, so the bar's GPU label can say which caller is
+# using the model; the cloud ledger reads the same header.
+TASK_HEADER = "x-hai-task"
 
 
 class AskError(RuntimeError):
@@ -78,7 +81,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         return str(answer["text"])
     response = httpx.post(
         f"{CONTEXT_URL}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent},
         json={
             "model": LOCAL_MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],

@@ -609,7 +609,8 @@ async def local_frames(
         "stream": False,
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}",
+               llm.TASK_HEADER: "chat"}
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
                                      headers=headers)

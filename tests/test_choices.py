@@ -150,10 +150,12 @@ def test_the_pick_survives_a_restart_and_a_broken_file_is_loud():
 class Posted:
     def __init__(self, monkeypatch):
         self.bodies: list[dict] = []
+        self.headers: list[dict] = []
         monkeypatch.setattr(llm.httpx, "post", self.post)
 
     def post(self, url, *, headers, json, timeout):  # noqa: A002 - httpx's own name
         self.bodies.append(json)
+        self.headers.append(headers)
         return httpx.Response(200, json={"choices": [{"message": {"content": "local answer"}}]},
                               request=httpx.Request("POST", url))
 
@@ -169,6 +171,15 @@ def test_with_no_choice_the_request_is_the_local_one_with_its_tuning(monkeypatch
 
     assert complete(settings=True) == "local answer"
     assert posted.bodies[0]["model"] == "hai-local" and posted.bodies[0]["frequency_penalty"] == 0.6
+    assert posted.headers[0][llm.TASK_HEADER] == "surface"
+
+
+def test_the_local_request_names_its_caller_as_the_task(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    posted = Posted(monkeypatch)
+
+    complete(parent="inbox")
+    assert posted.headers[0][llm.TASK_HEADER] == "inbox"
 
 
 def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):

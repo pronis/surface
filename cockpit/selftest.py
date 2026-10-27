@@ -215,6 +215,15 @@ TRANSCRIPT_DELETE_ASKS: list[dict] = []
 TRANSCRIPT_SAVED: list[str] = []
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
+#: The terminal row's save button beside stop, and the past session's saved star.
+SAVE_STATE = (
+    "(() => { const b = document.getElementById('terminal-save');"
+    " const s = document.getElementById('terminal-stop');"
+    " const r = b.getBoundingClientRect(), q = s.getBoundingClientRect();"
+    " return {text: b.textContent, disabled: b.disabled, hidden: b.hidden,"
+    "  left: r.right <= q.left, sameHeight: Math.abs(r.height - q.height) < 1,"
+    "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b,"
+    "  star: !!document.querySelector('#history .session-saved')}; })()")
 HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
                 ".map(r => [r.classList.contains('subagent'),"
                 " r.querySelector('.session-title').textContent])")
@@ -6567,17 +6576,11 @@ def main() -> int:
                                 f"{TERMINAL_LAUNCH_MSGS}, active {jumped}")
                 # Save, left of stop, marks the conversation in the shown tab; the
                 # past session's row gets its star, and the saved filter asks for it.
-                SAVE_STATE = ("(() => { const b = document.getElementById('terminal-save');"
-                              " const s = document.getElementById('terminal-stop');"
-                              " const r = b.getBoundingClientRect(), q = s.getBoundingClientRect();"
-                              " return {text: b.textContent, disabled: b.disabled, hidden: b.hidden,"
-                              "  left: r.right <= q.left, sameHeight: Math.abs(r.height - q.height) < 1,"
-                              "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b,"
-                              "  star: !!document.querySelector('#history .session-saved')}; })()")
                 saving_before = until(lambda: cdp.evaluate(SAVE_STATE),
                                lambda v: v["disabled"] is False, 5)
-                if saving_before != {"text": "save", "disabled": False, "hidden": False, "left": True,
-                              "sameHeight": True, "hit": True, "star": False}:
+                if saving_before != {"text": "save", "disabled": False, "hidden": False,
+                                     "left": True, "sameHeight": True, "hit": True,
+                                     "star": False}:
                     return fail(f"the save button is not usable left of stop: {saving_before}")
                 # Tabs wrapping onto two lines must not stretch save and stop with them.
                 wrapped = cdp.evaluate(
@@ -6592,25 +6595,34 @@ def main() -> int:
                         and abs(wrapped["save"] - wrapped["tab"]) < 1
                         and abs(wrapped["stop"] - wrapped["tab"]) < 1):
                     return fail(f"wrapped tabs stretched save or stop: {wrapped}")
+                # The first click only arms, like stop; the second saves and ends the tab.
                 cdp.evaluate("document.getElementById('terminal-save').click()")
-                saving_after = until(lambda: cdp.evaluate(SAVE_STATE),
-                              lambda v: v["text"] == "saved" and v["star"], 5)
-                if TRANSCRIPT_SAVED != ["f8503e97"] or not (saving_after["star"] and saving_after["text"] == "saved"):
-                    return fail(f"saving did not mark the session: {TRANSCRIPT_SAVED} {saving_after}")
+                saving_armed = cdp.evaluate(SAVE_STATE)
+                if saving_armed["text"] != "save and stop?" or TRANSCRIPT_SAVED:
+                    return fail(f"the first click on save did not just arm it: {saving_armed}")
+                saving_tabs = cdp.evaluate(
+                    "[...document.querySelectorAll('#terminal-tabs button')].length")
+                cdp.evaluate("document.getElementById('terminal-save').click()")
+                saving_gone = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#terminal-tabs button')].length"),
+                    lambda v, n=saving_tabs: v == n - 1, 5)
+                saving_after = until(lambda: cdp.evaluate(
+                    "!!document.querySelector('#history .session-saved')"), bool, 5)
+                if TRANSCRIPT_SAVED != ["f8503e97"] or saving_gone != saving_tabs - 1 \
+                        or not saving_after:
+                    return fail("save did not mark the session, star it and stop its tab: "
+                                f"{TRANSCRIPT_SAVED} tabs {saving_gone} star {saving_after}")
                 del TRANSCRIPT_LIST_ASKS[:]
                 cdp.evaluate("document.getElementById('history-filter').click()")
                 saving_asks = until(lambda: [a.get("saved") for a in TRANSCRIPT_LIST_ASKS],
-                             lambda v: len(v) == 1, 5)
-                saving_label = cdp.evaluate("document.getElementById('history-filter').textContent")
+                                    lambda v: len(v) == 1, 5)
+                saving_label = cdp.evaluate(
+                    "document.getElementById('history-filter').textContent")
                 if saving_asks != [True] or saving_label != "saved":
-                    return fail(f"the saved filter did not ask for saved sessions: {saving_asks} {saving_label!r}")
+                    return fail("the saved filter did not ask for saved sessions: "
+                                f"{saving_asks} {saving_label!r}")
                 cdp.evaluate("document.getElementById('history-filter').click()")
                 until(lambda: len(TRANSCRIPT_LIST_ASKS), lambda v: v == 2, 5)
-                cdp.evaluate("document.getElementById('terminal-save').click()")
-                saving_unsaved = until(lambda: cdp.evaluate(SAVE_STATE),
-                                lambda v: v["text"] == "save" and not v["star"], 5)
-                if TRANSCRIPT_SAVED or saving_unsaved["text"] != "save" or saving_unsaved["star"]:
-                    return fail(f"a second click did not unsave: {TRANSCRIPT_SAVED} {saving_unsaved}")
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
                 _terminal_broadcast()

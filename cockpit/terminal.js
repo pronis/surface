@@ -819,10 +819,13 @@
     armed = null;
     stopBtn.textContent = "stop";
     stopBtn.classList.remove("armed");
+    saveBtn.classList.remove("armed");
+    paintSave();
   }
   stopBtn.onclick = () => {
     if (!activeTab?.name) return;
-    if (!armed) {
+    if (!armed || saveBtn.classList.contains("armed")) {
+      disarm();
       stopBtn.textContent = "stop for good?";
       stopBtn.classList.add("armed");
       // Disarms itself, so a click left half-finished cannot sit there waiting
@@ -834,26 +837,36 @@
     sendOn(activeTab, { stop: activeTab.name });
   };
 
-  // Save for later: marks the conversation in the active tab so Past sessions
-  // lists it under "saved" (history.js holds the set). Only an agent's tab
-  // reports a conversation id; a plain shell has nothing to save.
+  // Save for later: a stop that first marks the conversation in the active tab,
+  // so Past sessions lists it under "saved" (history.js holds the set) to
+  // resume later. Two clicks, armed like stop. Only an agent's tab reports a
+  // conversation id; a plain shell has nothing to save.
   function activeConversation() {
     return [...conversations].find(([, name]) => name === activeTab?.name)?.[0];
   }
   function paintSave() {
+    if (saveBtn.classList.contains("armed")) return;
     const id = activeConversation();
-    const on = !!(id && window.sessionSaved?.(id));
     saveBtn.hidden = !activeTab;
     saveBtn.disabled = !id;
-    saveBtn.textContent = on ? "saved" : "save";
-    saveBtn.classList.toggle("on", on);
-    saveBtn.title = !id ? "Only an agent's conversation can be saved"
-      : on ? "Saved in Past sessions; click to unsave" : "Keep this session in Past sessions under saved";
+    saveBtn.textContent = "save";
+    saveBtn.title = id ? "Stop this tab and keep its session in Past sessions under saved"
+      : "Only an agent's conversation can be saved";
   }
   document.addEventListener("hai:sessions-saved", paintSave);
   saveBtn.onclick = () => {
     const id = activeConversation();
-    if (id) window.saveSession?.(id, !window.sessionSaved?.(id));
+    if (!id || !activeTab?.name) return;
+    if (!saveBtn.classList.contains("armed")) {
+      disarm();
+      saveBtn.textContent = "save and stop?";
+      saveBtn.classList.add("armed");
+      armed = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    window.saveSession?.(id, true);
+    sendOn(activeTab, { stop: activeTab.name });
   };
 
   // Following a notification back to the terminal it came from — `?terminal=`

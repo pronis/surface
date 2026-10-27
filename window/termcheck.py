@@ -68,7 +68,7 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 #terminal-screen .term-tab{height:100%}</style></head><body>
 <span id="terminal-status"></span><div id="terminal-launchers"></div>
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
-<button id="terminal-stop" hidden>stop</button><div id="terminal-screen"></div>
+<button id="terminal-save" hidden>save</button><button id="terminal-stop" hidden>stop</button><div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>
 <script>window.webkit?.messageHandlers?.hai?.postMessage({ placed: true })</script>

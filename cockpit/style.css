@@ -1261,7 +1261,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    button does not need — same shape as the directory row above it. */
 /* Top-aligned: tabs wrapping onto a second line must not stretch save and stop with them. */
 .term-tabrow { display: flex; gap: 8px; align-items: flex-start; }
-.term-save.on { color: var(--accent); border-color: var(--accent); }
+.term-save.armed { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .12); }
 .term-save:disabled { opacity: .35; cursor: not-allowed; }
 .term-tabrow > .tabs { flex: 1; }
 /* The maximise toggle sits at the heading's right end, after its rule and left of

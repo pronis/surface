@@ -27,7 +27,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
-  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
+  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"), historyFilter: $("history-filter"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
@@ -76,6 +76,8 @@ export const model = {
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
   historyOrder: "used",  // or "started": the button beside the count flips it
+  historySaved: false,   // true lists only the sessions saved for later
+  saved: new Set(),      // session ids saved for later (transcripts.py saved-sessions.json)
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence
   chatMessages: [],      // {role, content} sent back on the next turn, for context

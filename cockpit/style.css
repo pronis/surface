@@ -1058,6 +1058,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .session-meta { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: var(--fs-1); }
 .session-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-when { margin-left: auto; }
+/* Saved for later (the terminal row's save button): a small star before the title. */
+.session-saved { color: var(--accent); margin-right: 5px; font-size: var(--fs-1); }
 /* A subagent row hangs under the session that spawned it, past its fold, ruled. */
 .session.subagent { margin-left: 40px; width: calc(100% - 40px); border-left: 2px solid rgba(var(--teal), .35); }
 /* A session that spawned subagents carries its fold on the left, full height. */
@@ -1257,7 +1259,10 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .terminal-panel .screen .term-tab { flex: 1; min-height: 0; }
 /* The tab row and the stop button share a line, the row taking the space the
    button does not need — same shape as the directory row above it. */
-.term-tabrow { display: flex; gap: 8px; }
+/* Top-aligned: tabs wrapping onto a second line must not stretch save and stop with them. */
+.term-tabrow { display: flex; gap: 8px; align-items: flex-start; }
+.term-save.on { color: var(--accent); border-color: var(--accent); }
+.term-save:disabled { opacity: .35; cursor: not-allowed; }
 .term-tabrow > .tabs { flex: 1; }
 /* The maximise toggle sits at the heading's right end, after its rule and left of
    the "?" (order: 1, as .doc-btn, which comes later in the heading). Maximised, the

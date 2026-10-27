@@ -73,6 +73,7 @@ talk.new
 talk.open
 transcript
 transcript.delete
+transcript.save
 transcripts
 voice
 voice.hush

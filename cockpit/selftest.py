@@ -211,6 +211,8 @@ TRANSCRIPT_LIST = {"sessions": [
 TRANSCRIPT_ASKS: list[dict] = []
 TRANSCRIPT_LIST_ASKS: list[dict] = []
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
+#: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
+TRANSCRIPT_SAVED: list[str] = []
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 HISTORY_ROWS = ("[...document.querySelectorAll('#history .session')]"
@@ -1528,6 +1530,14 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcript":
                 TRANSCRIPT_ASKS.append(message)
+                continue
+            if message.get("type") == "transcript.save":
+                sid = message.get("id")
+                TRANSCRIPT_SAVED[:] = [i for i in TRANSCRIPT_SAVED if i != sid] + (
+                    [sid] if message.get("on") is not False else [])
+                reply = {"type": "CUSTOM", "name": "transcript.saved",
+                         "value": {"saved": list(TRANSCRIPT_SAVED)}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript.delete":
                 TRANSCRIPT_DELETE_ASKS.append(message)
@@ -6555,6 +6565,52 @@ def main() -> int:
                 if jumped != 1 or any("launch" in m for m in TERMINAL_LAUNCH_MSGS):
                     return fail(f"the ↗ launched again or selected no tab: "
                                 f"{TERMINAL_LAUNCH_MSGS}, active {jumped}")
+                # Save, left of stop, marks the conversation in the shown tab; the
+                # past session's row gets its star, and the saved filter asks for it.
+                SAVE_STATE = ("(() => { const b = document.getElementById('terminal-save');"
+                              " const s = document.getElementById('terminal-stop');"
+                              " const r = b.getBoundingClientRect(), q = s.getBoundingClientRect();"
+                              " return {text: b.textContent, disabled: b.disabled, hidden: b.hidden,"
+                              "  left: r.right <= q.left, sameHeight: Math.abs(r.height - q.height) < 1,"
+                              "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b,"
+                              "  star: !!document.querySelector('#history .session-saved')}; })()")
+                saving_before = until(lambda: cdp.evaluate(SAVE_STATE),
+                               lambda v: v["disabled"] is False, 5)
+                if saving_before != {"text": "save", "disabled": False, "hidden": False, "left": True,
+                              "sameHeight": True, "hit": True, "star": False}:
+                    return fail(f"the save button is not usable left of stop: {saving_before}")
+                # Tabs wrapping onto two lines must not stretch save and stop with them.
+                wrapped = cdp.evaluate(
+                    "(() => { const t = document.getElementById('terminal-tabs');"
+                    " t.style.maxWidth = '40px';"
+                    " const h = (id) => document.getElementById(id).getBoundingClientRect().height;"
+                    " const out = {row: t.getBoundingClientRect().height,"
+                    "  tab: t.querySelector('button').getBoundingClientRect().height,"
+                    "  save: h('terminal-save'), stop: h('terminal-stop')};"
+                    " t.style.maxWidth = ''; return out; })()")
+                if not (wrapped["row"] > 1.5 * wrapped["tab"]
+                        and abs(wrapped["save"] - wrapped["tab"]) < 1
+                        and abs(wrapped["stop"] - wrapped["tab"]) < 1):
+                    return fail(f"wrapped tabs stretched save or stop: {wrapped}")
+                cdp.evaluate("document.getElementById('terminal-save').click()")
+                saving_after = until(lambda: cdp.evaluate(SAVE_STATE),
+                              lambda v: v["text"] == "saved" and v["star"], 5)
+                if TRANSCRIPT_SAVED != ["f8503e97"] or not (saving_after["star"] and saving_after["text"] == "saved"):
+                    return fail(f"saving did not mark the session: {TRANSCRIPT_SAVED} {saving_after}")
+                del TRANSCRIPT_LIST_ASKS[:]
+                cdp.evaluate("document.getElementById('history-filter').click()")
+                saving_asks = until(lambda: [a.get("saved") for a in TRANSCRIPT_LIST_ASKS],
+                             lambda v: len(v) == 1, 5)
+                saving_label = cdp.evaluate("document.getElementById('history-filter').textContent")
+                if saving_asks != [True] or saving_label != "saved":
+                    return fail(f"the saved filter did not ask for saved sessions: {saving_asks} {saving_label!r}")
+                cdp.evaluate("document.getElementById('history-filter').click()")
+                until(lambda: len(TRANSCRIPT_LIST_ASKS), lambda v: v == 2, 5)
+                cdp.evaluate("document.getElementById('terminal-save').click()")
+                saving_unsaved = until(lambda: cdp.evaluate(SAVE_STATE),
+                                lambda v: v["text"] == "save" and not v["star"], 5)
+                if TRANSCRIPT_SAVED or saving_unsaved["text"] != "save" or saving_unsaved["star"]:
+                    return fail(f"a second click did not unsave: {TRANSCRIPT_SAVED} {saving_unsaved}")
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
                 _terminal_broadcast()

@@ -15,14 +15,20 @@ export function renderHistory() {
   el.history.replaceChildren();
   el.historyCount.textContent = model.history.length;
   if (!model.history.length) {
-    el.history.append(node("p", "empty",
+    el.history.append(node("p", "empty", model.historySaved
+      ? "No saved sessions. The save button left of a terminal tab's stop keeps one here." :
       "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
     return;
   }
   for (const session of model.history) {
     const row = node("button", "session");
     row.type = "button";
-    row.append(node("span", "session-title", session.title || "(untitled session)"));
+    const title = node("span", "session-title", session.title || "(untitled session)");
+    if (model.saved.has(session.id)) {
+      title.prepend(node("span", "session-saved", "\u2605"));
+      title.title = "Saved for later";
+    }
+    row.append(title);
     const meta = node("span", "session-meta");
     meta.append(
       node("span", "chip", session.agent),
@@ -99,7 +105,22 @@ const expandedSessions = new Set();
 document.addEventListener("hai:terminal-sessions", renderHistory);
 
 export const askHistory = () => {
-  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
+  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder,
+    saved: model.historySaved });
+};
+
+// The terminal panel's save button (terminal.js) goes through here: one copy
+// of the saved set, kept by the gateway, mirrored on this page.
+window.sessionSaved = (id) => model.saved.has(id);
+window.saveSession = (id, on) => link.send({ type: "transcript.save", id, on });
+
+el.historyFilter.onclick = () => {
+  model.historySaved = !model.historySaved;
+  el.historyFilter.textContent = model.historySaved ? "saved" : "all";
+  el.historyFilter.title = model.historySaved
+    ? "Only the sessions saved for later; click to show every session"
+    : "Every session; click to show only the saved ones";
+  askHistory();
 };
 
 el.historyCount.onclick = () => {
@@ -141,7 +162,20 @@ function openSession(session) {
 
 export function transcriptList(value) {
   model.history = value.sessions || [];
+  if (value.saved) setSaved(value.saved);
   renderHistory();
+}
+
+export function transcriptSaved(value) {
+  if (value.error) return;
+  setSaved(value.saved);
+  // In the saved view an unsaved row leaves and a saved one may join it.
+  if (model.historySaved) askHistory(); else renderHistory();
+}
+
+function setSaved(ids) {
+  model.saved = new Set(ids);
+  document.dispatchEvent(new CustomEvent("hai:sessions-saved"));
 }
 
 export function transcriptDeleted(value) {

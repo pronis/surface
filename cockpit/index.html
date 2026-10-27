@@ -456,7 +456,7 @@ try {
          acts on whichever tab is showing; it is the only way to end one. -->
     <div class="term-tabrow">
       <div id="terminal-tabs" class="launchers tabs"></div>
-      <div class="launchers"><button type="button" id="terminal-stop" class="term-stop" hidden>stop</button></div>
+      <div class="launchers"><button type="button" id="terminal-save" class="term-save" hidden title="Keep this session in Past sessions under saved">save</button><button type="button" id="terminal-stop" class="term-stop" hidden>stop</button></div>
     </div>
     <div id="terminal-screen" class="screen"></div>
   </section>
@@ -464,7 +464,7 @@ try {
        snapshot: a transcript is the whole working day and the snapshot file is
        served without a token. Clicking one opens the reader. -->
   <section class="panel" data-surface="history">
-    <h2>Past sessions <button type="button" id="history-count" class="count" title="Show the newest 100">0</button> <button type="button" id="history-order" class="count" title="Ordered by when each was last used; click to order by when it started">by use</button></h2>
+    <h2>Past sessions <button type="button" id="history-count" class="count" title="Show the newest 100">0</button> <button type="button" id="history-order" class="count" title="Ordered by when each was last used; click to order by when it started">by use</button> <button type="button" id="history-filter" class="count" title="Every session; click to show only the saved ones">all</button></h2>
     <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
   </section>
   <section class="panel" data-surface="ledger">

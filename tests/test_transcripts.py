@@ -548,3 +548,29 @@ def test_a_log_that_vanishes_mid_listing_is_skipped_not_fatal(stores):
     assert sorted(rows) == ["keep", "keep-omp", "parent"]
     assert [a["id"] for a in rows["parent"]["subagents"]] == ["agent-a"]
     assert transcripts.recent_cwds() == ["/home/someone/code"]
+
+
+# -- saving a session for later -----------------------------------------------
+
+
+def test_a_saved_session_is_kept_and_the_saved_view_lists_it_alone(stores):
+    claude, omp = stores
+    claude_session(claude, "-home-someone-code", "f8503e97")
+    omp_session(omp, "-home-someone-code", "keepme01")
+    assert transcripts.sessions(only_saved=True) == []
+
+    assert transcripts.save("keepme01", True) == {"saved": ["keepme01"]}
+
+    assert len(transcripts.sessions()) == 2
+    assert transcripts.saved() == ["keepme01"]
+    assert [s["id"] for s in transcripts.sessions(only_saved=True)] == ["keepme01"]
+
+    assert transcripts.save("keepme01", False) == {"saved": []}
+    assert transcripts.sessions(only_saved=True) == []
+
+
+def test_saving_twice_keeps_one_mark_and_a_bad_id_is_refused(stores):
+    transcripts.save("abc", True)
+    assert transcripts.save("abc", True) == {"saved": ["abc"]}
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.save("../etc/passwd", True)

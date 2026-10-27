@@ -460,12 +460,13 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
 
 async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
     """The count's click asks for 100; any other ask, or none, gets 50. The
-    order button asks for `started`; anything else is by use."""
+    order button asks for `started`; anything else is by use. Only `saved: true`
+    lists the saved sessions alone."""
     from hai_surface import transcripts
 
-    asked: list[tuple[int, str]] = []
+    asked: list[tuple[int, str, bool]] = []
     monkeypatch.setattr(transcripts, "sessions",
-                        lambda limit, order: asked.append((limit, order)) or [])
+                        lambda limit, order, only: asked.append((limit, order, only)) or [])
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -474,12 +475,14 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"},
-                        {"order": "started"}, {"order": "mtime"}):
+                        {"order": "started"}, {"order": "mtime"},
+                        {"saved": True}, {"saved": "yes"}):
                 await ws.send(json.dumps({"type": "transcripts", **ask}))
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"
-    assert asked == [(50, "used"), (100, "used"), (50, "used"), (50, "used"),
-                     (50, "started"), (50, "used")]
+    assert asked == [(50, "used", False), (100, "used", False), (50, "used", False),
+                     (50, "used", False), (50, "started", False), (50, "used", False),
+                     (50, "used", True), (50, "used", False)]
 
 
 async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):
@@ -1233,7 +1236,8 @@ GUARDED = (
     "notification.open", "notification.seen", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "stack.down",
-    "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete", "work",
+    "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete",
+    "transcript.save", "work",
 )
 
 

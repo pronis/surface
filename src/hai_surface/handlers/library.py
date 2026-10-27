@@ -20,8 +20,18 @@ async def on_transcripts(
     # Two lengths only, the panel's two: a page never picks how many logs get opened.
     limit = 100 if message.get("limit") == 100 else 50
     order = "started" if message.get("order") == "started" else "used"
-    gw._background(gw.private(connection, "transcript.list",
-                                  lambda: {"sessions": transcripts.sessions(limit, order)}))
+    only_saved = message.get("saved") is True
+    gw._background(gw.private(connection, "transcript.list", lambda: {
+        "sessions": transcripts.sessions(limit, order, only_saved), "saved": transcripts.saved()}))
+
+
+@handles("transcript.save", principal=COCKPIT_ONLY)
+async def on_transcript_save(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only, like delete: an agent holding the surface token has no say in the owner's list.
+    await gw.private(connection, "transcript.saved", lambda: transcripts.save(
+        str(message.get("id") or ""), message.get("on") is not False))
 
 
 @handles("transcript")

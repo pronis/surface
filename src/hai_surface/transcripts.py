@@ -37,6 +37,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from hai_surface import statefile
+
 HOME = Path.home()
 
 #: A session id is a filename, so it is checked like one: anything with a
@@ -299,9 +301,32 @@ def _stamps(path: Path) -> tuple[float, float]:
     )
 
 
-def sessions(limit: int = 50, order: str = "used") -> list[dict]:
+def saved_path() -> Path:
+    """Read at call time: a test aims `XDG_STATE_HOME`."""
+    state = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+    return state / "hai/saved-sessions.json"
+
+
+def saved() -> list[str]:
+    """The session ids the owner saved for later, oldest save first."""
+    return statefile.read_json(saved_path(), [])
+
+
+def save(session_id: str, on: bool) -> dict:
+    """Mark one session saved for later, or unmark it. Only the id is kept: a
+    session id is a uuid, unique across both agents, and the log stays where it is."""
+    if not SAFE_ID.match(session_id or ""):
+        raise TranscriptError(f"no session {session_id}")
+    with statefile.locked(saved_path()):
+        ids = [i for i in saved() if i != session_id] + ([session_id] if on else [])
+        statefile.write_json(saved_path(), ids)
+    return {"saved": ids}
+
+
+def sessions(limit: int = 50, order: str = "used", only_saved: bool = False) -> list[dict]:
     """The newest sessions across both agents, by when each was last used or,
     with `order="started"`, by when it began; `at` is the time it was ordered by.
+    `only_saved` lists the saved ones alone, however old.
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
@@ -309,12 +334,13 @@ def sessions(limit: int = 50, order: str = "used") -> list[dict]:
     under the session that spawned it.
     """
     key = 0 if order == "started" else 1
+    keep = set(saved())
     found: list[tuple[tuple[float, float], str, Path]] = []
     for agent, root in roots().items():
         if not root.is_dir():
             continue
         for p in root.rglob("*.jsonl"):
-            if p.parent.name != "subagents":
+            if p.parent.name != "subagents" and (not only_saved or p.stem in keep):
                 with contextlib.suppress(OSError):
                     found.append((_stamps(p), agent, p))
     found.sort(key=lambda row: row[0][key], reverse=True)

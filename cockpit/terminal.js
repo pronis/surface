@@ -36,7 +36,8 @@
   const status = document.getElementById("terminal-status");
   const tabbar = document.getElementById("terminal-tabs");
   const stopBtn = document.getElementById("terminal-stop");
-  if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn) return;
+  const saveBtn = document.getElementById("terminal-save");
+  if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn || !saveBtn) return;
 
   // Up close: the panel over the whole page, and back on the same button.
   const maxBtn = document.getElementById("terminal-max");
@@ -301,6 +302,7 @@
     // needs one. Disabled rather than hidden: the button appearing a moment
     // later would move the row under the pointer.
     stopBtn.disabled = !tab.name;
+    paintSave();
     remember(tab);
     tab.host.hidden = false;
     paint(tab);
@@ -430,6 +432,7 @@
       const next = i >= 0 && openTabs[Math.min(i, openTabs.length - 1)];
       if (next) { select(next, typing); return; }
       stopBtn.hidden = true;
+      paintSave();
       say("pick a launcher");
     }
   }
@@ -443,6 +446,7 @@
     const live = new Map(sessions.filter((s) => s.session_id).map((s) => [s.session_id, s.name]));
     if ([...live].join() !== [...conversations].join()) {
       conversations = live;
+      paintSave();
       document.dispatchEvent(new CustomEvent("hai:terminal-sessions"));
     }
     // A session gone from the list takes its seen mark with it.
@@ -828,6 +832,28 @@
     }
     disarm();
     sendOn(activeTab, { stop: activeTab.name });
+  };
+
+  // Save for later: marks the conversation in the active tab so Past sessions
+  // lists it under "saved" (history.js holds the set). Only an agent's tab
+  // reports a conversation id; a plain shell has nothing to save.
+  function activeConversation() {
+    return [...conversations].find(([, name]) => name === activeTab?.name)?.[0];
+  }
+  function paintSave() {
+    const id = activeConversation();
+    const on = !!(id && window.sessionSaved?.(id));
+    saveBtn.hidden = !activeTab;
+    saveBtn.disabled = !id;
+    saveBtn.textContent = on ? "saved" : "save";
+    saveBtn.classList.toggle("on", on);
+    saveBtn.title = !id ? "Only an agent's conversation can be saved"
+      : on ? "Saved in Past sessions; click to unsave" : "Keep this session in Past sessions under saved";
+  }
+  document.addEventListener("hai:sessions-saved", paintSave);
+  saveBtn.onclick = () => {
+    const id = activeConversation();
+    if (id) window.saveSession?.(id, !window.sessionSaved?.(id));
   };
 
   // Following a notification back to the terminal it came from — `?terminal=`

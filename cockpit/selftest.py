@@ -1793,6 +1793,18 @@ def _terminal_drop_all() -> None:
             pass
 
 
+def _terminal_output(text: str) -> None:
+    """Live pane output on every `/terminal` socket, as tmux would stream it."""
+    frame = json.dumps({"output": text}).encode()
+    with TERMINAL_LOCK:
+        watching = list(TERMINAL_CLIENTS)
+    for conn in watching:
+        try:
+            send_frame(conn, frame, mask=False)
+        except OSError:
+            pass
+
+
 #: What the fake writes to the page's socket when asked from outside it: the
 #: hotkey's relay, and the box starting and stopping to talk.
 RELAYED = {
@@ -6239,6 +6251,33 @@ def main() -> int:
                 if "replayed hai-" not in reattached or "line 200" in reattached:
                     return fail("a dropped terminal socket left the tab frozen instead of "
                                 f"re-attaching: {reattached[:200]!r}")
+
+                # xterm's own parser throwing leaves its write queue stuck for
+                # good while the socket stays open (2026-10-27). Stood in for
+                # by an xterm whose writes never complete: the tab must swap
+                # it for a fresh one, attach again, and draw live output after.
+                cdp.evaluate(
+                    "(() => { document.querySelector('#terminal-screen"
+                    " .term-tab:not([hidden])').dataset.frozen = '1';"
+                    " const T = window.Terminal.prototype; window.__termWrite = T.write;"
+                    " T.write = function (d, cb) { window.__frozenTerm ??= this;"
+                    "  if (this !== window.__frozenTerm) return window.__termWrite.call(this, d, cb);"
+                    " }; })()")
+                _terminal_output("written into the frozen xterm\r\n")
+                fresh_js = ("document.querySelector('#terminal-screen"
+                            " .term-tab:not([hidden]):not([data-frozen])"
+                            " .xterm-rows')?.textContent ?? ''")
+                rebuilt = until(lambda js=fresh_js: cdp.evaluate(js),
+                                lambda v: "replayed hai-" in v, 15)
+                if "replayed hai-" not in rebuilt:
+                    return fail("a terminal whose xterm stopped parsing stayed frozen "
+                                f"instead of rebuilding: {rebuilt[:200]!r}")
+                _terminal_output("live after the rebuild\r\n")
+                live = until(lambda js=fresh_js: cdp.evaluate(js),
+                             lambda v: "live after the rebuild" in v, 5)
+                cdp.evaluate("window.Terminal.prototype.write = window.__termWrite")
+                if "live after the rebuild" not in live:
+                    return fail(f"the rebuilt terminal drew no live output: {live[:200]!r}")
 
                 # A box squeezed mid-layout must never reach tmux as a size:
                 # opening the real window sent 9x24 for one frame, and Claude

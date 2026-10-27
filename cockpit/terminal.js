@@ -26,6 +26,9 @@
   //: `tab.refit`). ponytail: a panel dragged this small keeps its last size.
   const MIN_COLS = 20;
   const MIN_ROWS = 5;
+  // How long a write may go unparsed before the tab counts as frozen (`write`).
+  // Generous: a false alarm costs only a re-attach and its replay.
+  const STALL_MS = 5000;
 
   const screenHost = document.getElementById("terminal-screen");
   const bar = document.getElementById("terminal-launchers");
@@ -657,6 +660,41 @@
     return false;
   }
 
+  // xterm 5.5 never recovers from an exception inside its own parser: the
+  // chunk that threw stays at the head of its write queue, nothing schedules
+  // the queue again, and every later write piles up behind it. The tab froze
+  // on its last frame while keystrokes still reached the session (2026-10-27,
+  // a TypeError on `isWrapped` in xterm's cursor clamp). A write whose
+  // callback has not come back in STALL_MS is that, so the tab gets a fresh
+  // xterm and attaches again; the gateway's replay redraws it from tmux.
+  function write(tab, data) {
+    const term = tab.term;
+    tab.pending = (tab.pending || 0) + 1;
+    tab.stall ??= setTimeout(() => rebuild(tab), STALL_MS);
+    term.write(data, () => {
+      if (tab.term !== term) return;
+      clearTimeout(tab.stall);
+      tab.stall = null;
+      if (--tab.pending) tab.stall = setTimeout(() => rebuild(tab), STALL_MS);
+    });
+  }
+
+  function rebuild(tab) {
+    if (!tab.term || !openTabs.includes(tab)) return;
+    const typing = tab.host.contains(document.activeElement);
+    const s = tab.socket;
+    tab.socket = null;
+    s?.close();
+    clearTimeout(tab.stall);
+    tab.stall = null;
+    tab.pending = 0;
+    try { tab.term.dispose(); } catch { /* the broken instance may throw again */ }
+    tab.host.remove();
+    tab.term = tab.host = null;
+    // A tab not on screen comes back the way an unopened one does, on its next click.
+    if (tab === activeTab) select(tab, typing);
+  }
+
   function connectTab(tab, then) {
     const s = new WebSocket(GATEWAY);
     tab.socket = s;
@@ -665,6 +703,8 @@
       then(s);
     };
     s.onmessage = (ev) => {
+      // A socket `rebuild` let go of can still deliver what it had buffered.
+      if (tab.socket !== s) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (handleCommon(msg)) return;
@@ -701,7 +741,7 @@
       }
       // History replay arrives as output frames before the live stream, in
       // order — writing each one as it comes is all a reattach needs.
-      if (msg.output !== undefined) { tab.term.write(msg.output); return; }
+      if (msg.output !== undefined) { write(tab, msg.output); return; }
       if (msg.exit !== undefined) {
         tab.term.writeln(`\r\n\x1b[2m[exited ${msg.exit}]\x1b[0m`);
         if (tab === activeTab) say(`exited ${msg.exit}`, msg.exit !== 0);

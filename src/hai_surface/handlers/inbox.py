@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import dbus_daemon, inbox, matrix_notify
+from hai_surface import dbus_daemon, favorites, inbox, matrix_notify
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import COCKPIT, SURFACE, token_for
@@ -144,6 +144,9 @@ async def announce_message(gw, who: str, summary: str, body: str,
             "urgency": 1, "quiet": quiet}})[0]["value"]
         for ev in events:
             ev["redacted"] = plain
+    if favorites.favorite(who):
+        for ev in events:
+            ev["favorite"] = True  # popped by `Gateway.emit`: it lifts do not disturb
     await gw.emit(events)
     if event_id:
         gw._matrix_notices[event_id] = events[0]["timestamp"]

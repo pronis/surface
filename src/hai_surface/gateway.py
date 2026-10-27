@@ -230,7 +230,10 @@ class Gateway:
             return []
         async with self._lock:
             for ev in events:
-                if self.dnd and ev.get("name") == "notification":
+                # A Messages notice's sender only `announce_message` knows; never fanned out.
+                favorite = ev.pop("favorite", False)
+                if (self.dnd and ev.get("name") == "notification"
+                        and not favorite):
                     ev["value"]["quiet"] = True
                     if "redacted" in ev:
                         ev["redacted"]["quiet"] = True

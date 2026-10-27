@@ -71,6 +71,12 @@ def dnd_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def favorites_in_tmp(monkeypatch, tmp_path):
+    """Favourites are read on every Messages notice (favorites.py): never the owner's."""
+    monkeypatch.setenv("HAI_FAVORITES_FILE", str(tmp_path / "favorites.json"))
+
+
+@pytest.fixture(autouse=True)
 def inbox_in_tmp(monkeypatch, tmp_path):
     """Every notification a test raises is offered to the Inbox (inbox.py): never the
     owner's store or remembered facts, never the live model, and a due draft is not

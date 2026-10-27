@@ -1,4 +1,5 @@
-"""Do not disturb: persisted, read back, corrupt fails loudly, cockpit-only, quiets every notice."""
+"""Do not disturb: persisted, read back, corrupt fails loudly, cockpit-only, quiets every
+notice but a favourite's."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import json
 
 import pytest
 
-from hai_surface import dnd
+from hai_surface import dnd, favorites
 from hai_surface.config import COCKPIT, SURFACE
 from hai_surface.gateway import Gateway, _Client
 from hai_surface.handlers import inbox as inbox_area
@@ -66,3 +67,35 @@ async def test_while_on_every_notification_is_quiet_with_its_activity_row_kept()
         cockpit.queue.get_nowait()
     await gw._announce("Build done", "ok")
     assert "quiet" not in cockpit.queue.get_nowait()["value"]
+
+
+async def test_a_favourite_still_pops_up_through_it_and_a_group_stays_quiet():
+    favorites.path().write_text(json.dumps({"matrix": {"signal_ana": "Ana"}}))
+    gw = Gateway(config())
+    cockpit = _Client(COCKPIT)
+    gw._clients.add(cockpit)
+    await gw.set_dnd(cockpit, True)
+
+    async def told(announce) -> dict:
+        while not cockpit.queue.empty():
+            cockpit.queue.get_nowait()
+        await announce
+        return cockpit.queue.get_nowait()
+
+    got = await told(inbox_area.announce_message(gw, "signal_ana", "Ana", "hi", "$e1"))
+    assert "quiet" not in got["value"] and "favorite" not in got
+    got = await told(inbox_area.announce_message(
+        gw, "signal_ana", "Team", "Ana: hi", "$e2", "", True))
+    assert got["value"]["quiet"] is True
+    got = await told(inbox_area.announce_message(gw, "signal_bob", "Bob", "hi", "$e3"))
+    assert got["value"]["quiet"] is True
+    # A favourite's name on another app's notice is not them.
+    assert (await told(gw._announce("Ana", "build done")))["value"]["quiet"] is True
+
+
+@pytest.mark.parametrize("text", [None, "{not json", "{}", '{"matrix": ["signal_ana"]}'])
+def test_no_file_or_a_broken_one_means_no_favourites(text, caplog):
+    if text is not None:
+        favorites.path().write_text(text)
+    assert favorites.read() == frozenset() and not favorites.favorite("signal_ana")
+    assert (text is None) != any(r.levelname == "ERROR" for r in caplog.records)

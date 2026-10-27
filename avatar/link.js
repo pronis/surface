@@ -155,6 +155,9 @@ window.haiMini = (on) => {
   document.documentElement.classList.toggle("mini", !!on);
   if (was && !on) { window.dispatchEvent(new Event("resize")); reportDock(); }
 };
+// This module can run after the load's FINISHED, whose haiMini call then found no
+// handler: the window started small drew the dock and the corner buttons in it.
+window.webkit?.messageHandlers?.hai?.postMessage({ window: { state: true } });
 
 window.haiShown = () => {
   // The cockpit's #head-theme may have been flipped while this page was hidden,

@@ -8,7 +8,8 @@ window and the saved state file:
 * "mini orb" saved in window.json: the window starts as small as the cockpit
   header's face (51 CSS px, at Xft.dpi 144), and a message from the page turns it
   on and off live, kept in window.json;
-* do not disturb: the orb is small while it is on and back when it ends;
+* the orb page wears its mini look (no dock, no corner buttons) when the window
+  starts small and after the cockpit closes;
 * minimise (a message from the page, then SIGUSR1): the window unmaps, SIGUSR1
   maps it again where it was, and a minimised window returns by itself on the timer.
 * the tray icon, on a private session bus (optionscheck.sh starts one): a stub
@@ -62,6 +63,13 @@ REPORT = """<script>setInterval(() => {
   if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
 }, 200);</script>"""
 
+# The orb page says whether it wears its mini look: the window can be mini-sized
+# while the page still draws its dock and corner buttons.
+ORB_MINI: list = []
+ORB_REPORT = """<script>setInterval(() => {
+  fetch("/__orbmini?" + document.documentElement.classList.contains("mini")).catch(() => {});
+}, 200);</script>"""
+
 
 class Handler(st.QuietHandler):
     def do_GET(self):
@@ -70,6 +78,9 @@ class Handler(st.QuietHandler):
         elif self.path.startswith("/__mini?"):
             PRESSED.append(self.path.split("?", 1)[1])
             data = b"null"
+        elif self.path.startswith("/__orbmini?"):
+            ORB_MINI.append(self.path.split("?", 1)[1])
+            data = b"null"
         elif self.path.split("?")[0] == "/index.html":
             page = (HERE.parent / "cockpit" / "index.html").read_text()
             assert "</head>" in page, "the cockpit page lost the head the report goes in"
@@ -77,7 +88,7 @@ class Handler(st.QuietHandler):
         elif self.path.split("?")[0] == "/avatar/index.html":
             page = (HERE.parent / "avatar" / "index.html").read_text()
             assert MARK in page, "the avatar page lost the script the relay is injected before"
-            data = page.replace(MARK, RELAY + MARK, 1).encode()
+            data = page.replace(MARK, RELAY + ORB_REPORT + MARK, 1).encode()
         else:
             return super().do_GET()
         self.send_response(200)
@@ -269,6 +280,11 @@ def main():
             st.run("xdotool", "key", "--clearmodifiers", "Escape")
         cockpit_shows("true")
         st.check(until(lambda: size(wid) == mini), f"closed back to the small orb: {size(wid)}")
+        # Back from the cockpit, the orb page still draws small.
+        ORB_MINI.clear()
+        time.sleep(3)
+        st.check(ORB_MINI and ORB_MINI[-1] == "true",
+                 f"the orb page is mini after the cockpit: {ORB_MINI[-1:] or 'no report'}")
         right_click(wid)
         st.check(until(lambda: size(wid) == st.SIZE), f"right click made it normal: {size(wid)}")
         cockpit_shows("false")
@@ -292,6 +308,10 @@ def main():
         g = st.geometry(wid)
         screen_w = int(st.run("xdotool", "getdisplaygeometry").stdout.split()[0])
         st.check(g["X"] + g["WIDTH"] == screen_w - st.MARGIN, f"mini orb in the corner: {g}")
+        ORB_MINI.clear()
+        time.sleep(3)
+        st.check(ORB_MINI and ORB_MINI[-1] == "true",
+                 f"the orb page starts in its mini look: {ORB_MINI[-1:] or 'no report'}")
         stop(proc)
 
         # A window.json from before the retired "stays put" option still loads: ignored.

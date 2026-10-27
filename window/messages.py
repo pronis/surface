@@ -47,7 +47,7 @@ class Messages:
     # a second view on its own origin, so both stay signed in and switching is instant;
     # it is made at start too once setup says there is one (`--other-file`), so it
     # syncs and notifies from the start. It has no `haiCinny` handler and is never
-    # handed a token; its notices are Cinny's own web notifications, shown as cards.
+    # handed a token; its notices are Cinny's own web notifications, sent over D-Bus.
     def cinny_path(self, v=None):
         return urllib.parse.urlsplit((v or self.cinny["view"]).get_uri() or "").path
 
@@ -177,14 +177,16 @@ class Messages:
         return True
 
     def on_cinny_notification(self, v, notification):
-        """A web notification from the other account's Cinny is a card, unless that
-        view is the one on screen."""
+        """A web notification from the other account's Cinny goes to WebKit, which
+        sends it to the desktop's notification service, so the gateway holds it like
+        any app's: do not disturb, Activity, the orange line. Dropped while that view
+        is the one on screen."""
         if v.get_visible() and self.ui["level"] == 1:
             return True
-        self.cards.show_toast({"app": "Messages", "summary": notification.get_title(),
-                    "body": notification.get_body(), "anywhere": True,
-                    "open": {"cinny": "other:", "notification": notification}})
-        return True
+        # A click on its card or its Activity row comes back as "clicked" (D-Bus
+        # ActionInvoked); Cinny's own onclick then takes that view to the message.
+        notification.connect("clicked", lambda *_: self.cards.open_messages("other:"))
+        return False
 
     def cinny_place(self, *_):
         """Pin the shown view to the rect on all four sides. Aligned to the start with a

@@ -152,10 +152,7 @@ class Cards:
         self.drop_card(card)
         if notice.get("cinny"):
             self.open_messages(notice["cinny"])
-        if notice.get("notification") is not None:
-            # Cinny's own click handler takes it to the message.
-            notice["notification"].clicked()
-        elif not self.focus_source(notice.get("pids")) and not notice.get("id"):
+        if not self.focus_source(notice.get("pids")) and not notice.get("id"):
             # Nothing on screen sent it (HAI OS's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
             self.show(1)
@@ -174,9 +171,7 @@ class Cards:
 
     def show_toast(self, said):
         # A minimised window asked for quiet: the notice stays in the cockpit's Activity.
-        # `anywhere`: one with no Activity row (the other Matrix account's) shows over
-        # the cockpit too.
-        if self.minimised["on"] or (self.ui["level"] != 0 and not said.get("anywhere")):
+        if self.minimised["on"] or self.ui["level"] != 0:
             return
         if self.win.get_window() is None:
             return

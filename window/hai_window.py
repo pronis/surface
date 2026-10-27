@@ -270,6 +270,10 @@ def main(argv=None):
     # Before Gtk is imported: its init freezes the X11 res_class from the
     # prgname, and the class is what a KDE window rule matches.
     GLib.set_prgname("hai-window")
+    # The app name WebKit puts on the other Matrix account's web notifications
+    # (messages.py): not a messaging name, so the inbox never collects these
+    # text-free notices for a draft no one could send from here.
+    GLib.set_application_name("Other Matrix account")
 
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")

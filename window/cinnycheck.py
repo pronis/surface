@@ -24,16 +24,17 @@ matched is reported).
 
 B11, the owner's other Matrix account: a second probe on a port of its own (chat.js's
 `?cinny_other=`) stands in for the second Cinny, made at start (`--other-file` says yes)
-and granted web notifications, which the window shows as cards: Cinny's login page with
+and granted web notifications, which reach the desktop's notification service over
+D-Bus (hai-surface's own, on a private bus) and so the gateway: Cinny's login page with
 a homeserver field that is editable. The stand-in cockpit says the owner has such an account and
 clicks chat.js's real switcher button on command. The check proves the second view is
 made only when first asked for, shows that page (typing reaches the field), is never
 given the HAI login token and has no `haiCinny` handler to ask for one, and that
 switching back lands on the same HAI document (what was typed there is still in it).
 
-Launched by check.sh under xvfb-run, with this repo's .venv interpreter (the
-gateway socket needs `websockets`); the window runs under the system python3,
-which is the one with GTK.
+Launched by check.sh under xvfb-run and dbus-run-session, with this repo's .venv
+interpreter (the gateway socket needs `websockets`, the notification service
+`jeepney`); the window runs under the system python3, which is the one with GTK.
 """
 
 from __future__ import annotations
@@ -316,9 +317,38 @@ def toast_windows(pid: int) -> list[str]:
                "--name", "HAI OS toast").split()
 
 
+#: The `Notify` frames hai-surface's notification service received, and its loop.
+NOTIFY: dict = {"frames": [], "loop": None, "owned": False}
+
+
+def start_notifications() -> bool:
+    """hai-surface's own D-Bus notification service (`dbus_daemon`), on the private
+    session bus check.sh starts, so what the window's WebKit sends lands here. False
+    when it cannot own the name."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from hai_surface import dbus_daemon
+
+    async def main():
+        NOTIFY["loop"] = asyncio.get_running_loop()
+        async for frame in dbus_daemon.own_notifications(
+                on_owned=lambda: NOTIFY.update(owned=True)):
+            NOTIFY["frames"].append(frame)
+
+    threading.Thread(target=lambda: asyncio.run(main()), daemon=True).start()
+    return bool(until(lambda: NOTIFY["owned"], 5))
+
+
+def click_notice(notification_id: int) -> bool:
+    """What a click on the notice's card or Activity row does: `invoke_default`."""
+    from hai_surface import dbus_daemon
+    return asyncio.run_coroutine_threadsafe(
+        dbus_daemon.invoke_default(notification_id), NOTIFY["loop"]).result(5)
+
+
 def check_other_account(pid: int) -> None:
     """Run 1, Messages open on the HAI start page: switch to the other account and back,
-    then a web notification from the other account's Cinny, hidden, is a card."""
+    then a web notification from the other account's Cinny, hidden, reaches the
+    notification service and a click on it reaches Cinny."""
     check(seen.get("/other-perm") == [{"p": "granted"}],
           f"the other account's view is made at start and may notify: {seen.get('/other-perm')}")
     # Typed into the HAI page now, so that "same document" is visible after the round trip.
@@ -347,18 +377,19 @@ def check_other_account(pid: int) -> None:
           f"switching back lands on the same HAI document, still signed in: {seen['/typed'][-3:]}")
     check(len(seen.get("/other-report", [])) == 1,
           "switching back and forth made the other view once, not again")
-    check(not toast_windows(pid), "no card is up before the other account notifies")
     CMD["other"] = "notify"
-    card = until(lambda: toast_windows(pid), 10)
-    check(bool(card), "a web notification from the other account's hidden Cinny is a card")
-    if card:
-        geo = dict(line.split("=") for line in
-                   run("xdotool", "getwindowgeometry", "--shell", card[0]).split())
-        run("xdotool", "mousemove", "--sync", str(int(geo["X"]) + int(geo["WIDTH"]) // 2),
-            str(int(geo["Y"]) + 20), "click", "1")
+    # Through the notification service, never a card of the window's own: only the
+    # gateway can hold it quiet under do not disturb (2026-10-27).
+    sent = until(lambda: [f["data"] for f in NOTIFY["frames"] if f["type"] == "notification"], 10)
+    check(bool(sent) and sent[0]["app_name"] == "Other Matrix account"
+          and sent[0].get("action") == "default",
+          f"the other account's web notification reaches the notification service, "
+          f"clickable and named for that account: {sent}")
+    check(not toast_windows(pid), "the window draws no card of its own for it")
+    if sent:
+        check(click_notice(sent[0]["id"]), "the notification service owns the name to click it")
         clicked = until(lambda: seen.get("/other-clicked"), 10)
-        check(bool(clicked), "the card's click reaches the notification's own handler in Cinny")
-        check(bool(until(lambda: not toast_windows(pid), 10)), "the card goes once clicked")
+        check(bool(clicked), "a click on the notice reaches the notification's own handler in Cinny")
 
 
 def main() -> int:
@@ -370,6 +401,7 @@ def main() -> int:
     for s in (cockpit, probe, other):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     gw = start_gateway()
+    check(start_notifications(), "hai-surface's notification service owns the name on the private bus")
     counts = []
     for n in (1, 2):
         seen.clear()
@@ -433,4 +465,8 @@ if __name__ == "__main__":
     if "/xvfb-run." not in os.environ.get("XAUTHORITY", ""):
         sys.exit(f"refusing to run on a real display: start {os.path.basename(__file__)}"
                  " through its xvfb-run launcher")
+    # Its own session bus, or the window's test notification lands in the owner's Activity.
+    if os.environ.get("CINNYCHECK_BUS") != "private":
+        sys.exit(f"refusing to run on the desktop's bus: start {os.path.basename(__file__)}"
+                 " through check.sh, which gives it dbus-run-session")
     sys.exit(main())

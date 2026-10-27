@@ -495,10 +495,10 @@ def main(argv=None):
     # same conversation — growing must not drop the reply you were reading, and
     # closing must not drop the cockpit's terminals and Messages.
 
-    def show(level, terminal=None, messages=None):
+    def show(level, terminal=None, route=None):
         """Switch to `level`. The cockpit is loaded by its first open only
         (with `?terminal=` when `terminal` names a tab to select, `?messages=`
-        when `messages` is a Cinny route to open); later opens show the
+        when `route` is a Cinny route to open); later opens show the
         document that is already there."""
         level = max(0, min(LEVELS - 1, level))
         if level == 1 and not cockpit_url:
@@ -506,8 +506,8 @@ def main(argv=None):
         if level == ui["level"]:
             # Already open, but a tab or a Messages route was asked for of a cockpit that
             # is not loaded (or is stale): load it with the ask, or the click does nothing.
-            if level == 1 and (terminal or messages) and pages.cockpit_stale():
-                pages.load_cockpit(terminal, messages)
+            if level == 1 and (terminal or route) and pages.cockpit_stale():
+                pages.load_cockpit(terminal, route)
             return
         placement.set_full(False)
         ui["level"] = level
@@ -527,7 +527,7 @@ def main(argv=None):
             placement.resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
             if fresh:
-                pages.load_cockpit(terminal, messages)
+                pages.load_cockpit(terminal, route)
             else:
                 # The page may still hold a dialog or a focused terminal.
                 cockpit_view.run_javascript(
@@ -586,7 +586,7 @@ def main(argv=None):
                 and cockpit_url):
             return
         if pages.cockpit_stale():
-            show(1, messages=path)
+            show(1, route=path)
             return
         show(1)
         cockpit_view.run_javascript(

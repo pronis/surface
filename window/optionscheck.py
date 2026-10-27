@@ -307,6 +307,11 @@ def main():
         st.check(until(lambda: not st.toplevels(), 10), "minimised before the timer")
         st.check(until(lambda: st.toplevels(), 15), "the timer brought it back")
         stop(proc)
+        # A handler that raises still lets the resize land, so only the log shows it.
+        for lg in logs:
+            lg.flush()
+            lg.seek(0)
+            st.check("Traceback" not in lg.read(), "the window logged no traceback")
         print("OK: mini orb, minimise with its ways back, and the tray icon")
         return 0
     except AssertionError as exc:

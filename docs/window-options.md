@@ -28,14 +28,6 @@ immediately and needs no restart. (A saved `still`, from the retired "Orb stays
 put" option, is ignored: a drag already snaps back on Hyprland and nothing else
 moved the orb, so it did almost nothing.)
 
-## Do not disturb shrinks the orb
-
-While do not disturb is on (the bell button, or the one on the orb), the orb is
-drawn small exactly as with Small orb, whatever that option says, and goes back
-to its normal size when do not disturb ends. This is not saved: it follows the
-gateway's switch. While the orb is small its own do-not-disturb button is hidden
-with the rest of the dock, so turn it off from the cockpit's header.
-
 ## Getting a hidden window back
 
 A hidden window has no pixels left to click, so it comes back in several ways;
@@ -70,8 +62,8 @@ window returns as the orb, not the cockpit.
 ## Checks
 
 `window/optionscheck.sh` runs the real window on a virtual display and grades
-each option: default size and drag, the small orb at start, live and by right click, do not
-disturb, minimise with the signal and with the timer, and the tray icon: on a
+each option: default size and drag, the small orb at start, live and by right click,
+minimise with the signal and with the timer, and the tray icon: on a
 private session bus a stub watcher records the registration, reads the item's
 properties and calls `Activate`, and the window comes back and the item goes. The cockpit's
 selftest grades the header icons: the window ones only show inside a window, all clear their

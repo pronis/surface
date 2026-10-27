@@ -33,7 +33,7 @@ class Pages:
     """Hooks, set by `main()` before the pages load: `orb_view`, `cockpit_view`,
     `cockpit_url`, `placement`, `shown`, `music`, `show_dashboard`, `show_ask`,
     `show_toast`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
-    `set_quiet`, `name_project`, `on_window_message`, `grab`, `on_press`,
+    `name_project`, `on_window_message`, `grab`, `on_press`,
     `on_motion`, `on_release`."""
 
     def __init__(self, win, state, context, page_origins, hand_token, token_pages, on_hyprland):
@@ -179,8 +179,6 @@ class Pages:
             self.show_dashboard()
         elif asked.get("window") is not None:
             self.on_window_message(asked["window"])
-        elif isinstance(asked.get("dnd"), bool):
-            self.set_quiet(asked["dnd"])
         elif asked.get("drag") is True:
             self.press["drag"] = True
         elif asked.get("resize") == "corner":

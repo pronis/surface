@@ -347,7 +347,6 @@ def main(argv=None):
     # as well, so the code still in `main()` reads them as it always did.
     wstate = WindowState(args, options)
     minimised = wstate.minimised
-    quiet = wstate.quiet
     ui = wstate.ui
     keyboard = wstate.keyboard
     cinny = wstate.cinny
@@ -592,11 +591,6 @@ def main(argv=None):
         show(1)
         cockpit_view.run_javascript(
             f"window.openMessages && window.openMessages({json.dumps(path)})", None, None, None)
-
-    def set_quiet(on):
-        was = wstate.small()
-        quiet["on"] = on is True
-        placement.fit_orb(was)
 
     def set_options(new):
         was = wstate.small()
@@ -847,7 +841,6 @@ def main(argv=None):
     pages.on_cinny = messages.on_cinny
     pages.open_terminal = open_terminal
     pages.open_messages = open_messages
-    pages.set_quiet = set_quiet
     pages.name_project = name_project
     pages.on_window_message = on_window_message
     pages.grab = grab

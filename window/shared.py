@@ -543,10 +543,6 @@ class WindowState:
     # Hidden by the owner until summoned: see `minimise` and `summon`. Early, because
     # the compositor-event thread reads it from the first event on.
     minimised: dict = field(default_factory=lambda: {"on": False, "timer": None})
-    # Do not disturb, as the orb page reports it (the gateway keeps the switch): the
-    # orb is drawn small while it is on, whatever the owner's "small orb" option says,
-    # and goes back when it ends. Never written to window.json.
-    quiet: dict = field(default_factory=lambda: {"on": False})
     # Hyprland draws a pinned window over a fullscreen one, where KWin lowers a
     # keep-above window beneath it; so the avatar hides itself while another
     # window is fullscreen on its monitor, and the map-event above re-anchors
@@ -605,7 +601,7 @@ class WindowState:
         }
 
     def small(self):
-        return self.options["mini"] or self.quiet["on"]
+        return self.options["mini"]
 
     def orb_edge(self):
         """Where the orb ends in the closed window: all of the mini orb (it has no dock

@@ -274,16 +274,6 @@ def main():
         cockpit_shows("false")
         st.check(until(lambda: size(wid) == st.SIZE), f"closed back to the orb: {size(wid)}")
 
-        # Do not disturb (the orb page reports it): small while on, whatever the option, and
-        # back to the normal size when it ends. window.json is not written for it.
-        saved = state.read_text()
-        COMMANDS.append({"dnd": True})
-        st.check(until(lambda: size(wid) == mini),
-                 f"do not disturb draws the small orb: {size(wid)}")
-        st.check(state.read_text() == saved, "do not disturb left window.json alone")
-        COMMANDS.append({"dnd": False})
-        st.check(until(lambda: size(wid) == st.SIZE), f"the orb is back after it: {size(wid)}")
-
         # Minimise: unmapped, and SIGUSR1 puts it back.
         COMMANDS.append({"window": {"minimise": True}})
         st.check(until(lambda: not st.toplevels(), 10), "minimise unmapped the window")

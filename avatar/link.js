@@ -468,8 +468,6 @@ function reportHole() {
 function showDnd(on) {
   const button = $("dnd");
   if (!button) return;
-  // The window draws the orb small while this is on (hai_window.py set_quiet).
-  window.webkit?.messageHandlers?.hai?.postMessage({ dnd: !!on });
   button.classList.toggle("on", !!on);
   button.setAttribute("aria-pressed", String(!!on));
   button.title = on ? "Do not disturb is on: click to allow popups again"

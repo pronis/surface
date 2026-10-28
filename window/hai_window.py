@@ -99,6 +99,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     navigation_verdict,
     own_origin,
     own_pages,
+    own_scope,
     parse_size,
     read_token,
     read_window_options,

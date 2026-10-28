@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -255,6 +256,18 @@ def external_url(uri):
     """
     scheme = urllib.parse.urlsplit(uri or "").scheme.lower()
     return uri if scheme in ("http", "https", "obsidian") else None
+
+
+def own_scope(argv):
+    """`argv` run in a transient systemd scope of its own, when systemd can make one.
+
+    A program the window starts (the browser behind a link) otherwise joins
+    `hai-window.service`'s cgroup, and `KillMode=control-group` takes it down with
+    every restart of the unit, git_sync's included.
+    """
+    if run := shutil.which("systemd-run"):
+        return [run, "--user", "--scope", "--quiet", "--collect", "--", *argv]
+    return list(argv)
 
 
 def window_title(project):

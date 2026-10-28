@@ -711,3 +711,33 @@ except ValueError as exc:
     if "No module named 'gi'" in run.stderr or "Namespace Gst" in run.stderr:
         pytest.skip("GStreamer typelib not installed")
     assert run.stdout.startswith("ValueError"), run.stderr
+
+
+def test_a_launched_program_gets_a_scope_of_its_own(monkeypatch):
+    """A browser in hai-window.service's cgroup dies with every restart of the unit."""
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/systemd-run")
+    assert hai_window.own_scope(["gio", "open", "https://x.org/"]) == [
+        "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--",
+        "gio", "open", "https://x.org/",
+    ]
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert hai_window.own_scope(["gio", "open", "https://x.org/"]) == ["gio", "open", "https://x.org/"]
+
+
+def test_an_external_link_opens_through_the_scope(monkeypatch):
+    # The gate's venv has no gi: pages.py needs only the names at import time.
+    if importlib.util.find_spec("gi") is None:
+        import types
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.Gio = repository.GLib = repository.WebKit2 = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "pages", raising=False)
+    pages = importlib.import_module("pages")
+    launched = []
+    monkeypatch.setattr(pages, "own_scope", lambda argv: ["scope", *argv])
+    monkeypatch.setattr(pages.subprocess, "Popen", lambda argv, **kw: launched.append(argv))
+    pages.Pages.launch_external(None, "https://x.org/")
+    assert launched == [["scope", "gio", "open", "https://x.org/"]]

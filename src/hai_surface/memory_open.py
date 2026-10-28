@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
@@ -78,6 +79,14 @@ def uri(tier: str) -> str:
     return (path if path.is_dir() else path.parent).as_uri()
 
 
+def _own_scope() -> list[str]:
+    """A prefix that starts the opened app in a systemd scope of its own: under
+    `hai-surface.service` it would die with every restart of the unit."""
+    if run := shutil.which("systemd-run"):
+        return [run, "--user", "--scope", "--quiet", "--collect", "--"]
+    return []
+
+
 def open_tier(tier: str) -> dict:
     """Open `tier` on the desktop; the answer names what was opened."""
     target = uri(tier)
@@ -85,7 +94,7 @@ def open_tier(tier: str) -> dict:
     # Fire and forget: a desktop with no handler leaves xdg-open waiting, and the
     # gateway thread that called this must not wait with it.
     try:
-        subprocess.Popen(["xdg-open", target], env=env, stdin=subprocess.DEVNULL,
+        subprocess.Popen([*_own_scope(), "xdg-open", target], env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     except OSError as exc:

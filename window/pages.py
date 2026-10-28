@@ -11,11 +11,12 @@ attribute `main()` assigns before the pages load.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import urllib.parse
 
 import hypr
-from gi.repository import Gdk, Gio, GLib, WebKit2
+from gi.repository import Gdk, GLib, WebKit2
 from shared import (
     ASK_TITLE,
     SCREENSHOT_SETTLE_MS,
@@ -26,6 +27,7 @@ from shared import (
     head_moved,
     navigation_verdict,
     own_origin,
+    own_scope,
 )
 
 
@@ -67,10 +69,14 @@ class Pages:
     def launch_external(self, uri):
         if not uri:
             return
+        # `gio open` is the same default-handler lookup as Gio.AppInfo, run in a
+        # scope of its own so the browser outlives a restart of this unit.
         try:
-            Gio.AppInfo.launch_default_for_uri(uri, None)
-        except GLib.Error as exc:
-            print(f"hai-window: could not open {uri}: {exc.message}", flush=True)
+            subprocess.Popen(own_scope(["gio", "open", uri]), stdin=subprocess.DEVNULL,  # noqa: S603 - fixed argv, uri vetted by the caller
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError as exc:
+            print(f"hai-window: could not open {uri}: {exc}", flush=True)
 
     def on_policy(self, _view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""

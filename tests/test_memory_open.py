@@ -92,11 +92,39 @@ def test_a_handler_that_never_returns_does_not_hold_the_caller(box, tmp_path, mo
     fake.parent.mkdir()
     fake.write_text("#!/bin/sh\nexec sleep 20\n")
     fake.chmod(0o755)
+    _fake_scope(fake.parent)
     monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
     started = time.monotonic()
     answer = memory_open.open_tier("facts")
     assert answer["tier"] == "facts"
     assert time.monotonic() - started < 5
+
+
+def _fake_scope(bin_dir, record=None):
+    """A systemd-run that runs its command plainly, so no test reaches the real user manager."""
+    script = bin_dir / "systemd-run"
+    log = f'printf "%s\\n" "$@" > {record}\n' if record else ""
+    script.write_text(f'#!/bin/sh\n{log}while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+    script.chmod(0o755)
+
+
+def test_the_opened_app_starts_in_a_scope_of_its_own(box, tmp_path, monkeypatch):
+    """Under hai-surface.service's cgroup the app would die with every restart of the unit."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    record = tmp_path / "scope-argv"
+    _fake_scope(bin_dir, record)
+    opened = tmp_path / "opened"
+    (bin_dir / "xdg-open").write_text(f'#!/bin/sh\nprintf "%s" "$1" > {opened}\n')
+    (bin_dir / "xdg-open").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    target = memory_open.open_tier("facts")["opened"]
+    deadline = time.monotonic() + 5
+    while not opened.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert opened.read_text() == target
+    argv = record.read_text().splitlines()
+    assert argv[:2] == ["--user", "--scope"] and argv[-3:] == ["--", "xdg-open", target]
 
 
 def test_a_missing_xdg_open_is_an_error_not_a_crash(box, tmp_path, monkeypatch):

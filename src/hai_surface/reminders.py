@@ -11,7 +11,9 @@ is; upgrade when the box knows its own location and a route time.
 
 Which events were announced is kept in a state file per day, so a gateway restart
 inside an event's window (git_sync restarts it on every commit) does not announce
-it twice.
+it twice. The file also keeps each reminder's Activity key until its event ends:
+then the reminder is marked seen, as a click on it would, since it has nothing
+left to tell.
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import agenda, morning, statefile
+from .agui import EventType as AG
+from .agui import event as agui_event
 
 logger = logging.getLogger(__name__)
 
@@ -83,15 +87,34 @@ def link(event: dict) -> str | None:
     return event.get("link")
 
 
+def ends(event: dict, day: date) -> datetime:
+    """When the event is over: its end, the next day's when it runs past midnight,
+    or its start when it has no end."""
+    start = datetime.combine(day, datetime.strptime(event["start"], "%H:%M").time())
+    if not event.get("end"):
+        return start
+    end = datetime.combine(day, datetime.strptime(event["end"], "%H:%M").time())
+    return end if end >= start else end + timedelta(days=1)
+
+
 async def once(gw, now: datetime | None = None) -> int:
-    """One pass: announce what is due. Returns how many it announced."""
+    """One pass: announce what is due, and mark seen the reminders whose event is
+    over. Returns how many it announced."""
     now = now or datetime.now()
     day = now.date()
     profile = morning.find_profile(morning.THUNDERBIRD.expanduser())
     events = (await asyncio.to_thread(agenda.days, profile, [day]))[day]
     path = state_path()
     kept = statefile.read_json(path, {})
-    done = set(kept.get(day.isoformat(), [])) if isinstance(kept, dict) else set()
+    kept = kept if isinstance(kept, dict) else {}
+    done = set(kept.get(day.isoformat(), []))
+    # `[Activity key, end]` per reminder still open; kept across days for an event past midnight.
+    pending = [(key, end) for key, end in kept.get("open", [])]
+    over = [key for key, end in pending if datetime.fromisoformat(end) <= now]
+    for key in over:
+        await gw.emit([agui_event(AG.CUSTOM, gw.translator.session_id,
+                                  name="notification.seen", value={"key": key})])
+    pending = [(key, end) for key, end in pending if key not in over]
     found = due(events, day, now, done)
     for key, event, minutes in found:
         summary, body = notice(event, minutes)
@@ -103,8 +126,10 @@ async def once(gw, now: datetime | None = None) -> int:
             ev["favorite"] = True  # popped by `Gateway.emit`: it lifts do not disturb
         await gw.emit(events_out)
         done.add(key)
-    if found:
-        statefile.write_json(path, {day.isoformat(): sorted(done)})
+        pending += [(ev["timestamp"], ends(event, day).isoformat())
+                    for ev in events_out if ev.get("name") == "notification"]
+    if found or over:
+        statefile.write_json(path, {day.isoformat(): sorted(done), "open": pending})
     return len(found)
 
 

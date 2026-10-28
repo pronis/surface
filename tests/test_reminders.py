@@ -140,3 +140,26 @@ def test_only_a_web_link_reaches_the_page():
     assert url("https://meet.google.com/x") == "https://meet.google.com/x"
     assert url("file:///etc/passwd") is None
     assert url("javascript:alert(1)") is None
+
+
+def test_a_reminder_reads_as_seen_once_its_event_is_over(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(reminders.morning, "find_profile", lambda _root: None)
+    monkeypatch.setattr(reminders.agenda, "days", lambda _p, wanted: {d: EVENTS for d in wanted})
+    gw = FakeGateway()
+    asyncio.run(reminders.once(gw, at("13:50")))
+    keys = {ev["value"]["summary"]: ev["timestamp"]
+            for ev in gw.emitted if ev.get("name") == "notification"}
+    assert len(keys) == 3
+
+    def seen(at_):
+        later = FakeGateway()  # a restart between: the state file carries the keys
+        asyncio.run(reminders.once(later, at(at_)))
+        return [ev["value"]["key"] for ev in later.emitted if ev.get("name") == "notification.seen"]
+
+    assert seen("14:14") == []
+    assert seen("14:15") == [keys["Standup — online"]]
+    assert seen("14:29") == []  # told once
+    assert seen("14:30") == [keys["Leave for Dentist"]]
+    assert seen("15:00") == [keys["Focus"]]
+    assert seen("16:00") == []

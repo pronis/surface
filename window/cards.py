@@ -24,12 +24,13 @@ from shared import (
     TOAST_STACK_MAX,
     TOAST_TITLE,
     TOAST_WIDTH,
+    external_url,
 )
 
 
 class Cards:
     """Hooks, set by `main()` before a card shows: `placement`, `open_terminal`,
-    `open_messages`, `show`, `summon`, `css_scale`."""
+    `open_messages`, `open_link`, `show`, `summon`, `css_scale`."""
 
     def __init__(self, win, state, orb_view, visual, screen, on_hyprland):
         self.win = win
@@ -152,7 +153,10 @@ class Cards:
         self.drop_card(card)
         if notice.get("cinny"):
             self.open_messages(notice["cinny"])
-        if not self.focus_source(notice.get("pids")) and not notice.get("id"):
+        if notice.get("url"):
+            # A calendar reminder's meeting or map: the browser, not the cockpit.
+            self.open_link(external_url(notice["url"]))
+        elif not self.focus_source(notice.get("pids")) and not notice.get("id"):
             # Nothing on screen sent it (HAI OS's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
             self.show(1)

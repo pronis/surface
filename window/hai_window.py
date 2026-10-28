@@ -865,6 +865,7 @@ def main(argv=None):
     cards.placement = placement
     cards.open_terminal = open_terminal
     cards.open_messages = open_messages
+    cards.open_link = pages.launch_external
     cards.show = show
     cards.summon = summon
     cards.css_scale = css_scale

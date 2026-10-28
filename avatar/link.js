@@ -202,13 +202,15 @@ function showNotice() {
 
 /* A notice clicked, on its toast or on the line: a terminal's opens that terminal;
    anything else is seen (and its app's default action taken), and a Messages
-   notice opens the cockpit's Messages on it. Only the window can grow into the
+   notice opens the cockpit's Messages on it, and one with a web link (a calendar
+   reminder) opens it in the browser. Only the window can grow into the
    cockpit, so the opening is handed to it; a plain browser has none to hand to. */
 function clickNotice(open, terminal) {
   const hai = window.webkit?.messageHandlers?.hai;
   if (terminal && hai) return hai.postMessage({ terminal });
   openNotice(open);
   if (open?.cinny && hai) hai.postMessage({ messages: open.cinny });
+  if (open?.url) window.open(open.url, "_blank", "noopener");
 }
 
 function openNotice(notice) {

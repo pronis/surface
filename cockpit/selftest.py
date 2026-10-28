@@ -3190,6 +3190,26 @@ def main() -> int:
         routed = until(lambda: cdp.evaluate("window.__opened || null"), bool, 5)
         if routed != "/home/":
             return fail(f"double-clicking a routeless Messages row did not open Messages: {routed}")
+        # A calendar reminder carries its meeting's link (reminders.py): a double-click
+        # hands it to the browser (the window's new-window policy), clicking no app.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Calendar", "summary": "Standup \u2014 online",
+                       "body": "Starts in 10 min", "importance": 1,
+                       "url": "https://meet.google.com/abc-defg-hij"}}).encode(), mask=False)
+        cdp.evaluate("window.__links = []; window.open = (...a) => { window.__links.push(a); }")
+        spot = until(lambda: cdp.evaluate(
+            "(() => { const r = [...document.querySelectorAll('#stream .kind-notice')]"
+            ".find((r) => r.querySelector('.label').textContent === 'Calendar');"
+            " if (!r) return null; r.scrollIntoView({block: 'center'});"
+            " const b = r.querySelector('.preview').getBoundingClientRect();"
+            " return {x: b.x + 5, y: b.y + b.height / 2}; })()"), bool, 5)
+        sent = len(notice_opens)
+        cdp.double_click(spot["x"], spot["y"])
+        links = until(lambda: cdp.evaluate("window.__links"), bool, 5)
+        if (links != [["https://meet.google.com/abc-defg-hij", "_blank", "noopener"]]
+                or any("id" in m for m in notice_opens[sent:])):
+            return fail(f"double-clicking a calendar reminder did not open its link: {links}")
         # A quiet notice (a group, mail, do not disturb) is the Activity row and
         # nothing more: no toast through the avatar's bridge, no orange line at
         # the top. A loud one sent first proves both would have shown.
@@ -3214,8 +3234,8 @@ def main() -> int:
         if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
             return fail(f"a quiet notice popped up or took the top line, or lost its row: "
                         f"row={row} {after}")
-        # A run from one sender is one row, newest first, until someone else
-        # writes: Sal three times, Xav once, Sal again is three rows, not five.
+        # Notices from one sender are one row, newest first, until that row is
+        # seen: Sal three times, Xav once, Sal again is two rows, not five.
         for who, body in (("Sal", "a"), ("Sal", "b"), ("Sal", "c"), ("Xav", "x"), ("Sal", "d")):
             send_frame(PAGE_SOCKET[0], json.dumps(
                 {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
@@ -3224,18 +3244,27 @@ def main() -> int:
         runs = ("[...document.querySelectorAll('#stream .kind-notice')]"
                 ".filter((r) => ['Sal', 'Xav'].includes(r._group?.split('\\n')[1]))"
                 ".map((r) => r._full)")
-        want = ["Sal — d", "Xav — x", "Sal ×3 — c\nb\na"]
+        want = ["Sal ×4 — d\nc\nb\na", "Xav — x"]
         grouped = until(lambda: cdp.evaluate(runs), lambda v: v == want, 5)
         if grouped != want:
             return fail(f"a run of notices from one sender did not become one row: {grouped}")
-        # Clicking the run reads every message in it: one frame with all three keys.
+        # Clicking the run reads every message in it: one frame with all four keys.
         sent = len(notice_opens)
         cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
-                     ".find((r) => r._full.startsWith('Sal ×3')).click()")
+                     ".find((r) => r._full.startsWith('Sal ×4')).click()")
         until(lambda: len(notice_opens) > sent, bool, 5)
         opened = notice_opens[-1] if len(notice_opens) > sent else {}
-        if len(opened.get("keys") or []) != 3:
+        if len(opened.get("keys") or []) != 4:
             return fail(f"clicking a run did not read all of its messages: {opened}")
+        # Seen, the run is closed: Sal's next message starts a row of its own.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Messages", "summary": "Sal", "body": "e",
+                       "message": True, "importance": 3, "quiet": True}}).encode(), mask=False)
+        want = ["Sal — e", "Sal ×4 — d\nc\nb\na", "Xav — x"]
+        grouped = until(lambda: cdp.evaluate(runs), lambda v: v == want, 5)
+        if grouped != want:
+            return fail(f"a message after its run was seen joined the run: {grouped}")
         # The rows' packing is graded by eye: overlap and spacing are not text.
         box = cdp.evaluate("(() => { const r = document.querySelector("
                            "'section[data-surface=\"activity\"]').getBoundingClientRect();"

@@ -165,7 +165,6 @@ export function fromTerminal(row, terminal, ts) {
 /* An approval's terminal by its id: resolving one deletes it from the
    model, and its resolved row still came from that terminal. */
 export const approvalTerminal = new Map();
-let lastNotice = null; // the newest notice row, which the next one from the same sender joins
 
 /** The row keeps the whole text; the line shows it capped, an open row in full. */
 export function setPreview(li, v) {
@@ -210,13 +209,16 @@ el.stream.addEventListener("dblclick", (e) => {
 });
 
 /** What a row leads to: its terminal, Messages on its message, its app's own
-    action, or the panel its kind belongs to. A row's double-click and its card. */
+    action, its web link (the window hands it to the browser), or the panel its
+    kind belongs to. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && link.isOpen()) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
+  } else if (li._url) {
+    window.open(li._url, "_blank", "noopener");
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -314,11 +316,11 @@ export function notificationRead(value, ev) {
   // An app that sends the same notice again (a device plugged, a site nagging
   // every second) gets one row, the newest, not one per send.
   const same = `${value.app || "hai"}\n${said}`;
-  /* A run of notices from one sender (a messenger's summary is the person or
-     the room) is one row, newest text first, until a notice from anyone else
-     lands; the run's keys ride along so a click reads all of them. */
+  /* Notices from one sender (a messenger's summary is the person or the room)
+     are one row, newest text first, until that row is seen: the next one then
+     starts a new row. The run's keys ride along so a click reads all of them. */
   const group = `${value.app || "hai"}\n${value.summary || ""}\n${value.terminal || ""}`;
-  const run = lastNotice?.isConnected && lastNotice._group === group ? lastNotice : null;
+  const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group);
   const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
   const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
   run?.remove();
@@ -326,7 +328,6 @@ export function notificationRead(value, ev) {
   const shown = bodies.length > 1
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
-  lastNotice = row;
   const sender = value.message ? "message" : value.terminal ? "terminal" : "notice";
   const tag = row.querySelector(".tag");
   row.dataset.notice = sender;
@@ -357,7 +358,7 @@ export function notificationRead(value, ev) {
   }
   // What a double-click opens (the stream's dblclick handler), as the toast
   // beside the orb does: the terminal it was sent from, Messages on that
-  // message, or else the app itself when it takes a click.
+  // message, the app itself when it takes a click, or the link it carries.
   if (value.terminal) row.title = `Double-click to open ${value.terminal}`;
   // A Messages notice from before routes were sent (9227d8c) opens Messages unchosen.
   if (value.cinny || value.app === "Messages") {
@@ -366,6 +367,9 @@ export function notificationRead(value, ev) {
   } else if (!value.terminal && value.action) {
     row._action = value.action;
     row.title = `Double-click to open ${value.app || "it"}`;
+  } else if (!value.terminal && value.url) {
+    row._url = value.url;
+    row.title = "Double-click to open its link";
   } else if (!value.terminal && value.open) {
     row._open = value.open;
     row.title = "Double-click to open it";

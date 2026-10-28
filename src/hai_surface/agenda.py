@@ -57,7 +57,9 @@ WHERE_KEYS = ("LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE",
               "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-PM-CONFERENCE-URL")
 CONFERENCE = WHERE_KEYS[3:]
 MEETING_LINK = re.compile(r"https?://[^\s\"'<>]*(meet\.google\.com|zoom\.us|teams\.microsoft\.com|"
-                          r"teams\.live\.com|whereby\.com|meet\.jit\.si|webex\.com)", re.I)
+                          r"teams\.live\.com|whereby\.com|meet\.jit\.si|webex\.com)"
+                          r"[^\s\"'<>]*", re.I)
+ANY_LINK = re.compile(r"https?://[^\s\"'<>]+", re.I)
 VIRTUAL_PLACE = re.compile(r"^\s*https?://|\b(microsoft teams|teams meeting|zoom|google meet|"
                            r"online|webex|whereby|jitsi|discord|skype)\b", re.I)
 
@@ -197,7 +199,8 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
 
 def where(props: dict[str, str]) -> dict:
     """`{"place": <location>}` for an event somewhere physical, `{"online": True}` for one
-    with only a meeting link, `{}` when the calendar says neither.
+    with only a meeting link (plus `"link"`, the link itself, when one is written out),
+    `{}` when the calendar says neither.
 
     A physical location wins over a link: Google adds a Meet link to most invites,
     including ones held in a room, and arriving late in person costs more.
@@ -205,9 +208,13 @@ def where(props: dict[str, str]) -> dict:
     location = (props.get("LOCATION") or "").strip()
     if location and not VIRTUAL_PLACE.search(location):
         return {"place": location}
-    if location or any(props.get(k) for k in CONFERENCE) or any(
-            MEETING_LINK.search(props.get(k) or "") for k in ("DESCRIPTION", "URL")):
-        return {"online": True}
+    # A conference property or the location is a link itself; a description or URL
+    # may hold any link, so only a meeting service's counts there.
+    found = [(MEETING_LINK if k in ("DESCRIPTION", "URL") else ANY_LINK).search(props.get(k) or "")
+             for k in (*CONFERENCE, "LOCATION", "DESCRIPTION", "URL")]
+    if location or any(props.get(k) for k in CONFERENCE) or any(found):
+        link = next((m.group(0).rstrip(".,;)") for m in found if m), None)
+        return {"online": True, "link": link} if link else {"online": True}
     return {}
 
 

@@ -21,6 +21,7 @@ import logging
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from . import agenda, morning, statefile
 
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 PLACE_ENV, ONLINE_ENV = "HAI_REMIND_PLACE_MIN", "HAI_REMIND_ONLINE_MIN"
 PLACE_MIN, ONLINE_MIN = 60, 10
 POLL_S = 60
+MAP_SEARCH = "https://www.google.com/maps/search/?api=1&query="
 
 
 def state_path() -> Path:
@@ -74,6 +76,13 @@ def notice(event: dict, minutes: int) -> tuple[str, str]:
     return title, f"Starts {when}, at {event['start']}"
 
 
+def link(event: dict) -> str | None:
+    """What a click on the reminder opens: the place on a map, or the meeting's link."""
+    if event.get("place"):
+        return MAP_SEARCH + quote(str(event["place"]))
+    return event.get("link")
+
+
 async def once(gw, now: datetime | None = None) -> int:
     """One pass: announce what is due. Returns how many it announced."""
     now = now or datetime.now()
@@ -86,8 +95,10 @@ async def once(gw, now: datetime | None = None) -> int:
     found = due(events, day, now, done)
     for key, event, minutes in found:
         summary, body = notice(event, minutes)
-        events_out = gw.translator.bus({"type": "notification", "data": {
-            "app_name": "Calendar", "summary": summary, "body": body, "urgency": 2}})
+        data = {"app_name": "Calendar", "summary": summary, "body": body, "urgency": 2}
+        if url := link(event):
+            data["url"] = url
+        events_out = gw.translator.bus({"type": "notification", "data": data})
         for ev in events_out:
             ev["favorite"] = True  # popped by `Gateway.emit`: it lifts do not disturb
         await gw.emit(events_out)

@@ -10,7 +10,8 @@ DAY = date(2026, 10, 28)
 EVENTS = [
     {"title": "Dentist", "all_day": False, "start": "14:00", "end": "14:30",
      "place": "Rue Haute 1"},
-    {"title": "Standup", "all_day": False, "start": "14:00", "end": "14:15", "online": True},
+    {"title": "Standup", "all_day": False, "start": "14:00", "end": "14:15", "online": True,
+     "link": "https://meet.google.com/x"},
     {"title": "Focus", "all_day": False, "start": "14:00", "end": "15:00"},
     {"title": "Birthday", "all_day": True, "start": None, "end": None},
 ]
@@ -49,12 +50,18 @@ def test_where_tells_a_room_from_a_meeting_link():
     # Google adds a Meet link to an invite held in a room: the room wins.
     meet = "https://meet.google.com/x"
     assert agenda.where({"LOCATION": "Room 2", "X-GOOGLE-CONFERENCE": meet}) == {"place": "Room 2"}
-    assert agenda.where({"LOCATION": "https://zoom.us/j/1"}) == {"online": True}
+    assert agenda.where({"LOCATION": "https://zoom.us/j/1"}) == {
+        "online": True, "link": "https://zoom.us/j/1"}
     assert agenda.where({"LOCATION": "Microsoft Teams Meeting"}) == {"online": True}
-    assert agenda.where({"X-GOOGLE-CONFERENCE": "https://meet.google.com/x"}) == {"online": True}
-    join = "Join: https://teams.microsoft.com/l/meetup"
-    assert agenda.where({"DESCRIPTION": join}) == {"online": True}
-    assert agenda.where({"DESCRIPTION": "bring snacks"}) == {}
+    assert agenda.where({"X-GOOGLE-CONFERENCE": meet}) == {"online": True, "link": meet}
+    # The link is the whole URL, without the sentence's full stop; a description's
+    # other links are not the meeting.
+    join = "Agenda https://docs.example/a. Join: https://teams.microsoft.com/l/meetup/19%3a?x=1."
+    assert agenda.where({"DESCRIPTION": join}) == {
+        "online": True, "link": "https://teams.microsoft.com/l/meetup/19%3a?x=1"}
+    assert agenda.where({"LOCATION": "Microsoft Teams Meeting", "DESCRIPTION": join})["link"] \
+        == "https://teams.microsoft.com/l/meetup/19%3a?x=1"
+    assert agenda.where({"DESCRIPTION": "bring snacks https://docs.example/a"}) == {}
 
 
 def test_thunderbird_events_carry_their_place(tmp_path):
@@ -78,6 +85,7 @@ def test_thunderbird_events_carry_their_place(tmp_path):
     got = {e["title"]: e for e in agenda.events(tmp_path, DAY)}
     assert got["Dentist"]["place"] == "Rue Haute 1"
     assert got["Standup"]["online"] is True
+    assert got["Standup"]["link"] == "https://meet.google.com/x"
     assert "place" not in got["Focus"] and "online" not in got["Focus"]
 
 
@@ -111,7 +119,24 @@ def test_once_lifts_do_not_disturb_and_survives_a_restart(tmp_path, monkeypatch)
     assert all(ev.get("favorite") is True for ev in notes)
     assert notes[0]["value"]["summary"] == "Leave for Dentist"
     assert "Rue Haute 1" in notes[0]["value"]["body"]
+    # A click opens the place on a map, or the meeting's link; an event with
+    # neither opens nothing of its own.
+    assert notes[0]["value"]["url"] == reminders.MAP_SEARCH + "Rue%20Haute%201"
+    assert notes[1]["value"]["url"] == "https://meet.google.com/x"
+    assert "url" not in notes[2]["value"]
     # A new gateway (a restart) in the same window tells nothing again.
     again = FakeGateway()
     assert asyncio.run(reminders.once(again, at("13:52"))) == 0
     assert again.emitted == []
+
+
+def test_only_a_web_link_reaches_the_page():
+    from hai_surface.translate import Translator
+
+    def url(link):
+        data = {"app_name": "Calendar", "summary": "s", "body": "b", "url": link}
+        return Translator().bus({"type": "notification", "data": data})[0]["value"].get("url")
+
+    assert url("https://meet.google.com/x") == "https://meet.google.com/x"
+    assert url("file:///etc/passwd") is None
+    assert url("javascript:alert(1)") is None

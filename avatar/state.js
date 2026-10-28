@@ -150,7 +150,8 @@ export function createAvatarBridge() {
 export function noticeOpen(ev) {
   const value = ev.value || {};
   return { key: ev.timestamp, id: value.action ? value.id : undefined,
-           cinny: value.cinny || undefined, pids: value.pids || undefined };
+           cinny: value.cinny || undefined, pids: value.pids || undefined,
+           url: value.url || undefined };
 }
 
 /* Every reconnect, and every gateway restart since it keeps its feed

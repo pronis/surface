@@ -282,6 +282,11 @@ class Translator:
             if isinstance(opens, dict) and isinstance(opens.get("surface"), str):
                 value["open"] = {k: v for k, v in opens.items()
                                  if k in ("surface", "slug") and isinstance(v, str) and v}
+            # A web link a click opens (a calendar reminder's meeting or map, reminders.py),
+            # only from inside this process like `open`, and only http(s).
+            url = data.get("url")
+            if isinstance(url, str) and url.lower().startswith(("https://", "http://")):
+                value["url"] = url
             # The daemon's id for it, and whether its app takes a click
             # (dbus_daemon.invoke_default): what a click on its card does.
             for key in ("id", "action"):

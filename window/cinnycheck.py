@@ -389,7 +389,8 @@ def check_other_account(pid: int) -> None:
     if sent:
         check(click_notice(sent[0]["id"]), "the notification service owns the name to click it")
         clicked = until(lambda: seen.get("/other-clicked"), 10)
-        check(bool(clicked), "a click on the notice reaches the notification's own handler in Cinny")
+        check(bool(clicked),
+              "a click on the notice reaches the notification's own handler in Cinny")
 
 
 def main() -> int:
@@ -401,7 +402,8 @@ def main() -> int:
     for s in (cockpit, probe, other):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     gw = start_gateway()
-    check(start_notifications(), "hai-surface's notification service owns the name on the private bus")
+    check(start_notifications(),
+          "hai-surface's notification service owns the name on the private bus")
     counts = []
     for n in (1, 2):
         seen.clear()

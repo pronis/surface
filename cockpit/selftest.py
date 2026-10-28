@@ -6307,7 +6307,8 @@ def main() -> int:
                     " .term-tab:not([hidden])').dataset.frozen = '1';"
                     " const T = window.Terminal.prototype; window.__termWrite = T.write;"
                     " T.write = function (d, cb) { window.__frozenTerm ??= this;"
-                    "  if (this !== window.__frozenTerm) return window.__termWrite.call(this, d, cb);"
+                    "  if (this !== window.__frozenTerm)"
+                    "   return window.__termWrite.call(this, d, cb);"
                     " }; })()")
                 _terminal_output("written into the frozen xterm\r\n")
                 fresh_js = ("document.querySelector('#terminal-screen"

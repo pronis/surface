@@ -99,6 +99,11 @@ class Pages:
             return True
         return self.on_policy(view, decision, kind)
 
+    def on_create(self, _view, action):
+        """`window.open()` never reaches `on_policy`: WebKitGTK asks for the new view
+        straight away. The link goes to the default browser and no view is made."""
+        self.launch_external(external_url(action.get_request().get_uri()))
+
     def make_view(self):
         manager = WebKit2.UserContentManager()
         if self.hand_token:
@@ -118,6 +123,7 @@ class Pages:
         view.get_settings().set_property("enable-write-console-messages-to-stdout", True)
         view.connect("permission-request", self.on_permission)
         view.connect("decide-policy", self.on_view_policy)
+        view.connect("create", self.on_create)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         return view
 

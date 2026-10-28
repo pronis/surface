@@ -741,3 +741,35 @@ def test_an_external_link_opens_through_the_scope(monkeypatch):
     monkeypatch.setattr(pages.subprocess, "Popen", lambda argv, **kw: launched.append(argv))
     pages.Pages.launch_external(None, "https://x.org/")
     assert launched == [["scope", "gio", "open", "https://x.org/"]]
+
+
+def test_window_open_goes_to_the_browser(monkeypatch):
+    """A calendar reminder's double-click calls `window.open`, which WebKitGTK sends to
+    `create`, never to `decide-policy`: unhandled, the link went nowhere."""
+    if importlib.util.find_spec("gi") is None:
+        import types
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.Gio = repository.GLib = repository.WebKit2 = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "pages", raising=False)
+    pages = importlib.import_module("pages")
+
+    class Action:
+        def __init__(self, uri):
+            self.uri = uri
+
+        def get_request(self):
+            return self
+
+        def get_uri(self):
+            return self.uri
+
+    launched = []
+    page = pages.Pages.__new__(pages.Pages)
+    page.launch_external = launched.append
+    assert page.on_create(None, Action("https://meet.google.com/kht-uqwm-ygc")) is None
+    page.on_create(None, Action("file:///etc/passwd"))
+    assert launched == ["https://meet.google.com/kht-uqwm-ygc", None]

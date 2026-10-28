@@ -6044,25 +6044,33 @@ def main() -> int:
                     return v["sh"] > s["sh"] and v["sw"] > s["sw"] and v["hit"] and held
 
                 big = until(lambda e=max_probe: cdp.evaluate(e), grown_and_settled, 5)
-                inside = (big["px"] >= 0 and big["py"] >= 0 and big["px"] + big["pw"] <= big["vw"]
-                          and big["py"] + big["ph"] <= big["vh"])
-                if not inside or (big["pw"], big["ph"]) == (big["vw"], big["vh"]) \
+                def at(v):
+                    return v["px"], v["py"], v["pw"], v["ph"]
+
+                x, y, w, h = at(big)
+                inside = x >= 0 and y >= 0 and x + w <= big["vw"] and y + h <= big["vh"]
+                if not inside or (w, h) == (big["vw"], big["vh"]) \
                         or not big["hit"] or not big["grip"] \
                         or big["sh"] <= small["sh"] or big["sw"] <= small["sw"]:
-                    return fail(f"the terminal did not float inside the page up close: {small} -> {big}")
+                    return fail(f"the terminal did not float inside the page up close: "
+                                f"{small} -> {big}")
                 # It shrinks by its corner grip and moves by its heading, by the
                 # distance dragged and no other (it opens near the page's size, so
                 # shrink first or the move meets the edge it is clamped to).
                 cdp.drag(big["grip"]["x"], big["grip"]["y"], -200, -150)
+                want = (x, y, w - 200, h - 150)
                 shrunk = until(lambda e=max_probe: cdp.evaluate(e),
-                               lambda v, b=big: (v["pw"], v["ph"]) == (b["pw"] - 200, b["ph"] - 150), 5)
-                if (shrunk["pw"], shrunk["ph"], shrunk["px"]) != (big["pw"] - 200, big["ph"] - 150, big["px"]):
-                    return fail(f"dragging the grip did not resize the terminal -200,-150: {big} -> {shrunk}")
+                               lambda v, want=want, at=at: at(v) == want, 5)
+                if at(shrunk) != want:
+                    return fail(f"dragging the grip did not resize the terminal -200,-150: "
+                                f"{big} -> {shrunk}")
                 cdp.drag(shrunk["hx"], shrunk["hy"], 40, 30)
+                want = (x + 40, y + 30, w - 200, h - 150)
                 grown = until(lambda e=max_probe: cdp.evaluate(e),
-                              lambda v, m=shrunk: (v["px"], v["py"]) == (m["px"] + 40, m["py"] + 30), 5)
-                if (grown["px"], grown["py"], grown["pw"]) != (shrunk["px"] + 40, shrunk["py"] + 30, shrunk["pw"]):
-                    return fail(f"dragging the heading did not move the terminal 40,30: {shrunk} -> {grown}")
+                              lambda v, want=want, at=at: at(v) == want, 5)
+                if at(grown) != want:
+                    return fail(f"dragging the heading did not move the terminal 40,30: "
+                                f"{shrunk} -> {grown}")
                 max_png = base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"])
                 (Path(tempfile.gettempdir()) / "cockpit-terminal-max.png").write_bytes(max_png)

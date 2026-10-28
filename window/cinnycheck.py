@@ -392,7 +392,8 @@ def check_other_account(pid: int) -> None:
     check(not toast_windows(pid), "the window draws no card of its own for it")
     # Before the click below, which opens that view and so drops what it sends next.
     CMD["other"] = "notify"
-    sent = until(lambda: [f["data"] for f in NOTIFY["frames"] if f["type"] == "notification"][1:], 10)
+    sent = until(lambda: [f["data"] for f in NOTIFY["frames"]
+                          if f["type"] == "notification"][1:], 10)
     time.sleep(1)
     closed = [f for f in NOTIFY["frames"] if f["type"] == "notification_closed"]
     check(bool(sent) and not closed, f"Cinny closing its last notice for the next one is not "

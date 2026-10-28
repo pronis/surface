@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import notes, transcripts  # noqa: E402
+from hai_surface import notes, statefile, transcripts  # noqa: E402
 
 
 def write_jsonl(path, records) -> None:
@@ -574,3 +574,19 @@ def test_saving_twice_keeps_one_mark_and_a_bad_id_is_refused(stores):
     assert transcripts.save("abc", True) == {"saved": ["abc"]}
     with pytest.raises(transcripts.TranscriptError):
         transcripts.save("../etc/passwd", True)
+
+
+def test_a_box_s_own_old_list_joins_the_shared_one_once_and_is_kept(stores):
+    shared = transcripts.saved_path()
+    old = transcripts.legacy_saved_path()
+    assert shared != old
+    statefile.write_json(shared, ["fromother", "both"])
+    statefile.write_json(old, ["both", "mine01"])
+
+    assert transcripts.saved() == ["fromother", "both", "mine01"]
+    assert not old.exists()
+    assert json.loads(old.with_name(old.name + ".migrated").read_text()) == ["both", "mine01"]
+
+    # Once merged, an unsave sticks: the old file never brings the id back.
+    assert transcripts.save("mine01", False) == {"saved": ["fromother", "both"]}
+    assert transcripts.saved() == ["fromother", "both"]

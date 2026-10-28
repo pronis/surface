@@ -84,7 +84,11 @@ console.log("state.js: ok");
   const { noticeOpen } = await import("./state.js");
   const ev = { type: "CUSTOM", name: "notification", timestamp: 7,
     value: { app: "Messages", cinny: "/direct/!r/$e", action: true, id: 4, pids: [9] } };
-  assert.deepEqual(noticeOpen(ev), { key: 7, id: 4, cinny: "/direct/!r/$e", pids: [9] });
+  assert.deepEqual(noticeOpen(ev), { key: 7, id: 4, cinny: "/direct/!r/$e", pids: [9],
+                                     url: undefined });
+  // A calendar reminder's meeting or map (reminders.py) rides along for the click.
+  assert.equal(noticeOpen({ timestamp: 1, value: { url: "https://meet.google.com/x" } }).url,
+    "https://meet.google.com/x");
   assert.equal(noticeOpen({ timestamp: 1, value: { id: 4 } }).id, undefined,
     "no default action, no id: a click must not invoke one");
 }

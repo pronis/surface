@@ -15,7 +15,7 @@ export function renderHistory() {
   el.history.replaceChildren();
   el.historyCount.textContent = model.history.length;
   if (!model.history.length) {
-    el.history.append(node("p", "empty", model.historySaved
+    el.history.append(node("p", "empty", model.historyOrder === "saved"
       ? "No saved sessions. The save button left of a terminal tab's stop keeps one here." :
       "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
     return;
@@ -105,23 +105,13 @@ const expandedSessions = new Set();
 document.addEventListener("hai:terminal-sessions", renderHistory);
 
 export const askHistory = () => {
-  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder,
-    saved: model.historySaved });
+  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
 };
 
 // The terminal panel's save button (terminal.js) goes through here: one copy
 // of the saved set, kept by the gateway, mirrored on this page.
 window.sessionSaved = (id) => model.saved.has(id);
 window.saveSession = (id, on) => link.send({ type: "transcript.save", id, on });
-
-el.historyFilter.onclick = () => {
-  model.historySaved = !model.historySaved;
-  el.historyFilter.textContent = model.historySaved ? "saved" : "all";
-  el.historyFilter.title = model.historySaved
-    ? "Only the sessions saved for later; click to show every session"
-    : "Every session; click to show only the saved ones";
-  askHistory();
-};
 
 el.historyCount.onclick = () => {
   model.historyLimit = model.historyLimit === 50 ? 100 : 50;
@@ -130,14 +120,17 @@ el.historyCount.onclick = () => {
 };
 
 // Started or last used: a session resumed days later sits at the top by use
-// and where it began by start; the file's mtime said neither.
+// and where it began by start; the file's mtime said neither. Saved lists the
+// saved sessions alone, by use.
+const ORDERS = {
+  used: ["by use", "Ordered by when each was last used; click to order by when it started"],
+  started: ["by start", "Ordered by when each session started; click to show only the saved ones"],
+  saved: ["saved", "Only the sessions saved for later, by use; click to show every session by use"],
+};
 el.historyOrder.onclick = () => {
-  const byStart = model.historyOrder === "used";
-  model.historyOrder = byStart ? "started" : "used";
-  el.historyOrder.textContent = byStart ? "by start" : "by use";
-  el.historyOrder.title = byStart
-    ? "Ordered by when each session started; click to order by when it was last used"
-    : "Ordered by when each was last used; click to order by when it started";
+  const names = Object.keys(ORDERS);
+  model.historyOrder = names[(names.indexOf(model.historyOrder) + 1) % names.length];
+  [el.historyOrder.textContent, el.historyOrder.title] = ORDERS[model.historyOrder];
   askHistory();
 };
 
@@ -170,7 +163,7 @@ export function transcriptSaved(value) {
   if (value.error) return;
   setSaved(value.saved);
   // In the saved view an unsaved row leaves and a saved one may join it.
-  if (model.historySaved) askHistory(); else renderHistory();
+  if (model.historyOrder === "saved") askHistory(); else renderHistory();
 }
 
 function setSaved(ids) {

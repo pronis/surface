@@ -460,8 +460,8 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
 
 async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
     """The count's click asks for 100; any other ask, or none, gets 50. The
-    order button asks for `started`; anything else is by use. Only `saved: true`
-    lists the saved sessions alone."""
+    order button asks for `started` or `saved`; anything else is by use. Saved
+    lists the saved sessions alone, by use."""
     from hai_surface import transcripts
 
     asked: list[tuple[int, str, bool]] = []
@@ -476,7 +476,7 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"},
                         {"order": "started"}, {"order": "mtime"},
-                        {"saved": True}, {"saved": "yes"}):
+                        {"order": "saved"}, {"saved": True}):
                 await ws.send(json.dumps({"type": "transcripts", **ask}))
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"

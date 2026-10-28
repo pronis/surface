@@ -19,8 +19,9 @@ async def on_transcripts(
 ) -> None:
     # Two lengths only, the panel's two: a page never picks how many logs get opened.
     limit = 100 if message.get("limit") == 100 else 50
-    order = "started" if message.get("order") == "started" else "used"
-    only_saved = message.get("saved") is True
+    order = message.get("order")
+    only_saved = order == "saved"
+    order = "started" if order == "started" else "used"
     gw._background(gw.private(connection, "transcript.list", lambda: {
         "sessions": transcripts.sessions(limit, order, only_saved), "saved": transcripts.saved()}))
 

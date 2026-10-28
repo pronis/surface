@@ -6495,7 +6495,7 @@ def main() -> int:
                                lambda v: len(v) == 2, 5)
                 if limits != [100, 50]:
                     return fail(f"clicking the count did not ask for 100 then 50: {limits}")
-                # The button beside it flips the order: by use, a click for by start.
+                # The button beside it cycles the order: by use, by start, saved, by use.
                 del TRANSCRIPT_LIST_ASKS[:]
                 order = cdp.evaluate(
                     "(() => { const b = document.getElementById('history-order');"
@@ -6504,14 +6504,17 @@ def main() -> int:
                     " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
                 if not order["hit"]:
                     return fail(f"the past sessions order button is covered: {order}")
-                cdp.click(order["x"], order["y"])
-                cdp.click(order["x"], order["y"])
+                labels = []
+                for _ in range(3):
+                    cdp.click(order["x"], order["y"])
+                    labels.append(cdp.evaluate(
+                        "document.getElementById('history-order').textContent"))
                 orders = until(lambda: [a.get("order") for a in TRANSCRIPT_LIST_ASKS],
-                               lambda v: len(v) == 2, 5)
-                label = cdp.evaluate("document.getElementById('history-order').textContent")
-                if orders != ["started", "used"] or label != "by use":
-                    return fail("clicking the order did not ask for started then used: "
-                                f"{orders} {label!r}")
+                               lambda v: len(v) == 3, 5)
+                if orders != ["started", "saved", "used"] \
+                        or labels != ["by start", "saved", "by use"]:
+                    return fail("clicking the order did not cycle started, saved, used: "
+                                f"{orders} {labels}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)
@@ -6612,17 +6615,6 @@ def main() -> int:
                         or not saving_after:
                     return fail("save did not mark the session, star it and stop its tab: "
                                 f"{TRANSCRIPT_SAVED} tabs {saving_gone} star {saving_after}")
-                del TRANSCRIPT_LIST_ASKS[:]
-                cdp.evaluate("document.getElementById('history-filter').click()")
-                saving_asks = until(lambda: [a.get("saved") for a in TRANSCRIPT_LIST_ASKS],
-                                    lambda v: len(v) == 1, 5)
-                saving_label = cdp.evaluate(
-                    "document.getElementById('history-filter').textContent")
-                if saving_asks != [True] or saving_label != "saved":
-                    return fail("the saved filter did not ask for saved sessions: "
-                                f"{saving_asks} {saving_label!r}")
-                cdp.evaluate("document.getElementById('history-filter').click()")
-                until(lambda: len(TRANSCRIPT_LIST_ASKS), lambda v: v == 2, 5)
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
                 _terminal_broadcast()

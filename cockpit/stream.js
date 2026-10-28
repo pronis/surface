@@ -206,6 +206,12 @@ el.stream.addEventListener("dblclick", (e) => {
   const li = e.target.closest(".row");
   if (!li) return;
   getSelection().removeAllRanges(); // the word a double-click selects is not a copy
+  openRow(li);
+});
+
+/** What a row leads to: its terminal, Messages on its message, its app's own
+    action, or the panel its kind belongs to. A row's double-click and its card. */
+function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
   else if (li._cinny) window.openMessages?.(li._cinny);
@@ -217,7 +223,48 @@ el.stream.addEventListener("dblclick", (e) => {
     // The reply itself, not the end of the chat: it may be several turns back.
     if (li.dataset.kind === "say") msgNodes.get(li._msg)?.scrollIntoView({ block: "nearest" });
   }
-});
+}
+
+/* A notice on a page without the Activity panel: the orb's toast would have
+   shown it, but the window draws those only at the orb's size, so it floats in
+   #notify-stack instead, as a parked approval does (approvals.js). It goes after
+   TOAST_MS, on its ×, or once a page with the panel is shown; a click opens what
+   its row would and marks it seen. Quiet notices (do not disturb) never come here. */
+const TOAST_MS = 12000; // avatar/index.html's own TOAST_MS
+const TOASTS_MAX = 3;
+const toasts = $("notice-toasts");
+
+function streamShown() {
+  const panel = el.stream.closest("[data-surface]");
+  return !!panel && !panel.hidden;
+}
+
+function toastNotice(row, value) {
+  if (!toasts || document.hidden || streamShown()) return;
+  for (const old of toasts.children) if (old._row === row || old._same === row._line) old.remove();
+  const card = node("div", "notice-toast");
+  card._row = row;
+  card._same = row._line;
+  card.title = row.title ? row.title.replace("Double-click", "Click") : "Click to mark it seen";
+  const close = node("button", "close", "×");
+  close.title = "Put it away";
+  close.onmousedown = (e) => e.preventDefault(); // never takes the focus out of a terminal
+  close.onclick = (e) => { e.stopPropagation(); card.remove(); };
+  card.append(close, node("p", "app", value.app || "hai"));
+  if (value.summary && value.summary !== value.app) card.append(node("h3", null, value.summary));
+  if (value.body) card.append(node("p", "body", value.body));
+  card.onmousedown = (e) => e.preventDefault();
+  card.onclick = () => {
+    card.remove();
+    if (!row._action && link.isOpen()) link.send({ type: "notification.open", key: row._key });
+    openRow(row);
+  };
+  toasts.prepend(card);
+  while (toasts.children.length > TOASTS_MAX) toasts.lastElementChild.remove();
+  setTimeout(() => card.remove(), TOAST_MS);
+}
+
+document.addEventListener("hai:layout", () => { if (toasts && streamShown()) toasts.replaceChildren(); });
 
 function sortStream() {
   const btn = $("stream-sort");
@@ -324,4 +371,5 @@ export function notificationRead(value, ev) {
     row.title = "Double-click to open it";
   }
   if (row.title) row.classList.add("to-terminal");
+  if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);
 }

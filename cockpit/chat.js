@@ -159,6 +159,11 @@ const CHOICE_LABELS = {
   "auto-request-media": "Also ask my phone to re-send old photos and videos WhatsApp no longer keeps (uses the phone's battery and data)",
   "more-history": "Load the last 1000 messages of each chat instead of 50 (the first sync takes longer; a chat keeps the history it was linked with)",
 };
+/** What a credential field asks for (the row's `missing`); the bridge cannot start without it. */
+const CREDENTIAL_LABELS = {
+  api_id: "Your api_id (a number, from my.telegram.org/apps)",
+  api_hash: "Your api_hash (32 letters and digits, from the same page)",
+};
 const RELINK_NOTE = "Linking again and again can get an account flagged for spam and deactivated; WhatsApp has done this to bridge users. Use Sign in again only when the bridge has reported that it was logged out.";
 
 /** "Connect a network" (docs/MESSAGING.md B3): a view in the dialog, over the frame.
@@ -231,6 +236,7 @@ function initConnect(root, frame) {
       if (r.enabled) b.append(el("span", "connect-on", "Connected"));
       if (!r.installable) b.append(el("span", "connect-why", r.reason));
       if (r.state === "failed") b.append(el("span", "connect-why bad", r.error));
+      if (r.broken) b.append(el("span", "connect-why bad", r.broken));
       b.addEventListener("click", () => detail(r));
       const li = el("li", "connect-item");
       li.append(b);
@@ -238,6 +244,8 @@ function initConnect(root, frame) {
         const w = el("button", "connect-act", "Installing…");
         w.type = "button"; w.disabled = true; w.dataset.focus = `${r.key}:act`; w.setAttribute("aria-busy", "true");
         li.append(w);
+      } else if (r.enabled && r.missing?.length) {
+        li.append(act(`${r.key}:act`, "Add your key", () => detail(r)));
       } else if (r.enabled) {
         li.append(act(`${r.key}:act`, "Open", () => r.login === true ? confirmLink(r, false) : openBot(r, false)));
         if (!r.login) li.append(act(`${r.key}:again`, "Sign in again", () => confirmLink(r, true)));
@@ -302,21 +310,35 @@ function initConnect(root, frame) {
       el("p", "connect-warning", r.warning), link, briefing(r.briefing), el("h4", null, "Before you link"), safety());
     if (r.note) view.append(el("p", "connect-note", r.note));
     if (r.needs) view.append(el("p", "connect-note", r.needs));
-    if (r.enabled || r.state === "installing") {
+    const missing = r.missing || [];
+    if ((r.enabled && !missing.length) || r.state === "installing") {
       view.append(el("p", "connect-on", r.enabled ? "Connected" : "Installing… you can close this window."));
       return;
     }
-    const go = el("button", "connect-go", "Install");
+    const go = el("button", "connect-go", r.enabled ? "Save and start" : "Install");
     go.type = "button";
+    let ack = null;
+    const fields = {};
+    const ready = () => { go.disabled = (ack && !ack.checked) || Object.values(fields).some((f) => !f.value.trim()); };
     if (r.risk === "high") {
       const label = el("label", "connect-ack");
-      const box = el("input");
-      box.type = "checkbox"; box.id = "connect-ack";
-      label.append(box, " I understand my account could be restricted or banned");
-      go.disabled = true;
-      box.addEventListener("change", () => { go.disabled = !box.checked; });
+      ack = el("input");
+      ack.type = "checkbox"; ack.id = "connect-ack";
+      label.append(ack, " I understand my account could be restricted or banned");
+      ack.addEventListener("change", ready);
       view.append(label);
     }
+    for (const name of missing) {
+      const label = el("label", "connect-field", CREDENTIAL_LABELS[name] || name);
+      const input = el("input");
+      input.type = name.includes("hash") ? "password" : "text";
+      input.autocomplete = "off"; input.spellcheck = false; input.dataset.credential = name;
+      input.addEventListener("input", ready);
+      label.append(input);
+      view.append(label);
+      fields[name] = input;
+    }
+    ready();
     const options = {};
     for (const name of r.choices || []) {
       const label = el("label", "connect-ack");
@@ -331,7 +353,8 @@ function initConnect(root, frame) {
       go.disabled = true;
       status.className = "connect-status";
       try {
-        await bridgeOp("bridges.install", { net: r.key, options });
+        const credentials = Object.fromEntries(Object.entries(fields).map(([n, f]) => [n, f.value.trim()]));
+        await bridgeOp("bridges.install", { net: r.key, options, ...(missing.length ? { credentials } : {}) });
         list();
       } catch (err) { fail(status, err); go.disabled = false; }
     });

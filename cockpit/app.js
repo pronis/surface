@@ -51,7 +51,7 @@ import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } 
 import { renderSenses, senseMessage } from "./senses.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking } from "./microphone.js";
-import { renderShutdown, renderDnd, renderGpu } from "./header.js";
+import { renderShutdown, renderDnd, renderGpu, stackRefreshed } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -376,6 +376,8 @@ function custom(ev) {
     if (!value.error) renderDnd(value.on);
   } else if (ev.name === "shutdown.read") {
     renderShutdown(value);
+  } else if (ev.name === "stack.refresh") {
+    stackRefreshed(value);
   } else if (ev.name === "tailnet.read") {
     renderTailnet(value);
   } else if (ev.name === "setup.read") {

@@ -22,6 +22,17 @@ at the next login. Confirm sends `stack.down`; the gateway checks the principal 
 cockpit's and runs `haictl down` in a transient user unit a couple of seconds later.
 It is not the power button next to it, which powers the computer off.
 
+The **Restart what changed** icon (a circular arrow), just left of it, brings the
+running interface up to the code on disk and asks nothing first, since nothing is
+lost. The gateway asks git_sync which services' committed code changed since they
+started, and git_sync restarts those alone a couple of seconds later, as it would
+on its next run anyway. The page then reloads: at once when nothing needed a
+restart (a change to the cockpit's own pages needs only that), or after six seconds
+when something is restarting, so the services are back first. Hovering shows what
+is restarting, or why it could not. Edits that are not committed yet are not seen.
+Closing the cockpit to the orb and opening it again does not reload it: the page is
+loaded once and only hidden and shown after.
+
 Small orb is saved per box in `~/.local/state/hai/window.json` under `options`,
 beside the cockpit's saved size, so each machine keeps its own. It applies
 immediately and needs no restart. (A saved `still`, from the retired "Orb stays

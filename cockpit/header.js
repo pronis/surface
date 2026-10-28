@@ -59,6 +59,25 @@ el.headPower.onclick = () => {
 };
 setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
 
+// Restart what changed (index.html #head-refresh). The gateway's answer names the
+// units git_sync is restarting; the reload waits for them, since the page's own
+// server may be one, and is all it takes when none is.
+const REFRESH_WAIT_MS = 6000;
+$("head-refresh").onclick = () => {
+  $("head-refresh").disabled = true;
+  sendQuiet({ type: "stack.refresh" });
+};
+export function stackRefreshed(v) {
+  const button = $("head-refresh");
+  if (v.error) {
+    button.disabled = false;
+    button.title = `Restart failed: ${v.error}`;
+    return;
+  }
+  button.title = v.restarting.length ? `Restarting ${v.restarting.join(", ")}…` : "Reloading…";
+  setTimeout(() => location.reload(), v.restarting.length ? REFRESH_WAIT_MS : 0);
+}
+
 // Do not disturb (index.html #head-dnd). The gateway keeps it (dnd.py); the page
 // asks for the flip and draws what comes back, so a reload and the orb agree.
 export function renderDnd(on) {

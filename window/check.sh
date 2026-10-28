@@ -41,6 +41,8 @@ xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" \
 ./keepcheck.sh
 # The window's mini orb, stays-put and minimise options (optionscheck.py).
 ./optionscheck.sh
+# A notification's app brought forward by a KWin script (kwinfocuscheck.sh).
+./kwinfocuscheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 exec ./termcheck.sh

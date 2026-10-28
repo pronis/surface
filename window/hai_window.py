@@ -842,6 +842,7 @@ def main(argv=None):
     pages.show_dashboard = show_dashboard
     pages.show_ask = cards.show_ask
     pages.show_toast = cards.show_toast
+    pages.focus_source = cards.focus_source
     pages.cinny_hide = messages.cinny_hide
     pages.on_cinny = messages.on_cinny
     pages.open_terminal = open_terminal

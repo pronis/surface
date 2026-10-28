@@ -15,6 +15,7 @@ import re
 import sys
 
 import hypr
+import kwin
 from gi.repository import Gdk, GLib, Gtk
 from shared import (
     ASK_TITLE,
@@ -147,6 +148,7 @@ class Cards:
         return False
 
     def open_notice(self, notice, card):
+        took = bool(notice.get("id"))  # its app takes the click (state.js noticeOpen)
         if "key" in notice:
             self.orb_view.run_javascript(
                 f"window.openNotice && window.openNotice({json.dumps(notice)})", None, None, None)
@@ -156,22 +158,28 @@ class Cards:
         if notice.get("url"):
             # A calendar reminder's meeting or map: the browser, not the cockpit.
             self.open_link(external_url(notice["url"]))
-        elif not self.focus_source(notice.get("pids")) and not notice.get("id"):
+        elif not self.focus_source(notice.get("pids"), took) and not took:
             # Nothing on screen sent it (HAI OS's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
             self.show(1)
         return False
 
-    def focus_source(self, pids):
-        """Focus the window of the process a notice came from (Hyprland).
-        False when none owns one, or the nearest is this window itself."""
-        if not (self.on_hyprland and isinstance(pids, list)) or os.getpid() in pids:
+    def focus_source(self, pids, took_click=False):
+        """Focus the window of the process a notice came from. False when none
+        owns one, or the nearest is this window itself. On KDE only once its app
+        took the click (`took_click`), as a KWin script cannot say whether it found
+        a window: a job's notice, with no window, still opens the cockpit there."""
+        if not isinstance(pids, list) or os.getpid() in pids:
             return False
         try:
-            return hypr.focus_nearest(pids)
-        except hypr.HyprError as exc:
+            if self.on_hyprland:
+                return hypr.focus_nearest(pids)
+            if took_click and kwin.active():
+                kwin.focus_nearest(pids)
+                return True
+        except (hypr.HyprError, kwin.KWinError) as exc:
             print(f"hai-window: focusing the sender failed: {exc}", file=sys.stderr)
-            return False
+        return False
 
     def show_toast(self, said):
         # A minimised window asked for quiet: the notice stays in the cockpit's Activity.

@@ -7418,6 +7418,24 @@ def main() -> int:
                 return fail(f"a double-clicked {surface} row did not open {surface}: {landed}")
         if not until(lambda: research_reads, bool, 5) or research_reads[-1].get("slug") != "sky":
             return fail(f"a research notice's double-click did not read its page: {research_reads}")
+        # An app that takes the click (Thunderbird, 2026-10-28) cannot raise its own
+        # window without an activation token: the window is asked to (kwin.py).
+        cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
+                     "postMessage: (m) => window.__focus.push(m)}}}")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Thunderbird", "summary": "1 new message", "body": "",
+                       "importance": 1, "id": 4242, "action": "default", "pids": [4321, 99]}}
+        ).encode(), mask=False)
+        row = '#stream .kind-notice[title="Double-click to open Thunderbird"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+        cdp.evaluate(dblclick_row(row))
+        focus = until(lambda: cdp.evaluate("window.__focus.filter(m => 'focus' in m)"), bool, 5)
+        cdp.evaluate("delete window.webkit")
+        if focus != [{"focus": [4321, 99]}] or not any(
+                o.get("id") == 4242 for o in notice_opens):
+            return fail(f"an app's double-clicked row did not click it and focus it: "
+                        f"{focus} {notice_opens[-3:]}")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.

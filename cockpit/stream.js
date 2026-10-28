@@ -217,6 +217,9 @@ function openRow(li) {
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && link.isOpen()) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
+    // Its app cannot raise itself without an activation token we cannot mint:
+    // the window asks the compositor to (cards.focus_source).
+    if (li._pids) window.webkit?.messageHandlers?.hai?.postMessage({ focus: li._pids });
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
   } else if (opens) {
@@ -366,6 +369,7 @@ export function notificationRead(value, ev) {
     row.title = "Double-click to open in Messages";
   } else if (!value.terminal && value.action) {
     row._action = value.action;
+    row._pids = value.pids;
     row.title = `Double-click to open ${value.app || "it"}`;
   } else if (!value.terminal && value.url) {
     row._url = value.url;

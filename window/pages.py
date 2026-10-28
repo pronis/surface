@@ -34,7 +34,7 @@ from shared import (
 class Pages:
     """Hooks, set by `main()` before the pages load: `orb_view`, `cockpit_view`,
     `cockpit_url`, `placement`, `shown`, `music`, `show_dashboard`, `show_ask`,
-    `show_toast`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
+    `show_toast`, `focus_source`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
     `name_project`, `on_window_message`, `grab`, `on_press`,
     `on_motion`, `on_release`."""
 
@@ -222,6 +222,8 @@ class Pages:
             self.open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
         elif isinstance(asked.get("messages"), str):
             self.open_messages(asked["messages"])  # the same, for a Messages notice
+        elif isinstance(asked.get("focus"), list):
+            self.focus_source(asked["focus"], True)  # an Activity row whose app took the click
         elif isinstance(asked.get("cinny"), dict):
             self.on_cinny(asked["cinny"])
         elif asked.get("placed") is True:

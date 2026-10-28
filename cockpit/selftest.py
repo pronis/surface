@@ -486,6 +486,8 @@ JOBS_VIEW = {
         {"id": "observe", "trigger": "idle", "enabled": True, "gates": [],
          "min_interval": "", "priority": 0, "status": "ran", "at": None, "ran_at": None,
          "running": {"run": "observe-1", "since": "2026-10-14T20:05:00+00:00", "pid": 1},
+         # A job that names a folder gets the folder line (jobs.py's `folder`).
+         "folder": "~/meetings",
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`).
@@ -4110,6 +4112,19 @@ def main() -> int:
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_start, 5)
         if jobs_frames[-1].get("change") != want_start:
             return fail(f"setting a start time sent no jobs.save: {jobs_frames[-1]}")
+        # The folder line: only on the job that names a folder, showing this box's
+        # path, and a change leaves as a jobs.save naming it.
+        folders = cdp.evaluate("[...document.querySelectorAll('#jobs-list input.job-folder')]"
+                               ".map(i => [i.closest('.job').querySelector('b').textContent,"
+                               " i.value])")
+        if folders != [["observe", "~/meetings"]]:
+            return fail(f"the folder line is not on observe alone: {folders}")
+        cdp.evaluate("""(() => { const i = document.querySelector('#jobs-list input.job-folder');
+          i.value = ' ~/Documents/meetings '; i.dispatchEvent(new Event('change')); })()""")
+        want_folder = {"job": "observe", "folder": "~/Documents/meetings"}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_folder, 5)
+        if jobs_frames[-1].get("change") != want_folder:
+            return fail(f"setting a folder sent no jobs.save: {jobs_frames[-1]}")
         # Graded by eye: the start field's place beside the interval is layout, not text.
         # The panel sits on one page only: open each in turn until it has a box.
         box = cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');

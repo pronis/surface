@@ -11,9 +11,11 @@ next pass with nothing to restart.
 What the page may change is a fixed list, validated here: whether a job is on,
 which gates it waits for, its cadence floor, its priority, the model tier its
 model calls run on (a name out of `tiers.toml` beside the manifest, handed to
-the job as `HAI_JOB_MODEL`), and the dream tick's own numbers.
-`repo` and `entrypoint` are deliberately not on it: whoever can set those
-chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
+the job as `HAI_JOB_MODEL`), the folder a job that names one reads (`folder`
+in the manifest: the one `[jobs.<id>.env]` variable the page may set, and only
+to a directory that exists), and the dream tick's own numbers.
+`repo`, `entrypoint` and the rest of `env` are deliberately not on it: whoever
+can set those chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
 the trust panel (`dial.py`), not to this one.
 """
 
@@ -186,6 +188,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             # Absent for a job that calls no model; the panel offers no picker then.
             "description": spec["description"] if isinstance(spec.get("description"), str) else "",
             "model": spec.get("model") if isinstance(spec.get("model"), str) else None,
+            # Absent (None) for a job that reads no folder; "" for one not set on this box.
+            "folder": _folder(spec),
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
@@ -208,7 +212,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
     `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?, "start"?,
-    "priority"?, "model"?}`, `{"order": [every job id, first runs first]}` or
+    "priority"?, "model"?, "folder"?}`, `{"order": [every job id, first runs first]}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
     """
@@ -265,6 +269,19 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
             if not isinstance(tier, str) or tier not in _tiers(jobs_path):
                 raise JobsError(f"model is a tier out of {TIERS_FILE}")
             todo.append((table, "model", tier))
+        if "folder" in change:
+            name, path = manifest[job].get("folder"), change["folder"]
+            if not isinstance(name, str):
+                raise JobsError(f"{job} reads no folder")
+            if path == "" or path is None:
+                todo.append((f"{table}.env", name, None))
+            elif (not isinstance(path, str) or not path.isprintable()
+                  or not Path(path).expanduser().is_absolute()):
+                raise JobsError("folder is a full path, such as ~/Documents/meetings")
+            elif not Path(path).expanduser().is_dir():
+                raise JobsError(f"no folder at {path} on this machine")
+            else:
+                todo.append((f"{table}.env", name, path))
 
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
@@ -331,6 +348,15 @@ def _manifest(path: Path) -> dict:
     tracked = tomllib.loads(_text(path)).get("jobs") or {}  # unreadable: JobsError
     merged = dreamfile.load(path).get("jobs") or {}
     return {job_id: spec for job_id, spec in merged.items() if job_id in tracked}
+
+
+def _folder(spec: dict) -> str | None:
+    """The path set for the job's `folder` variable on this machine, as typed."""
+    name = spec.get("folder")
+    if not isinstance(name, str):
+        return None
+    env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
+    return env.get(name) if isinstance(env.get(name), str) else ""
 
 
 def _priority(raw: object) -> int:

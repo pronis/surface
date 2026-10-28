@@ -126,6 +126,6 @@ def set_key(text: str, table: str, key: str, value: object) -> str:
 
 def _toml(value: object) -> str:
     # Every value reaching here passed its caller's validation: a bool, a
-    # number, a dial name, an interval string or a list of gate names. None of
-    # them need escaping, and JSON's spelling of each is TOML's.
+    # number, a dial name, an interval string, a list of gate names or a
+    # printable folder path. JSON's spelling of each is TOML's, its escapes too.
     return json.dumps(value)

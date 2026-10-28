@@ -9,8 +9,9 @@
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
         a job's `description` ("" when the manifest has none) is the hover help on its name
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
-     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?}}
+     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?|folder?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
+        `folder` is a path ("" clears it), offered only on a job whose `folder` is not null
         a job's `running` ({run, since, pid} or null) is set while its child process is alive
      -> {"type":"jobs.save","change":{order:[every job id, first runs first]}}
      -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
@@ -143,6 +144,7 @@ function jobRow(job, gates, tiers, index, ids) {
                job.model != null ? modelPick(job, tiers) : node("span", "job-nomodel", "no model"));
   row.append(head);
   row.append(chips);
+  if (job.folder != null) row.append(folderLine(job));
   if (job.config) row.append(focusLine(job.config));
   return row;
 }
@@ -230,6 +232,18 @@ function modelPick(job, tiers) {
     onpick: (id) => save({ job: job.id, model: tierName(id) }),
   });
   return pick;
+}
+
+// The folder this job reads, set for this machine only; the gateway refuses a
+// path that is not a folder here, and the refusal shows in the panel's note.
+function folderLine(job) {
+  const line = node("div", "job-gates");
+  line.append(node("span", "job-floor", "folder"),
+    field(job.folder, { type: "text", size: 40, className: "job-folder",
+      placeholder: "not set on this machine: the job does nothing",
+      title: "the folder this job works on, on this machine only: ~/Documents/meetings" },
+    (v) => save({ job: job.id, folder: v })));
+  return line;
 }
 
 // What a job's own config file steers it toward, and the way into that file:

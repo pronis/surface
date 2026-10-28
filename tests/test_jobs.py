@@ -383,3 +383,52 @@ def test_stop_ends_the_jobs_children_too(files, tmp_path):
         child.wait()
         with contextlib.suppress(ProcessLookupError):
             os.kill(grandchild, signal.SIGKILL)
+
+
+@pytest.fixture
+def foldered(files):
+    jobs, dream = files
+    Path(jobs).write_text(JOBS + '\n[jobs.meeting-inbox]\nrepo = "x"\nentrypoint = "e.py"\n'
+                          'trigger = "idle"\nfolder = "MEETINGS_INBOX"\n')
+    return jobs, dream
+
+
+def test_a_job_that_names_a_folder_offers_it_and_sets_only_its_env_line(foldered, tmp_path):
+    jobs, dream = foldered
+    folders = {j["id"]: j["folder"] for j in read(jobs, dream)["jobs"]}
+    assert folders == {"dream-tick": None, "observe": None, "meeting-inbox": ""}
+    before = open(jobs).read()
+    where = tmp_path / "meet ings"
+    where.mkdir()
+    view = save(jobs, dream, {"job": "meeting-inbox", "folder": str(where)})
+    assert {j["id"]: j["folder"] for j in view["jobs"]}["meeting-inbox"] == str(where)
+    assert open(jobs).read() == before
+    assert overlay(jobs).read_text() == (
+        f'[jobs.meeting-inbox.env]\nMEETINGS_INBOX = "{where}"\n')
+    # Cleared: the key goes, and the job reads as not set on this box again.
+    view = save(jobs, dream, {"job": "meeting-inbox", "folder": ""})
+    assert {j["id"]: j["folder"] for j in view["jobs"]}["meeting-inbox"] == ""
+    assert "MEETINGS_INBOX" not in overlay(jobs).read_text()
+
+
+@pytest.mark.parametrize("change", [
+    {"job": "observe", "folder": "/tmp"},
+    {"job": "meeting-inbox", "folder": "relative/path"},
+    {"job": "meeting-inbox", "folder": "/no/such/folder/here"},
+    {"job": "meeting-inbox", "folder": "/tmp\n[jobs.x]"},
+    {"job": "meeting-inbox", "folder": 3},
+    {"job": "meeting-inbox", "env": {"LD_PRELOAD": "/tmp/x.so"}},
+])
+def test_a_folder_that_is_not_a_directory_or_a_job_without_one_is_refused(foldered, change):
+    jobs, dream = foldered
+    with pytest.raises(JobsError):
+        save(jobs, dream, change)
+    assert not overlay(jobs).exists()
+
+
+def test_a_folder_name_with_a_control_character_is_refused_even_when_it_exists(foldered, tmp_path):
+    jobs, dream = foldered
+    (tmp_path / "a\nb").mkdir()
+    with pytest.raises(JobsError):
+        save(jobs, dream, {"job": "meeting-inbox", "folder": str(tmp_path / "a\nb")})
+    assert not overlay(jobs).exists()

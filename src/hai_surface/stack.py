@@ -11,6 +11,7 @@ the whole argv (a test's stand-in), as `HAI_RUNNER_CLI` does for jobs.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -42,3 +43,54 @@ def down() -> None:
     except OSError as exc:
         raise StackError(f"could not start haictl down: {exc}") from exc
     threading.Thread(target=child.wait, daemon=True).start()
+
+
+#: git_sync, resolved against the composition root (the directory above `hai-surface/`)
+#: and run with the interpreter its own unit uses. `HAI_STACK_REFRESH_CLI` replaces it.
+SYNC_PYTHON = "EvolveJarvis/.venv/bin/python"
+SYNC_SCRIPT = "machine/sync/git_sync.py"
+#: The dry run reads each unit's start time and diffs the checkouts; past this it is stuck.
+SYNC_TIMEOUT_S = 60
+#: The dry run's line for a unit whose code changed after it started (`_restart_units`).
+WOULD_RESTART = re.compile(r"^([\w@.-]+): would restart — ")
+
+
+def refresh() -> dict:
+    """Bring the running interface up to the code on disk, the smallest step that does it.
+
+    git_sync's own check (`--restart-only --dry-run`) names the units whose committed
+    code changed since they started; git_sync then restarts those alone, in a
+    transient unit after a pause, since restarting `hai-surface` would kill a child
+    of this process. The page reloads itself after the answer, which is all a
+    change under `cockpit/` needs. Uncommitted edits are not seen, as git_sync
+    does not see them.
+    """
+    override = shlex.split(os.environ.get("HAI_STACK_REFRESH_CLI", ""))
+    base = Path(__file__).resolve().parent.parent.parent.parent
+    argv = override or [str(base / SYNC_PYTHON), str(base / SYNC_SCRIPT)]
+    try:
+        done = subprocess.run(  # noqa: S603
+            [*argv, "--restart-only", "--dry-run"], capture_output=True, text=True,
+            timeout=SYNC_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise StackError(f"git_sync's check did not run: {exc}") from exc
+    if done.returncode != 0:
+        raise StackError(f"git_sync's check failed: {done.stderr.strip()[-300:]}")
+    units = [m.group(1) for line in done.stdout.splitlines() if (m := WOULD_RESTART.match(line))]
+    if not units:
+        return {"restarting": []}
+    if override:
+        launch = [*argv, "--restart-only"]
+    elif shutil.which("systemd-run"):
+        launch = ["systemd-run", "--user", "--collect", "--quiet", "--unit=hai-stack-refresh",
+                  "sh", "-c", f"sleep {PAUSE_S}; exec \"$@\" --restart-only", "sh", *argv]
+    else:
+        raise StackError("systemd-run is missing: restart the units yourself")
+    try:
+        child = subprocess.Popen(  # noqa: S603
+            launch, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise StackError(f"could not start the restart: {exc}") from exc
+    threading.Thread(target=child.wait, daemon=True).start()
+    return {"restarting": units}

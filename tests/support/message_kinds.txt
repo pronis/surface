@@ -66,6 +66,7 @@ shutdown
 shutdown.arm
 shutdown.cancel
 stack.down
+stack.refresh
 subscription.limit
 tailnet
 talk.list

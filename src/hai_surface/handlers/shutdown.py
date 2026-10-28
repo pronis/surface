@@ -29,6 +29,13 @@ async def on_stack_down(
     await gw.private(connection, "stack.down", lambda: stack_down(gw, client))
 
 
+@handles("stack.refresh", principal=COCKPIT_ONLY)
+async def on_stack_refresh(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "stack.refresh", stack.refresh)
+
+
 @handles("shutdown.arm", "shutdown.cancel", principal=COCKPIT_ONLY)
 async def on_shutdown_set(
     gw, connection: ServerConnection, client: _Client, message: dict

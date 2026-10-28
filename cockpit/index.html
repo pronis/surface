@@ -208,6 +208,17 @@ try {
         <path d="M5 10h6"/>
       </svg>
     </button>
+    <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
+         which units are stale and restarts those alone (stack.refresh), then the page
+         reloads, which is all a cockpit/ change needs. No dialog: nothing is lost. -->
+    <button type="button" id="head-refresh" class="head-btn"
+            title="Restart what changed and reload" aria-label="Restart what changed and reload">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
+        <path d="M13 2.5v2.5h-2.5"/>
+      </svg>
+    </button>
     <!-- Stops the whole interface (gateway stack.down -> haictl down), in a browser tab
          too: the only way to end it that is not a terminal. -->
     <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"

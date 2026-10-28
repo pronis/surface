@@ -1369,7 +1369,7 @@ class Handler(BaseHTTPRequestHandler):
                     reply = {"type": "CUSTOM", "name": "tailnet.read", "value": TAILNET_VIEW}
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") == "stack.down":
+            if message.get("type") in ("stack.down", "stack.refresh"):
                 stack_frames.append(message)
                 continue
             if message.get("type") == "dnd.set":
@@ -7138,14 +7138,16 @@ def main() -> int:
         # hidden on the plain-browser loads graded everywhere else; the shut-down button is not.
         win_ui = cdp.evaluate("""(() => {
           const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
-          return {mini: w('head-mini'), minimise: w('head-minimise'), stop: w('head-stop')};
+          return {mini: w('head-mini'), minimise: w('head-minimise'), stop: w('head-stop'),
+                  refresh: w('head-refresh')};
         })()""")
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-mini, #head-minimise, #head-stop, #head-theme, #head-edit, #head-dnd, "
+            "#head-mini, #head-minimise, #head-refresh, #head-stop, #head-theme, #head-edit, "
+            "#head-dnd, "
             "#head-power, #head-music"))
-        if not overlapping or overlapping["seen"] < 6 or overlapping["out"]:
+        if not overlapping or overlapping["seen"] < 7 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")
         DIALOG = """(() => { const d = document.getElementById('confirm');
           return {open: d.open, title: document.getElementById('confirm-title').textContent,
@@ -7203,6 +7205,12 @@ def main() -> int:
                      "document.getElementById('confirm-ok').click()")
         if until(lambda: stack_frames, lambda v: v, 5) != [{"type": "stack.down"}]:
             return fail(f"confirming shut down sent {stack_frames}")
+        # Restart what changed sends at once, with no dialog: nothing is lost by it.
+        # The fake gateway never answers, so the page is not reloaded under the legs after.
+        stack_frames.clear()
+        cdp.evaluate("document.getElementById('head-refresh').click()")
+        if until(lambda: stack_frames, lambda v: v, 5) != [{"type": "stack.refresh"}]:
+            return fail(f"restart what changed sent {stack_frames}")
 
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never

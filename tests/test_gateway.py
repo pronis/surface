@@ -809,6 +809,46 @@ async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
         assert json.loads(out.read_text()) == ["down"]
 
 
+async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
+    """`stack.refresh` asks git_sync's dry run which units are stale and has git_sync
+    restart those; with none stale nothing is launched and the page only reloads."""
+    import sys
+    out = tmp_path / "argv.json"
+    stale = tmp_path / "stale"
+    stub = tmp_path / "stub.py"
+    stub.write_text(
+        "import json, pathlib, sys\n"
+        "if '--dry-run' in sys.argv:\n"
+        f"    print(pathlib.Path({str(stale)!r}).read_text(), end='')\n"
+        f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
+    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+
+        async def ask(token):
+            async with connect(f"ws://127.0.0.1:{port}",
+                               additional_headers={"x-hai-token": token}) as ws:
+                await read_until(ws, AG.MESSAGES_SNAPSHOT)
+                await ws.send(json.dumps({"type": "stack.refresh"}))
+                return json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
+
+        stale.write_text("hai-messages: would build — x\n")
+        assert "may not send" in (await ask("surface-secret"))["error"]
+        assert await ask(TOKEN) == {"restarting": []}
+        await asyncio.sleep(0.3)
+        assert not out.exists()
+        stale.write_text("hai-surface: would restart — hai-surface changed since it started\n"
+                         "hai-window: would restart — hai-surface changed since it started\n")
+        assert await ask(TOKEN) == {"restarting": ["hai-surface", "hai-window"]}
+        for _ in range(100):
+            if out.exists() and out.read_text():
+                break
+            await asyncio.sleep(0.05)
+        assert json.loads(out.read_text()) == ["--restart-only"]
+
+
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.
@@ -1236,6 +1276,7 @@ GUARDED = (
     "notification.open", "notification.seen", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "stack.down",
+    "stack.refresh",
     "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete",
     "transcript.save", "work",
 )

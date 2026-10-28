@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -122,24 +123,106 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
     return isinstance(slots, list) and any(s.get("is_processing") for s in slots)
 
 
+#: Ports a model caller connects to without going through hai-context: the backend proxy
+#: and the embedder (hai-os SYSTEM.md). Watching them never sends anything to either.
+_MODEL_PORTS = (18703, 18706)
+_LEDGER_RECENT = """
+SELECT DISTINCT coalesce(json_extract(request_headers, '$."x-hai-task"'), principal, '?')
+FROM exchanges WHERE id > (SELECT max(id) - 20 FROM exchanges)
+AND upstream LIKE 'http://127.0.0.1:%'
+AND coalesce(finished_at, started_at) > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-100 seconds')
+"""
+
+
+def _ledger_tasks(path: Path) -> set[str]:
+    """Who asked the local model in the last 100 s, from hai-context's exchange ledger: the
+    `x-hai-task` a caller sent (morning, research, a scheduler job's id), else its principal.
+    The last 20 rows bound the scan: the ledger holds every exchange ever recorded."""
+    try:
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5) as db:
+            return {row[0] for row in db.execute(_LEDGER_RECENT)}
+    except sqlite3.Error:
+        return set()
+
+
+def _unit_name(pid: str, proc: Path) -> str:
+    """A scheduler job by its id, a HAI unit by its name, anything else by its command."""
+    entry = proc / pid
+    environ = (entry / "environ").read_bytes().split(b"\0")
+    job = next((e[15:].decode() for e in environ if e.startswith(b"HAI_RUNNER_JOB=")), "")
+    if job:
+        return job
+    unit = (entry / "cgroup").read_text().strip().splitlines()[-1].rsplit("/", 1)[-1]
+    # hai-context's own work: it counts a request's tokens on the backend before the exchange
+    # is recorded, and that count is what wakes a sleeping backend (~40 s of load, 2026-10-27).
+    if unit == "hai-context.service":
+        return "context"
+    if unit.startswith("hai-") and unit.endswith(".service"):
+        return unit[4:-8]
+    return (entry / "comm").read_text().strip()
+
+
+def _socket_callers(proc: Path) -> set[str]:
+    """Processes with a connection open to a model port that skips hai-context's ledger."""
+    inodes = set()
+    for table in ("tcp", "tcp6"):
+        try:
+            rows = (proc / "net" / table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            f = row.split()
+            if f[3] == "01" and int(f[2].rsplit(":", 1)[1], 16) in _MODEL_PORTS:  # established
+                inodes.add(f"socket:[{f[9]}]")
+    names = set()
+    if not inodes:
+        return names
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if any(os.readlink(fd) in inodes for fd in (entry / "fd").iterdir()):
+                names.add(_unit_name(entry.name, proc))
+        except (PermissionError, FileNotFoundError, ProcessLookupError, IndexError):
+            continue
+    return names
+
+
+def callers(proc: str | Path = "/proc", ledger: str | Path | None = None) -> list[str]:
+    """Who is asking the local model right now: what keeps llama-server, and so the card, up.
+    llama-server holding the card says nothing about why it is up."""
+    ledger = ledger or os.environ.get(
+        "HAI_CONTEXT_DB", "~/.local/share/hai/context/transcripts.sqlite3")
+    return sorted(_ledger_tasks(Path(ledger).expanduser()) | _socket_callers(Path(proc)))
+
+
 class Watch:
-    """One reading of the card per `read()`, remembering when it turned on."""
+    """One reading of the card per `read()`, remembering when it turned on and who last asked
+    the model: the backend idles out 90 s after its last request, so the last caller seen
+    stays named until the card has no holder."""
 
     def __init__(self) -> None:
         self._since: float | None = None
+        self._asked: list[str] = []
 
-    def read(self, now: float, unit_active: bool,
-             sysfs: str | Path = "/sys", proc: str | Path = "/proc") -> dict:
+    def read(self, now: float, unit_active: bool, sysfs: str | Path = "/sys",
+             proc: str | Path = "/proc", ledger: str | Path | None = None) -> dict:
         state, dev = card(sysfs)
         if state != "active":
             self._since = None
         elif self._since is None:
             self._since = now
         held = holders(dev, proc, sysfs) if state == "active" else []
+        self._asked = (callers(proc, ledger) or self._asked) if held else []
         return {
             "type": "gpu.state",
             "card": state,
             "since": self._since,
             "busy": state == "active" and model_busy(unit_active),
             "holders": held,
+            "asked": self._asked,
         }
+
+
+if __name__ == "__main__":  # the polybar GPU label (hai-os machine/install/polybar) asks this
+    print(",".join(callers()))

@@ -156,3 +156,62 @@ async def test_the_gateway_tells_only_cockpit_clients_when_the_reading_changes(m
     assert [await gw.gpu_once() for _ in range(3)] == [True, False, True]
     assert [cockpit.queue.get_nowait()["card"] for _ in range(2)] == ["suspended", "active"]
     assert cockpit.queue.empty() and surface.queue.empty()
+
+
+def _ledger(path: Path, rows: list[tuple]) -> Path:
+    import sqlite3
+
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE exchanges (id INTEGER PRIMARY KEY, upstream TEXT, principal TEXT,"
+                   " request_headers TEXT, started_at TEXT, finished_at TEXT)")
+        db.executemany("INSERT INTO exchanges (upstream, principal, request_headers, started_at,"
+                       " finished_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%S', 'now', ?),"
+                       " NULL)", rows)
+    return path
+
+
+def _socket(root: Path, pid: int, inode: int, port: int, environ: str = "",
+            unit: str = "app.slice/other.scope", state: str = "01") -> None:
+    p = root / "proc" / str(pid)
+    (p / "fd").mkdir(parents=True)
+    (p / "comm").write_text(f"proc{pid}\n")
+    (p / "environ").write_bytes(environ.encode() + b"\0")
+    (p / "cgroup").write_text(f"0::/user.slice/{unit}\n")
+    os.symlink(f"socket:[{inode}]", p / "fd" / "3")
+    net = root / "proc/net"
+    net.mkdir(exist_ok=True)
+    head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when  uid  inode\n"
+    rows = (net / "tcp").read_text() if (net / "tcp").exists() else head
+    (net / "tcp").write_text(rows + f"   0: 0100007F:9C40 0100007F:{port:04X} {state}"
+                             f" 00000000:00000000 00:00000000 00000000  1000  0 {inode} 1\n")
+
+
+def test_callers_name_who_asked_the_model(tmp_path):
+    ledger = _ledger(tmp_path / "t.sqlite3", [
+        ("http://127.0.0.1:18703", "surface", '{"x-hai-task": "morning"}', "-10 seconds"),
+        ("http://127.0.0.1:18703", "research", "{}", "-20 seconds"),
+        ("http://127.0.0.1:18703", "gateway", "{}", "-300 seconds"),  # too old
+        ("https://openrouter.ai/api", "scheduler", '{"x-hai-task": "scout"}', "-5 seconds"),
+    ])
+    _socket(tmp_path, 30, 111, 18703, environ="HAI_RUNNER_JOB=dream")
+    _socket(tmp_path, 31, 112, 18706, unit="app.slice/hai-context.service")
+    _socket(tmp_path, 32, 113, 18706, unit="app.slice/hai-research.service")
+    _socket(tmp_path, 33, 114, 8080)  # not a model port
+    _socket(tmp_path, 34, 115, 18703, state="06")  # TIME_WAIT: the call is over
+    (tmp_path / "proc/self").mkdir()
+    assert gpu.callers(tmp_path / "proc", ledger) == [
+        "context", "dream", "morning", "research"]
+    assert gpu.callers(tmp_path / "proc", tmp_path / "missing.sqlite3") == [
+        "context", "dream", "research"]
+
+
+def test_watch_keeps_the_last_caller_while_the_card_is_held(tmp_path, monkeypatch):
+    sysfs = _sys(tmp_path)
+    _proc(tmp_path, 10, "llama-server", ["llama-server"], ["/dev/nvidia0"])
+    asked = iter([["morning"], [], ["inbox"]])
+    monkeypatch.setattr(gpu, "callers", lambda *a: next(asked))
+    w = gpu.Watch()
+    read = lambda: w.read(1.0, False, sysfs=sysfs, proc=tmp_path / "proc")["asked"]  # noqa: E731
+    assert [read(), read(), read()] == [["morning"], ["morning"], ["inbox"]]
+    (tmp_path / "proc/10/fd/0").unlink()
+    assert read() == []

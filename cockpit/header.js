@@ -78,6 +78,7 @@ function gpuSummary(f) {
     : f.card === "active" ? `GPU: card on for ${on}` : `GPU: card off (${f.card})`];
   if (f.busy) lines.push("local model generating");
   for (const h of f.holders || []) lines.push(`${h.name}, pid ${h.pid}`);
+  if (f.asked?.length) lines.push(`asked by ${f.asked.join(", ")}`);
   return lines.join("\n");
 }
 export function renderGpu(f = gpuFrame) {

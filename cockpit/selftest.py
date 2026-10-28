@@ -3687,7 +3687,8 @@ def main() -> int:
                           "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}]}),
                 ("busy", {"card": "active", "since": time.time() - 90, "busy": True, "holders": [
-                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}]}),
+                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
+                          "asked": ["morning", "context"]}),
                 ("other", {"card": "active", "since": time.time() - 3700, "busy": False,
                            "holders": [
                                {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}]})):
@@ -3706,6 +3707,8 @@ def main() -> int:
                 return fail(f"the GPU dot is wrong for {state}: {dot!r}")
             if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
                 return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
+            if frame.get("asked") and "asked by morning, context" not in dot["label"]:
+                return fail(f"the GPU dot does not name who asked the model: {dot!r}")
             if state in ("off", "busy", "other"):
                 head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                                     ".getBoundingClientRect(); return {x: r.x, y: r.y,"

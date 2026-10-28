@@ -128,11 +128,15 @@ if (window.webkit?.messageHandlers?.haiCinny) {
   window.webkit.messageHandlers.haiCinny.postMessage({ login: true });
 }
 report(`/other-perm?p=${window.Notification ? Notification.permission : "none"}`);
-// Test hook only: the check asks for a web notification, as Cinny sends on a message.
+// Test hook only: the check asks for a web notification, as Cinny sends on a message,
+// and closes the one before it as Cinny does (its zHe keeps one at a time).
+let last;
 setInterval(() => fetch("/other-cmd").then((r) => r.text()).then((c) => {
   if (c !== "notify") return;
   const n = new Notification("Other room", { body: "hello" });
   n.onclick = () => report("/other-clicked");
+  last?.close();
+  last = n;
 }), 150);
 </script></body></html>"""
 
@@ -386,6 +390,13 @@ def check_other_account(pid: int) -> None:
           f"the other account's web notification reaches the notification service, "
           f"clickable and named for that account: {sent}")
     check(not toast_windows(pid), "the window draws no card of its own for it")
+    # Before the click below, which opens that view and so drops what it sends next.
+    CMD["other"] = "notify"
+    sent = until(lambda: [f["data"] for f in NOTIFY["frames"] if f["type"] == "notification"][1:], 10)
+    time.sleep(1)
+    closed = [f for f in NOTIFY["frames"] if f["type"] == "notification_closed"]
+    check(bool(sent) and not closed, f"Cinny closing its last notice for the next one is not "
+          f"a read, so its Activity line stays unseen: sent {sent}, closed {closed}")
     if sent:
         check(click_notice(sent[0]["id"]), "the notification service owns the name to click it")
         clicked = until(lambda: seen.get("/other-clicked"), 10)

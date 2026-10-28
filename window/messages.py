@@ -144,6 +144,14 @@ class Messages:
         if hai:  # only this view may ask to be signed in
             manager.register_script_message_handler("haiCinny")
             manager.connect("script-message-received::haiCinny", self.on_cinny_message)
+        else:
+            # Cinny closes its last notification each time it shows the next one, and
+            # the gateway reads an app's close as read: a room's second message then
+            # began a new Activity line (2026-10-28). A click there still reads it.
+            manager.add_script(WebKit2.UserScript.new(
+                "Notification.prototype.close = function () {};",
+                WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                WebKit2.UserScriptInjectionTime.START, None, None))
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=self.context, user_content_manager=manager)
         if not hai:

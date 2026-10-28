@@ -826,7 +826,6 @@
   function disarm() {
     clearTimeout(armed);
     armed = null;
-    stopBtn.textContent = "stop";
     stopBtn.classList.remove("armed");
     saveBtn.classList.remove("armed");
     paintSave();
@@ -835,7 +834,6 @@
     if (!activeTab?.name) return;
     if (!armed || saveBtn.classList.contains("armed")) {
       disarm();
-      stopBtn.textContent = "stop for good?";
       stopBtn.classList.add("armed");
       // Disarms itself, so a click left half-finished cannot sit there waiting
       // to kill whatever tab happens to be showing later on.

@@ -51,6 +51,15 @@ DATABASES = ("cache.sqlite", "local.sqlite")
 NETWORK = ("caldav", "ics")
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 MAX_TASKS = 8
+# What says where an event happens. A conference property is a video link the
+# calendar attached (Google Meet, Teams, Proton); a LOCATION may be either.
+WHERE_KEYS = ("LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE",
+              "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-PM-CONFERENCE-URL")
+CONFERENCE = WHERE_KEYS[3:]
+MEETING_LINK = re.compile(r"https?://[^\s\"'<>]*(meet\.google\.com|zoom\.us|teams\.microsoft\.com|"
+                          r"teams\.live\.com|whereby\.com|meet\.jit\.si|webex\.com)", re.I)
+VIRTUAL_PLACE = re.compile(r"^\s*https?://|\b(microsoft teams|teams meeting|zoom|google meet|"
+                           r"online|webex|whereby|jitsi|discord|skype)\b", re.I)
 
 
 def read(profile: Path | None, today: date | None = None) -> dict:
@@ -133,7 +142,7 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
     if not wanted:
         return out
     off = {cal for cal, c in calendars(profile).items() if c.get("disabled")}
-    rows = []
+    rows, props = [], {}
     with tempfile.TemporaryDirectory() as tmp:
         for name in DATABASES:
             db = profile / "calendar-data" / name
@@ -149,7 +158,17 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
                     " FROM cal_events e WHERE coalesce(e.ical_status, '') != 'CANCELLED'"
                 ).fetchall()
             except sqlite3.DatabaseError:
+                con.close()
                 continue
+            try:
+                for cal, item, rec, key, value in con.execute(
+                        "SELECT cal_id, item_id, recurrence_id, key, value FROM cal_properties"
+                        f" WHERE key IN ({','.join('?' * len(WHERE_KEYS))})", WHERE_KEYS):
+                    text = (value.decode("utf-8", "replace") if isinstance(value, bytes)
+                            else str(value or ""))
+                    props.setdefault((cal, item, rec), {})[key] = text
+            except sqlite3.DatabaseError:
+                pass  # no properties table: the events stand, with no place
             finally:
                 con.close()
     rows = [r for r in rows if r[7] not in off]
@@ -170,9 +189,26 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
             all_day = tz == "floating"
             out[today].append({"title": title or "(no title)", "all_day": all_day,
                                "start": None if all_day else at.strftime("%H:%M"),
-                               "end": None if all_day else (at + length).strftime("%H:%M")})
+                               "end": None if all_day else (at + length).strftime("%H:%M"),
+                               **where(props.get((cal, item, rec_id), {}))})
         out[today].sort(key=lambda e: (not e["all_day"], e["start"] or ""))
     return out
+
+
+def where(props: dict[str, str]) -> dict:
+    """`{"place": <location>}` for an event somewhere physical, `{"online": True}` for one
+    with only a meeting link, `{}` when the calendar says neither.
+
+    A physical location wins over a link: Google adds a Meet link to most invites,
+    including ones held in a room, and arriving late in person costs more.
+    """
+    location = (props.get("LOCATION") or "").strip()
+    if location and not VIRTUAL_PLACE.search(location):
+        return {"place": location}
+    if location or any(props.get(k) for k in CONFERENCE) or any(
+            MEETING_LINK.search(props.get(k) or "") for k in ("DESCRIPTION", "URL")):
+        return {"online": True}
+    return {}
 
 
 def _when(us: int, tz: str | None) -> datetime:

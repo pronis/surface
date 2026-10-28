@@ -1299,6 +1299,23 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   width: auto !important; height: auto !important; padding: 10px 14px !important;
   z-index: 20; border-radius: 0; background: var(--bg);
 }
+/* The terminal up close floats instead: a window over the page that its heading
+   drags and its corner grip resizes, at the --float-* box terminal.js keeps
+   inside the viewport (the agenda's .max still fills the page). */
+.terminal-panel.max {
+  inset: auto !important;
+  left: var(--float-x) !important; top: var(--float-y) !important;
+  width: var(--float-w) !important; height: var(--float-h) !important;
+  border-radius: 6px; border: 1px solid var(--hair);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+}
+.terminal-panel.max > h2 { cursor: move; user-select: none; touch-action: none; }
+.term-grip { display: none; }
+.terminal-panel.max .term-grip {
+  display: block; position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
+  cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 55%, var(--dim) 55% 62%, transparent 62% 75%, var(--dim) 75% 82%, transparent 82%);
+}
 /* A tab reads as the task its program named, which can run long: one line in
    its own case, cut short, the whole of it on hover. */
 .launchers.tabs button {

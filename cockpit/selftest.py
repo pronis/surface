@@ -1921,6 +1921,15 @@ class CDP:
             self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y,
                       button="left", clickCount=1)
 
+    def drag(self, x: float, y: float, dx: float, dy: float, steps: int = 4) -> None:
+        self.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y,
+                  button="left", clickCount=1)
+        for i in range(1, steps + 1):
+            self.call("Input.dispatchMouseEvent", type="mouseMoved", x=x + dx * i / steps,
+                      y=y + dy * i / steps, button="left", buttons=1)
+        self.call("Input.dispatchMouseEvent", type="mouseReleased", x=x + dx, y=y + dy,
+                  button="left", clickCount=1)
+
     def double_click(self, x: float, y: float) -> None:
         for count in (1, 2):
             for kind in ("mousePressed", "mouseReleased"):
@@ -5998,8 +6007,8 @@ def main() -> int:
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
 
-                # Up close: the maximise button puts the panel over the whole
-                # page and xterm refits into it; the same button puts it back.
+                # Up close: the maximise button floats the panel over the page
+                # and xterm refits into it; the same button puts it back.
                 max_probe = (
                     "(() => { const p = document.querySelector('.terminal-panel')"
                     ".getBoundingClientRect(); const s = document.querySelector("
@@ -6010,7 +6019,12 @@ def main() -> int:
                     " vw: innerWidth, vh: innerHeight, sw: s.width, sh: s.height, bx, by,"
                     " hit: !!document.elementFromPoint(bx, by)?.closest('#terminal-max'),"
                     " doc: document.querySelector('.terminal-panel > h2 > .doc-btn')"
-                    "?.getBoundingClientRect().left, right: p.right, br: b.right};"
+                    "?.getBoundingClientRect().left, right: p.right, br: b.right,"
+                    " px: p.x, py: p.y, hx: p.x + 24, hy: document.querySelector("
+                    "'.terminal-panel > h2').getBoundingClientRect().y + 8,"
+                    " grip: (() => { const g = document.querySelector('.terminal-panel .term-grip')"
+                    ".getBoundingClientRect(); return g.width ? {x: g.x + g.width / 2,"
+                    " y: g.y + g.height / 2} : null; })()};"
                     " })()")
                 small = cdp.evaluate(max_probe)
                 # Top right, the "?" its only neighbour on that side (or the
@@ -6030,13 +6044,29 @@ def main() -> int:
                     return v["sh"] > s["sh"] and v["sw"] > s["sw"] and v["hit"] and held
 
                 big = until(lambda e=max_probe: cdp.evaluate(e), grown_and_settled, 5)
-                if (big["pw"], big["ph"]) != (big["vw"], big["vh"]) or not big["hit"] \
+                inside = (big["px"] >= 0 and big["py"] >= 0 and big["px"] + big["pw"] <= big["vw"]
+                          and big["py"] + big["ph"] <= big["vh"])
+                if not inside or (big["pw"], big["ph"]) == (big["vw"], big["vh"]) \
+                        or not big["hit"] or not big["grip"] \
                         or big["sh"] <= small["sh"] or big["sw"] <= small["sw"]:
-                    return fail(f"the terminal did not fill the page up close: {small} -> {big}")
+                    return fail(f"the terminal did not float inside the page up close: {small} -> {big}")
+                # It shrinks by its corner grip and moves by its heading, by the
+                # distance dragged and no other (it opens near the page's size, so
+                # shrink first or the move meets the edge it is clamped to).
+                cdp.drag(big["grip"]["x"], big["grip"]["y"], -200, -150)
+                shrunk = until(lambda e=max_probe: cdp.evaluate(e),
+                               lambda v, b=big: (v["pw"], v["ph"]) == (b["pw"] - 200, b["ph"] - 150), 5)
+                if (shrunk["pw"], shrunk["ph"], shrunk["px"]) != (big["pw"] - 200, big["ph"] - 150, big["px"]):
+                    return fail(f"dragging the grip did not resize the terminal -200,-150: {big} -> {shrunk}")
+                cdp.drag(shrunk["hx"], shrunk["hy"], 40, 30)
+                grown = until(lambda e=max_probe: cdp.evaluate(e),
+                              lambda v, m=shrunk: (v["px"], v["py"]) == (m["px"] + 40, m["py"] + 30), 5)
+                if (grown["px"], grown["py"], grown["pw"]) != (shrunk["px"] + 40, shrunk["py"] + 30, shrunk["pw"]):
+                    return fail(f"dragging the heading did not move the terminal 40,30: {shrunk} -> {grown}")
                 max_png = base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"])
                 (Path(tempfile.gettempdir()) / "cockpit-terminal-max.png").write_bytes(max_png)
-                cdp.click(big["bx"], big["by"])
+                cdp.click(grown["bx"], grown["by"])
                 back = until(lambda e=max_probe: cdp.evaluate(e),
                              lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
                 if back["pw"] != small["pw"] or back["sh"] != small["sh"]:

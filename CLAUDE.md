@@ -95,7 +95,7 @@ own rules are in `../CLAUDE.md`.
 - A page-wide chord that must work inside a terminal (Ctrl+1..9 picks a tab) listens in the capture phase: xterm handles the key on its textarea and stops it before it bubbles (`cockpit/terminal.js`).
 - That claim is computed in one place from the whole page, never posted per event — two owners sending their own claim and free race, and the loser's press closes the overlay and the cockpit behind it.
 - A button whose click removes it (an approval card's) cancels its `mousedown`, so it never takes focus: the focus falls to `<body>` with it, out of the terminal and freeing Escape.
-- `.panel.max` (the terminal's and the agenda's toggle) sits at z-index 20 over the whole page; `#notify-stack` rises above it only while a panel is maximised (`style.css`).
+- `.panel.max` (the terminal's and the agenda's toggle) sits at z-index 20 over the page (the agenda fills it, the terminal floats at its `--float-*` box); `#notify-stack` rises above it only while a panel is maximised (`style.css`).
 - A digit shortcut reads `e.code` (`Digit1`), never `e.key`: on AZERTY the digit row sends `&é"'(` unshifted. Ctrl+digit is a tab while a terminal has focus (`terminal.js`), a page everywhere else (`modes.js`).
 - Chrome can leave the focus in a closed `<dialog>`'s field, where the next digit is typed instead of picking a page: blur the field before `close()` (`modes.js` palette `pick`).
 - `localStorage` throws when a profile blocks storage: a classic script or `app.js` reads and writes it through `window.haiStore` (`keyboard.js`), never directly, so a blocked profile still authenticates and names its tabs.

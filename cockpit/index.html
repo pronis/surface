@@ -459,7 +459,7 @@ try {
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
-              title="Fill the cockpit with this terminal; click again to put it back">⛶</button></h2>
+              title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <!-- Where the next launcher starts: the path, the way back, and one button
          per directory below it. The gateway pins all of it under $HOME. -->
@@ -472,6 +472,8 @@ try {
       <div class="launchers"><button type="button" id="terminal-save" class="term-save" hidden title="Keep this session in Past sessions under saved">save</button><button type="button" id="terminal-stop" class="term-stop" hidden>stop</button></div>
     </div>
     <div id="terminal-screen" class="screen"></div>
+    <!-- Up close only: the corner that resizes the floating terminal (terminal.js). -->
+    <span class="term-grip" aria-hidden="true"></span>
   </section>
   <!-- Past coding sessions, read over the socket rather than out of the
        snapshot: a transcript is the whole working day and the snapshot file is

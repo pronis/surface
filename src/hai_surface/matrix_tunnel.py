@@ -21,8 +21,8 @@ Contract (the browser side relies on exactly this):
   deleted. Only at that moment: a persisted Cinny sits idle while the window has not
   opened Messages since a restart.
 - A frame with `"op"` instead of `method`/`path` is a bridges operation (bridges.py):
-  `bridges.list`, `bridges.install {net, options}`, `bridges.open {net, login}`; the reply is
-  `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
+  `bridges.list`, `bridges.install {net, options, credentials}`, `bridges.open {net, login}`;
+  the reply is `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
 Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
 `HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
 `matrix-owner-password`).
@@ -194,7 +194,8 @@ async def _bridge_op(http, base, token, user_id, req) -> dict:
         if op == "bridges.list":
             return {"result": await bridges.listing()}
         if op == "bridges.install":
-            return {"result": await bridges.install(req.get("net"), req.get("options"))}
+            return {"result": await bridges.install(
+                req.get("net"), req.get("options"), req.get("credentials"))}
         if op == "bridges.open":
             return {"result": await bridges.open_dm(
                 req.get("net"), http, base, token, user_id, login=req.get("login") is True)}

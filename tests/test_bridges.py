@@ -27,6 +27,8 @@ open({calls!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "list":
     print(open({rows!r}).read())
 elif sys.argv[1] == "enable":
+    if "--credentials-stdin" in sys.argv:
+        open({calls!r} + ".stdin", "w").write(sys.stdin.read())
     while os.path.exists({hold!r}):
         time.sleep(0.05)
     if os.path.exists({fail!r}):
@@ -236,3 +238,33 @@ async def test_a_server_answer_missing_its_room_id_is_an_error_not_a_hang(world)
     world.answer = lambda m, p, b: (200, {}) if p.endswith("/createRoom") else base(m, p, b)
     r = await op("c" * 64, op="bridges.open", net="whatsapp")
     assert "unexpected" in r["error"] and world.sent == []
+
+
+async def test_credentials_reach_the_cli_on_stdin_and_never_its_argv(world, tmp_path):
+    (tmp_path / "rows").write_text(json.dumps(
+        {"bridges": [{**ROWS[0], "credentials": ["api_id", "api_hash"]}, ROWS[1]]}))
+    secret = {"api_id": "2040123", "api_hash": "0123456789abcdef0123456789abcdef"}
+    r = await op("c" * 64, op="bridges.install", net="whatsapp", credentials=secret)
+    assert r["result"] == {"state": "installing"}
+    await settle()
+    assert ["enable", "--credentials-stdin", "whatsapp"] in world.argv()
+    assert json.loads((tmp_path / "calls.stdin").read_text()) == secret
+    assert secret["api_hash"] not in (tmp_path / "calls").read_text()
+    for bad in ({"api_token": "x"}, {"api_id": 7}, ["api_id"]):
+        r = await op("c" * 64, op="bridges.install", net="whatsapp", credentials=bad)
+        assert "not a key" in r["error"]
+
+
+async def test_open_says_at_once_why_a_bridge_cannot_answer(world, tmp_path):
+    rows = tmp_path / "rows"
+    rows.write_text(json.dumps({"bridges": [
+        {**ROWS[0], "enabled": True, "missing": ["api_id", "api_hash"]}, ROWS[1]]}))
+    r = await asyncio.wait_for(op("c" * 64, op="bridges.open", net="whatsapp", login=True), 5)
+    assert "without your own api_id and api_hash" in r["error"]
+    rows.write_text(json.dumps({"bridges": [
+        {**ROWS[0], "enabled": True, "broken": "the bridge keeps stopping (api_hash is required)"},
+        ROWS[1]]}))
+    r = await asyncio.wait_for(op("c" * 64, op="bridges.open", net="whatsapp", login=True), 5)
+    assert r["error"] == ("WhatsApp is not running: the bridge keeps stopping "
+                          "(api_hash is required).")
+    assert world.sent == [] and not [x for x in world.seen if x["path"].endswith("/createRoom")]

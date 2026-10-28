@@ -9,17 +9,22 @@ which holds the owner's token):
   A row also says `state: "installing"` while its install runs, or `state: "failed"` with
   the sentence in `error`; `login: true` marks a network installed here and not yet opened
   (its first `open` should send the login command).
-- `bridges.install {net, options}`: starts `bridges enable <net>` (a download on the first run, up
-  to 3 minutes) as a background job and answers at once; `net` must be an installable
-  catalogue key. The job is a module-level task, one per network, owned by no socket:
-  closing the dialog never cancels it, and a second request while one runs starts nothing.
+- `bridges.install {net, options, credentials}`: starts `bridges enable <net>` (a download on
+  the first run, up to 3 minutes) as a background job and answers at once; `net` must be an
+  installable catalogue key. `credentials` ({name: text}, only the names the row lists in
+  `credentials`, Telegram's api_id and api_hash) go to the CLI on stdin, never its argv, and
+  hai-texting checks their shape; a row's `missing` names those its config still lacks.
+  The job is a module-level task, one per network, owned by no socket: closing the
+  dialog never cancels it, and a second request while one runs starts nothing.
   The job, its failure sentence and the `login` mark live in this process only: a gateway
   restart forgets them (`enable` is idempotent, so the owner clicks Install again).
 - `bridges.open {net, login}`: the owner's DM with that network's bot (reused when one
-  exists, else created and recorded in `m.direct`); with `login`, sends the login command
-  so the bot answers with its QR code or instructions. Only for an enabled network. A
-  network whose pinned bridge cannot cap logins (`caps_logins: false`) gets the command
-  only on the first open after an install, never from Sign in again.
+  exists, else created and recorded in `m.direct`), refused at once with the reason when the
+  network still lacks a credential or its bridge keeps stopping (the row's `broken`); with
+  `login`, sends the login command so the bot answers with its QR code or instructions.
+  Only for an enabled network. A network whose pinned bridge cannot cap logins
+  (`caps_logins: false`) gets the command only on the first open after an install, never
+  from Sign in again.
 
 `HAI_BRIDGES_CLI` replaces the command (default: hai-texting's own venv, beside this repo).
 """
@@ -63,15 +68,16 @@ def _command() -> list[str]:
         raise BridgeError(str(exc)) from exc
 
 
-async def _run(args: list[str], timeout: float) -> str:
+async def _run(args: list[str], timeout: float, stdin: bytes | None = None) -> str:
     argv = [*_command(), *args]
     try:
         proc = await asyncio.create_subprocess_exec(
-            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            *argv, stdin=asyncio.subprocess.PIPE if stdin is not None else None,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except (FileNotFoundError, PermissionError) as exc:
         raise BridgeError(f"hai-texting is not installed at {argv[0]}") from exc
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
     except TimeoutError:
         proc.kill()
         with contextlib.suppress(ProcessLookupError):
@@ -112,9 +118,9 @@ async def _row(net: object, *, enabled: bool) -> dict:
     return row
 
 
-async def _install(net: str, flags: list[str]) -> None:
+async def _install(net: str, flags: list[str], secret: bytes | None = None) -> None:
     try:
-        await _run(["enable", *flags, net], ENABLE_TIMEOUT_S)
+        await _run(["enable", *flags, net], ENABLE_TIMEOUT_S, secret)
         _FRESH.add(net)
     except BridgeError as exc:
         _FAILED[net] = str(exc)
@@ -126,8 +132,9 @@ async def _install(net: str, flags: list[str]) -> None:
     log.info("bridge install %s %s", net, "failed" if net in _FAILED else "done")
 
 
-async def install(net: object, options: object = None) -> dict:
-    """`options` is {choice name: bool} for the choices the row offers (`row["choices"]`)."""
+async def install(net: object, options: object = None, credentials: object = None) -> dict:
+    """`options` is {choice name: bool} for the choices the row offers (`row["choices"]`),
+    `credentials` {name: text} for the credentials it lists (`row["credentials"]`)."""
     row = await _row(net, enabled=False)
     key = row["key"]
     flags: list[str] = []
@@ -135,9 +142,17 @@ async def install(net: object, options: object = None) -> dict:
         if name not in row.get("choices", []) or not isinstance(value, bool):
             raise BridgeError("that is not a choice this network offers")
         flags += [f"--{name}", "true" if value else "false"]
+    secret = None
+    if credentials:
+        if not isinstance(credentials, dict) or any(
+                n not in row.get("credentials", []) or not isinstance(v, str) or len(v) > 200
+                for n, v in credentials.items()):
+            raise BridgeError("that is not a key this network asks for")
+        flags.append("--credentials-stdin")
+        secret = json.dumps(credentials).encode()
     if key not in _JOBS:
         _FAILED.pop(key, None)
-        _JOBS[key] = asyncio.create_task(_install(key, flags))
+        _JOBS[key] = asyncio.create_task(_install(key, flags, secret))
         log.info("bridge install %s started", key)
     return {"state": "installing"}
 
@@ -160,6 +175,11 @@ async def _joined(http, base, token, room: str) -> set[str]:
 async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, user_id: str,
                   login: bool = False, wait_s: float = 30.0) -> dict:
     row = await _row(net, enabled=True)
+    if row.get("missing"):
+        raise BridgeError(f"{row['name']} cannot start without your own "
+                          f"{' and '.join(row['missing'])}: add them under Install.")
+    if row.get("broken"):
+        raise BridgeError(f"{row['name']} is not running: {row['broken']}.")
     bot = row["bot"]
     uid = quote(user_id, safe="")
     _, direct = await _mx(http, base, token, "GET", f"/user/{uid}/account_data/m.direct")

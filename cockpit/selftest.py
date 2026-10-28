@@ -859,7 +859,8 @@ chat_frames: list[dict] = []
 #: What the fake gateway's /matrix socket says when Messages is off.
 MATRIX_OFF_REASON = "Messages is not set up on this box."
 #: What the fake /matrix socket answers `bridges.list` with: one connected, one that
-#: needs the ban acknowledgement, one that cannot be connected (gateway bridges.py shape).
+#: needs the ban acknowledgement, one that cannot be connected, and one installed whose
+#: bridge keeps stopping for want of its own key (gateway bridges.py shape).
 BRIDGE_ROWS = [
     {"key": "signal", "name": "Signal", "risk": "low", "warning": "Linked like Signal Desktop.",
      "source": "https://signal.org/legal/", "note": "", "needs": "", "reason": "",
@@ -878,6 +879,12 @@ BRIDGE_ROWS = [
     {"key": "imessage", "name": "iMessage", "risk": "unavailable", "warning": "x",
      "source": "https://example.test", "note": "", "needs": "", "reason": "its bridge needs a Mac",
      "installable": False, "login_command": "login", "enabled": False, "bot": ""},
+    {"key": "telegram", "name": "Telegram", "risk": "low", "warning": "Its client API.",
+     "source": "https://core.telegram.org/api/terms", "note": "",
+     "needs": "Telegram requires your own api_id and api_hash.", "reason": "",
+     "installable": True, "login_command": "login", "enabled": True, "bot": "@telegrambot:box",
+     "credentials": ["api_id", "api_hash"], "missing": ["api_id", "api_hash"],
+     "broken": 'the bridge keeps stopping (Configuration error error="api_hash is required")'},
 ]
 
 
@@ -4650,8 +4657,36 @@ def main() -> int:
             " b.textContent.includes('Connected')])"),
             lambda v: bool(v), 5)
         if rows != [["signal", False, "Low risk", True], ["discord", False, "High risk", False],
-                    ["imessage", True, "Unavailable", False]]:
+                    ["imessage", True, "Unavailable", False],
+                    ["telegram", False, "Low risk", True]]:
             return fail(f"the connect list is wrong: {rows!r}")
+        # A bridge that keeps stopping says why in its row, and one missing its own key
+        # offers the key form instead of Open: two fields, Save off until both are filled.
+        keyed = cdp.evaluate(
+            "(() => { const li = document.querySelector('#connect [data-net=telegram]')"
+            ".parentElement;"
+            " return [li.querySelector('.connect-why.bad')?.textContent,"
+            " [...li.querySelectorAll('.connect-act')].map(b => b.textContent)]; })()")
+        if keyed != ['the bridge keeps stopping (Configuration error error="api_hash is required")',
+                     ["Add your key"]]:
+            return fail(f"the telegram row does not say why it is down or offer the key: {keyed!r}")
+        cdp.evaluate("document.querySelector('[data-focus=\"telegram:act\"]').click()")
+        form = cdp.evaluate(
+            "(() => { const g = document.querySelector('.connect-go'),"
+            " f = [...document.querySelectorAll('#connect [data-credential]')];"
+            " const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };"
+            " const off = g.disabled; set(f[0], '2040123'); const half = g.disabled;"
+            " set(f[1], '0123456789abcdef0123456789abcdef');"
+            " return [f.map(i => [i.dataset.credential, i.type]), g.textContent, off, half,"
+            " g.disabled]; })()")
+        if form != [[["api_id", "text"], ["api_hash", "password"]], "Save and start",
+                    True, True, False]:
+            return fail(f"the key form is wrong: {form!r}")
+        shot.with_name("cockpit-selftest-connect-key.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelector('.connect-back').click()")
+        until(lambda: cdp.evaluate("document.querySelectorAll('#connect .connect-row').length"),
+              lambda v: v == 4, 5)
         shot.with_name("cockpit-selftest-connect.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.querySelector('#connect [data-net=discord]').click()")

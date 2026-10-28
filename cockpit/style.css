@@ -953,6 +953,12 @@ button[disabled] { cursor: default; opacity: .5; }
 .connect-status { min-height: 1.4em; color: var(--dim); }
 .connect-status.bad { color: var(--st-absent); }
 .connect-ack { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+.connect-field { display: grid; gap: 4px; margin: 12px 0; color: var(--ink); }
+.connect-field input {
+  font: inherit; font-family: var(--mono); color: var(--fg); background: var(--layer-1);
+  border: 1px solid var(--hair); border-radius: 3px; padding: 4px 8px; max-width: 28rem;
+}
+.connect-field input:focus-visible { outline: none; border-color: var(--accent); }
 .connect-go, .connect-back { margin: 8px 8px 8px 0; }
 .risk { padding: 1px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }
 .risk-low { color: var(--st-up); border-color: var(--st-up); background: rgba(var(--green), .1); }

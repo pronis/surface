@@ -699,7 +699,9 @@
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
     const used = listing.used || {};
-    for (const name of listing.dirs) {
+    // The ones agents ran in most come first, so a scrolled row starts with them.
+    const names = [...listing.dirs].sort((a, b) => (used[b] || 0) - (used[a] || 0));
+    for (const name of names) {
       const n = used[name];
       const path = `${listing.cwd}/${name}`;
       hop(name, path, n ? `${path} — ${n} recent agent session${n > 1 ? "s" : ""}` : path,

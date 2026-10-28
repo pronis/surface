@@ -1772,7 +1772,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 #: What the fake gateway answers the terminal's first directory question with.
-TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"]}
+TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"],
+                 "used": {"private": 2}}
 
 #: The sessions the fake gateway is holding, and every socket watching them.
 #: Terminals outlive the socket that started them now, so this lives beside the
@@ -6029,8 +6030,10 @@ def main() -> int:
                         " return {t: b.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2};"
                         " })"
                     ), lambda v: len(v) > 0, 5)
-                if [h["t"] for h in hops] != ["..", "GitHub", "private"]:
-                    return fail(f"the terminal's directory row is not the gateway's: {hops}")
+                # The one agents ran in comes first, ahead of the gateway's order.
+                if [h["t"] for h in hops] != ["..", "private", "GitHub"]:
+                    return fail(f"the terminal's directory row is not the gateway's, "
+                                f"most used first: {hops}")
                 github = next(h for h in hops if h["t"] == "GitHub")
                 cdp.click(github["x"], github["y"])
                 walked = until(

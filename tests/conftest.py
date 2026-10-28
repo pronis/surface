@@ -71,6 +71,13 @@ def dnd_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def saved_sessions_in_tmp(monkeypatch, tmp_path):
+    """The saved-sessions list defaults to the shared `.hai-shared` folder (transcripts.py),
+    which Syncthing carries to the other box: never the owner's."""
+    monkeypatch.setenv("HAI_SAVED_SESSIONS_FILE", str(tmp_path / "saved-sessions.json"))
+
+
+@pytest.fixture(autouse=True)
 def favorites_in_tmp(monkeypatch, tmp_path):
     """Favourites are read on every Messages notice (favorites.py): never the owner's."""
     monkeypatch.setenv("HAI_FAVORITES_FILE", str(tmp_path / "favorites.json"))

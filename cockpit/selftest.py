@@ -6132,7 +6132,8 @@ def main() -> int:
                 cdp.evaluate(
                     "(() => { const r = document.getElementById('terminal-launchers');"
                     " for (let i = 0; i < 30; i++) { const b = document.createElement('button');"
-                    " b.className = 'gate-filler'; b.textContent = 'filler ' + i; r.append(b); } })()")
+                    " b.className = 'gate-filler'; b.textContent = 'filler ' + i;"
+                    " r.append(b); } })()")
                 rows_probe = (
                     "(() => { const r = document.getElementById('terminal-launchers');"
                     " const b = r.firstElementChild.getBoundingClientRect();"
@@ -6141,13 +6142,13 @@ def main() -> int:
                     " over: r.scrollWidth > r.clientWidth, left: r.scrollLeft,"
                     " x: b.x + 20, y: b.y + b.height / 2,"
                     " hit: !!hit && r.firstElementChild.contains(hit)}; })()")
-                rows = until(lambda: cdp.evaluate(rows_probe), lambda v: v["over"], 5)
-                if rows["lines"] != 1 or not rows["over"] or not rows["hit"]:
+                row_fit = until(lambda e=rows_probe: cdp.evaluate(e), lambda v: v["over"], 5)
+                if row_fit["lines"] != 1 or not row_fit["over"] or not row_fit["hit"]:
                     return fail(f"the terminal's launcher row wraps or loses its buttons' "
-                                f"lower edge up close: {rows}")
-                cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=rows["x"],
-                         y=rows["y"], deltaX=0, deltaY=120)
-                wheeled = until(lambda: cdp.evaluate(rows_probe), lambda v: v["left"] > 0, 5)
+                                f"lower edge up close: {row_fit}")
+                cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=row_fit["x"],
+                         y=row_fit["y"], deltaX=0, deltaY=120)
+                wheeled = until(lambda e=rows_probe: cdp.evaluate(e), lambda v: v["left"] > 0, 5)
                 if wheeled["left"] <= 0:
                     return fail(f"the wheel did not scroll the launcher row sideways: {wheeled}")
                 cdp.evaluate("document.querySelectorAll('.gate-filler').forEach(b => b.remove())")

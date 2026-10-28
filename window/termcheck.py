@@ -343,6 +343,15 @@ def main() -> int:
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V with an image on the clipboard: the program read that exact image")
 
+        # Ctrl+Enter is a new line, not a send: xterm alone sends it as CR.
+        before = fs_log.read_bytes()
+        run("xdotool", "key", "--clearmodifiers", "ctrl+Return")
+        got = until(lambda: len(fs_log.read_bytes()) > len(before) and fs_log.read_bytes(),
+                    5) or b""
+        typed = got[len(before):]
+        check(typed == b"\n",
+              f"Ctrl+Enter reached the program as a line feed, Claude Code's new line: {typed!r}")
+
         # A middle click pastes, which the owner wants. WebKitGTK pastes the
         # clipboard there, not X's primary selection (measured 2026-09-21:
         # primary held other text and the clipboard's arrived). A right click

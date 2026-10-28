@@ -302,13 +302,37 @@ def _stamps(path: Path) -> tuple[float, float]:
 
 
 def saved_path() -> Path:
-    """Read at call time: a test aims `XDG_STATE_HOME`."""
+    """`HAI_SAVED_SESSIONS_FILE`, else `.hai-shared/saved-sessions.json` in the
+    composition root: a Syncthing folder, so both boxes keep one list, as they
+    already share the sessions it names. Read at call time."""
+    return Path(os.environ.get("HAI_SAVED_SESSIONS_FILE")
+                or Path(__file__).resolve().parents[3] / ".hai-shared" / "saved-sessions.json")
+
+
+def legacy_saved_path() -> Path:
+    """Where each box kept its own list before it was shared."""
     state = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
     return state / "hai/saved-sessions.json"
 
 
+def _merge_legacy() -> None:
+    """The ids a box saved before the list was shared join the shared list once;
+    the old file is then renamed `.migrated`, kept as it came."""
+    old = legacy_saved_path()
+    if not old.exists():
+        return
+    with statefile.locked(saved_path()):
+        if not old.exists():  # the other gateway call merged it while this one waited
+            return
+        ids = statefile.read_json(saved_path(), [])
+        ids += [i for i in statefile.read_json(old, []) if i not in ids]
+        statefile.write_json(saved_path(), ids)
+        old.rename(old.with_name(old.name + ".migrated"))
+
+
 def saved() -> list[str]:
     """The session ids the owner saved for later, oldest save first."""
+    _merge_legacy()
     return statefile.read_json(saved_path(), [])
 
 
@@ -317,8 +341,10 @@ def save(session_id: str, on: bool) -> dict:
     session id is a uuid, unique across both agents, and the log stays where it is."""
     if not SAFE_ID.match(session_id or ""):
         raise TranscriptError(f"no session {session_id}")
+    _merge_legacy()
     with statefile.locked(saved_path()):
-        ids = [i for i in saved() if i != session_id] + ([session_id] if on else [])
+        ids = [i for i in statefile.read_json(saved_path(), []) if i != session_id]
+        ids += [session_id] if on else []
         statefile.write_json(saved_path(), ids)
     return {"saved": ids}
 

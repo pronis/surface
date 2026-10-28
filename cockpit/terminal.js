@@ -38,6 +38,15 @@
   const stopBtn = document.getElementById("terminal-stop");
   const saveBtn = document.getElementById("terminal-save");
   if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn || !saveBtn) return;
+  // The three rows scroll sideways rather than wrap (style.css), and a mouse
+  // wheel only scrolls down: over a row, it scrolls the row sideways instead.
+  for (const row of [bar, dirbar, tabbar]) {
+    row.addEventListener("wheel", (e) => {
+      if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      row.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
+  }
 
   // Up close: the panel floats over the page as a window its heading drags and
   // its corner resizes, and goes back on the same button. Where it was is kept
@@ -341,6 +350,11 @@
     }
     activeTab = tab;
     tab.btn.classList.add("active");
+    // The tab row scrolls sideways (style.css .terminal-panel .launchers);
+    // only the row, where scrollIntoView would also scroll the page to the panel.
+    const r = tab.btn.getBoundingClientRect(), t = tabbar.getBoundingClientRect();
+    if (r.left < t.left) tabbar.scrollLeft -= t.left - r.left;
+    else if (r.right > t.right) tabbar.scrollLeft += r.right - t.right;
     // An arm aimed at the tab we just left must not carry over to this one.
     disarm();
     stopBtn.hidden = false;

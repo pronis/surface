@@ -6126,6 +6126,31 @@ def main() -> int:
                 if at(grown) != want:
                     return fail(f"dragging the heading did not move the terminal 40,30: "
                                 f"{shrunk} -> {grown}")
+                # Shrunk up close, the launcher row holds more than its width:
+                # it stays one line, a click on a button's lower edge reaches
+                # the button, and the wheel scrolls the row sideways.
+                cdp.evaluate(
+                    "(() => { const r = document.getElementById('terminal-launchers');"
+                    " for (let i = 0; i < 30; i++) { const b = document.createElement('button');"
+                    " b.className = 'gate-filler'; b.textContent = 'filler ' + i; r.append(b); } })()")
+                rows_probe = (
+                    "(() => { const r = document.getElementById('terminal-launchers');"
+                    " const b = r.firstElementChild.getBoundingClientRect();"
+                    " const hit = document.elementFromPoint(b.x + b.width / 2, b.bottom - 2);"
+                    " return {lines: new Set([...r.children].map(c => c.offsetTop)).size,"
+                    " over: r.scrollWidth > r.clientWidth, left: r.scrollLeft,"
+                    " x: b.x + 20, y: b.y + b.height / 2,"
+                    " hit: !!hit && r.firstElementChild.contains(hit)}; })()")
+                rows = until(lambda: cdp.evaluate(rows_probe), lambda v: v["over"], 5)
+                if rows["lines"] != 1 or not rows["over"] or not rows["hit"]:
+                    return fail(f"the terminal's launcher row wraps or loses its buttons' "
+                                f"lower edge up close: {rows}")
+                cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=rows["x"],
+                         y=rows["y"], deltaX=0, deltaY=120)
+                wheeled = until(lambda: cdp.evaluate(rows_probe), lambda v: v["left"] > 0, 5)
+                if wheeled["left"] <= 0:
+                    return fail(f"the wheel did not scroll the launcher row sideways: {wheeled}")
+                cdp.evaluate("document.querySelectorAll('.gate-filler').forEach(b => b.remove())")
                 max_png = base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"])
                 (Path(tempfile.gettempdir()) / "cockpit-terminal-max.png").write_bytes(max_png)
@@ -6735,7 +6760,8 @@ def main() -> int:
                                      "left": True, "sameHeight": True, "hit": True,
                                      "star": False}:
                     return fail(f"the save button is not usable left of stop: {saving_before}")
-                # Tabs wrapping onto two lines must not stretch save and stop with them.
+                # Squeezed, the tabs stay one line that scrolls sideways (style.css
+                # .terminal-panel .launchers) and save and stop keep their height.
                 wrapped = cdp.evaluate(
                     "(() => { const t = document.getElementById('terminal-tabs');"
                     " t.style.maxWidth = '40px';"
@@ -6744,10 +6770,10 @@ def main() -> int:
                     "  tab: t.querySelector('button').getBoundingClientRect().height,"
                     "  save: h('terminal-save'), stop: h('terminal-stop')};"
                     " t.style.maxWidth = ''; return out; })()")
-                if not (wrapped["row"] > 1.5 * wrapped["tab"]
+                if not (abs(wrapped["row"] - wrapped["tab"]) < 1
                         and abs(wrapped["save"] - wrapped["tab"]) < 1
                         and abs(wrapped["stop"] - wrapped["tab"]) < 1):
-                    return fail(f"wrapped tabs stretched save or stop: {wrapped}")
+                    return fail(f"squeezed tabs wrapped or stretched save or stop: {wrapped}")
                 # The first click only arms, like stop; the second saves and ends the tab.
                 cdp.evaluate("document.getElementById('terminal-save').click()")
                 saving_armed = cdp.evaluate(SAVE_STATE)

@@ -1287,6 +1287,15 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   text-transform: none; letter-spacing: 0; margin-right: 2px;
 }
 .launchers.dirs button { text-transform: none; letter-spacing: 0; }
+/* Each of the terminal's three rows stays one line and scrolls sideways
+   (terminal.js turns the wheel into that scroll): wrapped, a small or up-close
+   panel spent six lines of buttons above the screen. */
+.terminal-panel .launchers {
+  flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.terminal-panel .launchers::-webkit-scrollbar { display: none; }
+.terminal-panel .launchers > *, .terminal-panel .launchers.dirs .here { flex-shrink: 0; white-space: nowrap; }
+.terminal-panel .term-add { flex-wrap: nowrap; }
 /* A directory recent agent sessions ran in: the ones worth finding at a glance. */
 .launchers.dirs button.used { color: var(--accent); border-color: rgba(var(--teal), .45); }
 .terminal-panel .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1301,7 +1310,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-tabrow { display: flex; gap: 8px; align-items: flex-start; }
 .term-save.armed { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .12); }
 .term-save:disabled { opacity: .35; cursor: not-allowed; }
-.term-tabrow > .tabs { flex: 1; }
+.term-tabrow > .tabs { flex: 1; min-width: 0; }
+.term-tabrow > .launchers:not(.tabs) { flex-shrink: 0; }
 /* The maximise toggle sits at the heading's right end, after its rule and left of
    the "?" (order: 1, as .doc-btn, which comes later in the heading). Maximised, the
    panel leaves the grid and covers the whole page on an opaque ground, so the

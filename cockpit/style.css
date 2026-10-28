@@ -129,6 +129,22 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
 }
 .modes button.active kbd { border-color: rgba(var(--teal), .5); color: var(--accent); }
 .modes .palette-open { margin-left: 4px; border-left: 1px dashed var(--line); border-radius: 0 var(--r-s) var(--r-s) 0; }
+/* A header too narrow for the strip beside the face's controls (header.js
+   fitHeader): 1 drops the names but the open page's, 2 drops that one and
+   narrows the model menu, 3 gives the strip a row of its own, 4 drops the names
+   there too; the menu stays narrow from 2 on. The name is a bare text node
+   after the digit, so the button's font goes to 0 and the digit keeps its own. */
+header[data-tight="1"] .modes button:not(.active), header[data-tight="1"] .modes .palette-open,
+header[data-tight="2"] .modes button, header[data-tight="4"] .modes button {
+  font-size: 0; letter-spacing: 0; padding: 3px 6px;
+}
+header[data-tight="1"] .modes button:not(.active) kbd, header[data-tight="1"] .modes .palette-open kbd,
+header[data-tight="2"] .modes kbd, header[data-tight="4"] .modes kbd { margin-right: 0; }
+header[data-tight="2"] .model-pick, header[data-tight="3"] .model-pick,
+header[data-tight="4"] .model-pick { width: 96px; }
+/* Under the dock-lines row, since the deck, the impaired strip and the Messages
+   button hang over that one. */
+header[data-tight="3"] .modes, header[data-tight="4"] .modes { order: 1; margin-left: 0; flex-wrap: wrap; }
 /* The dock: the face, top right of the header in every mode. It is deliberately
    outside the mode grid — switching pages must never take the face away. */
 /* Pinned to the header's top right rather than laid out in it: in flow the face

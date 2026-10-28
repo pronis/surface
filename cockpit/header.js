@@ -163,3 +163,39 @@ $("head-stop").onclick = () => askConfirm(
   + "next connects). There is no launcher icon: start it again with `haictl up` in a "
   + "terminal, or log in again.",
   "Shut down", () => sendQuiet({ type: "stack.down" }));
+
+// The face's controls are pinned over the header's top right (style.css
+// .head-controls), so the mode strip never learns how wide they are: in a small
+// window the tabs ran underneath them. Each step is tried in turn until the strip
+// ends left of them — labels but the open page's go, then that one and the model
+// name shrinks, then the strip takes a row of its own with its names, then only
+// its digits there. In edit mode the names stay, since a page's × beside a bare
+// digit says nothing of what it deletes.
+const header = document.querySelector("header");
+const modes = $("modes");
+const headControls = $("head-controls");
+let fitQueued = false;
+function fitHeader() {
+  fitQueued = false;
+  const steps = document.body.dataset.edit ? [0, 3] : [0, 1, 2, 3, 4];
+  // Read per step: a narrower model menu moves the controls' left edge.
+  const clear = (el) => el.getBoundingClientRect().right + 8 <= headControls.getBoundingClientRect().left;
+  const fits = (step) => step < 3 ? clear(modes)
+    // A row of its own wraps rather than overflows, and leaves the title alone beside them.
+    : modes.firstElementChild.offsetTop === $("palette-open").offsetTop && clear(header.querySelector("h1"));
+  for (const step of steps) {
+    if (step) header.dataset.tight = String(step);
+    else delete header.dataset.tight;
+    if (step === steps[steps.length - 1] || fits(step)) break;
+  }
+}
+const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitHeader); } };
+// The page's own width and the controls' (an armed shutdown label, the window's
+// buttons appearing); the strip's buttons arrive after layout.js boots.
+new ResizeObserver(queueFit).observe(header);
+new ResizeObserver(queueFit).observe(headControls);
+// Not a page's × arming: its hint widens the strip, and a refit then moved the
+// strip out from under the pointer before the second click.
+new MutationObserver((ms) => { if (ms.some((m) => !m.target.classList?.contains("edit-del-page"))) queueFit(); })
+  .observe(modes, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+new MutationObserver(queueFit).observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });

@@ -4623,6 +4623,26 @@ def main() -> int:
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
+        # The window is resizable down to 480px: in a small one the mode strip ran
+        # under the face's controls (header.js fitHeader), in edit mode or not.
+        editing = cdp.evaluate("!!document.body.dataset.edit")
+        for edit, narrow in ((e, n) for e in (False, True) for n in (1000, 880, 760, 600)):
+            cdp.evaluate("document.body.dataset.edit = 'on'" if edit
+                         else "delete document.body.dataset.edit")
+            cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
+                     deviceScaleFactor=1, mobile=False)
+            squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
+                "header h1, header button, header select, header .gpu-dot")),
+                lambda v: v and v["seen"] >= 5 and not v["out"], 3)
+            tight = cdp.evaluate("document.querySelector('header').dataset.tight || ''")
+            shot.with_name(f"cockpit-header-{narrow}{'-edit' if edit else ''}.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            cdp.call("Emulation.clearDeviceMetricsOverride")
+            if not squeezed or squeezed["seen"] < 5 or squeezed["out"]:
+                return fail(f"at {narrow}px{' in edit mode' if edit else ''} two header controls"
+                            f" are drawn over each other: {squeezed!r} (step {tight!r})")
+        cdp.evaluate("document.body.dataset.edit = 'on'" if editing
+                     else "delete document.body.dataset.edit")
         chat_doc_btn = until(lambda: cdp.evaluate(
             "document.querySelector('[data-surface=\"messages\"] > h2 > .doc-btn')"
             "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Messages", 5)

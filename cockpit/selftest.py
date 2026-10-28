@@ -2470,6 +2470,15 @@ NOTICES = """(() => ({
   }),
 }))()"""
 
+#: The notice cards floated into #notify-stack (stream.js toastNotice): each one's
+#: body, and the centre of the newest.
+NOTICE_TOASTS = """(() => {
+  const all = [...document.querySelectorAll('#notice-toasts .notice-toast')];
+  const r = all[0] && all[0].getBoundingClientRect();
+  return {bodies: all.map(c => c.querySelector('.body').textContent),
+          x: r && r.x + r.width / 2, y: r && r.y + r.height / 2};
+})()"""
+
 #: The shown terminal's centre, its maximise button, and whether it holds the
 #: keyboard.
 TERM_FOCUS = """(() => {
@@ -7387,6 +7396,44 @@ def main() -> int:
             return fail(f"the maximised terminal covers the floated Approve: {covered}")
         notice_line = (f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left, "
                        "the terminal kept the keyboard, and up close the card stays on top")
+
+        # A notice reaches the owner on a page without the Activity panel as a card
+        # under the header (stream.js toastNotice), as the orb's toast would: none on
+        # coding, which lists it; one on research; none for a quiet one; gone on its
+        # click, and gone once a page with the panel is shown again.
+        def toast_frame(body, quiet=False):
+            return json.dumps({"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                               "value": {"app": "Calendar", "summary": "Leave for Dentist",
+                                         "body": body, "importance": 1, "quiet": quiet}}).encode()
+
+        def cards():
+            return cdp.evaluate(NOTICE_TOASTS)
+
+        send_frame(PAGE_SOCKET[0], toast_frame("on coding"), mask=False)
+        until(lambda: cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                                   ".some(r => r.textContent.includes('on coding'))"), bool, 5)
+        if cards()["bodies"]:
+            return fail(f"a page with the Activity panel floated a notice card too: {cards()}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"research\"]').click()")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "research", 5)
+        send_frame(PAGE_SOCKET[0], toast_frame("quiet one", quiet=True), mask=False)
+        send_frame(PAGE_SOCKET[0], toast_frame("Starts in 60 min"), mask=False)
+        floated = until(cards, lambda c: c["bodies"] == ["Starts in 60 min"], 5)
+        if floated["bodies"] != ["Starts in 60 min"]:
+            return fail(f"research did not float exactly the loud notice: {floated}")
+        hit = cdp.evaluate(f"!!document.elementFromPoint({floated['x']}, {floated['y']})"
+                           "?.closest('.notice-toast')")
+        if not hit:
+            return fail(f"something covers the floated notice card at {floated}")
+        cdp.click(floated["x"], floated["y"])
+        if until(cards, lambda c: not c["bodies"], 5)["bodies"]:
+            return fail("a clicked notice card did not go")
+        send_frame(PAGE_SOCKET[0], toast_frame("left for coding"), mask=False)
+        until(cards, lambda c: c["bodies"] == ["left for coding"], 5)
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"coding\"]').click()")
+        if until(cards, lambda c: not c["bodies"], 5)["bodies"]:
+            return fail(f"a page with the Activity panel kept the floated notice cards: {cards()}")
+        notice_line += "; a loud notice floats a card on research only, gone on click"
 
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those

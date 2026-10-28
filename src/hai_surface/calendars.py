@@ -376,11 +376,12 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
         except ValueError:
             continue
         rules = "\n".join(line for name, _, _, line in props if name in ("RRULE", "EXDATE"))
+        place = agenda.where({k: _text(by[k][1]) for k in agenda.WHERE_KEYS if k in by})
         items.append((by.get("UID", ({}, "", ""))[1], str(by.get("SUMMARY", ({}, "", ""))[1]),
-                      first, end, all_day, moved, rules))
-    replaced = {(uid, moved) for uid, _, _, _, _, moved, _ in items if moved}
+                      first, end, all_day, moved, rules, place))
+    replaced = {(uid, moved) for uid, _, _, _, _, moved, _, _ in items if moved}
     for day in wanted:
-        for uid, title, first, end, all_day, moved, rules in items:
+        for uid, title, first, end, all_day, moved, rules, place in items:
             if moved or "RRULE:" not in rules:
                 # An all-day event spans [start, end): DTEND is the day after the last.
                 last = first.date()
@@ -393,7 +394,8 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
             at = datetime.combine(day, first.time())
             out[day].append({"title": _text(title) or "(no title)", "all_day": all_day,
                              "start": None if all_day else at.strftime("%H:%M"),
-                             "end": None if all_day else (at + (end - first)).strftime("%H:%M")})
+                             "end": None if all_day else (at + (end - first)).strftime("%H:%M"),
+                             **place})
         out[day].sort(key=lambda e: (not e["all_day"], e["start"] or ""))
     return out
 

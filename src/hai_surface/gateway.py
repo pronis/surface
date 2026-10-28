@@ -230,7 +230,8 @@ class Gateway:
             return []
         async with self._lock:
             for ev in events:
-                # A Messages notice's sender only `announce_message` knows; never fanned out.
+                # Set by `announce_message` for a favourite's notice and by `reminders` for a
+                # calendar reminder; never fanned out.
                 favorite = ev.pop("favorite", False)
                 if (self.dnd and ev.get("name") == "notification"
                         and not favorite):

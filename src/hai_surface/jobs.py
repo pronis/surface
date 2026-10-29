@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import dreamfile, library
 from .dreamfile import set_key
+from .runs import alive as run_alive
 
 #: Must match `background/runner.py`'s `check_job_gates` names. Restated rather
 #: than imported, for the reason `dial.py` gives for its own copy.
@@ -97,11 +98,7 @@ def running(runs: str | Path | None = None) -> dict[str, dict]:
         pid, argv = row.get("pid"), row.get("argv")
         if row.get("status") != "running" or isinstance(pid, bool) or not isinstance(pid, int):
             continue
-        try:
-            live = Path(f"/proc/{pid}/cmdline").read_bytes().decode().rstrip("\0").split("\0")
-        except OSError:
-            continue
-        if live == argv and isinstance(row.get("job"), str):
+        if argv is not None and run_alive(pid, argv) and isinstance(row.get("job"), str):
             alive[row["job"]] = {"run": row["id"], "since": row.get("at"), "pid": pid}
     return alive
 

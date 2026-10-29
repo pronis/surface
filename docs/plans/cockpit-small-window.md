@@ -7,8 +7,19 @@ scroll sideways; the up-close terminal opens fitted to the window every time.
 
 ## To build
 
-1. **Condensing by grouping.** When space runs out, the header's buttons of one kind go
-   together into a small menu per kind, and the model picker shows a shorter model name.
-   Which groups (the page strip, the face's controls in `#head-controls`: theme, do not
-   disturb, shut down after activity…) and at which fit step is to settle with the owner
-   before building.
+1. **Condensing by grouping.** Settled with the owner on 2026-10-29: the buttons fold into
+   menus only once the digits-only strip (step 4) still does not fit, and the groups are the
+   ones suggested by Claude. Two new fit steps after step 4 in `cockpit/header.js` `fitHeader`:
+   - **Step 5, the controls fold.** Theme, do not disturb, shut down after activity (with its
+     countdown label) and the GPU dot go behind one menu button in `#head-controls`; the
+     model picker shows a shorter name (its first word). Taken when the title still runs
+     under the controls at step 4.
+   - **Step 6, the pages fold.** The page buttons hide and the `⌘K` palette button stands for
+     them, showing the open page's digit; the palette (`modes.js`) is the page menu, so there is
+     no second page picker. Taken when the digits row still wraps at step 5. Edit mode stops at
+     step 5: its pencils and × need the buttons on screen, so there the row wraps instead.
+   - Done-check: `cockpit/selftest.py`'s header loop gains widths where steps 5 and 6 are
+     reached, asserts each folded control is reachable through its menu (`elementFromPoint`
+     after opening it) and that nothing in the header overlaps; each new assertion is seen to
+     fail once under a mutation; `./.conductor-check` closes OK; `../docs/surface.md` and the
+     panel's `?` page describe the two steps.

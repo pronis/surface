@@ -169,15 +169,15 @@ $("head-stop").onclick = () => askConfirm(
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
 // name shrinks, then the strip takes a row of its own with its names, then only
-// its digits there. In edit mode the names stay, since a page's × beside a bare
-// digit says nothing of what it deletes.
+// its digits there. Edit mode takes the same steps: a page's × names its page in
+// its hover and its second-click hint (edit.js), so a bare digit beside it is safe.
 const header = document.querySelector("header");
 const modes = $("modes");
 const headControls = $("head-controls");
 let fitQueued = false;
 function fitHeader() {
   fitQueued = false;
-  const steps = document.body.dataset.edit ? [0, 3] : [0, 1, 2, 3, 4];
+  const steps = [0, 1, 2, 3, 4];
   // Read per step: a narrower model menu moves the controls' left edge.
   const clear = (el) => el.getBoundingClientRect().right + 8 <= headControls.getBoundingClientRect().left;
   const fits = (step) => step < 3 ? clear(modes)

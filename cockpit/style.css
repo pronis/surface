@@ -133,9 +133,11 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
    fitHeader): 1 drops the names but the open page's, 2 drops that one and
    narrows the model menu, 3 gives the strip a row of its own, 4 drops the names
    there too; the menu stays narrow from 2 on. The name is a bare text node
-   after the digit, so the button's font goes to 0 and the digit keeps its own. */
-header[data-tight="1"] .modes button:not(.active), header[data-tight="1"] .modes .palette-open,
-header[data-tight="2"] .modes button, header[data-tight="4"] .modes button {
+   after the digit, so the button's font goes to 0 and the digit keeps its own.
+   Edit mode's + is only its text, so it keeps its font. */
+header[data-tight="1"] .modes button:not(.active, .edit-page-add), header[data-tight="1"] .modes .palette-open,
+header[data-tight="2"] .modes button:not(.edit-page-add),
+header[data-tight="4"] .modes button:not(.edit-page-add) {
   font-size: 0; letter-spacing: 0; padding: 3px 6px;
 }
 header[data-tight="1"] .modes button:not(.active) kbd, header[data-tight="1"] .modes .palette-open kbd,
@@ -1451,15 +1453,12 @@ body[data-edit] .doc-btn { margin-right: 0; }
 }
 body[data-edit] .modes button .edit-del-page { display: inline-flex; }
 .modes button .edit-del-page:hover { color: var(--bad); }
-/* Seven pages with an x each run the strip into the model menu at 1440px; the digits are
-   the shortcut's hint, not a control, so edit mode (where pages are being moved) drops them. */
-body[data-edit] .modes kbd { display: none; }
 /* Armed by a first click (edit.js armed()): it must read as waiting for a
    second one, the same shape as the terminal stop button. */
 .modes button .edit-del-page.armed,
 #edit-restore.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
 /* Colour alone did not say a second click was wanted; the words do. */
-.modes button .edit-del-page.armed::after { content: "click again to delete"; margin-left: 4px; }
+.modes button .edit-del-page.armed::after { content: "click again to delete " attr(data-page); margin-left: 4px; }
 #edit-restore.armed::after { content: " click again to restore"; font-size: var(--fs-1); }
 /* A text box's own pencil, inline after the words it edits and before the
    rule that closes the band, so it reads as part of the heading rather than

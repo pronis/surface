@@ -4020,8 +4020,8 @@ def main() -> int:
         if new_page not in armed_x["ids"] or not armed_x["armed"]:
             return fail(f"one click on a page's × deleted it rather than asking: {armed_x}")
         # Red alone read as nothing happening: the armed × has to say what the
-        # second click does.
-        if armed_x["hint"] != '"click again to delete"':
+        # second click does, and to which page, since the strip may show only digits.
+        if armed_x["hint"] != '"click again to delete Untitled"':
             return fail(f"an armed page × does not say to click again: {armed_x}")
         cdp.click(x_at["x"], x_at["y"])
         left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
@@ -4627,7 +4627,7 @@ def main() -> int:
         # The window is resizable down to 480px: in a small one the mode strip ran
         # under the face's controls (header.js fitHeader), in edit mode or not.
         editing = cdp.evaluate("!!document.body.dataset.edit")
-        for edit, narrow in ((e, n) for e in (False, True) for n in (1000, 880, 760, 600)):
+        for edit, narrow in ((e, n) for e in (False, True) for n in (1440, 1000, 880, 760, 600)):
             cdp.evaluate("document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
@@ -4636,12 +4636,36 @@ def main() -> int:
                 "header h1, header button, header select, header .gpu-dot")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
             tight = cdp.evaluate("document.querySelector('header').dataset.tight || ''")
+            # Edit mode shows the digits as the rest does and shrinks the same way
+            # down to them, so each × names the page it deletes: a digit alone does
+            # not. Its + is only text, and the steps' zero font size once left it an
+            # empty box.
+            strip = None if narrow not in (1440, 600) else until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#modes button[data-mode]')].map(b =>"
+                " [b.querySelector('kbd').checkVisibility(),"
+                " b.querySelector('.edit-del-page')?.dataset.page ?? null,"
+                " [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent)"
+                ".join('').trim(), (x => { if (!x || !x.checkVisibility()) return true;"
+                " const r = x.getBoundingClientRect();"
+                " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x;"
+                " })(b.querySelector('.edit-del-page'))])"),
+                lambda v: v and all(k for k, *_ in v), 3)
+            plus = cdp.evaluate(
+                "(() => { const a = document.querySelector('#modes .edit-page-add');"
+                " return a && a.checkVisibility() ? getComputedStyle(a).fontSize : null; })()")
             shot.with_name(f"cockpit-header-{narrow}{'-edit' if edit else ''}.png").write_bytes(
                 base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             cdp.call("Emulation.clearDeviceMetricsOverride")
             if not squeezed or squeezed["seen"] < 5 or squeezed["out"]:
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} two header controls"
                             f" are drawn over each other: {squeezed!r} (step {tight!r})")
+            if strip is not None and (narrow == 600 and tight != "4" or not strip or not all(
+                    k and (not edit or page == name and hit) for k, page, name, hit in strip)):
+                return fail(f"at {narrow}px{' in edit mode' if edit else ''} the page strip is"
+                            f" not showing digits with each × naming its page: step {tight!r},"
+                            f" {strip!r}")
+            if strip is not None and edit and plus in (None, "0px"):
+                return fail(f"at {narrow}px in edit mode the strip's + shows no label: {plus!r}")
         cdp.evaluate("document.body.dataset.edit = 'on'" if editing
                      else "delete document.body.dataset.edit")
         chat_doc_btn = until(lambda: cdp.evaluate(

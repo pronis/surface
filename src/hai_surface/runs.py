@@ -15,6 +15,8 @@ into the same row. The shape is restated in every writer rather than imported
 (RULES.md keeps a lane out of another lane's imports): `id`, `at`, `status`,
 `seconds`, optional `cost_usd` and `parent`, where `parent` is the job run that
 launched it (`HAI_RUN_PARENT`), so a coder run a dream tick started says so.
+A `running` line also carries `pid` and `argv`, the process doing the work, so
+a run killed before it wrote its closing line reads as `lost` (`alive`).
 
 A new lane joins by writing that shape and getting a line in `SOURCES`.
 """
@@ -67,6 +69,28 @@ def _lines(path: Path) -> list[dict]:
     return rows
 
 
+def alive(pid: int, argv: object = None) -> bool:
+    """Whether the run's process is still there: the pid is live and, when the
+    line recorded one, its `/proc` argv is the recorded argv, since a pid alone
+    could have been reused by something else."""
+    try:
+        live = Path(f"/proc/{pid}/cmdline").read_bytes().decode().rstrip("\0").split("\0")
+    except OSError:
+        return False
+    return argv is None or live == argv
+
+
+def _status(raw: dict) -> str:
+    """A `running` line whose process is gone is a run killed before it could
+    close (a restart's SIGTERM, a timeout's SIGKILL): `lost`, not running forever.
+    A line with no pid predates the field and is taken at its word."""
+    status = raw.get("status") or "done"
+    pid = raw.get("pid")
+    if status != "running" or isinstance(pid, bool) or not isinstance(pid, int):
+        return status
+    return status if alive(pid, raw.get("argv")) else "lost"
+
+
 def _label(lane: str, raw: dict) -> str:
     what = {"coder": raw.get("tier"), "job": raw.get("job"),
             "research": raw.get("question")}.get(lane)
@@ -97,7 +121,7 @@ def read(sources: Mapping[str, Path] | None = None, limit: int = LIMIT) -> list[
                 "id": f"{lane}:{run_id}",
                 "lane": lane,
                 "label": _label(lane, raw),
-                "status": raw.get("status") or "done",
+                "status": _status(raw),
                 "at": str(raw.get("at") or ""),
                 "seconds": raw.get("seconds"),
                 "cost_usd": raw.get("cost_usd"),
@@ -118,7 +142,8 @@ async def poll_runs(
     """`run_record` frames: every row once, then again only when it changes.
 
     Re-reads only when a record's size or mtime moved, so an idle box costs a
-    few `stat` calls per pass, not a parse of every record.
+    few `stat` calls per pass, not a parse of every record — and on every pass
+    while a row reads `running`, since a killed run's record never moves.
     """
     seen: dict[str, dict] = {}
     stamps: dict[Path, tuple[int, int] | None] = {}
@@ -131,7 +156,7 @@ async def poll_runs(
                 current[path] = (stat.st_size, stat.st_mtime_ns)
             except OSError:
                 current[path] = None
-        if current != stamps:
+        if current != stamps or any(r["status"] == "running" for r in seen.values()):
             stamps = current
             for row in await asyncio.to_thread(read, sources):
                 if seen.get(row["id"]) != row:

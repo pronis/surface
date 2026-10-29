@@ -85,13 +85,22 @@ PASTE_MEDIA_TYPES = {
 MAX_PASTE_BYTES = 10 * 1024 * 1024
 
 
+#: The `cd` that means "the composition root" (the parent of this checkout), so
+#: the page asks for it without knowing where the home is.
+HAI_OS_CD = "@hai-os"
+HAI_OS_ROOT = Path(__file__).resolve().parents[4]
+
+#: Prefill typing in flight; the loop keeps only weak references to tasks.
+_PREFILLS: set[asyncio.Task] = set()
+
+
 def _resolve(path: str) -> Path:
     """A directory the socket asked for, pinned under `BROWSE_ROOT`.
 
     Anything outside it, or not a directory, silently becomes the root: the page
     offers buttons built from what this returns, so there is nothing to report.
     """
-    here = Path(path).expanduser()
+    here = HAI_OS_ROOT if path == HAI_OS_CD else Path(path).expanduser()
     with contextlib.suppress(OSError):
         here = here.resolve()
         if (here == BROWSE_ROOT or BROWSE_ROOT in here.parents) and here.is_dir():
@@ -472,6 +481,14 @@ async def serve(
                 await connection.send(json.dumps(
                     {"started": key, "session": name, "title": spec["title"]}
                 ))
+                prefill = msg.get("prefill")
+                if prefill is not None:
+                    if key in tmux.CLAUDE_KEYS and isinstance(prefill, str):
+                        task = asyncio.create_task(tmux.prefill_claude(name, prefill))
+                        _PREFILLS.add(task)
+                        task.add_done_callback(_PREFILLS.discard)
+                    else:
+                        logger.warning("terminal: prefill refused for %r", key)
                 pump = asyncio.create_task(_pump(connection, attachment, name, table))
                 await _broadcast_sessions(table)
                 continue

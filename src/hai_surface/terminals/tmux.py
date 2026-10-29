@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import itertools
+import logging
 import os
 import re
 import subprocess
@@ -12,6 +15,8 @@ from typing import Any
 
 from hai_surface.sources import read_dial
 from hai_surface.terminals.table import TerminalError
+
+logger = logging.getLogger(__name__)
 
 # Where the owner's own tools live, prepended to the child's PATH.
 USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
@@ -129,6 +134,7 @@ def _tmux(
     env: dict[str, str] | None = None,
     timeout: float = 5.0,
     scope: bool = False,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """One call against our own tmux server. Never raises on a refusal — the
     caller reads `returncode`, because "no server running yet" and "no such
@@ -160,6 +166,7 @@ def _tmux(
             text=True,
             env=env,
             timeout=timeout,
+            input=stdin,
         )
     except FileNotFoundError:
         # No tmux on this box at all. The docstring's promise is that a caller
@@ -385,6 +392,60 @@ def answer_held_message(name: str, decision: str) -> bool:
     if keys is None:
         return False
     return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
+
+
+#: What a launch may type into a fresh Claude Code's input box, in characters.
+PREFILL_MAX = 4000
+
+#: Claude's empty input box as `capture-pane` shows it: the marker, then at most
+#: the no-break space after it (the readiness test ~/.claude/scripts/self-compact.sh
+#: uses). A trust dialog's `❯ 1. Yes` or a box with text in it does not match.
+_INPUT_READY = re.compile(r"^❯.?$")
+_PASTES = itertools.count()
+
+
+def clean_prefill(text: str) -> str:
+    """`text` capped, with every control character but newline and tab dropped:
+    an ESC in it could end the bracketed paste early and run the rest as keys."""
+    kept = "".join(c for c in text if c in "\n\t" or c.isprintable())
+    return kept[:PREFILL_MAX]
+
+
+def _input_ready(name: str) -> bool:
+    shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
+    return shown.returncode == 0 and any(
+        _INPUT_READY.match(line.rstrip(" \t")) for line in shown.stdout.splitlines()
+    )
+
+
+async def prefill_claude(name: str, text: str, timeout: float = 60.0, poll: float = 0.5) -> bool:
+    """Type `text` into Claude's input box in session `name`, without submitting.
+
+    Waits (off the socket loop) until the empty box is up, then pastes with
+    bracketed paste so its newlines stay in the box; `send-keys` would submit at
+    the first one. The text goes through a tmux buffer on stdin, never a command
+    line. False, and the session left untouched, if the box never came up.
+    """
+    if not SESSION_RE.match(name):
+        return False
+    deadline = time.monotonic() + timeout
+    while not await asyncio.to_thread(_input_ready, name):
+        if time.monotonic() >= deadline:
+            logger.warning("terminal: %s never showed Claude's input box; nothing typed", name)
+            return False
+        await asyncio.sleep(poll)
+    buf = f"hai-prefill-{os.getpid()}-{next(_PASTES)}"
+    loaded = await asyncio.to_thread(
+        _tmux, "load-buffer", "-b", buf, "-", stdin=clean_prefill(text)
+    )
+    if loaded.returncode != 0:
+        return False
+    # -d drops the buffer after the paste; -p wraps it in bracketed-paste markers; -r keeps
+    # the newlines as LF, since tmux would otherwise send each as the Enter key.
+    pasted = await asyncio.to_thread(
+        _tmux, "paste-buffer", "-p", "-r", "-d", "-b", buf, "-t", f"={name}:"
+    )
+    return pasted.returncode == 0
 
 
 def _next_name(key: str, live: dict[str, str]) -> str:

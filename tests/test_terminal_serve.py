@@ -28,6 +28,7 @@ from tests.support.terminal_kit import (
     _assert_nothing_written,
     _paste_dir,
     _png_b64,
+    _until,
 )
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
@@ -568,3 +569,64 @@ def test_a_failed_attach_closes_the_pty_it_opened(monkeypatch):
         with pytest.raises(ZeroDivisionError):
             terminal_serve.Attachment("hai-cat-1", 80, 24)
     assert len(os.listdir("/proc/self/fd")) == before
+
+
+async def _launch_with(tmp_path, key, **extra):
+    """A `launch` of `key` carrying `extra`, against a table whose `claude` is a stand-in
+    that shows its empty input box at once and echoes what is pasted."""
+    from tests.test_terminal_tmux import _fake_claude
+
+    table = _fake_claude(tmp_path)
+    conn = FakeConnection({"launch": key, "cols": 80, "rows": 24, **extra})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    return conn, served
+
+
+async def test_a_claude_launch_with_a_prefill_types_it_unsent(tmp_path):
+    conn, served = await _launch_with(tmp_path, "claude", prefill="the notice\nits body")
+    await conn.wait_for("started")
+    screen = lambda: terminal_tmux._tmux("capture-pane", "-p", "-t", "=hai-claude-1:").stdout  # noqa: E731
+    await _until(lambda: "its body^[[201~" in screen())
+    assert "^[[200~the notice\n" in screen() and "^M" not in screen()
+    conn.hang_up()
+    await served
+
+
+@pytest.mark.parametrize("prefill", [["a list"], 7, {"a": 1}])
+async def test_a_prefill_that_is_not_a_string_types_nothing(tmp_path, prefill):
+    conn, served = await _launch_with(tmp_path, "claude", prefill=prefill)
+    await conn.wait_for("started")
+    await asyncio.sleep(1.5)
+    assert "200~" not in terminal_tmux._tmux("capture-pane", "-p", "-t", "=hai-claude-1:").stdout
+    conn.hang_up()
+    await served
+
+
+async def test_a_prefill_is_refused_for_a_launcher_that_is_not_claude(tmp_path, monkeypatch):
+    sent = []
+
+    async def spy(name, text, **_):
+        sent.append(name)
+        return True
+
+    monkeypatch.setattr(terminal_tmux, "prefill_claude", spy)
+    path = tmp_path / "t.toml"
+    path.write_text('[terminals.cat]\nargv = ["/bin/cat"]\ncwd = "/tmp"\n')
+    conn = FakeConnection({"launch": "cat", "cols": 80, "rows": 24, "prefill": "rm -rf ~"})
+    served = asyncio.ensure_future(terminal_serve.serve(
+        conn, "token", terminal_table.load_table(path)))
+    await conn.wait_for("started")
+    await asyncio.sleep(0.3)
+    assert sent == []
+    conn.hang_up()
+    await served
+
+
+async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,
+                                                                           monkeypatch):
+    root = tmp_path / "Documents" / "GitHub"
+    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
+    assert terminal_serve._resolve(terminal_serve.HAI_OS_CD) == root
+    # a root outside the browse root still falls back to it, as any other path does
+    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", tmp_path.parent)
+    assert terminal_serve._resolve(terminal_serve.HAI_OS_CD) == tmp_path

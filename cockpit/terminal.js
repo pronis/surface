@@ -460,6 +460,7 @@
       s.send(JSON.stringify({
         launch: key, cols: tab.term.cols, rows: tab.term.rows,
         ...(opts.resume ? { resume: opts.resume } : {}),
+        ...(opts.prefill ? { prefill: opts.prefill } : {}),
       }));
     });
   }

@@ -49,11 +49,10 @@
   }
 
   // Up close: the panel floats over the page as a window its heading drags and
-  // its corner resizes, and goes back on the same button. Where it was is kept
-  // per window (localStorage, as LAST_TAB below) and clamped to the viewport.
+  // its corner resizes, and goes back on the same button. It opens fitted to the
+  // page every time: a box remembered in pixels came back odd on another window size.
   const maxBtn = document.getElementById("terminal-max");
   const panel = screenHost.closest(".terminal-panel");
-  const FLOAT = "hai.terminal.float";
   const MIN_W = 360, MIN_H = 200;
   let box = null;
   const placeFloat = (b) => {
@@ -62,11 +61,8 @@
     box = { w, h, x: Math.min(Math.max(b.x, 0), vw - w), y: Math.min(Math.max(b.y, 0), vh - h) };
     for (const k of ["x", "y", "w", "h"]) panel.style.setProperty(`--float-${k}`, `${Math.round(box[k])}px`);
   };
-  const savedFloat = () => {
-    try { const b = JSON.parse(window.haiStore.get(FLOAT)); if (b && [b.x, b.y, b.w, b.h].every(Number.isFinite)) return b; } catch {}
-    // A margin, not a fraction: on the coding page the panel is most of the page already.
-    return { x: 24, y: 24, w: innerWidth - 48, h: innerHeight - 48 };
-  };
+  // A margin, not a fraction: on the coding page the panel is most of the page already.
+  const fittedFloat = () => ({ x: 24, y: 24, w: innerWidth - 48, h: innerHeight - 48 });
   // One drag shape for both: the heading moves the box, the grip grows it.
   const dragging = (el, apply) => el?.addEventListener("pointerdown", (e) => {
     if (!panel.classList.contains("max") || e.button !== 0 || e.target.closest("button")) return;
@@ -76,7 +72,6 @@
     const move = (m) => placeFloat(apply(start, m.clientX - sx, m.clientY - sy));
     const end = () => {
       for (const [k, f] of [["pointermove", move], ["pointerup", end], ["pointercancel", end]]) el.removeEventListener(k, f);
-      window.haiStore.set(FLOAT, JSON.stringify(box));
       activeTab?.term?.focus();
     };
     el.addEventListener("pointermove", move);
@@ -86,7 +81,7 @@
   if (maxBtn && panel) {
     maxBtn.onclick = () => {
       const on = panel.classList.toggle("max");
-      if (on) placeFloat(savedFloat());
+      if (on) placeFloat(fittedFloat());
       maxBtn.setAttribute("aria-pressed", String(on));
       activeTab?.term?.focus();
     };

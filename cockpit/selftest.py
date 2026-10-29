@@ -6163,6 +6163,22 @@ def main() -> int:
                              lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
                 if back["pw"] != small["pw"] or back["sh"] != small["sh"]:
                     return fail(f"the terminal did not go back into its panel: {back} != {small}")
+                # Opened again, it fits the page as the first time, not the box it
+                # was left at: a remembered pixel box came back odd on another size.
+                cdp.click(back["bx"], back["by"])
+                first = (x, y, w, h)
+                last.clear()
+                again = until(lambda e=max_probe: cdp.evaluate(e),
+                              lambda v, first=first, at=at: at(v) == first
+                              and grown_and_settled(v), 5)
+                if at(again) != first or not again["hit"]:
+                    return fail(f"the terminal reopened where it was left, not fitted to the "
+                                f"page: {first} -> {at(again)}")
+                cdp.click(again["bx"], again["by"])
+                back = until(lambda e=max_probe: cdp.evaluate(e),
+                             lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
+                if back["pw"] != small["pw"] or back["sh"] != small["sh"]:
+                    return fail(f"the terminal did not go back into its panel twice: {back}")
 
                 # The wheel goes to tmux, never scrolled by the page: tmux has
                 # the mouse (terminal.tmux.conf) and decides — Claude Code

@@ -517,11 +517,15 @@ const link = createLink({
   onOpen: () => {
     showDnd(false);
     // Whether install.sh ever finished here: the third fact the dot is, and the
-    // only one that does not arrive on its own. Asked again on every reconnect,
-    // because a run of the installer is exactly what a reconnect follows.
+    // only one that does not arrive on its own. Asked on every reconnect, and
+    // on the timer below.
     link.send({ type: "setup" });
   },
 });
+// A run of the installer need not restart hai-surface (git_sync restarts only
+// what changed), so the socket survives it and the dot kept the answer from
+// before the run. The check only reads files, so asking each minute is cheap.
+setInterval(() => link.send({ type: "setup" }), 60000);
 
 /* Typed or spoken, a turn leaves by the same door. No local echo: the gateway
    sends the owner's own turn back as TEXT_MESSAGE_*, and drawing it here too

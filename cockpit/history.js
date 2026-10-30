@@ -73,7 +73,7 @@ export function renderHistory() {
     const children = session.subagents || [];
     const group = node("div", "session-group");
     if (!children.length) {
-      group.append(row, star, play, del);
+      group.append(row, play, star, del);
       el.history.append(group);
       continue;
     }
@@ -89,7 +89,7 @@ export function renderHistory() {
       if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
       renderHistory();
     };
-    group.append(fold, row, star, play, del);
+    group.append(fold, row, play, star, del);
     el.history.append(group);
     if (!open) continue;
     for (const child of children) {

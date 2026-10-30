@@ -4633,7 +4633,7 @@ def main() -> int:
         # where the digits wrap and the pages fold in normal mode, but never in edit mode.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
                (False, 760): "4", (False, 600): "4", (False, 540): "5", (False, 450): "6",
-               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
+               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "4",
                (True, 760): "4", (True, 600): "5", (True, 450): "5"}
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click lands on."""
@@ -4806,6 +4806,9 @@ def main() -> int:
             if tight != FIT.get((edit, narrow), tight):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
                             f" {tight!r}, not {FIT[(edit, narrow)]!r}")
+            if edit and tight == "3":
+                return fail(f"edit mode gave the page names a row of their own at {narrow}px:"
+                            f" it shows digits as normal mode does")
             if edit and int(tight or 0) > 5:
                 return fail(f"edit mode folded the pages at {narrow}px (step {tight!r}): its"
                             f" pencils and × need the buttons")

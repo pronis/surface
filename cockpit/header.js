@@ -169,8 +169,9 @@ $("head-stop").onclick = () => askConfirm(
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
 // name shrinks, then the strip takes a row of its own with its names, then only
-// its digits there. Edit mode takes the same steps: a page's × names its page in
-// its hover and its second-click hint (edit.js), so a bare digit beside it is safe.
+// its digits there. Edit mode takes the same steps but the names' own row: a page's
+// × names its page in its hover and its second-click hint (edit.js), so a bare digit
+// beside it is safe.
 // Past the digits, step 5 folds the controls that are not for every minute (theme, do
 // not disturb, shutdown, the GPU dot) behind one menu button, which narrows what sits
 // beside the title; step 6 folds the pages into the ⌘K button when the digits still
@@ -240,6 +241,9 @@ function fitHeader() {
   const menuWasOpen = !moreMenu.hidden;
   let step = 0;
   for (; step <= last; step++) {
+    // Step 3 gives the names back on a row of their own; edit mode keeps its digits as the
+    // rest of the cockpit does there, as the owner asked, and goes on to step 4.
+    if (step === 3 && document.body.dataset.edit) continue;
     if (step) header.dataset.tight = String(step);
     else delete header.dataset.tight;
     foldControls(step >= 5);

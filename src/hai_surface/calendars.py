@@ -22,7 +22,8 @@ waits for, so the list it gets back already says whether the address answered.
 The parser reads the VEVENTs of the files calendar services serve: DTSTART/DTEND
 (date, date-time, `Z`, TZID), SUMMARY, STATUS:CANCELLED (dropped), RECURRENCE-ID (an
 edited occurrence replaces the series' own) and RRULE/EXDATE, which `agenda._occurs`
-expands, plus COUNT here. LOCATION is not read: the agenda has nowhere to show it.
+expands, plus COUNT here. LOCATION and the conference properties go to `agenda.where`,
+which tells a reminder whether the event is somewhere to travel to (`reminders.py`).
 """
 
 from __future__ import annotations

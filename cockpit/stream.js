@@ -208,9 +208,24 @@ el.stream.addEventListener("dblclick", (e) => {
   openRow(li);
 });
 
+/** The text typed into a new Claude Code's box for a notice that leads nowhere
+    else. The ask comes first: the server makes it one line and cuts its end
+    (tmux.clean_prefill). `value.key` names the background job (its prefix) when
+    the sender gave one. */
+function askAbout(value, timestamp) {
+  const job = value.key ? String(value.key).split(":")[0] : "";
+  return [
+    `Look into this HAI OS notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in hai-os).`,
+    `Arrived ${new Date(timestamp * 1000).toLocaleString()}.`,
+    value.key && `Key: ${value.key}.`,
+    `${value.summary || value.app || "HAI OS"}:`,
+    value.body,
+  ].filter(Boolean).join(" ");
+}
+
 /** What a row leads to: its terminal, Messages on its message, its app's own
-    action, its web link (the window hands it to the browser), or the panel its
-    kind belongs to. A row's double-click and its card. */
+    action, its web link (the window hands it to the browser), the panel its
+    kind belongs to, or a new Claude Code about the notice. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
@@ -222,6 +237,8 @@ function openRow(li) {
     if (li._pids) window.webkit?.messageHandlers?.hai?.postMessage({ focus: li._pids });
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
+  } else if (li._ask) {
+    window.startTerminal?.("claude", { cd: "@hai-os", prefill: li._ask });
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -377,6 +394,11 @@ export function notificationRead(value, ev) {
   } else if (!value.terminal && value.open) {
     row._open = value.open;
     row.title = "Double-click to open it";
+  } else if (!row.title) {
+    // Nowhere to lead: the notice itself goes to a new Claude Code, typed into
+    // its input box and left for the owner to read and send (openRow).
+    row._ask = askAbout(value, ev.timestamp);
+    row.title = "Double-click to ask Claude about it";
   }
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);

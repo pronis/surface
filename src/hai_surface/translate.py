@@ -282,6 +282,10 @@ class Translator:
             if isinstance(opens, dict) and isinstance(opens.get("surface"), str):
                 value["open"] = {k: v for k, v in opens.items()
                                  if k in ("surface", "slug") and isinstance(v, str) and v}
+            # A job's notice key (machine/notify.py through gateway `_announce`): it names
+            # the job to the Claude a row with nowhere else to lead opens (stream.js).
+            if isinstance(data.get("key"), str) and data["key"]:
+                value["key"] = data["key"]
             # A web link a click opens (a calendar reminder's meeting or map, reminders.py),
             # only from inside this process like `open`, and only http(s).
             url = data.get("url")

@@ -466,3 +466,94 @@ def test_a_subagent_file_removed_mid_scan_does_not_hide_the_others(tmp_path, mon
     (pane / "a").symlink_to(pane / "missing")
     (pane / "b").write_text("")
     assert terminal_tmux.has_subagents("%1", now=time.time(), root=tmp_path) is True
+
+
+# A stand-in for Claude Code: bracketed paste on, its empty input box (marker + no-break
+# space), then the raw bytes it is sent echoed back with control characters spelled out.
+FAKE_CLAUDE = (
+    "printf '\\033[?2004h'; sleep {delay}; "
+    "printf '\\342\\224\\200\\n\\342\\235\\257\\302\\240Try it\\n\\342\\224\\200\\n'; "
+    "stty raw -echo; exec cat -v"
+)
+
+
+def _screen(name):
+    return terminal_tmux._tmux("capture-pane", "-p", "-t", f"={name}:").stdout
+
+
+def _fake_claude(table_dir, delay="0"):
+    path = table_dir / "claude.toml"
+    path.write_text(
+        f'[terminals.claude]\nargv = ["/bin/sh", "-c", {FAKE_CLAUDE.format(delay=delay)!r}]\n'
+        'cwd = "/tmp"\n'
+    )
+    return terminal_table.load_table(path)
+
+
+async def test_prefill_waits_for_the_input_box_then_pastes_without_enter(tmp_path):
+    """Typed into the box as one bracketed paste on one line: no newline, no Enter (^M),
+    so nothing is submitted."""
+    table = _fake_claude(tmp_path, delay="1")
+    terminal_tmux._create_session("hai-claude-1", table["claude"], "token", "/tmp", 80, 24,
+                                  key="claude")
+    ok = await terminal_tmux.prefill_claude("hai-claude-1", "first line\nsecond \x1b[201~ line",
+                                            timeout=10, poll=0.1)
+    assert ok
+    await _until(lambda: "second" in _screen("hai-claude-1"))
+    shown = _screen("hai-claude-1")
+    assert "^[[200~first line second [201~ line^[[201~" in shown
+    assert "^M" not in shown
+    # The ESC in the text was dropped: only tmux's own end marker is left.
+    assert shown.count("^[[201~") == 1
+
+
+async def test_prefill_that_never_sees_the_box_leaves_the_session_alone(tmp_path, monkeypatch):
+    path = tmp_path / "t.toml"
+    path.write_text('[terminals.claude]\nargv = ["/bin/sh", "-c", "echo not-ready; exec cat -v"]\n'
+                    'cwd = "/tmp"\n')
+    table = terminal_table.load_table(path)
+    terminal_tmux._create_session("hai-claude-1", table["claude"], "token", "/tmp", 80, 24,
+                                  key="claude")
+    assert not await terminal_tmux.prefill_claude("hai-claude-1", "text", timeout=0.5, poll=0.1)
+    assert "text" not in _screen("hai-claude-1")
+
+
+async def test_prefill_uses_a_buffer_on_stdin_and_a_bracketed_paste(monkeypatch):
+    calls = []
+
+    def fake(*args, stdin=None, **_):
+        calls.append((args, stdin))
+        out = "─\n❯\u00a0\n─\n" if args[0] == "capture-pane" else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(terminal_tmux, "_tmux", fake)
+    assert await terminal_tmux.prefill_claude("hai-claude-1", "a\nb", timeout=1, poll=0.01)
+    _, load, paste = calls
+    assert load[0][0] == "load-buffer" and load[0][3] == "-" and load[1] == "a b"
+    assert paste[0][:2] == ("paste-buffer", "-p") and "-d" in paste[0]
+    assert paste[0][-2:] == ("-t", "=hai-claude-1:")
+    assert paste[0][paste[0].index("-b") + 1] == load[0][2]
+    assert not any("send-keys" in c[0] or "Enter" in c[0] for c in calls)
+
+
+def test_the_ready_box_is_only_one_between_two_rules(monkeypatch):
+    """The box Claude Code 2.1 draws, its hint included; a `❯` outside the rules (a
+    dialog's choice) or a line the box does not start is not ready."""
+    screens = {
+        "─────\n❯\u00a0Try \"how does it work?\"\n─────\n  Opus | Ctx: 0": True,
+        "─────\n❯\n─────": True,
+        "  Trust this folder?\n❯ 1. Yes, proceed\n  2. No": False,
+        "─────\n❯\u00a01. Yes\n  2. No": False,
+        "─────\n> \n─────": False,
+        "": False,
+    }
+    for screen, ready in screens.items():
+        monkeypatch.setattr(terminal_tmux, "_tmux",
+                            lambda *a, _s=screen, **k: subprocess.CompletedProcess(a, 0, _s, ""))
+        assert terminal_tmux._input_ready("hai-claude-1") is ready, screen
+
+
+def test_prefill_is_capped_and_stripped_of_control_characters():
+    out = terminal_tmux.clean_prefill("a\x1b[201~b\x07\tc\n\n d " + "x" * 9000)
+    assert out.startswith("a [201~b c d xx") and len(out) == terminal_tmux.PREFILL_MAX
+    assert "\n" not in out

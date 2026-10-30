@@ -7547,6 +7547,10 @@ def main() -> int:
         # window without an activation token: the window is asked to (kwin.py).
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
+        # Stands in for the terminal panel's launcher: a row with a target must not
+        # start a Claude, and a notice with none must.
+        cdp.evaluate("window.__asked = []; "
+                     "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "Thunderbird", "summary": "1 new message", "body": "",
@@ -7561,6 +7565,30 @@ def main() -> int:
                 o.get("id") == 4242 for o in notice_opens):
             return fail(f"an app's double-clicked row did not click it and focus it: "
                         f"{focus} {notice_opens[-3:]}")
+
+        if cdp.evaluate("window.__asked") != []:
+            return fail("a row that already had a target started a Claude Code tab")
+        # A notice that leads nowhere (a background job's, like a held bridge update) asks
+        # Claude: new tab in the composition root, the notice typed in but not sent.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
+                       "body": "The diff was too large to review in one pass.",
+                       "importance": 1}}
+        ).encode(), mask=False)
+        row = '#stream .kind-notice[title="Double-click to ask Claude about it"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+        if not cdp.evaluate(
+                f"document.querySelector({json.dumps(row)}).classList.contains('to-terminal')"):
+            return fail("a target-less notice row did not get the to-terminal class")
+        cdp.evaluate(dblclick_row(row))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        ask = asked and asked[0]
+        if not ask or ask[0] != "claude" or ask[1].get("cd") != "@hai-os" \
+                or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
+                or "too large to review" not in ask[1]["prefill"] \
+                or "background/" not in ask[1]["prefill"]:
+            return fail(f"a target-less notice's double-click did not ask Claude about it: {asked}")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.

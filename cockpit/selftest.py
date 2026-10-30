@@ -1772,7 +1772,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 #: What the fake gateway answers the terminal's first directory question with.
-TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"]}
+TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", "private"],
+                 "used": {"private": 2}}
 
 #: The sessions the fake gateway is holding, and every socket watching them.
 #: Terminals outlive the socket that started them now, so this lives beside the
@@ -4019,8 +4020,8 @@ def main() -> int:
         if new_page not in armed_x["ids"] or not armed_x["armed"]:
             return fail(f"one click on a page's × deleted it rather than asking: {armed_x}")
         # Red alone read as nothing happening: the armed × has to say what the
-        # second click does.
-        if armed_x["hint"] != '"click again to delete"':
+        # second click does, and to which page, since the strip may show only digits.
+        if armed_x["hint"] != '"click again to delete Untitled"':
             return fail(f"an armed page × does not say to click again: {armed_x}")
         cdp.click(x_at["x"], x_at["y"])
         left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
@@ -4626,7 +4627,136 @@ def main() -> int:
         # The window is resizable down to 480px: in a small one the mode strip ran
         # under the face's controls (header.js fitHeader), in edit mode or not.
         editing = cdp.evaluate("!!document.body.dataset.edit")
-        for edit, narrow in ((e, n) for e in (False, True) for n in (1000, 880, 760, 600)):
+        # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
+        # more buttons beside the face and in the strip, so it gives way a step sooner at some
+        # widths; 1100 is where both pick step 1, and 450 (under the window's 480 floor) is
+        # where the digits wrap and the pages fold in normal mode, but never in edit mode.
+        FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
+               (False, 760): "4", (False, 600): "4", (False, 540): "5", (False, 450): "6",
+               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "4",
+               (True, 760): "4", (True, 600): "5", (True, 450): "5"}
+        def hit_state(selector):
+            """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
+            return cdp.evaluate(
+                f"(() => {{ const x = document.querySelector({json.dumps(selector)});"
+                " if (!x || !x.checkVisibility()) return null;"
+                " const r = x.getBoundingClientRect();"
+                " const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);"
+                " return {x: r.x + r.width / 2, y: r.y + r.height / 2, hit: !!h && x.contains(h),"
+                " by: h && (h.id || h.className || h.tagName)}; })()")
+
+        def reachable(selector):
+            got = until(lambda: hit_state(selector), lambda v: v["hit"], 3)
+            return got if got and got["hit"] else None
+
+        def fold_check(step):
+            """Step 5+ moves four controls behind #head-more; below it they sit in the face.
+            Leaves the menu open for the screenshot at step 5+; close_fold() shuts it."""
+            state = cdp.evaluate(
+                "(() => { const q = id => document.getElementById(id), menu = q('head-menu');"
+                " const opts = [...q('model-select').options].map(o => [o.textContent,"
+                " o.dataset.full || o.textContent]);"
+                " return {wrapHidden: q('head-more-wrap').hidden,"
+                " inMenu: ['head-theme', 'head-dnd', 'head-power', 'gpu-dot']"
+                ".map(i => menu.contains(q(i))), labelIn: menu.contains(q('head-power-label')),"
+                " opts}; })()")
+            opts = state and state["opts"]
+            if not opts or not any(" " in full for _, full in opts):
+                return f"the header's model options have no multi-word name to grade: {opts!r}"
+            if step < 5:
+                if not state["wrapHidden"] or any(state["inMenu"]) or state["labelIn"]:
+                    return f"the controls menu is in use at step {step}: {state!r}"
+                if any(text != full for text, full in opts):
+                    return f"model names are cut at step {step}: {opts!r}"
+                return None
+            if state["wrapHidden"] or not all(state["inMenu"]) or not state["labelIn"]:
+                return f"step {step} did not fold the four controls into the menu: {state!r}"
+            if any(text != full.split(" ")[0] for text, full in opts):
+                return f"model names are not cut to their first word at step {step}: {opts!r}"
+            button = reachable("#head-more")
+            if not button or not cdp.evaluate(
+                    "!!document.getElementById('head-more').title"
+                    " && !!document.getElementById('head-more').getAttribute('aria-label')"):
+                return f"the menu button is missing, covered or unnamed at step {step}: {button!r}"
+            cdp.click(button["x"], button["y"])
+            if until(lambda: cdp.evaluate("!document.getElementById('head-menu').hidden"),
+                     lambda v: v is True, 3) is not True:
+                return "the menu button did not open the menu"
+            # A refit at the same step (a class flip in the strip) restarts the walk at step 0,
+            # which unfolds the controls: the menu must come back open, or a theme flip's refit
+            # shut it under the pointer.
+            cdp.evaluate("document.querySelector('#modes button').classList.add('refit-probe')")
+            time.sleep(0.5)
+            cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
+            if until(lambda: cdp.evaluate("!document.getElementById('head-menu').hidden"),
+                     lambda v: v is True, 3) is not True:
+                return f"a refit at step {step} closed the open menu"
+            for selector in ("#head-theme", "#head-dnd", "#head-power", "#gpu-dot"):
+                if not reachable(selector):
+                    return (f"{selector} is not reachable once the menu is open at step {step}:"
+                            f" {hit_state(selector)!r}")
+            if not cdp.evaluate("(document.getElementById('gpu-dot').title"
+                                " || document.getElementById('gpu-dot').dataset.tip || '') !== ''"):
+                return "the GPU dot lost its tooltip when it moved into the menu"
+            covered_menu = cdp.evaluate(COVERED % json.dumps(
+                "#head-menu button, #head-menu .gpu-dot"))
+            if not covered_menu or covered_menu["seen"] < 4 or covered_menu["out"]:
+                return f"a control in the open menu is covered: {covered_menu!r}"
+            # The moved nodes keep their handlers: the theme flips and back, and DND
+            # tells the gateway each time.
+            theme_js = "document.documentElement.dataset.theme || ''"
+            before_theme, sent = cdp.evaluate(theme_js), len(dnd_frames)
+            for n, selector in enumerate(("#head-theme", "#head-theme", "#head-dnd", "#head-dnd")):
+                spot = reachable(selector)
+                if not spot:
+                    seen = cdp.evaluate("[document.querySelector('header').dataset.tight,"
+                                        " document.getElementById('head-menu').hidden]")
+                    return (f"{selector} stopped being reachable while clicking in the menu"
+                            f" (click {n}): {hit_state(selector)!r}, step/menu hidden {seen!r}")
+                cdp.click(spot["x"], spot["y"])
+                if n == 0 and until(lambda: cdp.evaluate(theme_js),
+                                    lambda v: v != before_theme, 3) == before_theme:
+                    return "a theme click in the menu did not flip the theme"
+                time.sleep(0.2)
+            if cdp.evaluate(theme_js) != before_theme:
+                return "two theme clicks in the menu did not restore the theme"
+            if until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2:
+                return f"two do-not-disturb clicks in the menu sent {len(dnd_frames) - sent}"
+            return None
+
+        def close_fold():
+            button = hit_state("#head-more")
+            if button and cdp.evaluate("!document.getElementById('head-menu').hidden"):
+                cdp.click(button["x"], button["y"])
+                until(lambda: cdp.evaluate("document.getElementById('head-menu').hidden"),
+                      lambda v: v is True, 3)
+
+        def palette_check(step):
+            state = cdp.evaluate(
+                "(() => { const k = document.querySelector('#palette-open kbd');"
+                " const on = document.querySelector('#modes button.active kbd');"
+                " return {kbd: k.textContent, open: on && on.textContent,"
+                " shown: [...document.querySelectorAll('#modes button[data-mode]')]"
+                ".filter(b => b.checkVisibility()).length}; })()")
+            if step < 6:
+                if state["kbd"] != "⌘K" or not state["shown"]:
+                    return f"palette button changed before step 6 ({step}): {state!r}"
+                return None
+            if not state["open"] or state["kbd"] != state["open"] or state["shown"]:
+                return f"step 6 did not fold the pages into the palette button: {state!r}"
+            spot = reachable("#palette-open")
+            if not spot:
+                return "the palette button is covered or hidden at step 6"
+            cdp.click(spot["x"], spot["y"])
+            if until(lambda: cdp.evaluate("document.getElementById('palette').open"),
+                     lambda v: v is True, 3) is not True:
+                return "the palette button did not open the page palette at step 6"
+            cdp.evaluate("document.activeElement?.blur();"
+                         " document.getElementById('palette').close()")
+            return None
+
+        for edit, narrow in ((e, n) for e in (False, True)
+                             for n in (1440, 1100, 1000, 880, 760, 600, 540, 450)):
             cdp.evaluate("document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
@@ -4634,13 +4764,73 @@ def main() -> int:
             squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
                 "header h1, header button, header select, header .gpu-dot")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
-            tight = cdp.evaluate("document.querySelector('header').dataset.tight || ''")
+            # A refit after a width or edit change lands a frame later: wait for the step the
+            # table wants, then the check below re-asserts it on what comes back.
+            want = FIT.get((edit, narrow))
+            tight = until(lambda: cdp.evaluate(
+                "document.querySelector('header').dataset.tight || ''"),
+                lambda v, want=want: want is None or v == want, 3)
+            # Edit mode shows the digits as the rest does and shrinks the same way
+            # down to them, so each × names the page it deletes: a digit alone does
+            # not. Its + is only text, and the steps' zero font size once left it an
+            # empty box.
+            strip = None if narrow not in (1440, 600) else until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#modes button[data-mode]')].map(b =>"
+                " [b.querySelector('kbd').checkVisibility(),"
+                " b.querySelector('.edit-del-page')?.dataset.page ?? null,"
+                " [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent)"
+                ".join('').trim(), (x => { if (!x || !x.checkVisibility()) return true;"
+                " const r = x.getBoundingClientRect();"
+                " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x;"
+                " })(b.querySelector('.edit-del-page'))])"),
+                lambda v: v and all(k for k, *_ in v), 3)
+            plus = cdp.evaluate(
+                "(() => { const a = document.querySelector('#modes .edit-page-add');"
+                " return a && a.checkVisibility() ? getComputedStyle(a).fontSize : null; })()")
+            # Edit mode keeps only the open page's ×, so a page is deleted by opening it first;
+            # a × on every page is what once pushed edit mode a step past normal mode.
+            dels = None if not edit else until(lambda: cdp.evaluate(
+                "(() => { const xs = [...document.querySelectorAll('#modes .edit-del-page')];"
+                " const on = document.querySelector('#modes button.active .edit-del-page');"
+                " const hit = x => { if (!x || !x.checkVisibility()) return false;"
+                " const r = x.getBoundingClientRect();"
+                " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x; };"
+                " return {total: xs.length, open: hit(on),"
+                " others: xs.filter(x => x !== on && x.checkVisibility()).length}; })()"),
+                lambda v: v and v["open"] and not v["others"], 3)
+            step = int(tight or 0)
+            fold_error = fold_check(step) or palette_check(step)
             shot.with_name(f"cockpit-header-{narrow}{'-edit' if edit else ''}.png").write_bytes(
                 base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            close_fold()
             cdp.call("Emulation.clearDeviceMetricsOverride")
-            if not squeezed or squeezed["seen"] < 5 or squeezed["out"]:
+            if tight != FIT.get((edit, narrow), tight):
+                return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
+                            f" {tight!r}, not {FIT[(edit, narrow)]!r}")
+            if edit and tight == "3":
+                return fail(f"edit mode gave the page names a row of their own at {narrow}px:"
+                            f" it shows digits as normal mode does")
+            if edit and int(tight or 0) > 5:
+                return fail(f"edit mode folded the pages at {narrow}px (step {tight!r}): its"
+                            f" pencils and × need the buttons")
+            # Under the window's 480px floor the title meets the model picker whatever folds;
+            # the narrow width is there to reach step 6, which edit mode never takes.
+            if (not edit or narrow >= 480) and (
+                    not squeezed or squeezed["seen"] < 5 or squeezed["out"]):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} two header controls"
                             f" are drawn over each other: {squeezed!r} (step {tight!r})")
+            if fold_error:
+                return fail(fold_error)
+            if edit and (not dels or dels["total"] < 2 or not dels["open"] or dels["others"]):
+                return fail(f"at {narrow}px in edit mode (step {tight!r}) only the open page"
+                            f" should show a reachable ×: {dels!r}")
+            if strip is not None and (not strip or not all(
+                    k and (not edit or page == name and hit) for k, page, name, hit in strip)):
+                return fail(f"at {narrow}px{' in edit mode' if edit else ''} the page strip is"
+                            f" not showing digits with each × naming its page: step {tight!r},"
+                            f" {strip!r}")
+            if strip is not None and edit and plus in (None, "0px"):
+                return fail(f"at {narrow}px in edit mode the strip's + shows no label: {plus!r}")
         cdp.evaluate("document.body.dataset.edit = 'on'" if editing
                      else "delete document.body.dataset.edit")
         chat_doc_btn = until(lambda: cdp.evaluate(
@@ -6029,8 +6219,10 @@ def main() -> int:
                         " return {t: b.textContent, x: r.x + r.width / 2, y: r.y + r.height / 2};"
                         " })"
                     ), lambda v: len(v) > 0, 5)
-                if [h["t"] for h in hops] != ["..", "GitHub", "private"]:
-                    return fail(f"the terminal's directory row is not the gateway's: {hops}")
+                # The one agents ran in comes first, ahead of the gateway's order.
+                if [h["t"] for h in hops] != ["..", "private", "GitHub"]:
+                    return fail(f"the terminal's directory row is not the gateway's, "
+                                f"most used first: {hops}")
                 github = next(h for h in hops if h["t"] == "GitHub")
                 cdp.click(github["x"], github["y"])
                 walked = until(
@@ -6126,6 +6318,32 @@ def main() -> int:
                 if at(grown) != want:
                     return fail(f"dragging the heading did not move the terminal 40,30: "
                                 f"{shrunk} -> {grown}")
+                # Shrunk up close, the launcher row holds more than its width:
+                # it stays one line, a click on a button's lower edge reaches
+                # the button, and the wheel scrolls the row sideways.
+                cdp.evaluate(
+                    "(() => { const r = document.getElementById('terminal-launchers');"
+                    " for (let i = 0; i < 30; i++) { const b = document.createElement('button');"
+                    " b.className = 'gate-filler'; b.textContent = 'filler ' + i;"
+                    " r.append(b); } })()")
+                rows_probe = (
+                    "(() => { const r = document.getElementById('terminal-launchers');"
+                    " const b = r.firstElementChild.getBoundingClientRect();"
+                    " const hit = document.elementFromPoint(b.x + b.width / 2, b.bottom - 2);"
+                    " return {lines: new Set([...r.children].map(c => c.offsetTop)).size,"
+                    " over: r.scrollWidth > r.clientWidth, left: r.scrollLeft,"
+                    " x: b.x + 20, y: b.y + b.height / 2,"
+                    " hit: !!hit && r.firstElementChild.contains(hit)}; })()")
+                row_fit = until(lambda e=rows_probe: cdp.evaluate(e), lambda v: v["over"], 5)
+                if row_fit["lines"] != 1 or not row_fit["over"] or not row_fit["hit"]:
+                    return fail(f"the terminal's launcher row wraps or loses its buttons' "
+                                f"lower edge up close: {row_fit}")
+                cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=row_fit["x"],
+                         y=row_fit["y"], deltaX=0, deltaY=120)
+                wheeled = until(lambda e=rows_probe: cdp.evaluate(e), lambda v: v["left"] > 0, 5)
+                if wheeled["left"] <= 0:
+                    return fail(f"the wheel did not scroll the launcher row sideways: {wheeled}")
+                cdp.evaluate("document.querySelectorAll('.gate-filler').forEach(b => b.remove())")
                 max_png = base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"])
                 (Path(tempfile.gettempdir()) / "cockpit-terminal-max.png").write_bytes(max_png)
@@ -6134,6 +6352,22 @@ def main() -> int:
                              lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
                 if back["pw"] != small["pw"] or back["sh"] != small["sh"]:
                     return fail(f"the terminal did not go back into its panel: {back} != {small}")
+                # Opened again, it fits the page as the first time, not the box it
+                # was left at: a remembered pixel box came back odd on another size.
+                cdp.click(back["bx"], back["by"])
+                first = (x, y, w, h)
+                last.clear()
+                again = until(lambda e=max_probe: cdp.evaluate(e),
+                              lambda v, first=first, at=at: at(v) == first
+                              and grown_and_settled(v), 5)
+                if at(again) != first or not again["hit"]:
+                    return fail(f"the terminal reopened where it was left, not fitted to the "
+                                f"page: {first} -> {at(again)}")
+                cdp.click(again["bx"], again["by"])
+                back = until(lambda e=max_probe: cdp.evaluate(e),
+                             lambda v, s=small: v["pw"] == s["pw"] and v["sh"] == s["sh"], 5)
+                if back["pw"] != small["pw"] or back["sh"] != small["sh"]:
+                    return fail(f"the terminal did not go back into its panel twice: {back}")
 
                 # The wheel goes to tmux, never scrolled by the page: tmux has
                 # the mouse (terminal.tmux.conf) and decides — Claude Code
@@ -6735,7 +6969,8 @@ def main() -> int:
                                      "left": True, "sameHeight": True, "hit": True,
                                      "star": False}:
                     return fail(f"the save button is not usable left of stop: {saving_before}")
-                # Tabs wrapping onto two lines must not stretch save and stop with them.
+                # Squeezed, the tabs stay one line that scrolls sideways (style.css
+                # .terminal-panel .launchers) and save and stop keep their height.
                 wrapped = cdp.evaluate(
                     "(() => { const t = document.getElementById('terminal-tabs');"
                     " t.style.maxWidth = '40px';"
@@ -6744,10 +6979,10 @@ def main() -> int:
                     "  tab: t.querySelector('button').getBoundingClientRect().height,"
                     "  save: h('terminal-save'), stop: h('terminal-stop')};"
                     " t.style.maxWidth = ''; return out; })()")
-                if not (wrapped["row"] > 1.5 * wrapped["tab"]
+                if not (abs(wrapped["row"] - wrapped["tab"]) < 1
                         and abs(wrapped["save"] - wrapped["tab"]) < 1
                         and abs(wrapped["stop"] - wrapped["tab"]) < 1):
-                    return fail(f"wrapped tabs stretched save or stop: {wrapped}")
+                    return fail(f"squeezed tabs wrapped or stretched save or stop: {wrapped}")
                 # The first click only arms, like stop; the second saves and ends the tab.
                 cdp.evaluate("document.getElementById('terminal-save').click()")
                 saving_armed = cdp.evaluate(SAVE_STATE)
@@ -7477,6 +7712,10 @@ def main() -> int:
         # window without an activation token: the window is asked to (kwin.py).
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
+        # Stands in for the terminal panel's launcher: a row with a target must not
+        # start a Claude, and a notice with none must.
+        cdp.evaluate("window.__asked = []; "
+                     "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "Thunderbird", "summary": "1 new message", "body": "",
@@ -7491,6 +7730,30 @@ def main() -> int:
                 o.get("id") == 4242 for o in notice_opens):
             return fail(f"an app's double-clicked row did not click it and focus it: "
                         f"{focus} {notice_opens[-3:]}")
+
+        if cdp.evaluate("window.__asked") != []:
+            return fail("a row that already had a target started a Claude Code tab")
+        # A notice that leads nowhere (a background job's, like a held bridge update) asks
+        # Claude: new tab in the composition root, the notice typed in but not sent.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
+                       "body": "The diff was too large to review in one pass.",
+                       "importance": 1}}
+        ).encode(), mask=False)
+        row = '#stream .kind-notice[title="Double-click to ask Claude about it"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+        if not cdp.evaluate(
+                f"document.querySelector({json.dumps(row)}).classList.contains('to-terminal')"):
+            return fail("a target-less notice row did not get the to-terminal class")
+        cdp.evaluate(dblclick_row(row))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        ask = asked and asked[0]
+        if not ask or ask[0] != "claude" or ask[1].get("cd") != "@hai-os" \
+                or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
+                or "too large to review" not in ask[1]["prefill"] \
+                or "background/" not in ask[1]["prefill"]:
+            return fail(f"a target-less notice's double-click did not ask Claude about it: {asked}")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.

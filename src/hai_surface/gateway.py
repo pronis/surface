@@ -707,13 +707,18 @@ class Gateway:
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
         terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
+        key: str = "",
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
         outside daemon to hand it to and no second notification system to build.
         `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
-        the cockpit panel its Activity row's double-click leads to."""
+        the cockpit panel its Activity row's double-click leads to. `key` is a job's
+        notice key (machine/notify.py), which names the job to the Claude a row with
+        nowhere to lead opens."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
+        if key:
+            data["key"] = key
         if terminal:
             data["terminal"] = terminal
         if quiet:

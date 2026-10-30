@@ -561,18 +561,26 @@
     });
     b.appendChild(pen);
     const x = mkEl("span", {
-      className: "edit-del edit-del-page", title: "Delete this page (click twice)", text: "×",
+      className: "edit-del edit-del-page", text: "×",
       onclick: (e) => { e.stopPropagation(); armed(x, () => deletePage(b.dataset.mode)); },
     });
     b.appendChild(x);
+    const page = window.HaiLayout.pages.find((p) => p.id === b.dataset.mode);
+    nameDelete(x, page ? page.title : "");
     const desc = mkEl("span", {
       className: "edit-desc-page", title: "Describe this page", stopMousedown: true,
       onclick: (e) => { e.stopPropagation(); redescribePage(b.dataset.mode); },
     });
-    const page = window.HaiLayout.pages.find((p) => p.id === b.dataset.mode);
     descText(desc, page ? window.HaiLayout.pageDescription(page) : "");
     b.appendChild(desc);
     b.addEventListener("dblclick", (e) => { e.stopPropagation(); renamePage(b.dataset.mode); });
+  }
+
+  // With the strip down to digits (header.js fitHeader) the × is all that says
+  // which page goes, so it carries the name in its hover and its armed hint.
+  function nameDelete(x, title) {
+    x.dataset.page = title;
+    x.title = `Delete page ${title} (click twice)`;
   }
 
   function deletePage(id) {
@@ -623,6 +631,7 @@
           if (node.nodeType === Node.TEXT_NODE) node.remove();
         }
         btn.insertBefore(document.createTextNode(page.title), btn.querySelector(".edit-text-page"));
+        nameDelete(btn.querySelector(".edit-del-page"), page.title);
         persistNow();
       });
   }

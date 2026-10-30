@@ -874,6 +874,25 @@ async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch)
     }
 
 
+async def test_a_notify_carries_its_job_key_to_the_row(running, monkeypatch):
+    # machine/notify.py's notice key names the job, which the cockpit types into
+    # the Claude a target-less notice opens (stream.js askAbout).
+    monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
+    _, url = running
+    headers = {"x-hai-token": "surface-secret"}
+    async with connect(url, additional_headers=headers) as watcher:
+        await read_until(watcher, AG.STATE_SNAPSHOT)
+        async with connect(url, additional_headers=headers) as sender:
+            await read_until(sender, AG.STATE_SNAPSHOT)
+            await sender.send(json.dumps({
+                "type": "notify", "summary": "signal bridge update v2: held", "body": "why",
+                "key": "bridges-update:signal:v2:held" + "x" * 500,
+            }))
+            seen = await read_until(watcher, AG.CUSTOM)
+    key = seen[-1]["value"]["key"]
+    assert key.startswith("bridges-update:signal:v2:held") and len(key) <= 100
+
+
 async def test_a_quiet_notify_stays_in_activity(running, monkeypatch):
     # A background job finishing (runner.py) is worth a row, not a toast: the
     # avatar and the orange line both skip a `quiet` notification.

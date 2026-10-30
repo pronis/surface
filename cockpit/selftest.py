@@ -2998,7 +2998,8 @@ def main() -> int:
         editing = until(lambda: cdp.evaluate(PLACEMENT),
                         lambda p: p["gs"] and p["off"] == [], 3)
         if not editing["gs"] or editing["off"] != []:
-            return fail(f"entering edit mode did not hand Research to GridStack in place: {editing}")
+            return fail("entering edit mode did not hand Research to GridStack in place: "
+                        f"{editing}")
         # A panel stretched into edit mode's tail and back, the way the owner
         # resizes while scrolled down, grows a fitted page's rows for as long
         # as it is there; left grown, a fitted page was squeezed into the top of the
@@ -3116,18 +3117,23 @@ def main() -> int:
                  " : r.dataset.notice === 'mail' ? 'mail'"
                  " : r.dataset.notice === 'terminal' || own.includes(r.dataset.kind) ? 'agents'"
                  " : r.dataset.kind === 'notice' ? 'notices' : 'other';"
-                 " const v = [...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility());"
-                 " return {cats: [...new Set(v.map(cat))].sort(), kinds: [...new Set(v.map(r => r.dataset.kind))],"
+                 " const v = [...document.querySelectorAll('#stream .row')]"
+                 ".filter(r => r.checkVisibility());"
+                 " return {cats: [...new Set(v.map(cat))].sort(),"
+                 " kinds: [...new Set(v.map(r => r.dataset.kind))],"
                  " n: v.length, count: document.getElementById('stream-count').textContent,"
                  " on: [...document.querySelectorAll('#stream-filter button')]"
-                 ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)}; })()")
+                 ".filter(b => b.getAttribute('aria-pressed') === 'true')"
+                 ".map(b => b.dataset.filter)}; })()")
         toggle = "document.querySelector('#stream-filter button[data-filter=\"{}\"]').click()"
         everything = cdp.evaluate(shown)
         # Each toggle is its icon alone: the word is the hover and the spoken name.
         pills = cdp.evaluate("[...document.querySelectorAll('#stream-filter button')].map(b =>"
-                             " [!!b.querySelector('svg'), b.textContent.trim(), b.getAttribute('aria-label'),"
+                             " [!!b.querySelector('svg'), b.textContent.trim(),"
+                             " b.getAttribute('aria-label'),"
                              " b.getAttribute('aria-pressed')])")
-        if pills != [[True, "", n, "true"] for n in ("work", "messages", "mail", "notices", "agents")]:
+        lit = [[True, "", n, "true"] for n in ("work", "messages", "mail", "notices", "agents")]
+        if pills != lit:
             return fail(f"the Activity toggles are not five lit icons: {pills}")
         start = cdp.evaluate(kinds)
         if not start or not {"agents", "mail", "messages", "notices", "work"} <= set(start["cats"]):
@@ -3135,7 +3141,8 @@ def main() -> int:
 
         def only(name):
             want = sorted({name} | ({"other"} & set(start["cats"])))
-            return lambda v: v and v["cats"] == want and v["on"] == [name] and v["count"] == str(v["n"])
+            return lambda v: (v and v["cats"] == want and v["on"] == [name]
+                              and v["count"] == str(v["n"]))
 
         for name in ("work", "mail", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
@@ -3144,8 +3151,10 @@ def main() -> int:
             return fail(f"messages alone did not leave the messages: {got}")
         # Each page's Activity keeps its own toggles: Coding's still shows
         # every kind, and coming back finds Cockpit's on the messages alone.
-        filter_on = ("[document.body.dataset.mode, [...document.querySelectorAll('#stream-filter button')]"
-                     ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)]")
+        filter_on = ("[document.body.dataset.mode,"
+                     " [...document.querySelectorAll('#stream-filter button')]"
+                     ".filter(b => b.getAttribute('aria-pressed') === 'true')"
+                     ".map(b => b.dataset.filter)]")
         mode_btn = "document.querySelector('#modes button[data-mode=\"{}\"]').click()"
         for mode, want in (("coding", ["work", "messages", "mail", "notices", "agents"]),
                            ("cockpit", ["messages"])):
@@ -8177,7 +8186,7 @@ def main() -> int:
                  "value": value}).encode(), mask=False)
             find = ("[...document.querySelectorAll('#stream .kind-notice')]"
                     f".find(li => li.textContent.includes({json.dumps(mark)}))")
-            until(lambda: cdp.evaluate(f"!!{find}"), bool, 5)
+            until(lambda find=find: cdp.evaluate(f"!!{find}"), bool, 5)
             bare = cdp.evaluate(f"(() => {{ const li = {find}; li.dispatchEvent("
                                 "new MouseEvent('dblclick', { bubbles: true }));"
                                 " return { title: li.title || li.dataset.tip || '',"

@@ -116,7 +116,8 @@ async def test_work_gets_through_only_when_the_favourites_file_names_it():
     got = await told(inbox_area.announce_message(gw, "signal_bob", "Bob", "hi", "$w2"))
     assert got["value"]["quiet"] is True and "work" not in got["value"]
     # A work group the owner left on mentions stays quiet, as a favourite's would.
-    got = await told(inbox_area.announce_message(gw, "slack_u1", "#eng", "Ana: hi", "$w3", "", True))
+    got = await told(
+        inbox_area.announce_message(gw, "slack_u1", "#eng", "Ana: hi", "$w3", "", True))
     assert got["value"]["quiet"] is True
 
 

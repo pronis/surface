@@ -58,7 +58,8 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"remove_custom": "<key>"}   drop one custom entry, never a shipped one
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
-          {"cwd": "<abs>", "up": bool, "dirs": [...]}   on connect and per cd
+          {"cwd": "<abs>", "up": bool, "dirs": [...], "used": {...}, "pins": [<abs>...]}
+              on connect and per cd; `pins` only in the composition root
           {"sessions": [{"name","key","title","task","state","shells","since","cwd"}]}
               on connect, on change, pushed to every open socket, not only the
               one that caused it, and again whenever a `task` or `state`

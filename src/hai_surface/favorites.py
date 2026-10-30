@@ -12,6 +12,10 @@ the localpart as `matrix_notify.localpart` gives it (`whatsapp_lid-…`, `signal
 `work` is the only one (`translate.is_work`: Slack, its app or its bridge). Either key
 may be left out. It is read on every notice, so an edit needs no restart. No file
 means no favourites.
+
+The same file holds the owner's favourite places, `"places": ["~/Documents/vault", …]`:
+the folders the terminal's directory row opens with in the composition root
+(`terminals.serve._listing`).
 """
 
 from __future__ import annotations
@@ -77,3 +81,12 @@ def favorite(sender: str) -> bool:
 def passes(value: dict) -> bool:
     """Whether a notification's value is of a kind `classes` lets through."""
     return any(value.get(c) is True for c in classes())
+
+
+def places() -> list[str]:
+    """The favourite places, as written (`~` not expanded)."""
+    places = _load().get("places", [])
+    if not isinstance(places, list) or not all(isinstance(p, str) for p in places):
+        logger.error("favourites: %s 'places' must be a list of paths", path())
+        return []
+    return places

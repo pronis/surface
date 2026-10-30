@@ -591,33 +591,17 @@ async def shared_frames(
     """One completion on a friend's model, `shared/<name>/<model>`, through hai-context as
     `surface`: its remote lane forwards to the friend's guest door under the fence and the
     egress ledger. No engine, so no tools and no memory tiers: only the thread leaves."""
-    body = {
-        "model": str(request.get("model") or ""),
-        "messages": [{"role": m.get("role"), "content": m.get("content")}
-                     for m in request.get("messages") or []],
-        "stream": False,
-    }
-    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}",
-               llm.TASK_HEADER: "chat"}
-    async with httpx.AsyncClient(timeout=None, transport=transport) as client:
-        response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
-                                     headers=headers)
-    if response.is_error:
+    def refused(response: httpx.Response) -> str:
         try:
             said = str(response.json()["error"]["message"])
         except (ValueError, KeyError, TypeError):
             said = response.text[:200]
         lead = _SHARED_REFUSALS.get(response.status_code, "the shared turn was refused")
-        raise RuntimeError(f"{lead}: {said}")
-    payload = response.json()
-    first = (payload.get("choices") or [{}])[0]
-    yield {
-        "id": str(payload.get("id") or "chatcmpl-shared"),
-        "choices": [{"index": 0, "delta": {"role": "assistant", "content": str(
-            (first.get("message") or {}).get("content") or "")},
-            "finish_reason": first.get("finish_reason") or "stop"}],
-        "usage": payload.get("usage"),
-    }
+        return f"{lead}: {said}"
+
+    yield await _context_completion(
+        config, {"model": str(request.get("model") or "")}, request, refused,
+        "chatcmpl-shared", transport=transport)
 
 
 async def cloud_frames(
@@ -675,24 +659,33 @@ async def local_frames(
     """One completion on the loaded GGUF through hai-context, as `surface`: the chat with the
     switch on "one completion". No engine, so no tools and no memory tiers; thinking off,
     since the local model otherwise answers into its reasoning and leaves `content` empty."""
-    body = {
-        "model": llm.LOCAL_MODEL,
-        "messages": [{"role": m.get("role"), "content": m.get("content")}
-                     for m in request.get("messages") or []],
-        "stream": False,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+    yield await _context_completion(
+        config, {"model": llm.LOCAL_MODEL, "chat_template_kwargs": {"enable_thinking": False}},
+        request, lambda response: f"local turn refused: {response.text[:200]}",
+        "chatcmpl-local", transport=transport)
+
+
+async def _context_completion(
+    config: Config, fields: dict, request: dict, refused: Callable[[httpx.Response], str],
+    fallback_id: str, *, transport: httpx.BaseTransport | None = None,
+) -> dict:
+    """One non-streaming completion through hai-context as `surface`, as a single frame:
+    the thread's roles and texts plus `fields`. A refusal raises with `refused(response)`."""
+    body = {**fields,
+            "messages": [{"role": m.get("role"), "content": m.get("content")}
+                         for m in request.get("messages") or []],
+            "stream": False}
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}",
                llm.TASK_HEADER: "chat"}
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
                                      headers=headers)
     if response.is_error:
-        raise RuntimeError(f"local turn refused: {response.text[:200]}")
+        raise RuntimeError(refused(response))
     payload = response.json()
     first = (payload.get("choices") or [{}])[0]
-    yield {
-        "id": str(payload.get("id") or "chatcmpl-local"),
+    return {
+        "id": str(payload.get("id") or fallback_id),
         "choices": [{"index": 0, "delta": {"role": "assistant", "content": str(
             (first.get("message") or {}).get("content") or "")},
             "finish_reason": first.get("finish_reason") or "stop"}],

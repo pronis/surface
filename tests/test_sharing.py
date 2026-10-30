@@ -167,6 +167,18 @@ async def test_the_header_switch_flips_sharing_and_leaves_the_pick_alone(file):
     assert menu["sharing"] is False and gateway._pick == ""
 
 
+async def test_switching_on_with_no_model_listed_lends_the_loaded_one(file, monkeypatch):
+    monkeypatch.setattr(models, "loaded_model", lambda: _async("/models/Tiny-Model-1B.gguf"))
+
+    await sharing.toggle()
+    assert json.loads(file.read_text())["models"] == ["Tiny-Model-1B"]
+
+    sharing.change({"on": False, "models": ["Other-2B"]})
+    await sharing.toggle()
+    # A model the owner chose stays the one lent; the switch only fills an empty list.
+    assert json.loads(file.read_text())["models"] == ["Other-2B"]
+
+
 def test_the_header_lists_the_switch_marked_when_on():
     local = [{"id": "local:/m/a.gguf", "name": "a.gguf", "label": "a", "active": True}]
     on = choices.model_options("header", local=local, cloud={}, tiers=[], sharing=True)

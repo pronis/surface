@@ -120,10 +120,21 @@ def change(message: dict) -> dict:
     return normalized(raw)
 
 
+async def switched(message: dict) -> dict:
+    """`message`, plus the loaded model when it switches sharing on with no model listed:
+    the switch alone must lend something, or a friend meets a door that shares nothing."""
+    if message.get("on") is not True or "models" in message:
+        return message
+    if (await asyncio.to_thread(lambda: normalized(read())))["models"]:
+        return message
+    stem = await loaded_stem()
+    return {**message, "models": [stem]} if stem else message
+
+
 async def toggle() -> bool:
     """Flip `on`, for the header menu's switch; answers the state it left."""
     current = await asyncio.to_thread(lambda: normalized(read())["on"])
-    await asyncio.to_thread(change, {"on": not current})
+    await asyncio.to_thread(change, await switched({"on": not current}))
     return not current
 
 
@@ -177,7 +188,7 @@ async def on_sharing_set(
     # Opening the box to other people is the owner's act alone: a terminal's child holds the
     # surface token and must never be able to widen who may use the model.
     async def save() -> dict:
-        await asyncio.to_thread(change, message)
+        await asyncio.to_thread(change, await switched(message))
         return await view(gw)
 
     await gw.private_async(connection, "sharing.state", save)

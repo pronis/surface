@@ -120,7 +120,7 @@
   const token = () => window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
 
   const say = (msg, bad) => {
-    status.textContent = msg;
+    status.textContent = status.title = msg;
     status.classList.toggle("err", Boolean(bad));
   };
 

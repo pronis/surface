@@ -6376,6 +6376,23 @@ def main() -> int:
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
 
+                # A status longer than the heading is cut short with "…" and
+                # never pushes self-compact, the ⛶ or the ? out of the panel.
+                squeezed = cdp.evaluate(
+                    "(() => { const s = document.getElementById('terminal-status'),"
+                    " h = s.parentElement, was = s.textContent;"
+                    " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
+                    " const box = h.getBoundingClientRect(),"
+                    " ctl = [...h.querySelectorAll('#terminal-compact, #terminal-max, .doc-btn')]"
+                    "   .filter(e => !e.hidden);"
+                    " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
+                    "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
+                    "     return r.width > 0 && r.right <= box.right + 0.5; })};"
+                    " s.textContent = was; return out; })()")
+                if not (squeezed["n"] >= 2 and squeezed["cut"] and squeezed["inside"]):
+                    return fail(f"a long terminal status pushed the heading's controls "
+                                f"out of the panel: {squeezed}")
+
                 # Left of the maximise button, the self-compact switch and number:
                 # a click on the word switches it off and greys the number out, a
                 # second puts it back, and a typed number is sent in tokens.

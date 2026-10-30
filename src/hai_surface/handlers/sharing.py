@@ -9,6 +9,7 @@ header menu's toggle both go through `change`. The counts come from hai-context'
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -228,18 +229,61 @@ async def loaded_stem() -> str:
     return Path(loaded).stem if loaded and loaded != models.NONE else ""
 
 
-async def reach() -> dict:
-    """How a friend's box finds this one: the tailnet name `tailscale` gives it, and the door."""
-    name = ""
+async def tailscale(*args: str) -> dict:
+    """One `tailscale` command's JSON; a RuntimeError names why it could not be read."""
     try:
         process = await asyncio.create_subprocess_exec(
-            "tailscale", "status", "--json",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            "tailscale", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         out, _ = await asyncio.wait_for(process.communicate(), timeout=5)
-        name = str((json.loads(out).get("Self") or {}).get("DNSName") or "").rstrip(".")
-    except (OSError, ValueError, TimeoutError):
-        pass
-    return {"name": name, "port": int(os.environ.get("HAI_GUEST_PORT") or DEFAULT_PORT)}
+        if process.returncode:
+            raise RuntimeError(f"tailscale {args[0]} exited {process.returncode}")
+        return json.loads(out)
+    except (OSError, ValueError, TimeoutError) as exc:
+        raise RuntimeError(f"tailscale {args[0]}: {exc or type(exc).__name__}") from exc
+
+
+def door_port() -> int:
+    return int(os.environ.get("HAI_GUEST_PORT") or DEFAULT_PORT)
+
+
+def reach(status: dict | None) -> dict:
+    """How a friend's box finds this one: the tailnet name `tailscale` gives it, and the door."""
+    name = str(((status or {}).get("Self") or {}).get("DNSName") or "").rstrip(".")
+    return {"name": name, "port": door_port()}
+
+
+def _networks(items) -> list:
+    return [ipaddress.ip_network(i, strict=False) for i in items if i != "*"]
+
+
+def admitted(status: dict, netmap: dict, logins, port: int) -> dict[str, str]:
+    """Per login: "admitted" when a rule lets one of their devices reach `port` over tcp,
+    "blocked" when they have devices but no rule does, "unseen" when no device is theirs.
+    The netmap's filter governs traffic into this box, which is the door's direction."""
+    users = {str(k): str((v or {}).get("LoginName") or "").lower()
+             for k, v in (status.get("User") or {}).items()}
+    devices: dict[str, list] = {}
+    for peer in (status.get("Peer") or {}).values():
+        owner = users.get(str(peer.get("UserID")))
+        if owner:
+            devices.setdefault(owner, []).extend(
+                ipaddress.ip_address(ip) for ip in peer.get("TailscaleIPs") or [])
+    rules = []
+    for rule in netmap.get("PacketFilter") or []:
+        if rule.get("IPProto") and 6 not in rule["IPProto"]:
+            continue
+        # shortcut: a Dst's Net is not matched to this box's addresses, the filter is its own
+        if not any(((d.get("Ports") or {}).get("First", 0) <= port
+                    <= (d.get("Ports") or {}).get("Last", 65535)) for d in rule.get("Dsts") or []):
+            continue
+        rules.append(("*" in (rule.get("Srcs") or []), _networks(rule.get("Srcs") or [])))
+    out = {}
+    for login in logins:
+        ips = devices.get(login.lower())
+        out[login] = "unseen" if not ips else "admitted" if any(
+            everyone or any(ip in net for net in nets for ip in ips)
+            for everyone, nets in rules) else "blocked"
+    return out
 
 
 async def view(gw) -> dict:
@@ -260,9 +304,17 @@ async def view(gw) -> dict:
         used = await asyncio.to_thread(lambda: remotes(read(remotes_path())))
     except ValueError as exc:  # shown, never saved over: the add path refuses it the same way
         remotes_error = str(exc)
+    status, tailnet_error = None, ""
+    try:
+        status = await tailscale("status", "--json")
+        verdicts = admitted(status, await tailscale("debug", "netmap"), guests, door_port())
+        guests = {login: {**entry, "tailnet": verdicts[login]} for login, entry in guests.items()}
+    except RuntimeError as exc:  # the rows lose their tailnet line, the panel stays up
+        tailnet_error = f"tailnet: could not be read ({exc})"
     return {**state, "guests": guests, "usage_error": usage_error,
+            "tailnet_error": tailnet_error,
             "remotes": used, "remotes_error": remotes_error,
-            "loaded": await loaded_stem(), "reach": await reach()}
+            "loaded": await loaded_stem(), "reach": reach(status)}
 
 
 @handles("sharing")

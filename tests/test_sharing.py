@@ -113,6 +113,59 @@ def test_a_file_that_cannot_be_read_is_never_saved_over(file):
     assert file.read_text() == "{half"
 
 
+STATUS = {
+    "Self": {"DNSName": "box.tailnet.test."},
+    "Peer": {"k1": {"UserID": 7, "HostName": "laptop", "TailscaleIPs": ["100.64.0.7", "fd7a::7"]}},
+    "User": {"7": {"LoginName": "Ada@Example.test"}, "8": {"LoginName": "owner@example.test"}},
+}
+
+
+def netmap_for(first, last, srcs=("100.64.0.7/32",), proto=(6,)):
+    ports = {"First": first, "Last": last}
+    rule = {"Srcs": list(srcs), "Dsts": [{"Net": "100.64.0.1/32", "Ports": ports}]}
+    if proto is not None:
+        rule["IPProto"] = list(proto)
+    return {"PacketFilter": [rule]}
+
+
+@pytest.fixture(autouse=True)
+def _no_live_tailscale(monkeypatch):
+    async def down(*_a):
+        raise RuntimeError("tailscale status: not installed")
+
+    monkeypatch.setattr(sharing, "tailscale", down)
+
+
+@pytest.mark.parametrize("netmap, verdict", [
+    (netmap_for(18710, 18710), "admitted"),
+    (netmap_for(1, 65535, srcs=("100.64.0.0/24",)), "admitted"),
+    (netmap_for(18710, 18710, srcs=("*",)), "admitted"),
+    (netmap_for(18710, 18710, srcs=("fd7a::7/128",)), "admitted"),
+    (netmap_for(18710, 18710, proto=None), "admitted"),
+    (netmap_for(443, 443), "blocked"),
+    (netmap_for(18710, 18710, proto=(17,)), "blocked"),
+    (netmap_for(18710, 18710, srcs=("100.64.0.9/32",)), "blocked"),
+    ({"PacketFilter": []}, "blocked"),
+])
+def test_a_guest_is_admitted_only_when_a_tcp_rule_lets_their_device_reach_the_door(netmap, verdict):
+    seen = sharing.admitted(STATUS, netmap, ["ada@example.test"], 18710)
+    assert seen == {"ada@example.test": verdict}
+
+
+def test_a_login_with_no_device_is_unseen_and_the_owner_is_not_a_guest():
+    logins = ["bo@example.test", "ADA@example.test"]
+    seen = sharing.admitted(STATUS, netmap_for(18710, 18710), logins, 18710)
+    assert seen == {"bo@example.test": "unseen", "ADA@example.test": "admitted"}
+
+
+async def test_a_tailscale_that_cannot_be_read_leaves_the_rows_and_says_why(file):
+    file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 100}}}))
+    seen = await sharing.view(Gateway(config()))
+    assert "tailnet" not in seen["guests"]["bo@example.test"]
+    assert seen["tailnet_error"] == "tailnet: could not be read (tailscale status: not installed)"
+    assert seen["reach"]["port"] == 18710
+
+
 def test_the_sharing_kinds_are_the_owners_and_only_the_write_is_the_cockpits():
     assert HANDLERS["sharing"].principal != COCKPIT_ONLY
     assert HANDLERS["sharing.set"].principal == COCKPIT_ONLY
@@ -129,19 +182,20 @@ async def test_the_panel_sees_counts_beside_the_caps_and_the_loaded_model(file, 
     async def loaded():
         return "/models/Tiny-Model-1B-Q4.gguf"
 
-    async def reach():
-        return {"name": "box.tailnet.test", "port": 18710}
+    async def tailnet(*args):
+        return STATUS if args[0] == "status" else netmap_for(18710, 18710)
 
     monkeypatch.setattr(sources, "guest_usage", usage)
     monkeypatch.setattr(models, "loaded_model", loaded)
-    monkeypatch.setattr(sharing, "reach", reach)
+    monkeypatch.setattr(sharing, "tailscale", tailnet)
 
     seen = await sharing.view(Gateway(config()))
 
     assert seen["loaded"] == "Tiny-Model-1B-Q4"
     assert seen["guests"]["bo@example.test"] == {
-        "daily_tokens": 100, "today": counts, "last_30_days": counts}
-    assert seen["reach"]["port"] == 18710 and seen["usage_error"] == ""
+        "daily_tokens": 100, "today": counts, "last_30_days": counts, "tailnet": "unseen"}
+    assert seen["reach"] == {"name": "box.tailnet.test", "port": 18710}
+    assert seen["usage_error"] == "" and seen["tailnet_error"] == ""
 
 
 async def test_counts_hai_context_cannot_give_leave_the_panel_up_with_the_reason(file, monkeypatch):
@@ -155,7 +209,6 @@ async def test_counts_hai_context_cannot_give_leave_the_panel_up_with_the_reason
 
     monkeypatch.setattr(sources, "guest_usage", usage)
     monkeypatch.setattr(models, "loaded_model", none)
-    monkeypatch.setattr(sharing, "reach", lambda: none())
 
     seen = await sharing.view(Gateway(config()))
 
@@ -261,7 +314,6 @@ def test_a_friends_box_is_added_and_removed_keeping_what_the_file_also_holds(tmp
 async def test_the_panel_lists_the_boxes_used_and_names_an_unreadable_file(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, "guest_usage", lambda *_a, **_k: _async({"guests": {}}))
     monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
-    monkeypatch.setattr(sharing, "reach", lambda: _async({"name": "", "port": 18710}))
     file = tmp_path / "remotes.json"
     file.write_text(json.dumps({"remotes": {"ada-box": {"url": "https://ada.tail1.ts.net:18710"}}}))
 

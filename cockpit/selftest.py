@@ -283,9 +283,10 @@ SHARING_VIEW = {
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
                 "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
-    "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED,
+    "tailnet_error": "",
+    "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED, "tailnet": "admitted",
                                     "last_30_days": {**_USED, "requests": 40}},
-               "bo@example.test": {"daily_tokens": 800,
+               "bo@example.test": {"daily_tokens": 800, "tailnet": "blocked",
                                    "today": {"prompt_tokens": 0, "completion_tokens": 0,
                                              "requests": 0},
                                    "last_30_days": {"prompt_tokens": 0, "completion_tokens": 0,
@@ -4459,7 +4460,10 @@ def main() -> int:
         if [r[0] for r in rows] != ["ada@example.test", "bo@example.test"] \
                 or "today 1,000 tokens, 4 requests" not in rows[0][1] \
                 or "30 days 1,000 tokens, 40 requests" not in rows[0][1] \
-                or "cap 800 tokens a day" not in rows[1][1]:
+                or "cap 800 tokens a day" not in rows[1][1] \
+                or "tailnet: admitted on 18710" not in rows[0][1] \
+                or "tailnet: not admitted on 18710 — add a grant in the Tailscale admin console" \
+                not in rows[1][1]:
             return fail(f"the Sharing panel did not list each guest with their use: {rows}")
         trust_line = cdp.evaluate("document.getElementById('trust-sharing').textContent")
         if trust_line != "Sharing with 2 people; finish policy; Tiny-Model-1B":

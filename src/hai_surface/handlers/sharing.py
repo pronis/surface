@@ -309,7 +309,7 @@ async def view(gw) -> dict:
         status = await tailscale("status", "--json")
         verdicts = admitted(status, await tailscale("debug", "netmap"), guests, door_port())
         guests = {login: {**entry, "tailnet": verdicts[login]} for login, entry in guests.items()}
-    except RuntimeError as exc:  # the rows lose their tailnet line, the panel stays up
+    except (RuntimeError, ValueError) as exc:  # a range Src parses as neither: line lost, panel up
         tailnet_error = f"tailnet: could not be read ({exc})"
     return {**state, "guests": guests, "usage_error": usage_error,
             "tailnet_error": tailnet_error,

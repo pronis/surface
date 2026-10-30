@@ -166,6 +166,19 @@ async def test_a_tailscale_that_cannot_be_read_leaves_the_rows_and_says_why(file
     assert seen["reach"]["port"] == 18710
 
 
+async def test_a_filter_source_not_a_network_costs_the_line_not_the_panel(file, monkeypatch):
+    file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 100}}}))
+
+    async def tailnet(*args):
+        return STATUS if args[0] == "status" else netmap_for(
+            18710, 18710, srcs=("100.64.0.1-100.64.0.9",))
+
+    monkeypatch.setattr(sharing, "tailscale", tailnet)
+    seen = await sharing.view(Gateway(config()))
+    assert "tailnet" not in seen["guests"]["bo@example.test"]
+    assert seen["tailnet_error"].startswith("tailnet: could not be read (")
+
+
 def test_the_sharing_kinds_are_the_owners_and_only_the_write_is_the_cockpits():
     assert HANDLERS["sharing"].principal != COCKPIT_ONLY
     assert HANDLERS["sharing.set"].principal == COCKPIT_ONLY

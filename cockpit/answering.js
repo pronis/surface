@@ -1,6 +1,6 @@
 /* Which model answers: the header's model picker and the compose box's mode switch. */
 
-import { feedModels, mount as mountModelSelect } from "./model-select.js";
+import { feedModels, feedShared, mount as mountModelSelect } from "./model-select.js";
 import { el, model } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 
@@ -49,6 +49,8 @@ if (el.composeMode) {
 
 if (el.modelSelect) {
   mountModelSelect(el.modelSelect, "header", {
+    shared: true,
+    onopen: () => sendQuiet({ type: "models.shared" }),
     onpick: (id, menu) => {
       if (!link.isOpen()) return;
       // Loading a GGUF takes seconds; the menu says so rather than looking idle.
@@ -69,4 +71,11 @@ export function modelsList(value) {
     model.models = value;
     renderModels();
   }
+}
+
+/** CUSTOM models.shared: the friends' models, or one disabled line saying why there are none. */
+export function sharedList(value) {
+  feedShared(value.error
+    ? [{ id: "shared/none", label: "friends: unavailable", disabled: true, hint: value.error }]
+    : value.options);
 }

@@ -547,6 +547,79 @@ async def cloud_options(
     }
 
 
+async def shared_models(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> list[dict]:
+    """What the friends' boxes lend, off hai-context's `/v1/models`: its `hai_shared` entries.
+
+    One entry per model a remote shares (`available`), or one for a remote that lends
+    nothing right now, with the reason. Read when the header menu opens, never on a poll:
+    hai-context asks every remote for its list to answer.
+    """
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/models", headers=headers)
+        response.raise_for_status()
+        listed = response.json().get("data") or []
+    return [m for m in listed if isinstance(m, dict) and isinstance(m.get("hai_shared"), dict)]
+
+
+async def guest_usage(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """Per guest login: today's and the last 30 days' token counts, from hai-context.
+    The route answers the `surface` principal alone."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/guests/usage", headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+
+#: What a refused shared turn says to the owner, by the status hai-context answers with:
+#: the friend's box is a different machine, so each way it can fail has its own sentence.
+_SHARED_REFUSALS = {
+    404: "the friend's box no longer shares that model",
+    502: "the friend's box did not answer",
+    503: "the friend has switched sharing off",
+}
+
+
+async def shared_frames(
+    config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """One completion on a friend's model, `shared/<name>/<model>`, through hai-context as
+    `surface`: its remote lane forwards to the friend's guest door under the fence and the
+    egress ledger. No engine, so no tools and no memory tiers: only the thread leaves."""
+    body = {
+        "model": str(request.get("model") or ""),
+        "messages": [{"role": m.get("role"), "content": m.get("content")}
+                     for m in request.get("messages") or []],
+        "stream": False,
+    }
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}",
+               llm.TASK_HEADER: "chat"}
+    async with httpx.AsyncClient(timeout=None, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
+                                     headers=headers)
+    if response.is_error:
+        try:
+            said = str(response.json()["error"]["message"])
+        except (ValueError, KeyError, TypeError):
+            said = response.text[:200]
+        lead = _SHARED_REFUSALS.get(response.status_code, "the shared turn was refused")
+        raise RuntimeError(f"{lead}: {said}")
+    payload = response.json()
+    first = (payload.get("choices") or [{}])[0]
+    yield {
+        "id": str(payload.get("id") or "chatcmpl-shared"),
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": str(
+            (first.get("message") or {}).get("content") or "")},
+            "finish_reason": first.get("finish_reason") or "stop"}],
+        "usage": payload.get("usage"),
+    }
+
+
 async def cloud_frames(
     config: Config, request: dict, purpose: str, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
@@ -687,6 +760,10 @@ async def chat_frames(
         return
     if picked == choices.LOCAL:
         async for frame in local_frames(config, request, transport=transport):
+            yield frame
+        return
+    if picked.startswith(choices.SHARED):
+        async for frame in shared_frames(config, request, transport=transport):
             yield frame
         return
     if picked.startswith(choices.TIER):

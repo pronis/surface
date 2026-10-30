@@ -11,6 +11,7 @@ from websockets.asyncio.server import ServerConnection
 
 from hai_surface import choices, coding, models, sources
 from hai_surface.handlers import COCKPIT_ONLY, handles
+from hai_surface.handlers import sharing as sharing_area
 
 if TYPE_CHECKING:
     from hai_surface.gateway import _Client
@@ -26,6 +27,15 @@ async def on_models(
     # socket takes asks one at a time: off its queue, so the page's
     # other answers, the Morning page's first, do not wait behind them.
     gw._background(gw.private_async(connection, "models.list", lambda: model_menu(gw)))
+
+
+@handles("models.shared")
+async def on_models_shared(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Asked when the header menu opens, never on a poll: hai-context asks every friend's
+    # box for its list to answer, and a box that is off costs it a timeout.
+    gw._background(gw.private_async(connection, "models.shared", lambda: shared_menu(gw)))
 
 
 @handles("model.select", principal=COCKPIT_ONLY)
@@ -53,6 +63,11 @@ async def on_brief_model(
     await gw.private_async(
         connection, "models.list", lambda: gw.select_morning_model(client, message)
     )
+
+
+async def shared_menu(gw) -> dict:
+    """The friends' models as header options; a failed read says why in place of the list."""
+    return {"options": choices.shared_options(await sources.shared_models(gw.config))}
 
 
 async def model_menu(gw) -> dict:
@@ -84,6 +99,12 @@ async def model_menu(gw) -> dict:
         selected = gguf
     on_demand = models.on_demand()
     try:
+        sharing = await asyncio.to_thread(
+            lambda: sharing_area.normalized(sharing_area.read())["on"])
+    except ValueError as exc:  # an unreadable sharing.json is "off" here; its panel says why
+        logger.warning("sharing.json unreadable (%s); showing sharing off", exc)
+        sharing = False
+    try:
         morning_pick = choices.read_pick("morning")
     except choices.ChoiceError as exc:
         logger.warning("the saved Morning model is unreadable (%s); showing local", exc)
@@ -91,13 +112,14 @@ async def model_menu(gw) -> dict:
     if morning_pick in ("", choices.LOCAL):
         morning_pick = choices.local_tier(tiers) or choices.LOCAL
     return {"local": local, "cloud": cloud, "selected": selected, "active": active,
-            "gguf": gguf, "on_demand": on_demand,
+            "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(gw._pick))},
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {
                 name: {"options": choices.model_options(
-                    name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand),
+                    name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand,
+                    sharing=sharing),
                     "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
                 for name in choices.CONSUMERS}}
 

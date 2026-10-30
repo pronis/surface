@@ -31,6 +31,7 @@
 <link rel="modulepreload" href="stream.js">
 <link rel="modulepreload" href="approvals.js">
 <link rel="modulepreload" href="tailnet.js">
+<link rel="modulepreload" href="sharing.js">
 <link rel="modulepreload" href="library.js">
 <link rel="modulepreload" href="history.js">
 <link rel="modulepreload" href="setup.js">
@@ -557,12 +558,36 @@ try {
       <div id="trust-cloud" class="trust-line">no budget yet</div>
       <div id="trust-runs" class="trust-line"></div>
       <div id="trust-agents" class="trust-line"></div>
+      <!-- What this box lends (sharing.js) and where its own calls to friends are counted. -->
+      <div id="trust-sharing" class="trust-line"></div>
       <!-- Chat turns on the owner's Claude subscription (sources.claude_frames): flat-rate, so
            no money, only the usage windows Claude reports; the limit refuses further turns. -->
       <div id="trust-subscription" class="trust-line"></div>
       <label class="trust-line trust-sublimit">subscription limit
         <input id="trust-sub-limit" type="number" step="1" min="1" max="100" inputmode="numeric"
                autocomplete="off" placeholder="off" title="Refuse subscription chat turns once a usage window reaches this percent; empty is off"> %</label>
+    </div>
+  </section>
+  <!-- Lending the loaded model to friends (sharing.js, handlers/sharing.py): the switch, who
+       may use it and how much, and what each used. hai-context's guest door reads the file this
+       panel writes on every request. -->
+  <section class="panel" data-surface="sharing">
+    <h2>Sharing <span id="sharing-count" class="count">off</span></h2>
+    <div class="sharing">
+      <label class="trust-line"><input id="sharing-on" type="checkbox"> share my model with the friends listed below</label>
+      <div class="trust-line">when you need the model yourself</div>
+      <div id="sharing-policy" class="dial"><span data-policy="finish">finish</span><span data-policy="stop">stop</span></div>
+      <div id="sharing-policy-note" class="trust-line"></div>
+      <label class="trust-line"><input id="sharing-model" type="checkbox" disabled> share <em id="sharing-loaded">…</em></label>
+      <div id="sharing-other" class="trust-line"></div>
+      <div id="sharing-guests" class="sharing-guests"><p class="empty">Asking the gateway…</p></div>
+      <form id="sharing-form" class="gate-form">
+        <input id="sharing-login" type="text" placeholder="Tailscale login" autocomplete="off">
+        <input id="sharing-cap" type="number" min="1" step="1" placeholder="tokens a day" inputmode="numeric" autocomplete="off">
+        <button class="approve" type="submit">Add</button>
+      </form>
+      <div id="sharing-reach" class="trust-line"></div>
+      <div id="sharing-note" class="trust-line"></div>
     </div>
   </section>
   <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls

@@ -14,9 +14,13 @@
    untrusted network input, so nothing here uses innerHTML. */
 
 let store = {};
+// The friends' models (gateway models.shared), asked only when the header menu opens and
+// kept between lists so a repaint does not drop them.
+let shared = [];
 const mounted = new Set();
-// One order everywhere, the subscription always last (the owner, 2026-10-21).
-const ORDER = ["local", "cloud", "subscription"];
+// One order everywhere, the subscription always last (the owner, 2026-10-21); the friends'
+// models sit directly below the local ones.
+const ORDER = ["local", "shared", "cloud", "subscription"];
 
 export const tierName = (id) => (id.startsWith("tier:") ? id.slice(5) : id);
 
@@ -51,8 +55,18 @@ function paint(m) {
     const option = node("option", o.label);
     option.value = o.id;
     if (o.hint) option.title = o.hint;
+    if (o.disabled) option.disabled = true;
     if (o.group === "power") { select.append(option); continue; }
     (groups[o.group] ||= []).push(option);
+  }
+  if (opts.shared) {
+    for (const o of shared) {
+      const option = node("option", o.label);
+      option.value = o.id;
+      option.title = o.hint || "";
+      option.disabled = !!o.disabled;
+      (groups.shared ||= []).push(option);
+    }
   }
   for (const name of ORDER) {
     if (!groups[name]) continue;
@@ -63,7 +77,7 @@ function paint(m) {
   }
   // A job's tier the catalogue no longer lists still shows, so the menu never lies about its file.
   if (want && ![...select.options].some((o) => o.value === want)) {
-    const gone = node("option", tierName(want));
+    const gone = node("option", want.startsWith("shared/") ? want.slice(7).replace("/", ": ") : tierName(want));
     gone.value = want;
     select.append(gone);
   }
@@ -78,6 +92,9 @@ export function mount(select, consumer, opts = {}) {
   const m = { select, consumer, opts };
   mounted.add(m);
   select.onchange = () => opts.onpick && opts.onpick(select.value, select);
+  // `onopen` fires as the menu is opened, so what is only worth knowing then (the friends'
+  // models) is never fetched on a poll.
+  if (opts.onopen) select.addEventListener("mousedown", () => opts.onopen());
   paint(m);
 }
 
@@ -88,4 +105,13 @@ export function feedModels(choices) {
     if (!m.select.isConnected) mounted.delete(m);
     else paint(m);
   }
+}
+
+/** The friends' models for the pickers that mount with `shared: true`. A list equal to the
+ *  one shown repaints nothing, so an open menu is not rebuilt under the pointer. */
+export function feedShared(options) {
+  const next = Array.isArray(options) ? options : [];
+  if (JSON.stringify(next) === JSON.stringify(shared)) return;
+  shared = next;
+  for (const m of mounted) if (m.opts.shared && m.select.isConnected) paint(m);
 }

@@ -1719,6 +1719,16 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .gate-form input { flex: 1; min-width: 8em; }
 [data-surface="gate"] .armed { border-color: rgba(var(--red), .6); color: var(--bad); }
 
+/* The Sharing panel (sharing.js): switch, policy dial, guest rows with their use. */
+#trust-sharing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sharing { display: flex; flex-direction: column; gap: 7px; overflow: auto; font-size: var(--fs-2); }
+.sharing-guests { display: flex; flex-direction: column; gap: 6px; }
+.sharing-guest { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sharing-who { display: flex; flex-direction: column; flex: 1; min-width: 12em; }
+.sharing-who code { color: var(--ink); }
+.sharing-used { display: flex; flex-direction: column; }
+.sharing .dial span { text-transform: none; font-size: var(--fs-1); }
+
 /* Hover help (tip.js): the `title` text in the page's own type and layers
    instead of the desktop theme's GTK tooltip. A popover, so it clears an open
    <dialog>; the UA popover box is reset to a plain fixed label. */

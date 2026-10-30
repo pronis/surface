@@ -37,7 +37,7 @@ import { qs, GATEWAY, MAX_CHAT, $, el, model, applyPatch, tokensOf } from "./mod
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
-import { modelsList } from "./answering.js";
+import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
@@ -46,6 +46,7 @@ import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
+import { initSharing, sharingState } from "./sharing.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
 import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
@@ -132,6 +133,8 @@ useLink(createLink({
     // Which model answers, for the header's menu.
     link.send({ type: "models" });
     link.send({ type: "tailnet" });
+    // What this box lends to friends (sharing.js asks again each minute).
+    link.send({ type: "sharing" });
     // The Morning page's greeting and mail; morning.js asks again on its own timer.
     link.send({ type: "morning" });
     // The local model's text for the Morning page, written once a day and cached.
@@ -386,6 +389,10 @@ function custom(ev) {
     renderShutdown(value);
   } else if (ev.name === "stack.refresh") {
     stackRefreshed(value);
+  } else if (ev.name === "models.shared") {
+    sharedList(value);
+  } else if (ev.name === "sharing.state") {
+    sharingState(value);
   } else if (ev.name === "tailnet.read") {
     renderTailnet(value);
   } else if (ev.name === "setup.read") {
@@ -445,6 +452,7 @@ initChat();
 // Messages opened: the gateway lets the unread dot go (matrix_notify.py).
 $("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);
+initSharing();
 initMorning(sendQuiet);
 initProposals(sendQuiet);
 loadDoctor();

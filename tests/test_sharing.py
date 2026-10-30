@@ -1,0 +1,298 @@
+"""Lending the model to friends: the sharing file, the panel's handler, and the header menu's
+shared group. Every login, host and model here is made up; the file is a temp path."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+
+import httpx
+import pytest
+
+from hai_surface import choices, models, sources
+from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from hai_surface.gateway import Gateway, _Client
+from hai_surface.handlers import COCKPIT_ONLY, HANDLERS, sharing
+from hai_surface.handlers import models as models_area
+
+SURFACE_TOKEN = "surface-secret"
+ID = "shared/ada-box/Tiny-Model-1B"
+
+
+def config() -> Config:
+    return Config(tokens={GATEWAY: "g", SURFACE: SURFACE_TOKEN, COCKPIT: "c"},
+                  host="127.0.0.1", port=0)
+
+
+@pytest.fixture
+def file(tmp_path):
+    return tmp_path / "sharing.json"
+
+
+def test_a_missing_file_is_off_and_nobody_named():
+    assert sharing.normalized(sharing.read()) == {
+        "on": False, "policy": "finish", "models": [], "guests": {}}
+
+
+def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
+    file.write_text(json.dumps({
+        "on": False, "future": {"a": 1},
+        "guests": {"bo@example.test": {"daily_tokens": 5, "note": "kept"}}}))
+
+    sharing.change({"on": True})
+    sharing.change({"add_guest": " Bo@Example.Test ", "daily_tokens": 900})
+    sharing.change({"add_guest": "cy@example.test", "daily_tokens": 50})
+    sharing.change({"policy": "stop", "models": ["Tiny-Model-1B"]})
+
+    saved = json.loads(file.read_text())
+    assert saved["future"] == {"a": 1}
+    assert saved["guests"]["bo@example.test"] == {"daily_tokens": 900, "note": "kept"}
+    assert saved["guests"]["cy@example.test"] == {"daily_tokens": 50}
+    assert (saved["on"], saved["policy"], saved["models"]) == (True, "stop", ["Tiny-Model-1B"])
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+    sharing.change({"remove_guest": "BO@example.test"})
+    assert list(json.loads(file.read_text())["guests"]) == ["cy@example.test"]
+
+
+@pytest.mark.parametrize("message", [
+    {"on": "yes"}, {"policy": "wait"}, {"models": "Tiny"}, {"models": ["../x"]},
+    {"add_guest": "has space@example.test", "daily_tokens": 5},
+    {"add_guest": "", "daily_tokens": 5},
+    {"add_guest": "bo@example.test"}, {"add_guest": "bo@example.test", "daily_tokens": 0},
+    {"add_guest": "bo@example.test", "daily_tokens": True},
+    {"add_guest": "bo@example.test", "daily_tokens": "9"},
+])
+def test_a_malformed_change_is_refused_and_writes_nothing(file, message):
+    file.write_text('{"on": false}')
+
+    with pytest.raises(ValueError):
+        sharing.change(message)
+    assert file.read_text() == '{"on": false}'
+
+
+def test_a_write_that_fails_leaves_the_old_file_and_no_temp_behind(file, monkeypatch):
+    file.write_text('{"on": false}')
+
+    def boom(*_a, **_k):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError):
+        sharing.change({"on": True})
+
+    assert file.read_text() == '{"on": false}'
+    assert [p.name for p in file.parent.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_a_file_that_cannot_be_read_is_never_saved_over(file):
+    file.write_text("{half")
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        sharing.change({"on": True})
+    assert file.read_text() == "{half"
+
+
+def test_the_sharing_kinds_are_the_owners_and_only_the_write_is_the_cockpits():
+    assert HANDLERS["sharing"].principal != COCKPIT_ONLY
+    assert HANDLERS["sharing.set"].principal == COCKPIT_ONLY
+    assert HANDLERS["models.shared"].principal != COCKPIT_ONLY
+
+
+async def test_the_panel_sees_counts_beside_the_caps_and_the_loaded_model(file, monkeypatch):
+    file.write_text(json.dumps({"on": True, "guests": {"bo@example.test": {"daily_tokens": 100}}}))
+    counts = {"prompt_tokens": 7, "completion_tokens": 3, "requests": 2}
+
+    async def usage(_config, **_k):
+        return {"guests": {"bo@example.test": {"today": counts, "last_30_days": counts}}}
+
+    async def loaded():
+        return "/models/Tiny-Model-1B-Q4.gguf"
+
+    async def reach():
+        return {"name": "box.tailnet.test", "port": 18710}
+
+    monkeypatch.setattr(sources, "guest_usage", usage)
+    monkeypatch.setattr(models, "loaded_model", loaded)
+    monkeypatch.setattr(sharing, "reach", reach)
+
+    seen = await sharing.view(Gateway(config()))
+
+    assert seen["loaded"] == "Tiny-Model-1B-Q4"
+    assert seen["guests"]["bo@example.test"] == {
+        "daily_tokens": 100, "today": counts, "last_30_days": counts}
+    assert seen["reach"]["port"] == 18710 and seen["usage_error"] == ""
+
+
+async def test_counts_hai_context_cannot_give_leave_the_panel_up_with_the_reason(file, monkeypatch):
+    file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 100}}}))
+
+    async def usage(_config, **_k):
+        raise httpx.ConnectError("refused")
+
+    async def none():
+        return None
+
+    monkeypatch.setattr(sources, "guest_usage", usage)
+    monkeypatch.setattr(models, "loaded_model", none)
+    monkeypatch.setattr(sharing, "reach", lambda: none())
+
+    seen = await sharing.view(Gateway(config()))
+
+    assert "usage unavailable" in seen["usage_error"]
+    assert seen["guests"]["bo@example.test"]["today"]["requests"] == 0
+    assert seen["loaded"] == ""
+
+
+async def test_the_usage_is_read_under_the_surface_principal():
+    seen: list[httpx.Request] = []
+
+    def context(request):
+        seen.append(request)
+        return httpx.Response(200, json={"guests": {}})
+
+    await sources.guest_usage(config(), transport=httpx.MockTransport(context))
+
+    assert seen[0].url.path == "/v1/guests/usage"
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+
+
+async def test_the_header_switch_flips_sharing_and_leaves_the_pick_alone(file):
+    gateway = Gateway(config())
+    await gateway.select_model(_Client(COCKPIT), {"model": choices.SHARING})
+    assert json.loads(file.read_text())["on"] is True
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": choices.SHARING})
+    assert json.loads(file.read_text())["on"] is False
+    assert menu["sharing"] is False and gateway._pick == ""
+
+
+def test_the_header_lists_the_switch_marked_when_on():
+    local = [{"id": "local:/m/a.gguf", "name": "a.gguf", "label": "a", "active": True}]
+    on = choices.model_options("header", local=local, cloud={}, tiers=[], sharing=True)
+    off = choices.model_options("header", local=local, cloud={}, tiers=[])
+    pick = lambda options: next(o for o in options if o["id"] == choices.SHARING)  # noqa: E731
+    assert pick(on)["label"] == "✓ share with friends" and pick(on)["group"] == "power"
+    assert pick(off)["label"] == "share with friends"
+    assert not any(o["id"] == choices.SHARING for o in choices.model_options(
+        "coder", local=local, cloud={}, tiers=[]))
+
+
+def test_a_shared_model_is_pickable_and_a_silent_remote_is_disabled_with_its_reason():
+    options = choices.shared_options([
+        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}},
+        {"id": "shared/bo-box", "hai_shared": {"remote": "bo-box", "available": False,
+                                              "reason": "offline"}},
+    ])
+    assert options[0] == {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared",
+                          "group": "shared", "hint": "answers on ada-box's box",
+                          "modes": ["completion"]}
+    assert options[1]["disabled"] is True and options[1]["hint"] == "offline"
+    assert choices.shared_options([]) == []
+
+
+def _listing(*entries):
+    async def shared(_config, **_k):
+        return list(entries)
+    return shared
+
+
+async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(monkeypatch):
+    seen: list[httpx.Request] = []
+
+    def context(request):
+        seen.append(request)
+        return httpx.Response(200, json={"data": [
+            {"id": "hai-local", "object": "model"},
+            {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}]})
+
+    listed = await sources.shared_models(config(), transport=httpx.MockTransport(context))
+
+    assert seen[0].url.path == "/v1/models"
+    assert [m["id"] for m in listed] == [ID]
+    monkeypatch.setattr(sources, "shared_models", _listing(*listed))
+    assert (await models_area.shared_menu(Gateway(config())))["options"][0]["id"] == ID
+
+
+async def test_only_a_listed_available_shared_model_can_be_picked(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(
+        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}},
+        {"id": "shared/bo-box", "hai_shared": {"remote": "bo-box", "available": False,
+                                              "reason": "offline"}}))
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
+
+    with pytest.raises(ValueError, match="list has changed"):
+        await gateway.select_model(_Client(COCKPIT), {"model": "shared/ada-box/Other"})
+    with pytest.raises(ValueError, match="offline"):
+        await gateway.select_model(_Client(COCKPIT), {"model": "shared/bo-box"})
+    assert gateway._pick == ""
+
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": ID})
+    assert menu["selected"] == ID and menu["chat"]["modes"] == ["completion"]
+
+
+async def _async(value):
+    return value
+
+
+def _routed(monkeypatch, handler):
+    """Route every httpx client sources opens through `handler`, as the suite does elsewhere."""
+    real = httpx.AsyncClient
+    monkeypatch.setattr(sources.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)}))
+
+
+async def test_a_picked_shared_model_carries_the_next_turn_through_hai_context(monkeypatch):
+    """Click to hai-context: select_model keeps the id, run_chat sends it as the turn's model,
+    chat_frames branches on the prefix, and the call is hai-context's under the surface token."""
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(
+        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}))
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
+    sent: list[httpx.Request] = []
+
+    def context(request):
+        sent.append(request)
+        return httpx.Response(200, json={
+            "id": "chatcmpl-1", "choices": [{"message": {"content": "from ada"},
+                                             "finish_reason": "stop"}]})
+
+    _routed(monkeypatch, context)
+    emitted: list = []
+
+    async def emit(frames):
+        emitted.extend(frames)
+
+    gateway.emit = emit
+    gateway._chat = sources_chat(gateway)
+    await gateway.select_model(_Client(COCKPIT), {"model": ID})
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+
+    (call,) = [r for r in sent if r.url.path == "/v1/chat/completions"]
+    assert str(call.url) == f"{sources.CONTEXT_URL}/v1/chat/completions"
+    assert call.headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    assert json.loads(call.content)["model"] == ID
+    assert "from ada" in json.dumps(emitted)
+
+
+def sources_chat(gateway):
+    return lambda request: sources.chat_frames(gateway.config, request)
+
+
+@pytest.mark.parametrize(("status", "code", "said"), [
+    (404, "model_not_shared", "the friend's box no longer shares that model"),
+    (502, "remote_unreachable", "the friend's box did not answer"),
+    (503, "sharing_off", "the friend has switched sharing off"),
+])
+async def test_a_refused_shared_turn_says_which_way_the_friends_box_failed(
+        monkeypatch, status, code, said):
+    detail = "now sharing Other-Model"
+    _routed(monkeypatch, lambda _r: httpx.Response(
+        status, json={"error": {"message": detail, "code": code}}))
+
+    with pytest.raises(RuntimeError) as raised:
+        async for _ in sources.chat_frames(config(), {"model": ID, "messages": []}):
+            pass
+
+    assert str(raised.value) == f"{said}: {detail}"

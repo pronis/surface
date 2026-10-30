@@ -1306,7 +1306,7 @@ GUARDED = (
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.companions",
-    "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "stack.down",
+    "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "sharing.set", "stack.down",
     "stack.refresh",
     "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete",
     "transcript.save", "work",

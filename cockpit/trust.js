@@ -179,3 +179,20 @@ export function capSaved(value) {
   // the boxes off disk, so a refused number never sits in one looking saved.
   if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
 }
+
+/** The Trust panel's line on lending the model: what is shared, with how many, under which
+    policy (model.sharing, set by sharing.js). Empty until the gateway has answered. */
+export function renderSharingLine() {
+  const s = model.sharing;
+  if (!s) { el.trustSharing.textContent = ""; return; }
+  const people = Object.keys(s.guests || {}).length;
+  const shared = (s.models || []).join(", ") || "no model named";
+  el.trustSharing.textContent = s.on
+    ? `Sharing with ${people} ${people === 1 ? "person" : "people"}; ${s.policy} policy; ${shared}`
+    : "Not sharing";
+  // The side column has no row to spare: one line that ellipsizes (model last), the rest in the hover.
+  el.trustSharing.title = (s.on
+    ? `${el.trustSharing.textContent}. The Sharing panel lists who may use it and what each used.`
+    : "Turn it on in the Sharing panel or the model menu.")
+    + " Calls to a friend's box are in the egress record.";
+}

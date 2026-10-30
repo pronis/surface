@@ -450,6 +450,28 @@
       "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
     },
     {
+      "id": "sharing",
+      "title": "Sharing",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "sharing",
+          "x": 0,
+          "y": 0,
+          "w": 7,
+          "h": 12
+        },
+        {
+          "surface": "trust",
+          "x": 7,
+          "y": 0,
+          "w": 5,
+          "h": 12
+        }
+      ]
+    },
+    {
       "id": "prospects",
       "title": "Prospects",
       "rows": 12,

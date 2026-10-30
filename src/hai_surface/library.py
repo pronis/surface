@@ -166,6 +166,8 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("trust", "Trust, approvals and spending", "What the dial allows, what asks, what costs",
           "docs/trust.md", DOCUMENTATION, _DOCS,
           panels=("trust", "gate", "approvals", "budget")),
+    Entry("sharing", "Sharing", "Lend your model to friends, and use the ones they lend you",
+          "docs/sharing.md", DOCUMENTATION, _DOCS, panels=("sharing",)),
     Entry("messaging", "Messages", "Encrypted chat between HAI OS boxes, and later your own apps",
           "docs/messaging.md", DOCUMENTATION, _DOCS, panels=("messages",)),
     Entry("memory", "Memory", "What the box remembers, where, and how to correct it",

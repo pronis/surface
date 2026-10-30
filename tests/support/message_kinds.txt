@@ -39,6 +39,7 @@ memory.archive
 memory.open
 memory.review
 models
+models.shared
 model.select
 morning
 note
@@ -64,6 +65,8 @@ setup.apply
 setup.companions
 setup.messages
 setup.other
+sharing
+sharing.set
 shutdown
 shutdown.arm
 shutdown.cancel

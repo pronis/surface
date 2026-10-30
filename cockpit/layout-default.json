@@ -267,6 +267,29 @@
       "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
     },
     {
+      "id": "sharing",
+      "title": "Sharing",
+      "rows": 12,
+      "cellHeight": 38,
+      "items": [
+        {
+          "surface": "sharing",
+          "x": 0,
+          "y": 0,
+          "w": 7,
+          "h": 12
+        },
+        {
+          "surface": "trust",
+          "x": 7,
+          "y": 0,
+          "w": 5,
+          "h": 12
+        }
+      ],
+      "description": "Lending your model to friends on the tailnet: who may use it, how much each used, and what that does to your own budget."
+    },
+    {
       "id": "prospects",
       "title": "Prospects",
       "rows": 12,
@@ -321,6 +344,7 @@
     "inbox": "Messages from the apps and people you picked, each with a reply the local model drafted for you to edit, copy and send yourself.",
     "agenda": "Today's calendar and the tasks that are due; in the evening, the facts to review.",
     "messages": "Messages with people over the box's own chat server.",
+    "sharing": "Lend the loaded model to friends on your tailnet: the on/off switch, who goes first when you both want it, who may use it and what each has used.",
     "prospects": "The prospecting jobs' sources and reserved categories, every event they scored and every news item they graded."
   }
 }

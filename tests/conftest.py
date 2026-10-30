@@ -91,6 +91,13 @@ def favorites_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def sharing_in_tmp(monkeypatch, tmp_path):
+    """The model menu reads the sharing switch (handlers/sharing.py), and a change writes
+    it: never the owner's guest list."""
+    monkeypatch.setenv("HAI_SHARING_FILE", str(tmp_path / "sharing.json"))
+
+
+@pytest.fixture(autouse=True)
 def inbox_in_tmp(monkeypatch, tmp_path):
     """Every notification a test raises is offered to the Inbox (inbox.py): never the
     owner's store or remembered facts, never the live model, and a due draft is not

@@ -274,6 +274,28 @@ setup_other_frames: list[dict] = []
 SETUP_OWN = {"on": False, "other": None}
 # tailnet.read, answered only once the dots' leg turns it on: the Messages leg
 # before it grades the button with no tailnet partner around.
+#: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
+#: changed by sharing.set the way the real handler would; every login and host is made up.
+_USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4}
+SHARING_VIEW = {
+    "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
+    "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
+    "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED,
+                                    "last_30_days": {**_USED, "requests": 40}},
+               "bo@example.test": {"daily_tokens": 800,
+                                   "today": {"prompt_tokens": 0, "completion_tokens": 0,
+                                             "requests": 0},
+                                   "last_30_days": {"prompt_tokens": 0, "completion_tokens": 0,
+                                                    "requests": 0}}},
+}
+#: What {type:"models.shared"} is answered with: one friend's model, one friend offline.
+SHARED_VIEW = {"options": [
+    {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
+     "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
+    {"id": "shared/bo-box", "label": "bo-box: unavailable", "kind": "shared", "group": "shared",
+     "disabled": True, "hint": "offline"},
+]}
+sharing_frames: list[dict] = []
 TAILNET = {"on": False}
 TAILNET_VIEW = {
     "server": {"name": "hai", "known": True, "online": True, "last_seen": None,
@@ -458,6 +480,7 @@ _GGUF_OPTS = [
 _HEADER_OPTS = [
     {"id": "none", "label": "no model", "kind": "power", "group": "power"},
     {"id": "on-demand", "label": "load when needed", "kind": "power", "group": "power"},
+    {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power"},
     *_GGUF_OPTS,
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
@@ -1056,6 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
         "/stream.js": "stream.js",
         "/approvals.js": "approvals.js",
         "/tailnet.js": "tailnet.js",
+        "/sharing.js": "sharing.js",
         "/library.js": "library.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
@@ -1261,7 +1285,9 @@ class Handler(BaseHTTPRequestHandler):
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
                     MODELS_VIEW["gguf"] = message["model"]
-                if message["type"] == "model.select":
+                if message["type"] == "model.select" and message["model"] == "sharing":
+                    pass  # the gateway flips the switch and keeps the pick (gateway.select_model)
+                elif message["type"] == "model.select":
                     MODELS_VIEW["choices"]["header"]["selected"] = message["model"]
                     # The gateway's rule: a GGUF runs both ways, anything else completes only.
                     both = message["model"].startswith("local:")
@@ -1371,6 +1397,25 @@ class Handler(BaseHTTPRequestHandler):
                 value = ({"armed": True, "minutes": 5, "busy": [SHUTDOWN_BUSY],
                           "seconds_left": None} if armed else {"armed": False, "minutes": 5})
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("sharing", "sharing.set", "models.shared"):
+                if message["type"] == "models.shared":
+                    sharing_frames.append(message)
+                    reply = {"type": "CUSTOM", "name": "models.shared", "value": SHARED_VIEW}
+                else:
+                    if message["type"] == "sharing.set":
+                        sharing_frames.append(message)
+                        for key in ("on", "policy", "models"):
+                            if key in message:
+                                SHARING_VIEW[key] = message[key]
+                        if "add_guest" in message:
+                            SHARING_VIEW["guests"][message["add_guest"]] = {
+                                "daily_tokens": message["daily_tokens"], "today": _USED,
+                                "last_30_days": _USED}
+                        SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
+                    reply = {"type": "CUSTOM", "name": "sharing.state",
+                             "value": json.loads(json.dumps(SHARING_VIEW))}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "tailnet":
@@ -4282,8 +4327,8 @@ def main() -> int:
         # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
         tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
         ggufs = ["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"]
-        if offered != [["none", "on-demand", *ggufs, *tiers[1:]], ["", *tiers], ["", *tiers],
-                       tiers]:
+        if offered != [["none", "on-demand", "sharing", *ggufs, *tiers[1:]], ["", *tiers],
+                       ["", *tiers], tiers]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
         disabled = cdp.evaluate("[...document.querySelectorAll('#model-select option,"
                                 " #coder-planner option, #coder-coder option,"
@@ -4342,6 +4387,128 @@ def main() -> int:
             lambda v: v == ["local:/m/Nemotron-4B.gguf", "tier:opus", False], 5)
         if settled != ["local:/m/Nemotron-4B.gguf", "tier:opus", False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
+        # Sharing: the friends' models are fetched when the header menu opens (never before),
+        # listed directly below the local ones, an unavailable one greyed with its reason; a
+        # pick leaves as the shared id, and the switch row leaves as `sharing` and keeps the pick.
+        if sharing_frames:
+            return fail("the friends' models were asked for before the menu opened: "
+                        f"{sharing_frames}")
+        cdp.evaluate("document.querySelector('#model-select')"
+                     ".dispatchEvent(new MouseEvent('mousedown'))")
+        until(lambda: sharing_frames, bool, 5)
+        shared_js = ("(() => { const g ="
+                     " document.querySelector('#model-select optgroup[label=shared]');"
+                     " return g && [g.previousElementSibling.label, [...g.children].map(o =>"
+                     " [o.textContent, o.value, o.disabled, o.title])]; })()")
+        shared_group = until(lambda: cdp.evaluate(shared_js), bool, 5)
+        if shared_group != ["local", [
+                ["ada-box: Tiny-Model-1B", "shared/ada-box/Tiny-Model-1B", False,
+                 "answers on ada-box's box"],
+                ["bo-box: unavailable", "shared/bo-box", True, "offline"]]]:
+            return fail(f"the Shared group is not below the local models as sent: {shared_group}")
+        # The header clips an open list, so the picture is of a copy shown whole on the page.
+        grab = cdp.evaluate(
+            "(() => { const c = document.querySelector('#model-select').cloneNode(true);"
+            " c.id = 'shot-copy'; c.size = 10; Object.assign(c.style, {position: 'fixed',"
+            " left: '24px', top: '70px', width: '340px', zIndex: 99999});"
+            " document.body.appendChild(c); const r = c.getBoundingClientRect();"
+            " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
+        shot.with_name("cockpit-model-shared.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png",
+                     clip={**grab, "scale": 1})["data"]))
+        cdp.evaluate("document.getElementById('shot-copy').remove()")
+        cdp.evaluate("document.querySelector('#model-select').size = 0")
+        model_frames.clear()
+        pick_in("#model-select", "shared/ada-box/Tiny-Model-1B")
+        until(lambda: model_frames, bool, 5)
+        picked_shared = until(lambda: cdp.evaluate(
+            "document.querySelector('#model-select').value"),
+            lambda v: v == "shared/ada-box/Tiny-Model-1B", 5)
+        if model_frames != [{"type": "model.select", "model": "shared/ada-box/Tiny-Model-1B"}] \
+                or picked_shared != "shared/ada-box/Tiny-Model-1B":
+            return fail(f"picking a friend's model sent {model_frames}, shows {picked_shared}")
+        model_frames.clear()
+        pick_in("#model-select", "sharing")
+        until(lambda: model_frames, bool, 5)
+        kept = until(lambda: cdp.evaluate("document.querySelector('#model-select').value"),
+                     lambda v: v == "shared/ada-box/Tiny-Model-1B", 5)
+        if model_frames != [{"type": "model.select", "model": "sharing"}] \
+                or kept != "shared/ada-box/Tiny-Model-1B":
+            return fail(f"the sharing switch sent {model_frames} and left the pick at {kept}")
+        pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
+        until(lambda: cdp.evaluate("document.querySelector('#model-select').value"),
+              lambda v: v == "local:/m/Nemotron-4B.gguf", 5)
+        # The Sharing page: the panel reads what the gateway sent, each control leaves as the
+        # message that owns it, and the Trust panel says who the model is lent to.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=sharing]').click()")
+        guests_js = ("[...document.querySelectorAll('#sharing-guests .sharing-guest')].map(r =>"
+                     " [r.dataset.login, r.textContent])")
+        rows = until(lambda: cdp.evaluate(guests_js), bool, 5)
+        if [r[0] for r in rows] != ["ada@example.test", "bo@example.test"] \
+                or "today 1,000 tokens, 4 requests" not in rows[0][1] \
+                or "30 days 1,000 tokens, 40 requests" not in rows[0][1] \
+                or "cap 800 tokens a day" not in rows[1][1]:
+            return fail(f"the Sharing panel did not list each guest with their use: {rows}")
+        trust_line = cdp.evaluate("document.getElementById('trust-sharing').textContent")
+        if trust_line != "Sharing with 2 people; finish policy; Tiny-Model-1B":
+            return fail(f"the Trust panel's sharing line reads {trust_line!r}")
+        if "egress record" not in cdp.evaluate(
+                "document.getElementById('trust-sharing').title"):
+            return fail("the Trust panel does not say friends' boxes are in the egress record")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-policy [data-policy=stop]').click()")
+        until(lambda: sharing_frames, bool, 5)
+        lit = until(lambda: cdp.evaluate(
+            "document.querySelector('#sharing-policy .lit')?.dataset.policy"),
+            lambda v: v == "stop", 5)
+        if sharing_frames != [{"type": "sharing.set", "policy": "stop"}] or lit != "stop":
+            return fail(f"choosing the stop policy sent {sharing_frames} and lit {lit}")
+        sharing_frames.clear()
+        cdp.evaluate("""(() => { document.getElementById('sharing-login').value = 'cy@example.test';
+          document.getElementById('sharing-cap').value = '250';
+          document.getElementById('sharing-form').requestSubmit(); })()""")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "add_guest": "cy@example.test",
+                               "daily_tokens": 250}]:
+            return fail(f"adding a guest sent {sharing_frames}")
+        added = until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 3, 5)
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"cy@example.test\"]"
+                     " button').click()")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
+                or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
+            return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        sharing_frames.clear()
+        cdp.evaluate("document.getElementById('sharing-on').click()")
+        until(lambda: sharing_frames, bool, 5)
+        off_line = until(lambda: cdp.evaluate(
+                             "document.getElementById('trust-sharing').textContent"),
+                         lambda v: v == "Not sharing", 5)
+        if sharing_frames != [{"type": "sharing.set", "on": False}] or off_line != "Not sharing":
+            return fail(f"switching sharing off sent {sharing_frames}, Trust reads {off_line!r}")
+        cdp.evaluate("document.getElementById('sharing-on').click()")
+        until(lambda: cdp.evaluate("document.getElementById('trust-sharing').textContent"),
+              lambda v: v.startswith("Sharing"), 5)
+        # Cards and the setup popup float over the page; the pictures are of the panels.
+        cdp.evaluate("document.querySelectorAll('#setup, .approval').forEach("
+                     "e => e.style.visibility = 'hidden')")
+        for name, query in (("panel", "[data-surface=sharing]"), ("trust", "[data-surface=trust]")):
+            cdp.evaluate(f"document.querySelector('{query}').scrollIntoView()")
+            region = cdp.evaluate(
+                "(() => { const r = document.querySelector('" + query
+                + "').getBoundingClientRect();"
+                " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
+            shot.with_name(f"cockpit-sharing-{name}.png").write_bytes(base64.b64decode(
+                cdp.call("Page.captureScreenshot", format="png",
+                         clip={**region, "scale": 1})["data"]))
+        cdp.evaluate("document.querySelectorAll('#setup, .approval').forEach("
+                     "e => e.style.visibility = '')")
+        overlapped = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#sharing-form input, #sharing-form button"))
+        if not overlapped or overlapped["seen"] != 3 or overlapped["out"]:
+            return fail(f"the Sharing form's controls overlap: {overlapped}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=board]').click()")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):
             region = cdp.evaluate(
@@ -5536,7 +5703,8 @@ def main() -> int:
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["morning", "board", "setup", "coding", "research", "cockpit", "prospects"]:
+        if strip != ["morning", "board", "setup", "coding", "research", "cockpit", "sharing",
+                     "prospects"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":

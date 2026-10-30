@@ -26,6 +26,10 @@ from pathlib import Path
 from hai_surface import models, statefile
 
 TIER = "tier:"
+#: A model a friend's box lends: `shared/<remote>/<model>`, hai-context's own id for it.
+SHARED = "shared/"
+#: The header's switch for lending this box's model, beside "load when needed".
+SHARING = "sharing"
 #: The local model through hai-context, one completion: Morning's default, and the chat's
 #: turn on the loaded GGUF when the switch says "one completion".
 LOCAL = "local"
@@ -122,8 +126,27 @@ def _label(tier: dict, loaded: str) -> str:
     return str(tier.get("model") or tier.get("name")).split("/")[-1]
 
 
+def shared_options(listed: list[dict]) -> list[dict]:
+    """The friends' models as header options (sources.shared_models): an available one is
+    pickable, one that is not is listed disabled with the reason as its hint."""
+    out = []
+    for entry in listed:
+        shared = entry.get("hai_shared") or {}
+        remote = str(shared.get("remote") or entry.get("owned_by") or "?")
+        ident = str(entry.get("id") or "")
+        if shared.get("available"):
+            label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
+            out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
+                        "hint": f"answers on {remote}'s box", "modes": [COMPLETION]})
+        else:
+            out.append({"id": ident, "label": f"{remote}: unavailable", "kind": "shared",
+                        "group": "shared", "disabled": True,
+                        "hint": str(shared.get("reason") or "shares nothing right now")})
+    return out
+
+
 def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[dict],
-                  on_demand: bool = False) -> list[dict]:
+                  on_demand: bool = False, sharing: bool = False) -> list[dict]:
     """The options one picker offers, in the order it shows them: each model once, with
     what this picker cannot run left out. `local` is the GGUFs on disk (models.local_models,
     each with its `label`); the header lists them all, the other pickers run on the loaded
@@ -142,6 +165,10 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
              "label": ("✓ " if on_demand else "") + "load when needed",
              "hint": "Unload the local models after a few idle minutes; the next request "
                      "loads them again"},
+            {"id": SHARING, "kind": "power",
+             "label": ("✓ " if sharing else "") + "share with friends",
+             "hint": "Let the friends on your guest list use the loaded model; the Sharing "
+                     "panel sets who and how much"},
         ]
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}

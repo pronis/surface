@@ -38,6 +38,7 @@ from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, ha
 from hai_surface.handlers import chat as chat_area
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.handlers import models as models_area
+from hai_surface.handlers import sharing as sharing_area
 from hai_surface.handlers import speech as speech_area
 from hai_surface.handlers.inbox import notices_path
 from hai_surface.sessionlog import SessionLog
@@ -533,6 +534,16 @@ class Gateway:
         elif choice == models.ON_DEMAND:
             # A toggle, not a pick: which model answers stays what it was.
             await models.set_on_demand(not models.on_demand())
+        elif choice == choices.SHARING:
+            # A toggle like the one above: the pick stays what it was.
+            await sharing_area.toggle()
+        elif choice.startswith(choices.SHARED):
+            listed = {m["id"]: m["hai_shared"] for m in await sources.shared_models(self.config)}
+            if choice not in listed:
+                raise ValueError(f"no shared model {choice!r}; the friend's list has changed")
+            if not listed[choice].get("available"):
+                raise ValueError(listed[choice].get("reason") or "that box shares nothing now")
+            self._keep_pick(choice)
         elif choice == models.NONE:
             await models.select_none()
             sources.forget_engine_model()

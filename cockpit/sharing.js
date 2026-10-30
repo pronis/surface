@@ -7,9 +7,10 @@
                                | max_tokens, max_body_bytes, requests_per_login
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
-     <- CUSTOM sharing.state {on, policy, models, guests:{login:{daily_tokens, today, last_30_days}},
+     <- CUSTOM sharing.state {on, policy, models, guests:{login:{daily_tokens, today, last_30_days,
+                              tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
-                              usage_error, remotes:{name:url}, remotes_error, loaded,
+                              usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}} or {error}
 
@@ -40,6 +41,12 @@ const LIMIT_INPUTS = {
   requests_per_login: ["sharing-at-once", (n) => n],
 };
 
+const TAILNET_LINE = {
+  admitted: "tailnet: admitted on {port}",
+  blocked: "tailnet: not admitted on {port} — add a grant in the Tailscale admin console",
+  unseen: "tailnet: no device of this login seen",
+};
+
 const tokens = (n) => Number(n || 0).toLocaleString();
 const counts = (c) => `${tokens((c?.prompt_tokens || 0) + (c?.completion_tokens || 0))} tokens, `
   + `${tokens(c?.requests)} requests`;
@@ -53,6 +60,8 @@ function set(message) {
   say("saving…");
   link.send({ type: "sharing.set", ...message });
 }
+
+const tailnetLine = (verdict, port) => (TAILNET_LINE[verdict] || "").replace("{port}", port);
 
 function renderGuests(state) {
   const box = $("sharing-guests");
@@ -68,6 +77,8 @@ function renderGuests(state) {
     row.dataset.login = login;
     const who = node("div", "sharing-who");
     who.append(node("code", null, login), node("span", "trust-line", `cap ${tokens(guest.daily_tokens)} tokens a day`));
+    const reach = tailnetLine(guest.tailnet, state.reach?.port);
+    if (reach) who.append(node("span", "trust-line sharing-tailnet", reach));
     const used = node("div", "trust-line sharing-used");
     used.append(
       node("span", null, `today ${counts(guest.today)}`),
@@ -120,7 +131,7 @@ export function sharingState(value) {
     return;
   }
   model.sharing = value;
-  say([value.usage_error, value.remotes_error].filter(Boolean).join(" "));
+  say([value.usage_error, value.remotes_error, value.tailnet_error].filter(Boolean).join(" "));
   renderRemotes(value);
   $("sharing-on").checked = !!value.on;
   $("sharing-count").textContent = value.on ? "on" : "off";

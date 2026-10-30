@@ -4651,14 +4651,17 @@ def main() -> int:
         editing = cdp.evaluate("!!document.body.dataset.edit")
         # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
-        # widths; 1100 is where both pick step 1, 760 and 880 are where the controls fold so
-        # the digits stay beside the face (step 3, before any row of their own), and 450
-        # (under the window's 480 floor) is where the digits wrap and the pages fold in normal
-        # mode, but never in edit mode.
+        # widths; 1100 is where both pick step 1, 760 to 880 are where the settings and then
+        # the window's controls fold so the digits stay beside the face (steps 3 and 4, before
+        # any row of their own), and 400 (under the window's 480 floor) is where the digits
+        # wrap and the pages fold in normal mode, but never in edit mode. A browser has no
+        # small-orb or hide button, so step 4 saves less here than in the window.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 760): "3", (False, 600): "5", (False, 540): "5", (False, 450): "6",
+               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "6",
+               (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
-               (True, 760): "5", (True, 600): "5", (True, 450): "5"}
+               (True, 840): "4", (True, 800): "6", (True, 760): "6", (True, 680): "6",
+               (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -4673,11 +4676,43 @@ def main() -> int:
             got = until(lambda: hit_state(selector), lambda v: v["hit"], 3)
             return got if got and got["hit"] else None
 
+        def window_fold_check(step):
+            """Step 4+ moves the window's controls behind #head-win; below it they sit in the
+            face. The small orb and hide are shown only inside the window, so a browser
+            grades restart and shut down; neither is clicked, both end the page."""
+            state = cdp.evaluate(
+                "(() => { const q = id => document.getElementById(id);"
+                " return {wrapHidden: q('head-win-wrap').hidden,"
+                " inMenu: ['head-mini', 'head-minimise', 'head-refresh', 'head-stop']"
+                ".map(i => q('head-win-menu').contains(q(i)))}; })()")
+            if step < 4:
+                if not state["wrapHidden"] or any(state["inMenu"]):
+                    return f"the window menu is in use at step {step}: {state!r}"
+                return None
+            if state["wrapHidden"] or not all(state["inMenu"]):
+                return f"step {step} did not fold the window's controls into their menu: {state!r}"
+            button = reachable("#head-win")
+            if not button:
+                return f"the window menu button is missing or covered at step {step}"
+            cdp.click(button["x"], button["y"])
+            if until(lambda: cdp.evaluate("!document.getElementById('head-win-menu').hidden"),
+                     lambda v: v is True, 3) is not True:
+                return "the window menu button did not open its menu"
+            for selector in ("#head-refresh", "#head-stop"):
+                if not reachable(selector):
+                    return (f"{selector} is not reachable once the window menu is open at step"
+                            f" {step}: {hit_state(selector)!r}")
+            cdp.click(button["x"], button["y"])
+            if until(lambda: cdp.evaluate("document.getElementById('head-win-menu').hidden"),
+                     lambda v: v is True, 3) is not True:
+                return "a second click on the window menu button did not close it"
+            return None
+
         def fold_check(step):
             """Step 3+ moves four controls behind #head-more; below it they sit in the face.
             Leaves the menu open for the screenshot at step 3+; close_fold() shuts it."""
             state = cdp.evaluate(
-                "(() => { const q = id => document.getElementById(id), menu = q('head-menu');"
+                "(() => { const q = id => document.getElementById(id), menu = q('head-more-menu');"
                 " const opts = [...q('model-select').options].map(o => [o.textContent,"
                 " o.dataset.full || o.textContent]);"
                 " return {wrapHidden: q('head-more-wrap').hidden,"
@@ -4703,7 +4738,7 @@ def main() -> int:
                     " && !!document.getElementById('head-more').getAttribute('aria-label')"):
                 return f"the menu button is missing, covered or unnamed at step {step}: {button!r}"
             cdp.click(button["x"], button["y"])
-            if until(lambda: cdp.evaluate("!document.getElementById('head-menu').hidden"),
+            if until(lambda: cdp.evaluate("!document.getElementById('head-more-menu').hidden"),
                      lambda v: v is True, 3) is not True:
                 return "the menu button did not open the menu"
             # A refit at the same step (a class flip in the strip) restarts the walk at step 0,
@@ -4712,9 +4747,36 @@ def main() -> int:
             cdp.evaluate("document.querySelector('#modes button').classList.add('refit-probe')")
             time.sleep(0.5)
             cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
-            if until(lambda: cdp.evaluate("!document.getElementById('head-menu').hidden"),
+            if until(lambda: cdp.evaluate("!document.getElementById('head-more-menu').hidden"),
                      lambda v: v is True, 3) is not True:
                 return f"a refit at step {step} closed the open menu"
+            # A refit while the button is held waits for its release: it moved the pressed
+            # button out of the menu and back, and the click never came.
+            spot = reachable("#head-theme")
+            if not spot:
+                return f"#head-theme is not reachable in the open menu at step {step}"
+            theme_js = "document.documentElement.dataset.theme || ''"
+            before_theme = cdp.evaluate(theme_js)
+            press = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
+            cdp.call("Input.dispatchMouseEvent", type="mousePressed", **press)
+            cdp.evaluate("window.haiMoved = 0; new MutationObserver(() => window.haiMoved++)"
+                         ".observe(document.getElementById('head-more-menu'), {childList: true});"
+                         " document.querySelector('#modes button').classList.add('refit-probe')")
+            time.sleep(0.4)
+            moved = cdp.evaluate("window.haiMoved")
+            cdp.call("Input.dispatchMouseEvent", type="mouseReleased", **press)
+            cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
+            flipped = until(lambda: cdp.evaluate(theme_js), lambda v: v != before_theme, 3)
+            if moved or flipped == before_theme:
+                return (f"a refit during a held click in the menu moved its buttons ({moved})"
+                        f" or lost the click (theme {before_theme!r} -> {flipped!r})")
+            spot = reachable("#head-theme")
+            if not spot:
+                return f"#head-theme left the menu after a held click at step {step}"
+            cdp.click(spot["x"], spot["y"])
+            restored = until(lambda: cdp.evaluate(theme_js), lambda v: v == before_theme, 3)
+            if restored != before_theme:
+                return "a second theme click in the menu did not restore the theme"
             for selector in ("#head-theme", "#head-dnd", "#head-power", "#gpu-dot"):
                 if not reachable(selector):
                     return (f"{selector} is not reachable once the menu is open at step {step}:"
@@ -4723,7 +4785,7 @@ def main() -> int:
                                 " || document.getElementById('gpu-dot').dataset.tip || '') !== ''"):
                 return "the GPU dot lost its tooltip when it moved into the menu"
             covered_menu = cdp.evaluate(COVERED % json.dumps(
-                "#head-menu button, #head-menu .gpu-dot"))
+                "#head-more-menu button, #head-more-menu .gpu-dot"))
             if not covered_menu or covered_menu["seen"] < 4 or covered_menu["out"]:
                 return f"a control in the open menu is covered: {covered_menu!r}"
             # The moved nodes keep their handlers: the theme flips and back, and DND
@@ -4734,7 +4796,7 @@ def main() -> int:
                 spot = reachable(selector)
                 if not spot:
                     seen = cdp.evaluate("[document.querySelector('header').dataset.tight,"
-                                        " document.getElementById('head-menu').hidden]")
+                                        " document.getElementById('head-more-menu').hidden]")
                     return (f"{selector} stopped being reachable while clicking in the menu"
                             f" (click {n}): {hit_state(selector)!r}, step/menu hidden {seen!r}")
                 cdp.click(spot["x"], spot["y"])
@@ -4750,9 +4812,9 @@ def main() -> int:
 
         def close_fold():
             button = hit_state("#head-more")
-            if button and cdp.evaluate("!document.getElementById('head-menu').hidden"):
+            if button and cdp.evaluate("!document.getElementById('head-more-menu').hidden"):
                 cdp.click(button["x"], button["y"])
-                until(lambda: cdp.evaluate("document.getElementById('head-menu').hidden"),
+                until(lambda: cdp.evaluate("document.getElementById('head-more-menu').hidden"),
                       lambda v: v is True, 3)
 
         def palette_check(step):
@@ -4762,25 +4824,24 @@ def main() -> int:
                 " return {kbd: k.textContent, open: on && on.textContent,"
                 " shown: [...document.querySelectorAll('#modes button[data-mode]')]"
                 ".filter(b => b.checkVisibility()).length}; })()")
-            if step < 6:
+            if step < 7:
                 if state["kbd"] != "⌘K" or not state["shown"]:
-                    return f"palette button changed before step 6 ({step}): {state!r}"
+                    return f"palette button changed before step 7 ({step}): {state!r}"
                 return None
             if not state["open"] or state["kbd"] != state["open"] or state["shown"]:
-                return f"step 6 did not fold the pages into the palette button: {state!r}"
+                return f"step 7 did not fold the pages into the palette button: {state!r}"
             spot = reachable("#palette-open")
             if not spot:
-                return "the palette button is covered or hidden at step 6"
+                return "the palette button is covered or hidden at step 7"
             cdp.click(spot["x"], spot["y"])
             if until(lambda: cdp.evaluate("document.getElementById('palette').open"),
                      lambda v: v is True, 3) is not True:
-                return "the palette button did not open the page palette at step 6"
+                return "the palette button did not open the page palette at step 7"
             cdp.evaluate("document.activeElement?.blur();"
                          " document.getElementById('palette').close()")
             return None
 
-        for edit, narrow in ((e, n) for e in (False, True)
-                             for n in (1440, 1100, 1000, 880, 760, 600, 540, 450)):
+        for edit, narrow in sorted(FIT):
             cdp.evaluate("document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
@@ -4823,7 +4884,7 @@ def main() -> int:
                 " others: xs.filter(x => x !== on && x.checkVisibility()).length}; })()"),
                 lambda v: v and v["open"] and not v["others"], 3)
             step = int(tight or 0)
-            fold_error = fold_check(step) or palette_check(step)
+            fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
             shot.with_name(f"cockpit-header-{narrow}{'-edit' if edit else ''}.png").write_bytes(
                 base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             close_fold()
@@ -4831,15 +4892,15 @@ def main() -> int:
             if tight != FIT.get((edit, narrow), tight):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
                             f" {tight!r}, not {FIT[(edit, narrow)]!r}")
-            if edit and tight == "4":
+            if edit and tight == "5":
                 return fail(f"edit mode gave the page names a row of their own at {narrow}px:"
                             f" it shows digits as normal mode does")
-            if edit and int(tight or 0) > 5:
+            if edit and int(tight or 0) > 6:
                 return fail(f"edit mode folded the pages at {narrow}px (step {tight!r}): its"
                             f" pencils and × need the buttons")
             # Under the window's 480px floor the title meets the model picker whatever folds;
-            # the narrow width is there to reach step 6, which edit mode never takes.
-            if (not edit or narrow >= 480) and (
+            # the narrow width is there to reach step 7, which edit mode never takes.
+            if narrow >= 480 and (
                     not squeezed or squeezed["seen"] < 5 or squeezed["out"]):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} two header controls"
                             f" are drawn over each other: {squeezed!r} (step {tight!r})")

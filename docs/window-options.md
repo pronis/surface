@@ -20,6 +20,12 @@ background jobs, closes the terminals (each is remembered and reopens resumed wh
 cockpit next connects) and that it is started again with `haictl up` in a terminal or
 at the next login. Confirm sends `stack.down`; the gateway checks the principal is the
 cockpit's and runs `haictl down` in a transient user unit a couple of seconds later.
+
+In a narrow cockpit these four icons (small orb, hide, restart what changed and shut
+down HAI OS) fold behind one button with three lines, just left of the "…" button,
+once the page numbers no longer fit beside the face even with the "…" menu folded.
+Clicking it opens them in a small menu under it; each works there as it does in the
+row. Only one of the two menus is open at a time.
 It is not the power button next to it, which powers the computer off.
 
 The **Restart what changed** icon (a circular arrow), just left of it, brings the

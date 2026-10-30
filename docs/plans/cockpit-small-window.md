@@ -11,7 +11,10 @@ scroll sideways; the up-close terminal opens fitted to the window every time.
    menus only once the digits-only strip (step 4) still does not fit, and the groups are the
    ones suggested by Claude. On 2026-10-30 the owner moved the controls' fold earlier: it comes
    right after the digits (step 3), before the strip takes a row of its own (now steps 4 and 5),
-   so in edit mode the digits stay beside the face as long as they can.
+   so in edit mode the digits stay beside the face as long as they can. The same day he added
+   a second group: the window's own controls (small orb, hide, restart what changed, shut down
+   HAI OS) fold behind their own menu button at step 4, after the settings; the strip's own row
+   is now steps 5 and 6 and the pages' fold step 7.
    - **Step 3, the controls fold.** Theme, do not disturb, shut down after activity (with its
      countdown label) and the GPU dot go behind one menu button in `#head-controls`; the
      model picker shows a shorter name (its first word). Taken when the digits beside the

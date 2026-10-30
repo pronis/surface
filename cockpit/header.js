@@ -170,28 +170,39 @@ $("head-stop").onclick = () => askConfirm(
 // ends left of them — labels but the open page's go, then that one and the model
 // name shrinks, then step 3 folds the controls that are not for every minute (theme,
 // do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
-// names to their first word, so the digits stay beside the face as long as they can.
-// Only then does the strip take a row of its own with its names (4), then only its
-// digits there (5); step 6 folds the pages into the ⌘K button when the digits still
-// wrap. Edit mode takes the same steps but the names' own row: a page's × names its
-// page in its hover and its second-click hint (edit.js), so a bare digit beside it is
-// safe. It stops at 5: its pencils and × need the page buttons on screen.
+// names to their first word, and step 4 folds the window's own controls (small orb,
+// hide, restart what changed, shut down HAI OS) behind a second, so the digits stay
+// beside the face as long as they can. Only then does the strip take a row of its own
+// with its names (5), then only its digits there (6); step 7 folds the pages into the
+// ⌘K button when the digits still wrap. Edit mode takes the same steps but the names'
+// own row: a page's × names its page in its hover and its second-click hint (edit.js),
+// so a bare digit beside it is safe. It stops at 6: its pencils and × need the page
+// buttons on screen.
 const header = document.querySelector("header");
 const modes = $("modes");
 const headControls = $("head-controls");
 const paletteBtn = $("palette-open");
-const moreWrap = $("head-more-wrap");
-const moreBtn = $("head-more");
-const moreMenu = $("head-menu");
 // Moved, never copied: this file and app.js hold these elements' handlers. A comment
 // node keeps each one's place in the row for the way back.
-const folded = [el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]
-  .map((node) => ({ node, mark: document.createComment("") }));
-function setMenu(open) {
-  moreMenu.hidden = !open;
-  moreBtn.setAttribute("aria-expanded", String(open));
+const folds = [
+  ["head-more", [el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]],
+  ["head-win", ["head-mini", "head-minimise", "head-refresh", "head-stop"].map($)],
+].map(([id, nodes]) => ({
+  wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
+  nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),
+}));
+const moreWrap = folds[0].wrap;
+function setMenu(f, open) {
+  f.menu.hidden = !open;
+  f.btn.setAttribute("aria-expanded", String(open));
 }
-moreBtn.onclick = () => setMenu(moreMenu.hidden);
+// One menu open at a time: both drop from the same spot under the controls.
+for (const f of folds) {
+  f.btn.onclick = () => {
+    const open = f.menu.hidden;
+    for (const g of folds) setMenu(g, g === f && open);
+  };
+}
 // A model's whole name is for the wide header: beside the fold its first word is what
 // fits. The picker repaints its options, so they are cut again when it does.
 function cutModelNames() {
@@ -203,20 +214,24 @@ function cutModelNames() {
 }
 // The select's own children only, not its options' text, so cutting a name never re-fires it.
 new MutationObserver(cutModelNames).observe(el.modelSelect, { childList: true });
-function foldControls(on) {
-  if (on === !moreWrap.hidden) return;
-  moreWrap.hidden = !on;
-  for (const f of folded) {
-    if (on) { f.node.before(f.mark); moreMenu.append(f.node); }
-    else f.mark.replaceWith(f.node);
-  }
-  if (!on) setMenu(false);
+// How many of the menus are folded, in order: 1 the settings, 2 the window's too.
+function foldControls(count) {
+  folds.forEach((f, i) => {
+    const on = i < count;
+    if (on === !f.wrap.hidden) return;
+    f.wrap.hidden = !on;
+    for (const n of f.nodes) {
+      if (on) { n.node.before(n.mark); f.menu.append(n.node); }
+      else n.mark.replaceWith(n.node);
+    }
+    if (!on) setMenu(f, false);
+  });
   cutModelNames();
 }
-// At step 6 the button names the open page by its number, as the strip did at step 4.
+// At step 7 the button names the open page by its number, as the strip did at step 6.
 function paintPalette(step) {
   const kbd = paletteBtn.querySelector("kbd");
-  const page = step === 6 && modes.querySelector("button.active kbd")?.textContent;
+  const page = step === 7 && modes.querySelector("button.active kbd")?.textContent;
   // Only on a change: the strip's observer below watches this text, so a rewrite refits forever.
   if (kbd.textContent !== (page || "⌘K")) kbd.textContent = page || "⌘K";
   if (page) {
@@ -228,28 +243,40 @@ function paintPalette(step) {
   }
 }
 let fitQueued = false;
+// A refit moves the folded controls out of their menu and back, and a button taken out
+// of the page between press and release never gets its click: a press that started a
+// refit (seen on a theme click in the menu) lost the click. Refits wait for the release.
+let pressed = false, fitHeld = false;
+addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, () => {
+    pressed = false;
+    if (fitHeld) { fitHeld = false; queueFit(); }
+  }, true);
+}
 function fitHeader() {
   fitQueued = false;
-  const last = document.body.dataset.edit ? 5 : 6;
+  if (pressed) { fitHeld = true; return; }
+  const last = document.body.dataset.edit ? 6 : 7;
   // Read per step: a narrower model menu moves the controls' left edge.
   const clear = (el) => el.getBoundingClientRect().right + 8 <= headControls.getBoundingClientRect().left;
-  const fits = (step) => step < 4 ? clear(modes)
+  const fits = (step) => step < 5 ? clear(modes)
     // A row of its own wraps rather than overflows, and leaves the title alone beside them.
     : modes.firstElementChild.offsetTop === paletteBtn.offsetTop && clear(header.querySelector("h1"));
   // The walk starts at step 0 with the controls out, which closes the menu: a refit that
   // lands on the same step (a theme flip, a chip appearing) must give it back open.
-  const menuWasOpen = !moreMenu.hidden;
+  const wasOpen = folds.find((f) => !f.menu.hidden);
   let step = 0;
   for (; step <= last; step++) {
-    // Step 4 gives the names back on a row of their own; edit mode keeps its digits as the
-    // rest of the cockpit does there, as the owner asked, and goes on to step 5.
-    if (step === 4 && document.body.dataset.edit) continue;
+    // Step 5 gives the names back on a row of their own; edit mode keeps its digits as the
+    // rest of the cockpit does there, as the owner asked, and goes on to step 6.
+    if (step === 5 && document.body.dataset.edit) continue;
     if (step) header.dataset.tight = String(step);
     else delete header.dataset.tight;
-    foldControls(step >= 3);
+    foldControls(step >= 4 ? 2 : step === 3 ? 1 : 0);
     if (step === last || fits(step)) break;
   }
-  if (menuWasOpen && step >= 3) setMenu(true);
+  if (wasOpen && !wasOpen.wrap.hidden) setMenu(wasOpen, true);
   paintPalette(step);
 }
 const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitHeader); } };

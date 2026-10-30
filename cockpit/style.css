@@ -131,31 +131,32 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
 .modes .palette-open { margin-left: 4px; border-left: 1px dashed var(--line); border-radius: 0 var(--r-s) var(--r-s) 0; }
 /* A header too narrow for the strip beside the face's controls (header.js
    fitHeader): 1 drops the names but the open page's, 2 drops that one and
-   narrows the model menu, 3 folds the controls into a menu (header.js, no CSS
-   here), 4 gives the strip a row of its own, 5 drops the names there too, 6 folds
-   the pages into the ⌘K button; the menu stays narrow from 2 on, and the names
-   stay off at every step but 4.
+   narrows the model menu, 3 and 4 fold the controls into two menus (header.js, no
+   CSS here), 5 gives the strip a row of its own, 6 drops the names there too, 7
+   folds the pages into the ⌘K button; the menu stays narrow from 2 on, and the
+   names stay off at every step but 5.
    The name is a bare text node after the digit, so the button's font goes to 0
    and the digit keeps its own. Edit mode's + is only its text, so it keeps its font. */
 header[data-tight="1"] .modes button:not(.active, .edit-page-add), header[data-tight="1"] .modes .palette-open,
 header[data-tight="2"] .modes button:not(.edit-page-add),
-header[data-tight="3"] .modes button:not(.edit-page-add), header[data-tight="5"] .modes button:not(.edit-page-add),
-header[data-tight="6"] .modes button:not(.edit-page-add) {
+header[data-tight="3"] .modes button:not(.edit-page-add), header[data-tight="4"] .modes button:not(.edit-page-add),
+header[data-tight="6"] .modes button:not(.edit-page-add), header[data-tight="7"] .modes button:not(.edit-page-add) {
   font-size: 0; letter-spacing: 0; padding: 3px 6px;
 }
 header[data-tight="1"] .modes button:not(.active) kbd, header[data-tight="1"] .modes .palette-open kbd,
 header[data-tight="2"] .modes kbd, header[data-tight="3"] .modes kbd,
-header[data-tight="5"] .modes kbd, header[data-tight="6"] .modes kbd { margin-right: 0; }
+header[data-tight="4"] .modes kbd, header[data-tight="6"] .modes kbd,
+header[data-tight="7"] .modes kbd { margin-right: 0; }
 header[data-tight="2"] .model-pick, header[data-tight="3"] .model-pick,
 header[data-tight="4"] .model-pick, header[data-tight="5"] .model-pick,
-header[data-tight="6"] .model-pick { width: 96px; }
+header[data-tight="6"] .model-pick, header[data-tight="7"] .model-pick { width: 96px; }
 /* Under the dock-lines row, since the deck, the impaired strip and the Messages
    button hang over that one. */
-header[data-tight="4"] .modes,
-header[data-tight="5"] .modes, header[data-tight="6"] .modes { order: 1; margin-left: 0; flex-wrap: wrap; }
+header[data-tight="5"] .modes,
+header[data-tight="6"] .modes, header[data-tight="7"] .modes { order: 1; margin-left: 0; flex-wrap: wrap; }
 /* The pages fold: the ⌘K button alone stands for them and is the page menu. */
-header[data-tight="6"] .modes button:not(.palette-open) { display: none; }
-header[data-tight="6"] .modes .palette-open { margin-left: 0; border-left: 0; border-radius: var(--r-s); }
+header[data-tight="7"] .modes button:not(.palette-open) { display: none; }
+header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; border-radius: var(--r-s); }
 /* The dock: the face, top right of the header in every mode. It is deliberately
    outside the mode grid — switching pages must never take the face away. */
 /* Pinned to the header's top right rather than laid out in it: in flow the face
@@ -245,7 +246,7 @@ header[data-tight="6"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    there is no deck line to hang it from. The dot gets a 28px cell like its neighbours. */
 .head-more { position: relative; display: flex; }
 .head-more[hidden], .head-menu[hidden] { display: none; }
-.head-btn#head-more[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+.head-more > .head-btn[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-menu {
   position: absolute; top: calc(100% + 4px); right: 0; z-index: 30;
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: max-content; max-width: 200px;

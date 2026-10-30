@@ -1379,6 +1379,19 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
   color: var(--ink); border-color: var(--hair);
 }
+/* The self-compact threshold, left of .term-max (same order: the DOM keeps it first). */
+.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
+.term-compact[hidden] { display: none; }
+.term-compact > button { cursor: pointer; font: inherit; }
+.term-compact > button[aria-pressed="true"] { color: var(--ink); }
+.term-compact > button[aria-pressed="false"] { text-decoration: line-through; }
+.term-compact > input {
+  width: 5ch; font: inherit; color: var(--ink); background: transparent; text-align: right;
+  border: 1px solid var(--hair); border-radius: 3px; padding: 0 2px; -moz-appearance: textfield;
+}
+.term-compact > input::-webkit-inner-spin-button { display: none; }
+.term-compact > input:disabled { color: var(--dim); opacity: .45; cursor: not-allowed; }
+.term-compact:has(> input:disabled) { color: color-mix(in srgb, var(--dim) 45%, transparent); }
 .panel.max {
   position: fixed !important; inset: 0 !important; margin: 0 !important;
   width: auto !important; height: auto !important; padding: 10px 14px !important;

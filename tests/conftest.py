@@ -78,6 +78,13 @@ def saved_sessions_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def self_compact_in_tmp(monkeypatch, tmp_path):
+    """The self-compact setting defaults to the owner's Claude Code profile, which his
+    hook reads on every turn's end (self_compact.py): never the owner's."""
+    monkeypatch.setenv("HAI_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
+
+
+@pytest.fixture(autouse=True)
 def favorites_in_tmp(monkeypatch, tmp_path):
     """Favourites are read on every Messages notice (favorites.py): never the owner's."""
     monkeypatch.setenv("HAI_FAVORITES_FILE", str(tmp_path / "favorites.json"))

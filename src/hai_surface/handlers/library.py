@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import jobs, layout, library, memory_open, notes, transcripts
+from hai_surface import jobs, layout, library, memory_open, notes, self_compact, transcripts
 from hai_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -33,6 +33,22 @@ async def on_transcript_save(
     # Cockpit only, like delete: an agent holding the surface token has no say in the owner's list.
     await gw.private(connection, "transcript.saved", lambda: transcripts.save(
         str(message.get("id") or ""), message.get("on") is not False))
+
+
+@handles("compact")
+async def on_compact(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "compact.state", self_compact.read)
+
+
+@handles("compact.set", principal=COCKPIT_ONLY)
+async def on_compact_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only: an agent holding the surface token must not switch off its own compaction.
+    await gw.private(connection, "compact.state", lambda: self_compact.write(
+        message.get("on") is not False, message.get("tokens")))
 
 
 @handles("transcript")

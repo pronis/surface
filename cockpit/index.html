@@ -469,6 +469,10 @@ try {
        page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
+      <!-- Left of the ⛶: when the owner's Claude Code sessions compact themselves
+           (self_compact.py, read by his Stop hook). The word switches it, the
+           number is thousands of tokens; hidden until the gateway answers. -->
+      <span id="terminal-compact" class="term-compact" hidden><button type="button" id="terminal-compact-on" class="count" aria-pressed="true">compact</button><input id="terminal-compact-k" type="number" min="20" max="1000" step="10" aria-label="Compact past this many thousand tokens">k</span>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>

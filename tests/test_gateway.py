@@ -955,6 +955,37 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
         assert "may not send" in answer["value"]["error"]
 
 
+async def test_new_mail_in_the_dashboards_accounts_gets_a_quiet_activity_row(monkeypatch):
+    """A Morning read that finds an unread message the last one did not hold
+    announces it, marked as the dashboard's own mail."""
+    def inbox(*uids):
+        return {"accounts": [{"account": "me@example.com", "reached": True, "messages": [
+            {"uid": str(u), "uidvalidity": "1", "headers": {"from": "Ana <ana@example.org>",
+                                                            "subject": f"note {u}"}}
+            for u in uids]}]}
+
+    answers = iter([inbox(1), inbox(1, 2)])
+    monkeypatch.setattr(morning, "_KNOWN", {})
+    monkeypatch.setattr(morning, "read", lambda engine=None: {"mail": {}})
+    monkeypatch.setattr(sources, "engine_mail", lambda config: next(answers))
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "morning"}))
+            assert json.loads(await asyncio.wait_for(ws.recv(), 5))["name"] == "morning.read"
+            await ws.send(json.dumps({"type": "morning"}))
+            seen = await read_until(ws, AG.CUSTOM)
+            while seen[-1]["name"] != "notification":
+                seen = await read_until(ws, AG.CUSTOM)
+    value = seen[-1]["value"]
+    assert (value["app"], value["summary"], value["body"]) == ("me@example.com", "Ana", "note 2")
+    assert (value["mail"], value["quiet"]) == ("dashboard", True)
+    assert value["open"] == {"surface": "mail"}
+
+
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_adds_a_mail_account(monkeypatch, token, allowed):
     """An agent holding the surface token must not attach a mailbox of its choosing."""

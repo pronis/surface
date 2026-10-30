@@ -661,10 +661,11 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 /* The heading's toggles (stream.js FILTERS): the rows of a kind switched off go. */
 #stream[data-hide~="work"] > .row[data-notice="work"],
 #stream[data-hide~="messages"] > .row[data-notice="message"],
-#stream[data-hide~="notices"] > .row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="terminal"]),
+#stream[data-hide~="mail"] > .row[data-notice="mail"],
+#stream[data-hide~="notices"] > .row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"]),
 #stream[data-hide~="agents"] > :is(.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval),
   .row[data-notice="terminal"]) { display: none; }
-/* The toggles read as one control, a pill split in four: lit is shown, faded is hidden. */
+/* The toggles read as one control, a pill split in five: lit is shown, faded is hidden. */
 .stream-filter {
   order: 1; display: inline-flex; border: 1px solid var(--hair); border-radius: 999px;
   background: var(--layer-2); overflow: hidden;

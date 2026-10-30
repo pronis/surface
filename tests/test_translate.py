@@ -311,6 +311,18 @@ def test_a_mail_notification_is_quiet_and_a_marked_one_too():
     assert quiet({"app_name": "Signal", "summary": "s", "body": "b"}) is None
 
 
+def test_mail_says_whether_a_mail_client_or_the_dashboard_read_it():
+    t = Translator()
+    value = lambda data: t.bus({"type": "notification", "data": data})[0]["value"]  # noqa: E731
+    assert value({"app_name": "Thunderbird", "summary": "s", "body": "b"})["mail"] == "app"
+    dashboard = value({"app_name": "me@example.org", "summary": "Ana", "body": "Lunch?",
+                       "mail": True})
+    assert dashboard["mail"] == "dashboard" and dashboard["quiet"] is True
+    assert "mail" not in value({"app_name": "Signal", "summary": "s", "body": "b"})
+    # Only `True` from inside the process marks it; any other value is not a claim.
+    assert "mail" not in value({"app_name": "x", "summary": "s", "body": "b", "mail": "yes"})
+
+
 def test_is_work_is_slack_by_app_web_origin_or_bridge_sender():
     assert is_work("Slack", "hi")
     assert is_work("Brave", "app.slack.com\n\nAna: ok")

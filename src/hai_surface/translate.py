@@ -276,9 +276,16 @@ class Translator:
             # Work (WORK), listed on its own and able to lift do not disturb.
             if is_work(value["app"], value["body"], str(data.get("sender") or "")):
                 value["work"] = True
+            # Mail, and where it was read: a mail client's notice ("app"), or
+            # new mail in the dashboard's own accounts ("dashboard", gateway
+            # `_announce(mail=True)`, only from inside this process).
+            if data.get("mail") is True:
+                value["mail"] = "dashboard"
+            elif is_mail(value["app"], value["body"]):
+                value["mail"] = "app"
             # No popup and no orange line, only the Activity row: mail, and a
             # Messages notice the gateway marked (a group, `announce_message`).
-            if data.get("quiet") or is_mail(value["app"], value["body"]):
+            if data.get("quiet") or "mail" in value:
                 value["quiet"] = True
             # The cockpit terminal it came from, when the daemon could tell
             # (dbus_daemon.py): what a click on the notification opens.

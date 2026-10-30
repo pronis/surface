@@ -709,7 +709,7 @@ class Gateway:
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
         terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
-        key: str = "",
+        key: str = "", mail: bool = False,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
@@ -717,7 +717,7 @@ class Gateway:
         `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
         the cockpit panel its Activity row's double-click leads to. `key` is a job's
         notice key (machine/notify.py), which names the job to the Claude a row with
-        nowhere to lead opens."""
+        nowhere to lead opens. `mail` marks new mail in the dashboard's own accounts."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
         if key:
             data["key"] = key
@@ -727,6 +727,8 @@ class Gateway:
             data["quiet"] = True
         if opens:
             data["open"] = opens
+        if mail:
+            data["mail"] = True
         await self.ingest_bus({"type": "notification", "data": data})
 
     def answer_held(self, client: _Client, message: dict) -> dict:

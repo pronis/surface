@@ -36,19 +36,23 @@ const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", ru
   tool: "◇", say: "❝", sense: "◉", panel: "▣", page: "▤" };
 const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
 /* A notice's mark says what sent it: a messenger (translate.is_message), a
-   cockpit terminal, or anything else. Drawn in currentColor, so the importance
-   colour still holds. */
+   mail client (translate.is_mail), a cockpit terminal, or anything else. Drawn
+   in currentColor, so the importance colour still holds. */
 const NOTICE_ICON = {
   message: ["message", svg("M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z")],
+  mail: ["mail", svg("M2 4h12v8.5H2z M2 4l6 5 6-5")],
   work: ["work message", svg("M2 5.5h12v7.5H2z M6 5.5V3.5h4v2 M2 9h12")],
   terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
+// New mail the dashboard read itself (translate: mail "dashboard"): an inbox tray, not a client's envelope.
+const DASHBOARD_MAIL = svg("M2 9.5l2-6h8l2 6v3.5H2z M2 9.5h3.5l1 1.5h3l1-1.5H14");
 
 /* The toggles beside the sort, one per kind of row, each on or off on its own:
    work (Slack's notices, translate.is_work), messages (every other messenger's),
+   mail (a mail client's notices and the dashboard's own new mail, translate.is_mail),
    notices (every other notice but a terminal's), and the agents' rows (the engine's runs, steps, tool calls and
-   replies, approvals, and a notice from a cockpit terminal). The four never
+   replies, approvals, and a notice from a cockpit terminal). The five never
    overlap; a row in none of them (an error, a security alert, a sense, a panel)
    always shows. style.css hides an off kind by #stream[data-hide~=kind]; the
    count follows. Each page's Activity keeps its own toggles, by page id; the
@@ -58,13 +62,16 @@ const STREAM_FILTER = "hai.activity-filter";
 // cycling button's "messages only", so hiding one kind came back as two others.
 const STREAM_HIDDEN = "hai.activity-hidden";
 const FILTERS = { work: '.row[data-notice="work"]', messages: '.row[data-notice="message"]',
-  notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="terminal"])',
+  mail: '.row[data-notice="mail"]',
+  notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"])',
   agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
 // Each toggle shows only its icon; its word is the hover and the spoken name.
-const FILTER_ICON = { work: NOTICE_ICON.work[1], messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
+const FILTER_ICON = { work: NOTICE_ICON.work[1], messages: NOTICE_ICON.message[1], mail: NOTICE_ICON.mail[1],
+  notices: NOTICE_ICON.notice[1],
   agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
 // The single cycling filter these replaced stored one name; "notices" then meant messages too.
-const OLD_FILTER = { all: [], messages: ["notices", "agents"], notices: ["agents"], agents: ["work", "messages", "notices"] };
+const OLD_FILTER = { all: [], messages: ["mail", "notices", "agents"], notices: ["agents"],
+  agents: ["work", "messages", "mail", "notices"] };
 let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
@@ -373,12 +380,15 @@ export function notificationRead(value, ev) {
   const shown = bodies.length > 1
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
-  const sender = value.work ? "work" : value.message ? "message" : value.terminal ? "terminal" : "notice";
+  const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
+    : value.terminal ? "terminal" : "notice";
   const tag = row.querySelector(".tag");
   row.dataset.notice = sender;
-  tag.innerHTML = NOTICE_ICON[sender][1];
+  const inDashboard = value.mail === "dashboard";
+  tag.innerHTML = inDashboard ? DASHBOARD_MAIL : NOTICE_ICON[sender][1];
   // The icon stands for the app: its name is on hover (style.css hides the label).
-  tag.title = `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
+  tag.title = inDashboard ? `new mail in the dashboard, to ${value.app}, ${IMPORTANCE[rank] || rank}`
+    : `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
   tag.setAttribute("aria-label", tag.title);
   countStream();
   // A run's row is never a repeat to drop: that would take its earlier messages with it.

@@ -587,7 +587,7 @@ async def test_a_claude_launch_with_a_prefill_types_it_unsent(tmp_path):
     await conn.wait_for("started")
     screen = lambda: terminal_tmux._tmux("capture-pane", "-p", "-t", "=hai-claude-1:").stdout  # noqa: E731
     await _until(lambda: "its body^[[201~" in screen())
-    assert "^[[200~the notice\n" in screen() and "^M" not in screen()
+    assert "^[[200~the notice its body^[[201~" in screen() and "^M" not in screen()
     conn.hang_up()
     await served
 

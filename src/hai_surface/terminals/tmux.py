@@ -394,37 +394,47 @@ def answer_held_message(name: str, decision: str) -> bool:
     return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
 
 
-#: What a launch may type into a fresh Claude Code's input box, in characters.
-PREFILL_MAX = 4000
+#: What a launch may type into a fresh Claude Code's input box, in characters. Claude
+#: Code 2.1 folds a paste of five lines or more, or past 700-900 characters at any width,
+#: into "[Pasted text #1]", which the owner cannot read before sending (measured
+#: 2026-10-30): one line, under this.
+PREFILL_MAX = 700
 
-#: Claude's empty input box as `capture-pane` shows it: the marker, then at most
-#: the no-break space after it (the readiness test ~/.claude/scripts/self-compact.sh
-#: uses). A trust dialog's `❯ 1. Yes` or a box with text in it does not match.
-_INPUT_READY = re.compile(r"^❯.?$")
+#: Claude's input box as `capture-pane` shows it: the marker alone or followed by its
+#: no-break space, where an empty box shows a dimmed hint (`❯ Try "..."`) that a paste
+#: replaces. It counts only between two rules (`_input_ready`), so a dialog's `❯ 1. Yes`
+#: is never typed into.
+_INPUT_READY = re.compile("^❯(\u00a0.*)?$")
+_RULE = "─"
 _PASTES = itertools.count()
 
 
 def clean_prefill(text: str) -> str:
-    """`text` capped, with every control character but newline and tab dropped:
-    an ESC in it could end the bracketed paste early and run the rest as keys."""
-    kept = "".join(c for c in text if c in "\n\t" or c.isprintable())
-    return kept[:PREFILL_MAX]
+    """`text` as one capped line: control characters dropped (an ESC could end the
+    bracketed paste early and run the rest as keys), every run of whitespace a space."""
+    kept = "".join(c if c.isprintable() else " " for c in text)
+    return " ".join(kept.split())[:PREFILL_MAX]
 
 
 def _input_ready(name: str) -> bool:
     shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
-    return shown.returncode == 0 and any(
-        _INPUT_READY.match(line.rstrip(" \t")) for line in shown.stdout.splitlines()
+    if shown.returncode != 0:
+        return False
+    lines = [line.rstrip(" \t") for line in shown.stdout.splitlines()]
+    return any(
+        _INPUT_READY.match(line)
+        and lines[i - 1].startswith(_RULE) and lines[i + 1].startswith(_RULE)
+        for i, line in enumerate(lines[1:-1], start=1)
     )
 
 
 async def prefill_claude(name: str, text: str, timeout: float = 60.0, poll: float = 0.5) -> bool:
     """Type `text` into Claude's input box in session `name`, without submitting.
 
-    Waits (off the socket loop) until the empty box is up, then pastes with
-    bracketed paste so its newlines stay in the box; `send-keys` would submit at
-    the first one. The text goes through a tmux buffer on stdin, never a command
-    line. False, and the session left untouched, if the box never came up.
+    Waits (off the socket loop) until the empty box is up, then pastes the text as
+    one line (`clean_prefill`) with bracketed paste, so no character of it is read
+    as a key. It goes through a tmux buffer on stdin, never a command line. False,
+    and the session left untouched, if the box never came up.
     """
     if not SESSION_RE.match(name):
         return False
@@ -440,10 +450,9 @@ async def prefill_claude(name: str, text: str, timeout: float = 60.0, poll: floa
     )
     if loaded.returncode != 0:
         return False
-    # -d drops the buffer after the paste; -p wraps it in bracketed-paste markers; -r keeps
-    # the newlines as LF, since tmux would otherwise send each as the Enter key.
+    # -d drops the buffer after the paste; -p wraps it in bracketed-paste markers.
     pasted = await asyncio.to_thread(
-        _tmux, "paste-buffer", "-p", "-r", "-d", "-b", buf, "-t", f"={name}:"
+        _tmux, "paste-buffer", "-p", "-d", "-b", buf, "-t", f"={name}:"
     )
     return pasted.returncode == 0
 

@@ -112,6 +112,7 @@ async def on_notify(
         app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
         terminal=sent_from,
         quiet=message.get("quiet") is True,
+        key=_capped(message.get("key"), NOTIFY_APP_MAX),
     )
 
 

@@ -209,17 +209,18 @@ el.stream.addEventListener("dblclick", (e) => {
 });
 
 /** The text typed into a new Claude Code's box for a notice that leads nowhere
-    else. `value.key` names the background job (its prefix) when the sender gave
-    one; the server caps the length. */
+    else. The ask comes first: the server makes it one line and cuts its end
+    (tmux.clean_prefill). `value.key` names the background job (its prefix) when
+    the sender gave one. */
 function askAbout(value, timestamp) {
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
-    `Notice: ${value.summary || value.app || "HAI OS"}`,
-    value.body && `\n${value.body}`,
-    value.key && `\nKey: ${value.key}`,
-    `Arrived: ${new Date(timestamp * 1000).toLocaleString()}`,
-    `\nThis came from a HAI OS background job notice${job ? ` (job \`${job}\`)` : ""}; background jobs' code is under background/ in hai-os. Please look into it.`,
-  ].filter(Boolean).join("\n");
+    `Look into this HAI OS notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in hai-os).`,
+    `Arrived ${new Date(timestamp * 1000).toLocaleString()}.`,
+    value.key && `Key: ${value.key}.`,
+    `${value.summary || value.app || "HAI OS"}:`,
+    value.body,
+  ].filter(Boolean).join(" ");
 }
 
 /** What a row leads to: its terminal, Messages on its message, its app's own

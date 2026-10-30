@@ -168,14 +168,14 @@ $("head-stop").onclick = () => askConfirm(
 // .head-controls), so the mode strip never learns how wide they are: in a small
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
-// name shrinks, then the strip takes a row of its own with its names, then only
-// its digits there. Edit mode takes the same steps but the names' own row: a page's
-// × names its page in its hover and its second-click hint (edit.js), so a bare digit
-// beside it is safe.
-// Past the digits, step 5 folds the controls that are not for every minute (theme, do
-// not disturb, shutdown, the GPU dot) behind one menu button, which narrows what sits
-// beside the title; step 6 folds the pages into the ⌘K button when the digits still
-// wrap. Edit mode stops at 5: its pencils and × need the page buttons on screen.
+// name shrinks, then step 3 folds the controls that are not for every minute (theme,
+// do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
+// names to their first word, so the digits stay beside the face as long as they can.
+// Only then does the strip take a row of its own with its names (4), then only its
+// digits there (5); step 6 folds the pages into the ⌘K button when the digits still
+// wrap. Edit mode takes the same steps but the names' own row: a page's × names its
+// page in its hover and its second-click hint (edit.js), so a bare digit beside it is
+// safe. It stops at 5: its pencils and × need the page buttons on screen.
 const header = document.querySelector("header");
 const modes = $("modes");
 const headControls = $("head-controls");
@@ -233,7 +233,7 @@ function fitHeader() {
   const last = document.body.dataset.edit ? 5 : 6;
   // Read per step: a narrower model menu moves the controls' left edge.
   const clear = (el) => el.getBoundingClientRect().right + 8 <= headControls.getBoundingClientRect().left;
-  const fits = (step) => step < 3 ? clear(modes)
+  const fits = (step) => step < 4 ? clear(modes)
     // A row of its own wraps rather than overflows, and leaves the title alone beside them.
     : modes.firstElementChild.offsetTop === paletteBtn.offsetTop && clear(header.querySelector("h1"));
   // The walk starts at step 0 with the controls out, which closes the menu: a refit that
@@ -241,15 +241,15 @@ function fitHeader() {
   const menuWasOpen = !moreMenu.hidden;
   let step = 0;
   for (; step <= last; step++) {
-    // Step 3 gives the names back on a row of their own; edit mode keeps its digits as the
-    // rest of the cockpit does there, as the owner asked, and goes on to step 4.
-    if (step === 3 && document.body.dataset.edit) continue;
+    // Step 4 gives the names back on a row of their own; edit mode keeps its digits as the
+    // rest of the cockpit does there, as the owner asked, and goes on to step 5.
+    if (step === 4 && document.body.dataset.edit) continue;
     if (step) header.dataset.tight = String(step);
     else delete header.dataset.tight;
-    foldControls(step >= 5);
+    foldControls(step >= 3);
     if (step === last || fits(step)) break;
   }
-  if (menuWasOpen && step >= 5) setMenu(true);
+  if (menuWasOpen && step >= 3) setMenu(true);
   paintPalette(step);
 }
 const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitHeader); } };

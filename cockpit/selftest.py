@@ -4629,12 +4629,14 @@ def main() -> int:
         editing = cdp.evaluate("!!document.body.dataset.edit")
         # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
-        # widths; 1100 is where both pick step 1, and 450 (under the window's 480 floor) is
-        # where the digits wrap and the pages fold in normal mode, but never in edit mode.
+        # widths; 1100 is where both pick step 1, 760 and 880 are where the controls fold so
+        # the digits stay beside the face (step 3, before any row of their own), and 450
+        # (under the window's 480 floor) is where the digits wrap and the pages fold in normal
+        # mode, but never in edit mode.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 760): "4", (False, 600): "4", (False, 540): "5", (False, 450): "6",
-               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "4",
-               (True, 760): "4", (True, 600): "5", (True, 450): "5"}
+               (False, 760): "3", (False, 600): "5", (False, 540): "5", (False, 450): "6",
+               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
+               (True, 760): "5", (True, 600): "5", (True, 450): "5"}
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -4650,8 +4652,8 @@ def main() -> int:
             return got if got and got["hit"] else None
 
         def fold_check(step):
-            """Step 5+ moves four controls behind #head-more; below it they sit in the face.
-            Leaves the menu open for the screenshot at step 5+; close_fold() shuts it."""
+            """Step 3+ moves four controls behind #head-more; below it they sit in the face.
+            Leaves the menu open for the screenshot at step 3+; close_fold() shuts it."""
             state = cdp.evaluate(
                 "(() => { const q = id => document.getElementById(id), menu = q('head-menu');"
                 " const opts = [...q('model-select').options].map(o => [o.textContent,"
@@ -4663,7 +4665,7 @@ def main() -> int:
             opts = state and state["opts"]
             if not opts or not any(" " in full for _, full in opts):
                 return f"the header's model options have no multi-word name to grade: {opts!r}"
-            if step < 5:
+            if step < 3:
                 if not state["wrapHidden"] or any(state["inMenu"]) or state["labelIn"]:
                     return f"the controls menu is in use at step {step}: {state!r}"
                 if any(text != full for text, full in opts):
@@ -4807,7 +4809,7 @@ def main() -> int:
             if tight != FIT.get((edit, narrow), tight):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
                             f" {tight!r}, not {FIT[(edit, narrow)]!r}")
-            if edit and tight == "3":
+            if edit and tight == "4":
                 return fail(f"edit mode gave the page names a row of their own at {narrow}px:"
                             f" it shows digits as normal mode does")
             if edit and int(tight or 0) > 5:

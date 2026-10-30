@@ -35,19 +35,8 @@ async def on_morning(
     # The Morning page's greeting and mail (morning.py), read off
     # Thunderbird's offline store for the cockpit alone. ~2 s of mbox
     # parsing, so beside the socket's other messages, not ahead of them.
-    new_mail: list[dict] = []
-
-    async def answer() -> None:
-        await gw.private(connection, "morning.read",
-                         lambda: read_morning(gw, client, message.get("date"), new_mail))
-        # Mail newly arrived in the dashboard's own accounts gets its Activity
-        # row, as a mail client's notification does.
-        for mail in new_mail:
-            await gw._announce(mail["from"] or "New mail", mail["subject"] or "(no subject)",
-                               app_name=mail["account"], quiet=True, mail=True,
-                               opens={"surface": "mail"})
-
-    gw._background(answer())
+    gw._background(gw.private(
+        connection, "morning.read", lambda: read_morning(gw, client, message.get("date"))))
 
 
 @handles("calendars.add", "calendars.remove")
@@ -210,7 +199,7 @@ async def on_tailnet(
     gw._background(gw.private_async(connection, "tailnet.read", tailnet.read))
 
 
-def read_morning(gw, client: _Client, when=None, new_mail: list | None = None) -> dict:
+def read_morning(gw, client: _Client, when=None) -> dict:
     # Every coding agent's child holds the surface token and reaches this
     # socket: the owner's inbox is not theirs to read.
     past = day.parse_date(when)
@@ -222,8 +211,6 @@ def read_morning(gw, client: _Client, when=None, new_mail: list | None = None) -
     except (httpx.HTTPError, RuntimeError, ValueError) as exc:
         # The engine down or refusing leaves Thunderbird's accounts on the page.
         engine = {"error": str(exc)}
-    if new_mail is not None:
-        new_mail += morning.arrived(engine)
     try:
         waiting = gw.inbox.morning()
     except (OSError, sqlite3.Error) as exc:

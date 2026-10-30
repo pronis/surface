@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 
-from hai_surface import matrix_notify, models, reminders, shutdown
+from hai_surface import mailwatch, matrix_notify, models, reminders, shutdown
 from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
@@ -116,6 +116,9 @@ async def run(config: Config) -> None:
     async def watch_reminders() -> None:
         await reminders.watch(gateway)
 
+    async def watch_mail() -> None:
+        await mailwatch.watch(gateway)
+
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
         # desktop; daemon / monitor are its halves alone; off ignores the bus,
@@ -143,7 +146,7 @@ async def run(config: Config) -> None:
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_matrix, watch_inbox,
-                 gateway.watch_gpu, watch_reminders]
+                 gateway.watch_gpu, watch_reminders, watch_mail]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         await asyncio.gather(*(supervised(pump) for pump in pumps))

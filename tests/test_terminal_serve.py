@@ -245,6 +245,30 @@ def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_
     assert terminal_serve._listing(tmp_path / "Music")["used"] == {}
 
 
+def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used(
+        browsable, tmp_path, monkeypatch):
+    """Only the composition root pins folders from anywhere: the owner's places first,
+    then where agents ran most, never a hop it already has, the root itself, a folder
+    outside the home or one that is gone."""
+    root = tmp_path / "Documents/GitHub/hai-os"
+    (root / "child").mkdir(parents=True)
+    (tmp_path / "Documents/vault").mkdir()
+    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
+    monkeypatch.setattr(terminal_serve, "PINNED_USED", 2)
+    (tmp_path / "favorites.json").write_text(json.dumps(
+        {"places": [str(tmp_path / "Documents/vault"), str(tmp_path / "gone"), "/etc"]}))
+    logs = tmp_path / ".claude-projects" / "p"
+    logs.mkdir(parents=True)
+    ran = [root, root, root / "child", *[tmp_path / "Music"] * 3,
+           tmp_path / "Documents/vault", tmp_path, tmp_path, tmp_path / "Documents"]
+    for n, cwd in enumerate(ran):
+        (logs / f"s{n}.jsonl").write_text(json.dumps({"cwd": str(cwd)}) + "\n")
+
+    pins = terminal_serve._listing(root)["pins"]
+    assert pins == [str(tmp_path / "Documents/vault"), str(tmp_path / "Music"), str(tmp_path)]
+    assert terminal_serve._listing(tmp_path)["pins"] == []
+
+
 @pytest.mark.parametrize("escape", ["/etc", "../..", "/", "~root", "Documents/nowhere"])
 async def test_a_path_outside_the_root_lands_back_at_it(browsable, tmp_path, escape):
     """A path from the socket names a directory under $HOME or it names the root."""

@@ -695,6 +695,11 @@
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
+    // Favourite places and the folders agents ran in most, wherever they are: only the
+    // composition root gets them, so they are named by their whole path.
+    for (const path of listing.pins || []) {
+      hop(path.replace(/^\/home\/[^/]+/, "~"), path, `${path} — a favourite`, "used");
+    }
     const used = listing.used || {};
     // The ones agents ran in most come first, so a scrolled row starts with them.
     const names = [...listing.dirs].sort((a, b) => (used[b] || 0) - (used[a] || 0));

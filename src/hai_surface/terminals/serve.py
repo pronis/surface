@@ -26,7 +26,7 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import transcripts
+from hai_surface import favorites, transcripts
 from hai_surface.terminals import records, tmux
 from hai_surface.terminals.table import (
     DEFAULT_TABLE,
@@ -59,6 +59,10 @@ BROWSE_LIMIT = 60
 # How long the row's "used lately" counts are reused: each refresh opens the
 # heads of the newest agent logs, and a row is redrawn on every hop.
 USAGE_TTL_S = 300.0
+
+# How many of the folders agents ran in most the composition root's row pins,
+# after the owner's own places.
+PINNED_USED = 6
 
 
 _usage: tuple[float, list[str]] = (float("-inf"), [])
@@ -100,12 +104,16 @@ def _resolve(path: str) -> Path:
     Anything outside it, or not a directory, silently becomes the root: the page
     offers buttons built from what this returns, so there is nothing to report.
     """
-    here = HAI_OS_ROOT if path == HAI_OS_CD else Path(path).expanduser()
+    return _inside(HAI_OS_ROOT if path == HAI_OS_CD else Path(path).expanduser()) or BROWSE_ROOT
+
+
+def _inside(here: Path) -> Path | None:
+    """`here` resolved, if it is a directory under `BROWSE_ROOT`."""
     with contextlib.suppress(OSError):
         here = here.resolve()
         if (here == BROWSE_ROOT or BROWSE_ROOT in here.parents) and here.is_dir():
             return here
-    return BROWSE_ROOT
+    return None
 
 
 def _recent_cwds() -> list[str]:
@@ -132,7 +140,30 @@ def _listing(here: Path) -> dict[str, Any]:
         rest = cwd.removeprefix(f"{here}/")
         if rest != cwd and (name := rest.split("/", 1)[0]) in names:
             used[name] += 1
-    return {"cwd": str(here), "up": here != BROWSE_ROOT, "dirs": names, "used": dict(used)}
+    return {"cwd": str(here), "up": here != BROWSE_ROOT, "dirs": names, "used": dict(used),
+            "pins": _pins(here)}
+
+
+def _pins(here: Path) -> list[str]:
+    """What the composition root's row opens with, wherever each one is: the owner's
+    places (`favorites.places`), then the folders agents ran in most. Elsewhere none.
+
+    A folder already one hop away, outside `BROWSE_ROOT` or gone is left out.
+    """
+    if here != HAI_OS_ROOT:
+        return []
+    pins: list[str] = []
+    used = 0
+    for place, mine in [*((p, True) for p in favorites.places()),
+                        *((c, False) for c, _ in Counter(_recent_cwds()).most_common())]:
+        if not mine and used == PINNED_USED:
+            break
+        found = _inside(Path(place).expanduser())
+        if found is None or found in (here, *(Path(p) for p in pins)) or found.parent == here:
+            continue
+        pins.append(str(found))
+        used += not mine
+    return pins
 
 
 def _default_cwd(table: dict[str, dict[str, Any]]) -> Path:

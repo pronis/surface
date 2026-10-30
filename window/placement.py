@@ -51,6 +51,7 @@ class Placement:
         self.swap = {"timer": None}
         self.state_save = {"timer": None}
         self.follow_soon = coalesced(GLib.idle_add, self.follow_fullscreen)
+        self.pinned = None  # the size `pin` last published, None while unpinned
 
     def workarea_x11(self):
         display = Gdk.Display.get_default()
@@ -94,13 +95,49 @@ class Placement:
         # The minimum-size hint is clamped against too, and GTK only writes a
         # new one on its own idle: asking for the orb's position while the
         # cockpit's 480px floor was still the published minimum put the window
-        # at screen width minus 480. This publishes the floor for the size
+        # at screen width minus 480. `pin` publishes the hints for the size
         # being asked for first, in the same call stack.
-        hints = Gdk.Geometry()
-        hints.min_width, hints.min_height = MIN_DASHBOARD if self.ui["level"] == 1 else size
-        gdk_win.set_geometry_hints(hints, Gdk.WindowHints.MIN_SIZE)
+        self.pin(size)
         gdk_win.move_resize(where[0], where[1], size[0], size[1])
         return False
+
+    def pin(self, size):
+        """Publish `size` as both the minimum and the maximum size (X11 only).
+
+        KWin snaps a window dragged to a screen edge or corner into a tile (or
+        maximises it at the top edge) only when it reads the window as
+        resizable, and for an X11 window that means a minimum below the maximum
+        (`X11Window::isResizable`, KWin 6.6). A tile once took the window over a
+        quarter of the screen and saved that tile's size as the cockpit's own.
+        Set on GTK's side too, which otherwise rewrites the hints without a
+        maximum on its next resize; `unpin` lifts it for the grip alone.
+        """
+        size = tuple(size)
+        if self.on_hyprland or self.ui["full"] or self.pinned == size:
+            return
+        hints = Gdk.Geometry()
+        hints.min_width, hints.min_height = size
+        hints.max_width, hints.max_height = size
+        mask = Gdk.WindowHints.MIN_SIZE | Gdk.WindowHints.MAX_SIZE
+        self.win.set_geometry_hints(None, hints, mask)
+        gdk_win = self.win.get_window()
+        if gdk_win is not None:
+            gdk_win.set_geometry_hints(hints, mask)
+            self.pinned = size
+
+    def unpin(self):
+        """Let the WM resize the window again, down to the cockpit's floor: called
+        right before the grip hands its gesture over, so the X server delivers the
+        new hints to KWin ahead of the resize request."""
+        if self.on_hyprland:
+            return
+        self.pinned = None
+        self.win.set_geometry_hints(None, None, 0)
+        gdk_win = self.win.get_window()
+        if gdk_win is not None:
+            hints = Gdk.Geometry()
+            hints.min_width, hints.min_height = MIN_DASHBOARD
+            gdk_win.set_geometry_hints(hints, Gdk.WindowHints.MIN_SIZE)
 
     def anchor_hyprland(self, size):
         """Ask the compositor to float, pin and corner the window at `size`.
@@ -323,10 +360,12 @@ class Placement:
             self.cockpit_view.set_zoom_level(
                 fullscreen_zoom(self.win.get_size(), (geometry.width, geometry.height))
             )
+            self.unpin()  # the screen's size is past the pinned maximum
             self.win.fullscreen()
         else:
             self.cockpit_view.set_zoom_level(1.0)
             self.win.unfullscreen()
+            self.pin(self.ui["size"])
         for v in self.cinny["views"].values():
             v.set_zoom_level(self.cockpit_view.get_zoom_level())
 

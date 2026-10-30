@@ -32,7 +32,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import threading
 from datetime import UTC, date, datetime
 from email.parser import BytesHeaderParser, BytesParser
 from email.policy import default as policy
@@ -168,34 +167,25 @@ def _engine_account(entry: dict, fetched: str | None) -> dict:
             "synced": fetched if reached else None, "messages": messages}
 
 
-#: The engine messages each account held at the reads so far, so each newly
-#: arrived one is announced once. An account absent until now is only learned:
-#: its first read (a restart, a mailbox just connected) is not news.
-_KNOWN: dict[str, set[tuple]] = {}
-_KNOWN_LOCK = threading.Lock()
-
-
-def arrived(engine: dict) -> list[dict]:
-    """The unread messages in the engine's answer that no earlier read held, as
-    `{account, from, subject}`, for an Activity row each (`handlers.pages`).
-
-    shortcut: only a Morning read (the cockpit's own timer) looks, so no mail is
-    announced while no cockpit is open; a poller of its own would cost an IMAP
-    login per account each time."""
+def arrived(engine: dict, known: dict[str, set[tuple]]) -> list[dict]:
+    """The unread messages in the engine's answer that the last read of their
+    account did not hold, as `{account, from, subject}`, for an Activity row each
+    (`mailwatch`). `known` is what each account held last, updated here. An account
+    absent from it is only learned: its first read (a mailbox just connected) is
+    not news."""
     new = []
-    with _KNOWN_LOCK:
-        for entry in engine.get("accounts") or []:
-            if not isinstance(entry, dict) or not entry.get("reached"):
-                continue  # an unreached account listed nothing; its mail is not gone
-            account = str(entry.get("account", ""))
-            held = {_message_key(m): m for m in entry.get("messages") or []
-                    if isinstance(m, dict) and isinstance(m.get("headers"), dict)}
-            known = _KNOWN.get(account)
-            if known is not None:
-                new += [{"account": account, **_engine_message(m["headers"])}
-                        for key, m in held.items()
-                        if key not in known and m.get("read") is not True]
-            _KNOWN[account] = (known or set()) | held.keys()
+    for entry in engine.get("accounts") or []:
+        if not isinstance(entry, dict) or not entry.get("reached"):
+            continue  # an unreached account listed nothing; its mail is not gone
+        account = str(entry.get("account", ""))
+        held = {_message_key(m): m for m in entry.get("messages") or []
+                if isinstance(m, dict) and isinstance(m.get("headers"), dict)}
+        if account in known:
+            new += [{"account": account, **_engine_message(m["headers"])}
+                    for key, m in held.items()
+                    if key not in known[account] and m.get("read") is not True]
+        # The newest messages only, so the record stays the size of the read.
+        known[account] = set(held)
     return new
 
 

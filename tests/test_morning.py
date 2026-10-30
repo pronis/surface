@@ -309,17 +309,18 @@ def _engine_with(*uids, read=(), account="me@example.com", reached=True):
         for u in uids]}]}
 
 
-def test_arrived_names_each_new_unread_message_once(monkeypatch):
-    monkeypatch.setattr(morning, "_KNOWN", {})
-    # The first read only learns the inbox: a restart is not news.
-    assert morning.arrived(_engine_with(1, 2)) == []
-    got = morning.arrived(_engine_with(1, 2, 3, 4, read={4}))
+def test_arrived_names_each_new_unread_message_once():
+    known = {}
+    # An account's first read only learns the inbox: a mailbox just connected is not news.
+    assert morning.arrived(_engine_with(1, 2), known) == []
+    got = morning.arrived(_engine_with(1, 2, 3, 4, read={4}), known)
     assert [(m["account"], m["subject"]) for m in got] == [("me@example.com", "note 3")]
     assert got[0]["from"]
-    assert morning.arrived(_engine_with(1, 2, 3, 4)) == []
+    assert morning.arrived(_engine_with(1, 2, 3, 4), known) == []
     # An unreached account lists nothing; its mail coming back is not new.
-    assert morning.arrived(_engine_with(reached=False)) == []
-    assert morning.arrived(_engine_with(1, 2, 3, 4)) == []
-    # A mailbox connected later is learned on its first read, not announced whole.
-    assert morning.arrived({**_engine_with(9, account="new@example.org")}) == []
-    assert morning.arrived({"error": "engine down"}) == []
+    assert morning.arrived(_engine_with(reached=False), known) == []
+    assert morning.arrived(_engine_with(1, 2, 3, 4), known) == []
+    # Only what the last read held is kept.
+    assert known == {"me@example.com": {("7", "1"), ("7", "2"), ("7", "3"), ("7", "4")}}
+    assert morning.arrived(_engine_with(9, account="new@example.org"), known) == []
+    assert morning.arrived({"error": "engine down"}, known) == []

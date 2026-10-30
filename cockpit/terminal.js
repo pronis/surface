@@ -429,6 +429,7 @@
       seen = map[tab.name] === tab.since;
     }
     tab.btn.toggleAttribute("data-seen", seen && !tab.shells);
+    tab.btn.toggleAttribute("data-shells", tab.state === "done" && !!tab.shells);
   }
   document.addEventListener("visibilitychange", () => { if (activeTab) paint(activeTab); });
 

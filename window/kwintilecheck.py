@@ -25,9 +25,13 @@ gi.require_version("Gdk", "3.0")
 import kwin  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
 from placement import Placement  # noqa: E402
+from shared import MIN_DASHBOARD  # noqa: E402
 
 TITLE = "kwintilecheck"
-SIZE = (400, 300)
+# A cockpit size, as the grip and fullscreen only unpin a cockpit: below the floor
+# `unpin` publishes, KWin grows the window to it once it catches up, which under
+# the gate's parallel load it did before the probe read the size.
+SIZE = (MIN_DASHBOARD[0] + 80, MIN_DASHBOARD[1] + 60)
 LOG = os.environ["KWIN_LOG"]
 SETTLE_S = 0.5
 PROBE_JS = (

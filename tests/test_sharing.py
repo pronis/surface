@@ -274,7 +274,8 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
 
     listed = await sources.shared_models(config(), transport=httpx.MockTransport(context))
 
-    assert seen[0].url.path == "/v1/models"
+    # The friends' list alone: hai-context asking llama-server would load an unloaded model.
+    assert (seen[0].url.path, seen[0].url.params.get("shared")) == ("/v1/models", "only")
     assert [m["id"] for m in listed] == [ID]
     monkeypatch.setattr(sources, "shared_models", _listing(*listed))
     assert (await models_area.shared_menu(Gateway(config())))["options"][0]["id"] == ID

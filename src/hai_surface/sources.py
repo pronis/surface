@@ -550,7 +550,8 @@ async def cloud_options(
 async def shared_models(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
-    """What the friends' boxes lend, off hai-context's `/v1/models`: its `hai_shared` entries.
+    """What the friends' boxes lend, off hai-context's `/v1/models?shared=only`, which leaves
+    out the local list: asking llama-server for it would load a model unloaded until needed.
 
     One entry per model a remote shares (`available`), or one for a remote that lends
     nothing right now, with the reason. Read when the header menu opens, never on a poll:
@@ -558,7 +559,8 @@ async def shared_models(
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-        response = await client.get(f"{CONTEXT_URL}/v1/models", headers=headers)
+        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "only"},
+                                    headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []
     return [m for m in listed if isinstance(m, dict) and isinstance(m.get("hai_shared"), dict)]

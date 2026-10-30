@@ -93,8 +93,9 @@ def favorites_in_tmp(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def sharing_in_tmp(monkeypatch, tmp_path):
     """The model menu reads the sharing switch (handlers/sharing.py), and a change writes
-    it: never the owner's guest list."""
+    it: never the owner's guest list, nor the friends' boxes he uses."""
     monkeypatch.setenv("HAI_SHARING_FILE", str(tmp_path / "sharing.json"))
+    monkeypatch.setenv("HAI_REMOTES_FILE", str(tmp_path / "remotes.json"))
 
 
 @pytest.fixture(autouse=True)

@@ -190,17 +190,71 @@ def test_the_header_lists_the_switch_marked_when_on():
         "coder", local=local, cloud={}, tiers=[]))
 
 
-def test_a_shared_model_is_pickable_and_a_silent_remote_is_disabled_with_its_reason():
-    options = choices.shared_options([
+def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_reason_kept():
+    listed = [
         {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}},
         {"id": "shared/bo-box", "hai_shared": {"remote": "bo-box", "available": False,
                                               "reason": "offline"}},
-    ])
-    assert options[0] == {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared",
-                          "group": "shared", "hint": "answers on ada-box's box",
-                          "modes": ["completion"]}
-    assert options[1]["disabled"] is True and options[1]["hint"] == "offline"
+    ]
+    assert choices.shared_options(listed) == [
+        {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared", "group": "shared",
+         "hint": "answers on ada-box's box", "modes": ["completion"]}]
+    assert choices.shared_status(listed) == {"ada-box": "", "bo-box": "offline"}
     assert choices.shared_options([]) == []
+
+
+@pytest.mark.parametrize(("typed", "kept"), [
+    ("https://ada-box.tail1.ts.net:18710", "https://ada-box.tail1.ts.net:18710"),
+    ("ada-box.tail1.ts.net", "https://ada-box.tail1.ts.net:18710"),
+    (" HTTPS://Ada-Box.tail1.ts.net:443/ ", "https://ada-box.tail1.ts.net:443"),
+])
+def test_a_friends_address_is_kept_as_hai_context_will_read_it(typed, kept):
+    assert sharing.tailnet_url(typed) == kept
+
+
+@pytest.mark.parametrize("typed", [
+    "http://ada-box.tail1.ts.net:18710", "https://ada-box.example.com:18710",
+    "https://me:pw@ada-box.tail1.ts.net", "https://ada-box.tail1.ts.net/v1",
+    "https://ada-box.tail1.ts.net?x=1", "https://ada-box.tail1.ts.net:99999", "",
+])
+def test_an_address_that_is_not_a_tailnet_box_is_refused(typed):
+    with pytest.raises(ValueError):
+        sharing.tailnet_url(typed)
+
+
+def test_a_friends_box_is_added_and_removed_keeping_what_the_file_also_holds(tmp_path):
+    file = tmp_path / "remotes.json"
+    file.write_text(json.dumps({"future": 1, "remotes": {"bo-box": {
+        "url": "https://bo.tail1.ts.net:18710", "note": "kept"}}}))
+
+    sharing.change_remotes({"add_remote": " Ada-Box ", "url": "ada.tail1.ts.net"})
+    saved = json.loads(file.read_text())
+    assert saved["future"] == 1 and saved["remotes"]["bo-box"]["note"] == "kept"
+    assert saved["remotes"]["ada-box"] == {"url": "https://ada.tail1.ts.net:18710"}
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+    sharing.change_remotes({"remove_remote": "ada-box"})
+    assert list(json.loads(file.read_text())["remotes"]) == ["bo-box"]
+    with pytest.raises(ValueError):
+        sharing.change_remotes({"add_remote": "has space", "url": "ada.tail1.ts.net"})
+
+
+async def test_the_panel_lists_the_boxes_used_and_names_an_unreadable_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(sources, "guest_usage", lambda *_a, **_k: _async({"guests": {}}))
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
+    monkeypatch.setattr(sharing, "reach", lambda: _async({"name": "", "port": 18710}))
+    file = tmp_path / "remotes.json"
+    file.write_text(json.dumps({"remotes": {"ada-box": {"url": "https://ada.tail1.ts.net:18710"}}}))
+
+    seen = await sharing.view(Gateway(config()))
+    assert seen["remotes"] == {"ada-box": "https://ada.tail1.ts.net:18710"}
+
+    file.write_text("{half")
+    seen = await sharing.view(Gateway(config()))
+    assert seen["remotes"] == {} and "not valid JSON" in seen["remotes_error"]
+    with pytest.raises(ValueError):
+        sharing.change_remotes({"add_remote": "ada-box", "url": "ada.tail1.ts.net"})
+    assert file.read_text() == "{half"
 
 
 def _listing(*entries):

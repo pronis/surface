@@ -73,9 +73,8 @@ export function modelsList(value) {
   }
 }
 
-/** CUSTOM models.shared: the friends' models, or one disabled line saying why there are none. */
+/** CUSTOM models.shared: the friends' models the menu can pick. Why one is missing is the
+ *  Sharing panel's to say (sharing.js remoteStatus), never a greyed row here (D.90). */
 export function sharedList(value) {
-  feedShared(value.error
-    ? [{ id: "shared/none", label: "friends: unavailable", disabled: true, hint: value.error }]
-    : value.options);
+  feedShared(value.error ? [] : value.options);
 }

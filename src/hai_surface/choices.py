@@ -126,22 +126,32 @@ def _label(tier: dict, loaded: str) -> str:
     return str(tier.get("model") or tier.get("name")).split("/")[-1]
 
 
+def _remote(entry: dict) -> str:
+    return str((entry.get("hai_shared") or {}).get("remote") or entry.get("owned_by") or "?")
+
+
 def shared_options(listed: list[dict]) -> list[dict]:
-    """The friends' models as header options (sources.shared_models): an available one is
-    pickable, one that is not is listed disabled with the reason as its hint."""
+    """The friends' models a header can pick (sources.shared_models). A box lending nothing
+    right now is left out, as anything a picker cannot run is (D.90); the Sharing panel says
+    why (`shared_status`)."""
     out = []
     for entry in listed:
+        if not (entry.get("hai_shared") or {}).get("available"):
+            continue
+        remote, ident = _remote(entry), str(entry.get("id") or "")
+        label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
+        out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
+                    "hint": f"answers on {remote}'s box", "modes": [COMPLETION]})
+    return out
+
+
+def shared_status(listed: list[dict]) -> dict[str, str]:
+    """Per friend's box: "" when it lends a model now, else the reason it does not."""
+    out: dict[str, str] = {}
+    for entry in listed:
         shared = entry.get("hai_shared") or {}
-        remote = str(shared.get("remote") or entry.get("owned_by") or "?")
-        ident = str(entry.get("id") or "")
-        if shared.get("available"):
-            label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
-            out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
-                        "hint": f"answers on {remote}'s box", "modes": [COMPLETION]})
-        else:
-            out.append({"id": ident, "label": f"{remote}: unavailable", "kind": "shared",
-                        "group": "shared", "disabled": True,
-                        "hint": str(shared.get("reason") or "shares nothing right now")})
+        out[_remote(entry)] = "" if shared.get("available") else str(
+            shared.get("reason") or "shares nothing right now")
     return out
 
 

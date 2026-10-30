@@ -280,6 +280,8 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4}
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
+    "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
+                "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
     "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED,
                                     "last_30_days": {**_USED, "requests": 40}},
                "bo@example.test": {"daily_tokens": 800,
@@ -288,13 +290,12 @@ SHARING_VIEW = {
                                    "last_30_days": {"prompt_tokens": 0, "completion_tokens": 0,
                                                     "requests": 0}}},
 }
-#: What {type:"models.shared"} is answered with: one friend's model, one friend offline.
+#: What {type:"models.shared"} is answered with: one friend's model, one friend offline (left
+#: out of the menu, its reason in the status the Sharing panel shows).
 SHARED_VIEW = {"options": [
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
      "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
-    {"id": "shared/bo-box", "label": "bo-box: unavailable", "kind": "shared", "group": "shared",
-     "disabled": True, "hint": "offline"},
-]}
+], "status": {"ada-box": "", "bo-box": "offline"}}
 sharing_frames: list[dict] = []
 TAILNET = {"on": False}
 TAILNET_VIEW = {
@@ -1414,6 +1415,9 @@ class Handler(BaseHTTPRequestHandler):
                                 "daily_tokens": message["daily_tokens"], "today": _USED,
                                 "last_30_days": _USED}
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
+                        if "add_remote" in message:
+                            SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]
+                        SHARING_VIEW["remotes"].pop(message.get("remove_remote"), None)
                     reply = {"type": "CUSTOM", "name": "sharing.state",
                              "value": json.loads(json.dumps(SHARING_VIEW))}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -4388,7 +4392,7 @@ def main() -> int:
         if settled != ["local:/m/Nemotron-4B.gguf", "tier:opus", False]:
             return fail(f"a pick did not stay on the menu the gateway answered with: {settled}")
         # Sharing: the friends' models are fetched when the header menu opens (never before),
-        # listed directly below the local ones, an unavailable one greyed with its reason; a
+        # listed directly below the local ones, an unavailable one left out (D.90); a
         # pick leaves as the shared id, and the switch row leaves as `sharing` and keeps the pick.
         if sharing_frames:
             return fail("the friends' models were asked for before the menu opened: "
@@ -4403,8 +4407,7 @@ def main() -> int:
         shared_group = until(lambda: cdp.evaluate(shared_js), bool, 5)
         if shared_group != ["local", [
                 ["ada-box: Tiny-Model-1B", "shared/ada-box/Tiny-Model-1B", False,
-                 "answers on ada-box's box"],
-                ["bo-box: unavailable", "shared/bo-box", True, "offline"]]]:
+                 "answers on ada-box's box"]]]:
             return fail(f"the Shared group is not below the local models as sent: {shared_group}")
         # The header clips an open list, so the picture is of a copy shown whole on the page.
         grab = cdp.evaluate(
@@ -4479,6 +4482,34 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
             return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        # The friends' boxes used: each with the state the menu's last ask saw, added and
+        # removed as the message that owns the file, and "check" asking as the menu does.
+        remotes_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
+                      " [r.dataset.remote, r.querySelector('.sharing-used').textContent])")
+        boxes = until(lambda: cdp.evaluate(remotes_js), bool, 5)
+        if boxes != [["ada-box", "lending a model"], ["bo-box", "unavailable: offline"]]:
+            return fail(f"the Sharing panel's friends' boxes read {boxes}")
+        sharing_frames.clear()
+        cdp.evaluate("""(() => { document.getElementById('sharing-remote-name').value = 'cy-box';
+          document.getElementById('sharing-remote-url').value = 'cy-box.tail0.ts.net';
+          document.getElementById('sharing-remote-form').requestSubmit(); })()""")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "add_remote": "cy-box",
+                               "url": "cy-box.tail0.ts.net"}] \
+                or not until(lambda: cdp.evaluate(remotes_js), lambda r: len(r) == 3, 5):
+            return fail(f"adding a friend's box sent {sharing_frames}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-remotes [data-remote=\"cy-box\"]"
+                     " button').click()")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "remove_remote": "cy-box"}] \
+                or not until(lambda: cdp.evaluate(remotes_js), lambda r: len(r) == 2, 5):
+            return fail(f"removing a friend's box sent {sharing_frames}")
+        sharing_frames.clear()
+        cdp.evaluate("document.getElementById('sharing-remote-check').click()")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "models.shared"}]:
+            return fail(f"the check button sent {sharing_frames}")
         sharing_frames.clear()
         cdp.evaluate("document.getElementById('sharing-on').click()")
         until(lambda: sharing_frames, bool, 5)

@@ -66,8 +66,10 @@ async def on_brief_model(
 
 
 async def shared_menu(gw) -> dict:
-    """The friends' models as header options; a failed read says why in place of the list."""
-    return {"options": choices.shared_options(await sources.shared_models(gw.config))}
+    """The friends' models as header options, and each box's state for the Sharing panel;
+    a failed read says why in place of both."""
+    listed = await sources.shared_models(gw.config)
+    return {"options": choices.shared_options(listed), "status": choices.shared_status(listed)}
 
 
 async def model_menu(gw) -> dict:

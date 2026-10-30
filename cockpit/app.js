@@ -46,7 +46,7 @@ import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
-import { initSharing, sharingState } from "./sharing.js";
+import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
 import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
@@ -391,6 +391,7 @@ function custom(ev) {
     stackRefreshed(value);
   } else if (ev.name === "models.shared") {
     sharedList(value);
+    remoteStatus(value);
   } else if (ev.name === "sharing.state") {
     sharingState(value);
   } else if (ev.name === "tailnet.read") {

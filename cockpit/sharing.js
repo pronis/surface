@@ -3,9 +3,13 @@
    (src/hai_surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute
-     -> {"type":"sharing.set", on | policy | models | add_guest + daily_tokens | remove_guest}
+     -> {"type":"sharing.set", on | policy | models | add_guest + daily_tokens | remove_guest
+                               | add_remote + url | remove_remote}
+     -> {"type":"models.shared"}                             the "check" button, as the menu does
      <- CUSTOM sharing.state {on, policy, models, guests:{login:{daily_tokens, today, last_30_days}},
-                              usage_error, loaded, reach:{name, port}} or {error}
+                              usage_error, remotes:{name:url}, remotes_error, loaded,
+                              reach:{name, port}} or {error}
+     <- CUSTOM models.shared {options, status:{name: "" | reason}} or {error}
 
    Every write answers with the state read back from disk, so nothing paints ahead of the box.
    Every value is untrusted network input: textContent only, never innerHTML. */
@@ -65,6 +69,40 @@ function renderGuests(state) {
   }
 }
 
+// Each friend's box as the last models.shared answer saw it: "" lends now, else the reason.
+// Only asked when the menu opens or "check" is pressed: asking wakes the friend's model.
+let status = null;
+
+function renderRemotes(state) {
+  const box = $("sharing-remotes");
+  box.replaceChildren();
+  const names = Object.keys(state.remotes || {});
+  if (!names.length) {
+    box.append(node("p", "empty", "You use no friend's model. Add the address their Sharing panel shows."));
+    return;
+  }
+  for (const name of names) {
+    const row = node("div", "sharing-guest");
+    row.dataset.remote = name;
+    const who = node("div", "sharing-who");
+    who.append(node("code", null, name), node("span", "trust-line", state.remotes[name]));
+    const seen = !status ? "not checked yet"
+      : !(name in status) ? "not asked yet" : status[name] ? `unavailable: ${status[name]}` : "lending a model";
+    const remove = node("button", "gate-remove", "remove");
+    remove.onclick = () => set({ remove_remote: name });
+    row.append(who, node("span", "trust-line sharing-used", seen), remove);
+    box.append(row);
+  }
+}
+
+/** CUSTOM models.shared, as the Sharing panel reads it: which friends' boxes lend now. */
+export function remoteStatus(value) {
+  status = value && !value.error ? value.status || {} : null;
+  if (value?.error) $("sharing-remote-note").textContent = `could not ask: ${value.error}`;
+  else $("sharing-remote-note").textContent = "";
+  if (model.sharing) renderRemotes(model.sharing);
+}
+
 /** CUSTOM sharing.state: the panel and the Trust line both repaint from it. */
 export function sharingState(value) {
   if (!value || value.error) {
@@ -72,7 +110,8 @@ export function sharingState(value) {
     return;
   }
   model.sharing = value;
-  say(value.usage_error || "");
+  say([value.usage_error, value.remotes_error].filter(Boolean).join(" "));
+  renderRemotes(value);
   $("sharing-on").checked = !!value.on;
   $("sharing-count").textContent = value.on ? "on" : "off";
   for (const s of $("sharing-policy").children) s.classList.toggle("lit", s.dataset.policy === value.policy);
@@ -109,6 +148,19 @@ export function initSharing() {
     if (!login || !Number.isInteger(cap) || cap < 1) return say("a login and a daily cap of whole tokens");
     set({ add_guest: login, daily_tokens: cap });
     $("sharing-login").value = "";
+  };
+  $("sharing-remote-form").onsubmit = (e) => {
+    e.preventDefault();
+    const name = $("sharing-remote-name").value.trim();
+    const url = $("sharing-remote-url").value.trim();
+    if (!name || !url) return say("a short name and the address their Sharing panel shows");
+    set({ add_remote: name, url });
+    $("sharing-remote-name").value = "";
+    $("sharing-remote-url").value = "";
+  };
+  $("sharing-remote-check").onclick = () => {
+    $("sharing-remote-note").textContent = "asking…";
+    sendQuiet({ type: "models.shared" });
   };
   setInterval(() => sendQuiet({ type: "sharing" }), 60000);
 }

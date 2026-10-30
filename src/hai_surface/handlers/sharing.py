@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from websockets.asyncio.server import ServerConnection
 
@@ -36,6 +37,12 @@ _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
 #: A daily cap is a count of tokens; this is far past any real day and keeps an int sane.
 MAX_DAILY_TOKENS = 10**10
 _EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}
+#: The friends' boxes this one uses, hai-context's `remotes.json` (its remotes.py reads it).
+DEFAULT_REMOTES_FILE = "~/.config/hai/remotes.json"
+#: hai-context's rules for an entry (remotes.py NAME, TAILNET_HOST): one it would skip is
+#: refused here, so the panel never lists a box the menu can never show.
+_REMOTE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+_TAILNET_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$")
 
 
 def path() -> Path:
@@ -43,16 +50,72 @@ def path() -> Path:
     return Path(os.environ.get("HAI_SHARING_FILE", DEFAULT_FILE)).expanduser()
 
 
-def read() -> dict:
+def remotes_path() -> Path:
+    return Path(os.environ.get("HAI_REMOTES_FILE", DEFAULT_REMOTES_FILE)).expanduser()
+
+
+def read(file: Path | None = None) -> dict:
     """The file as it is, or the safe default when there is none. A file that is there and
     unreadable raises: saving over it would erase guests the owner added."""
+    file = file or path()
     try:
-        raw = statefile.read_json(path(), {})
+        raw = statefile.read_json(file, {})
     except ValueError as exc:
-        raise ValueError(f"{path().name} is not valid JSON; fix or delete it ({exc})") from exc
+        raise ValueError(f"{file.name} is not valid JSON; fix or delete it ({exc})") from exc
     if not isinstance(raw, dict):
-        raise ValueError(f"{path().name} is not a settings object; fix or delete it")
+        raise ValueError(f"{file.name} is not a settings object; fix or delete it")
     return raw
+
+
+def remotes(raw: dict) -> dict[str, str]:
+    """name -> URL of each friend's box in a `remotes.json`, as the panel lists them."""
+    listed = raw.get("remotes")
+    return {str(name): str(entry["url"]) for name, entry in listed.items()
+            if isinstance(entry, dict) and isinstance(entry.get("url"), str)
+            } if isinstance(listed, dict) else {}
+
+
+def tailnet_url(raw: str) -> str:
+    """The address a friend's panel prints, rebuilt from its host and port: https, a tailnet
+    node, the door's port when none is given. Anything else raises."""
+    text = raw.strip()
+    try:
+        parts = urlsplit(text if "://" in text else f"https://{text}")
+        port = parts.port or DEFAULT_PORT
+    except ValueError as exc:
+        raise ValueError(f"not an address: {exc}") from exc
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username or parts.password \
+            or not _TAILNET_HOST.match(host) or parts.path not in ("", "/") \
+            or parts.query or parts.fragment:
+        raise ValueError("a friend's box is its tailnet address, such as "
+                         f"https://their-box.example.ts.net:{DEFAULT_PORT}")
+    return f"https://{host}:{port}"
+
+
+def apply_remote(raw: dict, message: dict) -> dict:
+    """`raw` (a `remotes.json`) with `add_remote` (+ `url`) or `remove_remote` applied; other
+    keys, and other fields of an entry, stay as they are."""
+    out = dict(raw)
+    listed = dict(out["remotes"]) if isinstance(out.get("remotes"), dict) else {}
+    if "add_remote" in message:
+        name = str(message["add_remote"] or "").strip().lower()
+        if not _REMOTE_NAME.match(name):
+            raise ValueError("a friend's box needs a short name: lowercase letters, digits "
+                             "and dashes, up to 32")
+        entry = listed.get(name)
+        listed[name] = {**(entry if isinstance(entry, dict) else {}),
+                        "url": tailnet_url(str(message.get("url") or ""))}
+    if "remove_remote" in message:
+        listed.pop(str(message["remove_remote"] or "").strip().lower(), None)
+    out["remotes"] = listed
+    return out
+
+
+def change_remotes(message: dict) -> None:
+    with statefile.locked(remotes_path()):
+        statefile.write_json(remotes_path(), apply_remote(read(remotes_path()), message),
+                             indent=2)
 
 
 def normalized(raw: dict) -> dict:
@@ -172,7 +235,13 @@ async def view(gw) -> dict:
                       "last_30_days": (usage.get(login) or {}).get("last_30_days")
                       or _EMPTY_COUNTS}
               for login, entry in state["guests"].items()}
+    used, remotes_error = {}, ""
+    try:
+        used = await asyncio.to_thread(lambda: remotes(read(remotes_path())))
+    except ValueError as exc:  # shown, never saved over: the add path refuses it the same way
+        remotes_error = str(exc)
     return {**state, "guests": guests, "usage_error": usage_error,
+            "remotes": used, "remotes_error": remotes_error,
             "loaded": await loaded_stem(), "reach": await reach()}
 
 
@@ -188,7 +257,10 @@ async def on_sharing_set(
     # Opening the box to other people is the owner's act alone: a terminal's child holds the
     # surface token and must never be able to widen who may use the model.
     async def save() -> dict:
-        await asyncio.to_thread(change, await switched(message))
+        if "add_remote" in message or "remove_remote" in message:
+            await asyncio.to_thread(change_remotes, message)
+        else:
+            await asyncio.to_thread(change, await switched(message))
         return await view(gw)
 
     await gw.private_async(connection, "sharing.state", save)

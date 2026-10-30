@@ -187,7 +187,7 @@ async def test_a_chosen_cloud_route_carries_the_next_turn(models_dir, monkeypatc
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     sent: list[dict] = []
 
-    async def chat(request):
+    async def chat(request, **_):
         sent.append(request)
         return
         yield  # pragma: no cover - an empty async generator
@@ -217,7 +217,7 @@ async def test_the_compose_box_switch_steers_the_turn_on_the_loaded_gguf(monkeyp
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     sent: list[dict] = []
 
-    async def chat(request):
+    async def chat(request, **_):
         sent.append(request)
         return
         yield  # pragma: no cover - an empty async generator

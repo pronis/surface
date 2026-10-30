@@ -27,7 +27,7 @@ def cockpit_gateway(**kwargs) -> Gateway:
 async def test_a_turn_that_fails_mid_stream_leaves_no_message_open():
     gateway = cockpit_gateway()
 
-    async def half(request):
+    async def half(request, **_):
         yield chunk("chatcmpl-x")
         yield chunk("chatcmpl-x", content="half a sentence")
         raise RuntimeError("upstream dropped")
@@ -135,7 +135,7 @@ async def test_an_approval_is_read_while_a_chat_turn_is_still_running():
     release = asyncio.Event()
     gateway = cockpit_gateway()
 
-    async def slow(request):
+    async def slow(request, **_):
         yield chunk("chatcmpl-slow")
         await release.wait()
         yield chunk("chatcmpl-slow", finish="stop")

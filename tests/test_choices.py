@@ -114,8 +114,9 @@ def test_privacy_mode_leaves_out_every_model_that_would_chat_off_the_box():
     assert ids("coder", cloud=locked) == ids("coder")
 
 
-def test_only_the_loaded_gguf_chats_both_ways():
-    assert choices.chat_modes("") == ("agent", "completion")
+def test_the_loaded_gguf_and_a_friends_model_chat_both_ways():
+    assert choices.chat_modes("") == choices.chat_modes("shared/ada-box/Tiny") == (
+        "agent", "completion")
     assert choices.chat_modes("tier:haiku") == choices.chat_modes("cloud:reason") == (
         "completion",)
 

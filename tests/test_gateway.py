@@ -320,7 +320,7 @@ async def test_a_client_can_list_and_replay_a_past_session():
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
 
-    async def broken(request):
+    async def broken(request, **_):
         raise RuntimeError("upstream refused")
         yield  # pragma: no cover - makes this an async generator
 

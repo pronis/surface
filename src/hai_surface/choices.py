@@ -69,10 +69,11 @@ def tier_mode(tier: dict) -> str:
 
 
 def chat_modes(pick: str) -> tuple[str, ...]:
-    """How the header's pick can chat. No pick is the loaded GGUF: the engine chat (an agent,
-    tools and memory) or one hai-context completion. A cloud or subscription pick answers in
-    one completion until its agent path is built (docs/plans/model-picker.md, chunk 4)."""
-    return (AGENT, COMPLETION) if pick == "" else (COMPLETION,)
+    """How the header's pick can chat. No pick is the loaded GGUF, and a friend's model is the
+    engine's own agent with only its model calls lent: the engine chat (an agent, tools and
+    memory) or one hai-context completion. A cloud or subscription pick answers in one
+    completion until its agent path is built (docs/plans/model-picker.md, chunk 4)."""
+    return (AGENT, COMPLETION) if pick == "" or pick.startswith(SHARED) else (COMPLETION,)
 
 
 def local_tier(tiers: list[dict]) -> str:
@@ -141,7 +142,7 @@ def shared_options(listed: list[dict]) -> list[dict]:
         remote, ident = _remote(entry), str(entry.get("id") or "")
         label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
-                    "hint": f"answers on {remote}'s box", "modes": [COMPLETION]})
+                    "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
     return out
 
 

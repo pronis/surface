@@ -52,7 +52,7 @@ CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
-ChatRunner = Callable[[dict], AsyncIterator[dict]]
+ChatRunner = Callable[..., AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
 
 
@@ -796,7 +796,7 @@ class Gateway:
         sentences: asyncio.Queue[str | None] = asyncio.Queue()
         self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
         try:
-            async for chunk in self._chat(request):
+            async for chunk in self._chat(request, agent=self._chat_mode() == choices.AGENT):
                 if not started:
                     await self.emit(
                         self.translator.chat_start(str(chunk.get("id") or "chatcmpl-unknown"))

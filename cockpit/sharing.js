@@ -4,9 +4,11 @@
 
      -> {"type":"sharing"}                                   re-asked every minute
      -> {"type":"sharing.set", on | policy | models | add_guest + daily_tokens | remove_guest
+                               | max_tokens, max_body_bytes, requests_per_login
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
      <- CUSTOM sharing.state {on, policy, models, guests:{login:{daily_tokens, today, last_30_days}},
+                              max_tokens, max_body_bytes, requests_per_login,
                               usage_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}} or {error}
@@ -28,6 +30,14 @@ const node = (tag, cls, text) => {
 const POLICY_NOTE = {
   finish: "Finish: a friend's answer already under way is allowed to end before yours is served.",
   stop: "Stop: your own request cuts a friend's answer short, so you never wait.",
+};
+
+const MB = 1024 * 1024;
+// Each limit's input and how the panel shows the file's value; the first two are whole numbers.
+const LIMIT_INPUTS = {
+  max_tokens: ["sharing-max-tokens", (n) => n],
+  max_body_bytes: ["sharing-max-mb", (n) => Math.round((n / MB) * 100) / 100],
+  requests_per_login: ["sharing-at-once", (n) => n],
 };
 
 const tokens = (n) => Number(n || 0).toLocaleString();
@@ -123,6 +133,10 @@ export function sharingState(value) {
   $("sharing-other").textContent = value.models.filter((m) => m !== value.loaded).length
     ? `also on the list: ${value.models.filter((m) => m !== value.loaded).join(", ")}` : "";
   renderGuests(value);
+  for (const [key, [id, shown]] of Object.entries(LIMIT_INPUTS)) {
+    // The minute's re-ask must not overwrite a number the owner is typing.
+    if (document.activeElement !== $(id)) $(id).value = shown(value[key]);
+  }
   const reach = value.reach || {};
   $("sharing-reach").textContent = (reach.name
     ? `A friend reaches this box at https://${reach.name}:${reach.port}. `
@@ -148,6 +162,23 @@ export function initSharing() {
     if (!login || !Number.isInteger(cap) || cap < 1) return say("a login and a daily cap of whole tokens");
     set({ add_guest: login, daily_tokens: cap });
     $("sharing-login").value = "";
+  };
+  $("sharing-limits").onsubmit = (e) => {
+    e.preventDefault();
+    const typed = {
+      max_tokens: Number($("sharing-max-tokens").value),
+      max_body_bytes: Math.round(Number($("sharing-max-mb").value) * MB),
+      requests_per_login: Number($("sharing-at-once").value),
+    };
+    if (!Object.values(typed).every((n) => Number.isInteger(n) && n > 0)) {
+      return say("each limit is a number above zero; answers and requests are whole numbers");
+    }
+    // Only what changed leaves, so a value edited by hand that the MB box rounds stays as it is.
+    const state = model.sharing || {};
+    const changed = Object.fromEntries(Object.entries(typed).filter(([key, n]) =>
+      LIMIT_INPUTS[key][1](n) !== LIMIT_INPUTS[key][1](state[key])));
+    if (!Object.keys(changed).length) return say("no limit changed");
+    set(changed);
   };
   $("sharing-remote-form").onsubmit = (e) => {
     e.preventDefault();

@@ -36,6 +36,13 @@ POLICIES = ("finish", "stop")
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
 #: A daily cap is a count of tokens; this is far past any real day and keeps an int sane.
 MAX_DAILY_TOKENS = 10**10
+#: The door's limits, each a `sharing.json` key hai-context reads with this default when it is
+#: absent or malformed (guests.py DEFAULT_*), and the highest the panel lets the owner set.
+LIMITS = {
+    "max_tokens": (4096, 1_000_000),
+    "max_body_bytes": (4 * 1024 * 1024, 256 * 1024 * 1024),
+    "requests_per_login": (1, 64),
+}
 _EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}
 #: The friends' boxes this one uses, hai-context's `remotes.json` (its remotes.py reads it).
 DEFAULT_REMOTES_FILE = "~/.config/hai/remotes.json"
@@ -119,7 +126,8 @@ def change_remotes(message: dict) -> None:
 
 
 def normalized(raw: dict) -> dict:
-    """The four fields the panel shows, whatever else the file holds."""
+    """The fields the panel shows, whatever else the file holds; a limit hai-context would
+    not take reads as the default it falls back to."""
     guests = raw.get("guests")
     kept = {}
     if isinstance(guests, dict):
@@ -133,7 +141,13 @@ def normalized(raw: dict) -> dict:
         "policy": "stop" if raw.get("policy") == "stop" else "finish",
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "guests": kept,
+        **{key: raw[key] if _whole(raw.get(key)) else default
+           for key, (default, _) in LIMITS.items()},
     }
+
+
+def _whole(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 def _cap(value) -> int:
@@ -144,8 +158,9 @@ def _cap(value) -> int:
 
 def apply(raw: dict, message: dict) -> dict:
     """`raw` with one change from the panel applied: `on`, `policy`, `models`, `add_guest`
-    (`login` + `daily_tokens`, which also changes a cap) or `remove_guest`. Keys this build
-    does not know stay exactly where they are, in the file and inside a guest's entry."""
+    (`login` + `daily_tokens`, which also changes a cap), `remove_guest` or any of `LIMITS`.
+    Keys this build does not know stay exactly where they are, in the file and inside a
+    guest's entry."""
     out = dict(raw)
     if "on" in message:
         if not isinstance(message["on"], bool):
@@ -161,6 +176,11 @@ def apply(raw: dict, message: dict) -> dict:
                 isinstance(m, str) and m and "/" not in m for m in listed):
             raise ValueError("models is a list of GGUF names")
         out["models"] = list(dict.fromkeys(listed))
+    for key, (_, highest) in LIMITS.items():
+        if key in message:
+            if not _whole(message[key]) or message[key] > highest:
+                raise ValueError(f"{key} is a whole number from 1 to {highest}")
+            out[key] = message[key]
     guests = dict(out["guests"]) if isinstance(out.get("guests"), dict) else {}
     if "add_guest" in message:
         login = str(message["add_guest"] or "").strip().lower()

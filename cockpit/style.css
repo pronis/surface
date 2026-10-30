@@ -1727,6 +1727,8 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .sharing-who { display: flex; flex-direction: column; flex: 1; min-width: 12em; }
 .sharing-who code { color: var(--ink); }
 .sharing-used { display: flex; flex-direction: column; }
+.sharing-limits label { display: flex; flex-direction: column; flex: 1; min-width: 9em; }
+.sharing-limits button { align-self: flex-end; }
 .sharing .dial span { text-transform: none; font-size: var(--fs-1); }
 
 /* Hover help (tip.js): the `title` text in the page's own type and layers

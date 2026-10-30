@@ -279,6 +279,7 @@ SETUP_OWN = {"on": False, "other": None}
 _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4}
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
+    "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
                 "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
@@ -1407,7 +1408,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "models"):
+                        for key in ("on", "policy", "models", "max_tokens", "max_body_bytes",
+                                    "requests_per_login"):
                             if key in message:
                                 SHARING_VIEW[key] = message[key]
                         if "add_guest" in message:
@@ -4489,6 +4491,23 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
             return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        # The door's limits: shown as the file holds them (the body cap in MB), and only the
+        # ones the owner changed leave, so a hand-edited byte count the MB box rounds is kept.
+        limits_js = ("['sharing-max-tokens', 'sharing-max-mb', 'sharing-at-once']"
+                     ".map(id => document.getElementById(id).value)")
+        shown = until(lambda: cdp.evaluate(limits_js), lambda v: v == ["4096", "4", "1"], 5)
+        if shown != ["4096", "4", "1"]:
+            return fail(f"the Sharing panel's limits read {shown}, not the file's defaults")
+        sharing_frames.clear()
+        cdp.evaluate("""(() => { document.getElementById('sharing-max-tokens').value = '2048';
+          document.getElementById('sharing-at-once').value = '2';
+          document.getElementById('sharing-limits').requestSubmit(); })()""")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "max_tokens": 2048,
+                               "requests_per_login": 2}] \
+                or until(lambda: cdp.evaluate(limits_js), lambda v: v == ["2048", "4", "2"],
+                         5) != ["2048", "4", "2"]:
+            return fail(f"saving the limits sent {sharing_frames}")
         # The friends' boxes used: each with the state the menu's last ask saw, added and
         # removed as the message that owns the file, and "check" asking as the menu does.
         remotes_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
@@ -4550,6 +4569,10 @@ def main() -> int:
             "#sharing-form input, #sharing-form button"))
         if not overlapped or overlapped["seen"] != 3 or overlapped["out"]:
             return fail(f"the Sharing form's controls overlap: {overlapped}")
+        overlapped = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#sharing-limits input, #sharing-limits button"))
+        if not overlapped or overlapped["seen"] != 4 or overlapped["out"]:
+            return fail(f"the Sharing limits' controls overlap: {overlapped}")
         cdp.evaluate("document.querySelector('#modes button[data-mode=board]').click()")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):

@@ -3089,6 +3089,18 @@ def main() -> int:
             seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
             if seen != [mode, want]:
                 return fail(f"the {mode} page's Activity did not keep its own toggles: {seen}")
+        # One kind hidden comes back as that kind, not as the old cycling
+        # button's choice of the same name ("messages" once hid the other two).
+        for name in ("work", "notices", "agents", "messages"):
+            cdp.evaluate(toggle.format(name))
+        for mode, want in (("coding", ["work", "messages", "notices", "agents"]),
+                           ("cockpit", ["work", "notices", "agents"])):
+            cdp.evaluate(mode_btn.format(mode))
+            seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
+            if seen != [mode, want]:
+                return fail(f"messages alone hidden did not come back as such on {mode}: {seen}")
+        for name in ("messages", "work", "notices", "agents"):
+            cdp.evaluate(toggle.format(name))
         cdp.evaluate(toggle.format("messages"))
         cdp.evaluate(toggle.format("notices"))
         got = until(lambda: cdp.evaluate(kinds), only("notices"), 5)

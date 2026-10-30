@@ -54,6 +54,9 @@ const NOTICE_ICON = {
    count follows. Each page's Activity keeps its own toggles, by page id; the
    old app-wide choice is the default of a page never set. */
 const STREAM_FILTER = "hai.activity-filter";
+// The toggles' own key: under STREAM_FILTER a lone "messages" also meant the
+// cycling button's "messages only", so hiding one kind came back as two others.
+const STREAM_HIDDEN = "hai.activity-hidden";
 const FILTERS = { work: '.row[data-notice="work"]', messages: '.row[data-notice="message"]',
   notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="terminal"])',
   agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
@@ -65,11 +68,15 @@ const OLD_FILTER = { all: [], messages: ["notices", "agents"], notices: ["agents
 let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
-  let kept = null;
+  let kept = null, old = false;
   try {
-    kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
+    kept = localStorage.getItem(`${STREAM_HIDDEN}.${streamPage}`);
+    if (kept === null) {
+      old = true;
+      kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
+    }
   } catch { /* private mode */ }
-  const names = kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
+  const names = old && kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
   hidden = new Set(names.filter((n) => n in FILTERS));
 }
 keptFilter();
@@ -84,7 +91,7 @@ for (const name of Object.keys(FILTERS)) {
   btn.innerHTML = FILTER_ICON[name];
   btn.addEventListener("click", () => {
     if (!hidden.delete(name)) hidden.add(name);
-    try { localStorage.setItem(`${STREAM_FILTER}.${streamPage}`, [...hidden].join(" ")); } catch { /* private mode: this session only */ }
+    try { localStorage.setItem(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" ")); } catch { /* private mode: this session only */ }
     filterStream();
   });
   $("stream-filter").append(btn);

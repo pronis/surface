@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from hai_surface import runs
@@ -79,6 +82,62 @@ def test_the_poll_yields_a_row_once_and_again_only_when_it_changes(tmp_path):
     first, second = asyncio.run(scenario())
     assert first == {"type": "run_record", "data": {**first["data"], "status": "running"}}
     assert second["data"]["status"] == "done" and second["data"]["seconds"] == 9
+
+
+def _dead_pid() -> int:
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
+
+
+def test_a_running_row_whose_process_is_gone_reads_as_lost(tmp_path):
+    """A run killed by a signal (a surface restart's SIGTERM, a timeout's SIGKILL)
+    never writes its closing line: on 2026-10-17 one read `running` for twelve days."""
+    src = _sources(tmp_path)
+    _write(src["research"],
+           {"id": "gone", "at": "2026-09-28T11:00:00+00:00", "status": "running",
+            "pid": _dead_pid()},
+           {"id": "live", "at": "2026-09-28T11:01:00+00:00", "status": "running",
+            "pid": os.getpid()},
+           # Written before the lanes carried a pid: nothing to check, so trusted.
+           {"id": "old", "at": "2026-09-28T11:02:00+00:00", "status": "running"},
+           # A live pid running some other program is a recycled pid, not the run.
+           {"id": "reused", "at": "2026-09-28T11:03:00+00:00", "status": "running",
+            "pid": os.getpid(), "argv": ["hai-research", "ask", "q"]},
+           {"id": "same", "at": "2026-09-28T11:04:00+00:00", "status": "running",
+            "pid": os.getpid(), "argv": list(sys.orig_argv)})
+
+    by_id = {r["id"]: r["status"] for r in runs.read(src)}
+
+    assert by_id == {"research:gone": "lost", "research:live": "running",
+                     "research:old": "running", "research:reused": "lost",
+                     "research:same": "running"}
+
+
+def test_the_poll_notices_a_run_that_died_without_writing(tmp_path):
+    """The record never changes when its writer is killed, so the poll must look
+    again on its own while a row reads `running`."""
+    src = _sources(tmp_path)
+    proc = subprocess.Popen(["sleep", "30"])
+    _write(src["research"], {"id": "r1", "at": "2026-09-28T11:00:00+00:00",
+                             "status": "running", "pid": proc.pid})
+
+    async def scenario():
+        gen = runs.poll_runs(src, interval=0.01)
+        first = await anext(gen)
+        proc.kill()
+        proc.wait()
+        second = await asyncio.wait_for(anext(gen), 2)
+        await gen.aclose()
+        return first, second
+
+    try:
+        first, second = asyncio.run(scenario())
+    finally:
+        proc.kill()
+        proc.wait()
+    assert first["data"]["status"] == "running"
+    assert second["data"]["status"] == "lost"
 
 
 def test_a_run_record_becomes_the_activity_row_the_ledger_draws():

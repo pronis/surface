@@ -132,21 +132,29 @@ h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--
 /* A header too narrow for the strip beside the face's controls (header.js
    fitHeader): 1 drops the names but the open page's, 2 drops that one and
    narrows the model menu, 3 gives the strip a row of its own, 4 drops the names
-   there too; the menu stays narrow from 2 on. The name is a bare text node
-   after the digit, so the button's font goes to 0 and the digit keeps its own.
-   Edit mode's + is only its text, so it keeps its font. */
+   there too, 5 folds the controls into a menu, 6 folds the pages into the ⌘K
+   button; the menu stays narrow from 2 on, and what 4 does 5 and 6 keep.
+   The name is a bare text node after the digit, so the button's font goes to 0
+   and the digit keeps its own. Edit mode's + is only its text, so it keeps its font. */
 header[data-tight="1"] .modes button:not(.active, .edit-page-add), header[data-tight="1"] .modes .palette-open,
 header[data-tight="2"] .modes button:not(.edit-page-add),
-header[data-tight="4"] .modes button:not(.edit-page-add) {
+header[data-tight="4"] .modes button:not(.edit-page-add), header[data-tight="5"] .modes button:not(.edit-page-add),
+header[data-tight="6"] .modes button:not(.edit-page-add) {
   font-size: 0; letter-spacing: 0; padding: 3px 6px;
 }
 header[data-tight="1"] .modes button:not(.active) kbd, header[data-tight="1"] .modes .palette-open kbd,
-header[data-tight="2"] .modes kbd, header[data-tight="4"] .modes kbd { margin-right: 0; }
+header[data-tight="2"] .modes kbd, header[data-tight="4"] .modes kbd,
+header[data-tight="5"] .modes kbd, header[data-tight="6"] .modes kbd { margin-right: 0; }
 header[data-tight="2"] .model-pick, header[data-tight="3"] .model-pick,
-header[data-tight="4"] .model-pick { width: 96px; }
+header[data-tight="4"] .model-pick, header[data-tight="5"] .model-pick,
+header[data-tight="6"] .model-pick { width: 96px; }
 /* Under the dock-lines row, since the deck, the impaired strip and the Messages
    button hang over that one. */
-header[data-tight="3"] .modes, header[data-tight="4"] .modes { order: 1; margin-left: 0; flex-wrap: wrap; }
+header[data-tight="3"] .modes, header[data-tight="4"] .modes,
+header[data-tight="5"] .modes, header[data-tight="6"] .modes { order: 1; margin-left: 0; flex-wrap: wrap; }
+/* The pages fold: the ⌘K button alone stands for them and is the page menu. */
+header[data-tight="6"] .modes button:not(.palette-open) { display: none; }
+header[data-tight="6"] .modes .palette-open { margin-left: 0; border-left: 0; border-radius: var(--r-s); }
 /* The dock: the face, top right of the header in every mode. It is deliberately
    outside the mode grid — switching pages must never take the face away. */
 /* Pinned to the header's top right rather than laid out in it: in flow the face
@@ -231,6 +239,21 @@ header[data-tight="3"] .modes, header[data-tight="4"] .modes { order: 1; margin-
   background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
   font: var(--fs-1)/1.45 var(--mono); color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
+/* The folded controls (header.js fitHeader step 5). Dropped under its button, over the
+   page, like the shutdown label; the label sits under its own button in here since
+   there is no deck line to hang it from. The dot gets a 28px cell like its neighbours. */
+.head-more { position: relative; display: flex; }
+.head-more[hidden], .head-menu[hidden] { display: none; }
+.head-btn#head-more[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+.head-menu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 30;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: max-content; max-width: 200px;
+  padding: 6px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
+  background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
+}
+.head-menu .gpu-dot { margin: 9px; }
+.head-menu .power-wrap { flex-direction: column; align-items: flex-end; gap: 4px; }
+.head-menu .head-power-label { position: static; order: 1; white-space: normal; max-width: 180px; }
 /* The model menu reads as one more head control: same band, same 28px height,
    same border. Wider than a button because it carries a model's name, and
    capped so a long GGUF filename cannot push the mode strip out of the row:
@@ -1477,6 +1500,10 @@ body[data-edit] .edit-text { display: inline-flex; }
    picker where its "x" can no longer be clicked. */
 .modes button .edit-text-page { margin-left: 6px; padding: 0; border: 0; background: transparent; }
 body[data-edit] .modes button:not(.active) .edit-text-page { display: none; }
+/* Same reason once the header is tight: a × on every page widens the edit row, so edit
+   mode condenses like normal mode instead of taking a row of its own. A page is deleted
+   by opening it first. */
+body[data-edit] header[data-tight] .modes button:not(.active) .edit-del-page { display: none; }
 /* Edit mode's inline fields (edit.js inlineEdit), in the page's own input
    look rather than the platform's: a page's name takes its button's place in
    the strip, and a text box's two lines lie over its words, the sentence

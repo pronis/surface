@@ -23,3 +23,8 @@ scroll sideways; the up-close terminal opens fitted to the window every time.
      after opening it) and that nothing in the header overlaps; each new assertion is seen to
      fail once under a mutation; `./.conductor-check` closes OK; `../docs/surface.md` and the
      panel's `?` page describe the two steps.
+   - Built on the `worktree-agent-a8b58c155daae0e3a` branch; the `../docs/surface.md` text is
+     still to be changed in the composition root. In the 7-page gate fixture normal mode
+     reaches step 5 at 540px and step 6 at 450px (under the window's 480px floor); the real
+     reach depends on how many pages the owner has. The open menu has no outside-click or
+     Escape close yet: the header has no such pattern, and Escape belongs to the window.

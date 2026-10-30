@@ -739,12 +739,15 @@ async def claude_frames(
 
 
 async def chat_frames(
-    config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
+    config: Config, request: dict, *, agent: bool = False,
+    transport: httpx.BaseTransport | None = None,
 ) -> AsyncIterator[dict]:
     """POST one chat turn and yield its frames as `{...chunk}` or `{event, data}`.
 
     A `cloud:<purpose>` model is not a name any engine owns: it is the cockpit's way of
-    saying "this turn escalates", and it leaves by hai-context's lane instead.
+    saying "this turn escalates", and it leaves by hai-context's lane instead. `agent` is
+    the switch's position: a friend's model as an agent is the engine's turn under that
+    name, so only its model calls go to the friend; otherwise it is one completion.
     """
     picked = str(request.get("model") or "")
     if picked.startswith(CLOUD_PREFIX):
@@ -757,7 +760,7 @@ async def chat_frames(
         async for frame in local_frames(config, request, transport=transport):
             yield frame
         return
-    if picked.startswith(choices.SHARED):
+    if picked.startswith(choices.SHARED) and not agent:
         async for frame in shared_frames(config, request, transport=transport):
             yield frame
         return

@@ -3,6 +3,7 @@ shared group. Every login, host and model here is made up; the file is a temp pa
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import stat
@@ -283,7 +284,7 @@ def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_rea
     ]
     assert choices.shared_options(listed) == [
         {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared", "group": "shared",
-         "hint": "answers on ada-box's box", "modes": ["completion"]}]
+         "hint": "answers on ada-box's box", "modes": ["agent", "completion"]}]
     assert choices.shared_status(listed) == {"ada-box": "", "bo-box": "offline"}
     assert choices.shared_options([]) == []
 
@@ -380,7 +381,7 @@ async def test_only_a_listed_available_shared_model_can_be_picked(monkeypatch):
     assert gateway._pick == ""
 
     menu = await gateway.select_model(_Client(COCKPIT), {"model": ID})
-    assert menu["selected"] == ID and menu["chat"]["modes"] == ["completion"]
+    assert menu["selected"] == ID and menu["chat"]["modes"] == ["agent", "completion"]
 
 
 async def _async(value):
@@ -394,22 +395,29 @@ def _routed(monkeypatch, handler):
                         lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)}))
 
 
-async def test_a_picked_shared_model_carries_the_next_turn_through_hai_context(monkeypatch):
-    """Click to hai-context: select_model keeps the id, run_chat sends it as the turn's model,
-    chat_frames branches on the prefix, and the call is hai-context's under the surface token."""
-    gateway = Gateway(config())
+@pytest.mark.parametrize("mode", ["completion", "agent"])
+async def test_a_picked_shared_model_carries_the_next_turn_by_the_switch(monkeypatch, mode):
+    """Click to the wire. One completion is hai-context's call under the surface token; an
+    agent is the engine's turn under the friend's model name, so the engine's own tools and
+    memory run here and only its model calls leave (hai-context's shared lane)."""
+    gateway = Gateway(dataclasses.replace(config(), openjarvis="http://engine.test"))
     monkeypatch.setattr(sources, "shared_models", _listing(
         {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}))
     monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
     sent: list[httpx.Request] = []
 
-    def context(request):
+    def answer(request):
         sent.append(request)
+        if request.url.host == "engine.test":
+            chunk = {"id": "chatcmpl-1",
+                     "choices": [{"index": 0, "delta": {"content": "from ada"}}]}
+            return httpx.Response(200, text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                                  headers={"content-type": "text/event-stream"})
         return httpx.Response(200, json={
             "id": "chatcmpl-1", "choices": [{"message": {"content": "from ada"},
                                              "finish_reason": "stop"}]})
 
-    _routed(monkeypatch, context)
+    _routed(monkeypatch, answer)
     emitted: list = []
 
     async def emit(frames):
@@ -418,17 +426,23 @@ async def test_a_picked_shared_model_carries_the_next_turn_through_hai_context(m
     gateway.emit = emit
     gateway._chat = sources_chat(gateway)
     await gateway.select_model(_Client(COCKPIT), {"model": ID})
+    menu = await gateway.select_chat_mode(_Client(COCKPIT), {"mode": mode})
+    assert menu["chat"]["mode"] == mode
     await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
 
     (call,) = [r for r in sent if r.url.path == "/v1/chat/completions"]
-    assert str(call.url) == f"{sources.CONTEXT_URL}/v1/chat/completions"
-    assert call.headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    if mode == "agent":
+        assert str(call.url) == "http://engine.test/v1/chat/completions"
+        assert call.headers.get("authorization") != f"Bearer {SURFACE_TOKEN}"
+    else:
+        assert str(call.url) == f"{sources.CONTEXT_URL}/v1/chat/completions"
+        assert call.headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
     assert json.loads(call.content)["model"] == ID
     assert "from ada" in json.dumps(emitted)
 
 
 def sources_chat(gateway):
-    return lambda request: sources.chat_frames(gateway.config, request)
+    return lambda request, **kw: sources.chat_frames(gateway.config, request, **kw)
 
 
 @pytest.mark.parametrize(("status", "code", "said"), [

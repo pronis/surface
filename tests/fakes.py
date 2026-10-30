@@ -37,7 +37,7 @@ def chunk(chunk_id: str, *, content: str | None = None, finish: str | None = Non
 def chat_source(frames: list[dict]):
     """A `ChatRunner` yielding a canned turn."""
 
-    async def run(request: dict) -> AsyncIterator[dict]:
+    async def run(request: dict, **_) -> AsyncIterator[dict]:
         for frame in frames:
             yield frame
 

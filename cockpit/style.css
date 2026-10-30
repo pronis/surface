@@ -1477,6 +1477,10 @@ body[data-edit] .edit-text { display: inline-flex; }
    picker where its "x" can no longer be clicked. */
 .modes button .edit-text-page { margin-left: 6px; padding: 0; border: 0; background: transparent; }
 body[data-edit] .modes button:not(.active) .edit-text-page { display: none; }
+/* Same reason once the header is tight: a × on every page widens the edit row, so edit
+   mode condenses like normal mode instead of taking a row of its own. A page is deleted
+   by opening it first. */
+body[data-edit] header[data-tight] .modes button:not(.active) .edit-del-page { display: none; }
 /* Edit mode's inline fields (edit.js inlineEdit), in the page's own input
    look rather than the platform's: a page's name takes its button's place in
    the strip, and a text box's two lines lie over its words, the sentence

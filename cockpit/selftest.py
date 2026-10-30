@@ -276,7 +276,7 @@ SETUP_OWN = {"on": False, "other": None}
 # before it grades the button with no tailnet partner around.
 #: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
 #: changed by sharing.set the way the real handler would; every login and host is made up.
-_USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4}
+_USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searches": 3}
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
@@ -4467,7 +4467,7 @@ def main() -> int:
                      " [r.dataset.login, r.textContent])")
         rows = until(lambda: cdp.evaluate(guests_js), bool, 5)
         if [r[0] for r in rows] != ["ada@example.test", "bo@example.test"] \
-                or "today 1,000 tokens, 4 requests" not in rows[0][1] \
+                or "today 1,000 tokens, 4 requests, 3 searches" not in rows[0][1] \
                 or "30 days 1,000 tokens, 40 requests" not in rows[0][1] \
                 or "cap 800 tokens a day" not in rows[1][1] \
                 or "tailnet: admitted on 18710" not in rows[0][1] \

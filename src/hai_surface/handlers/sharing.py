@@ -44,7 +44,7 @@ LIMITS = {
     "max_body_bytes": (4 * 1024 * 1024, 256 * 1024 * 1024),
     "requests_per_login": (1, 64),
 }
-_EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0}
+_EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "searches": 0}
 #: The friends' boxes this one uses, hai-context's `remotes.json` (its remotes.py reads it).
 DEFAULT_REMOTES_FILE = "~/.config/hai/remotes.json"
 #: hai-context's rules for an entry (remotes.py NAME, TAILNET_HOST): one it would skip is

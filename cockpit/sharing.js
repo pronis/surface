@@ -49,7 +49,7 @@ const TAILNET_LINE = {
 
 const tokens = (n) => Number(n || 0).toLocaleString();
 const counts = (c) => `${tokens((c?.prompt_tokens || 0) + (c?.completion_tokens || 0))} tokens, `
-  + `${tokens(c?.requests)} requests`;
+  + `${tokens(c?.requests)} requests, ${tokens(c?.searches)} searches`;
 
 function say(text) {
   $("sharing-note").textContent = text || "";

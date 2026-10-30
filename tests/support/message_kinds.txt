@@ -8,6 +8,8 @@ chat
 chat.mode
 coding.list
 coding.run
+compact
+compact.set
 dial
 dnd.set
 held.answer

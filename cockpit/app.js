@@ -122,6 +122,8 @@ useLink(createLink({
     link.send({ type: "policy" });
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
     link.send({ type: "jobs" });
+    // The terminal heading's self-compact threshold (terminal.js), same treatment.
+    link.send({ type: "compact" });
     // The Inbox's threads and the owner's picks; inbox.changed asks again.
     link.send({ type: "inbox" });
     // Whether install.sh ever finished here — asked on open, and again from
@@ -143,6 +145,10 @@ useLink(createLink({
     noticesSeen();
   },
 }));
+
+// The terminal heading's self-compact switch and number (terminal.js), a classic
+// script with no socket of its own; the answer comes back as `hai:compact`.
+window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
 
 function handle(ev) {
   switch (ev.type) {
@@ -334,6 +340,8 @@ function custom(ev) {
     loadReplay(value.sessionId, value.events || []);
   } else if (ev.name === "transcript.list") {
     transcriptList(value);
+  } else if (ev.name === "compact.state") {
+    document.dispatchEvent(new CustomEvent("hai:compact", { detail: value }));
   } else if (ev.name === "transcript.saved") {
     transcriptSaved(value);
   } else if (ev.name === "transcript.deleted") {

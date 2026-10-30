@@ -1281,13 +1281,25 @@ async def test_a_past_morning_leaves_the_mail_out(monkeypatch):
     assert seen == [{"past": date(2026, 10, 7)}]
 
 
+async def test_the_self_compact_setting_round_trips_over_the_socket():
+    asked = await ask_over_the_socket({"type": "compact"})
+    assert asked["value"] == {"on": True, "tokens": 170_000}
+    answer = await ask_over_the_socket({"type": "compact.set", "on": False, "tokens": 180_000})
+    assert (answer["name"], answer["value"]) == ("compact.state", {"on": False, "tokens": 180_000})
+    asked = await ask_over_the_socket({"type": "compact"})
+    assert asked["value"] == {"on": False, "tokens": 180_000}
+    refused = await ask_over_the_socket({"type": "compact.set", "on": True, "tokens": "lots"})
+    assert "whole number" in refused["value"]["error"]
+
+
 # ---- the handler table: one place for who may send what -------------------------------
 
 
 # What a handler guarded with `principal != COCKPIT` before the table: pinned by name,
 # because a kind demoted to `OWNER` would otherwise just drop out of the enumeration.
 GUARDED = (
-    "brief", "brief.edit", "brief.model", "cap", "chat.mode", "day", "dial", "dnd.set",
+    "brief", "brief.edit", "brief.model", "cap", "chat.mode", "compact.set", "day", "dial",
+    "dnd.set",
     "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.start", "jobs.stop",
     "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",

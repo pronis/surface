@@ -213,6 +213,8 @@ TRANSCRIPT_LIST_ASKS: list[dict] = []
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
+#: The terminal heading's self-compact setting, as the fake gateway keeps it.
+COMPACT: dict = {"on": True, "tokens": 170_000}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: The terminal row's save button beside stop, and the past session's saved star.
@@ -1555,6 +1557,12 @@ class Handler(BaseHTTPRequestHandler):
                     [sid] if message.get("on") is not False else [])
                 reply = {"type": "CUSTOM", "name": "transcript.saved",
                          "value": {"saved": list(TRANSCRIPT_SAVED)}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("compact", "compact.set"):
+                if message["type"] == "compact.set":
+                    COMPACT.update(on=message.get("on") is not False, tokens=message.get("tokens"))
+                reply = {"type": "CUSTOM", "name": "compact.state", "value": dict(COMPACT)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript.delete":
@@ -6338,6 +6346,44 @@ def main() -> int:
                     ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
+
+                # Left of the maximise button, the self-compact switch and number:
+                # a click on the word switches it off and greys the number out, a
+                # second puts it back, and a typed number is sent in tokens.
+                compact_probe = (
+                    "(() => { const w = document.getElementById('terminal-compact-on'),"
+                    " k = document.getElementById('terminal-compact-k'),"
+                    " m = document.getElementById('terminal-max').getBoundingClientRect(),"
+                    " r = w.getBoundingClientRect(), n = k.getBoundingClientRect();"
+                    " return {shown: !w.closest('[hidden]') && r.width > 0, x: r.x + r.width / 2,"
+                    " y: r.y + r.height / 2, on: w.getAttribute('aria-pressed'),"
+                    " disabled: k.disabled, value: k.value,"
+                    " left: r.right <= n.left && n.right <= m.left,"
+                    " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
+                    " === w}; })()")
+                shown = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
+                if not (shown["shown"] and shown["left"] and shown["hit"]
+                        and shown["on"] == "true" and not shown["disabled"]
+                        and shown["value"] == "170"):
+                    return fail(f"the self-compact switch is not on at 170k left of the "
+                                f"maximise button: {shown}")
+                cdp.click(shown["x"], shown["y"])
+                off = until(lambda e=compact_probe: cdp.evaluate(e),
+                            lambda v: v["on"] == "false", 5)
+                if off["on"] != "false" or not off["disabled"] or COMPACT["on"]:
+                    return fail(f"clicking the self-compact word did not switch it off: "
+                                f"{off} {COMPACT}")
+                cdp.click(off["x"], off["y"])
+                on = until(lambda e=compact_probe: cdp.evaluate(e),
+                           lambda v: v["on"] == "true", 5)
+                if on["disabled"] or not COMPACT["on"]:
+                    return fail(f"a second click did not switch self-compaction back on: "
+                                f"{on} {COMPACT}")
+                cdp.evaluate("(() => { const k = document.getElementById('terminal-compact-k');"
+                             " k.value = '150'; k.dispatchEvent(new Event('change')); })()")
+                until(lambda: COMPACT["tokens"], lambda t: t == 150_000, 5)
+                if COMPACT["tokens"] != 150_000:
+                    return fail(f"typing 150 did not set the threshold to 150000 tokens: {COMPACT}")
 
                 # Up close: the maximise button floats the panel over the page
                 # and xterm refits into it; the same button puts it back.

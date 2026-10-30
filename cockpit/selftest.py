@@ -7751,8 +7751,8 @@ def main() -> int:
         # window without an activation token: the window is asked to (kwin.py).
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
-        # Stands in for the terminal panel's launcher: no notice row starts a Claude,
-        # with a target or without one.
+        # Stands in for the terminal panel's launcher: a row with a target must not
+        # start a Claude, and only an HAI OS notice with none may.
         cdp.evaluate("window.__asked = []; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -7772,26 +7772,49 @@ def main() -> int:
 
         if cdp.evaluate("window.__asked") != []:
             return fail("a row that already had a target started a Claude Code tab")
-        # A notice that leads nowhere (a background job's, like a held bridge update)
-        # does nothing on a double-click: no tooltip promises it, no Claude starts.
+        # Another app's notice, a quiet HAI OS report and a low one lead nowhere: a
+        # double-click does nothing, and no tooltip promises it.
+        for i, value in enumerate([
+                {"app": "Spotify", "summary": "Now playing"},
+                {"app": "HAI OS", "summary": "research wrote a page", "quiet": True},
+                {"app": "HAI OS", "summary": "git sync: hai-os merged", "importance": 0}]):
+            mark = f"nowhere-{i}"
+            value["body"] = mark
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": value}).encode(), mask=False)
+            find = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                    f".find(li => li.textContent.includes({json.dumps(mark)}))")
+            until(lambda: cdp.evaluate(f"!!{find}"), bool, 5)
+            bare = cdp.evaluate(f"(() => {{ const li = {find}; li.dispatchEvent("
+                                "new MouseEvent('dblclick', { bubbles: true }));"
+                                " return { title: li.title || li.dataset.tip || '',"
+                                " to: li.classList.contains('to-terminal') }; })()")
+            time.sleep(0.3)
+            asked = cdp.evaluate("window.__asked")
+            if bare["title"] or bare["to"] or asked != []:
+                return fail(f"{value['summary']!r}'s double-click did something: {bare} {asked}")
+        # A notice that leads nowhere (a background job's, like a held bridge update) asks
+        # Claude: new tab in the composition root, the notice typed in but not sent.
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
                        "body": "The diff was too large to review in one pass.",
                        "importance": 1}}
         ).encode(), mask=False)
-        find = ("[...document.querySelectorAll('#stream .kind-notice')]"
-                ".find(li => li.textContent.includes('signal bridge update v0.2610.0'))")
-        until(lambda: cdp.evaluate(f"!!{find}"), bool, 5)
-        bare = cdp.evaluate(f"(() => {{ const li = {find}; li.dispatchEvent("
-                            "new MouseEvent('dblclick', { bubbles: true }));"
-                            " return { title: li.title || li.dataset.tip || '',"
-                            " to: li.classList.contains('to-terminal'),"
-                            " mode: document.body.dataset.mode }; })()")
-        time.sleep(0.5)
-        asked = cdp.evaluate("window.__asked")
-        if bare["title"] or bare["to"] or asked != []:
-            return fail(f"a target-less notice's double-click did something: {bare} {asked}")
+        row = '#stream .kind-notice[title="Double-click to ask Claude about it"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
+        if not cdp.evaluate(
+                f"document.querySelector({json.dumps(row)}).classList.contains('to-terminal')"):
+            return fail("a target-less notice row did not get the to-terminal class")
+        cdp.evaluate(dblclick_row(row))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        ask = asked and asked[0]
+        if not ask or ask[0] != "claude" or ask[1].get("cd") != "@hai-os" \
+                or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
+                or "too large to review" not in ask[1]["prefill"] \
+                or "background/" not in ask[1]["prefill"]:
+            return fail(f"a target-less notice's double-click did not ask Claude about it: {asked}")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.

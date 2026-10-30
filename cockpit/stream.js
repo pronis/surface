@@ -242,7 +242,8 @@ function askAbout(value, timestamp) {
 
 /** What a row leads to: its terminal, Messages on its message, its app's own
     action, its web link (the window hands it to the browser), the panel its
-    kind belongs to, or a new Claude Code about the notice. A row's double-click and its card. */
+    kind belongs to, or a new Claude Code about an HAI OS notice. Any other
+    notice leads nowhere. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
@@ -411,9 +412,11 @@ export function notificationRead(value, ev) {
   } else if (!value.terminal && value.open) {
     row._open = value.open;
     row.title = "Double-click to open it";
-  } else if (!row.title) {
+  } else if (!row.title && value.app === "HAI OS" && !value.quiet && rank > 0) {
     // Nowhere to lead: the notice itself goes to a new Claude Code, typed into
-    // its input box and left for the owner to read and send (openRow).
+    // its input box and left for the owner to read and send (openRow). Only HAI
+    // OS's own condition notices: another app's, a quiet report or a low one
+    // (a merge done) is nothing for Claude to look into.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask Claude about it";
   }

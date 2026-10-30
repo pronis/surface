@@ -309,9 +309,9 @@ def main(argv=None):
     # `win.resize()` call: `set_resizable(False)` makes GTK pin the WM size
     # hints' min and max to the current size, and a WM honours those hints
     # over a `begin_resize_drag` request — the edit-mode grip would ask and
-    # be silently clamped straight back. Nothing else here gives the WM a way
-    # to resize the window (it is undecorated, so there are no border handles
-    # to grab), so this widens nothing outside the grip's own gesture.
+    # be silently clamped straight back. `Placement.pin` pins them itself at
+    # rest, so KWin never snaps the window into a tile, and `unpin` lifts the
+    # pin for the grip's own gesture alone.
     win.set_resizable(True)
     win.set_skip_taskbar_hint(True)
     win.set_skip_pager_hint(True)
@@ -692,6 +692,9 @@ def main(argv=None):
             # grip's own message (below), never by where the press landed.
             press.update(x=event.x_root, y=event.y_root, armed=True,
                          drag=on_orb(event), resize=False)
+            # Pinned again after the grip's gesture left it unpinned, before
+            # anything else (KWin's own Meta+drag included) can move it.
+            placement.pin(ui["size"])
         elif event.button == 3:
             # On the closed orb a right click switches the small and the normal orb;
             # anywhere in the cockpit it closes back to the orb.
@@ -719,6 +722,7 @@ def main(argv=None):
         press["armed"] = False
         if press["resize"]:
             press["resize"] = False
+            placement.unpin()
             # SOUTH_WEST: the grip sits at the bottom-left, and the corner
             # this window is anchored from — the top-right — must not move
             # under a resize the way it would if the WM picked any other edge.

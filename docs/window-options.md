@@ -50,6 +50,13 @@ immediately and needs no restart. (A saved `still`, from the retired "Orb stays
 put" option, is ignored: a drag already snaps back on Hyprland and nothing else
 moved the orb, so it did almost nothing.)
 
+## Moving the window
+
+Drag the orb, or the cockpit's header, to move the window. Dropped against a
+screen edge or corner on KDE, it stays the size it was: it never snaps into half
+or a quarter of the screen, and never fills the screen when dropped at the top.
+Only the cockpit's resize grip, in edit mode, changes its size.
+
 ## Getting a hidden window back
 
 A hidden window has no pixels left to click, so it comes back in several ways;

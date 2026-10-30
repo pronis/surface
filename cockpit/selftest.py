@@ -2972,16 +2972,17 @@ def main() -> int:
             return fail(f"the layout was not the first thing the page asked the gateway: {typed}")
 
         # A page is drawn where its document says, and stays there through the
-        # refit that follows a page switch a frame later: Setup leaves a
-        # hole left of Trust, and a refit that repacks the grid (GridStack
-        # compacts on any maxRow it is handed) slides Trust into it. In edit
-        # mode that repacked page is what gets saved.
-        cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click()")
+        # refit that follows a page switch a frame later: Research leaves a
+        # hole under Memory, and a refit that repacks the grid (GridStack
+        # compacts on any maxRow it is handed) slides a panel into it. In edit
+        # mode that repacked page is what gets saved. Research, not Setup: Setup
+        # is a long page (rows 0, scrolled), and this leg is about a fitted one.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"research\"]').click()")
         time.sleep(0.5)  # past the two animation frames showPage waits to refit
         # Under load the header's last refit landed past 3s, every panel 3px low (2026-10-23).
         placed = until(lambda: cdp.evaluate(PLACEMENT), lambda p: p and p["off"] == [], 20)
         if not placed or placed["off"] != []:
-            return fail(f"Setup's panels are not where its document puts them: "
+            return fail(f"Research's panels are not where its document puts them: "
                         f"{placed and placed['off']}")
         # GridStack's layout cost is paid only in edit mode (layout.js
         # setEditing): outside it, CSS places the page. Entering starts one and
@@ -2994,13 +2995,13 @@ def main() -> int:
         editing = until(lambda: cdp.evaluate(PLACEMENT),
                         lambda p: p["gs"] and p["off"] == [], 3)
         if not editing["gs"] or editing["off"] != []:
-            return fail(f"entering edit mode did not hand Setup to GridStack in place: {editing}")
+            return fail(f"entering edit mode did not hand Research to GridStack in place: {editing}")
         # A panel stretched into edit mode's tail and back, the way the owner
         # resizes while scrolled down, grows a fitted page's rows for as long
-        # as it is there; left grown, Setup was squeezed into the top of the
+        # as it is there; left grown, a fitted page was squeezed into the top of the
         # window after edit mode closed (rows 16, deepest panel at 11).
         excursion = cdp.evaluate("""(() => {
-          const page = window.HaiLayout.pages.find((p) => p.id === "setup");
+          const page = window.HaiLayout.pages.find((p) => p.id === "research");
           const it = page.items.find((i) => i.y + i.h === page.rows);
           const el = document.querySelector(`[data-surface="${it.surface}"]`);
           const g = document.getElementById("grid").gridstack, before = page.rows;
@@ -3011,7 +3012,7 @@ def main() -> int:
         })()""")
         rows_before = excursion["before"]
         if excursion["grown"] != rows_before + 5 or excursion["after"] != rows_before:
-            return fail(f"a panel stretched into the tail and back left Setup's rows changed: "
+            return fail(f"a panel stretched into the tail and back left Research's rows changed: "
                         f"{excursion}")
         # The stretch animated #grid's height; leaving mid-animation reads the
         # panels 3px off where they come to rest.
@@ -3031,7 +3032,7 @@ def main() -> int:
         if left["gs"]:
             return fail("GridStack is still running after leaving edit mode")
         if not back_in_place(left):
-            return fail(f"leaving edit mode moved Setup's panels: "
+            return fail(f"leaving edit mode moved Research's panels: "
                         f"{placed['rects']} -> {left['rects']}")
         # Leaving edit mode saves the document (edit.js persistNow); drained
         # here so the save leg below reads only the frame it sends itself.
@@ -4441,9 +4442,15 @@ def main() -> int:
         pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
         until(lambda: cdp.evaluate("document.querySelector('#model-select').value"),
               lambda v: v == "local:/m/Nemotron-4B.gguf", 5)
-        # The Sharing page: the panel reads what the gateway sent, each control leaves as the
-        # message that owns it, and the Trust panel says who the model is lent to.
-        cdp.evaluate("document.querySelector('#modes button[data-mode=sharing]').click()")
+        # The Sharing panel sits at the bottom of Setup, a long page you scroll down: the panel
+        # reads what the gateway sent, each control leaves as the message that owns it, and the
+        # Trust panel says who the model is lent to.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=setup]').click()")
+        cdp.evaluate("document.querySelector('[data-surface=sharing]').scrollIntoView()")
+        scrolled = until(lambda: cdp.evaluate("document.querySelector('main').scrollTop"),
+                         lambda v: v > 0, 5)
+        if not scrolled:
+            return fail("Setup did not scroll down to the Sharing panel")
         guests_js = ("[...document.querySelectorAll('#sharing-guests .sharing-guest')].map(r =>"
                      " [r.dataset.login, r.textContent])")
         rows = until(lambda: cdp.evaluate(guests_js), bool, 5)
@@ -4524,7 +4531,11 @@ def main() -> int:
         # Cards and the setup popup float over the page; the pictures are of the panels.
         cdp.evaluate("document.querySelectorAll('#setup, .approval').forEach("
                      "e => e.style.visibility = 'hidden')")
-        for name, query in (("panel", "[data-surface=sharing]"), ("trust", "[data-surface=trust]")):
+        # Trust lives on Coding, the Sharing panel on Setup; the panel goes last, so the overlap
+        # check below still reads it on screen.
+        for name, query, mode in (("trust", "[data-surface=trust]", "coding"),
+                                  ("panel", "[data-surface=sharing]", "setup")):
+            cdp.evaluate(f"document.querySelector('#modes button[data-mode={mode}]').click()")
             cdp.evaluate(f"document.querySelector('{query}').scrollIntoView()")
             region = cdp.evaluate(
                 "(() => { const r = document.querySelector('" + query
@@ -5734,7 +5745,7 @@ def main() -> int:
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
-        if strip != ["morning", "board", "setup", "coding", "research", "cockpit", "sharing",
+        if strip != ["morning", "board", "setup", "coding", "research", "cockpit",
                      "prospects"]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)

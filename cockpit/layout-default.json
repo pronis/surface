@@ -51,8 +51,8 @@
     {
       "id": "setup",
       "title": "Setup",
-      "rows": 11,
-      "cellHeight": 48,
+      "rows": 0,
+      "cellHeight": 60,
       "items": [
         {
           "surface": "jobs",
@@ -109,6 +109,13 @@
           "y": 7,
           "w": 3,
           "h": 4
+        },
+        {
+          "surface": "sharing",
+          "x": 0,
+          "y": 11,
+          "w": 12,
+          "h": 9
         }
       ],
       "description": "The machinery behind the agents: background jobs, approvals, the senses, the gateway, the audit trail and the coding lane."
@@ -265,29 +272,6 @@
         }
       ],
       "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
-    },
-    {
-      "id": "sharing",
-      "title": "Sharing",
-      "rows": 12,
-      "cellHeight": 38,
-      "items": [
-        {
-          "surface": "sharing",
-          "x": 0,
-          "y": 0,
-          "w": 7,
-          "h": 12
-        },
-        {
-          "surface": "trust",
-          "x": 7,
-          "y": 0,
-          "w": 5,
-          "h": 12
-        }
-      ],
-      "description": "Lending your model to friends on the tailnet: who may use it, how much each used, and what that does to your own budget."
     },
     {
       "id": "prospects",

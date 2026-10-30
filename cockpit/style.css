@@ -1380,6 +1380,10 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   text-transform: none; letter-spacing: 0; max-width: 28ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* A crowded row shrinks its tabs down to about eight letters each before it
+   starts scrolling sideways: border-box, so the floor is 10ch (eight letters
+   and the ellipsis) plus padding, border and the state dot. */
+.terminal-panel .launchers.tabs > button { flex-shrink: 1; min-width: calc(10ch + 33px); }
 /* What the agent in a tab is doing, from its hooks (hai-os
    machine/policy/pane_state.sh): working sits violet, waiting on the owner
    glows amber, done sits green. No state, no dot. Only waiting is lit,

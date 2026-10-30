@@ -3017,8 +3017,10 @@ def main() -> int:
                  "value": {"app": f"app{level}", "summary": f"level {level}", "body": "",
                            "importance": level, "id": 100 + level,
                            # app2 is a messenger's (translate.is_message): a bubble,
-                           # and its app takes a click (dbus_daemon.invoke_default).
-                           **({"message": True, "action": "default"} if level == 2 else {})}}
+                           # and its app takes a click (dbus_daemon.invoke_default);
+                           # app1 is work (translate.is_work): a briefcase.
+                           **({"message": True, "action": "default"} if level == 2 else {}),
+                           **({"message": True, "work": True} if level == 1 else {})}}
             ).encode(), mask=False)
         marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
         if not marks or len(marks["notice"]) != 4:
@@ -3030,7 +3032,7 @@ def main() -> int:
                 or by_level["2"]["color"] != marks["approval"]
                 or "for you" not in by_level["3"]["label"]
                 or not by_level["2"]["label"].startswith("message")
-                or not by_level["1"]["label"].startswith("notification")):
+                or not by_level["1"]["label"].startswith("work message")):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
         # The toggles beside the sort, one per kind and each on its own: with
         # the others off only that kind stays, plus the rows no toggle owns
@@ -3039,7 +3041,8 @@ def main() -> int:
                  ".map(r => r.dataset.kind)"
                  ".concat([document.getElementById('stream-count').textContent])")
         kinds = ("(() => { const own = ['run', 'step', 'tool', 'say', 'approval'];"
-                 " const cat = r => r.dataset.notice === 'message' ? 'messages'"
+                 " const cat = r => r.dataset.notice === 'work' ? 'work'"
+                 " : r.dataset.notice === 'message' ? 'messages'"
                  " : r.dataset.notice === 'terminal' || own.includes(r.dataset.kind) ? 'agents'"
                  " : r.dataset.kind === 'notice' ? 'notices' : 'other';"
                  " const v = [...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility());"
@@ -3053,17 +3056,17 @@ def main() -> int:
         pills = cdp.evaluate("[...document.querySelectorAll('#stream-filter button')].map(b =>"
                              " [!!b.querySelector('svg'), b.textContent.trim(), b.getAttribute('aria-label'),"
                              " b.getAttribute('aria-pressed')])")
-        if pills != [[True, "", n, "true"] for n in ("messages", "notices", "agents")]:
-            return fail(f"the Activity toggles are not three lit icons: {pills}")
+        if pills != [[True, "", n, "true"] for n in ("work", "messages", "notices", "agents")]:
+            return fail(f"the Activity toggles are not four lit icons: {pills}")
         start = cdp.evaluate(kinds)
-        if not start or start["cats"][:3] != ["agents", "messages", "notices"]:
+        if not start or not {"agents", "messages", "notices", "work"} <= set(start["cats"]):
             return fail(f"the fixture lacks a row of each kind to toggle: {start}")
 
         def only(name):
             want = sorted({name} | ({"other"} & set(start["cats"])))
             return lambda v: v and v["cats"] == want and v["on"] == [name] and v["count"] == str(v["n"])
 
-        for name in ("notices", "agents"):
+        for name in ("work", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
         got = until(lambda: cdp.evaluate(kinds), only("messages"), 5)
         if not only("messages")(got):
@@ -3073,7 +3076,7 @@ def main() -> int:
         filter_on = ("[document.body.dataset.mode, [...document.querySelectorAll('#stream-filter button')]"
                      ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)]")
         mode_btn = "document.querySelector('#modes button[data-mode=\"{}\"]').click()"
-        for mode, want in (("coding", ["messages", "notices", "agents"]), ("cockpit", ["messages"])):
+        for mode, want in (("coding", ["work", "messages", "notices", "agents"]), ("cockpit", ["messages"])):
             cdp.evaluate(mode_btn.format(mode))
             seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
             if seen != [mode, want]:
@@ -3088,7 +3091,12 @@ def main() -> int:
         got = until(lambda: cdp.evaluate(kinds), only("agents"), 5)
         if not only("agents")(got) or not {"run", "tool"} <= set(got["kinds"]):
             return fail(f"agents alone did not leave the agents' rows: {got}")
-        for name in ("messages", "notices"):
+        cdp.evaluate(toggle.format("agents"))
+        cdp.evaluate(toggle.format("work"))
+        got = until(lambda: cdp.evaluate(kinds), only("work"), 5)
+        if not only("work")(got):
+            return fail(f"work alone did not leave the work messages: {got}")
+        for name in ("messages", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
         if until(lambda: cdp.evaluate(shown), lambda v: v == everything, 5) != everything:
             return fail("the toggles did not come back to every row")

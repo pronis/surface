@@ -76,6 +76,10 @@ def _preview(value: Any) -> str:
 # browser puts at the top of the body. HAI_MESSAGING_APPS replaces the list.
 MESSAGING = ("whatsapp", "signal", "telegram", "zapzap", "element", "discord",
              "messenger", "messages", "slack", "teams")
+# Work, matched the same way, and by the sender a Matrix bridge gives a message:
+# the cockpit lists it apart from the rest, and the owner's favourites file can let
+# it through do not disturb (favorites.passes). HAI_WORK_APPS replaces the list.
+WORK = ("slack",)
 # A mail client, matched the same way. Its notices get only their Activity line
 # (`quiet`). HAI_MAIL_APPS replaces the list.
 MAIL = ("thunderbird", "mail.google.com", "gmail", "outlook", "evolution", "kmail",
@@ -106,17 +110,28 @@ def importance(app: str, summary: str, body: str, urgency: int) -> int:
     return 2 if _SENDER.match(text) else 3
 
 
+def _apps(env: str, default: tuple[str, ...]) -> list[str] | tuple[str, ...]:
+    names = os.environ.get(env)
+    return [a.strip().lower() for a in names.split(",") if a.strip()] if names else default
+
+
 def _matches(app: str, body: str, env: str, default: tuple[str, ...]) -> bool:
     origin = _ORIGIN.match(body or "")
-    names = os.environ.get(env)
-    apps = [a.strip().lower() for a in names.split(",") if a.strip()] if names else default
     where = f"{app} {origin.group(1) if origin else ''}".lower()
-    return any(a in where for a in apps)
+    return any(a in where for a in _apps(env, default))
 
 
 def is_message(app: str, body: str) -> bool:
     """Whether a notification comes from a messenger (MESSAGING), by app or web origin."""
     return _matches(app, body, "HAI_MESSAGING_APPS", MESSAGING)
+
+
+def is_work(app: str, body: str, sender: str = "") -> bool:
+    """Whether a notification is work (WORK): the app's own notice or web origin, or
+    a message its Matrix bridge relayed, whose sender's localpart starts with the
+    network (`slack_…`, gateway `announce_message`)."""
+    return (_matches(app, body, "HAI_WORK_APPS", WORK)
+            or any(sender.startswith(f"{a}_") for a in _apps("HAI_WORK_APPS", WORK)))
 
 
 def is_mail(app: str, body: str) -> bool:
@@ -258,6 +273,9 @@ class Translator:
             # A messenger's notice: the cockpit marks it with a bubble and can list it alone.
             if is_message(value["app"], value["body"]):
                 value["message"] = True
+            # Work (WORK), listed on its own and able to lift do not disturb.
+            if is_work(value["app"], value["body"], str(data.get("sender") or "")):
+                value["work"] = True
             # No popup and no orange line, only the Activity row: mail, and a
             # Messages notice the gateway marked (a group, `announce_message`).
             if data.get("quiet") or is_mail(value["app"], value["body"]):

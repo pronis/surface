@@ -93,7 +93,42 @@ async def test_a_favourite_still_pops_up_through_it_and_a_group_stays_quiet():
     assert (await told(gw._announce("Ana", "build done")))["value"]["quiet"] is True
 
 
-@pytest.mark.parametrize("text", [None, "{not json", "{}", '{"matrix": ["signal_ana"]}'])
+async def test_work_gets_through_only_when_the_favourites_file_names_it():
+    gw = Gateway(config())
+    cockpit = _Client(COCKPIT)
+    gw._clients.add(cockpit)
+    await gw.set_dnd(cockpit, True)
+
+    async def told(announce) -> dict:
+        while not cockpit.queue.empty():
+            cockpit.queue.get_nowait()
+        await announce
+        return cockpit.queue.get_nowait()
+
+    slack = lambda: inbox_area.announce_message(gw, "slack_u1", "Ana", "hi", "$w1")  # noqa: E731
+    got = await told(slack())
+    assert got["value"]["work"] is True and got["value"]["quiet"] is True
+    favorites.path().write_text(json.dumps({"classes": ["work"]}))
+    got = await told(slack())
+    assert got["value"]["work"] is True and "quiet" not in got["value"]
+    # The Slack app's own notice too; a personal message still waits.
+    assert "quiet" not in (await told(gw._announce("Ana", "hi", app_name="Slack")))["value"]
+    got = await told(inbox_area.announce_message(gw, "signal_bob", "Bob", "hi", "$w2"))
+    assert got["value"]["quiet"] is True and "work" not in got["value"]
+    # A work group the owner left on mentions stays quiet, as a favourite's would.
+    got = await told(inbox_area.announce_message(gw, "slack_u1", "#eng", "Ana: hi", "$w3", "", True))
+    assert got["value"]["quiet"] is True
+
+
+@pytest.mark.parametrize("text", ['{"classes": "work"}', '{"classes": ["fun"]}', "[]"])
+def test_a_broken_classes_list_lets_no_kind_through(text, caplog):
+    favorites.path().write_text(text)
+    assert favorites.classes() == frozenset() and not favorites.passes({"work": True})
+    assert any(r.levelname == "ERROR" for r in caplog.records)
+
+
+# Both keys are optional now (`classes` came later), so "{}" is a valid empty file.
+@pytest.mark.parametrize("text", [None, "{not json", '"x"', '{"matrix": ["signal_ana"]}'])
 def test_no_file_or_a_broken_one_means_no_favourites(text, caplog):
     if text is not None:
         favorites.path().write_text(text)

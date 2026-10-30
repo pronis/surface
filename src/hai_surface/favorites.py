@@ -6,9 +6,12 @@ disturb: a favourite writing in a group the owner has not set to All Messages st
 quiet, as it would with do not disturb off (`matrix_notify.quiet`).
 
 Who they are is the owner's, never the repository's: `path()` on this box,
-`{"matrix": {"<sender localpart>": "<who, for the owner to read>"}}`, the localpart
-as `matrix_notify.localpart` gives it (`whatsapp_lid-…`, `signal_…`, `slack_…`). It
-is read on every notice, so an edit needs no restart. No file means no favourites.
+`{"matrix": {"<sender localpart>": "<who, for the owner to read>"}, "classes": ["work"]}`,
+the localpart as `matrix_notify.localpart` gives it (`whatsapp_lid-…`, `signal_…`,
+`slack_…`). `classes` names kinds of notice that get through whoever sent them;
+`work` is the only one (`translate.is_work`: Slack, its app or its bridge). Either key
+may be left out. It is read on every notice, so an edit needs no restart. No file
+means no favourites.
 """
 
 from __future__ import annotations
@@ -27,23 +30,50 @@ def path() -> Path:
                 or Path.home() / ".config/hai/favorites.json")
 
 
-def read() -> frozenset[str]:
-    """The favourites' localparts. A file that cannot be read is logged as an error and
-    gives none: every notice is then quiet under do not disturb, as it was before
+# The kinds of notice `classes` may name, each the flag `translate` sets on its value.
+CLASSES = ("work",)
+
+
+def _load() -> dict:
+    """The file's object; a file that cannot be read is logged as an error and gives
+    none: every notice is then quiet under do not disturb, as it was before
     favourites existed, rather than the notice being lost to a raise."""
     try:
-        matrix = json.loads(path().read_text(encoding="utf-8"))["matrix"]
+        data = json.loads(path().read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return frozenset()
-    except (OSError, ValueError, KeyError, TypeError) as err:
+        return {}
+    except (OSError, ValueError) as err:
         logger.error("favourites: %s unreadable (%s); nobody gets through", path(), err)
-        return frozenset()
+        return {}
+    if not isinstance(data, dict):
+        logger.error("favourites: %s must be an object", path())
+        return {}
+    return data
+
+
+def read() -> frozenset[str]:
+    """The favourites' localparts."""
+    matrix = _load().get("matrix", {})
     if not isinstance(matrix, dict) or not all(isinstance(k, str) for k in matrix):
         logger.error("favourites: %s 'matrix' must map localparts to names", path())
         return frozenset()
     return frozenset(matrix)
 
 
+def classes() -> frozenset[str]:
+    """The kinds of notice that get through do not disturb (CLASSES)."""
+    named = _load().get("classes", [])
+    if not isinstance(named, list) or not all(c in CLASSES for c in named):
+        logger.error("favourites: %s 'classes' must list some of %s", path(), CLASSES)
+        return frozenset()
+    return frozenset(named)
+
+
 def favorite(sender: str) -> bool:
     """Whether a Messages notice's sender (a localpart) is a favourite's."""
     return bool(sender) and sender in read()
+
+
+def passes(value: dict) -> bool:
+    """Whether a notification's value is of a kind `classes` lets through."""
+    return any(value.get(c) is True for c in classes())

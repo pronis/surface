@@ -135,14 +135,14 @@ async def announce_message(gw, who: str, summary: str, body: str,
     Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too.
     `quiet` (a group, `matrix_notify.quiet`) leaves it at its Activity row."""
     data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1,
-            "quiet": quiet}
+            "quiet": quiet, "sender": who}
     if path:
         data["cinny"] = path
     events = gw.translator.bus({"type": "notification", "data": data})
     if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
         plain = gw.translator.bus({"type": "notification", "data": {
             "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
-            "urgency": 1, "quiet": quiet}})[0]["value"]
+            "urgency": 1, "quiet": quiet, "sender": who}})[0]["value"]
         for ev in events:
             ev["redacted"] = plain
     if favorites.favorite(who):

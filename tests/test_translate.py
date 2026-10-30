@@ -6,7 +6,14 @@ import pytest
 
 from hai_surface import sources
 from hai_surface.agui import EventType as AG
-from hai_surface.translate import TOOL_RESULT_PREVIEW, Translator, importance, is_mail, is_message
+from hai_surface.translate import (
+    TOOL_RESULT_PREVIEW,
+    Translator,
+    importance,
+    is_mail,
+    is_message,
+    is_work,
+)
 from tests.fakes import CLOUD_LEDGER_BODY, TOKENS_SPENT_BODY, bus, chunk
 
 AGENT = "agent-uuid-1"
@@ -302,6 +309,17 @@ def test_a_mail_notification_is_quiet_and_a_marked_one_too():
     assert quiet({"app_name": "Thunderbird", "summary": "s", "body": "b"}) is True
     assert quiet({"app_name": "Messages", "summary": "s", "body": "b", "quiet": True}) is True
     assert quiet({"app_name": "Signal", "summary": "s", "body": "b"}) is None
+
+
+def test_is_work_is_slack_by_app_web_origin_or_bridge_sender():
+    assert is_work("Slack", "hi")
+    assert is_work("Brave", "app.slack.com\n\nAna: ok")
+    assert is_work("Messages", "hi", "slack_u0123")
+    assert not is_work("Messages", "hi", "signal_ana")
+    assert not is_work("Signal", "slack is down")
+    value = Translator().bus({"type": "notification", "data": {
+        "app_name": "Messages", "summary": "Ana", "body": "hi", "sender": "slack_u1"}})[0]["value"]
+    assert value["work"] is True and value["message"] is True
 
 
 def test_is_message_names_a_messenger_by_app_or_web_origin():

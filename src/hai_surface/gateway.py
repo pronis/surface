@@ -19,6 +19,7 @@ from hai_surface import (
     choices,
     dbus_daemon,
     dnd,
+    favorites,
     gpu,
     inbox,
     matrix_tunnel,
@@ -231,10 +232,11 @@ class Gateway:
         async with self._lock:
             for ev in events:
                 # Set by `announce_message` for a favourite's notice and by `reminders` for a
-                # calendar reminder; never fanned out.
+                # calendar reminder; never fanned out. A kind of notice the owner's
+                # favourites file names (`favorites.passes`, work) gets through too.
                 favorite = ev.pop("favorite", False)
                 if (self.dnd and ev.get("name") == "notification"
-                        and not favorite):
+                        and not favorite and not favorites.passes(ev["value"])):
                     ev["value"]["quiet"] = True
                     if "redacted" in ev:
                         ev["redacted"]["quiet"] = True

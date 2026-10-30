@@ -36,6 +36,21 @@ def test_a_messenger_notice_saved_before_the_flag_gets_it_back(tmp_path):
     assert [ev["value"].get("message") for ev in state.feed] == [None, True]
 
 
+def test_a_slack_notice_saved_before_work_gets_it_back(tmp_path):
+    cache = tmp_path / "feed.json"
+    def notice(summary, sender, app="Messages"):
+        return {"type": "CUSTOM", "name": "notification", "timestamp": 3.0,
+                "value": {"app": app, "summary": summary, "body": "hi", "message": True},
+                "redacted": {"app": app, "summary": sender, "body": "New message"}}
+    cache.write_text(json.dumps([
+        notice("#general", "slack_t01-u02"), notice("Collab2", "signal_ab12"),
+        notice("Slack", "Slack", app="Slack")]))
+    state = SurfaceState()
+    state.load_feed(cache)
+    assert [ev["value"].get("work") for ev in state.feed] == [True, None, True]
+    assert state.feed[0]["redacted"]["work"] is True
+
+
 def test_a_corrupt_cache_is_dropped_not_fatal(tmp_path):
     cache = tmp_path / "feed.json"
     cache.write_text("{not json")

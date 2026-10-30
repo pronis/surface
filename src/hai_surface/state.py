@@ -23,7 +23,7 @@ from pathlib import Path
 
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import apply_patch, event
-from hai_surface.translate import is_message
+from hai_surface.translate import is_message, is_work
 
 MAX_MESSAGES = 200
 # The feed a reconnecting client is handed back. The two snapshots carry the
@@ -105,11 +105,21 @@ class SurfaceState:
         self.feed = [ev for ev in feed if isinstance(ev, dict)][-MAX_FEED:]
         # A notice saved before translate flagged a messenger's carries no
         # `message`, and the cockpit's messages filter would skip it on every replay.
+        # One saved before `work` is told the same way; a bridged message's sender
+        # is its redacted twin's summary (gateway `announce_message`).
         for ev in self.feed:
             value = ev.get("value") if ev.get("name") == "notification" else None
-            if (isinstance(value, dict) and "message" not in value
-                    and is_message(str(value.get("app", "")), str(value.get("body", "")))):
+            if not isinstance(value, dict):
+                continue
+            app, body = str(value.get("app", "")), str(value.get("body", ""))
+            if "message" not in value and is_message(app, body):
                 value["message"] = True
+            twin = ev.get("redacted")
+            if not isinstance(twin, dict):
+                twin = value
+            sender = str(twin.get("summary", "")) if app == "Messages" else ""
+            if "work" not in value and is_work(app, body, sender):
+                value["work"] = twin["work"] = True
 
     def _append(self, message: dict) -> None:
         self.messages.append(message)

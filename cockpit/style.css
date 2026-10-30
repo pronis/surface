@@ -1383,6 +1383,17 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
   color: var(--ink); border-color: var(--hair);
 }
+/* Where the next launcher starts, after the heading's rule and left of the
+   self-compact (same order, earlier in the DOM). It shrinks before anything else
+   in the heading and, cut, keeps its end: rtl puts the ellipsis on the left, the
+   inner span keeps the path itself left to right. */
+.term-here {
+  order: 1; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; direction: rtl; font-family: var(--mono); font-size: var(--fs-0);
+  text-transform: none; letter-spacing: 0; color: var(--dim);
+}
+.term-here > span { direction: ltr; unicode-bidi: embed; }
+#terminal-status, .term-compact, .term-max { flex-shrink: 0; }
 /* The self-compact threshold, left of .term-max (same order: the DOM keeps it first). */
 .term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-compact[hidden] { display: none; }

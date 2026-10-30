@@ -33,11 +33,12 @@
   const screenHost = document.getElementById("terminal-screen");
   const bar = document.getElementById("terminal-launchers");
   const dirbar = document.getElementById("terminal-dirs");
+  const here = document.getElementById("terminal-here");
   const status = document.getElementById("terminal-status");
   const tabbar = document.getElementById("terminal-tabs");
   const stopBtn = document.getElementById("terminal-stop");
   const saveBtn = document.getElementById("terminal-save");
-  if (!screenHost || !bar || !dirbar || !status || !tabbar || !stopBtn || !saveBtn) return;
+  if (!screenHost || !bar || !dirbar || !here || !status || !tabbar || !stopBtn || !saveBtn) return;
   // The three rows scroll sideways rather than wrap (style.css), and a mouse
   // wheel only scrolls down: over a row, it scrolls the row sideways instead.
   for (const row of [bar, dirbar, tabbar]) {
@@ -687,11 +688,8 @@
   function dirs(listing) {
     cwd = listing.cwd;
     dirbar.replaceChildren();
-    const here = document.createElement("span");
-    here.className = "here";
-    here.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
+    here.firstElementChild.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
     here.title = listing.cwd;
-    dirbar.append(here);
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");

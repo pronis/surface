@@ -6333,7 +6333,7 @@ def main() -> int:
                 walked = until(
                     lambda: cdp.evaluate(
                         "(() => { const r = document.getElementById('terminal-dirs');"
-                        " return {here: r.querySelector('.here')?.title,"
+                        " return {here: document.getElementById('terminal-here').title,"
                         " hops: [...r.querySelectorAll('button')].map(b => b.textContent)}; })()"
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
                 if not walked or walked["hops"] != ["..", "hai-os"]:
@@ -6373,13 +6373,13 @@ def main() -> int:
                     " left: r.right <= n.left && n.right <= m.left,"
                     " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
                     " === w}; })()")
-                shown = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
-                if not (shown["shown"] and shown["left"] and shown["hit"]
-                        and shown["on"] == "true" and not shown["disabled"]
-                        and shown["value"] == "170"):
+                switch = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
+                if not (switch["shown"] and switch["left"] and switch["hit"]
+                        and switch["on"] == "true" and not switch["disabled"]
+                        and switch["value"] == "170"):
                     return fail(f"the self-compact switch is not on at 170k left of the "
-                                f"maximise button: {shown}")
-                cdp.click(shown["x"], shown["y"])
+                                f"maximise button: {switch}")
+                cdp.click(switch["x"], switch["y"])
                 off = until(lambda e=compact_probe: cdp.evaluate(e),
                             lambda v: v["on"] == "false", 5)
                 if off["on"] != "false" or not off["disabled"] or COMPACT["on"]:
@@ -6636,17 +6636,19 @@ def main() -> int:
                     ), lambda v: v == ["rgb(74, 222, 128)", "rgba(74, 222, 128, 0.35)"], 5)
                 if done != ["rgb(74, 222, 128)", "rgba(74, 222, 128, 0.35)"]:
                     return fail(f"finished tabs: unshown must be bright, shown dim: {done}")
-                # A command it left running keeps even the shown one bright.
+                # A command it left running gives even the shown one its own paler,
+                # undimmed green (style.css `[data-shells]`).
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[1]["shells"] = True
                 _terminal_broadcast()
+                shells = ["rgb(74, 222, 128)", "rgb(187, 247, 208)"]
                 done = until(
                     lambda: cdp.evaluate(
                         "[...document.querySelectorAll('#terminal-tabs button')]"
                         ".map(b => getComputedStyle(b, '::before').backgroundColor)"
-                    ), lambda v: v == ["rgb(74, 222, 128)"] * 2, 5)
-                if done != ["rgb(74, 222, 128)"] * 2:
-                    return fail(f"a finished tab running a command must stay bright: {done}")
+                    ), lambda v, want=shells: v == want, 5)
+                if done != shells:
+                    return fail(f"a finished tab running a command must turn pale green: {done}")
                 with TERMINAL_LOCK:
                     for sess in TERMINAL_STATE:
                         sess["state"] = "waiting"

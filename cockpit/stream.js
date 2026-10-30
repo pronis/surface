@@ -44,36 +44,58 @@ const NOTICE_ICON = {
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
 
-/* The filter beside the sort: every row, the messages alone, every notice, or
-   the agents' rows (the engine's runs, steps, tool calls and replies, approvals,
-   and a notice from a cockpit terminal). style.css hides the rest by
-   #stream[data-filter]; the count follows. Each page's Activity keeps its own
-   filter, by page id; the old app-wide choice is the default of a page never set. */
+/* The toggles beside the sort, one per kind of row, each on or off on its own:
+   messages (a messenger's notices), notices (every other notice but a
+   terminal's), and the agents' rows (the engine's runs, steps, tool calls and
+   replies, approvals, and a notice from a cockpit terminal). The three never
+   overlap; a row in none of them (an error, a security alert, a sense, a panel)
+   always shows. style.css hides an off kind by #stream[data-hide~=kind]; the
+   count follows. Each page's Activity keeps its own toggles, by page id; the
+   old app-wide choice is the default of a page never set. */
 const STREAM_FILTER = "hai.activity-filter";
-const FILTERS = { all: ".row", messages: '.row[data-notice="message"]', notices: ".row.kind-notice",
+const FILTERS = { messages: '.row[data-notice="message"]',
+  notices: '.row.kind-notice:not([data-notice="message"], [data-notice="terminal"])',
   agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
-// The pill shows only the filter's icon; its word is the hover and the spoken name.
-const FILTER_ICON = { all: svg("M3 4.5h10 M3 8h10 M3 11.5h10"),
-  messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
+// Each toggle shows only its icon; its word is the hover and the spoken name.
+const FILTER_ICON = { messages: NOTICE_ICON.message[1], notices: NOTICE_ICON.notice[1],
   agents: svg("M5 5h6v6H5z M7 2.5V5 M9 2.5V5 M7 11v2.5 M9 11v2.5 M2.5 7H5 M2.5 9H5 M11 7h2.5 M11 9h2.5") };
-let streamFilter = "all";
+// The single cycling filter these replaced stored one name; "notices" then meant messages too.
+const OLD_FILTER = { all: [], messages: ["notices", "agents"], notices: ["agents"], agents: ["messages", "notices"] };
+let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
   let kept = null;
   try {
     kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
   } catch { /* private mode */ }
-  streamFilter = kept in FILTERS ? kept : "all";
+  const names = kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
+  hidden = new Set(names.filter((n) => n in FILTERS));
 }
 keptFilter();
-const countStream = () => { el.streamCount.textContent = el.stream.querySelectorAll(FILTERS[streamFilter]).length; };
+const countStream = () => {
+  const off = [...hidden].map((n) => FILTERS[n]).join(", ");
+  el.streamCount.textContent = el.stream.querySelectorAll(off ? `.row:not(${off})` : ".row").length;
+};
+for (const name of Object.keys(FILTERS)) {
+  const btn = node("button", "stream-toggle");
+  btn.type = "button";
+  btn.dataset.filter = name;
+  btn.innerHTML = FILTER_ICON[name];
+  btn.addEventListener("click", () => {
+    if (!hidden.delete(name)) hidden.add(name);
+    try { localStorage.setItem(`${STREAM_FILTER}.${streamPage}`, [...hidden].join(" ")); } catch { /* private mode: this session only */ }
+    filterStream();
+  });
+  $("stream-filter").append(btn);
+}
 function filterStream() {
-  const btn = $("stream-filter");
-  btn.innerHTML = FILTER_ICON[streamFilter];
-  btn.title = `Showing ${streamFilter === "all" ? "every row" : streamFilter}; click for all, messages, notices, agents`;
-  btn.setAttribute("aria-label", `Filter: ${streamFilter}`);
-  el.stream.dataset.filter = streamFilter;
-  btn.setAttribute("aria-pressed", String(streamFilter !== "all"));
+  for (const btn of $("stream-filter").children) {
+    const name = btn.dataset.filter, on = !hidden.has(name);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", name);
+    btn.title = `${on ? "Showing" : "Hiding"} ${name}; click to ${on ? "hide" : "show"} them`;
+  }
+  el.stream.dataset.hide = [...hidden].join(" ");
   countStream();
 }
 /* Every notice not yet seen is read at once: one frame with their keys, which
@@ -87,12 +109,6 @@ $("stream-read").addEventListener("click", () => {
   }
   showTopNotice();
   if (keys.length) link.send({ type: "notification.open", keys });
-});
-$("stream-filter").addEventListener("click", () => {
-  const names = Object.keys(FILTERS);
-  streamFilter = names[(names.indexOf(streamFilter) + 1) % names.length];
-  try { localStorage.setItem(`${STREAM_FILTER}.${streamPage}`, streamFilter); } catch { /* private mode: this session only */ }
-  filterStream();
 });
 document.addEventListener("hai:layout", (e) => {
   if (!e.detail.current) return;

@@ -3032,52 +3032,66 @@ def main() -> int:
                 or not by_level["2"]["label"].startswith("message")
                 or not by_level["1"]["label"].startswith("notification")):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
-        # The filter beside the sort: the messages alone (app2), then every
-        # notice, then every row again; the count follows what shows.
+        # The toggles beside the sort, one per kind and each on its own: with
+        # the others off only that kind stays, plus the rows no toggle owns
+        # (an error, a sense); the count follows what shows.
         shown = ("[...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility())"
                  ".map(r => r.dataset.kind)"
                  ".concat([document.getElementById('stream-count').textContent])")
+        kinds = ("(() => { const own = ['run', 'step', 'tool', 'say', 'approval'];"
+                 " const cat = r => r.dataset.notice === 'message' ? 'messages'"
+                 " : r.dataset.notice === 'terminal' || own.includes(r.dataset.kind) ? 'agents'"
+                 " : r.dataset.kind === 'notice' ? 'notices' : 'other';"
+                 " const v = [...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility());"
+                 " return {cats: [...new Set(v.map(cat))].sort(), kinds: [...new Set(v.map(r => r.dataset.kind))],"
+                 " n: v.length, count: document.getElementById('stream-count').textContent,"
+                 " on: [...document.querySelectorAll('#stream-filter button')]"
+                 ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)}; })()")
+        toggle = "document.querySelector('#stream-filter button[data-filter=\"{}\"]').click()"
         everything = cdp.evaluate(shown)
-        # The pill is its icon alone: the word is the hover and the spoken name.
-        pill = cdp.evaluate("(() => { const b = document.getElementById('stream-filter');"
-                            " return [!!b.querySelector('svg'), b.textContent.trim(),"
-                            " b.getAttribute('aria-label')]; })()")
-        if pill != [True, "", "Filter: all"]:
-            return fail(f"the filter pill is not an icon alone: {pill}")
-        cdp.evaluate("document.getElementById('stream-filter').click()")
-        only = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice", "1"], 5)
-        if only != ["notice", "1"]:
-            return fail(f"the messages filter did not leave the one message: {only}")
-        # Each page's Activity keeps its own filter: Coding's still shows
-        # every row, and coming back finds Cockpit's on the messages alone.
-        filter_on = ("[document.body.dataset.mode,"
-                     " document.getElementById('stream-filter').getAttribute('aria-label')]")
+        # Each toggle is its icon alone: the word is the hover and the spoken name.
+        pills = cdp.evaluate("[...document.querySelectorAll('#stream-filter button')].map(b =>"
+                             " [!!b.querySelector('svg'), b.textContent.trim(), b.getAttribute('aria-label'),"
+                             " b.getAttribute('aria-pressed')])")
+        if pills != [[True, "", n, "true"] for n in ("messages", "notices", "agents")]:
+            return fail(f"the Activity toggles are not three lit icons: {pills}")
+        start = cdp.evaluate(kinds)
+        if not start or start["cats"][:3] != ["agents", "messages", "notices"]:
+            return fail(f"the fixture lacks a row of each kind to toggle: {start}")
+
+        def only(name):
+            want = sorted({name} | ({"other"} & set(start["cats"])))
+            return lambda v: v and v["cats"] == want and v["on"] == [name] and v["count"] == str(v["n"])
+
+        for name in ("notices", "agents"):
+            cdp.evaluate(toggle.format(name))
+        got = until(lambda: cdp.evaluate(kinds), only("messages"), 5)
+        if not only("messages")(got):
+            return fail(f"messages alone did not leave the messages: {got}")
+        # Each page's Activity keeps its own toggles: Coding's still shows
+        # every kind, and coming back finds Cockpit's on the messages alone.
+        filter_on = ("[document.body.dataset.mode, [...document.querySelectorAll('#stream-filter button')]"
+                     ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)]")
         mode_btn = "document.querySelector('#modes button[data-mode=\"{}\"]').click()"
-        for mode, want in (("coding", "Filter: all"), ("cockpit", "Filter: messages")):
+        for mode, want in (("coding", ["messages", "notices", "agents"]), ("cockpit", ["messages"])):
             cdp.evaluate(mode_btn.format(mode))
             seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
             if seen != [mode, want]:
-                return fail(f"the {mode} page's Activity did not keep its own filter: {seen}")
-        cdp.evaluate("document.getElementById('stream-filter').click()")
-        notices = until(lambda: cdp.evaluate(shown), lambda v: v == ["notice"] * 4 + ["4"], 5)
-        if notices != ["notice"] * 4 + ["4"]:
-            return fail(f"the notices filter did not leave the four notices: {notices}")
-        # The agents' rows: runs, steps, tool calls, replies, approvals and a
-        # terminal's notice, nothing else, and the count says how many.
-        cdp.evaluate("document.getElementById('stream-filter').click()")
-        agent_rows = ("(() => { const v = [...document.querySelectorAll('#stream .row')]"
-                      ".filter(r => r.checkVisibility()); const own = ['run', 'step', 'tool',"
-                      " 'say', 'approval']; return {n: v.length, kinds: [...new Set(v.map("
-                      "r => r.dataset.kind))], bad: v.filter(r => !own.includes(r.dataset.kind)"
-                      " && r.dataset.notice !== 'terminal').length,"
-                      " count: document.getElementById('stream-count').textContent}; })()")
-        agents = until(lambda: cdp.evaluate(agent_rows), lambda v: v and v["bad"] == 0, 5)
-        if (not agents or agents["bad"] or not {"run", "tool"} <= set(agents["kinds"])
-                or agents["count"] != str(agents["n"])):
-            return fail(f"the agents filter did not leave the agents' rows: {agents}")
-        cdp.evaluate("document.getElementById('stream-filter').click()")
+                return fail(f"the {mode} page's Activity did not keep its own toggles: {seen}")
+        cdp.evaluate(toggle.format("messages"))
+        cdp.evaluate(toggle.format("notices"))
+        got = until(lambda: cdp.evaluate(kinds), only("notices"), 5)
+        if not only("notices")(got):
+            return fail(f"notices alone did not leave the other notices: {got}")
+        cdp.evaluate(toggle.format("notices"))
+        cdp.evaluate(toggle.format("agents"))
+        got = until(lambda: cdp.evaluate(kinds), only("agents"), 5)
+        if not only("agents")(got) or not {"run", "tool"} <= set(got["kinds"]):
+            return fail(f"agents alone did not leave the agents' rows: {got}")
+        for name in ("messages", "notices"):
+            cdp.evaluate(toggle.format(name))
         if until(lambda: cdp.evaluate(shown), lambda v: v == everything, 5) != everything:
-            return fail("the filter did not come back to every row")
+            return fail("the toggles did not come back to every row")
         # A notice's line is its icon and its text: the app's name is the hover.
         label = cdp.evaluate("(() => { const r = document.querySelector('#stream .kind-notice');"
                              " return [r.querySelector('.label').checkVisibility(),"

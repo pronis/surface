@@ -66,9 +66,12 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;height:100%;background:#111}
 #terminal-screen{position:fixed;inset:40px 0 0 0}
 #terminal-screen .term-tab{height:100%}</style></head><body>
-<span id="terminal-status"></span><div id="terminal-launchers"></div>
+<span id="terminal-status"></span><span id="terminal-here"><span></span></span>
+<div id="terminal-launchers"></div>
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
 <button id="terminal-save" hidden>save</button><button id="terminal-stop" hidden>stop</button>
+<span id="terminal-compact" hidden><button id="terminal-compact-on"></button>
+<input id="terminal-compact-k"></span>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>

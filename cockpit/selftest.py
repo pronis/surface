@@ -4636,7 +4636,7 @@ def main() -> int:
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "4",
                (True, 760): "4", (True, 600): "5", (True, 450): "5"}
         def hit_state(selector):
-            """Centre of `selector` hit-tested: is the element (or a child) what a click lands on."""
+            """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
                 f"(() => {{ const x = document.querySelector({json.dumps(selector)});"
                 " if (!x || !x.checkVisibility()) return null;"
@@ -4766,9 +4766,10 @@ def main() -> int:
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
             # A refit after a width or edit change lands a frame later: wait for the step the
             # table wants, then the check below re-asserts it on what comes back.
+            want = FIT.get((edit, narrow))
             tight = until(lambda: cdp.evaluate(
                 "document.querySelector('header').dataset.tight || ''"),
-                lambda v: v == FIT.get((edit, narrow), v), 3)
+                lambda v, want=want: want is None or v == want, 3)
             # Edit mode shows the digits as the rest does and shrinks the same way
             # down to them, so each × names the page it deletes: a digit alone does
             # not. Its + is only text, and the steps' zero font size once left it an

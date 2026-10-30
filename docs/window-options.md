@@ -36,6 +36,11 @@ on its next run anyway. The page then reloads: at once when nothing needed a
 restart (a change to the cockpit's own pages needs only that), or after six seconds
 when something is restarting, so the services are back first. Hovering shows what
 is restarting, or why it could not. Edits that are not committed yet are not seen.
+The icon turns dark green when a commit has landed since this page loaded, so the
+page is running older code than the checkout; the window checks once a minute.
+The dot on the orb's edge does the same: bright green is a healthy box, dark green
+a healthy box whose orb page is older than the checkout. Opening the cockpit and
+closing it again loads the new one.
 Closing the cockpit to the orb and opening it again does not reload it: the page is
 loaded once and only hidden and shown after.
 

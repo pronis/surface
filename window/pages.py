@@ -264,6 +264,8 @@ class Pages:
             return
         if view is self.cockpit_view:
             self.cockpit["state"] = "ready"
+        # A reload the page made itself (the refresh button) loaded the code on disk too.
+        self.loaded_at["cockpit" if view is self.cockpit_view else "orb"] = checkout_head()
         self.tell_pages()
         # The cockpit finishes loading as an empty grid and places its panels
         # only once its layout is in (up to 0.8s later, measured); `layout.js`

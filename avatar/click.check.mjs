@@ -85,6 +85,16 @@ try {
   assert.deepEqual(await clicked(), [{ terminal: "hai-2" }],
     "a terminal's notice clicked on the line opens that terminal");
   console.log("ok line      a terminal's notice opens its terminal");
+
+  // The dot's order: down and unfinished outrank stale, stale outranks live.
+  const dot = (expr) => value(`${expr}; document.getElementById('link').className`);
+  assert.equal(await dot("__link.setLink('live')"), "live");
+  assert.equal(await dot("haiStale(true)"), "stale", "a page older than HEAD shows dark green");
+  assert.equal(await dot("haiStale(false)"), "live");
+  assert.equal(await dot(`haiStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
+    value: { steps: [{ ok: false, label: "tokens" }] } })`), "unfinished", "unfinished outranks stale");
+  assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
+  console.log("ok dot       stale is dark green under offline and unfinished");
   page.close();
 } finally {
   // The profile is still being written until the browser has gone.

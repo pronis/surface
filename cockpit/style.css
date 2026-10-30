@@ -184,6 +184,8 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); color: var(--dim);
 }
 .head-btn:hover { color: var(--ink); }
+/* The refresh button while this page is older than the checkout (header.js haiStale). */
+#head-refresh.stale { color: #15803d; border-color: rgba(21,128,61,.6); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
 .head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }

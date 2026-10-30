@@ -62,6 +62,7 @@ function showSaid(text, notice = false) {
 let linkStatus = "connecting";
 const impaired = new Map();   // part -> what impaired it, off STATE_SNAPSHOT/DELTA
 let setupShort = null;        // installer steps still short, or null: never asked
+let stale = false;            // the window says HEAD moved past what this page loaded
 
 function setLink(status) {
   linkStatus = status;
@@ -75,15 +76,18 @@ function showLink() {
   // `connecting` keeps its own class: it is the one state that animates, and a
   // still amber dot would read as a box that is only unfinished.
   dot.className = linkStatus === "connecting" ? "connecting"
-    : down ? "offline" : setupShort?.length ? "unfinished" : "live";
+    : down ? "offline" : setupShort?.length ? "unfinished" : stale ? "stale" : "live";
   dot.title = [
     linkStatus === "live" ? "link live" : `link ${linkStatus}`,
+    stale ? "newer code on disk: open and close the cockpit to load it" : null,
     impaired.size ? `impaired: ${[...impaired.keys()].join(", ")}` : "every part wired",
     setupShort === null ? null
       : setupShort.length ? `setup short: ${setupShort.map((s) => s.label).join(", ")}`
         : "install.sh has finished here",
   ].filter(Boolean).join(" · ");
 }
+// Called by the window each minute (hai_window.py tell_stale).
+window.haiStale = (on) => { stale = !!on; showLink(); };
 
 /* How tall the dock's own content is, told to the window so the closed window
    can grow for a card that is taller than the strip it was sized for. The page
@@ -657,5 +661,5 @@ export function attachLink() {
   window.openNotice = openNotice;
   window.clickNotice = clickNotice;
   // For the checks: what the window believes, without scraping its pixels.
-  window.__link = { doing, said, asks, socket: link.socket, feed: handle };
+  window.__link = { doing, said, asks, socket: link.socket, feed: handle, setLink };
 }

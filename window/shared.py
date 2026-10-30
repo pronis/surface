@@ -74,6 +74,9 @@ SWAP_BLANK_MS = 1500
 # shown): long enough for the compositor to have taken the new size, so the
 # view is never drawn at the old one.
 REVEAL_MS = 150
+# How often a page left on screen is told whether HEAD moved past what it loaded
+# (`head_moved`): only a swap reloads one, and the orb can sit for days unswapped.
+STALE_CHECK_S = 60
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
 MIN_DASHBOARD = (480, 320)
 # Notifications, and any question waiting on the owner, are drawn beside the

@@ -68,6 +68,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     PROJECT_MAX,
     REVEAL_MS,
     SCREENSHOT_SETTLE_MS,
+    STALE_CHECK_S,
     STATE_SAVE_DEBOUNCE_MS,
     SWAP_BLANK_MS,
     TITLE,
@@ -881,6 +882,15 @@ def main(argv=None):
     cockpit_view.connect("load-failed", pages.on_load_failed)
     pages.wire(orb_view)
     pages.wire(cockpit_view)
+
+    # Each page draws its own stale mark (the orb's dot, the cockpit's refresh button);
+    # the window is the one that knows which HEAD each was loaded at.
+    def tell_stale():
+        now = checkout_head()
+        for view, name in ((orb_view, "orb"), (cockpit_view, "cockpit")):
+            stale = "true" if head_moved(now, loaded_at[name]) else "false"
+            view.run_javascript(f"window.haiStale && window.haiStale({stale})", None, None, None)
+    GLib.timeout_add_seconds(STALE_CHECK_S, guarded(tell_stale, True))
 
     if args.exit_after > 0:
         GLib.timeout_add(int(args.exit_after * 1000), lambda: (Gtk.main_quit(), False)[1])

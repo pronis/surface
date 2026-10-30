@@ -67,6 +67,14 @@ $("head-refresh").onclick = () => {
   $("head-refresh").disabled = true;
   sendQuiet({ type: "stack.refresh" });
 };
+// Called by the window each minute (hai_window.py tell_stale): this page is older
+// than the checkout, and the button is what loads the new one.
+window.haiStale = (on) => {
+  const button = $("head-refresh");
+  button.classList.toggle("stale", !!on);
+  if (!button.disabled) button.title = on ? "Newer code on disk: restart what changed and reload"
+    : "Restart what changed and reload";
+};
 export function stackRefreshed(v) {
   const button = $("head-refresh");
   if (v.error) {

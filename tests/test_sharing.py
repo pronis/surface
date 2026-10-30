@@ -32,7 +32,22 @@ def file(tmp_path):
 
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
-        "on": False, "policy": "finish", "models": [], "guests": {}}
+        "on": False, "policy": "finish", "models": [], "guests": {},
+        "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1}
+
+
+def test_the_door_limits_are_set_kept_and_read_back_as_hai_context_reads_them(file):
+    file.write_text(json.dumps({"max_tokens": "lots", "requests_per_login": 0}))
+    # What hai-context would not take reads as the default it falls back to.
+    assert [sharing.normalized(sharing.read())[k] for k in sharing.LIMITS] == [
+        4096, 4 * 1024 * 1024, 1]
+
+    state = sharing.change({"max_tokens": 512, "max_body_bytes": 1024 * 1024,
+                            "requests_per_login": 3})
+
+    assert [state[k] for k in sharing.LIMITS] == [512, 1024 * 1024, 3]
+    saved = json.loads(file.read_text())
+    assert [saved[k] for k in sharing.LIMITS] == [512, 1024 * 1024, 3]
 
 
 def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
@@ -63,6 +78,10 @@ def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
     {"add_guest": "bo@example.test"}, {"add_guest": "bo@example.test", "daily_tokens": 0},
     {"add_guest": "bo@example.test", "daily_tokens": True},
     {"add_guest": "bo@example.test", "daily_tokens": "9"},
+    {"max_tokens": 0}, {"max_tokens": 1_000_001}, {"max_tokens": 9.5}, {"max_tokens": True},
+    {"max_body_bytes": "4MB"}, {"max_body_bytes": 256 * 1024 * 1024 + 1},
+    {"requests_per_login": -1}, {"requests_per_login": 65},
+    {"max_tokens": 100, "requests_per_login": 0},
 ])
 def test_a_malformed_change_is_refused_and_writes_nothing(file, message):
     file.write_text('{"on": false}')

@@ -587,6 +587,13 @@ try {
         <button class="approve" type="submit">Add</button>
       </form>
       <div id="sharing-reach" class="trust-line"></div>
+      <div class="trust-line">limits for each friend</div>
+      <form id="sharing-limits" class="gate-form sharing-limits">
+        <label class="trust-line">longest answer, tokens <input id="sharing-max-tokens" type="number" min="1" max="1000000" step="1" inputmode="numeric" autocomplete="off"></label>
+        <label class="trust-line">largest request, MB <input id="sharing-max-mb" type="number" min="0.01" max="256" step="any" inputmode="decimal" autocomplete="off"></label>
+        <label class="trust-line">requests at once <input id="sharing-at-once" type="number" min="1" max="64" step="1" inputmode="numeric" autocomplete="off"></label>
+        <button class="approve" type="submit">Save</button>
+      </form>
       <div class="trust-line">friends' models you use <button id="sharing-remote-check" class="gate-remove" type="button">check</button></div>
       <div id="sharing-remotes" class="sharing-guests"></div>
       <form id="sharing-remote-form" class="gate-form">

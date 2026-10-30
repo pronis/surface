@@ -16,7 +16,7 @@ export function renderHistory() {
   el.historyCount.textContent = model.history.length;
   if (!model.history.length) {
     el.history.append(node("p", "empty", model.historyOrder === "saved"
-      ? "No saved sessions. The save button left of a terminal tab's stop keeps one here." :
+      ? "No saved sessions. The star on a session's row, or the save button left of a terminal tab's stop, keeps one here." :
       "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
     return;
   }
@@ -63,10 +63,17 @@ export function renderHistory() {
     play.onclick = () => tab ? window.openTerminal?.(tab) : window.startTerminal?.(
       session.agent === "claude-code" ? "claude" : "omp",
       { cd: session.project, resume: session.id });
+    // Save or unsave from the list too, the same set as the terminal tab's button.
+    const saved = model.saved.has(session.id);
+    const star = node("button", saved ? "session-star on" : "session-star", saved ? "\u2605" : "\u2606");
+    star.type = "button";
+    star.title = saved ? "Saved; click to unsave" : "Save for later";
+    star.setAttribute("aria-pressed", String(saved));
+    star.onclick = () => window.saveSession(session.id, !saved);
     const children = session.subagents || [];
     const group = node("div", "session-group");
     if (!children.length) {
-      group.append(row, play, del);
+      group.append(row, star, play, del);
       el.history.append(group);
       continue;
     }
@@ -82,7 +89,7 @@ export function renderHistory() {
       if (open) expandedSessions.delete(session.id); else expandedSessions.add(session.id);
       renderHistory();
     };
-    group.append(fold, row, play, del);
+    group.append(fold, row, star, play, del);
     el.history.append(group);
     if (!open) continue;
     for (const child of children) {

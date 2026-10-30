@@ -3018,7 +3018,14 @@ def main() -> int:
 
         # A row's kind is a one-glyph mark, never the word, and a notice's
         # colour is its importance (translate.importance): one notice per level,
-        # the most important sent first so the newest row is not urgent.
+        # the most important sent first so the newest row is not urgent. New
+        # mail the dashboard read itself (translate: mail "dashboard") goes
+        # first of all: an inbox tray, and the mail toggle's alone.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "me@example.org", "summary": "Ana", "body": "Lunch?",
+                       "importance": 0, "id": 99, "mail": "dashboard", "quiet": True}}
+        ).encode(), mask=False)
         for level in (3, 2, 1, 0):
             send_frame(PAGE_SOCKET[0], json.dumps(
                 {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
@@ -3030,9 +3037,9 @@ def main() -> int:
                            **({"message": True, "action": "default"} if level == 2 else {}),
                            **({"message": True, "work": True} if level == 1 else {})}}
             ).encode(), mask=False)
-        marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 4, 5)
-        if not marks or len(marks["notice"]) != 4:
-            return fail(f"four notices did not each get a row: {marks}")
+        marks = until(lambda: cdp.evaluate(ROW_MARKS), lambda m: m and len(m["notice"]) == 5, 5)
+        if not marks or len(marks["notice"]) != 5:
+            return fail(f"five notices did not each get a row: {marks}")
         by_level = {n["rank"]: n for n in marks["notice"]}
         colours = {n["color"] for n in marks["notice"]}
         if (any(len(t) != 1 and t != "svg" for t in marks["text"]) or len(colours) != 4
@@ -3040,7 +3047,9 @@ def main() -> int:
                 or by_level["2"]["color"] != marks["approval"]
                 or "for you" not in by_level["3"]["label"]
                 or not by_level["2"]["label"].startswith("message")
-                or not by_level["1"]["label"].startswith("work message")):
+                or not by_level["1"]["label"].startswith("work message")
+                or not any(n["label"].startswith("new mail in the dashboard, to me@example.org")
+                           for n in marks["notice"])):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
         # The toggles beside the sort, one per kind and each on its own: with
         # the others off only that kind stays, plus the rows no toggle owns
@@ -3051,6 +3060,7 @@ def main() -> int:
         kinds = ("(() => { const own = ['run', 'step', 'tool', 'say', 'approval'];"
                  " const cat = r => r.dataset.notice === 'work' ? 'work'"
                  " : r.dataset.notice === 'message' ? 'messages'"
+                 " : r.dataset.notice === 'mail' ? 'mail'"
                  " : r.dataset.notice === 'terminal' || own.includes(r.dataset.kind) ? 'agents'"
                  " : r.dataset.kind === 'notice' ? 'notices' : 'other';"
                  " const v = [...document.querySelectorAll('#stream .row')].filter(r => r.checkVisibility());"
@@ -3064,17 +3074,17 @@ def main() -> int:
         pills = cdp.evaluate("[...document.querySelectorAll('#stream-filter button')].map(b =>"
                              " [!!b.querySelector('svg'), b.textContent.trim(), b.getAttribute('aria-label'),"
                              " b.getAttribute('aria-pressed')])")
-        if pills != [[True, "", n, "true"] for n in ("work", "messages", "notices", "agents")]:
-            return fail(f"the Activity toggles are not four lit icons: {pills}")
+        if pills != [[True, "", n, "true"] for n in ("work", "messages", "mail", "notices", "agents")]:
+            return fail(f"the Activity toggles are not five lit icons: {pills}")
         start = cdp.evaluate(kinds)
-        if not start or not {"agents", "messages", "notices", "work"} <= set(start["cats"]):
+        if not start or not {"agents", "mail", "messages", "notices", "work"} <= set(start["cats"]):
             return fail(f"the fixture lacks a row of each kind to toggle: {start}")
 
         def only(name):
             want = sorted({name} | ({"other"} & set(start["cats"])))
             return lambda v: v and v["cats"] == want and v["on"] == [name] and v["count"] == str(v["n"])
 
-        for name in ("work", "notices", "agents"):
+        for name in ("work", "mail", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
         got = until(lambda: cdp.evaluate(kinds), only("messages"), 5)
         if not only("messages")(got):
@@ -3084,22 +3094,23 @@ def main() -> int:
         filter_on = ("[document.body.dataset.mode, [...document.querySelectorAll('#stream-filter button')]"
                      ".filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter)]")
         mode_btn = "document.querySelector('#modes button[data-mode=\"{}\"]').click()"
-        for mode, want in (("coding", ["work", "messages", "notices", "agents"]), ("cockpit", ["messages"])):
+        for mode, want in (("coding", ["work", "messages", "mail", "notices", "agents"]),
+                           ("cockpit", ["messages"])):
             cdp.evaluate(mode_btn.format(mode))
             seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
             if seen != [mode, want]:
                 return fail(f"the {mode} page's Activity did not keep its own toggles: {seen}")
         # One kind hidden comes back as that kind, not as the old cycling
         # button's choice of the same name ("messages" once hid the other two).
-        for name in ("work", "notices", "agents", "messages"):
+        for name in ("work", "mail", "notices", "agents", "messages"):
             cdp.evaluate(toggle.format(name))
-        for mode, want in (("coding", ["work", "messages", "notices", "agents"]),
-                           ("cockpit", ["work", "notices", "agents"])):
+        for mode, want in (("coding", ["work", "messages", "mail", "notices", "agents"]),
+                           ("cockpit", ["work", "mail", "notices", "agents"])):
             cdp.evaluate(mode_btn.format(mode))
             seen = until(lambda: cdp.evaluate(filter_on), lambda v, m=mode, w=want: v == [m, w], 5)
             if seen != [mode, want]:
                 return fail(f"messages alone hidden did not come back as such on {mode}: {seen}")
-        for name in ("messages", "work", "notices", "agents"):
+        for name in ("messages", "work", "mail", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
         cdp.evaluate(toggle.format("messages"))
         cdp.evaluate(toggle.format("notices"))
@@ -3116,7 +3127,12 @@ def main() -> int:
         got = until(lambda: cdp.evaluate(kinds), only("work"), 5)
         if not only("work")(got):
             return fail(f"work alone did not leave the work messages: {got}")
-        for name in ("messages", "notices", "agents"):
+        cdp.evaluate(toggle.format("work"))
+        cdp.evaluate(toggle.format("mail"))
+        got = until(lambda: cdp.evaluate(kinds), only("mail"), 5)
+        if not only("mail")(got):
+            return fail(f"mail alone did not leave the mail: {got}")
+        for name in ("work", "messages", "notices", "agents"):
             cdp.evaluate(toggle.format(name))
         if until(lambda: cdp.evaluate(shown), lambda v: v == everything, 5) != everything:
             return fail("the toggles did not come back to every row")
@@ -3160,7 +3176,8 @@ def main() -> int:
                 or cdp.evaluate("document.getElementById('stream-sort').textContent") != "priority":
             return fail(f"sorting by priority did not lead with what needs the owner: {ranked}")
         # Unread next: the notices not yet seen lead. app0, the newest, turns
-        # seen while the list is sorted so, and drops behind app1 and app2.
+        # seen while the list is sorted so, and drops behind app1, app2 and the
+        # dashboard's mail, the oldest notice still unseen.
         notices = ("[...document.querySelectorAll('#stream .row')]"
                    ".filter(r => r.dataset.kind === 'notice')"
                    ".map(r => r.querySelector('.label').textContent"
@@ -3169,7 +3186,7 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification.seen", "value": {"id": 100}}).encode(),
             mask=False)
-        want = ["app1", "app2", "app0:seen", "app3:seen"]
+        want = ["app1", "app2", "me@example.org", "app0:seen", "app3:seen"]
         unread = until(lambda: cdp.evaluate(notices), lambda v: v == want, 5)
         sort_label = cdp.evaluate("document.getElementById('stream-sort').textContent")
         if unread != want or sort_label != "unread" or cdp.evaluate(order)[0] != "notice:1":

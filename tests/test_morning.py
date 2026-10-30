@@ -300,3 +300,26 @@ def test_one_failing_section_leaves_the_others(monkeypatch):
     assert got["weather"] is None and got["links"] == []
     assert got["mail"]["accounts"] == [] and got["prospects"]["pending"] == []
     assert "error" not in got["prospects"] and "error" not in got["mail"]
+
+
+def _engine_with(*uids, read=(), account="me@example.com", reached=True):
+    return {"accounts": [{"account": account, "connector": "imap", "reached": reached, "messages": [
+        {"uid": str(u), "uidvalidity": "7", "read": u in read,
+         "headers": {"from": f"Ana <ana{u}@example.org>", "subject": f"note {u}"}}
+        for u in uids]}]}
+
+
+def test_arrived_names_each_new_unread_message_once(monkeypatch):
+    monkeypatch.setattr(morning, "_KNOWN", {})
+    # The first read only learns the inbox: a restart is not news.
+    assert morning.arrived(_engine_with(1, 2)) == []
+    got = morning.arrived(_engine_with(1, 2, 3, 4, read={4}))
+    assert [(m["account"], m["subject"]) for m in got] == [("me@example.com", "note 3")]
+    assert got[0]["from"]
+    assert morning.arrived(_engine_with(1, 2, 3, 4)) == []
+    # An unreached account lists nothing; its mail coming back is not new.
+    assert morning.arrived(_engine_with(reached=False)) == []
+    assert morning.arrived(_engine_with(1, 2, 3, 4)) == []
+    # A mailbox connected later is learned on its first read, not announced whole.
+    assert morning.arrived({**_engine_with(9, account="new@example.org")}) == []
+    assert morning.arrived({"error": "engine down"}) == []

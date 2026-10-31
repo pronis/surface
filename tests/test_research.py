@@ -96,6 +96,11 @@ async def test_run_hands_the_places_over_as_one_comma_list():
     assert out == {"argv": ["ask", "--max-sources", "3", "--where", "code,docs", "--", "q"]}
 
 
+async def test_no_places_named_lets_the_cli_selection_pick_them():
+    out = await research.run("q", ECHOES_ARGV, where=None, selection="evidence")
+    assert out == {"argv": ["ask", "--max-sources", "3", "--selection", "evidence", "--", "q"]}
+
+
 async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     bounds = []
 
@@ -213,7 +218,8 @@ async def test_a_research_run_is_visible_to_every_attached_body(
 
         await asker.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         started = await next_named(asker, "research.started")
-        assert started["value"] == {"question": "why is the sky blue?", "where": ["web"]}
+        # No place named: hai-research's selection picks them, so none is reported yet.
+        assert started["value"] == {"question": "why is the sky blue?", "where": None}
 
         done = await next_named(asker, "research.done")
         assert done["value"] == page
@@ -223,7 +229,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
         # is not the window the owner is watching, and a private exchange there
         # would leave the cockpit's research page blank for the whole run.
         assert (await next_named(bystander, "research.started"))["value"] == {
-            "question": "why is the sky blue?", "where": ["web"]
+            "question": "why is the sky blue?", "where": None
         }
         panel = await next_named(bystander, "a2ui.panel")
         assert panel["value"] == page["panel"]
@@ -293,6 +299,10 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
         ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
         assert "1-500" in ev["value"]["error"]
 
+        await ws.send(json.dumps({"type": "research.run", "question": "q", "selection": "luck"}))
+        ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+        assert "selection must be one of" in ev["value"]["error"]
+
         for sources in (0, 13, "5", True, 2.5):
             await ws.send(json.dumps({"type": "research.run", "question": "q", "sources": sources}))
             ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
@@ -309,7 +319,7 @@ async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_pat
         await ws.send(json.dumps({"type": "research.run", "question": "why?", "sources": 7}))
         done = await next_named(ws, "research.done")
         assert done["value"]["argv"] == [
-            "ask", "--max-sources", "7", "--where", "web", "--", "why?"]
+            "ask", "--max-sources", "7", "--", "why?"]
 
 
 async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):
@@ -368,7 +378,8 @@ async def test_the_places_are_validated_deduped_and_passed_on(multi, tmp_path, m
     echo_cli(tmp_path, monkeypatch)
     async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
-        for bad in ([], ["mars"], "web", ["web", 3], [True], None, {"web": 1}):
+        # `null` is no place named, as when the key is absent: not an error.
+        for bad in ([], ["mars"], "web", ["web", 3], [True], {"web": 1}):
             await ws.send(json.dumps({"type": "research.run", "question": "q", "where": bad}))
             ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
             assert "where" in ev["value"]["error"], bad

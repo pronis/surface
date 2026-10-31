@@ -53,6 +53,10 @@ PER_SOURCE_S = 120.0
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
 PLACES = ("web", "code", "docs", "vault")
 DEFAULT_WHERE = ("web",)
+#: hai-research's selections (`synth.SELECTIONS`). With no `where`, the CLI's selection
+#: picks the places (evidence weighs web, code and docs); the places it may pick at most.
+SELECTIONS = ("fixed", "evidence")
+MOST_PLACES = 3
 #: `list` and `show` only read files off the disk. They get their own, far
 #: shorter bound: sharing a run's ten minutes would leave a page that clicked a
 #: row waiting that long on a CLI that has hung, for a read that should take
@@ -141,7 +145,8 @@ async def run(
     timeout: float | None = None,
     *,
     sources: int = DEFAULT_SOURCES,
-    where: Sequence[str] = DEFAULT_WHERE,
+    where: Sequence[str] | None = DEFAULT_WHERE,
+    selection: str | None = None,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
@@ -152,8 +157,13 @@ async def run(
     """
     # One pass per place, plus one model call for the presentation step.
     bound = timeout if timeout is not None else max(
-        TIMEOUT_S, PER_SOURCE_S * sources * len(where) + PER_SOURCE_S
+        TIMEOUT_S, PER_SOURCE_S * sources * (len(where) if where else MOST_PLACES) + PER_SOURCE_S
     )
+    tail = ["ask", "--max-sources", str(sources)]
+    if where:  # none named: the CLI's selection picks the places
+        tail += ["--where", ",".join(where)]
+    if selection:
+        tail += ["--selection", selection]
     # `--` ends the options, so a question that starts with a dash is still the question.
-    tail = ["ask", "--max-sources", str(sources), "--where", ",".join(where), "--", question]
+    tail += ["--", question]
     return await _invoke([*(argv or command()), *tail], bound)

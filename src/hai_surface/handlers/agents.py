@@ -167,8 +167,9 @@ async def research_run(
             "error": f"research sources must be a whole number 1-{research.MAX_SOURCES}",
         })
         return
-    where = message.get("where", list(research.DEFAULT_WHERE))
-    if (
+    # No `where`: hai-research's selection picks the places itself.
+    where = message.get("where")
+    if where is not None and (
         not isinstance(where, list)
         or not where
         or not all(isinstance(p, str) and p in research.PLACES for p in where)
@@ -177,11 +178,17 @@ async def research_run(
             "error": f"research where must be a non-empty list of {', '.join(research.PLACES)}",
         })
         return
-    where = list(dict.fromkeys(where))
+    selection = message.get("selection")
+    if selection is not None and selection not in research.SELECTIONS:
+        await _research_frame(gw, connection, "research.error", {
+            "error": f"research selection must be one of {', '.join(research.SELECTIONS)}",
+        })
+        return
+    where = list(dict.fromkeys(where)) if where is not None else None
     # The research lane's own token reads untrusted pages: it must never start
     # a vault search. The engine's `research_private` asks the owner first and
     # then connects as the gateway.
-    if "vault" in where and client.principal not in (COCKPIT, GATEWAY):
+    if "vault" in (where or ()) and client.principal not in (COCKPIT, GATEWAY):
         await _research_frame(gw, connection, "research.error", {
             "error": "the private vault is only searched from the cockpit "
                      "or the engine after approval",
@@ -193,7 +200,7 @@ async def research_run(
     # `research.run`, arriving while that send is in flight, reads
     # `_research_task` as still empty and starts a race instead of a
     # refusal.
-    gw._research_task = asyncio.create_task(_run_research(gw, question, sources, where))
+    gw._research_task = asyncio.create_task(_run_research(gw, question, sources, where, selection))
     await gw.emit(
         gw.translator.research(True)
         + [event(AG.CUSTOM, gw.translator.session_id,
@@ -202,16 +209,18 @@ async def research_run(
     )
 
 
-async def _run_research(gw, question: str, sources: int, where: list[str]) -> None:
+async def _run_research(
+    gw, question: str, sources: int, where: list[str] | None, selection: str | None = None
+) -> None:
     """The run itself, off the message handler so the socket stays live for it.
 
     A crashed or slow CLI ends the run with `research.error` rather than
     raising: the surface stays up and the orb comes back off `research`
     either way, which a raised exception here would not do.
     """
-    private = "vault" in where
+    private = "vault" in (where or ())
     try:
-        result = await research.run(question, sources=sources, where=where)
+        result = await research.run(question, sources=sources, where=where, selection=selection)
     except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
         logger.warning("research.run failed: %s", exc)
         failed = event(AG.CUSTOM, gw.translator.session_id,

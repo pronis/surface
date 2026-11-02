@@ -363,6 +363,9 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
     wanted = list(wanted)
     out: dict[date, list[dict]] = {day: [] for day in wanted}
     items = []
+    calname = next((v.strip() for n, _, v, _ in
+                    ((*_prop(line), line) for line in _unfold(text)) if n == "X-WR-CALNAME"), "")
+    owner = calname.lower() if "@" in calname else ""
     for props in _vevents(text):
         by = {}
         for name, params, value, line in props:
@@ -377,7 +380,9 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
         except ValueError:
             continue
         rules = "\n".join(line for name, _, _, line in props if name in ("RRULE", "EXDATE"))
-        place = agenda.where({k: _text(by[k][1]) for k in agenda.WHERE_KEYS if k in by})
+        got = {k: _text(by[k][1]) for k in agenda.WHERE_KEYS if k in by}
+        place = agenda.where(got)
+        place |= agenda.details(got, place, **_people(props, owner, calname))
         items.append((by.get("UID", ({}, "", ""))[1], str(by.get("SUMMARY", ({}, "", ""))[1]),
                       first, end, all_day, moved, rules, place))
     replaced = {(uid, moved) for uid, _, _, _, _, moved, _, _ in items if moved}
@@ -398,6 +403,18 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
                              "end": None if all_day else (at + (end - first)).strftime("%H:%M"),
                              **place})
         out[day].sort(key=lambda e: (not e["all_day"], e["start"] or ""))
+    return out
+
+
+def _people(props: list, owner: str, calendar: str) -> dict[str, str]:
+    """Who organizes the event and what the owner (the calendar named by an address) answered."""
+    out = {"calendar": calendar}
+    for name, params, value, _ in props:
+        who = value.lower().removeprefix("mailto:")
+        if name == "ORGANIZER" and "organizer" not in out:
+            out["organizer"] = params.get("CN") or who
+        elif name == "ATTENDEE" and owner and who == owner and params.get("PARTSTAT"):
+            out["response"] = params["PARTSTAT"].lower()
     return out
 
 

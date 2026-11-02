@@ -275,3 +275,32 @@ def test_an_address_on_this_box_or_its_network_is_never_fetched(monkeypatch):
         with pytest.raises(calendars.CalendarError, match="public"):
             calendars._download(url)
     assert calendars.listing() == []
+
+
+GOOGLE = "\r\n".join([
+    "BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:owner@example.com",
+    "BEGIN:VEVENT", "UID:g1", "DTSTART:20261008T100000", "DTEND:20261008T110000",
+    "SUMMARY:Review",
+    "DESCRIPTION:<p>Agenda &amp; notes</p><br><b>Bring</b> the deck<img src=x>\\n\\n\\n\\n\\nBye",
+    "LOCATION:Rue Haute 1\\, Brussels",
+    "X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij",
+    "ORGANIZER;CN=Boss Person:mailto:boss@example.com",
+    "ATTENDEE;CN=Other;PARTSTAT=ACCEPTED:mailto:other@example.com",
+    "ATTENDEE;CN=Me;PARTSTAT=NEEDS-ACTION:mailto:Owner@example.com",
+    "END:VEVENT", "END:VCALENDAR"])
+
+
+def test_an_event_carries_its_details_as_plain_text():
+    (event,) = calendars.parse(GOOGLE, [date(2026, 10, 8)])[date(2026, 10, 8)]
+    assert event["details"] == {
+        "description": "Agenda & notes\n\nBring the deck\n\nBye",
+        "location": "Rue Haute 1, Brussels",
+        "link": "https://meet.google.com/abc-defg-hij",
+        "organizer": "Boss Person", "calendar": "owner@example.com", "response": "needs-action"}
+    assert event["place"] == "Rue Haute 1, Brussels"
+
+
+def test_a_calendar_that_is_not_an_address_has_no_response():
+    text = GOOGLE.replace("owner@example.com\r\nBEGIN", "Work\r\nBEGIN")
+    (event,) = calendars.parse(text, [date(2026, 10, 8)])[date(2026, 10, 8)]
+    assert "response" not in event["details"] and event["details"]["calendar"] == "Work"

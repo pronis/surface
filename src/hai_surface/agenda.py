@@ -29,6 +29,7 @@ the lines whose day has come belong on a day's page.
 from __future__ import annotations
 
 import calendar
+import html
 import json
 import logging
 import os
@@ -51,6 +52,7 @@ DATABASES = ("cache.sqlite", "local.sqlite")
 NETWORK = ("caldav", "ics")
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 MAX_TASKS = 8
+MAX_DESCRIPTION = 5000
 # What says where an event happens. A conference property is a video link the
 # calendar attached (Google Meet, Teams, Proton); a LOCATION may be either.
 WHERE_KEYS = ("LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE",
@@ -174,6 +176,7 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
             finally:
                 con.close()
     rows = [r for r in rows if r[7] not in off]
+    names = {cal: str(c.get("name") or "") for cal, c in calendars(profile).items()}
     # An edited occurrence replaces the series' own on that day.
     moved = {(r[7], r[0], _day(r[5], r[4])) for r in rows if r[5] is not None}
     for today in wanted:
@@ -192,7 +195,8 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
             out[today].append({"title": title or "(no title)", "all_day": all_day,
                                "start": None if all_day else at.strftime("%H:%M"),
                                "end": None if all_day else (at + length).strftime("%H:%M"),
-                               **where(props.get((cal, item, rec_id), {}))})
+                               **(placed := where(got := props.get((cal, item, rec_id), {}))),
+                               **details(got, placed, calendar=names.get(cal, ""))})
         out[today].sort(key=lambda e: (not e["all_day"], e["start"] or ""))
     return out
 
@@ -216,6 +220,30 @@ def where(props: dict[str, str]) -> dict:
         link = next((m.group(0).rstrip(".,;)") for m in found if m), None)
         return {"online": True, "link": link} if link else {"online": True}
     return {}
+
+
+def _plain(html_text: str) -> str:
+    """A description as plain text: tags dropped (block ends become newlines), entities decoded."""
+    text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h\d)>", "\n", html_text or "")
+    text = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return re.sub(r"\n\s*\n(\s*\n)+", "\n\n", text).strip()[:MAX_DESCRIPTION]
+
+
+def details(props: dict[str, str], placed: dict, **known: str) -> dict:
+    """`{"details": {...}}` for what the reader shows of an event, `{}` when there is none.
+    `props` are the WHERE_KEYS values, `placed` is `where(props)`; `known` carries what only
+    the source knows (organizer, response, calendar). Empty keys are left out, and the
+    description is untrusted text: the page puts it in with textContent."""
+    # `where` drops the link of an event held in a room; the reader still wants it.
+    hits = [placed.get("link"), *(props.get(k) for k in CONFERENCE)]
+    hits += [m.group(0).rstrip(".,;)") for k in ("DESCRIPTION", "URL")
+             if (m := MEETING_LINK.search(props.get(k) or ""))] + [props.get("URL")]
+    url = next((v.strip() for v in hits if v and ANY_LINK.match(v.strip())), "")
+    found = {"description": _plain(props.get("DESCRIPTION", "")),
+             "location": (props.get("LOCATION") or "").strip(),
+             "link": url, **known}
+    found = {k: v for k, v in found.items() if v}
+    return {"details": found} if found else {}
 
 
 def _when(us: int, tz: str | None) -> datetime:

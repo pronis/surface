@@ -532,6 +532,60 @@ async def test_a_load_the_box_refuses_says_why_and_keeps_the_pick(monkeypatch):
     assert gateway._pick == ""
 
 
+# Another of the owner's own boxes on the tailnet (hai-context own.py): its card's model and
+# the Tiiny plugged into it, a group named after the node, counted local by hai-context.
+OWN_TIINY = "shared/hai/box/tiiny/Qwen/Qwen3-8B"
+OWN_LISTED = (
+    {"id": "shared/hai/local", "owned_by": "hai", "hai_shared": {
+        "remote": "hai", "own": True, "available": True, "loaded": True, "label": "model-a"}},
+    {"id": OWN_TIINY, "owned_by": "hai", "hai_shared": {
+        "remote": "hai", "own": True, "available": True, "loaded": False}},
+    {"id": "shared/hai/box/tiiny/Ornith", "owned_by": "hai", "hai_shared": {
+        "remote": "hai", "own": True, "available": True, "loaded": True}},
+)
+
+
+def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
+    friend = {"id": "shared/friend/model-b", "owned_by": "friend",
+              "hai_shared": {"remote": "friend", "available": True}}
+    both = ["agent", "completion"]
+    assert choices.shared_options([*OWN_LISTED, friend]) == [
+        {"id": "shared/hai/local", "label": "model-a", "kind": "box", "group": "hai",
+         "hint": "the model on your hai's own card", "modes": both},
+        {"id": OWN_TIINY, "label": "Qwen3-8B", "kind": "box", "group": "hai",
+         "hint": "installed on the tiiny plugged into your hai; picking it loads it",
+         "modes": both},
+        {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith ✓", "kind": "box",
+         "group": "hai", "hint": "running on the tiiny plugged into your hai", "modes": both},
+        {"id": "shared/friend/model-b", "label": "friend: model-b", "kind": "shared",
+         "group": "shared", "hint": "answers on a friend's box", "modes": both}]
+
+
+async def test_picking_a_model_on_the_other_boxs_tiiny_loads_it_there(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(*OWN_LISTED))
+    sent: list[httpx.Request] = []
+
+    def context(request):
+        if request.url.path.startswith("/v1/remotes/"):
+            sent.append(request)
+        return httpx.Response(200, json={"remote": "hai", "loaded": "box/tiiny/Qwen/Qwen3-8B"})
+
+    _routed(monkeypatch, context)
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": OWN_TIINY})
+
+    (call,) = sent
+    assert (call.method, call.url.path) == ("POST", "/v1/remotes/hai/load")
+    assert json.loads(call.content) == {"model": "box/tiiny/Qwen/Qwen3-8B"}
+    assert call.headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    assert menu["selected"] == OWN_TIINY
+
+    # Its card's model and a model already running there need no load.
+    for running in ("shared/hai/local", "shared/hai/box/tiiny/Ornith"):
+        await gateway.select_model(_Client(COCKPIT), {"model": running})
+        assert len(sent) == 1 and gateway._pick == running
+
+
 async def test_back_to_the_loaded_gguf_points_chat_there_without_a_restart(
         monkeypatch, tmp_path):
     gguf = tmp_path / "Tiny-Model-1B.gguf"

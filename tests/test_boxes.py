@@ -1,0 +1,177 @@
+"""Plug-and-play for the owner's inference box: discovery, boxes.json and the key.
+
+tiiny: the `ip` output and the device.json answers below are what third-party client source
+says a unit does, not a unit's own.
+"""
+
+import asyncio
+import json
+import stat
+import subprocess
+
+import httpx
+import pytest
+
+from hai_surface import boxes
+
+REAL_PEERS = boxes._peers  # conftest swaps the module's own for an empty list
+KEY = "0b0c5e4a-1234-4abc-8def-0123456789ab"
+
+
+def ip_output(*addrs):
+    return json.dumps([{"ifname": "x", "addr_info": [
+        {"family": "inet", "local": a, "prefixlen": p} for a, p in addrs]}])
+
+
+def fake_ip(monkeypatch, out):
+    monkeypatch.setattr(boxes.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, stdout=out))
+
+
+def network(asked, answers):
+    def handle(request):
+        asked.append(request.url.host)
+        body = answers.get(request.url.host)
+        return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+    return httpx.MockTransport(handle)
+
+
+def discover(monkeypatch, out, answers):
+    monkeypatch.setattr(boxes, "_peers", REAL_PEERS)
+    fake_ip(monkeypatch, out)
+    asked = []
+    real = httpx.AsyncClient
+    monkeypatch.setattr(boxes.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": network(asked, answers)}))
+    return asyncio.run(boxes.discover()), asked
+
+
+def test_a_slash_30_in_range_is_asked_for_its_other_host(monkeypatch):
+    found, asked = discover(monkeypatch, ip_output(("172.16.5.1", 30)),
+                            {"172.16.5.2": {"serial_number": "TP-1"}})
+    assert found == [{"ip": "172.16.5.2", "serial": "TP-1"}]
+    assert asked == ["172.16.5.2"]
+
+
+def test_other_prefixes_and_ranges_are_never_asked(monkeypatch):
+    out = ip_output(("172.16.5.1", 24), ("192.168.1.1", 30), ("10.0.0.1", 30),
+                    ("172.32.0.1", 30))
+    found, asked = discover(monkeypatch, out, {})
+    assert found == [] and asked == []
+
+
+def test_a_peer_with_no_serial_is_ignored(monkeypatch):
+    out = ip_output(("172.16.5.1", 30), ("172.18.0.5", 30))
+    found, asked = discover(monkeypatch, out, {
+        "172.16.5.2": {"usb": {}}, "172.18.0.6": {"serial_number": ""}})
+    assert found == [] and sorted(asked) == ["172.16.5.2", "172.18.0.6"]
+
+
+def test_a_missing_ip_or_junk_output_finds_nothing(monkeypatch):
+    monkeypatch.setattr(boxes, "_peers", REAL_PEERS)
+
+    def gone(*a, **k):
+        raise FileNotFoundError("ip")
+
+    monkeypatch.setattr(boxes.subprocess, "run", gone)
+    assert boxes._peers() == []
+    fake_ip(monkeypatch, "not json")
+    assert boxes._peers() == []
+
+
+def test_the_guard_refuses_an_address_out_of_range():
+    import ipaddress
+    with pytest.raises(ValueError, match="outside"):
+        asyncio.run(boxes._ask(None, ipaddress.ip_address("192.168.1.2")))
+
+
+def listed():
+    return json.loads(boxes.path().read_text())
+
+
+def refresh_with(monkeypatch, found):
+    async def fake():
+        return found
+    monkeypatch.setattr(boxes, "discover", fake)
+    asyncio.run(boxes.refresh())
+
+
+def test_refresh_names_a_new_serial_tiiny_then_tiiny_2(monkeypatch):
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    assert listed() == {"boxes": {"tiiny": {"url": "http://172.16.5.2", "serial": "A"}}}
+    refresh_with(monkeypatch, [{"ip": "172.16.9.2", "serial": "B"}])
+    assert listed()["boxes"]["tiiny-2"] == {"url": "http://172.16.9.2", "serial": "B"}
+
+
+def test_refresh_rewrites_a_known_serial_and_keeps_everything_else(monkeypatch):
+    boxes.path().write_text(json.dumps({"extra": 1, "boxes": {
+        "desk": {"url": "http://172.17.0.2", "serial": "A", "host": "h"},
+        "gone": {"url": "http://172.20.0.2", "serial": "Z"}}}))
+    refresh_with(monkeypatch, [{"ip": "172.19.3.2", "serial": "A"}])
+    assert listed() == {"extra": 1, "boxes": {
+        "desk": {"url": "http://172.19.3.2", "serial": "A", "host": "h"},
+        "gone": {"url": "http://172.20.0.2", "serial": "Z"}}}
+
+
+def test_refresh_writes_nothing_when_nothing_changed(monkeypatch):
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    before = boxes.path().stat().st_mtime_ns
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    assert boxes.path().stat().st_mtime_ns == before
+
+
+def test_refresh_leaves_a_corrupt_file_untouched(monkeypatch):
+    boxes.path().write_text("{half")
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    assert boxes.path().read_text() == "{half"
+
+
+def test_save_key_is_private_from_creation(monkeypatch):
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    boxes.save_key("tiiny", f"  {KEY}\n")
+    target = boxes.key_path("tiiny")
+    assert target.read_text() == KEY
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
+
+
+def test_save_key_refuses_an_unknown_name_and_a_junk_key(monkeypatch):
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    with pytest.raises(ValueError, match="No box"):
+        boxes.save_key("other", KEY)
+    for junk in ("", "short", "has space in it 12345", "x" * 129, "key;rm -rf /"):
+        with pytest.raises(ValueError, match="API key"):
+            boxes.save_key("tiiny", junk)
+    assert not boxes.key_path("tiiny").exists()
+
+
+def test_save_key_refuses_a_listed_name_that_is_a_path():
+    boxes.path().write_text(json.dumps({"boxes": {"../evil": {"url": "http://172.17.0.2"}}}))
+    with pytest.raises(ValueError):
+        boxes.save_key("../evil", KEY)
+
+
+def test_state_reports_keyed_and_never_the_key(monkeypatch):
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    assert boxes.state() == [{"name": "tiiny", "url": "http://172.16.5.2", "keyed": False}]
+    boxes.save_key("tiiny", KEY)
+    got = boxes.state()
+    assert got == [{"name": "tiiny", "url": "http://172.16.5.2", "keyed": True}]
+    assert KEY not in json.dumps(got)
+
+
+def test_the_card_handler_answers_with_the_boxes_and_a_refusal_beside_them(monkeypatch):
+    from hai_surface import setup
+    from hai_surface.handlers import setup as card
+
+    async def check(argv=None):
+        return {"steps": []}
+
+    monkeypatch.setattr(setup, "read", check)
+    refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
+    refused = asyncio.run(card.save_box_key("tiiny", "no"))
+    assert refused["box_error"].startswith("That does not look like an API key")
+    assert refused["boxes"] == [{"name": "tiiny", "url": "http://172.16.5.2", "keyed": False}]
+    saved = asyncio.run(card.save_box_key("tiiny", KEY))
+    assert saved["box_saved"] == "tiiny" and saved["boxes"][0]["keyed"] is True
+    assert KEY not in json.dumps(saved)

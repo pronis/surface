@@ -503,6 +503,10 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .setup-options { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
 .setup-option { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
 .setup-option i { color: var(--dim); font-style: normal; }
+.setup input[type="password"] {
+  padding: 2px 6px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  font-size: var(--fs-2); background: var(--layer-2); color: var(--ink);
+}
 .setup-note { margin: 0; color: var(--dim); font-size: var(--fs-2); }
 .setup-note:empty { display: none; }
 /* The dismiss "x": same band as the label beside it, no border of its own so

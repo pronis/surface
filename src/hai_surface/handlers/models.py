@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import choices, coding, models, sources
+from hai_surface import boxes, choices, coding, models, sources
 from hai_surface.handlers import COCKPIT_ONLY, handles
 from hai_surface.handlers import sharing as sharing_area
 
@@ -42,9 +42,15 @@ async def on_models_shared(
 async def on_model_select(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private_async(
+    picked = gw.private_async(
         connection, "models.list", lambda: gw.select_model(client, message)
     )
+    # Loading a model on the owner's own box takes minutes at worst: off the socket's
+    # queue, so the page's other asks are answered meanwhile.
+    if str(message.get("model") or "").startswith(choices.BOX):
+        gw._background(picked)
+    else:
+        await picked
 
 
 @handles("chat.mode", principal=COCKPIT_ONLY)
@@ -66,10 +72,13 @@ async def on_brief_model(
 
 
 async def shared_menu(gw) -> dict:
-    """The friends' models as header options, and each box's state for the Sharing panel;
-    a failed read says why in place of both."""
+    """The friends' models and the owner's own boxes' as header options, and each box's state
+    for the Sharing panel; a failed read says why in place of both. A box plugged in since the
+    last look is found first (boxes.refresh), so plugging one in is all it takes."""
+    await boxes.refresh()
     listed = await sources.shared_models(gw.config)
-    return {"options": choices.shared_options(listed), "status": choices.shared_status(listed)}
+    return {"options": choices.shared_options(listed), "status": choices.shared_status(listed),
+            "boxes": await asyncio.to_thread(boxes.state)}
 
 
 async def model_menu(gw) -> dict:

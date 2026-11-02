@@ -14,12 +14,13 @@
    untrusted network input, so nothing here uses innerHTML. */
 
 let store = {};
-// The friends' models (gateway models.shared), asked only when the header menu opens and
-// kept between lists so a repaint does not drop them.
+// The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
+// header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
 const mounted = new Set();
-// One order everywhere, the subscription always last (the owner, 2026-10-21); the friends'
-// models sit directly below the local ones.
+// One order everywhere, the subscription always last (the owner, 2026-10-21); each box of the
+// owner's own (its group is the box's name) sits directly below the local models, then the
+// friends' models.
 const ORDER = ["local", "shared", "cloud", "subscription"];
 
 export const tierName = (id) => (id.startsWith("tier:") ? id.slice(5) : id);
@@ -65,10 +66,11 @@ function paint(m) {
       option.value = o.id;
       option.title = o.hint || "";
       option.disabled = !!o.disabled;
-      (groups.shared ||= []).push(option);
+      (groups[o.group || "shared"] ||= []).push(option);
     }
   }
-  for (const name of ORDER) {
+  const own = Object.keys(groups).filter((name) => !ORDER.includes(name));
+  for (const name of [ORDER[0], ...own, ...ORDER.slice(1)]) {
     if (!groups[name]) continue;
     const box = node("optgroup");
     box.label = name;
@@ -77,7 +79,8 @@ function paint(m) {
   }
   // A job's tier the catalogue no longer lists still shows, so the menu never lies about its file.
   if (want && ![...select.options].some((o) => o.value === want)) {
-    const gone = node("option", want.startsWith("shared/") ? want.slice(7).replace("/", ": ") : tierName(want));
+    const away = /^(shared|box)\//.test(want);
+    const gone = node("option", away ? want.replace(/^(shared|box)\//, "").replace("/", ": ") : tierName(want));
     gone.value = want;
     select.append(gone);
   }

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import agent_spend, dnd, inbox, morning, talks
+from hai_surface import agent_spend, boxes, dnd, inbox, morning, talks
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import table as terminal_table
@@ -96,6 +96,15 @@ def sharing_in_tmp(monkeypatch, tmp_path):
     it: never the owner's guest list, nor the friends' boxes he uses."""
     monkeypatch.setenv("HAI_SHARING_FILE", str(tmp_path / "sharing.json"))
     monkeypatch.setenv("HAI_REMOTES_FILE", str(tmp_path / "remotes.json"))
+
+
+@pytest.fixture(autouse=True)
+def boxes_in_tmp(monkeypatch, tmp_path):
+    """Every setup read looks for a box on the USB link and may write boxes.json and a
+    key: never the owner's ~/.config/hai, and no test shells out to `ip` or asks an address."""
+    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
+    monkeypatch.setenv("HAI_BOX_KEY_DIR", str(tmp_path / "box-keys"))
+    monkeypatch.setattr(boxes, "_peers", lambda: [])
 
 
 @pytest.fixture(autouse=True)

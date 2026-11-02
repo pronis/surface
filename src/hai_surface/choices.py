@@ -28,6 +28,8 @@ from hai_surface import models, statefile
 TIER = "tier:"
 #: A model a friend's box lends: `shared/<remote>/<model>`, hai-context's own id for it.
 SHARED = "shared/"
+#: A model on the owner's own box, plugged in by USB: `box/<box>/<model>` (hai-context boxes.py).
+BOX = "box/"
 #: The header's switch for lending this box's model, beside "load when needed".
 SHARING = "sharing"
 #: The local model through hai-context, one completion: Morning's default, and the chat's
@@ -69,11 +71,13 @@ def tier_mode(tier: dict) -> str:
 
 
 def chat_modes(pick: str) -> tuple[str, ...]:
-    """How the header's pick can chat. No pick is the loaded GGUF, and a friend's model is the
-    engine's own agent with only its model calls lent: the engine chat (an agent, tools and
-    memory) or one hai-context completion. A cloud or subscription pick answers in one
-    completion until its agent path is built (docs/plans/model-picker.md, chunk 4)."""
-    return (AGENT, COMPLETION) if pick == "" or pick.startswith(SHARED) else (COMPLETION,)
+    """How the header's pick can chat. No pick is the loaded GGUF, and a friend's model or one
+    on the owner's own box is the engine's own agent with only its model calls sent there: the
+    engine chat (an agent, tools and memory) or one hai-context completion. A cloud or
+    subscription pick answers in one completion until its agent path is built
+    (docs/plans/model-picker.md, chunk 4)."""
+    agent = pick == "" or pick.startswith((SHARED, BOX))
+    return (AGENT, COMPLETION) if agent else (COMPLETION,)
 
 
 def local_tier(tiers: list[dict]) -> str:
@@ -131,15 +135,30 @@ def _remote(entry: dict) -> str:
     return str((entry.get("hai_shared") or {}).get("remote") or entry.get("owned_by") or "?")
 
 
+def _lent(entry: dict) -> dict:
+    """The friend's or the owner's own box's word on this entry (hai-context models)."""
+    found = entry.get("hai_shared") or entry.get("hai_box")
+    return found if isinstance(found, dict) else {}
+
+
 def shared_options(listed: list[dict]) -> list[dict]:
-    """The friends' models a header can pick (sources.shared_models). A box lending nothing
-    right now is left out, as anything a picker cannot run is (D.90); the Sharing panel says
-    why (`shared_status`)."""
+    """The friends' models and the owner's own boxes' a header can pick
+    (sources.shared_models). A box offering nothing right now is left out, as anything a
+    picker cannot run is (D.90); the Sharing panel says why (`shared_status`). An own box is a
+    group of its own, every installed chat model in it: picking one loads it there."""
     out = []
     for entry in listed:
-        if not (entry.get("hai_shared") or {}).get("available"):
+        if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
+        if "hai_box" in entry:
+            running = bool(entry["hai_box"].get("loaded"))
+            out.append({"id": ident, "label": ident.rsplit("/", 1)[-1] + (" ✓" if running else ""),
+                        "kind": "box", "group": remote,
+                        "hint": f"running on your {remote}" if running
+                        else f"installed on your {remote}; picking it loads it there",
+                        "modes": list(chat_modes(ident))})
+            continue
         label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
                     "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
@@ -147,12 +166,13 @@ def shared_options(listed: list[dict]) -> list[dict]:
 
 
 def shared_status(listed: list[dict]) -> dict[str, str]:
-    """Per friend's box: "" when it lends a model now, else the reason it does not."""
+    """Per friend's box, and per box of the owner's own: "" when it offers a model now, else
+    the reason it does not."""
     out: dict[str, str] = {}
     for entry in listed:
-        shared = entry.get("hai_shared") or {}
-        out[_remote(entry)] = "" if shared.get("available") else str(
-            shared.get("reason") or "shares nothing right now")
+        lent = _lent(entry)
+        out[_remote(entry)] = "" if lent.get("available") else str(
+            lent.get("reason") or "shares nothing right now")
     return out
 
 

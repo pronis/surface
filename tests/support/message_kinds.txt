@@ -62,6 +62,7 @@ research.run
 sessions
 setup
 setup.apply
+setup.box_key
 setup.companions
 setup.messages
 setup.other

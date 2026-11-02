@@ -25,6 +25,14 @@ the panel does not say "nothing remembered" while old facts sit unlooked-at.
 What a review has shown lives in `memory_facts.reviewed.json` beside the store
 (a set of text hashes), never in the engine's records, whose format is its own.
 
+Each box keeps its own store, and hai-os's `stores` jobs carry facts between
+them; the owner's calls cross with them. `decisions` is what this box has
+decided (the reviewed keys, and the latest time each fact was archived or
+restored, the restores kept in `memory_facts.restored.json`), and `merge` takes
+the other box's: its reviewed keys join ours, and an archive or restore it made
+later than this box's own last call on that fact is repeated here at its time,
+so both boxes settle on the later call.
+
 The `work-summary` job also has the local model grade each fact a review will
 show (`grade`), one call per fact; a fact it calls junk is pre-ticked for the
 archive with its reason, under the rules above. The grades live in
@@ -157,6 +165,7 @@ MAX_PICK = 200
 MAX_SEEN = 1000
 BACKLOG_PAGE = 50
 REVIEWED_NAME = "memory_facts.reviewed.json"
+RESTORED_NAME = "memory_facts.restored.json"
 GRADED_NAME = "memory_facts.graded.json"
 #: Facts the local model grades per job run; the rest wait for the next run.
 GRADE_PER_RUN = 20
@@ -185,6 +194,10 @@ def reviewed_path() -> Path:
     return path().with_name(REVIEWED_NAME)
 
 
+def restored_path() -> Path:
+    return path().with_name(RESTORED_NAME)
+
+
 def _key(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -198,7 +211,12 @@ def _reviewed() -> set[str]:
 
 def _mark(texts: list[str]) -> None:
     """Caller holds the lock."""
-    keys = _reviewed() | {_key(t) for t in texts}
+    _mark_keys({_key(t) for t in texts})
+
+
+def _mark_keys(new: set[str]) -> None:
+    """Caller holds the lock."""
+    keys = _reviewed() | new
     tmp = reviewed_path().with_name(REVIEWED_NAME + ".tmp")
     tmp.write_text(json.dumps(sorted(keys)), encoding="utf-8")
     tmp.replace(reviewed_path())
@@ -336,30 +354,107 @@ def _move(texts: list[str], source: list[dict]) -> tuple[list[dict], list[dict]]
     return ([r for r in source if r["text"] in pick], [r for r in source if r["text"] not in pick])
 
 
+def _archive(texts: list[str], at: float) -> int:
+    """Caller holds the lock."""
+    moved, kept = _move(texts, _records())
+    if moved:
+        # Archive first: a crash between the two leaves a copy, never a loss.
+        _rewrite(archive_path(), _archived() + [{**r, "archived_at": at} for r in moved])
+        _rewrite(path(), kept)
+        _mark(texts)  # a restore later leaves it out of the backlog
+    return len(moved)
+
+
+def _restore(texts: list[str], at: float) -> int:
+    """Caller holds the lock."""
+    moved, kept = _move(texts, _archived())
+    if moved:
+        _rewrite(path(), _records() + [{k: v for k, v in r.items() if k != "archived_at"}
+                                       for r in moved])
+        _rewrite(archive_path(), kept)
+        back = {_key(r["text"]): at for r in moved}
+        statefile.write_json(restored_path(), {**_restores(), **back})
+        _mark(texts)
+    return len(moved)
+
+
 def archive(texts: list[str]) -> int:
     """Move every fact whose text is in `texts` to the archive; return how many."""
     with _locked():
-        moved, kept = _move(texts, _records())
-        if moved:
-            # Archive first: a crash between the two leaves a copy, never a loss.
-            now = time.time()
-            _rewrite(archive_path(), _archived() + [{**r, "archived_at": now} for r in moved])
-            _rewrite(path(), kept)
-            _mark(texts)  # a restore later leaves it out of the backlog
-    return len(moved)
+        return _archive(texts, time.time())
 
 
 def restore(texts: list[str]) -> int:
     """Move archived facts back into the store as they came; return how many."""
     with _locked():
-        moved, kept = _move(texts, _archived())
-        if moved:
-            _rewrite(path(), _records() + [{k: v for k, v in r.items() if k != "archived_at"}
-                                           for r in moved])
-            _rewrite(archive_path(), kept)
-            _mark(texts)
-    return len(moved)
+        return _restore(texts, time.time())
 
 
-__all__ = ["QUARANTINED", "archive", "grade", "mark_reviewed", "path", "read", "restore",
-           "review", "write"]
+def _restores() -> dict[str, float]:
+    return statefile.read_json(restored_path(), {})
+
+
+def _decided() -> dict:
+    """Caller holds the lock."""
+    archived: dict[str, float] = {}
+    for r in _archived():
+        k = _key(str(r["text"]))
+        archived[k] = max(archived.get(k, 0.0), float(r.get("archived_at") or 0))
+    return {"reviewed": sorted(_reviewed()), "archived": archived, "restored": _restores()}
+
+
+def decisions() -> dict:
+    """What this box has decided, for the other box's `merge`: {reviewed: [key],
+    archived: {key: at}, restored: {key: at}}, keyed like the reviewed set."""
+    with _locked():
+        return _decided()
+
+
+def _checked(other: object) -> dict:
+    """The other box's file is data that crossed a sync: its exact shape or nothing."""
+    key = re.compile(r"[0-9a-f]{16}")
+    if not isinstance(other, dict):
+        raise ValueError("not a facts decisions file")
+    ok = (isinstance(other.get("reviewed"), list)
+          and all(isinstance(k, str) and key.fullmatch(k) for k in other["reviewed"])
+          and all(isinstance(other.get(f), dict)
+                  and all(isinstance(k, str) and key.fullmatch(k)
+                          and isinstance(t, int | float) and not isinstance(t, bool)
+                          for k, t in other[f].items())
+                  for f in ("archived", "restored")))
+    if not ok:
+        raise ValueError("not a facts decisions file")
+    return other
+
+
+def merge(other: object) -> dict[str, int]:
+    """Take the other box's `decisions()`; return how many keys and facts it changed here."""
+    other = _checked(other)
+    with _locked():
+        mine = _decided()
+
+        def last(k: str) -> float:
+            return max(mine["archived"].get(k, 0.0), mine["restored"].get(k, 0.0))
+
+        # A fact's latest call wins on both boxes; an equal time is the same call come back.
+        out = [str(r["text"]) for r in _records()
+               if other["archived"].get(_key(str(r["text"])), 0) > last(_key(str(r["text"])))]
+        back = [str(r["text"]) for r in _archived()
+                if other["restored"].get(_key(str(r["text"])), 0) > last(_key(str(r["text"])))]
+        new = set(other["reviewed"]) - set(mine["reviewed"])
+        if new:
+            _mark_keys(new)
+        archived = sum(_archive([t], other["archived"][_key(t)]) for t in dict.fromkeys(out))
+        restored = sum(_restore([t], other["restored"][_key(t)]) for t in dict.fromkeys(back))
+    return {"reviewed": len(new), "archived": archived, "restored": restored}
+
+
+def archived_texts() -> set[str]:
+    """The texts in this box's archive: the other box's copy of one must not bring
+    it back, since only a later restore may (`merge`)."""
+    with _locked():
+        return {str(r["text"]) for r in _archived()}
+
+
+__all__ = ["QUARANTINED", "archive", "archived_texts", "decisions", "grade", "mark_reviewed",
+           "merge", "path", "read", "restore", "review", "write"]

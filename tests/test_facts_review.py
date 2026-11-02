@@ -197,3 +197,71 @@ def test_a_fact_with_a_text_or_garbage_time_still_reviews(store):
     got = facts.review(NOW)
     assert [f["text"] for f in got["today"]] == ["Prefers dark roast coffee in the morning hours"]
     assert got["total"] == 2
+
+
+def boxes(tmp_path, monkeypatch):
+    """Two boxes' stores; `on(name)` points the module at one of them."""
+    def on(name):
+        (tmp_path / name).mkdir(exist_ok=True)
+        monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / name / "memory_facts.jsonl"))
+        return facts.path()
+    return on
+
+
+def texts(file):
+    return [json.loads(x)["text"] for x in file.read_text().splitlines()] if file.exists() else []
+
+
+def test_an_archive_on_one_box_crosses_with_its_time_and_marks_it_reviewed(tmp_path, monkeypatch):
+    on = boxes(tmp_path, monkeypatch)
+    for name in ("server", "laptop"):
+        put(on(name), fact("caveman mode noise", YESTERDAY), fact("Lives in Brussels", YESTERDAY))
+    on("server")
+    monkeypatch.setattr(facts.time, "time", lambda: NOW)
+    facts.archive(["caveman mode noise"])
+    facts.mark_reviewed(["caveman mode noise", "Lives in Brussels"])
+    sent = facts.decisions()
+    store = on("laptop")
+    assert facts.review(NOW)["backlog_total"] == 2
+    assert facts.merge(sent) == {"reviewed": 2, "archived": 1, "restored": 0}
+    assert texts(store) == ["Lives in Brussels"]
+    assert json.loads(facts.archive_path().read_text())["archived_at"] == NOW
+    assert facts.review(NOW)["backlog_total"] == 0
+    assert facts.merge(sent) == {"reviewed": 0, "archived": 0, "restored": 0}
+
+
+def test_the_later_call_wins_on_both_boxes(tmp_path, monkeypatch):
+    on = boxes(tmp_path, monkeypatch)
+    for name in ("server", "laptop"):
+        put(on(name), fact("Keeps bees on the roof", YESTERDAY))
+    clock = iter([NOW, NOW + 60])
+    monkeypatch.setattr(facts.time, "time", lambda: next(clock))
+    on("server")
+    facts.archive(["Keeps bees on the roof"])
+    from_server = facts.decisions()
+    laptop = on("laptop")
+    facts.merge(from_server)
+    assert texts(laptop) == []
+    facts.restore(["Keeps bees on the roof"])  # the owner changes their mind here, later
+    from_laptop = facts.decisions()
+    # The server's stale archive comes round again and must not undo the restore.
+    assert facts.merge(from_server)["archived"] == 0
+    assert texts(laptop) == ["Keeps bees on the roof"]
+    server = on("server")
+    assert facts.merge(from_laptop)["restored"] == 1
+    assert texts(server) == ["Keeps bees on the roof"]
+    assert facts.merge(facts.decisions()) == {"reviewed": 0, "archived": 0, "restored": 0}
+
+
+@pytest.mark.parametrize("bad", [
+    [], {"reviewed": ["x"], "archived": {}, "restored": {}},
+    {"reviewed": [], "archived": {"0123456789abcdef": "soon"}, "restored": {}},
+    {"reviewed": [], "archived": {"0123456789abcdef": True}, "restored": {}},
+    {"reviewed": [], "archived": {}},
+])
+def test_a_malformed_decisions_file_is_refused_and_changes_nothing(store, bad):
+    put(store, fact("Stays where it is", YESTERDAY))
+    before = store.read_text()
+    with pytest.raises(ValueError):
+        facts.merge(bad)
+    assert store.read_text() == before and not facts.reviewed_path().exists()

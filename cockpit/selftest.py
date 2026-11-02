@@ -6145,9 +6145,20 @@ def main() -> int:
             " direction_shown: !document.getElementById('direction').hidden,"
             " injected_brief: document.querySelectorAll('#reflection img').length,"
             " brief: document.getElementById('dawn-brief').textContent,"
+            " plus: ['mail-plus', 'cal-plus'].map((id) =>"
+            "  document.getElementById(id).checkVisibility()),"
             " track: document.getElementById('deck-title').textContent}))()"),
             lambda d: (d["journal"] and len(d["rows"]) >= 7 and d["reflection"]
                        and d.get("overall")), 5)
+        # Connecting an account is not tied to the time of day (2026-11-02: no + after 17:00).
+        if dusk["plus"] != [True, True]:
+            return fail(f"the evening hid the mail or calendar +: {dusk['plus']}")
+        cdp.evaluate("document.getElementById('mail-plus').click()")
+        evening_form = until(lambda: cdp.evaluate(
+            "document.getElementById('mail-add-form').checkVisibility()"), bool, 5)
+        if evening_form is not True:
+            return fail("the mail + did not open its form in the evening")
+        cdp.evaluate("document.getElementById('mail-plus').click()")
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
                     "1 coding and research run"]
         want_repos = ["hai-os: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",

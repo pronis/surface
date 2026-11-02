@@ -926,8 +926,6 @@ function applyPhase() {
   showMailTab();
   $("day-list").hidden = !dusk;
   $("mail-note").hidden = dusk;
-  $("mail-plus").hidden = dusk;
-  if (dusk) $("mail-add").hidden = true;
   // Thunderbird's fetch time says nothing about the day's list.
   $("mail-synced").hidden = dusk;
   // The heading's own text node: edit.js appends its buttons into the same h2.
@@ -940,8 +938,6 @@ function applyPhase() {
   const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk && !viewDate;
-  $("cal-plus").hidden = $("agenda-list").hidden;
-  if ($("cal-plus").hidden) $("cal-manage").hidden = true;
   if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";
   $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;

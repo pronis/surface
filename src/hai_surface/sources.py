@@ -578,10 +578,24 @@ async def box_load(
     one and returns once a one-token answer proves it, minutes at worst. A refusal raises
     ValueError with hai-context's sentence."""
     name, _, wanted = model.removeprefix(choices.BOX).partition("/")
+    await _load(config, "boxes", name, wanted, transport)
+
+
+async def remote_load(
+    config: Config, model: str, *, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Make `shared/<node>/box/<box>/<model>`, on another of the owner's own boxes, the chat
+    model running on that box, through hai-context's `/v1/remotes/<node>/load` as `surface`."""
+    name, _, wanted = model.removeprefix(choices.SHARED).partition("/")
+    await _load(config, "remotes", name, wanted, transport)
+
+
+async def _load(config: Config, kind: str, name: str, wanted: str,
+                transport: httpx.BaseTransport | None) -> None:
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=5.0),
                                  transport=transport) as client:
-        response = await client.post(f"{CONTEXT_URL}/v1/boxes/{quote(name, safe='')}/load",
+        response = await client.post(f"{CONTEXT_URL}/v1/{kind}/{quote(name, safe='')}/load",
                                      json={"model": wanted}, headers=headers)
     if response.is_error:
         raise ValueError(f"{name} did not load {wanted}: {_said(response)}")

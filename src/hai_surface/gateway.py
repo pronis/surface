@@ -543,6 +543,10 @@ class Gateway:
                 raise ValueError(f"no shared model {choice!r}; the friend's list has changed")
             if not listed[choice].get("available"):
                 raise ValueError(listed[choice].get("reason") or "that box shares nothing now")
+            # Another of the owner's own boxes: a model on its Tiiny that is not running yet is
+            # loaded there first, as for a box plugged in here.
+            if listed[choice].get("own") and not listed[choice].get("loaded"):
+                await sources.remote_load(self.config, choice)
             self._keep_pick(choice)
         elif choice.startswith(choices.BOX):
             # The owner's own box (boxes.py): picking an installed model loads it there, in

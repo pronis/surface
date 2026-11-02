@@ -151,6 +151,9 @@ def shared_options(listed: list[dict]) -> list[dict]:
         if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
+        if _lent(entry).get("own"):
+            out.append(_own_option(entry, remote, ident))
+            continue
         if "hai_box" in entry:
             running = bool(entry["hai_box"].get("loaded"))
             out.append({"id": ident, "label": ident.rsplit("/", 1)[-1] + (" ✓" if running else ""),
@@ -163,6 +166,24 @@ def shared_options(listed: list[dict]) -> list[dict]:
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
                     "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
     return out
+
+
+def _own_option(entry: dict, remote: str, ident: str) -> dict:
+    """A model on another of the owner's own boxes on the tailnet (hai-context own.py): that
+    box's own model, or one on a box plugged into it, marked ✓ when it runs there."""
+    lent = _lent(entry)
+    rest = ident.removeprefix(f"{SHARED}{remote}/")
+    if rest.startswith(BOX):
+        box = rest[len(BOX):].split("/", 1)[0]
+        running = bool(lent.get("loaded"))
+        label = ident.rsplit("/", 1)[-1] + (" ✓" if running else "")
+        hint = (f"running on the {box} plugged into your {remote}" if running
+                else f"installed on the {box} plugged into your {remote}; picking it loads it")
+    else:
+        label = str(lent.get("label") or "its own model")
+        hint = f"the model on your {remote}'s own card"
+    return {"id": ident, "label": label, "kind": "box", "group": remote, "hint": hint,
+            "modes": list(chat_modes(ident))}
 
 
 def shared_status(listed: list[dict]) -> dict[str, str]:

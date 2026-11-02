@@ -4966,16 +4966,16 @@ def main() -> int:
         editing = cdp.evaluate("!!document.body.dataset.edit")
         # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
-        # widths; 1100 is where both pick step 1, 760 to 880 are where the settings and then
+        # widths; 1100 is where both pick step 1, 680 to 880 are where the settings and then
         # the window's controls fold so the digits stay beside the face (steps 3 and 4, before
         # any row of their own), and 400 (under the window's 480 floor) is where the digits
         # wrap and the pages fold in normal mode, but never in edit mode. A browser has no
         # small-orb or hide button, so step 4 saves less here than in the window.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "6",
+               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "4",
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
-               (True, 840): "4", (True, 800): "6", (True, 760): "6", (True, 680): "6",
+               (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""

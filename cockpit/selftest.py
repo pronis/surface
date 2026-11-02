@@ -281,6 +281,7 @@ SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
+    "boxes": ["tiiny"], "own_boxes": ["tiiny"],
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
                 "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
     "tailnet_error": "",
@@ -293,11 +294,15 @@ SHARING_VIEW = {
                                                     "requests": 0}}},
 }
 #: What {type:"models.shared"} is answered with: one friend's model, one friend offline (left
-#: out of the menu, its reason in the status the Sharing panel shows).
+#: out of the menu, its reason in the status the Sharing panel shows), and the owner's own
+#: Tiiny on USB, a group of its own, plugged in since the page connected and still keyless.
 SHARED_VIEW = {"options": [
+    {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B ✓", "kind": "box", "group": "tiiny",
+     "hint": "running on your tiiny", "modes": ["agent", "completion"]},
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
      "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
-], "status": {"ada-box": "", "bo-box": "offline"}}
+], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
+    "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
 sharing_frames: list[dict] = []
 TAILNET = {"on": False}
 TAILNET_VIEW = {
@@ -1409,8 +1414,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "models", "max_tokens", "max_body_bytes",
-                                    "requests_per_login"):
+                        for key in ("on", "policy", "models", "boxes", "max_tokens",
+                                    "max_body_bytes", "requests_per_login"):
                             if key in message:
                                 SHARING_VIEW[key] = message[key]
                         if "add_guest" in message:
@@ -4418,10 +4423,26 @@ def main() -> int:
                      " return g && [g.previousElementSibling.label, [...g.children].map(o =>"
                      " [o.textContent, o.value, o.disabled, o.title])]; })()")
         shared_group = until(lambda: cdp.evaluate(shared_js), bool, 5)
-        if shared_group != ["local", [
+        if shared_group != ["tiiny", [
                 ["ada-box: Tiny-Model-1B", "shared/ada-box/Tiny-Model-1B", False,
                  "answers on ada-box's box"]]]:
-            return fail(f"the Shared group is not below the local models as sent: {shared_group}")
+            return fail(f"the Shared group is not below the own box's as sent: {shared_group}")
+        # The owner's own box is a group of its own directly below the local models, and the
+        # menu's answer finding it keyless puts the key field on the setup card at once.
+        box_js = ("(() => { const g ="
+                  " document.querySelector('#model-select optgroup[label=tiiny]');"
+                  " return g && [g.previousElementSibling.label, [...g.children].map(o =>"
+                  " [o.textContent, o.value, o.title])]; })()")
+        box_group = until(lambda: cdp.evaluate(box_js), bool, 5)
+        if box_group != ["local", [["Qwen3-8B ✓", "box/tiiny/Qwen/Qwen3-8B",
+                                    "running on your tiiny"]]]:
+            return fail(f"the Tiiny's group is not below the local models as sent: {box_group}")
+        key_field = until(lambda: cdp.evaluate(
+            "(() => { const f = document.querySelector("
+            "'#setup [data-box=tiiny] input[type=password]');"
+            " return !!f && f.checkVisibility(); })()"), bool, 5)
+        if not key_field:
+            return fail("a keyless box found on menu open put no key field on the setup card")
         # The header clips an open list, so the picture is of a copy shown whole on the page.
         grab = cdp.evaluate(
             "(() => { const c = document.querySelector('#model-select').cloneNode(true);"
@@ -4528,6 +4549,18 @@ def main() -> int:
         boxes = until(lambda: cdp.evaluate(remotes_js), bool, 5)
         if boxes != [["ada-box", "lending a model"], ["bo-box", "unavailable: offline"]]:
             return fail(f"the Sharing panel's friends' boxes read {boxes}")
+        # The owner's own box is lent as one more local model, its tick leaving as `boxes`.
+        own_js = ("[...document.querySelectorAll('#sharing-boxes label')].map(l =>"
+                  " [l.textContent, l.querySelector('input').checked])")
+        own = until(lambda: cdp.evaluate(own_js), bool, 5)
+        if own != [[" share the model running on your tiiny", True]]:
+            return fail(f"the Sharing panel's own box reads {own}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-boxes input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        unticked = until(lambda: cdp.evaluate(own_js), lambda v: v and not v[0][1], 5)
+        if sharing_frames != [{"type": "sharing.set", "boxes": []}] or unticked[0][1]:
+            return fail(f"unticking the Tiiny sent {sharing_frames}, panel reads {unticked}")
         sharing_frames.clear()
         cdp.evaluate("""(() => { document.getElementById('sharing-remote-name').value = 'cy-box';
           document.getElementById('sharing-remote-url').value = 'cy-box.tail0.ts.net';

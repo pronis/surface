@@ -16,8 +16,8 @@ import { sendQuiet } from "./wire.js";
 /** What the card is showing right now, so a dismiss can be told apart from a
     genuine change: the label and blocking-ness of every short step, in
     order. Two states with the same short steps are the same notice. */
-function setupSignature(short) {
-  return short.map((s) => `${s.label}:${s.blocking}`).join("|");
+function setupSignature(short, unkeyed) {
+  return [...short.map((s) => `${s.label}:${s.blocking}`), ...unkeyed.map((b) => `box:${b.name}`)].join("|");
 }
 
 export function renderSetup() {
@@ -30,7 +30,9 @@ export function renderSetup() {
   // better than a wrong one, and the strip already says the gateway is down.
   const short = !state || state.error ? [] : (state.steps || []).filter((s) => !s.ok);
   model.setupShort = short;
-  const signature = setupSignature(short);
+  // A box found on the USB link whose API key was never pasted: the card offers the field.
+  const unkeyed = state && !state.error ? (state.boxes || []).filter((b) => !b.keyed) : [];
+  const signature = setupSignature(short, unkeyed);
   // The *Messages* answer just stored (setup.messages). Own is installed by
   // install.sh, which reads the stored answer: start it the way "Run setup"
   // does. Deleted once acted on, so a repaint never starts a second tab.
@@ -85,7 +87,7 @@ export function renderSetup() {
   // card exists for the box that is short, which is the box that needs it —
   // and stays gone for a short box the owner already dismissed, until the
   // steps that are short actually change (see model.setupDismissed above).
-  el.setup.hidden = !short.length || signature === model.setupDismissed;
+  el.setup.hidden = (!short.length && !unkeyed.length) || signature === model.setupDismissed;
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
@@ -242,6 +244,33 @@ export function renderSetup() {
       }
     };
     el.setup.append(save);
+  }
+  // A Tiiny (or any box) on the USB link: its key is the one thing that cannot be found.
+  // The key goes to the gateway as typed and is never kept on the page.
+  if (state.box_error) model.setupNote = `not saved: ${state.box_error}`;
+  else if (state.box_saved) { model.setupNote = `key saved for ${state.box_saved}`; delete state.box_saved; }
+  for (const found of unkeyed) {
+    const box = node("div", "setup-options setup-box");
+    box.dataset.box = found.name;
+    box.append(node("p", "setup-note",
+      "A Tiiny is plugged in by USB. Paste its API key (TiinyOS → Settings → API Key) to use its models here."));
+    const field = document.createElement("input");
+    field.type = "password";
+    field.autocomplete = "off";
+    field.spellcheck = false;
+    field.placeholder = `API key for ${found.name}`;
+    const store = node("button", "setup-save", "Save key");
+    store.type = "button";
+    store.onclick = () => {
+      if (sendQuiet({ type: "setup.box_key", name: found.name, key: field.value })) {
+        field.value = "";
+        store.disabled = true;
+        model.setupNote = "saving…";
+        noteLine.textContent = model.setupNote;
+      }
+    };
+    box.append(field, store);
+    el.setup.append(box);
   }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);

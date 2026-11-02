@@ -392,6 +392,12 @@ function custom(ev) {
   } else if (ev.name === "models.shared") {
     sharedList(value);
     remoteStatus(value);
+    // A box plugged in since the page connected is found on menu open: the setup card asks
+    // for its key now, not at the next reload.
+    if (value.boxes && model.setup && !model.setup.error) {
+      model.setup = { ...model.setup, boxes: value.boxes };
+      renderSetup();
+    }
   } else if (ev.name === "sharing.state") {
     sharingState(value);
   } else if (ev.name === "tailnet.read") {

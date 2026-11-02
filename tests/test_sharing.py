@@ -33,7 +33,7 @@ def file(tmp_path):
 
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
-        "on": False, "policy": "finish", "models": [], "guests": {},
+        "on": False, "policy": "finish", "models": [], "boxes": [], "guests": {},
         "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1}
 
 
@@ -461,3 +461,129 @@ async def test_a_refused_shared_turn_says_which_way_the_friends_box_failed(
             pass
 
     assert str(raised.value) == f"{said}: {detail}"
+
+
+# The owner's own box, plugged in by USB (hai-context boxes.py): its models are a group of
+# their own in the header, picking one loads it there, and sharing lends it as a local model.
+BOX_ID = "box/tiiny/Qwen/Qwen3-8B"
+BOX_LISTED = (
+    {"id": BOX_ID, "owned_by": "tiiny",
+     "hai_box": {"box": "tiiny", "available": True, "loaded": False}},
+    {"id": "box/tiiny/Llama-3.2-3B", "owned_by": "tiiny",
+     "hai_box": {"box": "tiiny", "available": True, "loaded": True}},
+)
+
+
+def test_a_box_is_a_group_of_its_own_with_the_running_model_marked():
+    greyed = {"id": "box/spare", "owned_by": "spare",
+              "hai_box": {"box": "spare", "available": False, "reason": "no key"}}
+    assert choices.shared_options([*BOX_LISTED, greyed]) == [
+        {"id": BOX_ID, "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
+         "hint": "installed on your tiiny; picking it loads it there",
+         "modes": ["agent", "completion"]},
+        {"id": "box/tiiny/Llama-3.2-3B", "label": "Llama-3.2-3B ✓", "kind": "box",
+         "group": "tiiny", "hint": "running on your tiiny", "modes": ["agent", "completion"]}]
+    assert choices.shared_status([*BOX_LISTED, greyed]) == {"tiiny": "", "spare": "no key"}
+
+
+async def test_the_menu_keeps_the_boxes_entries(monkeypatch):
+    def context(request):
+        return httpx.Response(200, json={"data": [*BOX_LISTED, {"id": "llama"}]})
+
+    listed = await sources.shared_models(config(), transport=httpx.MockTransport(context))
+    assert [m["id"] for m in listed] == [m["id"] for m in BOX_LISTED]
+
+
+async def test_picking_a_box_model_loads_it_there_unless_it_already_runs(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(*BOX_LISTED))
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
+    sent: list[httpx.Request] = []
+
+    def context(request):
+        if request.url.path.startswith("/v1/boxes/"):
+            sent.append(request)
+        return httpx.Response(200, json={"box": "tiiny", "loaded": "Qwen/Qwen3-8B"})
+
+    _routed(monkeypatch, context)
+    menu = await gateway.select_model(_Client(COCKPIT), {"model": BOX_ID})
+
+    (call,) = sent
+    assert (call.method, call.url.path) == ("POST", "/v1/boxes/tiiny/load")
+    assert json.loads(call.content) == {"model": "Qwen/Qwen3-8B"}
+    assert call.headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+    assert menu["selected"] == BOX_ID and menu["chat"]["modes"] == ["agent", "completion"]
+
+    await gateway.select_model(_Client(COCKPIT), {"model": "box/tiiny/Llama-3.2-3B"})
+    assert len(sent) == 1 and gateway._pick == "box/tiiny/Llama-3.2-3B"
+
+    with pytest.raises(ValueError, match="list has changed"):
+        await gateway.select_model(_Client(COCKPIT), {"model": "box/tiiny/Gone"})
+
+
+async def test_a_load_the_box_refuses_says_why_and_keeps_the_pick(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(*BOX_LISTED))
+    _routed(monkeypatch, lambda _r: httpx.Response(504, json={"error": {
+        "message": "Qwen/Qwen3-8B did not start on tiiny", "code": "box_load_timeout"}}))
+
+    with pytest.raises(ValueError, match="tiiny did not load Qwen/Qwen3-8B: Qwen/Qwen3-8B did"):
+        await gateway.select_model(_Client(COCKPIT), {"model": BOX_ID})
+    assert gateway._pick == ""
+
+
+async def test_back_to_the_loaded_gguf_points_chat_there_without_a_restart(
+        monkeypatch, tmp_path):
+    gguf = tmp_path / "Tiny-Model-1B.gguf"
+    gguf.write_text("")
+    monkeypatch.setattr(models, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(str(gguf)))
+    restarted: list[str] = []
+
+    async def select_local(choice):
+        restarted.append(choice)
+
+    monkeypatch.setattr(models, "select_local", select_local)
+    gateway = Gateway(config())
+    gateway._keep_pick(BOX_ID)
+
+    await gateway.select_model(_Client(COCKPIT), {"model": f"local:{gguf}"})
+    assert gateway._pick == "" and restarted == []
+    # With nothing else picked, choosing a GGUF still restarts the server onto it.
+    await gateway.select_model(_Client(COCKPIT), {"model": f"local:{gguf}"})
+    assert restarted == [f"local:{gguf}"]
+
+
+async def test_a_box_turn_in_one_completion_goes_to_hai_context_and_says_why_it_failed(
+        monkeypatch):
+    sent: list[httpx.Request] = []
+
+    def context(request):
+        sent.append(request)
+        return httpx.Response(502, json={"error": {
+            "message": "tiiny did not answer; is it plugged in?", "code": "box_unreachable"}})
+
+    _routed(monkeypatch, context)
+    with pytest.raises(RuntimeError) as raised:
+        async for _ in sources.chat_frames(config(), {"model": BOX_ID, "messages": []}):
+            pass
+
+    assert str(sent[0].url) == f"{sources.CONTEXT_URL}/v1/chat/completions"
+    assert json.loads(sent[0].content)["model"] == BOX_ID
+    assert str(raised.value) == "your box refused the turn: tiiny did not answer; is it plugged in?"
+
+
+async def test_switching_sharing_on_lends_every_own_box_as_a_local_model(file, monkeypatch):
+    from hai_surface import boxes
+
+    monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
+    boxes.path().write_text(json.dumps({"boxes": {"tiiny": {"url": "http://172.16.7.177"}}}))
+
+    await sharing.toggle()
+    assert json.loads(file.read_text())["boxes"] == ["tiiny"]
+
+    sharing.change({"on": False, "boxes": []})
+    sharing.change({"boxes": ["tiiny", "tiiny"]})
+    assert json.loads(file.read_text())["boxes"] == ["tiiny"]
+    with pytest.raises(ValueError, match="boxes is a list of box names"):
+        sharing.change({"boxes": ["../etc"]})

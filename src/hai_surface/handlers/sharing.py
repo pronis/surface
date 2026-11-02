@@ -1,4 +1,6 @@
 """Lending the loaded model to friends: the switch, the policy, the guest list and their use.
+A box of the owner's own plugged in by USB (boxes.py) is lent the same way, as another local
+model: `sharing.json` `boxes` names the boxes whose running model the guest door offers.
 
 `~/.config/hai/sharing.json` (`HAI_SHARING_FILE`) is hai-context's switchboard, read on every
 guest request. This module is the only writer a person reaches: the Sharing panel and the
@@ -20,7 +22,7 @@ from urllib.parse import urlsplit
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import models, sources, statefile
+from hai_surface import boxes, models, sources, statefile
 from hai_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -136,11 +138,12 @@ def normalized(raw: dict) -> dict:
             cap = entry.get("daily_tokens") if isinstance(entry, dict) else None
             if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
                 kept[str(login)] = {"daily_tokens": cap}
-    listed = raw.get("models")
+    listed, lent = raw.get("models"), raw.get("boxes")
     return {
         "on": raw.get("on") is True,
         "policy": "stop" if raw.get("policy") == "stop" else "finish",
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
+        "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,
         **{key: raw[key] if _whole(raw.get(key)) else default
            for key, (default, _) in LIMITS.items()},
@@ -158,7 +161,7 @@ def _cap(value) -> int:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `models`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
@@ -177,6 +180,12 @@ def apply(raw: dict, message: dict) -> dict:
                 isinstance(m, str) and m and "/" not in m for m in listed):
             raise ValueError("models is a list of GGUF names")
         out["models"] = list(dict.fromkeys(listed))
+    if "boxes" in message:
+        lent = message["boxes"]
+        if not isinstance(lent, list) or not all(
+                isinstance(b, str) and _REMOTE_NAME.match(b) for b in lent):
+            raise ValueError("boxes is a list of box names, as boxes.json lists them")
+        out["boxes"] = list(dict.fromkeys(lent))
     for key, (_, highest) in LIMITS.items():
         if key in message:
             if not _whole(message[key]) or message[key] > highest:
@@ -205,14 +214,19 @@ def change(message: dict) -> dict:
 
 
 async def switched(message: dict) -> dict:
-    """`message`, plus the loaded model when it switches sharing on with no model listed:
-    the switch alone must lend something, or a friend meets a door that shares nothing."""
-    if message.get("on") is not True or "models" in message:
+    """`message`, plus the loaded model and every box of the owner's own when it switches
+    sharing on with none of either listed: the switch alone must lend something, or a friend
+    meets a door that shares nothing, and a box is lent as one more local model."""
+    if message.get("on") is not True:
         return message
-    if (await asyncio.to_thread(lambda: normalized(read())))["models"]:
-        return message
-    stem = await loaded_stem()
-    return {**message, "models": [stem]} if stem else message
+    state = await asyncio.to_thread(lambda: normalized(read()))
+    out = dict(message)
+    if "models" not in message and not state["models"] and (stem := await loaded_stem()):
+        out["models"] = [stem]
+    if "boxes" not in message and not state["boxes"]:
+        if own := await asyncio.to_thread(boxes.names):
+            out["boxes"] = own
+    return out
 
 
 async def toggle() -> bool:
@@ -314,7 +328,8 @@ async def view(gw) -> dict:
     return {**state, "guests": guests, "usage_error": usage_error,
             "tailnet_error": tailnet_error,
             "remotes": used, "remotes_error": remotes_error,
-            "loaded": await loaded_stem(), "reach": reach(status)}
+            "loaded": await loaded_stem(), "own_boxes": await asyncio.to_thread(boxes.names),
+            "reach": reach(status)}
 
 
 @handles("sharing")

@@ -12,6 +12,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 import httpx
 import websockets
@@ -550,12 +551,14 @@ async def cloud_options(
 async def shared_models(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
-    """What the friends' boxes lend, off hai-context's `/v1/models?shared=only`, which leaves
-    out the local list: asking llama-server for it would load a model unloaded until needed.
+    """What the friends' boxes lend and the owner's own boxes hold, off hai-context's
+    `/v1/models?shared=only`, which leaves out the local list: asking llama-server for it
+    would load a model unloaded until needed.
 
-    One entry per model a remote shares (`available`), or one for a remote that lends
-    nothing right now, with the reason. Read when the header menu opens, never on a poll:
-    hai-context asks every remote for its list to answer.
+    One entry per model a remote shares (`hai_shared.available`) or an own box has installed
+    (`hai_box`, `loaded` marking the one running), or one for a box that offers nothing right
+    now, with the reason. Read when the header menu opens, never on a poll: hai-context asks
+    every box for its list to answer.
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
@@ -563,7 +566,25 @@ async def shared_models(
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []
-    return [m for m in listed if isinstance(m, dict) and isinstance(m.get("hai_shared"), dict)]
+    return [m for m in listed if isinstance(m, dict) and (
+        isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict))]
+
+
+async def box_load(
+    config: Config, model: str, *, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Make `box/<name>/<model>` the chat model running on that box, through hai-context's
+    `/v1/boxes/<name>/load` as `surface`: it stops the chat model running there, starts this
+    one and returns once a one-token answer proves it, minutes at worst. A refusal raises
+    ValueError with hai-context's sentence."""
+    name, _, wanted = model.removeprefix(choices.BOX).partition("/")
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=5.0),
+                                 transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/boxes/{quote(name, safe='')}/load",
+                                     json={"model": wanted}, headers=headers)
+    if response.is_error:
+        raise ValueError(f"{name} did not load {wanted}: {_said(response)}")
 
 
 async def guest_usage(
@@ -587,19 +608,27 @@ _SHARED_REFUSALS = {
 }
 
 
+def _said(response: httpx.Response) -> str:
+    """hai-context's sentence for a refusal, else the start of the body."""
+    try:
+        return str(response.json()["error"]["message"])
+    except (ValueError, KeyError, TypeError):
+        return response.text[:200]
+
+
 async def shared_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
     """One completion on a friend's model, `shared/<name>/<model>`, through hai-context as
     `surface`: its remote lane forwards to the friend's guest door under the fence and the
-    egress ledger. No engine, so no tools and no memory tiers: only the thread leaves."""
+    egress ledger. No engine, so no tools and no memory tiers: only the thread leaves.
+    A model on the owner's own box, `box/<name>/<model>`, takes the same path to its box lane,
+    which says itself what went wrong (unplugged, locked, busy)."""
     def refused(response: httpx.Response) -> str:
-        try:
-            said = str(response.json()["error"]["message"])
-        except (ValueError, KeyError, TypeError):
-            said = response.text[:200]
+        if str(request.get("model") or "").startswith(choices.BOX):
+            return f"your box refused the turn: {_said(response)}"
         lead = _SHARED_REFUSALS.get(response.status_code, "the shared turn was refused")
-        return f"{lead}: {said}"
+        return f"{lead}: {_said(response)}"
 
     yield await _context_completion(
         config, {"model": str(request.get("model") or "")}, request, refused,
@@ -746,8 +775,9 @@ async def chat_frames(
 
     A `cloud:<purpose>` model is not a name any engine owns: it is the cockpit's way of
     saying "this turn escalates", and it leaves by hai-context's lane instead. `agent` is
-    the switch's position: a friend's model as an agent is the engine's turn under that
-    name, so only its model calls go to the friend; otherwise it is one completion.
+    the switch's position: a friend's model (or one on the owner's own box) as an agent is
+    the engine's turn under that name, so only its model calls go there; otherwise it is one
+    completion.
     """
     picked = str(request.get("model") or "")
     if picked.startswith(CLOUD_PREFIX):
@@ -760,7 +790,7 @@ async def chat_frames(
         async for frame in local_frames(config, request, transport=transport):
             yield frame
         return
-    if picked.startswith(choices.SHARED) and not agent:
+    if picked.startswith((choices.SHARED, choices.BOX)) and not agent:
         async for frame in shared_frames(config, request, transport=transport):
             yield frame
         return

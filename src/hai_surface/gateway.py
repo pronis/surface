@@ -544,9 +544,23 @@ class Gateway:
             if not listed[choice].get("available"):
                 raise ValueError(listed[choice].get("reason") or "that box shares nothing now")
             self._keep_pick(choice)
+        elif choice.startswith(choices.BOX):
+            # The owner's own box (boxes.py): picking an installed model loads it there, in
+            # place of the chat model it ran; the laptop's GGUF stays loaded beside it.
+            listed = {m["id"]: m["hai_box"] for m in await sources.shared_models(self.config)
+                      if "hai_box" in m}
+            if choice not in listed or not listed[choice].get("available"):
+                raise ValueError(f"no model {choice!r} on your box; its list has changed")
+            if not listed[choice].get("loaded"):
+                await sources.box_load(self.config, choice)
+            self._keep_pick(choice)
         elif choice == models.NONE:
             await models.select_none()
             sources.forget_engine_model()
+            self._keep_pick("")
+        elif self._pick and str(models.resolve_local(choice)) == await models.loaded_model():
+            # Back from a box, a friend or the cloud to the GGUF already loaded: chat points
+            # here again, and a restart would only throw the loaded model away.
             self._keep_pick("")
         else:
             await models.select_local(choice)

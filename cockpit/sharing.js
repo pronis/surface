@@ -3,16 +3,17 @@
    (src/hai_surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute
-     -> {"type":"sharing.set", on | policy | models | add_guest + daily_tokens | remove_guest
+     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens | remove_guest
                                | max_tokens, max_body_bytes, requests_per_login
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
-     <- CUSTOM sharing.state {on, policy, models, guests:{login:{daily_tokens, today, last_30_days,
+     <- CUSTOM sharing.state {on, policy, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
                               usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}} or {error}
-     <- CUSTOM models.shared {options, status:{name: "" | reason}} or {error}
+     <- CUSTOM models.shared {options, status:{name: "" | reason}, boxes:[{name, url, keyed}]}
+                              or {error}
 
    Every write answers with the state read back from disk, so nothing paints ahead of the box.
    Every value is untrusted network input: textContent only, never innerHTML. */
@@ -116,12 +117,33 @@ function renderRemotes(state) {
   }
 }
 
+// A box of the owner's own plugged in by USB is lent like the loaded model: one tick each,
+// with the reason it offers nothing when the last models.shared answer gave one.
+function renderBoxes(state) {
+  const box = $("sharing-boxes");
+  box.replaceChildren();
+  for (const name of state.own_boxes || []) {
+    const label = node("label", "trust-line");
+    const tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.checked = state.boxes.includes(name);
+    const rest = state.boxes.filter((b) => b !== name);
+    tick.onchange = (e) => set({ boxes: e.target.checked ? [...rest, name] : rest });
+    const why = status && status[name] ? ` (unavailable: ${status[name]})` : "";
+    label.append(tick, " share the model running on your ", node("em", null, name), why);
+    box.append(label);
+  }
+}
+
 /** CUSTOM models.shared, as the Sharing panel reads it: which friends' boxes lend now. */
 export function remoteStatus(value) {
   status = value && !value.error ? value.status || {} : null;
   if (value?.error) $("sharing-remote-note").textContent = `could not ask: ${value.error}`;
   else $("sharing-remote-note").textContent = "";
-  if (model.sharing) renderRemotes(model.sharing);
+  if (model.sharing) {
+    renderRemotes(model.sharing);
+    renderBoxes(model.sharing);
+  }
 }
 
 /** CUSTOM sharing.state: the panel and the Trust line both repaint from it. */
@@ -143,6 +165,7 @@ export function sharingState(value) {
   $("sharing-loaded").textContent = value.loaded || "no model is loaded";
   $("sharing-other").textContent = value.models.filter((m) => m !== value.loaded).length
     ? `also on the list: ${value.models.filter((m) => m !== value.loaded).join(", ")}` : "";
+  renderBoxes(value);
   renderGuests(value);
   for (const [key, [id, shown]] of Object.entries(LIMIT_INPUTS)) {
     // The minute's re-ask must not overwrite a number the owner is typing.

@@ -203,6 +203,10 @@ def build(text: str, owner: str, now: datetime, past_days: int) -> tuple[dict[st
         uid = (_first(ev, "UID") or ({}, ""))[1]
         if uid:
             groups.setdefault(uid, []).append(ev)
+    # Google lists a series' overrides in a new order on each fetch: without a fixed order
+    # every run would see a changed body and PUT the series again.
+    for group in groups.values():
+        group.sort(key=lambda e: (_first(e, "RECURRENCE-ID") or ({}, ""))[1])
     horizon = now - timedelta(days=past_days)
     out: dict[str, str] = {}
     counts = {"declined": 0, "pending": 0}
@@ -302,7 +306,9 @@ def run(transport: httpx.BaseTransport | None = None, now: datetime | None = Non
     client = caldav.Client(user, password, transport)
     try:
         for name, ics in wanted.items():
-            digest = hashlib.sha256(ics.encode("utf-8")).hexdigest()
+            # Google sets DTSTAMP to the feed's generation time, so it says nothing changed.
+            digest = hashlib.sha256(re.sub(r"^DTSTAMP:[^\r\n]*\r\n", "", ics, flags=re.M)
+                                    .encode("utf-8")).hexdigest()
             have = state.get(name, {})
             if have.get("hash") == digest:
                 unchanged += 1

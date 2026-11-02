@@ -174,6 +174,25 @@ def test_second_run_writes_nothing(world):
     assert world.fake.log == []
 
 
+def test_a_feed_that_reorders_a_series_writes_nothing(world):
+    # Google's feed lists a series' overrides in a different order on each fetch (2026-11-02).
+    world.run()
+    world.fake.log.clear()
+    world.text = feed(ACCEPTED, PENDING, DECLINED, OVERRIDE, ALLDAY, SERIES, OLD, BUSY)
+    assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
+    assert world.fake.log == []
+
+
+def test_a_new_dtstamp_alone_writes_nothing(world):
+    # Google stamps every event with the time the feed was generated (2026-11-02).
+    world.run()
+    world.fake.log.clear()
+    world.text = FULL.replace("DTSTAMP:20261101T080000Z", "DTSTAMP:20261102T113000Z")
+    assert world.text != FULL
+    assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
+    assert world.fake.log == []
+
+
 def test_removed_event_deletes_exactly_its_resource_and_never_a_foreign_one(world):
     mine = world.fake.collection + "mine.ics"
     world.fake.seed("mine.ics")

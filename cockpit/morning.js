@@ -786,21 +786,55 @@ function renderWeather(w) {
     + (w.rain >= 30 ? `, rain ${w.rain}%` : "");
 }
 
+const ANSWERS = { "needs-action": "Not answered yet", accepted: "Accepted", tentative: "Tentative",
+  declined: "Declined" };
+
+// An event's details in the reader. The description comes off the network: text nodes only.
+function openEvent(e, when) {
+  const d = e.details || {};
+  const host = openReader(e.title, [when, d.calendar].filter(Boolean).join(" · "));
+  const line = (label, value) => {
+    const p = node("p", "reader-note");
+    p.append(node("b", "", `${label}: `), value);
+    host.append(p);
+  };
+  if (d.location) line("Where", d.location);
+  if (d.link) {
+    const a = node("a", "", d.link);
+    if (/^https?:\/\//i.test(d.link)) { a.href = d.link; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    line("Link", a);
+  }
+  if (d.organizer) line("Organizer", d.organizer);
+  if (d.response) host.append(node("p", "reader-note", ANSWERS[d.response] || d.response));
+  if (d.description) host.append(node("p", "event-description", d.description));
+  if (!host.children.length) host.append(node("p", "empty", "No more details."));
+}
+
 // Today's events, then the dated tasks whose day has come, in the mail rows'
 // shape: the title where the sender is, the time where the date is.
 function renderAgenda(today) {
   const items = [];
-  const row = (title, right, cls = "") => {
+  const row = (title, right, cls = "", open = null, pending = false) => {
     const li = node("li", `mail-row${cls}`);
+    if (open) {
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.onclick = open;
+      li.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } };
+    }
     li.style.setProperty("--i", String(items.length));
     const top = node("div", "mail-top");
-    top.append(node("b", "mail-from", title), node("span", "mail-when", right));
+    top.append(node("b", "mail-from", pending ? `${title} (?)` : title), node("span", "mail-when", right));
     li.append(top);
     items.push(li);
   };
   const events = today?.events || [];
   const tasks = today?.tasks || [];
-  for (const e of events) row(e.title, e.all_day ? "all day" : `${e.start}–${e.end}`, e.suggested ? " suggested" : "");
+  for (const e of events) {
+    const when = e.all_day ? "all day" : `${e.start}–${e.end}`;
+    row(e.title, when, e.suggested ? " suggested" : "",
+      e.suggested ? null : () => openEvent(e, when), e.details?.response === "needs-action");
+  }
   if (tasks.length) items.push(node("li", "mail-section", "Due"));
   for (const t of tasks) row(t.text, t.overdue ? `since ${t.due.slice(5)}` : "today", t.overdue ? " new" : "");
   if (today?.error) items.unshift(node("li", "mail-note", `Could not read the calendar: ${today.error}`));

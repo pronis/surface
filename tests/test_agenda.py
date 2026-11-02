@@ -136,3 +136,20 @@ def test_a_task_line_with_an_impossible_date_is_skipped(tmp_path, monkeypatch):
     note.write_text("- [ ] bad @2026-02-30\n- [ ] good @2026-10-01\n- [ ] worse @2026-13-45\n")
     monkeypatch.setenv(agenda.TASKS_ENV, str(note))
     assert [t["text"] for t in agenda.tasks(TODAY)] == ["good"]
+
+
+def test_a_thunderbird_event_carries_details_and_its_calendar_name(tmp_path):
+    us = _us("2026-10-07T09:00")
+    _calendar(tmp_path, [("a", "Review", None, us, us, "Europe/Brussels", None)], [], cal="net")
+    con = sqlite3.connect(tmp_path / "calendar-data" / "cache.sqlite")
+    con.execute("CREATE TABLE cal_properties (item_id TEXT, key TEXT, value BLOB,"
+                " recurrence_id INTEGER, recurrence_id_tz TEXT, cal_id TEXT)")
+    con.execute("INSERT INTO cal_properties VALUES ('a', 'DESCRIPTION', ?, NULL, NULL, 'net')",
+                (b"<p>Notes &amp; <i>more</i></p>",))
+    con.execute("INSERT INTO cal_properties VALUES ('a', 'LOCATION', 'Room 4', NULL, NULL, 'net')")
+    con.commit()
+    con.close()
+    _prefs(tmp_path, {"net": {"name": "Net", "type": "caldav", "cache.enabled": True}})
+    (event,) = agenda.events(tmp_path, TODAY)
+    assert event["details"] == {"description": "Notes & more", "location": "Room 4",
+                                "calendar": "Net"}

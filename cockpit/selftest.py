@@ -633,7 +633,9 @@ MORNING_VIEW = {
     ]},
     "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
                          {"title": "<i>Standup</i>", "all_day": False,
-                          "start": "09:00", "end": "09:15"}],
+                          "start": "09:00", "end": "09:15",
+                          "details": {"description": "Notes <img src=x> end", "calendar": "Work",
+                                      "response": "tentative"}}],
               "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}],
               # The calendars HAI OS keeps: the fake gateway edits this list in place.
               "calendars": []},
@@ -5898,6 +5900,22 @@ def main() -> int:
             "  .some((f) => f.textContent === '<b>Mallory</b>')}; })()"),
             lambda o: o["open"] and MAIL_SEEN, 5)
         cdp.evaluate("document.getElementById('reader').close()")
+        # An agenda event opens its details in the reader, the description as literal text.
+        cdp.evaluate("[...document.querySelectorAll('#agenda-list .mail-row')]"
+                     ".find((r) => r.querySelector('.mail-from').textContent"
+                     " === '<i>Standup</i>').click()")
+        event = until(lambda: cdp.evaluate(
+            "(() => { const r = document.getElementById('reader'),"
+            " b = document.getElementById('reader-body'); return {open: r.open,"
+            " title: document.getElementById('reader-title').textContent,"
+            " sub: document.getElementById('reader-sub').textContent,"
+            " body: b.textContent, imgs: b.querySelectorAll('img').length}; })()"),
+            lambda o: o["open"] and o["title"] == "<i>Standup</i>", 5)
+        cdp.evaluate("document.getElementById('reader').close()")
+        if (event["title"] != "<i>Standup</i>" or "Notes <img src=x> end" not in event["body"]
+                or event["imgs"] or "Tentative" not in event["body"]
+                or event["sub"] != "09:00–09:15 · Work"):
+            return fail(f"an agenda event did not open its details as text in the reader: {event}")
         if (not opened["open"] or opened["title"] != "<img src=x onerror=alert(1)>"
                 or opened["body"] != "Dear Ada,\n<script>alert(1)</script><b>bold</b>"
                 or opened["injected"]):

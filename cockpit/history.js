@@ -31,7 +31,7 @@ export function renderHistory() {
     row.append(title);
     const meta = node("span", "session-meta");
     meta.append(
-      node("span", "chip", session.agent),
+      node("span", "chip", session.agent === "claude-code" ? session.agent : session.launcher || session.agent),
       node("span", null, shortProject(session.project)),
       node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
     );
@@ -59,10 +59,13 @@ export function renderHistory() {
     };
     const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");
     play.type = "button";
-    play.title = tab ? "Go to the tab this session is open in" : "Resume this session in a terminal";
+    // The launcher is the table key the gateway found for the session's profile; none means none passes it.
+    const launcher = session.launcher;
+    play.title = tab ? "Go to the tab this session is open in"
+      : launcher ? "Resume this session in a terminal" : `No launcher passes this session's profile`;
+    play.disabled = !tab && !launcher;
     play.onclick = () => tab ? window.openTerminal?.(tab) : window.startTerminal?.(
-      session.agent === "claude-code" ? "claude" : "omp",
-      { cd: session.project, resume: session.id });
+      launcher, { cd: session.project, resume: session.id });
     // Save or unsave from the list too, the same set as the terminal tab's button.
     const saved = model.saved.has(session.id);
     const star = node("button", saved ? "session-star on" : "session-star", saved ? "\u2605" : "\u2606");

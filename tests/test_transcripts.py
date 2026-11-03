@@ -109,6 +109,114 @@ def test_subagents_are_listed_under_their_parent_never_beside_it(stores):
     assert transcripts.read("claude-code", "agent-a1")["messages"] == 1
 
 
+STEM_DEFAULT = "2026-09-11T10-00-00-000Z_01a00000-aaaa-7000-8000-000000000001"
+STEM_PROFILE = "2026-09-11T11-00-00-000Z_01a00000-bbbb-7000-8000-000000000002"
+STEM_SPARE = "2026-09-11T11-30-00-000Z_01a00000-cccc-7000-8000-000000000003"
+STEM_TAB = "2026-09-11T12-00-00-000Z_01a00000-dddd-7000-8000-000000000004"
+
+
+def omp_file(path, stem, *, title=None, prompt="a synthetic first prompt", at="2026-09-11T10:00:00Z"):
+    """An oh-my-pi log or subagent log as it is written: a session header
+    (carrying the title only when omp named one), then the turns."""
+    header = {"type": "session", "version": 3, "id": stem.partition("_")[2] or stem,
+              "timestamp": at, "cwd": "/home/someone/code"}
+    write_jsonl(path, [
+        {**header, **({"title": title} if title else {})},
+        {"type": "message", "id": "3ff67fef", "parentId": None, "timestamp": at, "message": {
+            "role": "user", "content": [{"type": "text", "text": prompt}]}},
+    ])
+    return path
+
+
+@pytest.fixture
+def omp_sources(tmp_path, monkeypatch, stores):
+    """One omp session in each kind of root: the default profile, two named
+    profiles (one with a launcher in the table, one without) and a cockpit tab's
+    own directory. The tab's copy of STEM_TAB is also in the spare profile, older."""
+    from hai_surface.terminals import records
+
+    _, default = stores
+    profiles, state = tmp_path / "profiles", tmp_path / "state"
+    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
+    monkeypatch.setattr(records, "STATE_DIR", state)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    hai, spare = profiles / "hai/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
+    omp_file(default / "-proj" / f"{STEM_DEFAULT}.jsonl", STEM_DEFAULT, title="Default one")
+    omp_file(hai / f"{STEM_PROFILE}.jsonl", STEM_PROFILE, title="Profile one")
+    omp_file(spare / f"{STEM_SPARE}.jsonl", STEM_SPARE, title="Spare one")
+    omp_file(spare / f"{STEM_TAB}.jsonl", STEM_TAB, title="Tab one", at="2026-09-11T12:00:00Z")
+    omp_file(state / "omp/hai-omp-hai-1" / f"{STEM_TAB}.jsonl", STEM_TAB, title="Tab one",
+             at="2026-09-11T12:30:00Z")
+    # Child ids repeat across sessions: both parents have a `0-Explore`.
+    for stem, parent in ((STEM_DEFAULT, default / "-proj"), (STEM_PROFILE, hai)):
+        omp_file(parent / stem / "0-Explore.jsonl", "0-Explore",
+                 title="Map the router" if stem == STEM_DEFAULT else "Map the schema")
+        (parent / stem / "0-Explore.md").write_text("output")
+    omp_file(default / "-proj" / STEM_DEFAULT / "1-Task.jsonl", "1-Task", prompt="Rename the flag")
+    return default, hai, state
+
+
+def test_every_omp_source_is_listed_once_with_the_launcher_that_resumes_it(omp_sources):
+    listed = transcripts.sessions(profile_launchers={"hai": "omp-hai"})
+    assert listed, "fixtures were not seen"
+    assert {s["id"]: s["launcher"] for s in listed} == {
+        STEM_DEFAULT: "omp", STEM_PROFILE: "omp-hai",
+        STEM_SPARE: None,  # no launcher passes `--profile spare`
+        STEM_TAB: "omp-hai",  # the tab dir's copy is the newer one, not the spare profile's
+    }
+    assert [s["title"] for s in listed if s["id"] == STEM_TAB] == ["Tab one"]
+    assert not any(s["id"].startswith(("0-", "1-")) for s in listed), "a subagent became a row"
+
+
+def test_a_tab_directory_names_its_launcher(omp_sources):
+    _, _, state = omp_sources
+    omp_file(state / "omp/hai-omp-cloud-3" / "2026-09-11T13-00-00-000Z_x.jsonl", "x")
+    omp_file(state / "omp/not-a-tab" / "2026-09-11T13-00-00-000Z_y.jsonl", "y")
+    launchers = {s["id"]: s["launcher"] for s in transcripts.sessions()}
+    assert launchers["2026-09-11T13-00-00-000Z_x"] == "omp-cloud"
+    # A directory that is no tab's has no launcher to name, so it is not a root.
+    assert "2026-09-11T13-00-00-000Z_y" not in launchers
+
+
+def test_an_omp_subagent_is_listed_under_its_parent_with_its_title_and_kind(omp_sources):
+    parent = next(s for s in transcripts.sessions() if s["id"] == STEM_DEFAULT)
+    children = {c["id"]: c for c in parent["subagents"]}
+    assert children.keys() == {f"{STEM_DEFAULT}.0-Explore", f"{STEM_DEFAULT}.1-Task"}
+    explore, task = children[f"{STEM_DEFAULT}.0-Explore"], children[f"{STEM_DEFAULT}.1-Task"]
+    assert (explore["title"], explore["kind"]) == ("Map the router", "explore")
+    # No title in its header: named by its first prompt, as a Claude session is.
+    assert (task["title"], task["kind"]) == ("Rename the flag", "task")
+
+
+def test_a_repeated_omp_child_id_reads_and_trashes_the_right_session_file(omp_sources, tmp_path):
+    default, hai, _ = omp_sources
+    mine = f"{STEM_DEFAULT}.0-Explore"
+    theirs = f"{STEM_PROFILE}.0-Explore"
+    assert transcripts.read("oh-my-pi", mine)["title"] == "Map the router"
+    assert transcripts.read("oh-my-pi", theirs)["title"] == "Map the schema"
+
+    transcripts.trash("oh-my-pi", theirs)
+    assert not (hai / STEM_PROFILE / "0-Explore.jsonl").exists()
+    assert (default / "-proj" / STEM_DEFAULT / "0-Explore.jsonl").exists()
+    with pytest.raises(transcripts.TranscriptError):
+        transcripts.read("oh-my-pi", theirs)
+
+    # A parent takes its artifacts directory with it, as Claude's takes its subagents.
+    transcripts.trash("oh-my-pi", STEM_DEFAULT)
+    assert not (default / "-proj" / STEM_DEFAULT).exists()
+    assert not (default / "-proj" / f"{STEM_DEFAULT}.jsonl").exists()
+
+
+def test_a_stem_in_two_roots_is_read_from_the_copy_written_last(omp_sources, tmp_path):
+    _, _, state = omp_sources
+    tab = state / "omp/hai-omp-hai-1" / f"{STEM_TAB}.jsonl"
+    spare = tmp_path / f"profiles/spare/agent/sessions/-proj/{STEM_TAB}.jsonl"
+    for newer, older in ((tab, spare), (spare, tab)):
+        os.utime(newer, (2_000_000, 2_000_000))
+        os.utime(older, (1_000_000, 1_000_000))
+        assert transcripts._find("oh-my-pi", STEM_TAB)[0] == newer
+
+
 def test_the_list_carries_no_message_text(stores):
     claude, _ = stores
     claude_session(claude, "-home-someone-code", "f8503e97")

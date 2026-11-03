@@ -8,6 +8,7 @@ from websockets.asyncio.server import ServerConnection
 
 from hai_surface import jobs, layout, library, memory_open, notes, self_compact, transcripts
 from hai_surface.handlers import COCKPIT_ONLY, handles
+from hai_surface.terminals.table import TerminalError, load_table, profile_launchers
 
 if TYPE_CHECKING:
     from hai_surface.gateway import _Client
@@ -23,7 +24,16 @@ async def on_transcripts(
     only_saved = order == "saved"
     order = "started" if order == "started" else "used"
     gw._background(gw.private(connection, "transcript.list", lambda: {
-        "sessions": transcripts.sessions(limit, order, only_saved), "saved": transcripts.saved()}))
+        "sessions": transcripts.sessions(limit, order, only_saved, _profile_launchers()),
+        "saved": transcripts.saved()}))
+
+
+def _profile_launchers() -> dict[str, str]:
+    # A launcher table that will not load leaves the list readable, with those rows unresumable.
+    try:
+        return profile_launchers(load_table())
+    except TerminalError:
+        return {}
 
 
 @handles("transcript.save", principal=COCKPIT_ONLY)

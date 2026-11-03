@@ -41,7 +41,7 @@ def test_the_id_the_pane_reports_replaces_the_one_in_the_record(table):
 
 
 def test_a_pane_that_reports_nothing_leaves_the_record_alone(table):
-    """Only Claude Code's hook writes that option; a launcher without one — omp,
+    """Only an agent's hook writes that option; a launcher without one —
     a shell, a doctor run — must not have its record blanked by the poll."""
     name = "hai-cat-1"
     terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
@@ -155,6 +155,33 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     ]
 
     assert terminal_records._resume_args("cat", "hai-cat-1", {}, resuming=True) == []
+
+
+def test_an_omp_tab_resumes_the_file_its_pane_reported_not_the_newest_in_its_dir(
+        tmp_path, monkeypatch):
+    """A tab that /resume'd a session from another profile reported that file's stem;
+    the newest file in its own directory is an older conversation."""
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
+    profiles = tmp_path / "profiles"
+    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "default"))
+    session_dir = tmp_path / "state" / "omp" / "hai-omp-hai-1"
+    session_dir.mkdir(parents=True)
+    newest = session_dir / "2026-09-02T00-00-00-000Z_newest00.jsonl"
+    newest.write_text("{}\n")
+    reported = profiles / "hai" / "agent" / "sessions" / "-proj" / "2026-09-01T00-00-00-000Z_reported1.jsonl"
+    reported.parent.mkdir(parents=True)
+    reported.write_text("{}\n")
+    fresh = ["--session-dir", str(session_dir)]
+
+    def resume(record):
+        return terminal_records._resume_args("omp-hai", "hai-omp-hai-1", record, resuming=True)
+
+    assert resume({"session_id": reported.stem}) == [*fresh, "--resume", str(reported)]
+    # No id, or an id that names nothing here: the newest file in the tab's directory.
+    assert resume({}) == [*fresh, "--resume", str(newest)]
+    assert resume({"session_id": "2026-09-03T00-00-00-000Z_gone0000"}) == [
+        *fresh, "--resume", str(newest)]
 
 
 async def test_a_claude_resume_passes_the_id_and_records_it(tmp_path, monkeypatch):

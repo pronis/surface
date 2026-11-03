@@ -237,3 +237,13 @@ def test_a_shell_is_gated_whatever_its_name_in_the_set():
     """`ksh` is a shell the gate names; `bwrap` is not one (the runs_shell set differs)."""
     assert terminal_table.reads_commands_interactively(["ksh"])
     assert not terminal_table.reads_commands_interactively(["bwrap", "--", "/bin/true"])
+
+
+def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
+    """Past sessions resume under the launcher that passes the session's profile."""
+    found = terminal_table.profile_launchers(terminal_table.load_table(
+        Path(terminal_table.DEFAULT_TABLE)))
+    assert found["hai"] == "omp-hai"
+    spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
+              "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}
+    assert terminal_table.profile_launchers(spaced) == {"p1": "a", "p2": "b"}

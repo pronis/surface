@@ -45,6 +45,16 @@ def test_read_reports_drift_when_obsidian_edited_the_note(box):
     assert soul.read()["drift"] is False
 
 
+def test_a_reflowed_note_is_not_drift_but_a_changed_word_is(box):
+    """One box's SOUL.md is prettier-formatted and the note it mirrored is
+    shared: line breaks alone must not light the drift flag on the other box."""
+    _, note = box
+    note.write_text("Keep the source. Build only what is needed.\n\n#important\n")
+    assert soul.read()["drift"] is False
+    note.write_text("Keep the source. Build what is needed.\n\n#important\n")
+    assert soul.read()["drift"] is True
+
+
 def test_write_saves_and_mirrors_the_rulebook(box):
     md, note = box
     edited = SOUL.replace("Keep the source.", "Keep the source, always.")

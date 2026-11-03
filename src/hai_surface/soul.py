@@ -9,9 +9,10 @@ Two things this module owns that a plain file write would not:
 
   - **The rulebook stays mirrored.** One section of the constitution is the
     owner's own rulebook, and he also reads it on his phone as a vault note.
-    Saving writes both, byte-identical, so Obsidian and the prompt can never
-    quietly disagree about the rules the box runs under. A read reports the
-    drift an Obsidian edit leaves behind rather than hiding it.
+    Saving writes the rules into the note under its own frontmatter, so
+    Obsidian and the prompt can never quietly disagree about the rules the box
+    runs under. A read reports the drift an Obsidian edit leaves behind rather
+    than hiding it, and a save never mirrors over that edit.
   - **A save that the prompt would truncate is refused.** `[system_prompt]
     soul_max_chars` is 12000 with `head_tail` truncation: past that the engine
     cuts the middle out of the constitution silently, which is the one failure
@@ -86,10 +87,19 @@ def rules(text: str) -> str:
     return parts[-1].strip("\n") if len(parts) > 1 else body
 
 
+def _frontmatter(text: str) -> tuple[str, str]:
+    """A note split into its YAML frontmatter, closing fence included, and the rest."""
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 3)
+        if end != -1:
+            return text[:end + 5], text[end + 5:]
+    return "", text
+
+
 def note_rules() -> str:
-    """The same rules as the vault note holds them, tag stripped."""
+    """The same rules as the vault note holds them, frontmatter and tag stripped."""
     try:
-        text = notes.read(RULEBOOK_NOTE)["text"]
+        text = _frontmatter(notes.read(RULEBOOK_NOTE)["text"])[1]
     except LookupError:
         return ""
     return "\n".join(
@@ -131,11 +141,24 @@ def write(text: object) -> dict:
         raise SoulError(f"{RULEBOOK_HEADING} is empty")
     check(text)
     target = path()
+    try:
+        before = rules(target.read_text(encoding="utf-8"))
+    except (OSError, SoulError):
+        before = None
+    # A note that already differed holds an Obsidian edit SOUL.md never had:
+    # mirroring would delete it, so the note is left for the owner to reconcile.
+    note = note_rules().split()
+    drifted = bool(note) and (before is None or before.split() != note)
     tmp = target.with_suffix(".md.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
-    _mirror(body)
+    if drifted:
+        mirror = ("" if body.split() == note
+                  else "vault rulebook not overwritten: it has edits SOUL.md lacks")
+    else:
+        mirror = "rulebook mirrored to the vault" if _mirror(body) else ""
     result = read()
+    result["mirror"] = mirror
     result["personas"] = compose()
     return result
 
@@ -190,19 +213,22 @@ def compose() -> str:
     return " · ".join(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
-def _mirror(body: str) -> None:
-    """The rulebook, as the vault note. Written only when it differs, so a save
-    that did not touch the rules does not restamp a synced file's mtime."""
+def _mirror(body: str) -> bool:
+    """The rulebook, as the vault note, under the note's own frontmatter.
+    Written only when it differs, so a save that did not touch the rules does
+    not restamp a synced file's mtime. True when it wrote."""
     target = (notes.root() / RULEBOOK_NOTE).resolve()
-    wanted = f"{body}\n\n{NOTE_TAG}\n"
     if not target.is_relative_to(notes.root().resolve()):
         raise SoulError("the rulebook note is not in the vault")
-    if target.is_file() and target.read_text(encoding="utf-8") == wanted:
-        return
+    current = target.read_text(encoding="utf-8") if target.is_file() else ""
+    wanted = f"{_frontmatter(current)[0]}{body}\n\n{NOTE_TAG}\n"
+    if current == wanted:
+        return False
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".md.tmp")
     tmp.write_text(wanted, encoding="utf-8")
     tmp.replace(target)
+    return True
 
 
 __all__ = [

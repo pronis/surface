@@ -1,6 +1,7 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
 import { el, model, node } from "./model.js";
+import { renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
@@ -60,16 +61,31 @@ export function transcriptReset(messages) {
   toolNodes.clear();
   el.transcript.replaceChildren();
   if (!messages.length) {
-    el.transcript.append(node("p", "empty", "Nothing said yet. The box you type into is in the header, with the face."));
+    el.transcript.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
     return;
   }
   for (const m of messages) addBubble(m.id, m.role, m.content);
 }
 
+// A reply's Markdown source: a streamed delta can close a `**` the last one opened, so the
+// whole reply is drawn again from it. What the owner typed stays plain text.
+const replySource = new WeakMap();
+
+function fill(bubble, text) {
+  if (!bubble.classList.contains("msg-assistant")) {
+    bubble.textContent = text;
+    return;
+  }
+  replySource.set(bubble, text);
+  bubble.replaceChildren();
+  renderMarkdown(bubble, text);
+}
+
 export function addBubble(id, role, text) {
   const empty = el.transcript.querySelector(".empty");
   if (empty) empty.remove();
-  const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"), text);
+  const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"));
+  fill(bubble, text || "");
   el.transcript.append(bubble);
   if (id) msgNodes.set(id, bubble);
   el.transcript.scrollTop = el.transcript.scrollHeight;
@@ -79,7 +95,7 @@ export function addBubble(id, role, text) {
 export function appendBubble(id, delta) {
   const bubble = msgNodes.get(id);
   if (!bubble) return;
-  bubble.textContent += delta;
+  fill(bubble, (replySource.get(bubble) ?? bubble.textContent) + delta);
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
@@ -96,7 +112,16 @@ el.composeForm.onsubmit = (e) => {
   // the same way a turn typed on the avatar page reaches this history.
   link.send({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] });
   el.composeInput.value = "";
+  fitInput();
 };
+
+// The field grows with what is typed, up to a few lines, then scrolls.
+export function fitInput() {
+  const box = el.composeInput;
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+}
+el.composeInput.addEventListener("input", fitInput);
 
 /* A <textarea> inside a form never submits on Enter — the browser inserts a
    newline instead, so the Send button was the only way to send anything at

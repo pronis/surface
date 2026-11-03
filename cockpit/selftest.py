@@ -993,8 +993,9 @@ SAVE_TEST_DOC = {
 CHAT_REPLY_ID = "chatcmpl-selftest"
 CHAT_REPLY_FRAMES = [
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}]},
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says "}, "finish_reason": None}]},
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hi back."}, "finish_reason": None}]},
+    # The bold opens in one delta and closes in the next: the bubble is redrawn from the whole reply.
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says **hi"}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": " back**."}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
 # The tool call a Talk turn makes, in the `/v1/agents/events` shape the engine's
@@ -4739,11 +4740,16 @@ def main() -> int:
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
             return cdp.evaluate("(() => { const t = document.getElementById('tip');"
                                 " return t?.classList.contains('on') ? t.textContent : null; })()")
-        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 5)
+        # 15s, not 5: under the gate's parallel legs the tip's 450ms timer has missed 5s twice.
+        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 15)
+        at = cdp.evaluate(name_js) or name_at
+        under = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({at['x']}, {at['y']});"
+                             " return e ? `${e.tagName}.${e.className}` : null; })()")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
         if shown != "Weekly, finds events worth your time.":
-            return fail(f"hovering a job's name did not show what it does: {shown}")
+            return fail(f"hovering a job's name did not show what it does: {shown} "
+                        f"(under the pointer: {under})")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(
@@ -5703,6 +5709,22 @@ def main() -> int:
             return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
         if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
+        bold = cdp.evaluate("[...document.querySelectorAll('#transcript .msg-assistant')].at(-1)"
+                            "?.querySelector('strong')?.textContent")
+        if bold != "hi back":
+            return fail(f"the reply's Markdown was not drawn across its deltas: {bold!r}")
+        # A list row's date: the clock alone today, "Yesterday" for yesterday, the year only
+        # when it is not this one, nothing for a missing date.
+        dates = cdp.evaluate("""import('./reader.js').then(({shortWhen}) => {
+          const now = new Date(2026, 10, 3, 18, 0), at = (...a) => new Date(...a).toISOString();
+          return [shortWhen(at(2026, 10, 3, 9, 5), now), shortWhen(at(2026, 10, 2, 23, 0), now),
+                  shortWhen(at(2026, 9, 9, 9, 0), now), shortWhen(at(2025, 9, 9, 9, 0), now),
+                  shortWhen("", now)]; })""")
+        today = (dates or [""])[0].replace("AM", "").replace("PM", "")
+        if not dates or len(dates) != 5 or "05" not in today or any(c.isalpha() for c in today) \
+                or not dates[1].startswith("Yesterday ") or "2026" in dates[2] \
+                or "2025" not in dates[3] or dates[4] != "":
+            return fail(f"a list row's short date is wrong: {dates}")
         # The turn's tool call sits in the thread between the question and the answer.
         thread = until(lambda: cdp.evaluate(TALK_THREAD),
                        lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)

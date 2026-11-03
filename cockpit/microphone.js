@@ -2,6 +2,7 @@
 
 import { createMicrophone } from "./avatar/mic.js";
 import { setSpeaking } from "./morning.js";
+import { fitInput } from "./compose.js";
 import { el } from "./model.js";
 import { showSaid } from "./dock.js";
 import { link } from "./wire.js";
@@ -69,6 +70,7 @@ export function voicePartial(value) {
   if (typeof value.text === "string") {
     const prefix = voicePrefix || "";
     el.composeInput.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
+    fitInput();
     if (value.text) showSaid(`Heard: ${value.text}`);
   }
 }
@@ -83,6 +85,7 @@ export function voiceTranscript(value) {
     // the owner's send gesture, so nothing else has to be pressed. Whatever
     // was typed before the mic opened rides along in front of it.
     el.composeInput.value = prefix ? `${prefix} ${value.text}` : value.text;
+    fitInput();
     // No "Heard: …" line of its own: the words are a turn now, and the reply
     // streaming onto this same line is what the owner is waiting for.
     el.composeForm.requestSubmit();

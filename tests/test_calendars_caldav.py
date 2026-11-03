@@ -144,3 +144,55 @@ def test_the_copy_with_more_detail_stays():
             {"title": "(?) call", "all_day": False, "start": "12:00", "place": "Room 1",
              "details": {"location": "Room 1"}}]
     assert agenda._once(rows) == [rows[1]]
+
+
+GMX = "someone@gmx.net"
+
+
+def login_as(address: str, tmp_path) -> None:
+    (tmp_path / "oj/connectors/imap.json").write_text(
+        json.dumps({"email": address, "password": PASSWORD}))
+
+
+@pytest.mark.parametrize("address, want", [
+    ("someone@gmx.net", "https://caldav.gmx.com"), ("a@GMX.de", "https://caldav.gmx.com"),
+    ("a@web.de", "https://caldav.web.de"), ("a@me.com", "https://caldav.icloud.com"),
+    ("a@fastmail.fm", "https://caldav.fastmail.com"),
+    ("a@example.com", None), ("gmx.net", None), ("a@evil.gmx.net", None), (None, None)])
+def test_the_provider_table_names_a_server_by_domain(address, want):
+    assert calendars.caldav_server(address) == want
+
+
+def test_an_account_alone_resolves_its_server(tmp_path):
+    login_as(GMX, tmp_path)
+    fake = server()
+    listed = calendars.add_caldav("cockpit", GMX, None, GMX, transport=fake.transport)
+    assert listed[0]["host"] == "caldav.gmx.com" and listed[0]["error"] is None
+    assert fake.calls("REPORT"), "the population: the fake was read"
+
+
+def test_an_unknown_provider_with_no_server_is_refused():
+    with pytest.raises(calendars.CalendarError, match="no CalDAV server is known"):
+        calendars.add_caldav("cockpit", "Work", None, ACCOUNT)
+    assert calendars.listing() == []
+
+
+def test_a_second_calendar_for_the_same_account_is_refused(tmp_path):
+    login_as(GMX, tmp_path)
+    calendars.add_caldav("cockpit", GMX, None, GMX, transport=server().transport)
+    with pytest.raises(calendars.CalendarError, match="already added"):
+        calendars.add_caldav("cockpit", "Again", None, GMX.upper(), transport=server().transport)
+    assert len(calendars.listing()) == 1
+
+
+async def test_the_socket_adds_a_mailbox_calendar_by_account_alone(monkeypatch):
+    from tests import test_gateway
+    from tests.test_calendars import ask_over_the_socket
+    monkeypatch.setattr(calendars, "_download_caldav", lambda server, account, transport=None: b"")
+    ask = {"type": "calendars.add", "name": GMX, "account": GMX}
+    answer = await ask_over_the_socket(ask, token=test_gateway.TOKEN)
+    assert answer["name"] == "calendars.list"
+    [row] = answer["value"]["calendars"]
+    assert (row["kind"], row["account"], row["host"]) == ("caldav", GMX, "caldav.gmx.com")
+    again = await ask_over_the_socket(ask, token=test_gateway.TOKEN)
+    assert "already added" in json.dumps(again)

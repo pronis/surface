@@ -856,6 +856,7 @@ try {
         <input name="email" type="email" required maxlength="254" placeholder="Address" aria-label="Email address">
         <input name="password" type="password" required maxlength="1024" placeholder="App password" aria-label="App password" autocomplete="new-password">
         <input name="host" maxlength="253" placeholder="IMAP server (optional)" aria-label="IMAP server">
+        <label id="mail-add-cal" class="mail-add-cal" hidden><input name="calendar" type="checkbox" checked> Also show this account's calendar</label>
         <button type="submit" class="mail-add-go">Connect</button>
         <span id="mail-add-status" class="mail-add-status" aria-live="polite"></span>
       </form>
@@ -875,6 +876,7 @@ try {
         <input name="address" required maxlength="2000" placeholder="iCal address (https:// or webcal://)" aria-label="iCal address">
         <button type="submit" class="cal-go">Add</button>
       </form>
+      <ul id="cal-offers" class="cal-list" aria-label="Connected mailboxes with a calendar"></ul>
       <p id="cal-status" class="cal-status" aria-live="polite"></p>
       <ul id="cal-list" class="cal-list"></ul>
     </div>

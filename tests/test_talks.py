@@ -146,6 +146,27 @@ async def test_opening_talks_keeps_their_order(gateway_url):
             assert [t["id"] for t in listed["talks"]] == before
 
 
+async def test_a_question_is_saved_before_its_reply_ends():
+    """Live, 2026-11-03: a restart while the reply was still coming lost the
+    owner's question, because the talk was written only once the reply ended."""
+    async def never_answers(request: dict, **_):
+        await asyncio.Event().wait()
+        yield {}
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
+                      chat=never_answers)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "chat", "messages": [
+                {"role": "user", "content": "what is the sync situation?"}]}))
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+            saved = talks.load(gateway._talk_id)["messages"]
+    assert [(m["role"], m["content"]) for m in saved] == [
+        ("user", "what is the sync situation?")]
+
+
 @pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},
                                      {"type": "talk.open", "id": "0123456789ab"}])
 async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, message):

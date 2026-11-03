@@ -144,17 +144,23 @@ token_env = "HAI_TOKEN"
 # (it loads after it and wins) to read his ~/.claude and ~/.codex setup. It
 # carries the same fail-closed gate as omp-hai, named `omp-cloud` on the
 # approval card, and the same token, which authenticates only the gate's call.
+#
+# `-e` loads machine/policy/omp-hooks, which runs the Claude Code command hooks
+# in the settings file OMP_HOOKS_SETTINGS names (`~/` expanded there) from omp's
+# own events: the owner's context rules, prompt hooks and Stop notice. Plugins'
+# own hooks.json files are not covered (its README lists the gaps).
 [terminals.omp-cloud]
 title = "omp-cloud — your ChatGPT plan, direct to OpenAI, gated"
 argv = [
   "omp",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
+  "-e", "~/Documents/GitHub/hai-os/machine/policy/omp-hooks/src/omp-hooks.ts",
   "--profile", "cloud",
   "--config=~/Documents/GitHub/hai-os/hai-surface/omp-cloud-config.yml",
 ]
 cwd = "~/Documents/GitHub/hai-os"
-env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_POLICY_AGENT = "omp-cloud" }
+env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_POLICY_AGENT = "omp-cloud", OMP_HOOKS_SETTINGS = "~/.claude/settings.json" }
 token_env = "HAI_TOKEN"
 
 [terminals.doctor]

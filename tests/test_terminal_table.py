@@ -153,6 +153,9 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     assert cloud["env"]["HAI_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
     # It runs on the owner's subscriptions, direct to each vendor: no hai-context model.
     assert "--model" not in cloud["argv"]
+    # The owner's Claude Code hooks run inside it, from his settings file alone.
+    assert any(a.endswith("/machine/policy/omp-hooks/src/omp-hooks.ts") for a in cloud["argv"])
+    assert cloud["env"]["OMP_HOOKS_SETTINGS"] == "~/.claude/settings.json"
     # omp-hai's small model reads the memoryfield but may not write it until the
     # owner says so: the project's hai-memory server inherits this list.
     assert table["omp-hai"]["env"]["HAI_MEMORY_TOOLS"] == "memory_search,memory_read"

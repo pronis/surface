@@ -153,6 +153,9 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     assert cloud["env"]["HAI_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
     # It runs on the owner's subscriptions, direct to each vendor: no hai-context model.
     assert "--model" not in cloud["argv"]
+    # omp-hai's small model reads the memoryfield but may not write it until the
+    # owner says so: the project's hai-memory server inherits this list.
+    assert table["omp-hai"]["env"]["HAI_MEMORY_TOOLS"] == "memory_search,memory_read"
     # claude-hai is the owner's binary under this composition's configuration alone:
     # its own settings file, project setting sources only, and no MCP server but the
     # one this repo declares. Losing any of the three silently makes it a second copy

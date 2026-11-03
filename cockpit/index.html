@@ -499,6 +499,10 @@ try {
       <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
            takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here"><span></span></span>
+      <!-- Which agent an HAI OS notice's "ask" opens (terminal.js paintAsk); shown once
+           the gateway has named two launchers that take an ask. Left of self-compact. -->
+      <select id="terminal-ask-agent" class="term-ask" hidden aria-label="Agent an ask opens"
+              title="Which agent opens when you double-click an HAI OS notice to ask about it"></select>
       <!-- Left of the ⛶: when the owner's Claude Code sessions compact themselves
            (self_compact.py, read by his Stop hook). The word switches it, the
            number is thousands of tokens; hidden until the gateway answers. -->

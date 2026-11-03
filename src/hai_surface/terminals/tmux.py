@@ -503,6 +503,7 @@ def _create_session(
     key: str = "",
     dream_toml: str | None = None,
     extra: list[str] | None = None,
+    prefill: str | None = None,
 ) -> None:
     # The server forks from whichever client first needs one, and inherits that
     # client's cgroup for as long as it lives — so the scope goes on the first
@@ -524,6 +525,10 @@ def _create_session(
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
         own[spec["token_env"]] = token
+    if prefill:
+        # An omp tab's ask: read once by its state hook at a fresh session's start.
+        # Only a launch passes it, never a restore, whose tab is a resumed one.
+        own["HAI_PREFILL"] = clean_prefill(prefill)
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,

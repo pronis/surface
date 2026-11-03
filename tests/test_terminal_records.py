@@ -13,6 +13,7 @@ import pytest
 
 from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import serve as terminal_serve
+from hai_surface.terminals import table as terminal_table
 from hai_surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import FakeConnection, _resume, _resume_table
 
@@ -208,6 +209,39 @@ async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_p
                         lambda *a, **kw: seen.update(extra=kw["extra"]))
     await _resume(_resume_table(tmp_path), "omp", "abc123")
     assert seen["extra"][-2:] == ["--resume", str(log)]
+
+
+async def test_a_resumed_or_restored_omp_tab_is_never_handed_an_ask(tmp_path, monkeypatch):
+    """`HAI_PREFILL` is for a fresh tab: a launch that resumes carries none even when the
+    page sent one, and a restore after a reboot never builds one."""
+    root = tmp_path / "omp"
+    (root / "proj").mkdir(parents=True)
+    (root / "proj" / "abc123.jsonl").write_text("{}\n")
+    monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
+    spawned = []
+    monkeypatch.setattr(terminal_tmux, "_create_session", lambda *a, **kw: spawned.append(kw))
+    path = tmp_path / "omp.toml"
+    path.write_text('[terminals.omp]\nargv = ["/bin/cat", "--hook=/x/omp_state_hook.js"]\n'
+                    'cwd = "/tmp"\n')
+    table = terminal_table.load_table(path)
+    conn = FakeConnection({"launch": "omp", "resume": "abc123", "prefill": "text",
+                           "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.hang_up()
+    await served
+    fresh = FakeConnection({"launch": "omp", "prefill": "text", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(fresh, "token", table))
+    await fresh.wait_for("started")
+    fresh.hang_up()
+    await served
+    # The second connect also restores the first launch's tab, which is not a fresh one.
+    assert len(spawned) == 3 and spawned[-1]["prefill"] == "text"
+    assert not any(kw.get("prefill") for kw in spawned[:-1]), "only the fresh launch carries it"
+    terminal_records._remember("hai-omp-9", {"key": "omp", "cwd": "/tmp", "prefill": "text"})
+    del spawned[:]
+    assert "hai-omp-9" in terminal_records.restore_sessions(table, "token")
+    assert spawned and all(not kw.get("prefill") for kw in spawned)
 
 
 @pytest.mark.parametrize("key,resume", [

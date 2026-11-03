@@ -47,6 +47,18 @@ PASTE_DIR = "pastes"
 #: the table is a command that is cheap to simply run again.
 OMP_KEYS = frozenset({"omp", "omp-hai", "omp-cloud"})
 
+#: The hook that places an ask's text (`HAI_PREFILL`) in an omp tab's input box.
+PREFILL_HOOK = "omp_state_hook.js"
+
+
+def takes_prefill(key: str, spec: dict[str, Any]) -> bool:
+    """Whether a launch of `key` may carry an ask's text: Claude Code by a paste
+    into its box, an omp launcher by `HAI_PREFILL`, which only the state hook reads,
+    so one table entry without it is refused as any other launcher is."""
+    return key in tmux.CLAUDE_KEYS or (
+        key in OMP_KEYS and any(PREFILL_HOOK in str(arg) for arg in spec["argv"])
+    )
+
 
 def _record_reported_ids(reported: dict[str, str]) -> None:
     """Write back the conversation id each pane says it is actually in.

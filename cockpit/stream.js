@@ -256,7 +256,7 @@ function askAbout(value, timestamp) {
 
 /** What a row leads to: its terminal, Messages on its message, its app's own
     action, its web link (the window hands it to the browser), the panel its
-    kind belongs to, or a new Claude Code about an HAI OS notice. Any other
+    kind belongs to, or a new agent (the Terminal panel's ask setting, Claude Code by default) about an HAI OS notice. Any other
     notice leads nowhere. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
@@ -270,7 +270,7 @@ function openRow(li) {
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
   } else if (li._ask) {
-    window.startTerminal?.("claude", { cd: "@hai-os", prefill: li._ask });
+    window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: li._ask });
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -435,7 +435,7 @@ export function notificationRead(value, ev) {
     // OS's own condition notices: another app's, a quiet report or a low one
     // (a merge done) is nothing for Claude to look into.
     row._ask = askAbout(value, ev.timestamp);
-    row.title = "Double-click to ask Claude about it";
+    row.title = "Double-click to ask about it";
   }
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);

@@ -1764,7 +1764,9 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.wfile.flush()
         send_frame(self.connection, json.dumps(
-            {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"}]}
+            {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"},
+                           {"key": "omp-cloud", "title": "omp-cloud", "prefill": True},
+                           {"key": "claude", "title": "claude", "prefill": True}]}
         ).encode(), mask=False)
         # The directory row, the same shape terminal.py sends: the page must
         # build its hops from this and from nothing it knows on its own.
@@ -6799,15 +6801,24 @@ def main() -> int:
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-ask-agent, #terminal-compact, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
                     "     return r.width > 0 && r.right <= box.right + 0.5; })};"
                     " s.textContent = was; return out; })()")
-                if not (squeezed["n"] >= 2 and squeezed["cut"] and squeezed["inside"]):
+                if not (squeezed["n"] >= 3 and squeezed["cut"] and squeezed["inside"]):
                     return fail(f"a long terminal status pushed the heading's controls "
                                 f"out of the panel: {squeezed}")
+                # The ask-agent menu sits among the heading's other controls: none drawn
+                # over another, none under something else.
+                term_ctl = ".terminal-panel h2 :is(#terminal-ask-agent, #terminal-compact, " \
+                           "#terminal-max, .doc-btn)"
+                head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
+                head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
+                if head_covered["seen"] < 3 or head_covered["out"] or head_overlap["out"]:
+                    return fail(f"the terminal heading's controls cover each other: "
+                                f"{head_covered} {head_overlap}")
 
                 # Left of the maximise button, the self-compact switch and number:
                 # a click on the word switches it off and greys the number out, a
@@ -8346,7 +8357,7 @@ def main() -> int:
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
         # start a Claude, and only an HAI OS notice with none may.
-        cdp.evaluate("window.__asked = []; "
+        cdp.evaluate("window.__asked = []; window.__realStart = window.startTerminal; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
@@ -8395,7 +8406,7 @@ def main() -> int:
                        "body": "The diff was too large to review in one pass.",
                        "importance": 1}}
         ).encode(), mask=False)
-        row = '#stream .kind-notice[title="Double-click to ask Claude about it"]'
+        row = '#stream .kind-notice[title="Double-click to ask about it"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
         if not cdp.evaluate(
                 f"document.querySelector({json.dumps(row)}).classList.contains('to-terminal')"):
@@ -8407,7 +8418,42 @@ def main() -> int:
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
                 or "background/" not in ask[1]["prefill"]:
-            return fail(f"a target-less notice's double-click did not ask Claude about it: {asked}")
+            return fail(f"a target-less notice's double-click did not ask about it: {asked}")
+
+        # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
+        # to begin with: pick omp-cloud, double-click another ask row, and the launch the page
+        # sends names omp-cloud and carries the text; pick claude again and it names claude.
+        cdp.evaluate("window.startTerminal = window.__realStart")
+        ask_sel = until(lambda: cdp.evaluate(
+            "(() => { const s = document.getElementById('terminal-ask-agent');"
+            " return {hidden: s.hidden, options: [...s.options].map(o => o.value),"
+            " value: s.value, stored: window.haiStore.get('hai.askAgent')}; })()"),
+            lambda v: v["options"], 5)
+        if ask_sel["options"] != ["omp-cloud", "claude"] or ask_sel["hidden"] \
+                or ask_sel["value"] != "claude" or ask_sel["stored"] is not None:
+            return fail(f"the ask-agent menu is not the launchers that take an ask, on claude: "
+                        f"{ask_sel}")
+        for n, (agent, want) in enumerate([("omp-cloud", "omp-cloud"), ("claude", "claude")]):
+            cdp.evaluate(f"(() => {{ const s = document.getElementById('terminal-ask-agent');"
+                         f" s.value = {json.dumps(agent)}; s.dispatchEvent(new Event('change')); }})()")
+            mark = f"agent switch {n}"
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": {"app": "HAI OS", "summary": mark, "body": "held for review",
+                           "importance": 1}}).encode(), mask=False)
+            find = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                    f".find(li => li.textContent.includes({json.dumps(mark)}))")
+            until(lambda find=find: cdp.evaluate(f"!!{find}"), bool, 5)
+            del TERMINAL_LAUNCH_MSGS[:]
+            cdp.evaluate(f"{find}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}))")
+            launch = until(lambda: next(
+                (m for m in TERMINAL_LAUNCH_MSGS if "launch" in m), None), bool, 5)
+            if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
+                return fail(f"with the ask agent on {agent} the double-click launched "
+                            f"{launch} ({TERMINAL_LAUNCH_MSGS})")
+        if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "claude":
+            return fail("the ask-agent menu did not keep its pick in haiStore")
+        cdp.evaluate("window.haiStore.remove('hai.askAgent')")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.

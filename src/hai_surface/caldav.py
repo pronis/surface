@@ -46,13 +46,14 @@ class Client:
 
     def request(self, method: str, url: str, body: str | None = None, *,
                 content_type: str = XML, headers: dict[str, str] | None = None,
-                ) -> httpx.Response:
+                follow_redirects: bool = False) -> httpx.Response:
         sent = dict(headers or {})
         if body is not None:
             sent["Content-Type"] = content_type
         try:
             r = self._http.request(method, url, content=body.encode("utf-8") if body is not None
-                                   else None, headers=sent)
+                                   else None, headers=sent,
+                                   follow_redirects=follow_redirects)
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise CalDAVError(f"{method} failed ({exc.__class__.__name__})") from None
         if not 200 <= r.status_code < 300:
@@ -63,10 +64,24 @@ class Client:
 
     def _propfind(self, url: str, props: str, depth: int,
                   ) -> list[tuple[str, dict[str, ET.Element]]]:
-        body = (f'<?xml version="1.0" encoding="utf-8"?><d:propfind {_NS}>'
-                f"<d:prop>{props}</d:prop></d:propfind>")
-        r = self.request("PROPFIND", url, body, headers={"Depth": str(depth)})
+        r = self.request("PROPFIND", url, _propfind_body(props), headers={"Depth": str(depth)})
         return multistatus(r.text)
+
+    def discover(self, server: str) -> str:
+        """The calendar home for a server address as typed into a phone (RFC 6764): the
+        `.well-known/caldav` redirect is followed for that one request, then the account's
+        home is asked of wherever it led. A server without the well-known path is asked directly."""
+        if not server.lower().startswith("https://"):
+            raise CalDAVError("the CalDAV server address is not https")
+        try:
+            r = self.request("PROPFIND", server.rstrip("/") + "/.well-known/caldav",
+                             _propfind_body("<d:current-user-principal/>"),
+                             headers={"Depth": "0"}, follow_redirects=True)
+        except CalDAVError:
+            return self.principal_home(server)
+        if r.url.scheme != "https":
+            raise CalDAVError("the CalDAV server redirected away from https")
+        return self.principal_home(str(r.url))
 
     def principal_home(self, url: str) -> str:
         """The calendar home of the account `url` names, or `url` itself when the server
@@ -138,6 +153,11 @@ class Client:
             if data is not None and data.text:
                 out.append((href, (tag.text or "") if tag is not None else "", data.text))
         return out
+
+
+def _propfind_body(props: str) -> str:
+    return (f'<?xml version="1.0" encoding="utf-8"?><d:propfind {_NS}>'
+            f"<d:prop>{props}</d:prop></d:propfind>")
 
 
 def _href(parent: ET.Element | None) -> str:

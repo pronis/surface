@@ -2,12 +2,15 @@
 
 It refuses what GMX refuses (an XML body without the XML content type: 400), honours
 If-Match / If-None-Match, and raises AssertionError on any PUT whose body carries an
-ATTENDEE or ORGANIZER line: a scheduling server would email those people.
+ATTENDEE or ORGANIZER line: a scheduling server would email those people. Discovery is
+answered like GMX: `/.well-known/caldav` redirects to a principal, which names the calendar
+home, whose Depth-1 listing holds `collections` ({path: display name}); MKCALENDAR adds one.
 """
 
 from __future__ import annotations
 
 import re
+from xml.sax.saxutils import escape
 
 import httpx
 
@@ -16,8 +19,12 @@ MULTI = ('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" '
 
 
 class FakeCalDAV:
-    def __init__(self, collection: str = "/cal/"):
+    HOME = "/home/"
+    PRINCIPAL = "/principals/me/"
+
+    def __init__(self, collection: str = "/cal/", name: str = "Work"):
         self.collection = collection
+        self.collections = {collection: name}
         self.resources: dict[str, tuple[str, str]] = {}  # path -> (etag, body)
         self.log: list[tuple[str, str]] = []
         self.bodies: list[str] = []  # every PUT body
@@ -39,6 +46,30 @@ class FakeCalDAV:
     def calls(self, method: str) -> list[str]:
         return [p for m, p in self.log if m == method]
 
+    def writes(self) -> list[tuple[str, str]]:
+        return [(m, p) for m, p in self.log if m in ("PUT", "DELETE", "MKCALENDAR")]
+
+    def _discovery(self, method: str, path: str, depth: str, body: str) -> httpx.Response | None:
+        if path == "/.well-known/caldav":
+            return httpx.Response(301, headers={"Location": self.PRINCIPAL})
+        if method == "PROPFIND" and path == self.PRINCIPAL:
+            return httpx.Response(207, text=MULTI.format(
+                f"<d:response><d:href>{path}</d:href><d:propstat><d:prop><c:calendar-home-set>"
+                f"<d:href>{self.HOME}</d:href></c:calendar-home-set></d:prop>"
+                "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"))
+        if method == "PROPFIND" and path == self.HOME and depth == "1":
+            rows = f"<d:response><d:href>{path}</d:href></d:response>" + "".join(
+                f"<d:response><d:href>{p}</d:href><d:propstat><d:prop><d:displayname>"
+                f"{escape(n)}</d:displayname><d:resourcetype><d:collection/><c:calendar/>"
+                "</d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+                "</d:response>" for p, n in self.collections.items())
+            return httpx.Response(207, text=MULTI.format(rows))
+        if method == "MKCALENDAR":
+            name = re.search(r"<d:displayname>(.*?)</d:displayname>", body)
+            self.collections[path] = (name.group(1) if name else "").replace("&amp;", "&")
+            return httpx.Response(201)
+        return None
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         method, path = request.method, request.url.path
         body = request.content.decode("utf-8")
@@ -46,6 +77,8 @@ class FakeCalDAV:
         if body and "application/xml" not in request.headers.get("content-type", "") \
                 and method != "PUT":
             return httpx.Response(400)
+        if found := self._discovery(method, path, request.headers.get("depth", ""), body):
+            return found
         if method == "PUT":
             if re.search(r"^(ATTENDEE|ORGANIZER)[;:]", body, re.M | re.I):
                 raise AssertionError("a PUT body carries ATTENDEE or ORGANIZER")

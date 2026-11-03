@@ -112,7 +112,8 @@ def read() -> dict:
         "text": text,
         "chars": len(text),
         "max_chars": MAX_CHARS,
-        "drift": rules(text) != note_rules(),
+        # Words, not line breaks: the other box's SOUL.md may still be hard-wrapped.
+        "drift": rules(text).split() != note_rules().split(),
     }
 
 

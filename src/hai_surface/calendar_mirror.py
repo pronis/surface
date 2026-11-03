@@ -5,15 +5,18 @@ not mark the invitations the owner has not answered anyway. The source is fetche
 `calendars.fetch` (one fetcher, one place the address lives); the target is written over
 CalDAV with the login of an engine IMAP account (one password for mail and calendar).
 
-The pairing is `$XDG_STATE_HOME/hai/calendar-mirror.json`:
-`{"source": <calendars.json id>, "account": <imap email>, "target": <calendar URL>}`, plus an
-optional `"owner"` (the address the invitations are sent to, when the feed's `X-WR-CALNAME`
-is not an email). No file means nothing is paired and the job does nothing.
+Setup is environment variables in the box's `jobs.local.toml` (`[jobs.calendar-mirror.env]`),
+all values a person knows: `HAI_CALENDAR_MIRROR_SOURCE` (the calendar's name as Home shows it,
+or its id), `_ACCOUNT` (the mail address connected on Home), `_SERVER` (the CalDAV address, as
+typed into a phone, e.g. `https://caldav.example.com`), optionally `_CALENDAR` (the target's
+display name, default the source's name; created when absent) and `_OWNER` (the address the
+invitations are sent to, when the feed's `X-WR-CALNAME` is not an email). None of the first
+three set means the job does nothing. The target is found each run by RFC 6764 discovery.
 
 The copy carries time, title, place, description, recurrence and conference link and no
 `ORGANIZER` or `ATTENDEE`: a CalDAV server doing RFC 6638 scheduling (GMX has an Outbox) may
 email an invitation to every attendee of an event it receives, which would put mail from the
-owner's personal address into Ingram's clients' inboxes. An unanswered invitation is marked
+owner's personal address into a work calendar's clients' inboxes. An unanswered invitation is marked
 `(?) ` with `STATUS:TENTATIVE`; a declined or cancelled one is left out.
 
 The job writes and deletes only `hai-mirror-<sha1(uid)>.ics` resources its state file lists
@@ -32,6 +35,7 @@ import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urljoin
 
 import httpx
 
@@ -39,6 +43,8 @@ from . import caldav, calendars
 
 PREFIX = "hai-mirror-"
 PAST_ENV = "HAI_CALENDAR_MIRROR_PAST_DAYS"
+ENV = "HAI_CALENDAR_MIRROR_"
+REQUIRED = ("SOURCE", "ACCOUNT", "SERVER")
 DEFAULT_PAST_DAYS = 7
 _STRIP = ("ORGANIZER", "ATTENDEE")
 _STRIP_PREFIX = ("X-GOOGLE-", "X-MS-")
@@ -46,10 +52,6 @@ _STRIP_PREFIX = ("X-GOOGLE-", "X-MS-")
 
 class MirrorError(Exception):
     """A refusal whose text is safe to log: it never carries an address or a password."""
-
-
-def pairing_file() -> Path:
-    return calendars.state() / "calendar-mirror.json"
 
 
 def state_file() -> Path:
@@ -69,16 +71,38 @@ def _read_json(path: Path, what: str):
         raise MirrorError(f"{what} does not read ({exc.__class__.__name__})") from None
 
 
-def load_pairing() -> dict | None:
-    data = _read_json(pairing_file(), pairing_file().name)
-    if data is None:
+def _setup() -> dict[str, str] | None:
+    """The job's settings from the environment, or None when none of the required are set."""
+    got = {k: os.environ.get(ENV + k, "").strip() for k in (*REQUIRED, "CALENDAR", "OWNER")}
+    missing = [ENV + k for k in REQUIRED if not got[k]]
+    if len(missing) == len(REQUIRED):
         return None
-    if not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
-                                             for k in ("source", "account", "target")):
-        raise MirrorError(f"{pairing_file().name} needs source, account and target")
-    if not calendars.ID.match(data["source"]):
-        raise MirrorError("the pairing's source is not a calendar id")
-    return data
+    if missing:
+        raise MirrorError(f"set up needs {', '.join(missing)}")
+    return got
+
+
+def _source_id(wanted: str) -> tuple[str, str]:
+    """(calendar id, name) of the Home calendar whose id, else name (any case), is `wanted`."""
+    cals = calendars.listing()
+    hits = [c for c in cals if c["id"] == wanted] or \
+        [c for c in cals if str(c["name"]).lower() == wanted.lower()]
+    if len(hits) != 1:
+        raise MirrorError(f"{len(hits)} calendars on Home match the source")
+    return hits[0]["id"], str(hits[0]["name"])
+
+
+def _target(client: caldav.Client, server: str, name: str) -> str:
+    """The collection URL named `name` on the server's calendar home, created when absent."""
+    home = client.discover(server)
+    for cal in client.list_calendars(home):
+        if cal["is_calendar"] and cal["name"].lower() == name.lower():
+            return urljoin(home, cal["href"])
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") \
+        or hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
+    url = home.rstrip("/") + f"/hai-{slug}/"
+    client.mkcalendar(url, name)
+    return url
 
 
 def imap_login(account: str) -> tuple[str, str]:
@@ -91,7 +115,7 @@ def imap_login(account: str) -> tuple[str, str]:
         if isinstance(acc, dict) and str(acc.get("email", "")).lower() == account.lower() \
                 and acc.get("password"):
             return str(acc["email"]), str(acc["password"])
-    raise MirrorError("the engine has no imap login for the paired account")
+    raise MirrorError("the engine has no imap login for the set-up account")
 
 
 # -- iCal --------------------------------------------------------------------------------
@@ -284,27 +308,28 @@ def _delete(client: caldav.Client, url: str, etag: str | None) -> None:
 
 
 def run(transport: httpx.BaseTransport | None = None, now: datetime | None = None) -> str | None:
-    """One pass; the summary line, or None when nothing is paired."""
-    pair = load_pairing()
+    """One pass; the summary line, or None when the job is not set up."""
+    pair = _setup()
     if pair is None:
         return None
     try:
         past = int(os.environ.get(PAST_ENV) or DEFAULT_PAST_DAYS)
     except ValueError:
         raise MirrorError(f"{PAST_ENV} is not a number") from None
-    user, password = imap_login(pair["account"])
-    calendars.fetch(pair["source"])
+    source, source_name = _source_id(pair["SOURCE"])
+    user, password = imap_login(pair["ACCOUNT"])
+    calendars.fetch(source)
     try:
-        text = calendars._body(pair["source"]).read_text(encoding="utf-8", errors="replace")
+        text = calendars._body(source).read_text(encoding="utf-8", errors="replace")
     except OSError:
         raise MirrorError("the source calendar has no stored file") from None
     state = _load_state()
-    wanted, counts = build(text, pair.get("owner") or pair["account"],
+    wanted, counts = build(text, pair["OWNER"] or pair["ACCOUNT"],
                            now or datetime.now(), past)
-    base = pair["target"].rstrip("/") + "/"
     put = unchanged = deleted = 0
     client = caldav.Client(user, password, transport)
     try:
+        base = _target(client, pair["SERVER"], pair["CALENDAR"] or source_name).rstrip("/") + "/"
         for name, ics in wanted.items():
             # Google sets DTSTAMP to the feed's generation time, so it says nothing changed.
             digest = hashlib.sha256(re.sub(r"^DTSTAMP:[^\r\n]*\r\n", "", ics, flags=re.M)
@@ -335,7 +360,8 @@ def main() -> int:
     except (MirrorError, caldav.CalDAVError, calendars.CalendarError) as exc:
         print(f"calendar-mirror: {exc}", file=sys.stderr)
         return 1
-    print(f"calendar-mirror: {line or 'nothing paired'}")
+    unset = "not set up (HAI_CALENDAR_MIRROR_SOURCE, _ACCOUNT, _SERVER unset)"
+    print(f"calendar-mirror: {line or unset}")
     return 0
 
 

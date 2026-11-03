@@ -16,7 +16,7 @@ from tests.support.fake_caldav import FakeCalDAV
 SOURCE = "abcd1234"
 OWNER = "me@example.com"
 NOW = datetime(2026, 11, 2, 12, 0)
-TARGET = "https://caldav.example/cal/"
+SERVER = "https://caldav.example"
 PASSWORD = "hunter2-SECRET"
 
 
@@ -81,7 +81,11 @@ class World:
         (tmp_path / "oj/connectors/imap.json").write_text(json.dumps(
             {"email": "other@example.com", "password": "nope",
              "others": [{"email": "GMX@example.com", "password": PASSWORD}]}))
-        self.write_pairing()
+        self.monkeypatch = monkeypatch
+        (self.home / "hai").mkdir(parents=True)
+        (self.home / "hai/calendars.json").write_text(json.dumps(
+            [{"id": SOURCE, "name": "Work", "url": "https://source.example/feed.ics"}]))
+        self.set()
         self.text = FULL
         self.fake = FakeCalDAV()
         self.fetches = 0
@@ -94,10 +98,14 @@ class World:
 
         monkeypatch.setattr(calendars, "fetch", fetch)
 
-    def write_pairing(self, **over):
-        (self.home / "hai").mkdir(parents=True, exist_ok=True)
-        (self.home / "hai/calendar-mirror.json").write_text(json.dumps(
-            {"source": SOURCE, "account": "gmx@example.com", "target": TARGET, **over}))
+    def set(self, **over):
+        """The job's environment; a value of None unsets that variable."""
+        env = {"SOURCE": "Work", "ACCOUNT": "gmx@example.com", "SERVER": SERVER, **over}
+        for key in ("SOURCE", "ACCOUNT", "SERVER", "CALENDAR", "OWNER"):
+            if env.get(key) is None:
+                self.monkeypatch.delenv(mirror.ENV + key, raising=False)
+            else:
+                self.monkeypatch.setenv(mirror.ENV + key, env[key])
 
     def run(self) -> str | None:
         return mirror.run(self.fake.transport, NOW)
@@ -171,7 +179,7 @@ def test_second_run_writes_nothing(world):
     world.run()
     world.fake.log.clear()
     assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
-    assert world.fake.log == []
+    assert world.fake.writes() == []
 
 
 def test_a_feed_that_reorders_a_series_writes_nothing(world):
@@ -180,7 +188,7 @@ def test_a_feed_that_reorders_a_series_writes_nothing(world):
     world.fake.log.clear()
     world.text = feed(ACCEPTED, PENDING, DECLINED, OVERRIDE, ALLDAY, SERIES, OLD, BUSY)
     assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
-    assert world.fake.log == []
+    assert world.fake.writes() == []
 
 
 def test_a_new_dtstamp_alone_writes_nothing(world):
@@ -190,7 +198,7 @@ def test_a_new_dtstamp_alone_writes_nothing(world):
     world.text = FULL.replace("DTSTAMP:20261101T080000Z", "DTSTAMP:20261102T113000Z")
     assert world.text != FULL
     assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
-    assert world.fake.log == []
+    assert world.fake.writes() == []
 
 
 def test_removed_event_deletes_exactly_its_resource_and_never_a_foreign_one(world):
@@ -217,7 +225,9 @@ def test_an_etag_moved_behind_us_is_refetched_and_retried_once(world):
     world.text = world.text.replace("Room 1", "Room 2")
     assert world.run().startswith("put 1, unchanged 3")
     assert "Room 2" in world.body("acc@example.com")
-    assert len(world.fake.calls("PROPFIND")) == 1  # the one etag refetch
+    # the one etag refetch (discovery PROPFINDs are not on a resource)
+    assert [p for p in world.fake.calls("PROPFIND") if "hai-mirror-" in p] == [
+        world.fake.collection + name_of("acc@example.com")]
     assert len(world.fake.calls("PUT")) == 4 + 2  # first run, then the refused PUT and its retry
 
 
@@ -237,17 +247,11 @@ def test_owner_comes_from_calname_else_the_pairing(world):
     world.text = feed(DECLINED, ACCEPTED, name="Work")
     # "Work" is no address, so the owner is unknown and the decline is not recognised
     assert world.run().endswith("skipped declined 0, pending 0")
-    world.write_pairing(owner=OWNER)
+    world.set(OWNER=OWNER)
     assert "skipped declined 1" in world.run()
 
 
-def test_corrupt_or_missing_files(world, capsys):
-    (world.home / "hai/calendar-mirror.json").unlink()
-    assert mirror.main() == 0 and "nothing paired" in capsys.readouterr().out
-    assert world.fake.log == []
-    (world.home / "hai/calendar-mirror.json").write_text("{nope")
-    assert mirror.main() == 1 and "does not read" in capsys.readouterr().err
-    world.write_pairing()
+def test_corrupt_state_file_stops_the_run(world):
     (world.home / "hai/calendar-mirror-state.json").write_text("[1")
     with pytest.raises(mirror.MirrorError):
         world.run()
@@ -255,13 +259,91 @@ def test_corrupt_or_missing_files(world, capsys):
     assert world.fake.bodies == []
 
 
+def test_unset_job_does_nothing_and_touches_no_network(world, capsys):
+    world.set(SOURCE=None, ACCOUNT=None, SERVER=None)
+    assert world.run() is None
+    assert mirror.main() == 0
+    assert capsys.readouterr().out == ("calendar-mirror: not set up "
+                                       "(HAI_CALENDAR_MIRROR_SOURCE, _ACCOUNT, _SERVER unset)\n")
+    assert world.fake.log == []
+
+
+def test_a_partly_set_job_names_the_missing_variables(world, capsys):
+    world.set(ACCOUNT=None, SERVER=None)
+    assert mirror.main() == 1
+    err = capsys.readouterr().err
+    assert "HAI_CALENDAR_MIRROR_ACCOUNT" in err and "HAI_CALENDAR_MIRROR_SERVER" in err
+    assert "HAI_CALENDAR_MIRROR_SOURCE" not in err
+    assert world.fake.log == []
+
+
+def test_source_is_matched_by_name_any_case_or_by_id(world):
+    world.set(SOURCE="wORk")
+    assert world.run().startswith("put 4")
+    world.set(SOURCE=SOURCE)
+    assert world.run().startswith("put 0, unchanged 4")
+    for wrong in ("Nope", "abcd9999"):
+        world.set(SOURCE=wrong)
+        with pytest.raises(mirror.MirrorError, match="0 calendars"):
+            world.run()
+
+
+def test_two_calendars_with_the_name_are_refused(world):
+    (world.home / "hai/calendars.json").write_text(json.dumps(
+        [{"id": SOURCE, "name": "Work", "url": "https://a.example/x.ics"},
+         {"id": "deadbeef", "name": "WORK", "url": "https://b.example/y.ics"}]))
+    with pytest.raises(mirror.MirrorError, match="2 calendars"):
+        world.run()
+
+
+def test_target_is_found_by_display_name_and_not_created(world):
+    world.fake.collections["/other/"] = "Birthdays"
+    world.set(CALENDAR="WORK")
+    assert world.run().startswith("put 4")
+    assert world.fake.calls("MKCALENDAR") == []
+    assert world.fake.calls("PUT")[0].startswith("/cal/hai-mirror-")
+
+
+def test_absent_target_is_created_once_under_the_home_and_filled(world):
+    world.set(CALENDAR="Mirror & Co")
+    world.fake.resources.clear()
+    assert world.run().startswith("put 4")
+    assert world.fake.calls("MKCALENDAR") == ["/home/hai-mirror-co/"]
+    assert world.fake.collections["/home/hai-mirror-co/"] == "Mirror & Co"
+    assert all(p.startswith("/home/hai-mirror-co/hai-mirror-") for p in world.fake.calls("PUT"))
+    world.fake.log.clear()
+    assert world.run().startswith("put 0, unchanged 4")  # found by name the next time
+    assert world.fake.calls("MKCALENDAR") == []
+
+
+def test_target_name_defaults_to_the_sources_name(world):
+    world.fake.collections.clear()
+    world.run()
+    assert world.fake.calls("MKCALENDAR") == ["/home/hai-work/"]
+
+
+def test_a_name_with_no_letters_gets_a_hash_slug(world):
+    world.fake.collections.clear()
+    world.set(CALENDAR="***")
+    world.run()
+    slug = hashlib.sha1(b"***").hexdigest()[:8]
+    assert world.fake.calls("MKCALENDAR") == [f"/home/hai-{slug}/"]
+
+
+def test_discover_refuses_a_server_that_is_not_https(world):
+    world.set(SERVER="http://caldav.example")
+    with pytest.raises(mirror.caldav.CalDAVError, match="not https"):
+        world.run()
+    assert world.fake.log == []
+
+
 def test_login_is_found_among_the_others_and_never_printed(world, capsys, monkeypatch):
     assert mirror.imap_login("gmx@EXAMPLE.com") == ("GMX@example.com", PASSWORD)
-    world.write_pairing(account="absent@example.com")
+    world.set(ACCOUNT="absent@example.com")
     with pytest.raises(mirror.MirrorError) as exc:
         world.run()
     assert PASSWORD not in str(exc.value) and "absent" not in str(exc.value)
-    world.write_pairing()
+    world.set()
     monkeypatch.setattr(mirror, "run", lambda: (_ for _ in ()).throw(mirror.MirrorError("x")))
     assert mirror.main() == 1
     assert PASSWORD not in capsys.readouterr().err

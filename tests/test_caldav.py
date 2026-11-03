@@ -64,10 +64,10 @@ def test_principal_home_falls_back_to_the_given_url():
 def test_mkcalendar_sends_name_and_content_type():
     sent = []
     client(lambda r: sent.append(r) or httpx.Response(201)).mkcalendar(
-        "https://caldav.example/dav/uuid/hai/", "Ingram & Co")
+        "https://caldav.example/dav/uuid/hai/", "Work & Co")
     assert sent and sent[0].method == "MKCALENDAR"
     assert sent[0].headers["content-type"] == caldav.XML
-    assert "Ingram &amp; Co" in sent[0].content.decode()
+    assert "Work &amp; Co" in sent[0].content.decode()
 
 
 def test_put_guards_create_and_update_and_delete_needs_the_etag():
@@ -123,3 +123,38 @@ def test_the_fake_refuses_attendees_so_the_mirror_test_means_something():
     with pytest.raises(caldav.CalDAVError) as exc:  # and refuses an XML body sent as text
         c.request("PROPFIND", "https://caldav.example/cal/", "<x/>", content_type="text/plain")
     assert exc.value.status == 400
+
+
+def test_discover_follows_the_well_known_redirect():
+    fake = FakeCalDAV()
+    c = caldav.Client("me@example.com", PASSWORD, fake.transport)
+    assert c.discover("https://caldav.example/") == "https://caldav.example/home/"
+    # the redirect target is logged once for the followed request, once for the home ask
+    assert fake.calls("PROPFIND") == ["/.well-known/caldav", "/principals/me/", "/principals/me/"]
+
+
+def test_discover_falls_back_to_the_server_itself_without_a_well_known_path():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        if request.url.path == "/.well-known/caldav":
+            return httpx.Response(404)
+        return httpx.Response(207, text='<d:multistatus xmlns:d="DAV:"/>')
+
+    assert client(handler).discover("https://caldav.example") == "https://caldav.example"
+    assert seen == ["/.well-known/caldav", "/"]
+
+
+def test_discover_refuses_http_and_a_redirect_off_https():
+    c = client(lambda r: httpx.Response(500))
+    with pytest.raises(caldav.CalDAVError, match="not https"):
+        c.discover("http://caldav.example")
+
+    def handler(request):
+        if request.url.scheme == "https":
+            return httpx.Response(301, headers={"Location": "http://caldav.example/p/"})
+        return httpx.Response(207, text='<d:multistatus xmlns:d="DAV:"/>')
+
+    with pytest.raises(caldav.CalDAVError, match="away from https"):
+        client(handler).discover("https://caldav.example")

@@ -839,6 +839,13 @@ button[disabled] { cursor: default; opacity: .5; }
 .transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
 .msg { padding: 6px 10px; border-radius: var(--r); max-width: 85%; font-size: var(--fs-3); white-space: pre-wrap; word-break: break-word; }
 .msg-user { align-self: flex-end; background: rgba(var(--teal), .1); border: 1px solid rgba(var(--teal), .2); color: var(--ink); }
+.msg-tool { align-self: flex-start; max-width: 85%; font-size: var(--fs-2); color: var(--dim); }
+.msg-tool summary { cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+.msg-tool summary::before { content: "▸"; }
+.msg-tool[open] summary::before { content: "▾"; }
+.msg-tool-name { font-family: var(--mono); color: var(--ink); }
+.msg-tool-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
 .msg-assistant { align-self: flex-start; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a

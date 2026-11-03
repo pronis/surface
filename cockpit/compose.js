@@ -7,8 +7,57 @@ import { link } from "./wire.js";
 
 export const msgNodes = new Map(); // messageId -> the <div class="msg"> it fills in place
 
+// A Talk turn's tool calls, drawn in the thread between the question and the answer.
+// They reach the page off the engine's bus (thread "orchestrator", no run id), so a call
+// counts as this conversation's only while its chat run is open on the Talk thread.
+// shortcut: an evals chat landing during an owner turn would draw here too; the engine's
+// events would need the chat run's id to tell them apart.
+const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">
+let talkRun = null; // { thread, runId, reply }: the chat run whose tools go in the thread
+
+export function talkRunStarted(thread, runId) {
+  talkRun = { thread, runId, reply: null };
+}
+
+export function talkRunEnded(runId) {
+  if (talkRun && talkRun.runId === runId) talkRun = null;
+}
+
+/** The assistant bubble opens before the agent's tools run: they go above it. */
+export function talkReplyOpened(thread, id) {
+  if (talkRun && talkRun.thread === thread) talkRun.reply = msgNodes.get(id) || null;
+}
+
+export function toolCallStarted(id, name) {
+  if (!talkRun) return;
+  const row = node("details", "msg-tool");
+  const summary = node("summary", null);
+  summary.append(node("span", "msg-tool-name", name), node("span", "msg-tool-args", ""),
+    node("span", "msg-tool-state", "running"));
+  row.append(summary, node("div", "msg-tool-result", ""));
+  const reply = talkRun.reply;
+  if (reply && reply.isConnected && !reply.textContent) el.transcript.insertBefore(row, reply);
+  else el.transcript.append(row);
+  toolNodes.set(id, row);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+export function toolCallArgs(id, delta) {
+  const args = toolNodes.get(id)?.querySelector(".msg-tool-args");
+  if (args) args.textContent += delta || "";
+}
+
+export function toolCallDone(id, content) {
+  const row = toolNodes.get(id);
+  if (!row) return;
+  row.querySelector(".msg-tool-state").textContent = "done";
+  row.querySelector(".msg-tool-result").textContent = content || "(no result)";
+  toolNodes.delete(id);
+}
+
 export function transcriptReset(messages) {
   msgNodes.clear();
+  toolNodes.clear();
   el.transcript.replaceChildren();
   if (!messages.length) {
     el.transcript.append(node("p", "empty", "Nothing said yet. The box you type into is in the header, with the face."));

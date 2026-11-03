@@ -993,6 +993,22 @@ CHAT_REPLY_FRAMES = [
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hi back."}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
+# The tool call a Talk turn makes, in the `/v1/agents/events` shape the engine's
+# chat agent publishes it in (recorded live 2026-11-03: agent "orchestrator").
+TOOL_CALL_START_BUS = {"type": "tool_call_start", "data": {
+    "agent": "orchestrator", "tool": "research",
+    "arguments": {"question": "hello hai", "depth": "extended"}}}
+TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
+    "agent": "orchestrator", "tool": "research", "success": True,
+    "result": "Researching 'hello hai' in the places it matches."}}
+# Every node of the Talk thread in order: a bubble's role, or a tool row's name and state.
+TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
+  n.classList.contains('msg-tool')
+    ? {tool: n.querySelector('.msg-tool-name').textContent,
+       args: n.querySelector('.msg-tool-args').textContent,
+       state: n.querySelector('.msg-tool-state').textContent,
+       result: n.querySelector('.msg-tool-result').textContent}
+    : {role: n.classList.contains('msg-user') ? 'user' : 'assistant'})"""
 
 
 # -- the stdlib WebSocket wire ----------------------------------------------
@@ -1237,6 +1253,12 @@ class Handler(BaseHTTPRequestHandler):
                             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                     for ev in translator.chat_chunk(frame):
                         send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                    if i == 0:
+                        # As live: the reply bubble is open, then the agent's tools
+                        # arrive off the engine's bus on its own thread, no run id.
+                        for ev in (translator.bus(TOOL_CALL_START_BUS)
+                                   + translator.bus(TOOL_CALL_END_BUS)):
+                            send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 # PAGE_FORMAT.md's other half of the gate: a whole-page rewrite,
                 # sent once the valid page's round-trip has already been graded,
                 # fumbled the way a small model sometimes will.
@@ -5652,6 +5674,14 @@ def main() -> int:
             return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
         if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
+        # The turn's tool call sits in the thread between the question and the answer.
+        thread = until(lambda: cdp.evaluate(TALK_THREAD),
+                       lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)
+        if not thread or len(thread) < 3 or thread[-3] != {"role": "user"} \
+                or thread[-1] != {"role": "assistant"} or thread[-2].get("tool") != "research" \
+                or "extended" not in thread[-2].get("args", "") \
+                or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
+            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
         page_problems = check_page_broken(chatted)
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])

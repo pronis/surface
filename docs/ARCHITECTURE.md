@@ -2,33 +2,19 @@
 
 ## What it owns
 
-Spec 1: everything the owner sees. One python process translates OpenJarvis's
-event bus and chat turns into AG-UI on its own WebSocket, and three static
-front-ends consume it — the cockpit page, the avatar, and the always-on window.
-It also owns the session log every model-visible event is replayed from, and the
-session-bus notification daemon.
+Spec 1: everything the owner sees. One python process translates OpenJarvis's event bus and chat turns into AG-UI on its own WebSocket, and three static front-ends consume it — the cockpit page, the avatar, and the always-on window. It also owns the session log every model-visible event is replayed from, and the session-bus notification daemon.
 
-Callers do their own work: this repo is a client of the engine, never a plugin
-inside it. It never decides anything the engine decides — an approval is
-relayed, not granted.
+Callers do their own work: this repo is a client of the engine, never a plugin inside it. It never decides anything the engine decides — an approval is relayed, not granted.
 
 ## Contract
 
-- Spec: Spec 1 (AG-UI over WebSocket). `src/hai_surface/translate.py` is the
-  spec's mapping table as code.
-- Port: gateway `127.0.0.1:18700`, WebSocket only — no health path (a plain GET
-  gets a 4xx, which still proves the process is alive). Cockpit static root
-  `127.0.0.1:18704`, served by stdlib `http.server` from `cockpit/`.
-- Auth: the shared local token (Spec 2 rule 5), as an `x-hai-token` /
-  `Authorization: Bearer` header or the socket's first message. Without it the
-  socket closes 1008. A browser cannot set a header, so the page takes `?token=`,
-  stores it in `localStorage`, drops it from the URL, and sends it as frame one.
+- Spec: Spec 1 (AG-UI over WebSocket). `src/hai_surface/translate.py` is the spec's mapping table as code.
+- Port: gateway `127.0.0.1:18700`, WebSocket only — no health path (a plain GET gets a 4xx, which still proves the process is alive). Cockpit static root `127.0.0.1:18704`, served by stdlib `http.server` from `cockpit/`.
+- Auth: the shared local token (Spec 2 rule 5), as an `x-hai-token` / `Authorization: Bearer` header or the socket's first message. Without it the socket closes 1008. A browser cannot set a header, so the page takes `?token=`, stores it in `localStorage`, drops it from the URL, and sends it as frame one.
 
 ## How it enters OpenJarvis
 
-It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
-`/v1/agents/events` and relays `/v1/chat/completions` against
-`HAI_SURFACE_UPSTREAM` (default `http://127.0.0.1:8000`).
+It does not. Client only, no plugin, no `[plugins] modules` entry: it reads `/v1/agents/events` and relays `/v1/chat/completions` against `HAI_SURFACE_UPSTREAM` (default `http://127.0.0.1:8000`).
 
 ## Seams
 
@@ -90,7 +76,7 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 | `cockpit/a2ui.js` | the generative panels and the custom page, both built by `a2uiNode` from the catalog; `loadCatalog` fetches it. |
 | `cockpit/header.js` | the header's controls: edit, theme, shut down after activity, do not disturb, the GPU dot, the confirm dialog, the window's own buttons and the stop button. |
 | `cockpit/terminal.js` | the coding mode's terminal. Its buttons are the launcher table, announced by the gateway on connect, so there is nowhere to type a command that is not on the allowlist. The directory row under them is the gateway's answer too: a hop is a `cd` asked of it, never a path the page walks on its own. |
-| `cockpit/reader.js` | the reader: one full-bleed translucent overlay for the three things the page has to *read* rather than watch — a past coding session, a logged gateway run, a vault note. It sits over the dashboard it was opened from, so closing it puts you back where you were. Every string in it arrives from a file on disk and is written as a text node; there is no `innerHTML` in the file, and a link is followed only if its scheme is `http(s)` or `obsidian`. |
+| `cockpit/reader.js` | the reader: one full-bleed translucent overlay for the three things the page has to _read_ rather than watch — a past coding session, a logged gateway run, a vault note. It sits over the dashboard it was opened from, so closing it puts you back where you were. Every string in it arrives from a file on disk and is written as a text node; there is no `innerHTML` in the file, and a link is followed only if its scheme is `http(s)` or `obsidian`. |
 | `cockpit/snapshot.js` | the `board` mode: seventeen tiles read from `data/snapshot.json`, a file `hai-os/background/observe.py` writes and `hai-cockpit.service` links in. Grouped into five bands along the path a request takes — running, coming in, thinking, remembering, acting — so the page reads top to bottom as the architecture. Every tile that can be empty renders the command that fills it rather than sitting blank — a fresh box's board is a set of instructions. The only surface that shows something with the composition down, so it is the page's default mode. |
 | `avatar/` | the avatar: `body.js`, `state.js`, `rive/`, `BODY-PLAN.md`, `check.sh` |
 | `avatar/mic.js` | the microphone, shared by the always-on window and the cockpit: capture, the downsample to the one rate the transcriber takes, and each captured block out live as a `{type:"voice", chunk}` frame, closed with `{type:"voice", end:true}` on stop. The pages differ in how they draw a recording, never in how they make one. |
@@ -106,48 +92,21 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads
 
 ## Gate
 
-`./.conductor-check` runs `uv sync --locked`, then every leg at once: each
-directory's `check.sh` (avatar, avatar/rive, cockpit, integration, window) and
-`python` (`ruff check .` plus `pytest tests`). Each leg writes its own log, and
-the gate prints them whole once all have finished, so no two interleave. It
-closes with `OK:` naming what ran, or `FAIL:` naming every leg that failed.
+`./.conductor-check` runs `uv sync --locked`, then every leg at once: each directory's `check.sh` (avatar, avatar/rive, cockpit, integration, window) and `python` (`ruff check .` plus `pytest tests`). Each leg writes its own log, and the gate prints them whole once all have finished, so no two interleave. It closes with `OK:` naming what ran, or `FAIL:` naming every leg that failed.
 
-Name legs to run only those while working: `./.conductor-check cockpit
-avatar/rive`. That run closes with `PARTIAL OK:`, never `OK:`; only a run with
-no arguments is the gate.
+Name legs to run only those while working: `./.conductor-check cockpit avatar/rive`. That run closes with `PARTIAL OK:`, never `OK:`; only a run with no arguments is the gate.
 
-A browser leg whose inputs have not changed since it last passed on this box is
-not run again, and the closing line names it `./<leg>/check.sh(unchanged)`. Its
-inputs are the git trees of the paths it reads (the avatar legs: `avatar/`; the
-cockpit and integration legs: everything but `window/` and `tests/`; the window
-leg: everything but `tests/` and `integration/`), plus the gate's own files and
-the installed browser build. A pass writes that key under `.git/hai-gate/`. The
-`python` leg always runs, and so does every leg on a dirty tree, on a named-leg
-run or with `GATE_ALL=1`.
+A browser leg whose inputs have not changed since it last passed on this box is not run again, and the closing line names it `./<leg>/check.sh(unchanged)`. Its inputs are the git trees of the paths it reads (the avatar legs: `avatar/`; the cockpit and integration legs: everything but `window/` and `tests/`; the window leg: everything but `tests/` and `integration/`), plus the gate's own files and the installed browser build. A pass writes that key under `.git/hai-gate/`. The `python` leg always runs, and so does every leg on a dirty tree, on a named-leg run or with `GATE_ALL=1`.
 
-Browser checks drive chrome-headless-shell over CDP, never the real display,
-and every server and debugging port they open is one the kernel hands out free
-(`free_port` in `cockpit/selftest.py` and `avatar/checklib.sh`). So the legs
-share a box with each other and with a second gate. The avatar checks start
-their browsers side by side too, `HAI_GATE_JOBS` at a time: a third of the
-cores by default, since each swiftshader Chrome is itself multi-threaded.
+Browser checks drive chrome-headless-shell over CDP, never the real display, and every server and debugging port they open is one the kernel hands out free (`free_port` in `cockpit/selftest.py` and `avatar/checklib.sh`). So the legs share a box with each other and with a second gate. The avatar checks start their browsers side by side too, `HAI_GATE_JOBS` at a time: a third of the cores by default, since each swiftshader Chrome is itself multi-threaded.
 
 ## What breaks it
 
-- A Spec 1 change: `translate.py` is the table, so a renamed event name breaks
-  the contract `hai-os/machine/contracts/test_evolve_seams.py` asserts.
+- A Spec 1 change: `translate.py` is the table, so a renamed event name breaks the contract `hai-os/machine/contracts/test_evolve_seams.py` asserts.
 - An OpenJarvis rename behind `/v1/agents/events` or the `ws_bridge` payload set.
-- The cockpit being served from a port OpenJarvis's engine registry probes —
-  `:18704` exists for that reason (RULES.md). `README.md` still shows the older
-  `python3 -m http.server 8080 --directory cockpit` line; the boot unit is the
-  current answer.
-- The token file absent: `hai-cockpit.service` and `hai-surface.service` both
-  skip on `ConditionPathExists`, so the page serves nothing rather than serving
-  a page that can only fail to connect.
+- The cockpit being served from a port OpenJarvis's engine registry probes — `:18704` exists for that reason (RULES.md). `README.md` still shows the older `python3 -m http.server 8080 --directory cockpit` line; the boot unit is the current answer.
+- The token file absent: `hai-cockpit.service` and `hai-surface.service` both skip on `ConditionPathExists`, so the page serves nothing rather than serving a page that can only fail to connect.
 
 ## Decisions
 
-`BATCH.md` — the batch reports. `hai-os/machine/SPEC1-OPEN-ITEMS.md` — the
-replacement text for Spec 1's "Open before building" paragraph, and what is still
-open in it. `cockpit/PAGE_FORMAT.md`, `avatar/BODY-PLAN.md` — the surface's own
-design calls.
+`BATCH.md` — the batch reports. `hai-os/machine/SPEC1-OPEN-ITEMS.md` — the replacement text for Spec 1's "Open before building" paragraph, and what is still open in it. `cockpit/PAGE_FORMAT.md`, `avatar/BODY-PLAN.md` — the surface's own design calls.

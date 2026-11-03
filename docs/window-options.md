@@ -1,9 +1,6 @@
 # Window options: a less available orb
 
-The always-on window draws an orb in the corner of the screen. Two controls make
-it less present. They live in the cockpit's header, as two icons that only appear
-when the cockpit is open inside that window; in a plain browser tab they are
-hidden, because there is no window to change.
+The always-on window draws an orb in the corner of the screen. Two controls make it less present. They live in the cockpit's header, as two icons that only appear when the cockpit is open inside that window; in a plain browser tab they are hidden, because there is no window to change.
 
 ## The header icons
 
@@ -14,87 +11,31 @@ Between the edit and theme buttons, in the window only:
 | **Small orb** (ring with a dot) | A toggle. While it is on the icon loses its ring and is the dot alone, the small orb itself, rather than lighting up the way the power button does when armed. The closed window is drawn as small as the face in the cockpit's header (51 CSS pixels wide), with no dock under it. Off by default. A right click on the closed orb switches it too, in both directions. |
 | **Hide the window** (window with a bar) | Asks first, in a dialog naming the ways back: the tray icon, the summon key the window reports (not hard-coded) and the timer's minutes. Confirm hides the whole window until you bring it back (see below); Cancel does nothing. Never remembered: restarting the window always shows it. |
 
-The **Shut down HAI OS** icon (a square) is in the header everywhere, a browser tab
-included. Its dialog says it stops the window, the cockpit, the gateway and the
-background jobs, closes the terminals (each is remembered and reopens resumed when a
-cockpit next connects) and that it is started again with `haictl up` in a terminal or
-at the next login. Confirm sends `stack.down`; the gateway checks the principal is the
-cockpit's and runs `haictl down` in a transient user unit a couple of seconds later.
+The **Shut down HAI OS** icon (a square) is in the header everywhere, a browser tab included. Its dialog says it stops the window, the cockpit, the gateway and the background jobs, closes the terminals (each is remembered and reopens resumed when a cockpit next connects) and that it is started again with `haictl up` in a terminal or at the next login. Confirm sends `stack.down`; the gateway checks the principal is the cockpit's and runs `haictl down` in a transient user unit a couple of seconds later.
 
-In a narrow cockpit these four icons (small orb, hide, restart what changed and shut
-down HAI OS) fold behind one button with three lines, just left of the "…" button,
-once the page numbers no longer fit beside the face even with the "…" menu folded.
-Clicking it opens them in a small menu under it; each works there as it does in the
-row. Only one of the two menus is open at a time.
-It is not the power button next to it, which powers the computer off.
+In a narrow cockpit these four icons (small orb, hide, restart what changed and shut down HAI OS) fold behind one button with three lines, just left of the "…" button, once the page numbers no longer fit beside the face even with the "…" menu folded. Clicking it opens them in a small menu under it; each works there as it does in the row. Only one of the two menus is open at a time. It is not the power button next to it, which powers the computer off.
 
-The **Restart what changed** icon (a circular arrow), just left of it, brings the
-running interface up to the code on disk and asks nothing first, since nothing is
-lost. The gateway asks git_sync which services' committed code changed since they
-started, and git_sync restarts those alone a couple of seconds later, as it would
-on its next run anyway. The page then reloads: at once when nothing needed a
-restart (a change to the cockpit's own pages needs only that), or after six seconds
-when something is restarting, so the services are back first. Hovering shows what
-is restarting, or why it could not. Edits that are not committed yet are not seen.
-The icon turns dark green when a commit has landed since this page loaded, so the
-page is running older code than the checkout; the window checks once a minute.
-The dot on the orb's edge does the same: bright green is a healthy box, dark green
-a healthy box whose orb page is older than the checkout. Opening the cockpit and
-closing it again loads the new one.
-Closing the cockpit to the orb and opening it again does not reload it: the page is
-loaded once and only hidden and shown after.
+The **Restart what changed** icon (a circular arrow), just left of it, brings the running interface up to the code on disk and asks nothing first, since nothing is lost. The gateway asks git_sync which services' committed code changed since they started, and git_sync restarts those alone a couple of seconds later, as it would on its next run anyway. The page then reloads: at once when nothing needed a restart (a change to the cockpit's own pages needs only that), or after six seconds when something is restarting, so the services are back first. Hovering shows what is restarting, or why it could not. Edits that are not committed yet are not seen. The icon turns dark green when a commit has landed since this page loaded, so the page is running older code than the checkout; the window checks once a minute. The dot on the orb's edge does the same: bright green is a healthy box, dark green a healthy box whose orb page is older than the checkout. Opening the cockpit and closing it again loads the new one. Closing the cockpit to the orb and opening it again does not reload it: the page is loaded once and only hidden and shown after.
 
-Small orb is saved per box in `~/.local/state/hai/window.json` under `options`,
-beside the cockpit's saved size, so each machine keeps its own. It applies
-immediately and needs no restart. (A saved `still`, from the retired "Orb stays
-put" option, is ignored: a drag already snaps back on Hyprland and nothing else
-moved the orb, so it did almost nothing.)
+Small orb is saved per box in `~/.local/state/hai/window.json` under `options`, beside the cockpit's saved size, so each machine keeps its own. It applies immediately and needs no restart. (A saved `still`, from the retired "Orb stays put" option, is ignored: a drag already snaps back on Hyprland and nothing else moved the orb, so it did almost nothing.)
 
 ## Moving the window
 
-Drag the orb, or the cockpit's header, to move the window. Dropped against a
-screen edge or corner on KDE, it stays the size it was: it never snaps into half
-or a quarter of the screen, and never fills the screen when dropped at the top.
-Only the cockpit's resize grip, in edit mode, changes its size.
+Drag the orb, or the cockpit's header, to move the window. Dropped against a screen edge or corner on KDE, it stays the size it was: it never snaps into half or a quarter of the screen, and never fills the screen when dropped at the top. Only the cockpit's resize grip, in edit mode, changes its size.
 
 ## Getting a hidden window back
 
-A hidden window has no pixels left to click, so it comes back in several ways;
-none of them needs anything on screen:
+A hidden window has no pixels left to click, so it comes back in several ways; none of them needs anything on screen:
 
-- **The tray icon:** while the window is hidden, a teal ring-and-dot icon (the
-  orb's colour, drawn by `window/tray.py`) shows in the system tray, and a left
-  click brings the orb back. It exists only while hidden and goes the moment the
-  window returns, by whichever way. It is a StatusNotifierItem, which Omarchy's
-  bar (quickshell's Tray widget) and KDE Plasma's tray both show; the window
-  speaks the protocol itself over D-Bus, so nothing needs installing. On a
-  desktop with no tray the window logs one line to stderr and the other ways
-  still work. If the bar's tray is set to hide the icon (Omarchy keeps a drawer
-  of hidden items), open that drawer.
-- **Hyprland:** the key `SUPER + F10` (`--summon-key` or `HAI_SUMMON_KEY`; empty
-  binds nothing). The window binds it itself and binds it again after a
-  compositor config reload.
-- **Any desktop, from a terminal or a shortcut:** run `window/hai-window-toggle`.
-  It sends `SIGUSR1` to the `hai-window` unit, which hides a shown window and
-  shows a hidden one. On KDE Plasma a global shortcut has to be added once by the
-  owner (a khotkeys entry running that script); nothing here installs one.
-- **By itself:** after 30 minutes (`--minimise-minutes` or
-  `HAI_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on KDE until a
-  shortcut exists.
-- **A question:** when an agent is blocked waiting for your answer the window
-  returns, because a hidden question would stall it.
+- **The tray icon:** while the window is hidden, a teal ring-and-dot icon (the orb's colour, drawn by `window/tray.py`) shows in the system tray, and a left click brings the orb back. It exists only while hidden and goes the moment the window returns, by whichever way. It is a StatusNotifierItem, which Omarchy's bar (quickshell's Tray widget) and KDE Plasma's tray both show; the window speaks the protocol itself over D-Bus, so nothing needs installing. On a desktop with no tray the window logs one line to stderr and the other ways still work. If the bar's tray is set to hide the icon (Omarchy keeps a drawer of hidden items), open that drawer.
+- **Hyprland:** the key `SUPER + F10` (`--summon-key` or `HAI_SUMMON_KEY`; empty binds nothing). The window binds it itself and binds it again after a compositor config reload.
+- **Any desktop, from a terminal or a shortcut:** run `window/hai-window-toggle`. It sends `SIGUSR1` to the `hai-window` unit, which hides a shown window and shows a hidden one. On KDE Plasma a global shortcut has to be added once by the owner (a khotkeys entry running that script); nothing here installs one.
+- **By itself:** after 30 minutes (`--minimise-minutes` or `HAI_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on KDE until a shortcut exists.
+- **A question:** when an agent is blocked waiting for your answer the window returns, because a hidden question would stall it.
 - `systemctl --user restart hai-window` always works.
 
-While hidden, popups are dropped (they stay in the cockpit's Activity), and the
-window returns as the orb, not the cockpit.
+While hidden, popups are dropped (they stay in the cockpit's Activity), and the window returns as the orb, not the cockpit.
 
 ## Checks
 
-`window/optionscheck.sh` runs the real window on a virtual display and grades
-each option: default size and drag, the small orb at start, live and by right click,
-minimise with the signal and with the timer, and the tray icon: on a
-private session bus a stub watcher records the registration, reads the item's
-properties and calls `Activate`, and the window comes back and the item goes. The cockpit's
-selftest grades the header icons: the window ones only show inside a window, all clear their
-neighbours, the toggle's icon drops its ring while on, both dialogs ask first, Cancel sends nothing, the hide
-dialog names the summon key, and confirming posts what the window and the gateway expect.
+`window/optionscheck.sh` runs the real window on a virtual display and grades each option: default size and drag, the small orb at start, live and by right click, minimise with the signal and with the timer, and the tray icon: on a private session bus a stub watcher records the registration, reads the item's properties and calls `Activate`, and the window comes back and the item goes. The cockpit's selftest grades the header icons: the window ones only show inside a window, all clear their neighbours, the toggle's icon drops its ring while on, both dialogs ask first, Cancel sends nothing, the hide dialog names the summon key, and confirming posts what the window and the gateway expect.

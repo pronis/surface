@@ -58,6 +58,10 @@ fi
 
 python_leg() {
   "$UV" run --no-sync ruff check . || exit 1
+  # Prose is one line per paragraph, never hard-wrapped: prettier owns Markdown layout (.prettierrc.json).
+  # A task sandbox mounts ~/.npm read-only; npx then caches under $TMPDIR.
+  [ -w "$HOME/.npm/_cacache" ] || export npm_config_cache="${TMPDIR:-/tmp}/npm"
+  npx -y prettier@3.9.10 --check --log-level warn "**/*.md" || exit 1
   if [ ! -d tests ]; then echo "ruff(no-tests-dir)" >"$logs/python.ran"; exit 0; fi
   set +e
   leg_timeout "$UV" run --no-sync pytest -q -p no:cacheprovider tests

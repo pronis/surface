@@ -1,8 +1,6 @@
 # hai-surface
 
-The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
-the cockpit, and the terminal bridge behind the cockpit's tabs. The composition's
-own rules are in `../CLAUDE.md`.
+The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and the cockpit, and the terminal bridge behind the cockpit's tabs. The composition's own rules are in `../CLAUDE.md`.
 
 ## Compositor and window
 
@@ -149,7 +147,7 @@ own rules are in `../CLAUDE.md`.
 - A program the window or the gateway opens on the desktop (a link's browser, a memory store's app) starts in a systemd scope of its own (`shared.own_scope`, `memory_open._own_scope`): both units are `KillMode=control-group`, and a browser started inside one died with every restart.
 - A Claude tab's conversation id is whatever the pane reports in `@hai_session` (`machine/policy/pane_state.sh session`, on SessionStart): the id it was launched with goes stale when a resume comes back as a copy, and `_sessions_frame` writes the reported one over the record.
 - The cockpit tab row is the gateway's session list, oldest first by tmux `session_created` (`_sessions_frame`): a launch takes the lowest free number, so ordering by name put a new tab between older ones.
-- What was open is recorded in `STATE_DIR/sessions-<hostname>.json` (this box's own; the old shared `sessions.json` is read once, never deleted) and restarted on the first connect that finds an empty tmux server; a name missing from a *live* server is a program that ended and is never brought back (`src/hai_surface/terminals/records.py`).
+- What was open is recorded in `STATE_DIR/sessions-<hostname>.json` (this box's own; the old shared `sessions.json` is read once, never deleted) and restarted on the first connect that finds an empty tmux server; a name missing from a _live_ server is a program that ended and is never brought back (`src/hai_surface/terminals/records.py`).
 - A poweroff stops the tmux scope before `hai-surface`, so an attached tab's attach ends first: `_pump` forgets the record only while the server still holds sessions, or every open tab is lost on the way down.
 - A resumable tab gets its conversation back through flags, not state: Claude Code by an id the gateway mints (`--session-id`, then `--resume`), omp by its own `--session-dir` plus `--resume <path to the newest .jsonl>`.
 - That state directory (`.hai-shared/terminals/`) sits in the composition root, not `~/.local/state/hai`, because only the repo is a Syncthing folder and omp's transcripts must reach the other box; a record file is written temp + `os.replace`, and a corrupt one is logged and kept as `.corrupt`, never read as empty; one that cannot be read (permissions, I/O) is logged and never written over.

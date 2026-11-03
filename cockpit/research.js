@@ -9,7 +9,7 @@
    Wire shapes, the contract three pieces built to together:
      -> {"type":"research.list"}                    <- CUSTOM research.list  {pages:[...]}
      -> {"type":"research.read","slug":...}         <- CUSTOM research.read  {slug,title,updated,panel,markdown}
-     -> {"type":"research.run","question":...}      <- CUSTOM research.started {question}
+     -> {"type":"research.run","question":...,"depth"?}  <- CUSTOM research.started {question,where,depth}
                                                      <- CUSTOM research.done    {slug,title,updated,panel,markdown,sources,unverified}
                                                      <- CUSTOM research.error   {error}
    The three run frames are broadcast to every attached body, not answered to
@@ -44,6 +44,7 @@ function elements() {
   if (!els) {
     els = {
       form: $("research-form"), input: $("research-question"), ask: $("research-ask"),
+      deep: $("research-deep"),
       status: $("research-status"), list: $("research-list"), panel: $("research-panel"),
       readFull: $("research-read-full"),
     };
@@ -56,6 +57,7 @@ function setBusy(busy) {
   const e = elements();
   e.ask.disabled = busy;
   e.input.disabled = busy;
+  e.deep.disabled = busy;
 }
 
 function renderList() {
@@ -116,7 +118,9 @@ export function initResearch(sendMessage, panelRenderer) {
     if (!question || running) return;
     setBusy(true);
     e.status.textContent = `Researching: "${question}"…`;
-    if (!send({ type: "research.run", question })) {
+    const run = { type: "research.run", question };
+    if (e.deep.checked) run.depth = "extended";
+    if (!send(run)) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);
     }
@@ -152,7 +156,9 @@ export function researchStarted(value) {
   // started through hai-research's plugin lands here too, and the form has to
   // lock for that one as well — the gateway allows only one run at a time.
   setBusy(true);
-  elements().status.textContent = `Researching: "${(value && value.question) || ""}"…`;
+  const deep = value && value.depth === "extended";
+  elements().status.textContent =
+    `${deep ? "Deep research" : "Researching"}: "${(value && value.question) || ""}"…`;
 }
 
 export function researchDone(value) {

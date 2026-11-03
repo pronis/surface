@@ -873,7 +873,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .talk-side .reader-note:empty { display: none; }
 #talk-list { flex: 1; min-height: 0; }
-#talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); }
+#talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* Coder: the goal, the repository and the check stacked, then past runs in the

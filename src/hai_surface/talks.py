@@ -60,10 +60,17 @@ def title_of(messages: list[dict]) -> str:
 
 
 def save(talk_id: str, messages: list[dict]) -> None:
-    """Writes the talk whole, atomically. An empty talk is never written."""
+    """Writes the talk whole, atomically. An empty talk is never written, and an
+    unchanged one keeps its `updated`: the list is ordered by it, and opening a
+    talk then leaving it is not using it."""
     if not messages:
         return
     path = _path(talk_id)
+    try:
+        if load(talk_id)["messages"] == messages:
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # new, or unreadable: written whole below
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {"id": talk_id, "title": title_of(messages),
             "updated": datetime.now().astimezone().isoformat(), "messages": messages}

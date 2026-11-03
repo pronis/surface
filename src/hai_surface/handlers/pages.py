@@ -46,11 +46,15 @@ async def on_calendars_change(
     kind = message.get("type")
     # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
     # address (up to 10 s), so in the background like the morning's.
-    gw._background(gw.private(connection, "calendars.list", lambda: {
-        "calendars": (calendars.add(client.principal, message.get("name"),
-                                    message.get("address"))
-                      if kind == "calendars.add"
-                      else calendars.remove(client.principal, message.get("id")))}))
+    def change() -> list[dict]:
+        if kind == "calendars.remove":
+            return calendars.remove(client.principal, message.get("id"))
+        if message.get("server") or message.get("account"):
+            return calendars.add_caldav(client.principal, message.get("name"),
+                                        message.get("server"), message.get("account"))
+        return calendars.add(client.principal, message.get("name"), message.get("address"))
+
+    gw._background(gw.private(connection, "calendars.list", lambda: {"calendars": change()}))
 
 
 @handles("mail.connect", principal=COCKPIT_ONLY)

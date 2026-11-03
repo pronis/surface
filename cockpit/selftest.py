@@ -704,7 +704,7 @@ PROSPECT_LOG = {"total": 3, "events": [
 PROSPECT_CALENDAR = {"profile": True, "unreadable": ["Work <b>live</b>"], "days": [
     {"date": "2026-10-20", "events": [
         {"title": "<b>Dinner</b>", "all_day": False, "start": "18:30", "end": "20:00",
-         "suggested": False},
+         "suggested": False, "details": {"location": "Rue <i>Haute</i> 1", "calendar": "Home"}},
         {"title": "Royal Palace", "all_day": False, "start": "19:00", "end": "21:00",
          "suggested": True, "url": "https://palace.example/", "clash": "Dinner 18:30"}]},
     {"date": "2026-10-21", "events": []},
@@ -7717,6 +7717,27 @@ def main() -> int:
                 drawer_calendar_shot = shot.with_name("cockpit-selftest-drawer-calendar.png")
                 drawer_calendar_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # A calendar event opens its details in the reader, as the Today panel's do:
+                # pressed where it is drawn, so a row something covers fails too.
+                row = cdp.evaluate(
+                    "(() => { const r = [...document.querySelectorAll('#drawer-days .news-item')]"
+                    "  .find((li) => li.querySelector('.news-title').textContent === '<b>Dinner</b>');"
+                    " const b = r.getBoundingClientRect();"
+                    " return {x: b.x + b.width / 2, y: b.y + b.height / 2,"
+                    "  day: r.previousElementSibling.textContent}; })()")
+                cdp.click(row["x"], row["y"])
+                event = until(lambda: cdp.evaluate(
+                    "(() => { const r = document.getElementById('reader'),"
+                    " b = document.getElementById('reader-body'); return {open: r.open,"
+                    " title: document.getElementById('reader-title').textContent,"
+                    " sub: document.getElementById('reader-sub').textContent,"
+                    " body: b.textContent, injected: b.querySelectorAll('i').length}; })()"),
+                    lambda o: o["open"], 5)
+                cdp.evaluate("document.getElementById('reader').close()")
+                if (not event["open"] or event["title"] != "<b>Dinner</b>"
+                        or event["sub"] != f"{row['day']} · 18:30–20:00 · Home"
+                        or event["body"] != "Where: Rue <i>Haute</i> 1" or event["injected"]):
+                    return fail(f"a Calendar tab event did not open its details in the reader: {event}")
                 cdp.evaluate("document.getElementById('news-close').click()")
                 if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
                              bool, 5):
@@ -7787,7 +7808,8 @@ def main() -> int:
                 print("ok news      drawer opened beside the clock on today's items by score, "
                       "inert text, closed again, the clock untouched; the Prospects handle "
                       "opens it on Events (answered, taken back), the Calendar tab draws the "
-                      "fortnight and names the calendars not on disk; a handle pressed twice "
+                      "fortnight, names the calendars not on disk and opens an event's details "
+                      "in the reader; a handle pressed twice "
                       "closes it and the quote returns "
                       f"({morning_drawer_shot}, {drawer_events_shot}, {drawer_calendar_shot})",
                       flush=True)

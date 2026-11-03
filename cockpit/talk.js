@@ -57,7 +57,8 @@ export function talkList(value) {
     const meta = node("span", "session-meta");
     meta.append(node("span", "session-when", talk.updated ? readerWhen(talk.updated) : ""));
     row.append(meta);
-    row.onclick = () => ask({ type: "talk.open", id: talk.id });
+    // The live talk may have no file yet (gateway.talk_listing): opening it would fail.
+    if (talk.id !== value.current) row.onclick = () => ask({ type: "talk.open", id: talk.id });
     list.append(row);
   }
 }

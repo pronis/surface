@@ -638,7 +638,14 @@ class Gateway:
         # The owner's conversations: not for a coding agent holding the surface token.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the talks")
-        return {"current": self._talk_id, **talks.listing()}
+        listed = talks.listing()
+        if not any(t["id"] == self._talk_id for t in listed["talks"]):
+            # The live talk has no file until its first reply is saved: listed from
+            # memory, on top, so the one just started is where the owner looks.
+            messages = list(self.state.messages)
+            listed["talks"].insert(0, {"id": self._talk_id, "updated": "", "count": len(messages),
+                                       "title": talks.title_of(messages) if messages else "New talk"})
+        return {"current": self._talk_id, **listed}
 
     def _background(self, coro) -> None:
         async def quietly() -> None:

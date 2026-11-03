@@ -264,6 +264,8 @@ function handle(ev) {
           content: bubble.textContent,
         });
         model.chatMessages.splice(0, model.chatMessages.length - MAX_CHAT);
+        // The Talk list moves with each reply: the live talk takes its title and its place.
+        if (!bubble.classList.contains("msg-user")) link.send({ type: "talk.list" });
       }
       break;
     }

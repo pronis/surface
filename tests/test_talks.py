@@ -116,8 +116,10 @@ async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
         await ws.send(json.dumps({"type": "talk.new"}))
         fresh, listed = await switched(ws)
         assert fresh["messages"] == []
-        assert [t["title"] for t in listed["talks"]] == ["first talk"]
-        old_id = listed["talks"][0]["id"]
+        # The new talk has no file yet and is still listed, on top, as the current one.
+        assert [t["title"] for t in listed["talks"]] == ["New talk", "first talk"]
+        assert listed["talks"][0]["id"] == listed["current"]
+        old_id = listed["talks"][1]["id"]
         assert listed["current"] != old_id
 
         await ws.send(json.dumps({"type": "talk.open", "id": old_id}))
@@ -125,6 +127,23 @@ async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
         assert [(m["role"], m["content"]) for m in back["messages"]] == [
             ("user", "first talk"), ("assistant", "hello")]
         assert listed["current"] == old_id
+
+
+async def test_opening_talks_keeps_their_order(gateway_url):
+    """Live, 2026-11-03: each click re-saved the talk left behind as updated now,
+    so the list reshuffled under the owner's pointer."""
+    old = [{"id": "u1", "role": "user", "content": "older"}]
+    new = [{"id": "u2", "role": "user", "content": "newer"}]
+    talks.save("aaaaaaaaaaaa", old)
+    talks.save("bbbbbbbbbbbb", new)
+    before = [t["id"] for t in talks.listing()["talks"]]
+    assert before == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
+    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        for talk_id in ("aaaaaaaaaaaa", "bbbbbbbbbbbb", "aaaaaaaaaaaa"):
+            await ws.send(json.dumps({"type": "talk.open", "id": talk_id}))
+            _, listed = await switched(ws)
+            assert [t["id"] for t in listed["talks"]] == before
 
 
 @pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},

@@ -39,7 +39,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from hai_surface import agenda, mork, prospects, weather
+from hai_surface import agenda, calendars, mork, prospects, weather
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +115,9 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
         except prospects.ProspectsError as exc:
             return {"error": str(exc), "pending": [], "accepted": []}
 
-    return {"owner": owner, "mail": with_engine(mail, _ENGINE or {}),
+    return {"owner": owner, "mail": {**with_engine(mail, _ENGINE or {}),
+                     # The page offers a mailbox's calendar for these domains (calendars.DOMAINS).
+                     "calendar_domains": sorted(calendars.DOMAINS)},
             "today": today, "weather": _section("weather", weather.read, None),
             "prospects": _section("prospects", suggestions,
                                   {"pending": [], "accepted": []}),

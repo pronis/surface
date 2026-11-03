@@ -27,6 +27,8 @@
    "+" in its heading opens a form that connects one more through the engine:
      -> {"type":"mail.connect", email, password, host?}
      <- CUSTOM mail.connected {account, connected} | {error}
+   At a provider with a CalDAV calendar (mail.calendar_domains) the form offers "Also show
+   this account's calendar"; once connected, the page sends calendars.add {name, account}.
 
    The first time the dawn panel is on screen each day it runs the wake
    sequence — the ring sweeps in, the greeting types itself, the mail lands
@@ -84,7 +86,7 @@
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
-import { initCalendars, renderCalendars } from "./calendars.js";
+import { hasCalendar, initCalendars, renderCalendars } from "./calendars.js";
 import { initNewsDrawer } from "./prospects.js";
 
 const $ = (id) => document.getElementById(id);
@@ -840,7 +842,7 @@ function renderAgenda(today) {
   if (today?.error) items.unshift(node("li", "mail-note", `Could not read the calendar: ${today.error}`));
   if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing on the calendar that day." : "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
-  renderCalendars(today?.calendars);
+  renderCalendars(today?.calendars, last?.mail);
 }
 
 // -- suggestions and links -------------------------------------------------------
@@ -1394,9 +1396,13 @@ export function initMorning(sendFn) {
     $("mail-plus").setAttribute("aria-expanded", String(open));
     if (open) $("mail-add-form").elements.email.focus();
   };
+  $("mail-add-form").elements.email.oninput = (e) => {
+    $("mail-add-cal").hidden = !hasCalendar(e.target.value, last?.mail);
+  };
   $("mail-add-form").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;
+    wantCalendar = !$("mail-add-cal").hidden && f.calendar.checked;
     $("mail-add-status").textContent = send({
       type: "mail.connect", email: f.email.value, password: f.password.value, host: f.host.value,
     }) ? "Logging in…" : "Not connected to hai-surface.";
@@ -1560,6 +1566,8 @@ function saveJournal() {
 }
 
 // The engine logged in (or not); on success the panel reads the mail again.
+let wantCalendar = false; // the mail form's box was ticked when it was sent
+
 export function mailConnected(value) {
   const status = $("mail-add-status");
   if (value.error) {
@@ -1567,6 +1575,11 @@ export function mailConnected(value) {
     return;
   }
   $("mail-add-form").reset();
+  $("mail-add-cal").hidden = true;
+  if (value.connected && wantCalendar) {
+    send({ type: "calendars.add", name: String(value.account).slice(0, 60), account: value.account });
+  }
+  wantCalendar = false;
   status.textContent = value.connected
     ? `${value.account} is connected. Its newest mail shows here; the engine indexes the rest of the inbox.`
     : `${value.account} was not connected.`;

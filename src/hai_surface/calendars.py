@@ -62,6 +62,15 @@ MAX_COUNT_DAYS = 3660
 CALDAV_PAST_DAYS = 30
 CALDAV_AHEAD_DAYS = 400
 ID = re.compile(r"^[0-9a-f]{8}$")
+#: Mail domain -> CalDAV server, for providers whose CalDAV takes the IMAP password.
+#: shortcut: only GMX was checked live (caldav.gmx.net answered 401); the others are the
+#: providers' documented hosts, so a wrong one shows as the stored fetch error.
+DOMAINS = {
+    **dict.fromkeys(("gmx.com", "gmx.net", "gmx.de", "gmx.at", "gmx.ch"), "https://caldav.gmx.com"),
+    "web.de": "https://caldav.web.de",
+    **dict.fromkeys(("icloud.com", "me.com", "mac.com"), "https://caldav.icloud.com"),
+    **dict.fromkeys(("fastmail.com", "fastmail.fm"), "https://caldav.fastmail.com"),
+}
 
 _running: set[str] = set()
 _guard = threading.Lock()
@@ -141,6 +150,12 @@ def listing() -> list[dict]:
     return out
 
 
+def caldav_server(account: object) -> str | None:
+    """The CalDAV server for a mail address whose domain is in `DOMAINS`, else None."""
+    who = account.strip().lower() if isinstance(account, str) else ""
+    return DOMAINS.get(who.rpartition("@")[2]) if "@" in who else None
+
+
 def check_url(url: object) -> str:
     """The address as https/http; `webcal://` is https. Raises with no address in the text."""
     text = url.strip() if isinstance(url, str) else ""
@@ -187,7 +202,10 @@ def add_caldav(principal: str, name: object, server: object, account: object, *,
                transport=None) -> list[dict]:
     """Cockpit only, like `add`. No password is taken here: the login is the engine's."""
     label = _label(principal, name)
-    host = server.strip() if isinstance(server, str) else ""
+    # An account alone is enough for a provider in `DOMAINS`.
+    host = (server.strip() if isinstance(server, str) else "") or caldav_server(account) or ""
+    if not host:
+        raise CalendarError("no CalDAV server is known for this account's provider")
     if not host.lower().startswith("https://") or not _host(host) or len(host) > MAX_URL:
         raise CalendarError("a CalDAV server is an https address")
     require_public(host)
@@ -213,6 +231,10 @@ def _append(fields: dict, transport=None) -> list[dict]:
     def append(found: list[dict]) -> None:
         if len(found) >= MAX_CALENDARS:
             raise CalendarError(f"at most {MAX_CALENDARS} calendars")
+        who = str((fields.get("caldav") or {}).get("account", "")).lower()
+        if who and any(str((c.get("caldav") or {}).get("account", "")).lower() == who
+                       for c in found):
+            raise CalendarError("this account's calendar is already added")
         found.append(entry)
 
     _edit(append)

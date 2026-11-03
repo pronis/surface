@@ -635,7 +635,10 @@ MORNING_VIEW = {
         # Connected to the engine, whose login it refused.
         {"name": "ada@four.example", "source": "engine", "offline": False, "synced": None,
          "messages": []},
-    ]},
+        # Connected and answering, at a provider whose calendar the page can add.
+        {"name": "ada@gmx.example.net", "source": "engine", "offline": True,
+         "synced": _ago(0), "messages": []},
+    ], "calendar_domains": ["gmx.example.net"]},
     "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
                          {"title": "<i>Standup</i>", "all_day": False,
                           "start": "09:00", "end": "09:15",
@@ -1473,10 +1476,15 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("calendars.add", "calendars.remove"):
                 CALENDAR_ASKS.append(message)
                 kept = MORNING_VIEW["today"]["calendars"]
-                if message["type"] == "calendars.add":
+                if message["type"] == "calendars.add" and message.get("account"):
+                    kept.append({"id": f"dav0{len(CALENDAR_ASKS):04d}", "name": message["name"],
+                                 "host": "caldav.example", "kind": "caldav",
+                                 "account": message["account"],
+                                 "fetched": "2026-10-14T08:05:00+00:00", "error": None})
+                elif message["type"] == "calendars.add":
                     bad = "broken" in message["address"]
                     kept.append({"id": f"c0ffee{len(CALENDAR_ASKS):02d}", "name": message["name"],
-                                 "host": "calendar.example",
+                                 "host": "calendar.example", "kind": "ical",
                                  "fetched": None if bad else "2026-10-14T08:05:00+00:00",
                                  "error": "the server answered 404" if bad else None})
                 else:
@@ -6097,6 +6105,33 @@ def main() -> int:
             return fail(f"the last calendar was not removed: {empty}")
         # Open, the box takes the panel's height from the day under it; the owner shuts it.
         cdp.evaluate("document.getElementById('cal-plus').click()")
+        # A connected mailbox at a calendar provider is offered; "Add its calendar" sends the
+        # account (no address, no password), and the row then names the account, not a host.
+        offer_js = ("[...document.querySelectorAll('#cal-offers .cal-offer')]"
+                    ".map((r) => r.textContent)")
+        offered = cdp.evaluate(offer_js)
+        if offered != ["ada@gmx.example.netAdd its calendar"]:
+            return fail(f"the calendar form did not offer the connected GMX-type mailbox: {offered}")
+        cdp.evaluate("document.querySelector('#cal-offers .cal-go').click()")
+        dav = until(lambda: cdp.evaluate(cal_js), lambda c: any(
+            r.startswith("ada@gmx.example.net") for r in c["rows"]), 5)
+        want_dav = {"type": "calendars.add", "name": "ada@gmx.example.net",
+                    "account": "ada@gmx.example.net"}
+        if CALENDAR_ASKS[-1] != want_dav or not any(
+                "ada@gmx.example.net · fetched" in r for r in dav["rows"]):
+            return fail(f"Add its calendar did not send the account or list its row: "
+                        f"{CALENDAR_ASKS[-1]} {dav}")
+        if cdp.evaluate(offer_js) != []:
+            return fail("an added mailbox is still offered")
+        # The mail form shows the calendar box only for such an address.
+        shown = cdp.evaluate(
+            "(() => { const f = document.getElementById('mail-add-form').elements;"
+            " const seen = (v) => { f.email.value = v; f.email.dispatchEvent(new Event('input'));"
+            "  return !document.getElementById('mail-add-cal').hidden; };"
+            " const out = [seen('ada@gmx.example.net'), seen('ada@five.example')];"
+            " f.email.value = ''; f.email.dispatchEvent(new Event('input')); return out; })()")
+        if shown != [True, False]:
+            return fail(f"the mail form's calendar box shows for the wrong addresses: {shown}")
         print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.

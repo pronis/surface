@@ -124,13 +124,12 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     itself dropped, since this run does not opt in to it."""
     monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
     table = terminal_table.load_table()
-    assert set(table) == {
-        "omp-cloud", "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke",
+    # In the order of the launcher buttons, which follow the table's: the owner
+    # asked for omp-cloud's right after omp-hai's.
+    assert list(table) == [
+        "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor", "status", "smoke",
         "install", "companions", "openjarvis",
-    }
-    # The owner asked for omp-cloud at the top of the launcher buttons, which
-    # follow the table's order.
-    assert next(iter(table)) == "omp-cloud"
+    ]
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
         assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
@@ -139,7 +138,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # Only the gated launchers are handed the token, which their gate hook
     # authenticates with, and it is handed a variable name — the table never
     # holds a secret.
-    assert [k for k, s in table.items() if s["token_env"]] == ["omp-cloud", "omp-hai"]
+    assert [k for k, s in table.items() if s["token_env"]] == ["omp-hai", "omp-cloud"]
     for key in ("omp-cloud", "omp-hai"):
         assert table[key]["token_env"] == "HAI_TOKEN"
         assert "--profile" in table[key]["argv"], (

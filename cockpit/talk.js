@@ -13,7 +13,7 @@
    carrying {error}. Titles are the owner's own words, so like research.js
    nothing here uses innerHTML. */
 
-import { readerWhen } from "./reader.js";
+import { shortWhen } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,7 +55,7 @@ export function talkList(value) {
     row.append(node("span", "session-title", talk.title));
     row.title = `${talk.title} · ${talk.count} messages`;
     const meta = node("span", "session-meta");
-    meta.append(node("span", "session-when", talk.updated ? readerWhen(talk.updated) : ""));
+    meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
     row.append(meta);
     // The live talk may have no file yet (gateway.talk_listing): opening it would fail.
     if (talk.id !== value.current) row.onclick = () => ask({ type: "talk.open", id: talk.id });

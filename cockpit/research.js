@@ -22,7 +22,7 @@
    nothing here uses innerHTML; every string lands as a text node or as
    textContent. */
 
-import { openReader, renderMarkdown, readerWhen } from "./reader.js";
+import { openReader, renderMarkdown, shortWhen } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -77,7 +77,7 @@ function renderList() {
     const meta = node("span", "session-meta");
     meta.append(
       node("span", "chip", page.status || "proposal"),
-      node("span", "session-when", page.updated ? readerWhen(page.updated) : ""),
+      node("span", "session-when", page.updated ? shortWhen(page.updated) : ""),
     );
     row.append(meta);
     row.onclick = () => {

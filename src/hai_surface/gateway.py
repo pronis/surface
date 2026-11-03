@@ -809,6 +809,8 @@ class Gateway:
                 event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=content),
                 event(AG.TEXT_MESSAGE_END, thread, messageId=message_id),
             ])
+            # Saved now, not only once the reply ends: a restart mid-reply lost the question.
+            chat_area._save_talk(self)
         started = False
         # Sentences reach the speaker as they complete, not once the whole
         # reply is written — fed to `_speak_turn` as a background task so a

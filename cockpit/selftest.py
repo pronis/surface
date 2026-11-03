@@ -4740,11 +4740,16 @@ def main() -> int:
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
             return cdp.evaluate("(() => { const t = document.getElementById('tip');"
                                 " return t?.classList.contains('on') ? t.textContent : null; })()")
-        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 5)
+        # 15s, not 5: under the gate's parallel legs the tip's 450ms timer has missed 5s twice.
+        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 15)
+        at = cdp.evaluate(name_js) or name_at
+        under = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({at['x']}, {at['y']});"
+                             " return e ? `${e.tagName}.${e.className}` : null; })()")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
         if shown != "Weekly, finds events worth your time.":
-            return fail(f"hovering a job's name did not show what it does: {shown}")
+            return fail(f"hovering a job's name did not show what it does: {shown} "
+                        f"(under the pointer: {under})")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(

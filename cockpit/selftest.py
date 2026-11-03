@@ -6124,14 +6124,14 @@ def main() -> int:
         if cdp.evaluate(offer_js) != []:
             return fail("an added mailbox is still offered")
         # The mail form shows the calendar box only for such an address.
-        shown = cdp.evaluate(
+        cal_box = cdp.evaluate(
             "(() => { const f = document.getElementById('mail-add-form').elements;"
             " const seen = (v) => { f.email.value = v; f.email.dispatchEvent(new Event('input'));"
             "  return !document.getElementById('mail-add-cal').hidden; };"
             " const out = [seen('ada@gmx.example.net'), seen('ada@five.example')];"
             " f.email.value = ''; f.email.dispatchEvent(new Event('input')); return out; })()")
-        if shown != [True, False]:
-            return fail(f"the mail form's calendar box shows for the wrong addresses: {shown}")
+        if cal_box != [True, False]:
+            return fail(f"the mail form's calendar box shows for the wrong addresses: {cal_box}")
         print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.

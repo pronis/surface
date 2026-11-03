@@ -2,6 +2,7 @@
 
 import { feedModels, feedShared, mount as mountModelSelect } from "./model-select.js";
 import { el, model } from "./model.js";
+import { setThinking } from "./research.js";
 import { link, sendQuiet } from "./wire.js";
 
 // -- which model answers ----------------------------------------------------
@@ -21,6 +22,7 @@ function renderModels() {
   menu.disabled = false;
   menu.title = value.error ? value.error : "Which model answers";
   renderChatMode(value.chat);
+  renderThinking(value);
 }
 
 /* The compose box's switch: how the header's model runs the chat. The gateway holds the
@@ -44,6 +46,31 @@ if (el.composeMode) {
     if (!link.isOpen()) return;
     const other = el.composeMode.dataset.mode === "agent" ? "completion" : "agent";
     link.send({ type: "chat.mode", mode: other });
+  };
+}
+
+/* The local model's thinking switch. The gateway holds it (thinking.json, which hai-context
+   reads per request) and answers every press with the menu; only the loaded model is affected,
+   so any other pick leaves the button greyed. */
+const THINK_TITLE = "The local model thinks before it answers: slower, applies to the Talk panel and voice. Click to switch.";
+function renderThinking(value) {
+  const state = value.thinking || {};
+  setThinking(state);
+  const btn = el.composeThink;
+  if (!btn) return;
+  const picked = (value.choices && value.choices.header && value.choices.header.selected) || "";
+  const local = picked === "" || picked === "local" || picked.startsWith("local:");
+  btn.setAttribute("aria-pressed", String(state.chat === true));
+  btn.disabled = !!state.error || !local;
+  btn.title = state.error ? state.error
+    : local ? THINK_TITLE : "Only the local model thinks; the picked model answers its own way.";
+}
+
+if (el.composeThink) {
+  el.composeThink.onclick = () => {
+    if (!link.isOpen()) return;
+    const on = el.composeThink.getAttribute("aria-pressed") !== "true";
+    link.send({ type: "thinking.set", lane: "chat", on });
   };
 }
 

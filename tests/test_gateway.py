@@ -1308,7 +1308,7 @@ GUARDED = (
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "sharing.set", "stack.down",
     "stack.refresh",
-    "subscription.limit", "talk.list", "talk.new", "talk.open", "transcript.delete",
+    "subscription.limit", "talk.list", "talk.new", "talk.open", "thinking.set", "transcript.delete",
     "transcript.save", "work",
 )
 

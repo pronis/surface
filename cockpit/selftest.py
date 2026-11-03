@@ -501,6 +501,7 @@ MODELS_VIEW = {
     "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
+    "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
         "planner": {"selected": "", "options": _TIER_OPTS},
@@ -1293,7 +1294,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
-                                       "subscription.limit", "chat.mode"):
+                                       "subscription.limit", "chat.mode", "thinking.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1311,6 +1312,8 @@ class Handler(BaseHTTPRequestHandler):
                 if (message["type"] == "chat.mode"
                         and message["mode"] in MODELS_VIEW["chat"]["modes"]):
                     MODELS_VIEW["chat"]["mode"] = message["mode"]
+                if message["type"] == "thinking.set":
+                    MODELS_VIEW["thinking"][message["lane"]] = message["on"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -4390,6 +4393,24 @@ def main() -> int:
             state = until(lambda: cdp.evaluate(mode), lambda v, w=want_state: v == w, 5)
             if state != want_state or model_frames[-1] != {"type": "chat.mode", "mode": want_mode}:
                 return fail(f"pressing the chat switch to {want_mode}: {state}, {model_frames}")
+
+        # The thinking switch: the chat button and the research checkbox each send one
+        # thinking.set for their own lane and draw what the gateway answered.
+        think = ("(() => { const b = document.querySelector('#compose-think'),"
+                 " c = document.querySelector('#research-think');"
+                 " return [b.getAttribute('aria-pressed'), b.disabled, c.checked]; })()")
+        model_frames.clear()
+        for press, want_frame, want_state in (
+                ("#compose-think", {"type": "thinking.set", "lane": "chat", "on": True},
+                 ["true", False, False]),
+                ("#research-think", {"type": "thinking.set", "lane": "research", "on": True},
+                 ["true", False, True]),
+                ("#compose-think", {"type": "thinking.set", "lane": "chat", "on": False},
+                 ["false", False, True])):
+            cdp.evaluate(f"document.querySelector('{press}').click()")
+            state = until(lambda: cdp.evaluate(think), lambda v, w=want_state: v == w, 5)
+            if state != want_state or model_frames[-1] != want_frame:
+                return fail(f"pressing {press}: {state}, {model_frames}")
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"

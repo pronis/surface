@@ -337,6 +337,8 @@ try {
           <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
           <button id="compose-mode" type="button" class="chat-mode" aria-pressed="true" data-mode="agent"
                   title="How the chat runs">agent</button>
+          <button id="compose-think" type="button" class="chat-mode" aria-pressed="false"
+                  title="Let the local model think before it answers">think</button>
           <button id="compose-mic" type="button" class="mic" title="Hold to talk">Talk</button>
           <button id="compose-send" type="submit">Send</button>
         </form>
@@ -384,6 +386,9 @@ try {
              placeholder="Ask a research question…" autocomplete="off">
       <label class="research-deep" title="Deep research: split the question into a few angles and read the web once for each. Reads more pages and takes several times longer.">
         <input id="research-deep" type="checkbox"> Deep research
+      </label>
+      <label class="research-deep" id="research-think-label" title="Let the local model think before it writes the answer. Slower; applies to every research run until you switch it off.">
+        <input id="research-think" type="checkbox"> Think
       </label>
       <button id="research-ask" type="submit">Research</button>
     </form>

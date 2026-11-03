@@ -78,6 +78,7 @@ tailnet
 talk.list
 talk.new
 talk.open
+thinking.set
 transcript
 transcript.delete
 transcript.save

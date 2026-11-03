@@ -38,13 +38,14 @@ let send = null;
 let a2uiNode = null;
 let pages = [];
 let running = false;
+let thinkBroken = false;
 let selected = { title: "", sub: "", markdown: "" };
 
 function elements() {
   if (!els) {
     els = {
       form: $("research-form"), input: $("research-question"), ask: $("research-ask"),
-      deep: $("research-deep"),
+      deep: $("research-deep"), think: $("research-think"),
       status: $("research-status"), list: $("research-list"), panel: $("research-panel"),
       readFull: $("research-read-full"),
     };
@@ -58,6 +59,7 @@ function setBusy(busy) {
   e.ask.disabled = busy;
   e.input.disabled = busy;
   e.deep.disabled = busy;
+  e.think.disabled = busy || thinkBroken;
 }
 
 function renderList() {
@@ -108,6 +110,17 @@ function showPage(value) {
   e.readFull.hidden = !selected.markdown;
 }
 
+/* The model menu's thinking state: a persistent setting the gateway holds, not part of a run. */
+export function setThinking(state) {
+  const e = elements();
+  thinkBroken = !!state.error;
+  e.think.checked = state.research === true;
+  e.think.disabled = running || thinkBroken;
+  const label = e.think.parentElement;
+  label.dataset.title ||= label.title; // the page's own wording, kept to restore after an error
+  label.title = state.error || label.dataset.title;
+}
+
 export function initResearch(sendMessage, panelRenderer) {
   send = sendMessage;
   a2uiNode = panelRenderer;
@@ -124,6 +137,9 @@ export function initResearch(sendMessage, panelRenderer) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);
     }
+  });
+  e.think.addEventListener("change", () => {
+    if (!send({ type: "thinking.set", lane: "research", on: e.think.checked })) e.think.checked = !e.think.checked;
   });
   e.readFull.addEventListener("click", () => {
     if (!selected.markdown) return;

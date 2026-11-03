@@ -157,3 +157,45 @@ def test_a_checkout_without_the_composer_saves_as_it_did_before(box):
     out = soul.write(SOUL)
     assert md.read_text() == SOUL
     assert "composer not found" in out["personas"]
+
+
+FRONT = "---\ncategories:\n  - plans\npublish: false\n---\n"
+
+
+def test_the_notes_frontmatter_is_not_a_rule_and_survives_a_mirror(box):
+    """The note is his: its frontmatter is Obsidian filing, never drift, and a
+    save writes the rules under it rather than over it."""
+    _, note = box
+    note.write_text(f"{FRONT}{RULES}\n#important\n")
+    assert soul.read()["drift"] is False
+
+    out = soul.write(SOUL.replace("Keep the source.", "Keep the source, always."))
+
+    assert note.read_text() == (
+        f"{FRONT}Keep the source, always.\nBuild only what is needed.\n\n#important\n"
+    )
+    assert out["drift"] is False and out["mirror"] == "rulebook mirrored to the vault"
+
+
+def test_a_save_never_mirrors_over_an_obsidian_only_edit(box):
+    md, note = box
+    obsidian = f"{FRONT}{RULES}Document every path a human is on.\n\n#important\n"
+    note.write_text(obsidian)
+    edited = SOUL.replace("Keep the source.", "Keep the source, always.")
+
+    out = soul.write(edited)
+
+    assert md.read_text() == edited, "the constitution itself is still saved"
+    assert note.read_text() == obsidian
+    assert out["drift"] is True and "not overwritten" in out["mirror"]
+
+
+def test_adopting_the_obsidian_edit_clears_drift_without_touching_the_note(box):
+    _, note = box
+    obsidian = f"{FRONT}{RULES}Document every path a human is on.\n\n#important\n"
+    note.write_text(obsidian)
+
+    out = soul.write(SOUL.replace(RULES, f"{RULES}Document every path a human is on.\n"))
+
+    assert note.read_text() == obsidian
+    assert out["drift"] is False and out["mirror"] == ""

@@ -148,7 +148,7 @@ export function librarySaved(value) {
   // on the next turn — the one part of a save nothing else on the page shows.
   fileEditor.done(value.error
     ? value.error
-    : `Saved${value.id === "soul" ? " · rulebook mirrored to the vault" : ""}`
+    : "Saved" + (value.mirror ? ` · ${value.mirror}` : "")
       + (value.personas ? ` · ${value.personas}` : "")
       + (value.commit ? " · committed"
         : value.not_committed ? ` · not committed: ${value.not_committed}` : ""));

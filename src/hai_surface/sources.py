@@ -702,10 +702,10 @@ async def local_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
     """One completion on the loaded GGUF through hai-context, as `surface`: the chat with the
-    switch on "one completion". No engine, so no tools and no memory tiers; thinking off,
-    since the local model otherwise answers into its reasoning and leaves `content` empty."""
+    switch on "one completion". No engine, so no tools and no memory tiers; thinking is the
+    owner's chat switch, which hai-context applies to the `chat` task (D.110)."""
     yield await _context_completion(
-        config, {"model": llm.LOCAL_MODEL, "chat_template_kwargs": {"enable_thinking": False}},
+        config, {"model": llm.LOCAL_MODEL},
         request, lambda response: f"local turn refused: {response.text[:200]}",
         "chatcmpl-local", transport=transport)
 

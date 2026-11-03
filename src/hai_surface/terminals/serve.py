@@ -191,10 +191,12 @@ def _set_size(fd: int, cols: Any, rows: Any) -> None:
 def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
     """The `{"launchers": [...]}` frame, `custom` marking the ones the
     cockpit's own "×" is allowed to remove — everything else is
-    `terminals.toml`, editable only by hand."""
+    `terminals.toml`, editable only by hand. In the table's order, which is
+    the order of the buttons: the shipped entries as written, then the custom
+    ones (`load_table`)."""
     custom = set(_load_user_terms(_user_table_path(default_path)))
     return {"launchers": [
-        {"key": k, "title": table[k]["title"], "custom": k in custom} for k in sorted(table)
+        {"key": k, "title": table[k]["title"], "custom": k in custom} for k in table
     ]}
 
 

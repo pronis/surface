@@ -9,10 +9,38 @@
 # the shared local token is handed to at spawn; the token itself is never
 # written here.
 
+# omp on the owner's own ChatGPT subscription, through omp's ChatGPT (Codex)
+# login, direct to OpenAI: never through hai-context, since a subscription is
+# the owner's own plan and not the composition's to route. It is the first
+# entry because the owner asked for it at the top of the launcher buttons.
+#
+# No Claude models: omp's own Anthropic login impersonates Claude Code, and the
+# one bridge that drives the unmodified `claude` binary (pi-claude-code) proxies
+# that binary's requests and rewrites them under its plan login, which is the
+# routing Anthropic bars. Claude stays in `claude` below (DECISIONS.md D.111).
+#
+# Profile `cloud` keeps its login, sessions and model pick apart from his own
+# omp; `--config=` lays `omp-cloud-config.yml` over that profile's config.yml
+# (it loads after it and wins) to read his ~/.claude and ~/.codex setup. It
+# carries the same fail-closed gate as omp-hai, named `omp-cloud` on the
+# approval card, and the same token, which authenticates only the gate's call.
+[terminals.omp-cloud]
+title = "omp-cloud — your ChatGPT plan, direct to OpenAI, gated"
+argv = [
+  "omp",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
+  "--profile", "cloud",
+  "--config=~/Documents/GitHub/hai-os/hai-surface/omp-cloud-config.yml",
+]
+cwd = "~/Documents/GitHub/hai-os"
+env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_POLICY_AGENT = "omp-cloud" }
+token_env = "HAI_TOKEN"
+
 # Claude Code, as the owner runs it everywhere else: his own install, his own
-# account, his own settings. It is the first entry because it is the agent this
-# system is actually built with, and the terminal exists so starting it does not
-# mean leaving the page.
+# account, his own settings. It is the first Claude entry because it is the
+# agent this system is actually built with, and the terminal exists so starting
+# it does not mean leaving the page.
 #
 # There is deliberately no metered variant of this one. hai-context speaks the
 # OpenAI shape on /v1, and Claude Code speaks the Anthropic Messages API, so

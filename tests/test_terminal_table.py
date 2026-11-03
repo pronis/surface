@@ -125,27 +125,35 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
     table = terminal_table.load_table()
     assert set(table) == {
-        "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke", "install",
-        "companions", "openjarvis",
+        "omp-cloud", "claude", "claude-hai", "omp", "omp-hai", "doctor", "status", "smoke",
+        "install", "companions", "openjarvis",
     }
+    # The owner asked for omp-cloud at the top of the launcher buttons, which
+    # follow the table's order.
+    assert next(iter(table)) == "omp-cloud"
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
         assert os.path.basename(spec["argv"][0]) not in {"sh", "bash", "zsh", "env"}, (
             f"{key} starts a shell, which makes the launcher table decorative"
         )
-    # Only the launcher that routes through the composition is handed the token,
-    # and it is handed a variable name — the table never holds a secret.
-    assert [k for k, s in table.items() if s["token_env"]] == ["omp-hai"]
-    assert table["omp-hai"]["token_env"] == "HAI_TOKEN"
-    assert "--profile" in table["omp-hai"]["argv"], (
-        "omp-hai must run in its own profile, or it uses the owner's own providers"
-    )
-    # The metered path covers what the agent says to a model, not what it does
-    # to the machine; the hook is the half that gates its tool calls, and it
-    # fails closed, so losing it here would quietly widen this launcher.
-    assert any(a.startswith("--hook=") for a in table["omp-hai"]["argv"]), (
-        "omp-hai must carry the policy hook, or its tool calls are ungoverned"
-    )
+    # Only the gated launchers are handed the token, which their gate hook
+    # authenticates with, and it is handed a variable name — the table never
+    # holds a secret.
+    assert [k for k, s in table.items() if s["token_env"]] == ["omp-cloud", "omp-hai"]
+    for key in ("omp-cloud", "omp-hai"):
+        assert table[key]["token_env"] == "HAI_TOKEN"
+        assert "--profile" in table[key]["argv"], (
+            f"{key} must run in its own profile, or it uses the owner's own providers"
+        )
+        # The hook gates the agent's tool calls, and it fails closed, so losing
+        # it here would quietly widen this launcher.
+        assert any(a.startswith("--hook=") and a.endswith("/omp_hook.js") for a in table[key]["argv"]), (
+            f"{key} must carry the policy hook, or its tool calls are ungoverned"
+        )
+    cloud = table["omp-cloud"]
+    assert cloud["env"]["HAI_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
+    # It runs on the owner's subscriptions, direct to each vendor: no hai-context model.
+    assert "--model" not in cloud["argv"]
     # claude-hai is the owner's binary under this composition's configuration alone:
     # its own settings file, project setting sources only, and no MCP server but the
     # one this repo declares. Losing any of the three silently makes it a second copy
@@ -244,6 +252,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
     found = terminal_table.profile_launchers(terminal_table.load_table(
         Path(terminal_table.DEFAULT_TABLE)))
     assert found["hai"] == "omp-hai"
+    assert found["cloud"] == "omp-cloud"
     spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
               "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}
     assert terminal_table.profile_launchers(spaced) == {"p1": "a", "p2": "b"}

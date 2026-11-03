@@ -45,7 +45,7 @@ PASTE_DIR = "pastes"
 
 #: The launchers that carry a conversation worth resuming. Everything else in
 #: the table is a command that is cheap to simply run again.
-OMP_KEYS = frozenset({"omp", "omp-hai"})
+OMP_KEYS = frozenset({"omp", "omp-hai", "omp-cloud"})
 
 
 def _record_reported_ids(reported: dict[str, str]) -> None:

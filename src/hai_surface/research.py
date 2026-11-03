@@ -57,6 +57,10 @@ DEFAULT_WHERE = ("web",)
 #: picks the places (evidence weighs web, code and docs); the places it may pick at most.
 SELECTIONS = ("fixed", "evidence")
 MOST_PLACES = 3
+#: hai-research's depths (`synth.DEPTHS`). `extended` splits the question into at
+#: most `synth.MAX_ANGLES` angles and reads the web once per angle.
+DEPTHS = ("normal", "extended")
+MAX_ANGLES = 4
 #: `list` and `show` only read files off the disk. They get their own, far
 #: shorter bound: sharing a run's ten minutes would leave a page that clicked a
 #: row waiting that long on a CLI that has hung, for a read that should take
@@ -147,6 +151,7 @@ async def run(
     sources: int = DEFAULT_SOURCES,
     where: Sequence[str] | None = DEFAULT_WHERE,
     selection: str | None = None,
+    depth: str | None = None,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
@@ -155,15 +160,21 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says.
     """
-    # One pass per place, plus one model call for the presentation step.
+    # One pass per place, plus one model call for the presentation step; an
+    # extended run reads the web once per angle, and one more call splits them.
+    passes = len(where) if where else MOST_PLACES
+    if depth == "extended":
+        passes += MAX_ANGLES - 1
     bound = timeout if timeout is not None else max(
-        TIMEOUT_S, PER_SOURCE_S * sources * (len(where) if where else MOST_PLACES) + PER_SOURCE_S
+        TIMEOUT_S, PER_SOURCE_S * sources * passes + PER_SOURCE_S * (2 if depth == "extended" else 1)
     )
     tail = ["ask", "--max-sources", str(sources)]
     if where:  # none named: the CLI's selection picks the places
         tail += ["--where", ",".join(where)]
     if selection:
         tail += ["--selection", selection]
+    if depth:
+        tail += ["--depth", depth]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     return await _invoke([*(argv or command()), *tail], bound)

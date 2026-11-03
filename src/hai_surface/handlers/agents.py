@@ -184,6 +184,12 @@ async def research_run(
             "error": f"research selection must be one of {', '.join(research.SELECTIONS)}",
         })
         return
+    depth = message.get("depth")
+    if depth is not None and depth not in research.DEPTHS:
+        await _research_frame(gw, connection, "research.error", {
+            "error": f"research depth must be one of {', '.join(research.DEPTHS)}",
+        })
+        return
     where = list(dict.fromkeys(where)) if where is not None else None
     # The research lane's own token reads untrusted pages: it must never start
     # a vault search. The engine's `research_private` asks the owner first and
@@ -200,17 +206,20 @@ async def research_run(
     # `research.run`, arriving while that send is in flight, reads
     # `_research_task` as still empty and starts a race instead of a
     # refusal.
-    gw._research_task = asyncio.create_task(_run_research(gw, question, sources, where, selection))
+    gw._research_task = asyncio.create_task(
+        _run_research(gw, question, sources, where, selection, depth)
+    )
     await gw.emit(
         gw.translator.research(True)
         + [event(AG.CUSTOM, gw.translator.session_id,
                  name="research.started",
-                 value={"question": question, "where": where})]
+                 value={"question": question, "where": where, "depth": depth or "normal"})]
     )
 
 
 async def _run_research(
-    gw, question: str, sources: int, where: list[str] | None, selection: str | None = None
+    gw, question: str, sources: int, where: list[str] | None, selection: str | None = None,
+    depth: str | None = None,
 ) -> None:
     """The run itself, off the message handler so the socket stays live for it.
 
@@ -220,7 +229,9 @@ async def _run_research(
     """
     private = "vault" in (where or ())
     try:
-        result = await research.run(question, sources=sources, where=where, selection=selection)
+        result = await research.run(
+            question, sources=sources, where=where, selection=selection, depth=depth
+        )
     except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
         logger.warning("research.run failed: %s", exc)
         failed = event(AG.CUSTOM, gw.translator.session_id,

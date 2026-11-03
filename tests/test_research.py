@@ -101,6 +101,11 @@ async def test_no_places_named_lets_the_cli_selection_pick_them():
     assert out == {"argv": ["ask", "--max-sources", "3", "--selection", "evidence", "--", "q"]}
 
 
+async def test_an_extended_run_hands_its_depth_to_the_cli():
+    out = await research.run("q", ECHOES_ARGV, where=None, depth="extended")
+    assert out == {"argv": ["ask", "--max-sources", "3", "--depth", "extended", "--", "q"]}
+
+
 async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     bounds = []
 
@@ -113,9 +118,11 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     await research.run("q", sources=12)
     await research.run("q", sources=12, where=("web", "code", "docs"))
     await research.run("q", sources=12, timeout=5.0)
+    await research.run("q", sources=12, depth="extended")
     per = research.PER_SOURCE_S
-    # Each place is a pass over the sources, and the presentation step is one more call.
-    assert bounds == [research.TIMEOUT_S, 12 * per + per, 36 * per + per, 5.0]
+    # Each place is a pass over the sources, and the presentation step is one more call;
+    # extended reads the web once per angle (at most 4) and splits them in one more call.
+    assert bounds == [research.TIMEOUT_S, 12 * per + per, 36 * per + per, 5.0, 48 * per + 2 * per]
 
 
 async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():
@@ -219,7 +226,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
         await asker.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         started = await next_named(asker, "research.started")
         # No place named: hai-research's selection picks them, so none is reported yet.
-        assert started["value"] == {"question": "why is the sky blue?", "where": None}
+        assert started["value"] == {"question": "why is the sky blue?", "where": None, "depth": "normal"}
 
         done = await next_named(asker, "research.done")
         assert done["value"] == page
@@ -229,7 +236,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
         # is not the window the owner is watching, and a private exchange there
         # would leave the cockpit's research page blank for the whole run.
         assert (await next_named(bystander, "research.started"))["value"] == {
-            "question": "why is the sky blue?", "where": None
+            "question": "why is the sky blue?", "where": None, "depth": "normal"
         }
         panel = await next_named(bystander, "a2ui.panel")
         assert panel["value"] == page["panel"]
@@ -303,6 +310,10 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
         ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
         assert "selection must be one of" in ev["value"]["error"]
 
+        await ws.send(json.dumps({"type": "research.run", "question": "q", "depth": "huge"}))
+        ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
+        assert "depth must be one of" in ev["value"]["error"]
+
         for sources in (0, 13, "5", True, 2.5):
             await ws.send(json.dumps({"type": "research.run", "question": "q", "sources": sources}))
             ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
@@ -320,6 +331,23 @@ async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_pat
         done = await next_named(ws, "research.done")
         assert done["value"]["argv"] == [
             "ask", "--max-sources", "7", "--", "why?"]
+
+
+async def test_deep_research_reaches_the_cli_and_the_started_frame(running, tmp_path, monkeypatch):
+    # The cockpit's Deep research box and the engine's `research` tool both send
+    # `depth`; the surface used to drop it, so every run was a normal one.
+    script = tmp_path / "ask.py"
+    script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why?", "depth": "extended"}))
+        started = await next_named(ws, "research.started")
+        assert started["value"]["depth"] == "extended"
+        done = await next_named(ws, "research.done")
+        assert done["value"]["argv"] == [
+            "ask", "--max-sources", "3", "--depth", "extended", "--", "why?"]
 
 
 async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):

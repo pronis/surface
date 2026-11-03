@@ -853,6 +853,7 @@ button[disabled] { cursor: default; opacity: .5; }
 /* The agent / one-completion switch: pressed (teal) is agent, the mode with tools. */
 .compose .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .compose .chat-mode { white-space: nowrap; }
+.compose .research-deep { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); }
 .compose .chat-mode:disabled { opacity: .55; cursor: default; }
 /* A narrow panel wraps the buttons under the field rather than squeezing it to nothing. */
 .talk-thread .compose { flex-wrap: wrap; }

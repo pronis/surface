@@ -202,7 +202,7 @@ BROKEN_PAGE_FIXTURE = {
 # subagent is never a row of its own but rides under the session that spawned
 # it, and the cockpit leg grades that a click folds those out.
 TRANSCRIPT_LIST = {"sessions": [
-    {"agent": "claude-code", "id": "f8503e97", "project": "/home/someone/code",
+    {"agent": "claude-code", "id": "f8503e97", "project": "/home/someone/code", "launcher": "claude",
      "title": "Autostart configuration", "at": 2_000_000, "megabytes": 0.1, "subagents": [
          {"id": "agent-a1", "title": "Analyze chat chunk 1", "kind": "general-purpose",
           "at": 2_000_000},

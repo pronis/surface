@@ -466,7 +466,7 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
 
     asked: list[tuple[int, str, bool]] = []
     monkeypatch.setattr(transcripts, "sessions",
-                        lambda limit, order, only: asked.append((limit, order, only)) or [])
+                        lambda limit, order, only, _profiles: asked.append((limit, order, only)) or [])
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]

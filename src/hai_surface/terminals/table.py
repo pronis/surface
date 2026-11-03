@@ -92,6 +92,20 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return table
 
 
+def profile_launchers(table: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """omp profile name to the first launcher that passes `--profile <name>`:
+    the key that resumes a session found under that profile."""
+    out: dict[str, str] = {}
+    for key, spec in table.items():
+        argv = spec["argv"]
+        for flag, value in zip(argv, [*argv[1:], ""], strict=True):
+            if flag == "--profile" and value:
+                out.setdefault(value, key)
+            elif flag.startswith("--profile="):
+                out.setdefault(flag.partition("=")[2], key)
+    return out
+
+
 def _user_table_path(default_path: Path) -> Path:
     """Beside `terminals.toml` itself, never a fixed repo path: a test that
     points `load_table` at a `tmp_path` copy must not also pick up whatever

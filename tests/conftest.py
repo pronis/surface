@@ -35,6 +35,9 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
     never the owner's ~/.claude or ~/.omp."""
     monkeypatch.setattr(agent_spend, "SHARED", agent_spend.AgentSpend(tmp_path / "claude"))
     monkeypatch.setattr(agent_spend, "OMP_HOME", tmp_path / "omp")
+    # Past sessions list omp's profiles and the tabs' own session directories too (transcripts.roots).
+    monkeypatch.setenv("HAI_OMP_PROFILES", str(tmp_path / "omp-profiles"))
+    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
 
 
 @pytest.fixture(autouse=True)

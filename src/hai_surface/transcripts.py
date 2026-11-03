@@ -35,6 +35,7 @@ import time
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote
 
 from hai_surface import statefile
@@ -71,17 +72,45 @@ class TranscriptError(LookupError):
     """No such session, or a session id that will not be turned into a path."""
 
 
-def roots() -> dict[str, Path]:
+class Root(NamedTuple):
+    path: Path
+    #: The `terminals.toml` key that resumes a session found here; None when no
+    #: launcher passes this root's profile.
+    launcher: str | None
+
+
+def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Root]]:
     """Where each agent keeps its logs.
 
     Read every call rather than at import, so a test can point them at
     fixtures. There is no discovery: a guessed root is how a dashboard ends up
-    reading somebody else's transcripts.
+    reading somebody else's transcripts. oh-my-pi has three kinds: the default
+    profile's, each named profile's, and the per-tab session directories the
+    cockpit gives every omp tab (`STATE_DIR/omp/<tab>`), so a tab's session is
+    listed whichever launcher started it. `profile_launchers` maps a profile
+    name to the launcher that passes it, which only the launcher table knows.
     """
+    # Lazy: records imports this module, and STATE_DIR has one definition there.
+    from hai_surface.terminals import records, tmux
+
+    profiles = Path(os.environ.get("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
+    omp = [Root(Path(os.environ.get("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
+    omp += [Root(d / "agent/sessions", (profile_launchers or {}).get(d.name))
+            for d in sorted(profiles.glob("*"))]
+    omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
+            if (m := tmux.SESSION_RE.match(d.name))]
     return {
-        "claude-code": Path(os.environ.get("HAI_CLAUDE_PROJECTS") or HOME / ".claude/projects"),
-        "oh-my-pi": Path(os.environ.get("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"),
+        "claude-code": [Root(Path(os.environ.get("HAI_CLAUDE_PROJECTS")
+                                  or HOME / ".claude/projects"), "claude")],
+        "oh-my-pi": omp,
     }
+
+
+def _is_subagent(path: Path) -> bool:
+    """Claude Code's `subagents/` logs, and oh-my-pi's `<session>/<child>.jsonl`:
+    a log inside a directory named like the log beside it is that session's child."""
+    return (path.parent.name == "subagents"
+            or path.parent.with_name(path.parent.name + ".jsonl").exists())
 
 
 def _summary(path: Path) -> tuple[str | None, str | None]:
@@ -158,7 +187,10 @@ def _first_prompt(path: Path) -> str | None:
 def _prompt(record: dict) -> str | None:
     """The owner's own words in a user turn, with what the harness injected taken out."""
     message = record.get("message")
-    if record.get("type") != "user" or not isinstance(message, dict):
+    # Claude Code types the record `user`; oh-my-pi types it `message` and puts the role inside.
+    if not isinstance(message, dict) or not (
+        record.get("type") == "user" or (record.get("type") == "message" and message.get("role") == "user")
+    ):
         return None
     content = message.get("content")
     parts = [content] if isinstance(content, str) else [
@@ -218,27 +250,34 @@ def _mtimes(paths: Iterable[Path]) -> list[tuple[float, Path]]:
 
 
 def _subagents(path: Path) -> list[dict]:
-    """The subagents one Claude Code session spawned, in the order they last wrote.
+    """The subagents one session spawned, in the order they last wrote.
 
     Claude Code logs each one as `<session>/subagents/agent-<id>.jsonl` beside
     the parent's own log, with no title record of its own; the `.meta.json`
     next to it carries the one-line description the parent gave the task,
-    which is the only name it has.
+    which is the only name it has. oh-my-pi writes `<session>/<id>.jsonl` with
+    a session header of its own, and its ids (`0-Explore`) repeat across
+    sessions, so a child's row id is `<parent stem>.<id>`, which `_find` splits again.
     """
+    artifacts = path.parent / path.stem
     out = []
-    for at, log in sorted(_mtimes((path.parent / path.stem / "subagents").glob("*.jsonl"))):
+    for at, log in sorted(_mtimes([*(artifacts / "subagents").glob("*.jsonl"),
+                                   *artifacts.glob("*.jsonl")])):
+        omp = log.parent == artifacts
         try:
             meta = json.loads(log.with_suffix(".meta.json").read_text())
         except (OSError, ValueError):
             meta = {}
         if not isinstance(meta, dict):
             meta = {}
-        out.append({
-            "id": log.stem,
-            "title": meta.get("description") if isinstance(meta.get("description"), str) else None,
-            "kind": meta.get("agentType") if isinstance(meta.get("agentType"), str) else None,
-            "at": at,
-        })
+        title = meta.get("description") if isinstance(meta.get("description"), str) else None
+        kind = meta.get("agentType") if isinstance(meta.get("agentType"), str) else None
+        if omp:
+            with contextlib.suppress(OSError):
+                title = _summary(log)[0]
+            kind = log.stem.partition("-")[2].lower() or None
+        out.append({"id": f"{path.stem}.{log.stem}" if omp else log.stem,
+                    "title": title, "kind": kind, "at": at})
     return out
 
 
@@ -250,9 +289,9 @@ def recent_cwds(limit: int = 200) -> list[str]:
     than scanned.
     """
     found: list[tuple[float, Path]] = []
-    for root in roots().values():
-        if root.is_dir():
-            found += _mtimes(p for p in root.rglob("*.jsonl") if p.parent.name != "subagents")
+    for root in (r for rs in roots().values() for r in rs):
+        if root.path.is_dir():
+            found += _mtimes(p for p in root.path.rglob("*.jsonl") if not _is_subagent(p))
     found.sort(key=lambda row: row[0], reverse=True)
     out = []
     for _, path in found[:limit]:
@@ -349,10 +388,12 @@ def save(session_id: str, on: bool) -> dict:
     return {"saved": ids}
 
 
-def sessions(limit: int = 50, order: str = "used", only_saved: bool = False) -> list[dict]:
+def sessions(limit: int = 50, order: str = "used", only_saved: bool = False,
+             profile_launchers: dict[str, str] | None = None) -> list[dict]:
     """The newest sessions across both agents, by when each was last used or,
     with `order="started"`, by when it began; `at` is the time it was ordered by.
-    `only_saved` lists the saved ones alone, however old.
+    `only_saved` lists the saved ones alone, however old. Each row's `launcher`
+    is the terminals.toml key that resumes it (`roots`).
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
@@ -361,31 +402,38 @@ def sessions(limit: int = 50, order: str = "used", only_saved: bool = False) -> 
     """
     key = 0 if order == "started" else 1
     keep = set(saved())
-    found: list[tuple[tuple[float, float], str, Path]] = []
-    for agent, root in roots().items():
-        if not root.is_dir():
-            continue
-        for p in root.rglob("*.jsonl"):
-            if p.parent.name != "subagents" and (not only_saved or p.stem in keep):
-                with contextlib.suppress(OSError):
-                    found.append((_stamps(p), agent, p))
-    found.sort(key=lambda row: row[0][key], reverse=True)
+    # One row per session: a resumed tab's file can sit in its tab dir and in a
+    # profile, and the copy used last is the one that shows.
+    found: dict[tuple[str, str], tuple[tuple[float, float], Path, Root]] = {}
+    for agent, agent_roots in roots(profile_launchers).items():
+        for root in agent_roots:
+            if not root.path.is_dir():
+                continue
+            for p in root.path.rglob("*.jsonl"):
+                if not _is_subagent(p) and (not only_saved or p.stem in keep):
+                    with contextlib.suppress(OSError):
+                        stamps = _stamps(p)
+                        if (agent, p.stem) not in found or stamps[1] > found[agent, p.stem][0][1]:
+                            found[agent, p.stem] = (stamps, p, root)
+    ordered = sorted(((agent, *row) for (agent, _), row in found.items()),
+                     key=lambda row: row[1][key], reverse=True)
     out = []
     # Every log gives up its two ends for the ordering (16 KB each, 581 logs
     # here); only the ones that will be drawn are read for a title.
-    for (started, used), agent, path in found[:limit]:
+    for agent, (started, used), path, root in ordered[:limit]:
         try:
             title, cwd = _summary(path)
             row = {
                 "agent": agent,
                 "id": path.stem,
-                "project": _project(agent, path, roots()[agent], cwd),
+                "project": _project(agent, path, root.path, cwd),
                 "title": title,
                 "at": (started, used)[key],
                 "started": started,
                 "used": used,
                 "megabytes": round(path.stat().st_size / 1e6, 2),
                 "subagents": _subagents(path),
+                "launcher": root.launcher,
             }
         except OSError:  # deleted since the listing
             continue
@@ -532,18 +580,25 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
 
 
 def _find(agent: str, session_id: str) -> tuple[Path, Path]:
-    """The log one session id names, and its agent's root. Raises `TranscriptError`."""
-    root = roots().get(agent)
-    if root is None or not SAFE_ID.match(session_id or ""):
+    """The log one session id names, and the root it was found in. Raises `TranscriptError`.
+
+    A row id is a file stem, or `<parent stem>.<child id>` for an oh-my-pi
+    subagent, whose own ids repeat across sessions. A stem found under several
+    roots is one session resumed elsewhere: the copy written last wins.
+    """
+    agent_roots = roots().get(agent)
+    if agent_roots is None or not SAFE_ID.match(session_id or ""):
         raise TranscriptError(f"no session {agent}/{session_id}")
-    matches = list(root.rglob(f"{session_id}.jsonl"))
-    if not matches:
+    parent, dot, child = session_id.partition(".")
+    patterns = [f"{session_id}.jsonl", *([f"{parent}/{child}.jsonl"] if dot else [])]
+    found = [(mtime, path, root.path) for root in agent_roots if root.path.is_dir()
+             for pattern in patterns for mtime, path in _mtimes(root.path.rglob(pattern))
+             # Containment, not trust: rglob cannot escape the root, but a symlink under
+             # it can, and this reads the owner's own logs — the check costs one syscall.
+             if path.resolve().is_relative_to(root.path.resolve())]
+    if not found:
         raise TranscriptError(f"no session {agent}/{session_id}")
-    path = matches[0]
-    # Containment, not trust: rglob cannot escape the root, but a symlink under
-    # it can, and this reads the owner's own logs — the check costs one syscall.
-    if not path.resolve().is_relative_to(root.resolve()):
-        raise TranscriptError(f"no session {agent}/{session_id}")
+    _, path, root = max(found, key=lambda row: row[0])
     return path, root
 
 

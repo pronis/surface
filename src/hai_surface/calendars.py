@@ -1,9 +1,13 @@
-"""Calendars HAI OS keeps itself: an iCal address and a name, beside Thunderbird's.
+"""Calendars HAI OS keeps itself, beside Thunderbird's: an iCal address, or a CalDAV account.
 
 `agenda.days` merges their events with the ones read off Thunderbird's cache, so a
 box with no Thunderbird still has a calendar. The list is
 `$XDG_STATE_HOME/hai/calendars.json` (mode 0600, written atomically under a flock);
-each fetch keeps the raw body as `calendars/<id>.ics` beside it.
+each fetch keeps the raw body as `calendars/<id>.ics` beside it. An entry is one of two
+kinds: `url` (an iCal address), or `caldav` (`{server, account}`, no password stored: the
+login is the engine's IMAP one, read at fetch time by `calendar_mirror.imap_login`). A CalDAV
+fetch joins every calendar collection of the account into that one `.ics`, leaving out the
+`hai-mirror-` resources the calendar-mirror job wrote (Home shows their source itself).
 
 An address can carry a secret token (Google's "secret address in iCal format"), so it
 never leaves this module: not to the page (`listing()` has the host only), not into a
@@ -42,7 +46,7 @@ import time
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -55,6 +59,8 @@ MAX_URL = 2000
 MAX_NAME = 60
 MAX_CALENDARS = 20
 MAX_COUNT_DAYS = 3660
+CALDAV_PAST_DAYS = 30
+CALDAV_AHEAD_DAYS = 400
 ID = re.compile(r"^[0-9a-f]{8}$")
 
 _running: set[str] = set()
@@ -120,9 +126,19 @@ def _host(url: str) -> str:
 
 
 def listing() -> list[dict]:
-    """What the page sees of each calendar: never the address."""
-    return [{"id": c.get("id"), "name": c.get("name", ""), "host": _host(str(c.get("url", ""))),
-             "fetched": c.get("fetched"), "error": c.get("error")} for c in _load()]
+    """What the page sees of each calendar: never an iCal address or a password. A CalDAV
+    entry also names its account, the owner's own address on his own cockpit."""
+    out = []
+    for c in _load():
+        dav = c.get("caldav") if isinstance(c.get("caldav"), dict) else None
+        row = {"id": c.get("id"), "name": c.get("name", ""),
+               "host": _host(str(dav.get("server", "")) if dav else str(c.get("url", ""))),
+               "kind": "caldav" if dav else "ical",
+               "fetched": c.get("fetched"), "error": c.get("error")}
+        if dav:
+            row["account"] = str(dav.get("account", ""))
+        out.append(row)
+    return out
 
 
 def check_url(url: object) -> str:
@@ -160,17 +176,39 @@ def require_public(url: str) -> None:
 
 
 def add(principal: str, name: object, address: object) -> list[dict]:
-    """Cockpit only: an add makes this box fetch an address, and every coding agent's
-    child holds the surface token."""
+    """Cockpit only (`_label`)."""
+    label = _label(principal, name)
+    url = check_url(address)
+    require_public(url)
+    return _append({"name": label, "url": url})
+
+
+def add_caldav(principal: str, name: object, server: object, account: object, *,
+               transport=None) -> list[dict]:
+    """Cockpit only, like `add`. No password is taken here: the login is the engine's."""
+    label = _label(principal, name)
+    host = server.strip() if isinstance(server, str) else ""
+    if not host.lower().startswith("https://") or not _host(host) or len(host) > MAX_URL:
+        raise CalendarError("a CalDAV server is an https address")
+    require_public(host)
+    who = account.strip() if isinstance(account, str) else ""
+    if not who or len(who) > MAX_URL:
+        raise CalendarError("a CalDAV calendar names the account to log in with")
+    return _append({"name": label, "caldav": {"server": host, "account": who}}, transport)
+
+
+def _label(principal: str, name: object) -> str:
+    # An add makes this box fetch an address, and every coding agent's child holds the surface token.
     if principal != "cockpit":
         raise PermissionError(f"principal {principal!r} may not change the calendars")
     label = name.strip() if isinstance(name, str) else ""
     if not label or len(label) > MAX_NAME:
         raise CalendarError(f"a calendar has a name of up to {MAX_NAME} characters")
-    url = check_url(address)
-    require_public(url)
-    entry = {"id": secrets.token_hex(4), "name": label, "url": url,
-             "fetched": None, "attempted": 0, "error": None}
+    return label
+
+
+def _append(fields: dict, transport=None) -> list[dict]:
+    entry = {"id": secrets.token_hex(4), **fields, "fetched": None, "attempted": 0, "error": None}
 
     def append(found: list[dict]) -> None:
         if len(found) >= MAX_CALENDARS:
@@ -178,7 +216,7 @@ def add(principal: str, name: object, address: object) -> list[dict]:
         found.append(entry)
 
     _edit(append)
-    fetch(entry["id"])
+    fetch(entry["id"], transport)
     return listing()
 
 
@@ -219,14 +257,52 @@ def _download(url: str) -> bytes:
     return body
 
 
-def fetch(cal_id: str) -> None:
+def _download_caldav(server: str, account: str, transport=None) -> bytes:
+    """Every calendar collection of the account as one body of joined VCALENDARs, minus the
+    calendar-mirror job's copies. A `CalDAVError` text is method + status, safe to store."""
+    from . import caldav, calendar_mirror  # lazily: calendar_mirror imports this module
+
+    require_public(server)
+    try:
+        user, password = calendar_mirror.imap_login(account)
+    except calendar_mirror.MirrorError as exc:
+        raise CalendarError(str(exc)) from None
+    now = datetime.now(UTC)
+    client = caldav.Client(user, password, transport)
+    parts: list[str] = []
+    _fetching.on = True
+    try:
+        home = client.discover(server)
+        for cal in client.list_calendars(home):
+            if not cal["is_calendar"]:
+                continue
+            for href, _, ics in client.report(urljoin(home, cal["href"]),
+                                              now - timedelta(days=CALDAV_PAST_DAYS),
+                                              now + timedelta(days=CALDAV_AHEAD_DAYS)):
+                if not href.rstrip("/").rsplit("/", 1)[-1].startswith(calendar_mirror.PREFIX):
+                    parts.append(ics.strip())
+    except caldav.CalDAVError as exc:
+        raise CalendarError(str(exc)) from None
+    finally:
+        _fetching.on = False
+        client.close()
+    body = "\r\n".join(parts).encode("utf-8")
+    if len(body) > MAX_BYTES:
+        raise CalendarError("the calendars are over 5 MB")
+    return body
+
+
+def fetch(cal_id: str, transport=None) -> None:
     """Fetch one calendar now and record the outcome; a failure keeps the last file."""
-    url = next((str(c.get("url", "")) for c in _load() if c.get("id") == cal_id), "")
-    if not url:
+    entry = next((c for c in _load() if c.get("id") == cal_id), {})
+    dav = entry.get("caldav") if isinstance(entry.get("caldav"), dict) else None
+    url = str(entry.get("url", ""))
+    if not url and not dav:
         return
     error, body = None, b""
     try:
-        body = _download(url)
+        body = (_download_caldav(str(dav.get("server", "")), str(dav.get("account", "")), transport)
+                if dav else _download(url))
     except CalendarError as exc:
         error = str(exc)
     now = time.time()

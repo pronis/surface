@@ -110,6 +110,7 @@ class FakeCalDAV:
             rows = "".join(
                 f"<d:response><d:href>{p}</d:href><d:propstat><d:prop><d:getetag>{e}</d:getetag>"
                 f"<c:calendar-data>{b}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK"
-                "</d:status></d:propstat></d:response>" for p, (e, b) in self.resources.items())
+                "</d:status></d:propstat></d:response>" for p, (e, b) in self.resources.items()
+                if p.startswith(path))
             return httpx.Response(207, text=MULTI.format(rows))
         return httpx.Response(405)

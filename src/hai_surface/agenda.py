@@ -136,8 +136,26 @@ def days(profile: Path | None, wanted: Iterable[date]) -> dict[date, list[dict]]
     wanted = list(wanted)
     out = _thunderbird(profile, wanted) if profile else {day: [] for day in wanted}
     for day, more in kept.events_on(wanted).items():
-        out[day] = sorted([*out[day], *more], key=lambda e: (not e["all_day"], e["start"] or ""))
+        out[day] = _once([*out[day], *more])
     return out
+
+
+def _once(events: list[dict]) -> list[dict]:
+    """Sorted, with an event two sources both carry shown once: same title (case, spacing
+    and the mirror's leading "(?) " aside), all-day flag and start. The one with more
+    detail stays, the first when equal."""
+    best: dict[tuple, dict] = {}
+    for e in events:
+        title = re.sub(r"^\(\?\)\s*", "", " ".join(str(e["title"]).split())).casefold()
+        key = (title, e["all_day"], e["start"])
+        have = best.get(key)
+        if have is None or _detail(e) > _detail(have):
+            best[key] = e
+    return sorted(best.values(), key=lambda e: (not e["all_day"], e["start"] or ""))
+
+
+def _detail(event: dict) -> int:
+    return len(event.get("details", {})) + ("place" in event) + ("online" in event)
 
 
 def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:

@@ -1447,8 +1447,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
-/* The agent an ask opens, left of .term-compact (same order: the DOM keeps it first). */
-.term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); margin-right: 6px; }
+/* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
+.term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }
 .term-ask > select {
   font: inherit; color: var(--ink); background: transparent;
@@ -1456,8 +1456,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   padding: 0 2px; max-width: 12ch; cursor: pointer;
 }
 .term-ask option { color: initial; }
-/* The self-compact threshold, left of .term-max (same order: the DOM keeps it first). */
-.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
+/* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */
+.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); margin-right: 6px; }
 .term-compact[hidden] { display: none; }
 .term-compact > button { cursor: pointer; font: inherit; }
 .term-compact > button[aria-pressed="true"] { color: var(--ink); }

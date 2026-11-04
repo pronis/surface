@@ -6837,6 +6837,16 @@ def main() -> int:
                     return fail(f"the terminal heading's controls cover each other: "
                                 f"{head_covered} {head_overlap}")
 
+                # Left to right after the status: the folder, self-compact, the ask-agent
+                # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
+                head_order = cdp.evaluate(
+                    "(() => { const r = ['terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "   .map(e => document.getElementById(e).getBoundingClientRect());"
+                    " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
+                if head_order is not True:
+                    return fail("the terminal heading does not read folder, self-compact, "
+                                "ask with, ⛶ from left to right")
+
                 # Left of the maximise button, the self-compact switch and number:
                 # a click on the word switches it off and greys the number out, a
                 # second puts it back, and a typed number is sent in tokens.

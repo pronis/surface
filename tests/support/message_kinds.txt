@@ -75,6 +75,7 @@ stack.down
 stack.refresh
 subscription.limit
 tailnet
+talk.delete
 talk.list
 talk.new
 talk.open

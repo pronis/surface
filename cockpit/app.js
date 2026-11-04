@@ -273,6 +273,8 @@ function handle(ev) {
       // shows: this reply, and a user turn typed anywhere (the avatar page's echo too).
       // A replayed one is in the MESSAGES_SNAPSHOT that precedes it already.
       const bubble = msgNodes.get(ev.messageId);
+      // A reply that ended with no text stops showing its dots (style.css).
+      bubble?.classList.add("ended");
       if (bubble && !ev.replay) {
         model.chatMessages.push({
           role: bubble.classList.contains("msg-user") ? "user" : "assistant",

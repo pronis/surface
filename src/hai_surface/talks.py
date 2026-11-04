@@ -18,6 +18,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from hai_surface.transcripts import to_trash
+
 logger = logging.getLogger(__name__)
 
 #: A listed title is the first thing the owner said, cut to fit a row.
@@ -82,6 +84,15 @@ def save(talk_id: str, messages: list[dict]) -> None:
 def load(talk_id: str) -> dict:
     """One talk. A missing or corrupt file raises rather than reading as empty."""
     return json.loads(_path(talk_id).read_text(encoding="utf-8"))
+
+
+def trash(talk_id: str) -> None:
+    """Move one talk's file to the desktop Trash, so a click too many can be undone.
+    A shared folder carries the removal to the other box like any delete."""
+    path = _path(talk_id)
+    if not path.exists():
+        raise FileNotFoundError(f"no talk {talk_id}")
+    to_trash(path)
 
 
 def listing() -> dict:

@@ -610,24 +610,29 @@ def trash(agent: str, session_id: str) -> dict:
     `.trashinfo` the freedesktop spec restores from.
     """
     path, _ = _find(agent, session_id)
+    for item in (path, path.parent / path.stem):
+        if item.exists():
+            to_trash(item)
+    return {"agent": agent, "id": session_id}
+
+
+def to_trash(item: Path) -> None:
+    """Move one file or folder to the desktop Trash, with the `.trashinfo` the
+    freedesktop spec restores from (`talks.trash` throws a talk away the same way)."""
     trash_dir = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "Trash"
     (trash_dir / "files").mkdir(parents=True, exist_ok=True)
     (trash_dir / "info").mkdir(parents=True, exist_ok=True)
-    for item in (path, path.parent / path.stem):
-        if not item.exists():
-            continue
-        name, n = item.name, 1
-        while ((trash_dir / "files" / name).exists()
-               or (trash_dir / "info" / f"{name}.trashinfo").exists()):
-            n += 1
-            name = f"{item.name}.{n}"
-        (trash_dir / "info" / f"{name}.trashinfo").write_text(
-            "[Trash Info]\n"
-            f"Path={quote(str(item.resolve()))}\n"
-            f"DeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
-        )
-        shutil.move(item, trash_dir / "files" / name)
-    return {"agent": agent, "id": session_id}
+    name, n = item.name, 1
+    while ((trash_dir / "files" / name).exists()
+           or (trash_dir / "info" / f"{name}.trashinfo").exists()):
+        n += 1
+        name = f"{item.name}.{n}"
+    (trash_dir / "info" / f"{name}.trashinfo").write_text(
+        "[Trash Info]\n"
+        f"Path={quote(str(item.resolve()))}\n"
+        f"DeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
+    )
+    shutil.move(item, trash_dir / "files" / name)
 
 
 def read(agent: str, session_id: str, limit: int = TURN_CAP) -> dict:

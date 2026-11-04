@@ -354,40 +354,67 @@ async def test_an_abbreviation_is_not_read_as_a_sentence_break(tmp_path, monkeyp
     await speech_area._drop_speaker(gateway)
 
 
-async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
-    """hush() only cuts what hai-voice is playing right now — its own `stop`
-    never touches a line already sitting in its `incoming` queue behind it
-    (hai-voice/src/hai_voice/__main__.py:298-304). So the gateway's own stop
-    switch, not hai-voice's, is what has to keep the second sentence from
-    starting the instant the first is cut off. Driven directly against
-    `_speak_turn`, with `say()` stubbed, so the assertion does not depend on
-    winning a real race against a synthesizer that answers instantly.
-    """
+async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, monkeypatch):
+    """hai-voice synthesizes a line sent ahead while the one before it plays, so the
+    turn sends the second sentence before the first is heard — and no third until
+    the first is: one ahead, never the whole reply, so a hush has little to cut."""
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
     calls: list[str] = []
-    first_queued = asyncio.Event()
-    first_waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+    waiters: list[asyncio.Future[bool]] = []
 
     async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
         calls.append(text)
-        first_queued.set()
-        return first_waiter
+        waiters.append(asyncio.get_running_loop().create_future())
+        return waiters[-1]
+
+    monkeypatch.setattr(speech_area, "say", fake_say)
+    sentences: asyncio.Queue[str | None] = asyncio.Queue()
+    for sentence in ("One. ", "Two. ", "Three.", None):
+        sentences.put_nowait(sentence)
+    task = asyncio.create_task(speech_area._speak_turn(gateway, sentences, asyncio.Event()))
+
+    await until(lambda: len(calls) == 2 or None)
+    await asyncio.sleep(0.05)
+    assert calls == ["One. ", "Two. "]
+    waiters[0].set_result(False)
+    await until(lambda: len(calls) == 3 or None)
+    waiters[1].set_result(False)
+    waiters[2].set_result(False)
+    await asyncio.wait_for(task, 2.0)
+
+
+async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
+    """hai-voice's stop cuts the line playing and the one sent ahead behind it, but
+    not a line sent after the stop. So the gateway's own stop switch is what keeps
+    the third sentence from starting once the first two answer "stopped". Driven
+    directly against `_speak_turn`, with `say()` stubbed, so the assertion does
+    not depend on winning a real race against a synthesizer that answers instantly.
+    """
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    calls: list[str] = []
+    second_queued = asyncio.Event()
+    cut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
+        calls.append(text)
+        if len(calls) == 2:
+            second_queued.set()
+        return cut
 
     monkeypatch.setattr(speech_area, "say", fake_say)
     sentences: asyncio.Queue[str | None] = asyncio.Queue()
     hushed = asyncio.Event()
-    sentences.put_nowait("First. ")
-    sentences.put_nowait("Second.")
-    sentences.put_nowait(None)
+    for sentence in ("First. ", "Second. ", "Third.", None):
+        sentences.put_nowait(sentence)
     task = asyncio.create_task(speech_area._speak_turn(gateway, sentences, hushed))
 
-    # The first sentence is in flight — this is the barge-in landing mid-utterance.
-    await first_queued.wait()
+    # Two sentences are in flight — this is the barge-in landing mid-utterance.
+    await second_queued.wait()
     hushed.set()
-    first_waiter.set_result(False)  # the first finished on its own, unrelated to the hush
+    cut.set_result(True)
 
     await asyncio.wait_for(task, 2.0)
-    assert calls == ["First. "]
+    assert calls == ["First. ", "Second. "]
 
 
 # -- _SentenceSplitter -------------------------------------------------------

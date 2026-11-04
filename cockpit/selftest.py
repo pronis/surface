@@ -242,7 +242,7 @@ RESEARCH_PANEL = {
     ],
 }
 # The Talk panel's past conversations (talks.py's listing shape), and every
-# talk.new / talk.open the page sends: talk.js only asks, the gateway switches.
+# talk.new / talk.open / talk.delete the page sends: talk.js only asks, the gateway switches.
 TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
     {"id": "aaaaaaaaaaaa", "title": "plan the week", "updated": "2026-10-09T09:00:00",
      "count": 4},
@@ -1626,6 +1626,15 @@ class Handler(BaseHTTPRequestHandler):
                  else JOURNAL_SAVES).append(message.get("text"))
                 reply = {"type": "CUSTOM", "name": "journal.saved",
                          "value": {"note": "2026-10-07.md", "created": True}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "talk.delete":
+                # Answered as gateway.delete_talk does: the list without it, the
+                # opened talk still current (the leg deletes after opening bbbb).
+                TALK_ASKS.append(message)
+                reply = {"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "bbbbbbbbbbbb",
+                    "talks": [t for t in TALK_LIST["talks"] if t["id"] != message.get("id")]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("talk.list", "talk.new", "talk.open"):
@@ -5715,6 +5724,14 @@ def main() -> int:
                             "?.querySelector('strong')?.textContent")
         if bold != "hi back":
             return fail(f"the reply's Markdown was not drawn across its deltas: {bold!r}")
+        # A reply not yet begun shows dots; one that ended empty does not.
+        dots = cdp.evaluate("""(() => { const b = document.createElement('div');
+          b.className = 'msg msg-assistant'; document.getElementById('transcript').append(b);
+          const before = getComputedStyle(b, '::before').content;
+          b.classList.add('ended'); const after = getComputedStyle(b, '::before').content;
+          b.remove(); return [before, after]; })()""")
+        if dots != ['"..."', "none"]:
+            return fail(f"an empty reply bubble does not show its waiting dots: {dots}")
         # A list row's date: the clock alone today, "Yesterday" for yesterday, the year only
         # when it is not this one, nothing for a missing date.
         dates = cdp.evaluate("""import('./reader.js').then(({shortWhen}) => {
@@ -7455,8 +7472,40 @@ def main() -> int:
                         or current != ["false", "true"]:
                     return fail(f"New talk / a row click did not reach the gateway: "
                                 f"{asks}, current {current}")
+                # The cross: gone on the current row, a corner of the others taking no
+                # width from the title, armed and the same width on the first click with
+                # nothing sent, talk.delete on the second.
+                rows_w = cdp.evaluate("[...document.querySelectorAll('#talk-list .session')]"
+                                      ".map(r => r.parentElement.clientWidth - r.offsetWidth)")
+                cross = "document.querySelectorAll('#talk-list .session-del')"
+                hidden = cdp.evaluate(f"[...{cross}].map(b => getComputedStyle(b).display"
+                                      " === 'none' ? 'hidden' : 'visible')")
+                width = cdp.evaluate(f"{cross}[0].getBoundingClientRect().width")
+                del TALK_ASKS[:]
+                cdp.evaluate(f"{cross}[0].click()")
+                armed = cdp.evaluate(f"(() => {{ const b = {cross}[0]; return {{armed: "
+                                     "b.classList.contains('armed'), color: getComputedStyle(b)"
+                                     ".color, width: b.getBoundingClientRect().width}; })()")
+                sent_early = list(TALK_ASKS)
+                shot.with_name("cockpit-talk-armed.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate(f"{cross}[0].click()")
+                left = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session-title')]"
+                    ".map(e => e.textContent)"), lambda v: v == ["why is the orb grey"], 5)
+                asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+                bad = cdp.evaluate("getComputedStyle(document.body).getPropertyValue('--bad')")
+                if hidden != ["visible", "hidden"] or sent_early or not armed["armed"] \
+                        or armed["width"] != width or width > 24 or rows_w != [0, 0] \
+                        or asks != [("talk.delete", "aaaaaaaaaaaa")] \
+                        or left != ["why is the orb grey"]:
+                    return fail(f"the talk cross did not arm then delete: visibility {hidden}, "
+                                f"width {width}, rows short of their group by {rows_w}, "
+                                f"armed {armed} (--bad {bad}), sent early "
+                                f"{sent_early}, asks {asks}, left {left}")
                 print("ok talk      past talks listed, New talk and a row click sent, "
-                      "the opened one marked current", flush=True)
+                      "the opened one marked current, the cross armed then deleted",
+                      flush=True)
                 # Subagents stay folded under their session, behind its own
                 # caret: a click on the row reads the session and nothing more.
                 rows = until(lambda: cdp.evaluate(HISTORY_ROWS),

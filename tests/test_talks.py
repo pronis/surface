@@ -167,8 +167,28 @@ async def test_a_question_is_saved_before_its_reply_ends():
         ("user", "what is the sync situation?")]
 
 
+async def test_delete_trashes_a_past_talk_and_refuses_the_one_on_screen(
+        gateway_url, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "old"}])
+    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "talk.delete", "id": "aaaaaaaaaaaa"}))
+        listed = (await recv_until(ws, is_custom("talk.list")))["value"]
+        assert [t["id"] for t in listed["talks"]] == [listed["current"]]
+        # Moved, never unlinked: the file manager's Trash can put it back.
+        trash = tmp_path / "data" / "Trash"
+        assert json.loads((trash / "files" / "aaaaaaaaaaaa.json").read_text())["title"] == "old"
+        assert (trash / "info" / "aaaaaaaaaaaa.json.trashinfo").exists()
+
+        await ws.send(json.dumps({"type": "talk.delete", "id": listed["current"]}))
+        refused = (await recv_until(ws, is_custom("talk.list")))["value"]
+        assert "cannot be deleted" in refused["error"]
+
+
 @pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},
-                                     {"type": "talk.open", "id": "0123456789ab"}])
+                                     {"type": "talk.open", "id": "0123456789ab"},
+                                     {"type": "talk.delete", "id": "0123456789ab"}])
 async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, message):
     async with connect(gateway_url,
                        additional_headers={"x-hai-token": "surface-secret"}) as ws:

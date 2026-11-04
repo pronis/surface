@@ -848,6 +848,13 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
 /* A reply is rendered Markdown (compose.js): its blocks space it, not the source's newlines. */
 .msg-assistant { align-self: flex-start; max-width: 92%; padding: 8px 12px; white-space: normal; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); line-height: 1.55; }
+/* A reply not yet begun shows three dots filling in, never an empty box. Four
+   steps a cycle: each step is a repaint, priced on WebKitGTK's CPU path. */
+.msg-assistant:empty:not(.ended)::before {
+  content: "..."; display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom;
+  color: var(--dim); animation: reply-dots 1.2s steps(4, end) infinite;
+}
+@keyframes reply-dots { from { width: 0; } to { width: 4ch; } }
 .msg-assistant > :first-child { margin-top: 0; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }
@@ -895,7 +902,19 @@ button[disabled] { cursor: default; opacity: .5; }
 .talk-body { display: flex; gap: 10px; flex: 1; min-height: 0; }
 .talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px 8px; }
 .talk-side .reader-note:empty { display: none; }
-#talk-list { flex: 1; min-height: 0; }
+/* Right padding keeps the cross clear of the 21px overlay scrollbar, as #history does. */
+#talk-list { flex: 1; min-height: 0; padding-right: 12px; }
+/* The cross floats over the row's corner, shown on hover or while armed, so it
+   takes no width from a title; red is the whole "click again". */
+#talk-list .session-group { position: relative; }
+#talk-list .session-del {
+  position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0;
+  line-height: 1; background: var(--layer-3); opacity: 0;
+}
+#talk-list .session-group:hover .session-del, #talk-list .session-del.armed,
+#talk-list .session-del:focus-visible { opacity: 1; }
+#talk-list .session-del.armed::after { content: none; }
+#talk-list .session-del:disabled { display: none; }
 #talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 

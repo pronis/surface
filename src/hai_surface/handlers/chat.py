@@ -93,6 +93,23 @@ async def on_talk_switch(
                              lambda: switch_talk(gw, client, message))
 
 
+@handles("talk.delete", principal=COCKPIT_ONLY)
+async def on_talk_delete(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "talk.list", lambda: delete_talk(gw, client, message))
+
+
+def delete_talk(gw, client: _Client, message: dict) -> dict:
+    """Throw a past talk away. The one on screen is refused: it is still being
+    written, and a switch would have to come first."""
+    talk_id = str(message.get("id") or "")
+    if talk_id == gw._talk_id:
+        raise RuntimeError("the talk on screen cannot be deleted; open another one first")
+    talks.trash(talk_id)
+    return gw.talk_listing(client)
+
+
 def _session_list(gw) -> dict:
     """R8: which past sessions the cockpit's replay view can pick from."""
     return event(AG.CUSTOM, gw.translator.session_id, name="session.list",

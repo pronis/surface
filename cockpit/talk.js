@@ -9,6 +9,7 @@
      -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count}]}
      -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
      -> {"type":"talk.open","id":...}  <- the same two
+     -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash
    A refusal (a reply still streaming, a coding agent's token) is talk.list
    carrying {error}. Titles are the owner's own words, so like research.js
    nothing here uses innerHTML. */
@@ -59,6 +60,24 @@ export function talkList(value) {
     row.append(meta);
     // The live talk may have no file yet (gateway.talk_listing): opening it would fail.
     if (talk.id !== value.current) row.onclick = () => ask({ type: "talk.open", id: talk.id });
-    list.append(row);
+    // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The
+    // talk on screen keeps no cross: it is still being written.
+    const del = node("button", "session-del", "\u00d7");
+    del.type = "button";
+    del.setAttribute("aria-label", "Delete talk");
+    del.title = "Move this talk to the Trash";
+    del.disabled = talk.id === value.current;
+    del.onclick = () => {
+      if (!del.classList.contains("armed")) {
+        del.classList.add("armed");
+        del.title = "Click again to delete";
+        setTimeout(() => { del.classList.remove("armed"); del.title = "Move this talk to the Trash"; }, 3000);
+        return;
+      }
+      ask({ type: "talk.delete", id: talk.id });
+    };
+    const group = node("div", "session-group");
+    group.append(row, del);
+    list.append(group);
   }
 }

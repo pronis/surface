@@ -1429,12 +1429,13 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* The agent an ask opens, left of .term-compact (same order: the DOM keeps it first). */
-.term-ask {
-  order: 1; font: inherit; font-size: var(--fs-0); color: var(--ink); background: transparent;
-  text-transform: none; letter-spacing: 0; border: 1px solid var(--hair); border-radius: 3px;
-  padding: 0 2px; margin-right: 6px; max-width: 12ch; cursor: pointer;
-}
+.term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); margin-right: 6px; }
 .term-ask[hidden] { display: none; }
+.term-ask > select {
+  font: inherit; color: var(--ink); background: transparent;
+  text-transform: none; letter-spacing: 0; border: 1px solid var(--hair); border-radius: 3px;
+  padding: 0 2px; max-width: 12ch; cursor: pointer;
+}
 .term-ask option { color: initial; }
 /* The self-compact threshold, left of .term-max (same order: the DOM keeps it first). */
 .term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }

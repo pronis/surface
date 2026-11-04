@@ -6801,7 +6801,7 @@ def main() -> int:
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-ask-agent, #terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
@@ -6812,7 +6812,7 @@ def main() -> int:
                                 f"out of the panel: {squeezed}")
                 # The ask-agent menu sits among the heading's other controls: none drawn
                 # over another, none under something else.
-                term_ctl = ".terminal-panel h2 :is(#terminal-ask-agent, #terminal-compact, " \
+                term_ctl = ".terminal-panel h2 :is(#terminal-ask, #terminal-compact, " \
                            "#terminal-max, .doc-btn)"
                 head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
                 head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
@@ -8426,10 +8426,12 @@ def main() -> int:
         cdp.evaluate("window.startTerminal = window.__realStart")
         ask_sel = until(lambda: cdp.evaluate(
             "(() => { const s = document.getElementById('terminal-ask-agent');"
-            " return {hidden: s.hidden, options: [...s.options].map(o => o.value),"
+            " return {hidden: s.parentElement.hidden, label: s.parentElement.firstChild.textContent,"
+            " options: [...s.options].map(o => o.value),"
             " value: s.value, stored: window.haiStore.get('hai.askAgent')}; })()"),
             lambda v: v["options"], 5)
         if ask_sel["options"] != ["omp-cloud", "claude"] or ask_sel["hidden"] \
+                or ask_sel["label"] != "ask with" \
                 or ask_sel["value"] != "claude" or ask_sel["stored"] is not None:
             return fail(f"the ask-agent menu is not the launchers that take an ask, on claude: "
                         f"{ask_sel}")

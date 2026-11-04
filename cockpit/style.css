@@ -851,7 +851,7 @@ button[disabled] { cursor: default; opacity: .5; }
 /* A reply not yet begun shows three dots filling in, never an empty box. Four
    steps a cycle: each step is a repaint, priced on WebKitGTK's CPU path. */
 .msg-assistant:empty:not(.ended)::before {
-  content: "..."; display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom;
+  content: "..."; display: inline-block; width: 3ch; overflow: hidden; white-space: nowrap; vertical-align: bottom;
   color: var(--dim); animation: reply-dots 1.2s steps(4, end) infinite;
 }
 @keyframes reply-dots { from { width: 0; } to { width: 4ch; } }

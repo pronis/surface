@@ -5741,9 +5741,14 @@ def main() -> int:
         dots = cdp.evaluate("""(() => { const b = document.createElement('div');
           b.className = 'msg msg-assistant'; document.getElementById('transcript').append(b);
           const before = getComputedStyle(b, '::before').content;
+          // Frozen one step in, the box is 1ch wide: the dots must stay on one line.
+          const pin = document.createElement('style');
+          pin.textContent = '#transcript .msg-assistant::before { animation-play-state: paused; animation-delay: -0.3s; }';
+          document.head.append(pin); const tall = b.offsetHeight;
+          b.textContent = 'x'; const line = b.offsetHeight; b.textContent = ''; pin.remove();
           b.classList.add('ended'); const after = getComputedStyle(b, '::before').content;
-          b.remove(); return [before, after]; })()""")
-        if dots != ['"..."', "none"]:
+          b.remove(); return [before, after, tall <= line]; })()""")
+        if dots != ['"..."', "none", True]:
             return fail(f"an empty reply bubble does not show its waiting dots: {dots}")
         # A list row's date: the clock alone today, "Yesterday" for yesterday, the year only
         # when it is not this one, nothing for a missing date.

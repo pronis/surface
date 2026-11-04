@@ -937,7 +937,7 @@
   function paintAsk() {
     askSelect.replaceChildren(...askKeys.map((k) => new Option(k, k)));
     askSelect.value = window.askAgent();
-    askSelect.hidden = askKeys.length < 2;
+    askSelect.parentElement.hidden = askKeys.length < 2;
   }
   askSelect.onchange = () => window.haiStore.set(ASK_AGENT, askSelect.value);
 

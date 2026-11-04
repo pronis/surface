@@ -195,6 +195,9 @@ class Gateway:
         # memory) or one hai-context completion. The switch beside the compose box; kept
         # beside the pick, so it too survives a restart.
         self._mode = self._saved_pick(key="mode")
+        # Whether a reply is spoken aloud: the compose box's speak switch, kept beside the
+        # mode. "off" silences replies; anything else leaves it to `config.speak`.
+        self._voice = self._saved_pick(key="voice")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -500,6 +503,17 @@ class Gateway:
             raise ValueError(f"the picked model cannot chat as {mode[:32]!r}")
         self._mode = mode
         choices.write_pick("header", mode, key="mode")
+        return await models_area.model_menu(self)
+
+    async def set_voice(self, client: _Client, message: dict) -> dict:
+        """The compose box's speak switch: replies read aloud or not, answered with the menu."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch the voice")
+        on = message.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("voice.set takes on: true or false")
+        self._voice = "" if on else "off"
+        choices.write_pick("header", self._voice, key="voice")
         return await models_area.model_menu(self)
 
     async def select_model(self, client: _Client, message: dict) -> dict:

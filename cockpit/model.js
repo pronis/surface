@@ -29,7 +29,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   replayEvent: $("replay-event"),
   history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
-  composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),

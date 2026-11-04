@@ -244,7 +244,8 @@ async def say(gw, text: str) -> asyncio.Future[bool] | None:
     answers in text, which is what it did before it could talk, and not a
     failed turn.
     """
-    if not gw.config.speak or not text.strip():
+    # The speak switch is read per sentence, so turning it off quiets the rest of a reply.
+    if not gw.config.speak or gw._voice == "off" or not text.strip():
         return None
     speaker = await _voice_out(gw)
     if speaker is None:

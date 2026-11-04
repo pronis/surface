@@ -86,3 +86,4 @@ transcript.save
 transcripts
 voice
 voice.hush
+voice.set

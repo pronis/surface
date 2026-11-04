@@ -23,6 +23,7 @@ function renderModels() {
   menu.title = value.error ? value.error : "Which model answers";
   renderChatMode(value.chat);
   renderThinking(value);
+  renderVoice(value.voice);
 }
 
 /* The compose box's switch: how the header's model runs the chat. The gateway holds the
@@ -71,6 +72,24 @@ if (el.composeThink) {
     if (!link.isOpen()) return;
     const on = el.composeThink.getAttribute("aria-pressed") !== "true";
     link.send({ type: "thinking.set", lane: "chat", on });
+  };
+}
+
+/* Whether replies are read aloud, typed or spoken turns alike. The gateway holds it beside
+   the chat mode; a box set never to speak greys the button. */
+function renderVoice(voice) {
+  const btn = el.composeVoice;
+  if (!btn || !voice) return;
+  btn.setAttribute("aria-pressed", String(voice.on && voice.box));
+  btn.disabled = !voice.box;
+  btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
+    : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
+}
+
+if (el.composeVoice) {
+  el.composeVoice.onclick = () => {
+    if (!link.isOpen()) return;
+    link.send({ type: "voice.set", on: el.composeVoice.getAttribute("aria-pressed") !== "true" });
   };
 }
 

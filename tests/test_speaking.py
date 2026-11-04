@@ -17,10 +17,13 @@ import struct
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from hai_surface.config import COCKPIT, Config  # noqa: E402
 from hai_surface.gateway import Gateway, _Client, reply_text  # noqa: E402
+from hai_surface.handlers import models as models_area  # noqa: E402
 from hai_surface.handlers import speech as speech_area  # noqa: E402
 from hai_surface.handlers.speech import _SentenceSplitter  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
@@ -141,6 +144,24 @@ async def test_a_box_told_not_to_speak_never_starts_a_synthesizer(tmp_path, monk
 
     assert said(log) == []
     assert gateway._speaker is None
+
+
+async def test_the_speak_switch_silences_replies_and_survives_a_restart(tmp_path, monkeypatch):
+    async def menu(gw):
+        return {"voice": {"on": gw._voice != "off", "box": gw.config.speak}}
+    monkeypatch.setattr(models_area, "model_menu", menu)  # the menu's other reads are not under test
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    assert (await gateway.set_voice(_Client(COCKPIT), {"on": False}))["voice"]["on"] is False
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+    await asyncio.sleep(0.2)
+    assert said(log) == []
+    assert gateway._speaker is None
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._voice == "off"
+
+    with pytest.raises(ValueError):
+        await gateway.set_voice(_Client(COCKPIT), {"on": "no"})
+    with pytest.raises(PermissionError):
+        await gateway.set_voice(_Client(), {"on": True})
 
 
 async def test_speaking_is_announced_so_the_face_is_not_lying(tmp_path, monkeypatch):

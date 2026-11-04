@@ -501,6 +501,7 @@ MODELS_VIEW = {
     "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
+    "voice": {"on": True, "box": True},
     "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
@@ -1317,7 +1318,8 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
-                                       "subscription.limit", "chat.mode", "thinking.set"):
+                                       "subscription.limit", "chat.mode", "thinking.set",
+                                       "voice.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1337,6 +1339,8 @@ class Handler(BaseHTTPRequestHandler):
                     MODELS_VIEW["chat"]["mode"] = message["mode"]
                 if message["type"] == "thinking.set":
                     MODELS_VIEW["thinking"][message["lane"]] = message["on"]
+                if message["type"] == "voice.set":
+                    MODELS_VIEW["voice"]["on"] = message["on"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -4445,6 +4449,15 @@ def main() -> int:
             state = until(lambda: cdp.evaluate(think), lambda v, w=want_state: v == w, 5)
             if state != want_state or model_frames[-1] != want_frame:
                 return fail(f"pressing {press}: {state}, {model_frames}")
+
+        # The speak switch: each press one voice.set, the button drawing what came back.
+        speak = "document.querySelector('#compose-voice').getAttribute('aria-pressed')"
+        model_frames.clear()
+        for want in (False, True):
+            cdp.evaluate("document.querySelector('#compose-voice').click()")
+            state = until(lambda: cdp.evaluate(speak), lambda v, w=want: v == str(w).lower(), 5)
+            if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
+                return fail(f"pressing speak to {want}: {state}, {model_frames}")
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"

@@ -136,14 +136,19 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     Every attached body is handed the new thread as a `MESSAGES_SNAPSHOT`,
     the same event a connecting page resumes from, so the orb and a second
     cockpit agree with the page that asked.
+
+    During an answer the live thread stays where it is, since the reply is being written
+    into it. A talk opened then goes to the page that asked, to read; that page makes
+    it the live one when the answer ends (talk.js).
     """
-    if gw.state.replying():
-        raise RuntimeError("a reply is still coming; switch once it ends")
-    if message.get("type") == "talk.open":
-        talk_id = str(message.get("id") or "")
-        messages = (await asyncio.to_thread(talks.load, talk_id))["messages"]
-    else:
-        talk_id, messages = talks.new_id(), []
+    opening = message.get("type") == "talk.open"
+    talk_id = str(message.get("id") or "") if opening else talks.new_id()
+    messages = (await asyncio.to_thread(talks.load, talk_id))["messages"] if opening else []
+    # `_turn` too: until its first chunk, which can take a minute, a turn holds no open message.
+    if gw.state.replying() or gw._turn is not None:
+        if not opening:
+            raise RuntimeError("a reply is still coming; start a new talk once it ends")
+        return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
     _save_talk(gw)
     gw._talk_id = talk_id
     gw.state.replace_messages(messages)

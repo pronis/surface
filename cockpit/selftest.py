@@ -250,6 +250,7 @@ TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
      "count": 2},
 ]}
 TALK_ASKS: list[dict] = []
+TALK_ANSWERING: list[bool] = []
 
 RESEARCH_READ = {
     "slug": "local-llm-eval", "title": "local LLM eval frameworks",
@@ -1702,6 +1703,11 @@ class Handler(BaseHTTPRequestHandler):
                 current = message.get("id") or TALK_LIST["current"]
                 reply = {"type": "CUSTOM", "name": "talk.list",
                          "value": {**TALK_LIST, "current": current}}
+                if message["type"] == "talk.open" and TALK_ANSWERING:
+                    # Mirrors chat.switch_talk during an answer: the live talk stays current.
+                    reply["value"] = {**TALK_LIST, "view": {"id": message["id"], "messages": [
+                        {"role": "user", "content": "saved question"},
+                        {"role": "assistant", "content": "saved answer"}]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcripts":
@@ -6865,6 +6871,53 @@ def main() -> int:
             print("ok stop      Stop cuts the turn, stays over a reload, Enter does not; research has its own",
                   flush=True)
         failed = stop_leg()
+        if failed is not None:
+            return failed
+        def talk_view_leg():
+            live = lambda *frames: [send_frame(PAGE_SOCKET[0], json.dumps(f).encode(), mask=False)
+                                    for f in frames]
+            shapes = """(() => { const v = document.getElementById('talk-view'),
+              t = document.getElementById('transcript');
+              return {view: v.hidden ? null : v.innerText, live: t.hidden ? null : t.innerText,
+                      kept: t.textContent, send: document.getElementById('compose-send').textContent,
+                      note: document.getElementById('talk-status').textContent,
+                      current: [...document.querySelectorAll('#talk-list .session[aria-current=true]')]
+                        .map(r => r.querySelector('.session-title').textContent)}; })()"""
+            rows = "document.querySelectorAll('#talk-list .session')"
+            flag = lambda on: Translator("thread-selftest").flag("chat_turn", on)[0]
+            def reply_frame(kind, **fields):
+                return {"type": kind, "threadId": "thread-selftest", "messageId": "reply-view", **fields}
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST}, flag(True),
+                 reply_frame("TEXT_MESSAGE_START", role="assistant"))
+            TALK_ANSWERING.append(True)
+            del TALK_ASKS[:]
+            until(lambda: cdp.evaluate(f"{rows}.length"), lambda n: n >= 2, 5)
+            cdp.evaluate(f"{rows}[1].click()")
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            if not seen or "saved answer" not in seen["view"] or seen["live"] is not None \
+                    or seen["send"] != "Stop" or seen["current"] != ["why is the orb grey"] or not seen["note"]:
+                return fail(f"a talk opened during an answer did not show read-only: {seen}")
+            live(reply_frame("TEXT_MESSAGE_CONTENT", delta="still coming"))
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: "still coming" in r["kept"], 5)
+            if not seen or "still coming" in seen["view"]:
+                return fail(f"the answer wrote into the talk being read: {seen}")
+            cdp.evaluate(f"{rows}[0].click()")
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["live"], 5)
+            if not seen or "still coming" not in seen["live"] or seen["view"] is not None \
+                    or seen["current"] != ["plan the week"]:
+                return fail(f"going back did not show the answer in progress: {seen}")
+            cdp.evaluate(f"{rows}[1].click()")
+            until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            TALK_ANSWERING.clear()
+            del TALK_ASKS[:]
+            live(reply_frame("TEXT_MESSAGE_END"), flag(False))
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"] is None, 5)
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or seen["note"]:
+                return fail(f"the answer's end did not make the talk on screen live: {asks} {seen}")
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            print("ok talk view a talk read during an answer stays apart and takes over at its end", flush=True)
+        failed = talk_view_leg()
         if failed is not None:
             return failed
         # An app sending the same notice twice gets one row. A restarted

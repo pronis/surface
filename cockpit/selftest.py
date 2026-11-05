@@ -1875,6 +1875,8 @@ class Handler(BaseHTTPRequestHandler):
                 _terminal_broadcast()
                 continue
             if isinstance(msg.get("input"), str):
+                with TERMINAL_LOCK:
+                    TERMINAL_INPUTS.append(msg["input"])
                 send_frame(self.connection, json.dumps(
                     {"output": msg["input"].replace("\n", "\r\n")}
                 ).encode(), mask=False)
@@ -1898,6 +1900,8 @@ TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", 
 TERMINAL_STATE: list[dict] = []
 TERMINAL_CLIENTS: list = []
 TERMINAL_LOCK = threading.Lock()
+#: Every keystroke frame the page sent, in arrival order.
+TERMINAL_INPUTS: list[str] = []
 #: Every `paste_image` this fake has seen, in arrival order — the coding-mode
 #: leg's proof that a synthesised image paste left the page as this message
 #: rather than being swallowed as an ordinary text paste.
@@ -7112,6 +7116,17 @@ def main() -> int:
                                 f"gateway as paste_image: {TERMINAL_PASTES}")
                 if TERMINAL_PASTES[-1].get("type") != "image/png":
                     return fail(f"paste_image carried the wrong type: {TERMINAL_PASTES[-1]}")
+
+                # xterm alone sends all three as CR, which submits the prompt.
+                cdp.evaluate("document.querySelector('#terminal-screen"
+                             " .term-tab:not([hidden]) .xterm-helper-textarea').focus()")
+                for name, mods, want in (("Enter", 0, "\r"), ("Shift+Enter", 8, "\n"),
+                                         ("Ctrl+Enter", 2, "\n")):
+                    inputs_before = len(TERMINAL_INPUTS)
+                    cdp.key("Enter", "Enter", text="\r", modifiers=mods)
+                    sent = until(lambda at=inputs_before: TERMINAL_INPUTS[at:], lambda v: v, 5)
+                    if sent != [want]:
+                        return fail(f"{name} in a terminal sent {sent}, wanted {[want]}")
 
                 # A terminal outlives its socket now, so the page is a switcher
                 # over several of them. Start a second one and the row must

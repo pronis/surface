@@ -6803,8 +6803,16 @@ def main() -> int:
             if typed != "typed during the reply" or "chat.stop" in page_frames[-1]:
                 return fail(f"Enter during a reply acted on the turn: {typed!r}, {page_frames[-1][-4:]}")
             known = len(chat_frames)
+            # The panel is not laid out in this leg, so the write is counted: the word Stop adds
+            # must not land below the fold.
+            cdp.evaluate("(() => { const t = document.querySelector('#transcript'); window.followed = 0;"
+                         " Object.defineProperty(t, 'scrollTop', {configurable: true,"
+                         " get: () => 0, set: () => { window.followed += 1; }}); })()")
             cdp.evaluate(PRESS_SEND)
             ended = until(lambda: cdp.evaluate(TALK_THREAD), lambda t: any(r.get("stopped") for r in t), 5)
+            followed = cdp.evaluate("delete document.querySelector('#transcript').scrollTop, window.followed")
+            if not followed:
+                return fail(f"the word stopped landed below the fold: {followed}")
             if "chat.stop" not in page_frames[-1] or len(chat_frames) != known:
                 return fail(f"pressing Stop did not send chat.stop alone: {page_frames[-1][-4:]}")
             bubbles = [r for r in ended or [] if r.get("stopped")]

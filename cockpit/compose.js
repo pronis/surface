@@ -34,6 +34,7 @@ export function replyStopped(id) {
   for (const row of toolNodes.values()) row.querySelector(".msg-tool-state").textContent = "stopped";
   toolNodes.clear();
   thoughtDone();
+  el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
 /** Read off the state, not off a press, so a reload or a second page keeps the same buttons. */

@@ -5,7 +5,8 @@ a thread goes when the owner starts another, and where it comes back from when
 they open it again. One JSON file per talk under
 `$XDG_STATE_HOME/hai/talks/<id>.json`, or `$HAI_TALKS_DIR/<id>.json` when two
 boxes share their talks: `{id, title, updated, messages}`, the
-messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries.
+messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries, a reply
+with the `tools` it called.
 """
 
 from __future__ import annotations

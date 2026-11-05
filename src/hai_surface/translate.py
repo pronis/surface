@@ -31,7 +31,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 
 # R10: the surface gets a preview of a tool result, never the payload.
-TOOL_RESULT_PREVIEW = 512
+TOOL_RESULT_PREVIEW = 4000
 
 _STEP_EVENTS = {
     "workflow_node_start": ("STARTED", "node"),
@@ -258,6 +258,8 @@ class Translator:
             return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
         if name in ("approval_requested", "approval_resolved"):
             return self._approval(name, thread, data)
+        if name == "chat_reasoning":
+            return [event(AG.CUSTOM, thread, name="talk.thinking", value=dict(data))]
         if name == "notification":
             # Display only (V2-5a): every notification the surface receives
             # rides straight through, never suppressed; `importance` only

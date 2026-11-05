@@ -10,36 +10,66 @@ export const msgNodes = new Map(); // messageId -> the <div class="msg"> it fill
 
 // A Talk turn's tool calls, drawn in the thread between the question and the answer.
 // They reach the page off the engine's bus (thread "orchestrator", no run id), so a call
-// counts as this conversation's only while its chat run is open on the Talk thread.
+// counts as this conversation's only while a reply is open, the rule `SurfaceState` keeps
+// them by. The rows of a finished turn come back with its message in every snapshot.
 // shortcut: an evals chat landing during an owner turn would draw here too; the engine's
 // events would need the chat run's id to tell them apart.
-const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">
-let talkRun = null; // { thread, runId, reply }: the chat run whose tools go in the thread
-
-export function talkRunStarted(thread, runId) {
-  talkRun = { thread, runId, reply: null };
-}
-
-export function talkRunEnded(runId) {
-  if (talkRun && talkRun.runId === runId) talkRun = null;
-}
+const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">, while it runs
+let openReply = null; // the assistant bubble still being written
+let thinking = null; // { id, row }: the reasoning being written, open until the step ends
 
 /** The assistant bubble opens before the agent's tools run: they go above it. */
-export function talkReplyOpened(thread, id) {
-  if (talkRun && talkRun.thread === thread) talkRun.reply = msgNodes.get(id) || null;
+export function talkReplyOpened(id) {
+  openReply = msgNodes.get(id) || null;
+}
+
+export function talkReplyClosed(id) {
+  if (openReply === msgNodes.get(id)) openReply = null;
+  thoughtDone();
+}
+
+function thoughtDone() {
+  if (!thinking) return;
+  thinking.row.open = false;
+  thinking.row.querySelector(".msg-tool-state").textContent = "done";
+  thinking = null;
+}
+
+function toolRow(name, args, state, result) {
+  const row = node("details", "msg-tool");
+  const summary = node("summary", null);
+  summary.append(node("span", "msg-tool-name", name), node("span", "msg-tool-args", args),
+    node("span", "msg-tool-state", state));
+  row.append(summary, node("div", "msg-tool-result", result));
+  return row;
+}
+
+function placeRow(row) {
+  if (openReply.isConnected && !openReply.textContent) el.transcript.insertBefore(row, openReply);
+  else el.transcript.append(row);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
 export function toolCallStarted(id, name) {
-  if (!talkRun) return;
-  const row = node("details", "msg-tool");
-  const summary = node("summary", null);
-  summary.append(node("span", "msg-tool-name", name), node("span", "msg-tool-args", ""),
-    node("span", "msg-tool-state", "running"));
-  row.append(summary, node("div", "msg-tool-result", ""));
-  const reply = talkRun.reply;
-  if (reply && reply.isConnected && !reply.textContent) el.transcript.insertBefore(row, reply);
-  else el.transcript.append(row);
+  if (!openReply) return;
+  thoughtDone();
+  const row = toolRow(name, "", "running", "");
+  placeRow(row);
   toolNodes.set(id, row);
+}
+
+/** One model call's reasoning: `id` is its exchange, a new one closes the last. */
+export function thoughtWritten(value) {
+  if (!openReply) return;
+  const id = "thinking-" + value.exchange;
+  if (thinking?.id !== id) {
+    thoughtDone();
+    const row = toolRow("thinking", "", "writing", "");
+    row.open = true;
+    placeRow(row);
+    thinking = { id, row };
+  }
+  thinking.row.querySelector(".msg-tool-result").textContent += value.delta || "";
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
@@ -59,12 +89,29 @@ export function toolCallDone(id, content) {
 export function transcriptReset(messages) {
   msgNodes.clear();
   toolNodes.clear();
+  openReply = null;
+  thinking = null;
   el.transcript.replaceChildren();
   if (!messages.length) {
     el.transcript.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
     return;
   }
-  for (const m of messages) addBubble(m.id, m.role, m.content);
+  for (const m of messages) {
+    for (const t of m.tools || []) {
+      const running = t.result === null;
+      const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : "no result",
+        t.result || (running ? "" : "(no result)"));
+      el.transcript.append(row);
+      if (running && m.open) toolNodes.set(t.id, row);
+      if (t.kind === "thinking" && m.open && t === m.tools.at(-1)) {
+        row.open = true;
+        row.querySelector(".msg-tool-state").textContent = "writing";
+        thinking = { id: t.id, row };
+      }
+    }
+    const bubble = addBubble(m.id, m.role, m.content);
+    if (m.open && m.role !== "user") openReply = bubble;
+  }
 }
 
 // A reply's Markdown source: a streamed delta can close a `**` the last one opened, so the

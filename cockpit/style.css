@@ -927,6 +927,12 @@ button[disabled] { cursor: default; opacity: .5; }
 #talk-list .session-del:focus-visible { opacity: 1; }
 #talk-list .session-del.armed::after { content: none; }
 #talk-list .session-del:disabled { display: none; }
+#talk-list .session-answering {
+  display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
+  background: rgb(var(--teal)); vertical-align: middle; animation: session-answering 1.4s ease-in-out infinite;
+}
+@keyframes session-answering { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #talk-list .session-answering { animation: none; } }
 #talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 

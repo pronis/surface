@@ -74,6 +74,7 @@ export function talkTurn() {
   const now = Boolean(model.state.chat_turn);
   if (now === turning) return;
   turning = now;
+  if (shown) drawList();
   goLive();
 }
 
@@ -95,7 +96,7 @@ function drawList() {
   const onScreen = model.viewing || value?.current;
   const list = $("talk-list");
   $("talk-status").textContent = model.viewing
-    ? "Reading this talk. The answer goes on in its own talk; this one takes over when it ends." : "";
+    ? "Reading. The answer goes on; this talk takes over when it ends." : "";
   const talks = (value && value.talks) || [];
   list.replaceChildren();
   if (!talks.length) {
@@ -106,7 +107,15 @@ function drawList() {
     const row = node("button", "session");
     row.type = "button";
     row.setAttribute("aria-current", String(talk.id === onScreen));
-    row.append(node("span", "session-title", talk.title));
+    const title = node("span", "session-title", talk.title);
+    if (talk.id === value.current && model.state.chat_turn) {
+      const dot = node("span", "session-answering");
+      dot.title = "Answering";
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", "Answering");
+      title.prepend(dot);
+    }
+    row.append(title);
     row.title = `${talk.title} · ${talk.count} messages`;
     const meta = node("span", "session-meta");
     meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));

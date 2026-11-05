@@ -6874,8 +6874,9 @@ def main() -> int:
         if failed is not None:
             return failed
         def talk_view_leg():
-            live = lambda *frames: [send_frame(PAGE_SOCKET[0], json.dumps(f).encode(), mask=False)
-                                    for f in frames]
+            def live(*frames):
+                for frame in frames:
+                    send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             shapes = """(() => { const v = document.getElementById('talk-view'),
               t = document.getElementById('transcript');
               return {view: v.hidden ? null : v.innerText, live: t.hidden ? null : t.innerText,
@@ -6884,7 +6885,8 @@ def main() -> int:
                       current: [...document.querySelectorAll('#talk-list .session[aria-current=true]')]
                         .map(r => r.querySelector('.session-title').textContent)}; })()"""
             rows = "document.querySelectorAll('#talk-list .session')"
-            flag = lambda on: Translator("thread-selftest").flag("chat_turn", on)[0]
+            def flag(on):
+                return Translator("thread-selftest").flag("chat_turn", on)[0]
             def reply_frame(kind, **fields):
                 return {"type": kind, "threadId": "thread-selftest", "messageId": "reply-view", **fields}
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST}, flag(True),
@@ -6892,8 +6894,15 @@ def main() -> int:
             TALK_ANSWERING.append(True)
             del TALK_ASKS[:]
             until(lambda: cdp.evaluate(f"{rows}.length"), lambda n: n >= 2, 5)
+            dots = "[...document.querySelectorAll('#talk-list .session:has(.session-answering)')].map(r => r.textContent)"
+            on = until(lambda: cdp.evaluate(dots), lambda d: d, 5)
+            if len(on or []) != 1 or "plan the week" not in on[0]:
+                return fail(f"the answering talk has no mark in the selector: {on}")
             cdp.evaluate(f"{rows}[1].click()")
             seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            on = cdp.evaluate(dots)
+            if len(on) != 1 or "plan the week" not in on[0]:
+                return fail(f"the mark did not stay on the answering talk during a view: {on}")
             if not seen or "saved answer" not in seen["view"] or seen["live"] is not None \
                     or seen["send"] != "Stop" or seen["current"] != ["why is the orb grey"] or not seen["note"]:
                 return fail(f"a talk opened during an answer did not show read-only: {seen}")
@@ -6915,6 +6924,8 @@ def main() -> int:
             asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
             if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or seen["note"]:
                 return fail(f"the answer's end did not make the talk on screen live: {asks} {seen}")
+            if cdp.evaluate(dots):
+                return fail(f"the mark outlived the answer: {cdp.evaluate(dots)}")
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
             print("ok talk view a talk read during an answer stays apart and takes over at its end", flush=True)
         failed = talk_view_leg()

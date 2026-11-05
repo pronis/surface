@@ -5,7 +5,9 @@ chrome-headless-shell with a throwaway profile, killed on exit; nothing reaches 
 The page is laid out with the owner's saved layout (~/.config/hai/cockpit-layout.json) when
 there is one, so the panel has the size it really has; --gate-layout uses the check's own.
 
-  python3 cockpit/talkshot.py <out-prefix> [<cockpit dir>] [--gate-layout]
+  python3 cockpit/talkshot.py <out-prefix> [<cockpit dir>] [--gate-layout] [--answering] [--width=N]
+
+--answering shows a turn running and another talk opened during it; --width sets the window's.
 
 writes <prefix>-page.png and <prefix>-talk.png, and prints the panel's rect, the last reply's
 bold text and shortWhen's five sample dates.
@@ -59,6 +61,10 @@ def main() -> int:
         target = st.until(lambda: st.devtools_target(), bool, 20)
         cdp = st.CDP(target)
         cdp.call("Page.enable")
+        for arg in sys.argv:
+            if arg.startswith("--width="):
+                cdp.call("Emulation.setDeviceMetricsOverride", width=int(arg[8:]), height=900,
+                         deviceScaleFactor=1, mobile=False)
         cdp.call("Runtime.enable")
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
           try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
@@ -78,6 +84,13 @@ def main() -> int:
             cdp.evaluate(st.send_expr(text))
             time.sleep(1.5)
         time.sleep(1)
+        if "--answering" in sys.argv:
+            turn = st.Translator("thread-selftest").flag("chat_turn", True)[0]
+            st.send_frame(st.PAGE_SOCKET[0], json.dumps(turn).encode(), mask=False)
+            st.TALK_ANSWERING.append(True)
+            time.sleep(.5)
+            cdp.evaluate("document.querySelectorAll('#talk-list .session')[1].click()")
+            time.sleep(1)
         def shot(**kw) -> bytes:
             return base64.b64decode(cdp.call("Page.captureScreenshot", format="png", **kw)["data"])
 

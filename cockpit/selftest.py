@@ -1009,6 +1009,8 @@ TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
     "result": "Researching 'hello hai' in the places it matches."}}
 #: Set by the reload leg: the next connection attaches in the middle of a Talk turn.
 MID_TURN: list[bool] = []
+# A page reloaded after Stop: the gateway's truth has the reply closed as stopped.
+STOPPED_TURN: list[bool] = []
 
 
 def reasoning(delta: str, exchange: int = 7) -> dict:
@@ -1016,6 +1018,10 @@ def reasoning(delta: str, exchange: int = 7) -> dict:
 
 
 # Every node of the Talk thread in order: a bubble's role, or a tool row's name and state.
+def researching_frame(on: bool) -> bytes:
+    return json.dumps(Translator("thread-selftest").flag("researching", on)[0]).encode()
+
+
 TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
   n.classList.contains('msg-tool')
     ? {tool: n.querySelector('.msg-tool-name').textContent,
@@ -1023,7 +1029,8 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
        state: n.querySelector('.msg-tool-state').textContent,
        result: n.querySelector('.msg-tool-result').textContent,
        open: n.open}
-    : {role: n.classList.contains('msg-user') ? 'user' : 'assistant'})"""
+    : {role: n.classList.contains('msg-user') ? 'user' : 'assistant',
+       stopped: n.classList.contains('stopped'), text: n.textContent})"""
 
 
 # -- the stdlib WebSocket wire ----------------------------------------------
@@ -1225,9 +1232,19 @@ class Handler(BaseHTTPRequestHandler):
                              messageId="reply-open", role="assistant"),
                        *translator.bus(TOOL_CALL_START_BUS), *translator.bus(TOOL_CALL_END_BUS),
                        *translator.bus(TOOL_CALL_START_BUS),
-                       *translator.bus(reasoning("the page reloads "))]:
+                       *translator.bus(reasoning("the page reloads ")),
+                       *translator.flag("chat_turn", True)]:
                 state.apply(ev)
             replayed = [{**ev, "replay": True} for ev in state.feed]
+        if STOPPED_TURN:
+            for ev in [event(AG.TEXT_MESSAGE_START, translator.session_id,
+                             messageId="reply-stopped", role="assistant"),
+                       *translator.bus(TOOL_CALL_START_BUS),
+                       event(AG.CUSTOM, translator.session_id, name="talk.stopped",
+                             value={"id": "reply-stopped"}),
+                       event(AG.TEXT_MESSAGE_END, translator.session_id,
+                             messageId="reply-stopped")]:
+                state.apply(ev)
         out = state.snapshot(translator.session_id) + replayed
         if MID_TURN:
             # Before FRAMES: any tool they start closes the row being written.
@@ -1263,8 +1280,19 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            if message.get("type") == "chat.stop":
+                # Mirrors Gateway._close_stopped on the reply the reload left open.
+                for ev in [event(AG.CUSTOM, translator.session_id, name="talk.stopped",
+                                 value={"id": "reply-open"}),
+                           event(AG.TEXT_MESSAGE_END, translator.session_id,
+                                 messageId="reply-open"),
+                           *translator.flag("chat_turn", False)]:
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
             if message.get("type") == "chat":
                 chat_frames.append(message)
+                if STOPPED_TURN:
+                    continue
                 # Mirrors Gateway.run_chat: the user's own turn goes out first,
                 # as its own TEXT_MESSAGE_START/CONTENT/END, then chat_start on
                 # the first reply frame, then every frame through chat_chunk.
@@ -2717,6 +2745,13 @@ DOCK_SAY = "(() => document.getElementById('dock-say').textContent)()"
 #: textarea swallows the single-key mode switches the palette leg presses
 #: further down.
 COMPOSE_VALUE = "(() => document.getElementById('compose-input').value)()"
+SEND_LABEL = "document.getElementById('compose-send').textContent"
+PRESS_SEND = "document.getElementById('compose-send').click()"
+SET_COMPOSE = "document.getElementById('compose-input').value = %s"
+COMPOSE_ENTER = ("document.getElementById('compose-input').dispatchEvent(new KeyboardEvent('keydown',"
+                 " {key: 'Enter', bubbles: true}))")
+RESEARCH_STOPS = ("['compose-stop-research', 'research-stop'].map(id =>"
+                  " getComputedStyle(document.getElementById(id)).display)")
 CLEAR_COMPOSE = ("(() => { const b = document.getElementById('compose-input');"
                  " b.value = ''; b.blur(); return document.activeElement.tagName; })()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
@@ -5816,8 +5851,8 @@ def main() -> int:
         # The turn's tool call sits in the thread between the question and the answer.
         thread = until(lambda: cdp.evaluate(TALK_THREAD),
                        lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)
-        if not thread or len(thread) < 3 or thread[-3] != {"role": "user"} \
-                or thread[-1] != {"role": "assistant"} or thread[-2].get("tool") != "research" \
+        if not thread or len(thread) < 3 or thread[-3].get("role") != "user" \
+                or thread[-1].get("role") != "assistant" or thread[-2].get("tool") != "research" \
                 or "extended" not in thread[-2].get("args", "") \
                 or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
             return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
@@ -6755,6 +6790,75 @@ def main() -> int:
                 ("a new step", "writing", True)]:
             return fail(f"the thinking did not carry on over a reload: {thoughts}")
         print("ok reload    a turn's tools survive a reload mid-turn, each drawn once", flush=True)
+        # Its own scope: main()'s names run on for thousands of lines past this leg.
+        def stop_leg():
+            # The same reply is still open: Send has become Stop, from the snapshot alone.
+            button = until(lambda: cdp.evaluate(SEND_LABEL), lambda v: v == "Stop", 5)
+            if button != "Stop":
+                return fail(f"a reload during a reply did not show Stop: {button!r}")
+            # Enter submits with no button: it must neither send nor stop nor lose the text.
+            cdp.evaluate(SET_COMPOSE % json.dumps("typed during the reply"))
+            cdp.evaluate(COMPOSE_ENTER)
+            typed = until(lambda: cdp.evaluate(COMPOSE_VALUE), lambda v: v != "typed during the reply", 1)
+            if typed != "typed during the reply" or "chat.stop" in page_frames[-1]:
+                return fail(f"Enter during a reply acted on the turn: {typed!r}, {page_frames[-1][-4:]}")
+            known = len(chat_frames)
+            cdp.evaluate(PRESS_SEND)
+            ended = until(lambda: cdp.evaluate(TALK_THREAD), lambda t: any(r.get("stopped") for r in t), 5)
+            if "chat.stop" not in page_frames[-1] or len(chat_frames) != known:
+                return fail(f"pressing Stop did not send chat.stop alone: {page_frames[-1][-4:]}")
+            bubbles = [r for r in ended or [] if r.get("stopped")]
+            tools = [r for r in ended or [] if r.get("tool") == "research"]
+            if len(bubbles) != 1 or "stopped" in bubbles[0]["text"] or tools[-1]["state"] != "stopped":
+                return fail(f"the stopped reply did not read as stopped: {ended}")
+            button = until(lambda: cdp.evaluate(SEND_LABEL), lambda v: v == "Send", 5)
+            if button != "Send":
+                return fail(f"Stop stayed on the button after the turn ended: {button!r}")
+            # Nothing empty goes on to the model, in the page's history as in a snapshot's.
+            STOPPED_TURN.append(True)
+            def next_turn():
+                known = len(chat_frames)
+                cdp.evaluate(SET_COMPOSE % json.dumps("typed during the reply"))
+                cdp.evaluate(PRESS_SEND)
+                sent = until(lambda: chat_frames[known:], bool, 5)
+                return (sent or [{}])[-1].get("messages") or []
+            said = next_turn()
+            if not said or not all(m["content"] for m in said):
+                STOPPED_TURN.clear()
+                return fail(f"the turn after a stopped reply carried an empty message: {said}")
+            # The word and the row come back with the reply.
+            PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
+            # Only the snapshot leaves the running row last: the old page ends on its thinking row.
+            def reloaded(thread):
+                rows = [r for r in thread if r.get("tool")]
+                return any(r.get("stopped") for r in thread) and rows[-1]["state"] == "stopped"
+            back = until(lambda: cdp.evaluate(TALK_THREAD), reloaded, 30)
+            if not back or not reloaded(back):
+                STOPPED_TURN.clear()
+                return fail(f"a reload lost the stopped reply: {back}")
+            said = next_turn()
+            STOPPED_TURN.clear()
+            if not said or not all(m["content"] for m in said):
+                return fail(f"a reload brought an empty message back into the history: {said}")
+            # A research run outlives the turn that asked for it, so it has its own button on both pages.
+            send_frame(PAGE_SOCKET[0], researching_frame(True), mask=False)
+            shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: "none" not in v, 5)
+            if not shown or "none" in shown:
+                return fail(f"a running research did not show its stop buttons: {shown}")
+            cdp.evaluate("document.getElementById('compose-stop-research').click();"
+                         " document.getElementById('research-stop').click()")
+            pressed = until(lambda: page_frames[-1].count("research.stop"), lambda n: n == 2, 5)
+            if pressed != 2:
+                return fail(f"the stop research buttons sent {pressed} research.stop frames")
+            send_frame(PAGE_SOCKET[0], researching_frame(False), mask=False)
+            shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: v == ["none"] * 2, 5)
+            if shown != ["none"] * 2:
+                return fail(f"the stop research buttons outlived the run: {shown}")
+            print("ok stop      Stop cuts the turn, stays over a reload, Enter does not; research has its own",
+                  flush=True)
+        failed = stop_leg()
+        if failed is not None:
+            return failed
         # An app sending the same notice twice gets one row. A restarted
         # gateway's daemon counts ids from 1 again: its id 2 closing dims only
         # its own row, not the previous run's id 2 kept in the feed.

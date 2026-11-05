@@ -37,7 +37,7 @@ import { qs, GATEWAY, MAX_CHAT, $, el, model, applyPatch, tokensOf } from "./mod
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
-  msgNodes, transcriptReset, addBubble, appendBubble,
+  msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
   talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
@@ -176,10 +176,12 @@ function handle(ev) {
       renderStrip();
       renderPage();
       renderTrust();
+      stopControls();
       break;
     }
     case "STATE_DELTA":
       applyPatch(model.state, ev.delta);
+      stopControls();
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       renderPage();
@@ -188,7 +190,9 @@ function handle(ev) {
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,
       // never from whatever the client happened to send itself meanwhile.
-      model.chatMessages = (ev.messages || []).slice(-MAX_CHAT).map((m) => ({ role: m.role, content: m.content }));
+      // A reply stopped before its first word said nothing, so the next turn does not carry it.
+      model.chatMessages = (ev.messages || []).filter((m) => m.content).slice(-MAX_CHAT)
+        .map((m) => ({ role: m.role, content: m.content }));
       transcriptReset(ev.messages || []);
       break;
     case "ACTIVITY_SNAPSHOT":
@@ -270,10 +274,12 @@ function handle(ev) {
       // A reply that ended with no text stops showing its dots (style.css).
       bubble?.classList.add("ended");
       if (bubble && !ev.replay) {
-        model.chatMessages.push({
-          role: bubble.classList.contains("msg-user") ? "user" : "assistant",
-          content: bubble.textContent,
-        });
+        if (bubble.textContent) {
+          model.chatMessages.push({
+            role: bubble.classList.contains("msg-user") ? "user" : "assistant",
+            content: bubble.textContent,
+          });
+        }
         model.chatMessages.splice(0, model.chatMessages.length - MAX_CHAT);
         // The Talk list moves with each reply: the live talk takes its title and its place.
         if (!bubble.classList.contains("msg-user")) link.send({ type: "talk.list" });
@@ -313,6 +319,8 @@ function custom(ev) {
     approvalResolved(value, ev);
   } else if (ev.name === "talk.thinking") {
     thoughtWritten(value);
+  } else if (ev.name === "talk.stopped") {
+    replyStopped(value.id);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {

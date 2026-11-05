@@ -24,6 +24,7 @@ import logging
 import os
 import shlex
 import shutil
+import signal
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -105,6 +106,8 @@ async def _invoke(argv: list[str], timeout: float) -> dict:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # Its own session, so a stop reaches the agents and model calls it started.
+            start_new_session=True,
         )
     except FileNotFoundError as exc:
         raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
@@ -115,6 +118,11 @@ async def _invoke(argv: list[str], timeout: float) -> dict:
         with contextlib.suppress(ProcessLookupError):
             await proc.wait()
         raise ResearchError(f"research CLI timed out after {timeout:.0f}s") from None
+    except asyncio.CancelledError:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        await proc.wait()
+        raise
     stdout = out.decode(errors="replace").strip()
     try:
         parsed = json.loads(stdout) if stdout else None

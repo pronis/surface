@@ -28,6 +28,21 @@ export function talkReplyClosed(id) {
   thoughtDone();
 }
 
+/** The owner cut this turn: its bubble says so (style.css) and its running tools with it. */
+export function replyStopped(id) {
+  msgNodes.get(id)?.classList.add("stopped", "ended");
+  for (const row of toolNodes.values()) row.querySelector(".msg-tool-state").textContent = "stopped";
+  toolNodes.clear();
+  thoughtDone();
+}
+
+/** Read off the state, not off a press, so a reload or a second page keeps the same buttons. */
+export function stopControls() {
+  el.composeSend.textContent = model.state.chat_turn ? "Stop" : "Send";
+  el.composeStopResearch.hidden = !model.state.researching;
+  el.researchStop.hidden = !model.state.researching;
+}
+
 function thoughtDone() {
   if (!thinking) return;
   thinking.row.open = false;
@@ -99,7 +114,7 @@ export function transcriptReset(messages) {
   for (const m of messages) {
     for (const t of m.tools || []) {
       const running = t.result === null;
-      const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : "no result",
+      const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
         t.result || (running ? "" : "(no result)"));
       el.transcript.append(row);
       if (running && m.open) toolNodes.set(t.id, row);
@@ -111,6 +126,7 @@ export function transcriptReset(messages) {
     }
     const bubble = addBubble(m.id, m.role, m.content);
     if (m.open && m.role !== "user") openReply = bubble;
+    if (m.stopped) bubble.classList.add("stopped", "ended");
   }
 }
 
@@ -153,6 +169,11 @@ export function appendBubble(id, delta) {
     would double it up. */
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
+  if (model.state.chat_turn) {
+    // Enter is a submit with no button: during a reply it keeps what is typed and stops nothing.
+    if (e.submitter === el.composeSend) link.send({ type: "chat.stop" });
+    return;
+  }
   const text = el.composeInput.value.trim();
   if (!text || !link.isOpen()) return;
   // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,
@@ -169,6 +190,10 @@ export function fitInput() {
   box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
 }
 el.composeInput.addEventListener("input", fitInput);
+
+for (const button of [el.composeStopResearch, el.researchStop]) {
+  button.onclick = () => link.send({ type: "research.stop" });
+}
 
 /* A <textarea> inside a form never submits on Enter — the browser inserts a
    newline instead, so the Send button was the only way to send anything at

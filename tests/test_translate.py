@@ -139,7 +139,9 @@ def test_research_is_its_own_mode_and_outlives_the_turn_that_started_it():
     to `research` rather than idle while one is going.
     """
     t = Translator()
-    assert only(t.research(True), AG.STATE_DELTA)["delta"][0]["value"] == "research"
+    flag, mode = t.research(True)
+    assert flag["delta"] == [{"op": "add", "path": "/researching", "value": True}]
+    assert mode["delta"][0]["value"] == "research"
 
     # A turn during the run still reads thinking, and comes back to research.
     assert only(t.bus(bus("inference_start", model="qwen")), AG.STATE_DELTA)["delta"][0][
@@ -149,7 +151,7 @@ def test_research_is_its_own_mode_and_outlives_the_turn_that_started_it():
         "value"
     ] == "research"
 
-    assert only(t.research(False), AG.STATE_DELTA)["delta"][0]["value"] == "idle"
+    assert t.research(False)[-1]["delta"][0]["value"] == "idle"
 
 
 def test_a_tool_call_with_no_speech_puts_the_avatar_to_work():

@@ -26,6 +26,9 @@ from hai_surface.models import CLOUD_PREFIX
 logger = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 2.0
+#: Names a chat turn to the engine, for `/v1/chat/stop`.
+TURN_HEADER = "x-hai-turn"
+STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
 # hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
@@ -806,6 +809,24 @@ async def claude_frames(
     }
 
 
+async def chat_stop(
+    config: Config, turn: str, *, transport: httpx.AsyncBaseTransport | None = None
+) -> None:
+    """Tell the engine to stop the turn, then hai-context to cut its model call, in that
+    order: the engine reads the cut call as the stop it already knows of, not a failure."""
+    calls = [
+        (f"{config.openjarvis}/v1/chat/stop", config.openjarvis_key, {"turn": turn}),
+        (f"{llm.CONTEXT_URL}/v1/chat/stop", token_for(config.tokens, SURFACE), {}),
+    ]
+    async with httpx.AsyncClient(timeout=STOP_TIMEOUT_S, transport=transport) as client:
+        for url, token, body in calls:
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            try:
+                (await client.post(url, json=body, headers=headers)).raise_for_status()
+            except httpx.HTTPError as exc:
+                logger.warning("stop did not reach %s: %s", url, exc)
+
+
 async def chat_frames(
     config: Config, request: dict, *, agent: bool = False,
     transport: httpx.BaseTransport | None = None,
@@ -854,7 +875,9 @@ async def chat_frames(
     headers = {"Accept": "text/event-stream"}
     if config.openjarvis_key:
         headers["Authorization"] = f"Bearer {config.openjarvis_key}"
-    body = {k: v for k, v in request.items() if k != "type"}
+    if request.get("turn"):
+        headers[TURN_HEADER] = request["turn"]
+    body = {k: v for k, v in request.items() if k not in ("type", "turn")}
     body["stream"] = True
     # `model` is required by the engine's schema — without it every turn came
     # back 422 and the cockpit's compose box looked like it was sending nothing

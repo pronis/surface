@@ -577,6 +577,20 @@ class Translator:
             out.extend(self._mode(self._rest(), thread))
         return out
 
+    def flag(self, name: str, on: bool, thread_id: str | None = None) -> list[dict]:
+        """A fact of the box's a page must find on connect, so a reload keeps its buttons."""
+        return [event(AG.STATE_DELTA, thread_id or self.session_id,
+                      delta=[{"op": "add", "path": f"/{name}", "value": on}])]
+
+    def chat_stopped(self, thread_id: str | None = None) -> list[dict]:
+        """The turn was cut: no finish chunk will ever close its run."""
+        thread = thread_id or self.session_id
+        self._messages.clear()
+        run_id = self._runs.pop(thread, None)
+        out = [event(AG.RUN_FINISHED, thread, runId=run_id,
+                     result={"finish_reason": "stopped"})] if run_id else []
+        return out + self._mode(self._rest(), thread)
+
     def chat_start(self, message_id: str, thread_id: str | None = None) -> list[dict]:
         """A chat request began: the `chatcmpl-` id is the run id (Spec 1)."""
         thread = thread_id or self.session_id
@@ -600,6 +614,7 @@ class Translator:
         """
         self._researching = on
         thread = thread_id or self.session_id
+        flag = self.flag("researching", on, thread)
         if on:
-            return self._mode("research", thread)
-        return self._mode(self._rest(), thread)
+            return flag + self._mode("research", thread)
+        return flag + self._mode(self._rest(), thread)

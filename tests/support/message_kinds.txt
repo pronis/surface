@@ -6,6 +6,7 @@ calendars.remove
 cap
 chat
 chat.mode
+chat.stop
 coding.list
 coding.run
 compact
@@ -59,6 +60,7 @@ replay
 research.list
 research.read
 research.run
+research.stop
 sessions
 setup
 setup.apply

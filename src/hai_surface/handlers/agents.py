@@ -209,12 +209,21 @@ async def research_run(
     gw._research_task = asyncio.create_task(
         _run_research(gw, question, sources, where, selection, depth)
     )
+    gw._research_turn = gw._turn if client.principal != COCKPIT else None
     await gw.emit(
         gw.translator.research(True)
         + [event(AG.CUSTOM, gw.translator.session_id,
                  name="research.started",
                  value={"question": question, "where": where, "depth": depth or "normal"})]
     )
+
+
+@handles("research.stop")
+async def on_research_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    if gw._research_task is not None:
+        gw._research_task.cancel()
 
 
 async def _run_research(
@@ -232,6 +241,12 @@ async def _run_research(
         result = await research.run(
             question, sources=sources, where=where, selection=selection, depth=depth
         )
+    except asyncio.CancelledError:
+        await gw.emit(gw.translator.research(False) + [event(
+            AG.CUSTOM, gw.translator.session_id, name="research.error",
+            value={"error": "Stopped."},
+        )])
+        return
     except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
         logger.warning("research.run failed: %s", exc)
         failed = event(AG.CUSTOM, gw.translator.session_id,

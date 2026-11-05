@@ -31,6 +31,7 @@ from hai_surface.sources import (
     bus_events,
     chat_frames,
     chat_reasoning,
+    chat_stop,
     poll_approvals,
     poll_budget,
     poll_terminal_activity,
@@ -60,6 +61,7 @@ async def run(config: Config) -> None:
     gateway = Gateway(
         config,
         chat=functools.partial(chat_frames, config),
+        stop=functools.partial(chat_stop, config),
         approvals=functools.partial(resolve_approval, config),
         log=SessionLog(config.session_log, max_bytes=config.session_log_max_bytes),
     )

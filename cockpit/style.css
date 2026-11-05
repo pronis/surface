@@ -857,6 +857,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
 /* A reply is rendered Markdown (compose.js): its blocks space it, not the source's newlines. */
 .msg-assistant { align-self: flex-start; max-width: 92%; padding: 8px 12px; white-space: normal; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); line-height: 1.55; }
+/* Drawn, not written: the word must stay out of textContent, which is what the history sends. */
+.msg.stopped::after { content: "stopped"; display: block; color: var(--dim); font-size: var(--fs-2); }
 /* A reply not yet begun shows three dots filling in, never an empty box. Four
    steps a cycle: each step is a repaint, priced on WebKitGTK's CPU path. */
 .msg-assistant:empty:not(.ended)::before {

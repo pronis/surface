@@ -49,6 +49,13 @@ async def on_chat(
         client.turn.add_done_callback(gw._brief_tasks.discard)
 
 
+@handles("chat.stop")
+async def on_chat_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.stop_turn()
+
+
 @handles("approval")
 async def on_approval(
     gw, connection: ServerConnection, client: _Client, message: dict

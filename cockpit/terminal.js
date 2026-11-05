@@ -277,11 +277,11 @@
     // paste; plain Ctrl+V stays ^V, which is Claude Code's own key for
     // pasting an image out of the clipboard.
     //
-    // Ctrl+Enter is a new line rather than a send: xterm sends it as a plain
-    // CR, the same as Enter, so it goes out as a line feed (Ctrl+J), which
-    // Claude Code reads as a newline in any terminal.
+    // Ctrl+Enter and Shift+Enter are a new line rather than a send: xterm
+    // sends both as a plain CR, the same as Enter, so they go out as a line
+    // feed (Ctrl+J), which Claude Code and omp read as a newline in any terminal.
     term.attachCustomKeyEventHandler((event) => {
-      if (event.type === "keydown" && event.ctrlKey && !event.shiftKey && !event.altKey && event.key === "Enter") {
+      if (event.type === "keydown" && event.ctrlKey !== event.shiftKey && !event.altKey && event.key === "Enter") {
         sendOn(tab, { input: "\n" });
         event.preventDefault();
         return false;

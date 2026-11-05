@@ -72,6 +72,7 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <button id="terminal-save" hidden>save</button><button id="terminal-stop" hidden>stop</button>
 <span id="terminal-compact" hidden><button id="terminal-compact-on"></button>
 <input id="terminal-compact-k"></span>
+<label hidden><select id="terminal-ask-agent"></select></label><button id="terminal-max" hidden></button>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>
@@ -346,14 +347,15 @@ def main() -> int:
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V with an image on the clipboard: the program read that exact image")
 
-        # Ctrl+Enter is a new line, not a send: xterm alone sends it as CR.
-        before = fs_log.read_bytes()
-        run("xdotool", "key", "--clearmodifiers", "ctrl+Return")
-        got = until(lambda: len(fs_log.read_bytes()) > len(before) and fs_log.read_bytes(),
-                    5) or b""
-        typed = got[len(before):]
-        check(typed == b"\n",
-              f"Ctrl+Enter reached the program as a line feed, Claude Code's new line: {typed!r}")
+        # Either chord is a new line, not a send: xterm alone sends both as CR.
+        for chord in ("ctrl+Return", "shift+Return"):
+            before = fs_log.read_bytes()
+            run("xdotool", "key", "--clearmodifiers", chord)
+            got = until(lambda b=before: len(fs_log.read_bytes()) > len(b) and fs_log.read_bytes(),
+                        5) or b""
+            typed = got[len(before):]
+            check(typed == b"\n",
+                  f"{chord} reached the program as a line feed, Claude Code's new line: {typed!r}")
 
         # A middle click pastes, which the owner wants. WebKitGTK pastes the
         # clipboard there, not X's primary selection (measured 2026-09-21:

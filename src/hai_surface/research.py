@@ -47,8 +47,12 @@ MAX_SOURCES = 12
 #: needs a bound, not a call that waits forever for one CLI invocation.
 TIMEOUT_S = 600.0
 #: hai-research makes one model call per source, so a deeper run gets longer:
-#: the bound is the larger of `TIMEOUT_S` and this much per source asked for.
-PER_SOURCE_S = 120.0
+#: the bound is the larger of `TIMEOUT_S` and this much per source asked for. It is
+#: hai-research's longest wait for one model call (`synth.DEFAULT_TIMEOUT`, 240 s,
+#: and `HAI_RESEARCH_MODEL_TIMEOUT_S` when set), so a run whose every call is slow
+#: but inside that wait is not killed from here.
+PER_SOURCE_S = 240.0
+MODEL_TIMEOUT_ENV = "HAI_RESEARCH_MODEL_TIMEOUT_S"
 #: The places hai-research's `--where` knows, and the one it searches when the
 #: asker does not say (the CLI's own default too). `vault` is the owner's private
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
@@ -173,8 +177,12 @@ async def run(
     passes = len(where) if where else MOST_PLACES
     if depth == "extended":
         passes += MAX_ANGLES - 1
+    try:
+        per = float(os.environ[MODEL_TIMEOUT_ENV])
+    except (KeyError, ValueError):  # unset, or text the CLI itself will refuse
+        per = PER_SOURCE_S
     bound = timeout if timeout is not None else max(
-        TIMEOUT_S, PER_SOURCE_S * sources * passes + PER_SOURCE_S * (2 if depth == "extended" else 1)
+        TIMEOUT_S, per * sources * passes + per * (2 if depth == "extended" else 1)
     )
     tail = ["ask", "--max-sources", str(sources)]
     if where:  # none named: the CLI's selection picks the places

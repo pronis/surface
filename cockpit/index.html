@@ -161,6 +161,11 @@ try {
            Outside <main>, so it is never a GridStack item and needs no page
            entry to stay visible in every one of them. -->
       <span id="strip" class="strip"></span>
+      <!-- Reads the notice on the orange line, as a click on its Activity row
+           would. Here rather than at the line's end: the deck's place does not
+           move with the notice's length, so it can be clicked again and again. -->
+      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
+              aria-label="Mark the orange notice read">×</button>
       <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
       <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
     </span>

@@ -125,6 +125,21 @@ $("stream-read").addEventListener("click", () => {
   showTopNotice();
   if (keys.length) link.send({ type: "notification.open", keys });
 });
+/* One notice read, as its row clicked. Through the gateway (key only, so the
+   sending app is not clicked too): a reload of the page replays the feed, and
+   the replay of notification.seen is what keeps the row dim. */
+function readNotice(li) {
+  li.classList.add("seen");
+  showTopNotice();
+  if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
+  else if (li._key) link.send({ type: "notification.open", key: li._key });
+}
+// The × left of the track reads the orange line's notice; the next one takes the line.
+$("deck-read").onmousedown = (e) => e.preventDefault(); // never takes the focus out of a terminal
+$("deck-read").addEventListener("click", () => {
+  const li = el.dockSay._row;
+  if (li && el.dockSay.classList.contains("notice") && !li.classList.contains("seen")) readNotice(li);
+});
 document.addEventListener("hai:layout", (e) => {
   if (!e.detail.current) return;
   streamPage = e.detail.current.id;
@@ -209,15 +224,8 @@ export function setPreview(li, v) {
 el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
   if (!li || e.detail > 1 || String(getSelection())) return;
-  // A notice clicked is read. Through the gateway (key only, so the sending app is
-  // not clicked too): a reload of the page replays the feed, and the replay
-  // of notification.seen is what keeps the row dim.
-  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
-    li.classList.add("seen");
-    showTopNotice();
-    if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
-    else if (li._key) link.send({ type: "notification.open", key: li._key });
-  }
+  // A notice clicked is read.
+  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) readNotice(li);
   // One row open at a time: opening this one closes the last.
   for (const other of el.stream.querySelectorAll(".row.open")) {
     if (other !== li) { other.classList.remove("open"); setPreview(other, other._full); }

@@ -225,6 +225,14 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
+/* Reads the orange line's notice (stream.js); there only while the line shows one. */
+.deck-read {
+  display: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0;
+  border: 1px solid rgba(var(--amber), .5); border-radius: 50%; background: none;
+  color: var(--warn); font-size: 13px; line-height: 1; cursor: pointer;
+}
+header:has(.dock-say.notice) .deck-read { display: flex; }
+.deck-read:hover { background: rgba(var(--amber), .15); }
 .deck-volume { width: 72px; height: 12px; margin: 0; accent-color: rgb(var(--teal)); }
 /* The browser held the music back until a click: the button says so. */
 .head-controls:has(.head-deck.ask) .head-btn.music { animation: ask 1.6s ease-in-out infinite; }
@@ -327,14 +335,15 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   margin-top: -12px; height: calc(var(--fs-1) * 1.35);
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
-     deck's 36px inset, its 200px track, gap and 72px slider, plus 12px air, less
-     the header's own 16px padding — so the ellipsis cuts before it. */
-  padding-right: calc(77px + 36px + 200px + 8px + 72px + 12px - 16px);
+     deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and
+     72px slider, plus 12px air, less the header's own 16px padding — so the
+     ellipsis cuts before it. */
+  padding-right: calc(77px + 36px + 16px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 /* The impaired strip rides the deck's line too (left of the track): the lines
    stop short of its widest as well while it shows. */
 header:has(.strip:not(:empty)) .dock-lines {
-  padding-right: calc(77px + 36px + 360px + 8px + 200px + 8px + 72px + 12px - 16px);
+  padding-right: calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 /* The face's own width, whatever the label under it says: a column as wide as
    "WORKING" moved the face left, and the tailnet dots with it onto the volume

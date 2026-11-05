@@ -3428,6 +3428,27 @@ def main() -> int:
         if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
             return fail(f"a quiet notice popped up or took the top line, or lost its row: "
                         f"row={row} {after}")
+        # The × left of the track reads the notice on the orange line, by key, as a
+        # click on its row would; with nothing left for the line it goes away.
+        cross = ("(() => { const b = document.getElementById('deck-read'),"
+                 " r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                 " return {shown: b.checkVisibility(), x, y,"
+                 " hit: document.elementFromPoint(x, y) === b}; })()")
+        spot = cdp.evaluate(cross)
+        if not spot or not spot["shown"] or not spot["hit"]:
+            return fail(f"the orange line's × is hidden or covered: {spot}")
+        shot.with_name("cockpit-notice-cross.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        sent = len(notice_opens)
+        cdp.click(spot["x"], spot["y"])
+        until(lambda: len(notice_opens) > sent, bool, 5)
+        loud_seen = cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                                 ".find((r) => r._line?.includes('Loud')).classList.contains('seen')")
+        said = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: "Loud" not in t, 5)
+        if (not loud_seen or len(notice_opens) != sent + 1 or not notice_opens[-1].get("key")
+                or "Loud" in said or cdp.evaluate(cross)["shown"] != bool(said)):
+            return fail(f"the × did not read the orange line's notice: seen={loud_seen} "
+                        f"said={said!r} {notice_opens[sent:]}")
         # Notices from one sender are one row, newest first, until that row is
         # seen: Sal three times, Xav once, Sal again is two rows, not five.
         for who, body in (("Sal", "a"), ("Sal", "b"), ("Sal", "c"), ("Xav", "x"), ("Sal", "d")):

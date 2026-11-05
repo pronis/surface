@@ -157,6 +157,22 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     return gw.talk_listing(client)
 
 
+async def note_talk(gw, talk_id: str, text: str) -> None:
+    """A line in a talk that is not a message: the page draws it, the model never sees it,
+    since a turn carries the roles the page keeps. The talk may no longer be the live one."""
+    if talk_id == gw._talk_id:
+        await gw.emit([event(AG.CUSTOM, gw.translator.session_id, name="talk.note",
+                             value={"text": text})])
+        _save_talk(gw)
+        return
+    try:
+        # In the loop, for `_save_talk`'s reason and so opening this talk cannot land between
+        # the read and the write and lose the note on its next save.
+        talks.save(talk_id, [*talks.load(talk_id)["messages"], {"role": "note", "content": text}])
+    except (OSError, ValueError, KeyError) as exc:  # thrown away since: nothing to mark
+        logger.warning("talk %s took no note: %s", talk_id, exc)
+
+
 def _save_talk(gw) -> None:
     # In the loop, not a thread: one small file, and awaiting here would let
     # the turn's speaker task run ahead of `run_chat` returning.

@@ -38,7 +38,7 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading,
+  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -193,7 +193,8 @@ function handle(ev) {
       // The truth on connect (and reconnect): resume the transcript from here,
       // never from whatever the client happened to send itself meanwhile.
       // A reply stopped before its first word said nothing, so the next turn does not carry it.
-      model.chatMessages = (ev.messages || []).filter((m) => m.content).slice(-MAX_CHAT)
+      // A note is for the owner, not the model.
+      model.chatMessages = (ev.messages || []).filter((m) => m.content && m.role !== "note").slice(-MAX_CHAT)
         .map((m) => ({ role: m.role, content: m.content }));
       transcriptReset(ev.messages || []);
       break;
@@ -321,6 +322,8 @@ function custom(ev) {
     approvalResolved(value, ev);
   } else if (ev.name === "talk.thinking") {
     thoughtWritten(value);
+  } else if (ev.name === "talk.note") {
+    noteAdded(value.text);
   } else if (ev.name === "talk.reading") {
     modelReading(value.reading);
   } else if (ev.name === "talk.stopped") {

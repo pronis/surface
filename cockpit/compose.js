@@ -126,6 +126,10 @@ export function drawThread(box, messages) {
     return;
   }
   for (const m of messages) {
+    if (m.role === "note") {
+      box.append(node("p", "msg-note", m.content));
+      continue;
+    }
     for (const t of m.tools || []) {
       const running = t.result === null;
       const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
@@ -173,6 +177,12 @@ export function appendBubble(id, delta) {
   const bubble = msgNodes.get(id);
   if (!bubble) return;
   fill(bubble, (replySource.get(bubble) ?? bubble.textContent) + delta);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+/** A research run's end, in the talk that started it. Not a message: the model's history leaves it out. */
+export function noteAdded(text) {
+  el.transcript.append(node("p", "msg-note", text));
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 

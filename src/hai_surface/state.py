@@ -106,6 +106,8 @@ class SurfaceState:
                 row["result"] = ev.get("content") or ""
         elif type_ == AG.CUSTOM and ev.get("name") == "talk.thinking":
             self._think(ev.get("value") or {})
+        elif type_ == AG.CUSTOM and ev.get("name") == "talk.note":
+            self._append({"role": "note", "content": (ev.get("value") or {}).get("text", "")})
         elif type_ == AG.CUSTOM and ev.get("name") == "talk.stopped":
             reply = self._open.get((ev.get("value") or {}).get("id"))
             if reply is not None:

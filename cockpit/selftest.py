@@ -1031,6 +1031,7 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
        result: n.querySelector('.msg-tool-result').textContent,
        open: n.open}
     : {role: n.classList.contains('msg-user') ? 'user' : 'assistant',
+       note: n.classList.contains('msg-note'),
        stopped: n.classList.contains('stopped'), text: n.textContent})"""
 
 
@@ -1244,7 +1245,9 @@ class Handler(BaseHTTPRequestHandler):
                        event(AG.CUSTOM, translator.session_id, name="talk.stopped",
                              value={"id": "reply-stopped"}),
                        event(AG.TEXT_MESSAGE_END, translator.session_id,
-                             messageId="reply-stopped")]:
+                             messageId="reply-stopped"),
+                       event(AG.CUSTOM, translator.session_id, name="talk.note",
+                             value={"text": "Research failed: timed out"})]:
                 state.apply(ev)
         out = state.snapshot(translator.session_id) + replayed
         if MID_TURN:
@@ -6840,6 +6843,18 @@ def main() -> int:
             if not said or not all(m["content"] for m in said):
                 STOPPED_TURN.clear()
                 return fail(f"the turn after a stopped reply carried an empty message: {said}")
+            # A research run's end draws in the talk, never in what the model is sent.
+            send_frame(PAGE_SOCKET[0], json.dumps({"type": AG.CUSTOM, "name": "talk.note",
+                                                   "value": {"text": "Research failed: timed out"}}).encode(),
+                       mask=False)
+            noted = until(lambda: cdp.evaluate(TALK_THREAD), lambda t: any(r.get("note") for r in t), 5)
+            if not noted or not any(r.get("note") and "timed out" in r["text"] for r in noted):
+                STOPPED_TURN.clear()
+                return fail(f"a talk note did not draw: {noted}")
+            said = next_turn()
+            if not said or any("timed out" in m["content"] for m in said):
+                STOPPED_TURN.clear()
+                return fail(f"a talk note went to the model: {said}")
             # The word and the row come back with the reply.
             PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
             # Only the snapshot leaves the running row last: the old page ends on its thinking row.
@@ -6850,10 +6865,13 @@ def main() -> int:
             if not back or not reloaded(back):
                 STOPPED_TURN.clear()
                 return fail(f"a reload lost the stopped reply: {back}")
+            if not any(r.get("note") for r in back):
+                STOPPED_TURN.clear()
+                return fail(f"a reload lost the talk note: {back}")
             said = next_turn()
             STOPPED_TURN.clear()
-            if not said or not all(m["content"] for m in said):
-                return fail(f"a reload brought an empty message back into the history: {said}")
+            if not said or not all(m["content"] and "timed out" not in m["content"] for m in said):
+                return fail(f"a reload brought an empty message or a note into the history: {said}")
             # A research run outlives the turn that asked for it, so it has its own button on both pages.
             send_frame(PAGE_SOCKET[0], researching_frame(True), mask=False)
             shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: "none" not in v, 5)

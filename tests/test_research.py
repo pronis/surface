@@ -122,7 +122,25 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     per = research.PER_SOURCE_S
     # Each place is a pass over the sources, and the presentation step is one more call;
     # extended reads the web once per angle (at most 4) and splits them in one more call.
-    assert bounds == [research.TIMEOUT_S, 12 * per + per, 36 * per + per, 5.0, 48 * per + 2 * per]
+    assert bounds == [3 * per + per, 12 * per + per, 36 * per + per, 5.0, 48 * per + 2 * per]
+    # One slow call per source and the presentation, each at hai-research's longest wait
+    # (240 s): the first run's bound covers them, which 600 s did not.
+    assert per >= 240 and bounds[0] >= 4 * 240
+
+
+async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
+    bounds = []
+
+    async def invoke(argv, timeout):
+        bounds.append(timeout)
+        return {}
+
+    monkeypatch.setattr(research, "_invoke", invoke)
+    monkeypatch.setenv("HAI_RESEARCH_MODEL_TIMEOUT_S", "400")
+    await research.run("q")
+    monkeypatch.setenv("HAI_RESEARCH_MODEL_TIMEOUT_S", "soon")
+    await research.run("q")
+    assert bounds == [4 * 400.0, 4 * research.PER_SOURCE_S]
 
 
 async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():

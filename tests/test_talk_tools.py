@@ -62,6 +62,15 @@ def thinking(exchange, delta):
     return {"type": "chat_reasoning", "data": {"exchange": exchange, "delta": delta}}
 
 
+def test_how_far_the_model_has_read_is_not_kept_with_the_reply():
+    state, translator = SurfaceState(), Translator(THREAD)
+    open_reply(state)
+    events = translator.bus({"type": "chat_reasoning", "data": {"exchange": 7, "reading": 38}})
+    assert [(e["name"], e["value"]["reading"]) for e in events] == [("talk.reading", 38)]
+    apply(state, events)
+    assert "tools" not in in_snapshot(state)[0]
+
+
 def test_each_model_call_writes_one_thinking_row_above_its_tool():
     state, translator = SurfaceState(), Translator(THREAD)
     open_reply(state)

@@ -867,6 +867,8 @@ button[disabled] { cursor: default; opacity: .5; }
   color: var(--dim); animation: reply-dots 1.2s steps(4, end) infinite;
 }
 @keyframes reply-dots { from { width: 0; } to { width: 4ch; } }
+/* Drawn for the same reason as stopped: the history must not carry it. */
+.msg-assistant:empty:not(.ended)[data-reading]::before { content: attr(data-reading); width: auto; animation: none; }
 .msg-assistant > :first-child { margin-top: 0; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }

@@ -38,7 +38,7 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten,
+  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -321,6 +321,8 @@ function custom(ev) {
     approvalResolved(value, ev);
   } else if (ev.name === "talk.thinking") {
     thoughtWritten(value);
+  } else if (ev.name === "talk.reading") {
+    modelReading(value.reading);
   } else if (ev.name === "talk.stopped") {
     replyStopped(value.id);
   } else if (ev.name === "security.event") {

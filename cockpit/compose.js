@@ -60,7 +60,15 @@ function toolRow(name, args, state, result) {
   return row;
 }
 
+/** Before the first word the bubble only has its dots: a long prompt takes a minute to read. */
+export function modelReading(percent) {
+  if (!openReply) return;
+  if (percent < 100) openReply.dataset.reading = `Reading the conversation… ${percent}%`;
+  else delete openReply.dataset.reading;
+}
+
 function placeRow(row) {
+  delete openReply.dataset.reading;
   if (openReply.isConnected && !openReply.textContent) el.transcript.insertBefore(row, openReply);
   else el.transcript.append(row);
   el.transcript.scrollTop = el.transcript.scrollHeight;

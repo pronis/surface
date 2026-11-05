@@ -6891,6 +6891,18 @@ def main() -> int:
                 return {"type": kind, "threadId": "thread-selftest", "messageId": "reply-view", **fields}
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST}, flag(True),
                  reply_frame("TEXT_MESSAGE_START", role="assistant"))
+            drawn = ("getComputedStyle([...document.querySelectorAll('#transcript .msg-assistant')].at(-1),"
+                     " '::before').content")
+            reading = {"type": "CUSTOM", "name": "talk.reading", "value": {"exchange": 9, "reading": 38}}
+            until(lambda: cdp.evaluate(drawn), lambda c: "..." in c, 5)
+            live(reading)
+            said = until(lambda: cdp.evaluate(drawn), lambda c: "38%" in c, 5)
+            if not said or "38%" not in said:
+                return fail(f"the bubble did not say the model is reading: {said}")
+            live({**reading, "value": {"exchange": 9, "reading": 100}})
+            said = until(lambda: cdp.evaluate(drawn), lambda c: "%" not in c, 5)
+            if said is None or "%" in said:
+                return fail(f"the reading status outlived the read: {said}")
             TALK_ANSWERING.append(True)
             del TALK_ASKS[:]
             until(lambda: cdp.evaluate(f"{rows}.length"), lambda n: n >= 2, 5)

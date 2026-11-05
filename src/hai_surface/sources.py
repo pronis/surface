@@ -89,6 +89,31 @@ async def bus_events(config: Config) -> AsyncIterator[dict]:
         await asyncio.sleep(RECONNECT_DELAY)
 
 
+async def chat_reasoning(
+    config: Config, *, transport: httpx.AsyncBaseTransport | None = None
+) -> AsyncIterator[dict]:
+    """hai-context's reasoning of the chat lane as it is written, reconnecting forever.
+
+    Only the cockpit's backend may read it. A reconnect loses what was written meanwhile:
+    it shows the model working, and the reply does not depend on it.
+    """
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    url = f"{llm.CONTEXT_URL}/v1/chat/reasoning"
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=None, transport=transport) as client:
+                async with client.stream("GET", url, headers=headers) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if line.startswith("data:"):
+                            yield {"type": "chat_reasoning", "data": json.loads(line[5:])}
+        except asyncio.CancelledError:
+            raise
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.info("reasoning stream down (%s); retrying", exc)
+        await asyncio.sleep(RECONNECT_DELAY)
+
+
 async def poll_approvals(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:

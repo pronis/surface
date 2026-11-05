@@ -56,3 +56,34 @@ def test_a_tool_outside_a_reply_belongs_to_no_message():
     state.apply(event(AG.TEXT_MESSAGE_START, THREAD, messageId="user-1", role="user"))
     apply(state, translator.bus(START) + translator.bus(END))
     assert "tools" not in in_snapshot(state)[0]
+
+
+def thinking(exchange, delta):
+    return {"type": "chat_reasoning", "data": {"exchange": exchange, "delta": delta}}
+
+
+def test_each_model_call_writes_one_thinking_row_above_its_tool():
+    state, translator = SurfaceState(), Translator(THREAD)
+    open_reply(state)
+    apply(state, translator.bus(thinking(7, "first ")) + translator.bus(thinking(7, "thought"))
+          + translator.bus(START) + translator.bus(END) + translator.bus(thinking(8, "second")))
+    rows = in_snapshot(state)[0]["tools"]
+    assert [(t.get("kind"), t["name"], t["result"]) for t in rows] == [
+        ("thinking", "thinking", "first thought"),
+        (None, "research", "found it"),
+        ("thinking", "thinking", "second"),
+    ]
+
+
+def test_thinking_with_no_reply_open_belongs_to_no_message():
+    state, translator = SurfaceState(), Translator(THREAD)
+    state.apply(event(AG.TEXT_MESSAGE_START, THREAD, messageId="user-1", role="user"))
+    apply(state, translator.bus(thinking(7, "stray")))
+    assert "tools" not in in_snapshot(state)[0]
+
+
+def test_thinking_is_not_replayed_to_a_page_that_has_it_in_the_snapshot():
+    state, translator = SurfaceState(), Translator(THREAD)
+    open_reply(state)
+    apply(state, translator.bus(thinking(7, "once")))
+    assert state.feed == []

@@ -90,8 +90,7 @@ class SurfaceState:
         elif type_ == AG.TOOL_CALL_START:
             # The tools run while the reply is open, and the bus names no run: the open
             # reply is the turn that called them, and they stay on it in the talk file.
-            reply = next((m for m in reversed(self._open.values())
-                          if m["role"] == "assistant"), None)
+            reply = self._open_reply()
             if reply is not None:
                 row = {"id": ev.get("toolCallId"), "name": ev.get("toolCallName"),
                        "args": "", "result": None}
@@ -105,6 +104,23 @@ class SurfaceState:
             row = self._running.pop(ev.get("toolCallId"), None)
             if row is not None:
                 row["result"] = ev.get("content") or ""
+        elif type_ == AG.CUSTOM and ev.get("name") == "talk.thinking":
+            self._think(ev.get("value") or {})
+
+    def _open_reply(self) -> dict | None:
+        return next((m for m in reversed(self._open.values()) if m["role"] == "assistant"), None)
+
+    def _think(self, value: dict) -> None:
+        """One model call's reasoning is one row, written into as it arrives."""
+        reply = self._open_reply()
+        if reply is None:
+            return
+        rows = reply.setdefault("tools", [])
+        row_id = f"thinking-{value.get('exchange')}"
+        if not rows or rows[-1]["id"] != row_id:
+            rows.append({"id": row_id, "kind": "thinking", "name": "thinking", "args": "",
+                         "result": ""})
+        rows[-1]["result"] += value.get("delta") or ""
 
     def save_feed(self, path: Path) -> None:
         tmp = path.with_suffix(".tmp")

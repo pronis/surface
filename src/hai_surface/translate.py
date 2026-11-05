@@ -258,6 +258,8 @@ class Translator:
             return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
         if name in ("approval_requested", "approval_resolved"):
             return self._approval(name, thread, data)
+        if name == "chat_reasoning":
+            return [event(AG.CUSTOM, thread, name="talk.thinking", value=dict(data))]
         if name == "notification":
             # Display only (V2-5a): every notification the surface receives
             # rides straight through, never suppressed; `importance` only

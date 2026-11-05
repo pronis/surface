@@ -1009,13 +1009,20 @@ TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
     "result": "Researching 'hello hai' in the places it matches."}}
 #: Set by the reload leg: the next connection attaches in the middle of a Talk turn.
 MID_TURN: list[bool] = []
+
+
+def reasoning(delta: str, exchange: int = 7) -> dict:
+    return {"type": "chat_reasoning", "data": {"exchange": exchange, "delta": delta}}
+
+
 # Every node of the Talk thread in order: a bubble's role, or a tool row's name and state.
 TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
   n.classList.contains('msg-tool')
     ? {tool: n.querySelector('.msg-tool-name').textContent,
        args: n.querySelector('.msg-tool-args').textContent,
        state: n.querySelector('.msg-tool-state').textContent,
-       result: n.querySelector('.msg-tool-result').textContent}
+       result: n.querySelector('.msg-tool-result').textContent,
+       open: n.open}
     : {role: n.classList.contains('msg-user') ? 'user' : 'assistant'})"""
 
 
@@ -1217,10 +1224,14 @@ class Handler(BaseHTTPRequestHandler):
             for ev in [event(AG.TEXT_MESSAGE_START, translator.session_id,
                              messageId="reply-open", role="assistant"),
                        *translator.bus(TOOL_CALL_START_BUS), *translator.bus(TOOL_CALL_END_BUS),
-                       *translator.bus(TOOL_CALL_START_BUS)]:
+                       *translator.bus(TOOL_CALL_START_BUS),
+                       *translator.bus(reasoning("the page reloads "))]:
                 state.apply(ev)
             replayed = [{**ev, "replay": True} for ev in state.feed]
         out = state.snapshot(translator.session_id) + replayed
+        if MID_TURN:
+            # Before FRAMES: any tool they start closes the row being written.
+            out.extend(translator.bus(reasoning("in mid thought")))
         for name, data in FRAMES:
             out.extend(translator.named(name, data))
         # PAGE_FORMAT.md: the data model arrives as an ordinary STATE_DELTA (the
@@ -1233,6 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
         if MID_TURN:
             # What the turn does after the attach: the running tool ends, a new one starts.
             out.extend(translator.bus(TOOL_CALL_END_BUS) + translator.bus(TOOL_CALL_START_BUS))
+            out.extend(translator.bus(reasoning("a new step", 8)))
         for ev in out:
             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
         # R8: a fake stand-in for the gateway's session log — one session, the
@@ -6730,6 +6742,14 @@ def main() -> int:
         if [r["state"] for r in rows or []] != ["done", "done", "running"] \
                 or rows[0]["args"].count("extended") != 1 or "Researching" not in rows[0]["result"]:
             return fail(f"a reload mid-turn lost or doubled the tool lines: {rows}")
+        # The reasoning the snapshot brought goes on being written into the same row.
+        thoughts = until(lambda: [r for r in cdp.evaluate(TALK_THREAD)
+                                  if r.get("tool") == "thinking"],
+                         lambda t: len(t) >= 2, 10)
+        if [(r["result"], r["state"], r["open"]) for r in thoughts or []] != [
+                ("the page reloads in mid thought", "done", False),
+                ("a new step", "writing", True)]:
+            return fail(f"the thinking did not carry on over a reload: {thoughts}")
         print("ok reload    a turn's tools survive a reload mid-turn, each drawn once", flush=True)
         # An app sending the same notice twice gets one row. A restarted
         # gateway's daemon counts ids from 1 again: its id 2 closing dims only

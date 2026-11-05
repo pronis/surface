@@ -16,6 +16,7 @@ export const msgNodes = new Map(); // messageId -> the <div class="msg"> it fill
 // events would need the chat run's id to tell them apart.
 const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">, while it runs
 let openReply = null; // the assistant bubble still being written
+let thinking = null; // { id, row }: the reasoning being written, open until the step ends
 
 /** The assistant bubble opens before the agent's tools run: they go above it. */
 export function talkReplyOpened(id) {
@@ -24,6 +25,14 @@ export function talkReplyOpened(id) {
 
 export function talkReplyClosed(id) {
   if (openReply === msgNodes.get(id)) openReply = null;
+  thoughtDone();
+}
+
+function thoughtDone() {
+  if (!thinking) return;
+  thinking.row.open = false;
+  thinking.row.querySelector(".msg-tool-state").textContent = "done";
+  thinking = null;
 }
 
 function toolRow(name, args, state, result) {
@@ -35,12 +44,32 @@ function toolRow(name, args, state, result) {
   return row;
 }
 
-export function toolCallStarted(id, name) {
-  if (!openReply) return;
-  const row = toolRow(name, "", "running", "");
+function placeRow(row) {
   if (openReply.isConnected && !openReply.textContent) el.transcript.insertBefore(row, openReply);
   else el.transcript.append(row);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+export function toolCallStarted(id, name) {
+  if (!openReply) return;
+  thoughtDone();
+  const row = toolRow(name, "", "running", "");
+  placeRow(row);
   toolNodes.set(id, row);
+}
+
+/** One model call's reasoning: `id` is its exchange, a new one closes the last. */
+export function thoughtWritten(value) {
+  if (!openReply) return;
+  const id = "thinking-" + value.exchange;
+  if (thinking?.id !== id) {
+    thoughtDone();
+    const row = toolRow("thinking", "", "writing", "");
+    row.open = true;
+    placeRow(row);
+    thinking = { id, row };
+  }
+  thinking.row.querySelector(".msg-tool-result").textContent += value.delta || "";
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
@@ -61,6 +90,7 @@ export function transcriptReset(messages) {
   msgNodes.clear();
   toolNodes.clear();
   openReply = null;
+  thinking = null;
   el.transcript.replaceChildren();
   if (!messages.length) {
     el.transcript.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
@@ -73,6 +103,11 @@ export function transcriptReset(messages) {
         t.result || (running ? "" : "(no result)"));
       el.transcript.append(row);
       if (running && m.open) toolNodes.set(t.id, row);
+      if (t.kind === "thinking" && m.open && t === m.tools.at(-1)) {
+        row.open = true;
+        row.querySelector(".msg-tool-state").textContent = "writing";
+        thinking = { id: t.id, row };
+      }
     }
     const bubble = addBubble(m.id, m.role, m.content);
     if (m.open && m.role !== "user") openReply = bubble;

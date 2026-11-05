@@ -108,8 +108,13 @@ export function transcriptReset(messages) {
   openReply = null;
   thinking = null;
   el.transcript.replaceChildren();
+  drawThread(el.transcript, messages);
+}
+
+/** `box` is the live transcript, or talk.js's read-only view, which holds no open message. */
+export function drawThread(box, messages) {
   if (!messages.length) {
-    el.transcript.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
+    box.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
     return;
   }
   for (const m of messages) {
@@ -117,7 +122,7 @@ export function transcriptReset(messages) {
       const running = t.result === null;
       const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
         t.result || (running ? "" : "(no result)"));
-      el.transcript.append(row);
+      box.append(row);
       if (running && m.open) toolNodes.set(t.id, row);
       if (t.kind === "thinking" && m.open && t === m.tools.at(-1)) {
         row.open = true;
@@ -125,7 +130,7 @@ export function transcriptReset(messages) {
         thinking = { id: t.id, row };
       }
     }
-    const bubble = addBubble(m.id, m.role, m.content);
+    const bubble = addBubble(box === el.transcript ? m.id : null, m.role, m.content, box);
     if (m.open && m.role !== "user") openReply = bubble;
     if (m.stopped) bubble.classList.add("stopped", "ended");
   }
@@ -145,14 +150,14 @@ function fill(bubble, text) {
   renderMarkdown(bubble, text);
 }
 
-export function addBubble(id, role, text) {
-  const empty = el.transcript.querySelector(".empty");
+export function addBubble(id, role, text, box = el.transcript) {
+  const empty = box.querySelector(".empty");
   if (empty) empty.remove();
   const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"));
   fill(bubble, text || "");
-  el.transcript.append(bubble);
+  box.append(bubble);
   if (id) msgNodes.set(id, bubble);
-  el.transcript.scrollTop = el.transcript.scrollHeight;
+  box.scrollTop = box.scrollHeight;
   return bubble;
 }
 
@@ -175,6 +180,8 @@ el.composeForm.onsubmit = (e) => {
     if (e.submitter === el.composeSend) link.send({ type: "chat.stop" });
     return;
   }
+  // The answer just ended and the talk on screen is not live yet: this would land in the other.
+  if (model.viewing) return;
   const text = el.composeInput.value.trim();
   if (!text || !link.isOpen()) return;
   // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,

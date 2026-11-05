@@ -10,10 +10,15 @@
      -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
      -> {"type":"talk.open","id":...}  <- the same two
      -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash
-   A refusal (a reply still streaming, a coding agent's token) is talk.list
-   carrying {error}. Titles are the owner's own words, so like research.js
-   nothing here uses innerHTML. */
+   During an answer talk.open changes nothing live: the reply is talk.list carrying
+   {view:{id,messages}} for this page alone, drawn beside the live transcript, which goes on
+   filling behind it. When the answer ends the page opens that talk for real, so Send
+   always lands in the talk on screen. A refusal (a new talk during a reply, a coding
+   agent's token) is talk.list carrying {error}. Titles are the owner's own words, so
+   like research.js nothing here uses innerHTML. */
 
+import { drawThread } from "./compose.js";
+import { el, model } from "./model.js";
 import { shortWhen } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +31,9 @@ const node = (tag, cls, text) => {
 };
 
 let send = null;
+let shown = null; // the last listing
+let leaving = false; // the answer ended and the talk on screen was asked to become live
+let turning = false; // the last chat_turn seen
 
 function ask(message) {
   $("talk-status").textContent = send(message) ? "" : "The gateway is not connected.";
@@ -36,13 +44,59 @@ export function initTalk(sendMessage) {
   $("talk-new").addEventListener("click", () => ask({ type: "talk.new" }));
 }
 
+function view(id, messages) {
+  model.viewing = id;
+  leaving = false;
+  const box = $("talk-view");
+  box.replaceChildren();
+  drawThread(box, messages);
+  box.hidden = false;
+  el.transcript.hidden = true;
+  box.scrollTop = box.scrollHeight;
+}
+
+function viewClosed() {
+  model.viewing = null;
+  leaving = false;
+  $("talk-view").hidden = true;
+  el.transcript.hidden = false;
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+function goLive() {
+  if (!model.viewing || leaving || model.state.chat_turn) return;
+  leaving = true;
+  ask({ type: "talk.open", id: model.viewing });
+}
+
+/** Read off the state with stopControls, so a reload keeps it. */
+export function talkTurn() {
+  const now = Boolean(model.state.chat_turn);
+  if (now === turning) return;
+  turning = now;
+  if (shown) drawList();
+  goLive();
+}
+
 export function talkList(value) {
-  const list = $("talk-list");
   if (value && value.error) {
+    if (leaving) viewClosed();
     $("talk-status").textContent = value.error;
     return;
   }
-  $("talk-status").textContent = "";
+  if (value?.view) view(value.view.id, value.view.messages);
+  else if (leaving && value?.current === model.viewing) viewClosed();
+  shown = value;
+  drawList();
+  goLive();
+}
+
+function drawList() {
+  const value = shown;
+  const onScreen = model.viewing || value?.current;
+  const list = $("talk-list");
+  $("talk-status").textContent = model.viewing
+    ? "Reading. The answer goes on; this talk takes over when it ends." : "";
   const talks = (value && value.talks) || [];
   list.replaceChildren();
   if (!talks.length) {
@@ -52,21 +106,31 @@ export function talkList(value) {
   for (const talk of talks) {
     const row = node("button", "session");
     row.type = "button";
-    row.setAttribute("aria-current", String(talk.id === value.current));
-    row.append(node("span", "session-title", talk.title));
+    row.setAttribute("aria-current", String(talk.id === onScreen));
+    const title = node("span", "session-title", talk.title);
+    if (talk.id === value.current && model.state.chat_turn) {
+      const dot = node("span", "session-answering");
+      dot.title = "Answering";
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", "Answering");
+      title.prepend(dot);
+    }
+    row.append(title);
     row.title = `${talk.title} · ${talk.count} messages`;
     const meta = node("span", "session-meta");
     meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
     row.append(meta);
-    // The live talk may have no file yet (gateway.talk_listing): opening it would fail.
-    if (talk.id !== value.current) row.onclick = () => ask({ type: "talk.open", id: talk.id });
+    // The live talk may have no file yet (gateway.talk_listing): opening it would fail,
+    // and going back to it is only a matter of showing it again.
+    if (talk.id === value.current) row.onclick = () => { if (model.viewing) { viewClosed(); drawList(); } };
+    else if (talk.id !== onScreen) row.onclick = () => ask({ type: "talk.open", id: talk.id });
     // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The
     // talk on screen keeps no cross: it is still being written.
     const del = node("button", "session-del", "\u00d7");
     del.type = "button";
     del.setAttribute("aria-label", "Delete talk");
     del.title = "Move this talk to the Trash";
-    del.disabled = talk.id === value.current;
+    del.disabled = talk.id === value.current || talk.id === onScreen;
     del.onclick = () => {
       if (!del.classList.contains("armed")) {
         del.classList.add("armed");

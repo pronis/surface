@@ -21,7 +21,7 @@
 
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
-import { initTalk, talkList } from "./talk.js";
+import { initTalk, talkList, talkTurn } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
@@ -177,11 +177,13 @@ function handle(ev) {
       renderPage();
       renderTrust();
       stopControls();
+      talkTurn();
       break;
     }
     case "STATE_DELTA":
       applyPatch(model.state, ev.delta);
       stopControls();
+      talkTurn();
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       renderPage();

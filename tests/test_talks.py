@@ -129,6 +129,51 @@ async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
         assert listed["current"] == old_id
 
 
+async def test_a_talk_opened_during_an_answer_is_read_and_the_live_thread_stays():
+    released = asyncio.Event()
+
+    async def slow(request, agent=False):
+        await released.wait()
+        for frame in [chunk("chatcmpl-s"), chunk("chatcmpl-s", content="late"),
+                      chunk("chatcmpl-s", finish="stop")]:
+            yield frame
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=slow)
+    talks.save("0123456789ab", [{"role": "user", "content": "older question"}])
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}) as ws:
+            await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "now"}]}))
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+            live = gateway._talk_id
+            # The model has not said a word: no message is open, as in a minute's prompt read.
+            assert not gateway.state.replying()
+
+            await ws.send(json.dumps({"type": "talk.open", "id": "0123456789ab"}))
+            shown = await recv_until(ws, lambda ev: ev.get("name") == "talk.list")
+            assert shown["value"]["view"]["id"] == "0123456789ab"
+            assert [m["content"] for m in shown["value"]["view"]["messages"]] == ["older question"]
+            assert shown["value"]["current"] == live and gateway._talk_id == live
+            assert gateway.state.messages[-1]["content"] == "now"
+
+            await ws.send(json.dumps({"type": "talk.new"}))
+            refused = await recv_until(ws, lambda ev: ev.get("name") == "talk.list")
+            assert "a reply is still coming" in refused["value"]["error"]
+
+            released.set()
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END
+                             and "user" not in ev["messageId"])
+            await recv_until(ws, lambda ev: ev["type"] == AG.STATE_DELTA
+                             and any(p["path"] == "/chat_turn" and not p["value"] for p in ev["delta"]))
+
+            await ws.send(json.dumps({"type": "talk.open", "id": "0123456789ab"}))
+            back, listed = await switched(ws)
+            assert [m["content"] for m in back["messages"]] == ["older question"]
+            assert listed["current"] == "0123456789ab" and "view" not in listed
+    assert [m["content"] for m in talks.load(live)["messages"]] == ["now", "late"]
+
+
 async def test_opening_talks_keeps_their_order(gateway_url):
     """Live, 2026-11-03: each click re-saved the talk left behind as updated now,
     so the list reshuffled under the owner's pointer."""

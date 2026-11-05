@@ -31,7 +31,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 
 # R10: the surface gets a preview of a tool result, never the payload.
-TOOL_RESULT_PREVIEW = 512
+TOOL_RESULT_PREVIEW = 4000
 
 _STEP_EVENTS = {
     "workflow_node_start": ("STARTED", "node"),

@@ -38,7 +38,7 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble,
-  talkRunStarted, talkRunEnded, talkReplyOpened, toolCallStarted, toolCallArgs, toolCallDone,
+  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -156,10 +156,6 @@ useLink(createLink({
 // script with no socket of its own; the answer comes back as `hai:compact`.
 window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
 
-// The thread the Talk conversation's messages arrive on: only the chat echo opens a
-// user message, so its thread is the one whose runs are Talk turns.
-let talkThread = null;
-
 function handle(ev) {
   switch (ev.type) {
     case "STATE_SNAPSHOT": {
@@ -209,8 +205,6 @@ function handle(ev) {
       renderLedger();
       if (!doing.some((d) => d.key === "run:" + ev.runId)) startDoing("run:" + ev.runId, "run " + ev.runId);
       pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
-      // A replayed run's tools would land under the whole snapshot, out of order.
-      if (!ev.replay && ev.threadId === talkThread) talkRunStarted(ev.threadId, ev.runId);
       break;
     case "RUN_FINISHED": {
       const result = ev.result || {};
@@ -223,14 +217,13 @@ function handle(ev) {
       });
       renderLedger();
       endDoing("run:" + ev.runId);
-      talkRunEnded(ev.runId);
       pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
         row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
         .filter(Boolean).join(" · "), ev.timestamp);
       break;
     }
     case "RUN_ERROR":
-      if (ev.runId) { ledgerRow(ev.runId).status = "error"; renderLedger(); endDoing("run:" + ev.runId); talkRunEnded(ev.runId); }
+      if (ev.runId) { ledgerRow(ev.runId).status = "error"; renderLedger(); endDoing("run:" + ev.runId); }
       pushRow("error", ev.runId || "run", ev.message, ev.timestamp);
       break;
     case "STEP_STARTED":
@@ -244,22 +237,22 @@ function handle(ev) {
     case "TOOL_CALL_START":
       startDoing("tool:" + ev.toolCallId, ev.toolCallName + "()");
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
+      // A replayed tool is in the MESSAGES_SNAPSHOT that precedes it already.
       if (!ev.replay) toolCallStarted(ev.toolCallId, ev.toolCallName);
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);
-      toolCallArgs(ev.toolCallId, ev.delta);
+      if (!ev.replay) toolCallArgs(ev.toolCallId, ev.delta);
       break;
     case "TOOL_CALL_RESULT":
       endDoing("tool:" + ev.toolCallId);
       amend(ev.toolCallId, ev.content, "done");
-      toolCallDone(ev.toolCallId, ev.content);
+      if (!ev.replay) toolCallDone(ev.toolCallId, ev.content);
       break;
     case "TEXT_MESSAGE_START":
       pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId)._msg = ev.messageId;
       addBubble(ev.messageId, ev.role || "assistant", "");
-      if (ev.role === "user") talkThread = ev.threadId;
-      else talkReplyOpened(ev.threadId, ev.messageId);
+      if (ev.role !== "user") talkReplyOpened(ev.messageId);
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const li = rows.get(ev.messageId);
@@ -273,6 +266,7 @@ function handle(ev) {
       // shows: this reply, and a user turn typed anywhere (the avatar page's echo too).
       // A replayed one is in the MESSAGES_SNAPSHOT that precedes it already.
       const bubble = msgNodes.get(ev.messageId);
+      talkReplyClosed(ev.messageId);
       // A reply that ended with no text stops showing its dots (style.css).
       bubble?.classList.add("ended");
       if (bubble && !ev.replay) {

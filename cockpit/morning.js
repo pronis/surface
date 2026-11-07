@@ -451,7 +451,7 @@ function maybeWake() {
 
 // -- the ring ------------------------------------------------------------------
 
-const ring = { canvas: null, ctx: null, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
+const ring = { canvas: null, ctx: null, shown: false, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
 
 const drawerOpen = () => $("dawn").classList.contains("drawer-open");
 
@@ -508,7 +508,7 @@ const typing = () => document.activeElement?.matches(
 
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !visible(ring.canvas) || document.hidden || typing() || document.body.dataset.edit) return;
+  if (!ring.ctx || !ring.shown || document.hidden || typing() || document.body.dataset.edit) return;
   const sweeping = bootAt && now - bootAt < 1400;
   if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
   drawnAt = now;
@@ -1312,6 +1312,9 @@ export function initMorning(sendFn) {
   ring.ctx = ring.canvas.getContext("2d");
   new ResizeObserver(sizeRing).observe(ring.canvas.parentElement);
   sizeRing();
+  // Told when the ring shows or hides, never asked each frame: checkVisibility() there
+  // forced a style and layout pass every frame on every page (Lighthouse, 2026-11-07).
+  new IntersectionObserver(([e]) => { ring.shown = e.isIntersecting; }).observe(ring.canvas);
   requestAnimationFrame(draw);
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.

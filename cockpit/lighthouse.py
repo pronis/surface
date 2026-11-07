@@ -6,12 +6,20 @@ throwaway profile: the live gateway would attach the live terminals and hear the
 page's saves. Every page gets three runs (compare medians, never one report),
 and the medians print as one line each; the reports stay in --out.
 
-    .venv/bin/python cockpit/lighthouse.py [--runs 3] [--pages morning board] [--out DIR]
+    .venv/bin/python cockpit/lighthouse.py [--runs 3] [--pages morning board] [--out DIR] [--wake]
 
 What the scores leave out: this is Chromium, the window is WebKitGTK; the panels
 hold the stub's data, and the board's snapshot needs a token this never holds;
 `--throttling-method=provided` times this box, so the page is graded as the
 desktop app it is, not against a phone on a slow network.
+
+Each run's profile is seeded first, as selftest's documents are: Morning held
+at its morning phase whatever the hour (after 17:00 it would grade the
+evening), and today's wake sequence already seen, which a fresh profile would
+otherwise play in every run; `--wake` keeps it in. Morning's LCP reads about
+1.2 s either way, and it is not load: the clock is on screen at full size by
+~270 ms, but tick() rewrites its text each second and Chrome logs the second
+write, the first having painted while the panel was still hidden (2026-11-07).
 """
 import argparse
 import json
@@ -29,12 +37,46 @@ import selftest  # noqa: E402
 
 LIGHTHOUSE = "lighthouse@13.6.0"
 SERVED = "http://127.0.0.1:18704/index.html"
+# Any file on the page's origin: only its localStorage is wanted.
+SEED_URL = "http://127.0.0.1:18704/a2ui-catalog.json"
 
 
-def audit(url: str, out: Path) -> None:
+def seed(profile: str, wake: bool) -> None:
+    """Write Morning's phase (and, without `wake`, today's dawn) into the profile."""
+    browser = subprocess.Popen(
+        [selftest.chrome_binary(), "--headless=new", "--no-sandbox", "--mute-audio",
+         f"--user-data-dir={profile}", f"--remote-debugging-port={selftest.DEBUG_PORT}",
+         "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        target = selftest.until(selftest.devtools_target, bool, 20)
+        assert target, "devtools never came up for the seed"
+        cdp = selftest.CDP(target)
+        cdp.call("Page.navigate", url=SEED_URL)
+        selftest.until(lambda: cdp.evaluate("location.href"), lambda h: h == SEED_URL, 10)
+        dawn = "" if wake else 'localStorage.setItem("hai.dawn", new Date().toDateString());'
+        cdp.evaluate(f'localStorage.setItem("hai.phase", "dawn"); {dawn}')
+        assert cdp.evaluate('localStorage.getItem("hai.phase")') == "dawn", "the seed did not take"
+        # --disable-storage-reset keeps the HTTP cache too: the run must start cold.
+        cdp.call("Network.clearBrowserCache")
+        try:
+            cdp.call("Browser.close")
+        except RuntimeError:  # the browser can close before it answers
+            pass
+        browser.wait(timeout=10)
+    finally:
+        if browser.poll() is None:
+            browser.kill()
+            browser.wait()
+
+
+def audit(url: str, out: Path, wake: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="cockpit-lighthouse-") as profile:
+        seed(profile, wake)
         subprocess.run(
             ["npx", "-y", LIGHTHOUSE, url, "--preset=desktop", "--throttling-method=provided",
+             "--disable-storage-reset",
              "--output=json", "--output=html", f"--output-path={out}", "--quiet",
              f"--chrome-path={selftest.chrome_binary()}",
              "--chrome-flags=--headless=new --no-sandbox --mute-audio --hide-scrollbars "
@@ -60,6 +102,8 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--pages", nargs="*")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--wake", action="store_true",
+                        help="grade Morning's first open of the day, wake sequence included")
     args = parser.parse_args()
     # The stub answers the gate's layout, not the shipped one: a page only the
     # shipped one has (inbox) is unknown there and the page falls back to Morning.
@@ -76,7 +120,7 @@ def main() -> int:
         reports = []
         for run in range(1, args.runs + 1):
             audit(f"{SERVED}?gw=ws://127.0.0.1:{selftest.PORT}/ws&token=selftest&mode={page}",
-                  out / f"{page}-{run}")
+                  out / f"{page}-{run}", args.wake)
             reports.append(json.loads((out / f"{page}-{run}.report.json").read_text()))
             warnings.update(reports[-1].get("runWarnings", []))
         print(summary(page, reports), flush=True)

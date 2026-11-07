@@ -16,10 +16,11 @@ desktop app it is, not against a phone on a slow network.
 Each run's profile is seeded first, as selftest's documents are: Morning held
 at its morning phase whatever the hour (after 17:00 it would grade the
 evening), and today's wake sequence already seen, which a fresh profile would
-otherwise play in every run; `--wake` keeps it in. Morning's LCP reads about
-1.2 s either way, and it is not load: the clock is on screen at full size by
-~270 ms, but tick() rewrites its text each second and Chrome logs the second
-write, the first having painted while the panel was still hidden (2026-11-07).
+otherwise play in every run; `--wake` keeps it in. Morning's LCP read about
+1.2 s either way while tick() rewrote the clock's unchanged text each second:
+Chrome logged the second write, the first having painted while the panel was
+still hidden. With the text written only when it changes it reads 361-400 ms
+over 5 runs (2026-11-07, this box, live cockpit).
 """
 import argparse
 import json

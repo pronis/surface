@@ -408,12 +408,16 @@ function greeting(owner) {
   return owner ? `${part}, ${owner}.` : `${part}.`;
 }
 
+// Writing the same text still replaces the node and repaints it: once a second, for a minute's change.
+function put(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
 function tick() {
   const now = new Date();
-  $("dawn-clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  $("dawn-clock").dateTime = now.toISOString();
-  $("dawn-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
-  if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(last?.owner);
+  put("dawn-clock", now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+  put("dawn-date", now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
+  if (!$("dawn").classList.contains("typing")) put("dawn-hello", greeting(last?.owner));
   if (document.body.dataset.phase !== phase()) applyPhase();
 }
 

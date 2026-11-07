@@ -6384,6 +6384,15 @@ def main() -> int:
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
             return fail(f"the clock or its ring did not draw: {dawn}")
+        # Two ticks rewrite nothing that did not change; a minute or the day turning
+        # inside the window accounts for at most two writes.
+        rewrites = cdp.evaluate(
+            "new Promise((r) => { let n = 0; const o = new MutationObserver((m) => { n += m.length; });"
+            " for (const id of ['dawn-clock', 'dawn-date', 'dawn-hello'])"
+            "  o.observe(document.getElementById(id), {childList: true, characterData: true, subtree: true});"
+            " setTimeout(() => { o.disconnect(); r(n); }, 2200); })")
+        if rewrites > 2:
+            return fail(f"the clock tick rewrote unchanged text {rewrites} times in two ticks")
         tracks = dict(re.findall(r'src: "(music/[a-z0-9-]+\.mp3)", title: "([^"]+)"',
                                  (HERE / "morning.js").read_text()))
         shipped = {f"music/{p.name}" for p in (HERE / "music").glob("*.mp3")}

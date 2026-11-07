@@ -61,7 +61,9 @@ def main() -> int:
     parser.add_argument("--pages", nargs="*")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    pages = args.pages or [p["id"] for p in json.loads((HERE / "layout-default.json").read_text())["pages"]]
+    # The stub answers the gate's layout, not the shipped one: a page only the
+    # shipped one has (inbox) is unknown there and the page falls back to Morning.
+    pages = args.pages or [p["id"] for p in selftest.gate_layout()["pages"]]
     assert pages, "no pages to audit"
     out = args.out or Path(tempfile.mkdtemp(prefix="cockpit-lighthouse-reports-"))
     out.mkdir(parents=True, exist_ok=True)

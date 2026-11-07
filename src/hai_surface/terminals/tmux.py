@@ -226,6 +226,39 @@ def _stamp(text: str) -> float | None:
 SHELL_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "fish", "bwrap"})
 
 
+#: CPU ticks a command must spend between two readings to count as working: at
+#: 100 Hz and `shutdown.POLL_S` of 5 s, about 1% of a core. A server waiting for
+#: a request, or a loop sleeping on a condition, stays under it.
+CPU_MIN_TICKS = 5
+
+
+def _children(pid: str, proc: Path) -> list[str]:
+    try:
+        return " ".join(f.read_text() for f in (proc / pid / "task").glob("*/children")).split()
+    except OSError:
+        return []
+
+
+def _stat(pid: str, proc: Path) -> tuple[str, list[str]] | None:
+    """`(comm, the fields after it)`, the first of those being the state."""
+    try:
+        comm, _, rest = (proc / pid / "stat").read_text().partition("(")[2].rpartition(")")
+    except OSError:
+        return None
+    return comm, rest.split()
+
+
+def _commands(pid: str, proc: Path) -> list[str]:
+    """The live shells directly under the pane's program `pid`."""
+    out = []
+    for child in _children(pid, proc):
+        stat = _stat(child, proc)
+        # A zombie has ended and only waits to be reaped.
+        if stat and stat[0] in SHELL_PROGRAMS and stat[1][:1] != ["Z"]:
+            out.append(child)
+    return out
+
+
 def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
     """Whether the pane's program `pid` has a command running under it.
 
@@ -233,21 +266,25 @@ def runs_shell(pid: str, proc: Path = Path("/proc")) -> bool:
     command left in the background (a watch loop, a dev server), and the tab
     keeps its unread green until it ends (`cockpit/terminal.js` paint).
     """
-    try:
-        children = " ".join(
-            f.read_text() for f in (proc / pid / "task").glob("*/children")
-        ).split()
-    except OSError:
-        return False
-    for child in children:
-        try:
-            # `comm (state` — a zombie has ended and only waits to be reaped.
-            comm, _, rest = (proc / child / "stat").read_text().partition("(")[2].rpartition(")")
-        except OSError:
-            continue
-        if comm in SHELL_PROGRAMS and rest.split()[:1] != ["Z"]:
-            return True
-    return False
+    return bool(_commands(pid, proc))
+
+
+def command_ticks(pid: str, proc: Path = Path("/proc")) -> int | None:
+    """CPU ticks spent so far by the commands under `pid` and everything under
+    them, reaped children included; None with no command running."""
+    todo = _commands(pid, proc)
+    if not todo:
+        return None
+    total = 0
+    while todo:
+        child = todo.pop()
+        stat = _stat(child, proc)
+        if stat:
+            with contextlib.suppress(ValueError, IndexError):
+                # After `)`: state is 0, utime stime cutime cstime are 11 to 14.
+                total += sum(int(n) for n in stat[1][11:15])
+        todo.extend(_children(child, proc))
+    return total
 
 
 #: Where `machine/policy/pane_state.sh` records a pane's running subagents, one
@@ -272,13 +309,15 @@ def has_subagents(pane_id: str, *, now: float, root: Path | None = None) -> bool
 
 
 def background_sessions(
-    *, now: float, proc: Path = Path("/proc"), root: Path | None = None
+    *, now: float, seen: dict[str, int], proc: Path = Path("/proc"), root: Path | None = None
 ) -> list[str]:
     """Sessions whose agent has work running after its turn ended.
 
     An agent that has said anything (`@hai_state` set) and is still alive, with
     a subagent between its start and stop hooks, or a command under it (a
-    background Bash). Both end by themselves, and a dead pane never counts.
+    background Bash) that spent `CPU_MIN_TICKS` since the last reading. `seen`
+    holds that reading, pane to ticks, and is rewritten here; a command with no
+    reading yet counts. A dead pane never counts.
     """
     result = _tmux(
         "list-panes", "-a", "-F",
@@ -286,13 +325,19 @@ def background_sessions(
     )
     if result.returncode != 0:
         return []
-    out = []
+    out, reading = [], {}
     for line in result.stdout.splitlines():
         name, pane, pid, dead, state = (line.split("\t") + [""] * 5)[:5]
         if not SESSION_RE.match(name) or dead == "1" or state not in STATES:
             continue
-        if has_subagents(pane, now=now, root=root) or runs_shell(pid, proc):
+        ticks = command_ticks(pid, proc)
+        working = ticks is not None and (pane not in seen or ticks - seen[pane] >= CPU_MIN_TICKS)
+        if ticks is not None:
+            reading[pane] = ticks
+        if working or has_subagents(pane, now=now, root=root):
             out.append(name)
+    seen.clear()
+    seen.update(reading)
     return sorted(set(out))
 
 

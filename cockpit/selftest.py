@@ -2271,6 +2271,7 @@ SUMMARY = """(() => {
         text: s.textContent, unresolved: s.dataset.unresolved || null,
       })),
       texts: [...document.querySelectorAll('#page .a2ui-text')].map(t => t.textContent),
+      listed: [...document.querySelectorAll('#page .a2ui-list > li > .a2ui-text')].map(t => t.textContent),
       unknown: document.querySelectorAll('#page .a2ui-unknown').length,
       unknownComponents: document.querySelectorAll('#page [data-unknown-component]').length,
       errors: document.querySelectorAll('#page .a2ui-error').length,
@@ -9156,6 +9157,9 @@ def check_page_valid(s: dict) -> list[str]:
         bad.append(f"page CPU stat wrong: {stats}")
     if s["page"]["texts"] != ["gateway", "voice"]:
         bad.append(f"page's each-loop over services wrong: {s['page']['texts']}")
+    # The fixture puts bare text in the list: a <ul> holds only <li>, so each is wrapped.
+    if s["page"]["listed"] != ["gateway", "voice"]:
+        bad.append(f"page's list items are not each in an <li>: {s['page']['listed']}")
     expected = json.dumps(PAGE_FIXTURE, separators=(",", ":"))
     if s["page"]["roundTrip"] != expected:
         bad.append("page did not round-trip unchanged")

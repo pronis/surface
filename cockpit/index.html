@@ -644,7 +644,7 @@ try {
       <div id="gate-rules" class="gate-rules"><p class="empty">Asking the engine for the gate…</p></div>
       <form id="gate-form" class="gate-form">
         <input id="gate-tool" type="text" placeholder="tool (bash, write…)" autocomplete="off">
-        <select id="gate-class"><option value="">every class</option></select>
+        <select id="gate-class" aria-label="Command class"><option value="">every class</option></select>
         <button class="approve" type="submit" value="allow">Allow</button>
         <button class="deny" type="submit" value="deny">Deny</button>
       </form>
@@ -680,10 +680,10 @@ try {
     <h2>Replay</h2>
     <div class="replay">
       <div class="replay-controls">
-        <select id="replay-session"><option value="">no sessions yet</option></select>
+        <select id="replay-session" aria-label="Session to replay"><option value="">no sessions yet</option></select>
         <button id="replay-load" type="button" disabled>Load</button>
       </div>
-      <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
+      <input id="replay-scrubber" type="range" aria-label="Position in the session" min="0" max="0" value="0" disabled>
       <div id="replay-position" class="replay-position">—</div>
       <pre id="replay-event" class="replay-event">pick a session and load it</pre>
     </div>

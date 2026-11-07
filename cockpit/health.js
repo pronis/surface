@@ -1,25 +1,23 @@
 /* The impaired strip (R12) and the health light, with the doctor report they read. */
 
-import { clip, DOCTOR, el, model, node, OK_STATUS, text } from "./model.js";
+import { sinceEpoch } from "./history.js";
+import { clip, DOCTOR, el, model, node, OK_STATUS, qs, text } from "./model.js";
 
 // -- the impaired strip (R12) -----------------------------------------------
 
-/** Doctor parts, read tolerantly: a bare false, or {wired,ok,status,detail}. */
+/** hai-doctor's parts ({name, status, wired}), each one not up named with the report's age:
+    the doctor runs only when someone starts it, so an old report says so. */
 function doctorChips(report) {
-  const parts = report?.parts || report?.checks || report?.components || report || {};
+  // The doctor writes "+0100"; ECMAScript's date format has "+01:00", and an engine may reject the other.
+  const at = Date.parse(String(report?.generated_at).replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+  const age = sinceEpoch(at / 1000);
   const chips = [];
-  for (const [name, value] of Object.entries(parts)) {
-    if (value === false) { chips.push({ part: name, detail: "wired:false", source: "doctor" }); continue; }
-    if (!value || typeof value !== "object") continue;
-    const wired = value.wired !== false;
-    const status = value.status === undefined ? null : String(value.status).toLowerCase();
-    const ok = value.ok !== false && (status === null || OK_STATUS.includes(status));
-    if (wired && ok) continue;
-    chips.push({
-      part: name,
-      detail: value.detail || value.error || status || (wired ? "impaired" : "wired:false"),
-      source: "doctor",
-    });
+  for (const part of Array.isArray(report?.parts) ? report.parts : []) {
+    const status = String(part.status).toLowerCase();
+    if (OK_STATUS.includes(status)) continue;
+    // A part nothing calls yet is absent by design: expected, not impaired.
+    if (part.wired === false && status === "absent") continue;
+    chips.push({ part: part.name, detail: age ? `${status} · ${age}` : status, source: "doctor" });
   }
   return chips;
 }
@@ -79,9 +77,12 @@ export function renderLight() {
 }
 
 export async function loadDoctor() {
-  // "When present": D5 writes machine/doctor/last.json, and nothing breaks without it.
+  // "When present": hai-doctor writes machine/doctor/last.json, and nothing breaks without it.
+  // hai-cockpit.service links it under data/, which cockpit_server.py serves only with the token;
+  // on a first ?token= load the token is still in the URL, stored only once the socket connects.
+  const token = window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
   try {
-    const res = await fetch(DOCTOR, { cache: "no-store" });
+    const res = await fetch(DOCTOR, { cache: "no-store", headers: { "x-hai-token": token } });
     if (!res.ok) return;
     model.doctor = await res.json();
   } catch { return; }

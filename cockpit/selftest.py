@@ -1097,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
         "/vendor/xterm-addon-fit.js": "vendor/xterm-addon-fit.js",
         "/vendor/gridstack-all.js": "vendor/gridstack-all.js",
         "/vendor/gridstack.min.css": "vendor/gridstack.min.css",
-        "/doctor/last.json": "fixtures/doctor-last.json",
+        "/data/doctor.json": "fixtures/doctor-last.json",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
         # reached in production through the cockpit/avatar symlink; served here by
@@ -2241,6 +2241,7 @@ SUMMARY = """(() => {
     link: document.getElementById('link').dataset.link,
     stripClass: document.getElementById('strip').className,
     chips: [...document.querySelectorAll('#strip .chip')].map(c => c.dataset.part || c.textContent),
+    voiceDetail: document.querySelector('#strip .chip[data-part="voice"] i')?.textContent || null,
     setup: {
       hidden: document.getElementById('setup').hidden,
       cls: document.getElementById('setup').className,
@@ -9059,8 +9060,14 @@ def check_render(s: dict) -> list[str]:
     for part in ("tools", "senses", "voice"):
         if part not in s["chips"]:
             bad.append(f"{part} missing from the impaired strip {s['chips']}")
-    if "gpu" in s["chips"] or "openjarvis" in s["chips"]:
+    if "openjarvis server" in s["chips"] or "background" in s["chips"]:
         bad.append(f"a healthy part is on the strip: {s['chips']}")
+    # The doctor marks a part nothing calls yet absent and unwired: expected, not impaired.
+    if "research" in s["chips"]:
+        bad.append(f"an unwired absent part is on the strip: {s['chips']}")
+    # Its status and the report's age: the doctor runs only by hand, so an old report must say so.
+    if not re.fullmatch(r"impaired · \d+d ago", s["voiceDetail"] or ""):
+        bad.append(f"the doctor chip does not say its status and age: {s['voiceDetail']!r}")
     setup = s["setup"]
     if setup["hidden"] or "bad" not in setup["cls"]:
         bad.append(f"setup banner not raised on an unfinished box: {setup}")

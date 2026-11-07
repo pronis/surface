@@ -4,7 +4,7 @@
 
 export const qs = new URLSearchParams(location.search);
 export const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
-export const DOCTOR = qs.get("doctor") || "doctor/last.json";
+export const DOCTOR = qs.get("doctor") || "data/doctor.json";
 export const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
 export const PREVIEW = 140;
 // A closed activity row holds this much of its text (one line shows of it);

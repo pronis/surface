@@ -113,7 +113,7 @@ STATIC = {
     "/vendor/xterm.css": "cockpit/vendor/xterm.css",
     "/vendor/xterm-addon-fit.js": "cockpit/vendor/xterm-addon-fit.js",
     "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
-    "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
+    "/data/doctor.json": "cockpit/fixtures/doctor-last.json",
     "/gateway.js": "cockpit/gateway.js",
     "/header.js": "cockpit/header.js",
     "/microphone.js": "cockpit/microphone.js",

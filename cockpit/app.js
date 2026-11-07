@@ -5,7 +5,7 @@
 
    Query parameters, all optional:
      gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
-     doctor=<url>        D5's machine/doctor/last.json  (default doctor/last.json)
+     doctor=<url>        hai-doctor's last report       (default data/doctor.json)
      catalog=<url>       the a2ui component catalog     (default a2ui-catalog.json)
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it.

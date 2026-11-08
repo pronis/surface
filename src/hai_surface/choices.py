@@ -41,6 +41,9 @@ CONSUMERS = ("header", "planner", "coder", "jobs", "morning")
 KINDS = ("subscription", "local", "cloud")
 AGENT, COMPLETION = "agent", "completion"
 _LOCAL_MODEL = re.compile(r"^(hai/)?(hai-)?local$")
+#: hai-context's "whichever local model is loaded": the owner's box's when one runs there
+#: (boxes.ANY_LOCAL), else the loaded GGUF. Local too, but not the GGUF a label can name.
+_ANY_LOCAL = re.compile(r"^(hai/)?any-local$")
 #: An embedding GGUF sits beside the chat models (hai-llama-embed serves it) and cannot chat.
 # shortcut: matched by name, until models.local_models can tell an embedder by its metadata.
 _EMBEDDER = re.compile(r"embed", re.I)
@@ -64,7 +67,13 @@ def tier_kind(tier: dict) -> str:
     """Where a tier's answer is computed: the subscription, the loaded GGUF, or a cloud route."""
     if tier.get("runner") == "claude":
         return "subscription"
-    return "local" if _LOCAL_MODEL.match(str(tier.get("model") or "")) else "cloud"
+    model = str(tier.get("model") or "")
+    return "local" if _LOCAL_MODEL.match(model) or _ANY_LOCAL.match(model) else "cloud"
+
+
+def on_llama(tier: dict) -> bool:
+    """Is this tier the GGUF llama-server holds, which a one-completion caller asks directly?"""
+    return bool(_LOCAL_MODEL.match(str(tier.get("model") or "")))
 
 
 def tier_mode(tier: dict) -> str:
@@ -86,7 +95,7 @@ def local_tier(tiers: list[dict]) -> str:
     """The id of the one-completion tier on the loaded GGUF, or "": the Morning page's
     default, the request the brief always sent."""
     found = next((t for t in tiers if isinstance(t, dict) and t.get("runner") == "ctx"
-                  and tier_kind(t) == "local"), None)
+                  and on_llama(t)), None)
     return TIER + str(found["name"]) if found else ""
 
 
@@ -123,11 +132,12 @@ def runs(consumer: str, tier: dict, cloud: dict) -> bool:
 
 
 def _model(tier: dict) -> str:
-    return LOCAL if tier_kind(tier) == "local" else str(tier.get("model") or "").removeprefix(
-        "hai/")
+    return LOCAL if on_llama(tier) else str(tier.get("model") or "").removeprefix("hai/")
 
 
 def _label(tier: dict, loaded: str) -> str:
+    if _ANY_LOCAL.match(str(tier.get("model") or "")):
+        return "any loaded, box first"
     if tier_kind(tier) == "local":
         return loaded or "local model"
     return str(tier.get("model") or tier.get("name")).split("/")[-1]

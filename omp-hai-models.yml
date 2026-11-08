@@ -18,6 +18,13 @@ providers:
         name: local through hai-context
         contextWindow: 32768
         maxTokens: 4096
+      # hai-context's own name for "whichever local model is loaded": the model running on
+      # the owner's inference box when one runs there, else `hai-local`. The window is
+      # hai-local's, the smaller of the two.
+      - id: any-local
+        name: any loaded local model through hai-context
+        contextWindow: 32768
+        maxTokens: 4096
 
       # The cloud coding tiers of `background/tiers.toml`. They are named here under the
       # `hai` provider, not OpenRouter's: hai-context recognises these two slugs and

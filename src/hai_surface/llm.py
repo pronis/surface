@@ -66,24 +66,28 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
     return answer
 
 
-def _local(tier: str) -> bool:
-    """Is this tier the model llama-server holds, which keeps its direct request?"""
+def _local(tier: str) -> str:
+    """The name to ask hai-context for when this tier is a local model, which keeps the direct
+    request and its tuning: `hai-local`, or `any-local` (the owner's box first); else ""."""
     from hai_surface import coding
     listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
-    return listed is not None and choices.tier_kind(listed) == "local"
+    if listed is None or choices.tier_kind(listed) != "local":
+        return ""
+    return LOCAL_MODEL if choices.on_llama(listed) else str(listed["model"]).removeprefix("hai/")
 
 
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
              timeout: float, settings: bool = False, parent: str = "surface") -> str:
     chosen = pick(settings=settings)
-    if chosen.startswith(choices.TIER) and not _local(chosen.removeprefix(choices.TIER)):
+    local = _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else ""
+    if chosen.startswith(choices.TIER) and not local:
         answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
         return str(answer["text"])
     response = httpx.post(
         f"{CONTEXT_URL}/v1/chat/completions",
         headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent},
         json={
-            "model": LOCAL_MODEL,
+            "model": local or LOCAL_MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
             "max_tokens": max_tokens,

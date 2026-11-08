@@ -98,6 +98,42 @@ def test_a_job_picks_among_the_models_of_its_own_mode():
                        "agent": ["Qwen3 0.6B", "haiku", "opus", "coder"]}
 
 
+#: hai-context's "whichever local model is loaded", the owner's box first (boxes.ANY_LOCAL).
+ANY_LOCAL = [
+    {"name": "ctx-any-local", "runner": "ctx", "model": "any-local", "use_for": "", "plans": True},
+    {"name": "any-local", "runner": "omp", "model": "hai/any-local", "use_for": "", "plans": True},
+]
+
+
+def test_a_job_may_pick_whichever_local_model_is_loaded_in_either_mode():
+    tiers = [*ANY_LOCAL, *TIERS]
+    found = {o["id"]: o for o in choices.model_options("jobs", local=LOCAL, cloud=CLOUD,
+                                                       tiers=tiers)}
+    for name, mode in (("ctx-any-local", "completion"), ("any-local", "agent")):
+        option = found[f"tier:{name}"]
+        assert (option["group"], option["mode"], option["label"]) == (
+            "local", mode, "any loaded, box first")
+    # Beside the loaded GGUF, never folded into it as the same model.
+    assert {"tier:ctx-local", "tier:local"} <= set(found)
+    # Only the GGUF is the Morning default; the header lists the box's models itself.
+    assert choices.local_tier(tiers) == "tier:ctx-local"
+    for consumer in ("header", "morning"):
+        listed = {o["id"] for o in choices.model_options(consumer, local=LOCAL, cloud=CLOUD,
+                                                         tiers=tiers)}
+        assert not {"tier:ctx-any-local", "tier:any-local"} & listed, consumer
+
+
+def test_a_job_on_any_local_asks_hai_context_for_it_with_the_local_tuning(monkeypatch):
+    monkeypatch.setenv(llm.JOB_ENV, "ctx-any-local")
+    posted = Posted(monkeypatch)
+    monkeypatch.setattr(coding, "tiers", lambda argv=None: [*ANY_LOCAL, *TIERS])
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: pytest.fail("the lane was asked"))
+
+    assert complete() == "local answer"
+    assert posted.bodies[0]["model"] == "any-local"
+    assert posted.bodies[0]["frequency_penalty"] == 0.6
+
+
 def test_a_model_two_tiers_share_is_listed_once():
     twin = [*TIERS, {"name": "haiku-2", "runner": "claude", "model": "haiku", "plans": True}]
     for consumer in choices.CONSUMERS:

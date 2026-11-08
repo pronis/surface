@@ -246,10 +246,21 @@ def test_picking_a_tier_rewrites_only_that_jobs_model_line(picked):
     assert overlay(jobs).read_text() == '[jobs.prospect-event]\nmodel = "ctx-local"\n'
 
 
+def test_a_job_may_run_on_a_model_on_the_owners_box(picked):
+    # The gateway checks the box lists it before saving (library.on_jobs_save); here, the shape.
+    jobs, dream = picked
+    view = save(jobs, dream, {"job": "prospect-event", "model": "box/tiiny/Qwen/Qwen3.6-35B-A3B"})
+    assert {j["id"]: j["model"] for j in view["jobs"]}["prospect-event"] == (
+        "box/tiiny/Qwen/Qwen3.6-35B-A3B")
+
+
 @pytest.mark.parametrize("change", [
     {"job": "prospect-event", "model": "gone"},
     {"job": "prospect-event", "model": "opus"},
     {"job": "prospect-event", "model": 3},
+    {"job": "prospect-event", "model": "box/"},
+    {"job": "prospect-event", "model": "box/tiiny/a\nb"},
+    {"job": "prospect-event", "model": "box/../x"},
     {"job": "observe", "model": "sonnet"},
 ])
 def test_a_tier_out_of_the_catalogue_or_for_a_modelless_job_is_refused(picked, change):

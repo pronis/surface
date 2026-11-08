@@ -586,14 +586,7 @@ class Gateway:
                 await sources.remote_load(self.config, choice)
             self._keep_pick(choice)
         elif choice.startswith(choices.BOX):
-            # The owner's own box (boxes.py): picking an installed model loads it there, in
-            # place of the chat model it ran; the laptop's GGUF stays loaded beside it.
-            listed = {m["id"]: m["hai_box"] for m in await sources.shared_models(self.config)
-                      if "hai_box" in m}
-            if choice not in listed or not listed[choice].get("available"):
-                raise ValueError(f"no model {choice!r} on your box; its list has changed")
-            if not listed[choice].get("loaded"):
-                await sources.box_load(self.config, choice)
+            await self.take_box(choice)
             self._keep_pick(choice)
         elif choice == models.NONE:
             await models.select_none()
@@ -611,12 +604,26 @@ class Gateway:
             self._keep_pick("")
         return await models_area.model_menu(self)
 
+    async def take_box(self, choice: str) -> None:
+        """A pick of a model on the owner's own box (boxes.py), from any picker: it must be one
+        the box lists, and one installed but not running is loaded there, in place of the chat
+        model it ran; the laptop's GGUF stays loaded beside it."""
+        listed = {m["id"]: m["hai_box"] for m in await sources.shared_models(self.config)
+                  if "hai_box" in m}
+        if choice not in listed or not listed[choice].get("available"):
+            raise ValueError(f"no model {choice!r} on your box; its list has changed")
+        if not listed[choice].get("loaded"):
+            await sources.box_load(self.config, choice)
+
     async def select_morning_model(self, client: _Client, message: dict) -> dict:
-        """The Morning page's model: `local` or a tier, kept for its next write (brief.py)."""
+        """The Morning page's model: `local`, a tier or a model on the owner's box, kept for
+        its next write (brief.py)."""
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not choose the model")
         choice = str(message.get("model") or choices.LOCAL)
-        if choice != choices.LOCAL:
+        if choice.startswith(choices.BOX):
+            await self.take_box(choice)
+        elif choice != choices.LOCAL:
             if not choice.startswith(choices.TIER):
                 raise ValueError(f"{choice!r} is not a model Morning can use")
             listed = await models_area._tier_named(self, choice, runners=("claude", "ctx"))

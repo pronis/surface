@@ -37,7 +37,7 @@ def pick(*, settings: bool = False) -> str:
     """The id picked for this caller: a job's tier first, then the Morning setting."""
     job = os.environ.get(JOB_ENV, "").strip()
     if job:
-        return job if ":" in job else choices.TIER + job
+        return job if ":" in job or job.startswith(choices.BOX) else choices.TIER + job
     return choices.read_pick("morning") if settings else ""
 
 
@@ -79,7 +79,9 @@ def _local(tier: str) -> str:
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
              timeout: float, settings: bool = False, parent: str = "surface") -> str:
     chosen = pick(settings=settings)
-    local = _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else ""
+    # A model on the owner's box is asked for by its own name, with the local tuning.
+    local = chosen if chosen.startswith(choices.BOX) else (
+        _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else "")
     if chosen.startswith(choices.TIER) and not local:
         answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
         return str(answer["text"])

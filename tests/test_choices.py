@@ -134,6 +134,16 @@ def test_a_job_on_any_local_asks_hai_context_for_it_with_the_local_tuning(monkey
     assert posted.bodies[0]["frequency_penalty"] == 0.6
 
 
+def test_a_job_or_morning_on_a_box_model_asks_hai_context_for_it_by_name(monkeypatch):
+    monkeypatch.setenv(llm.JOB_ENV, "box/tiiny/Qwen/Qwen3.6-35B-A3B")
+    posted = Posted(monkeypatch)
+    monkeypatch.setattr(llm, "ask", lambda *a, **k: pytest.fail("the lane was asked"))
+
+    assert complete() == "local answer"
+    assert posted.bodies[0]["model"] == "box/tiiny/Qwen/Qwen3.6-35B-A3B"
+    assert posted.bodies[0]["frequency_penalty"] == 0.6
+
+
 def test_a_model_two_tiers_share_is_listed_once():
     twin = [*TIERS, {"name": "haiku-2", "runner": "claude", "model": "haiku", "plans": True}]
     for consumer in choices.CONSUMERS:

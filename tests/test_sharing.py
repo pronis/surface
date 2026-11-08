@@ -11,7 +11,7 @@ import stat
 import httpx
 import pytest
 
-from hai_surface import choices, models, sources
+from hai_surface import choices, jobs, models, sources
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
 from hai_surface.handlers import COCKPIT_ONLY, HANDLERS, sharing
@@ -519,6 +519,43 @@ async def test_picking_a_box_model_loads_it_there_unless_it_already_runs(monkeyp
 
     with pytest.raises(ValueError, match="list has changed"):
         await gateway.select_model(_Client(COCKPIT), {"model": "box/tiiny/Gone"})
+
+
+async def test_morning_and_a_job_pick_a_box_model_as_the_header_does(monkeypatch, tmp_path):
+    # One picker everywhere (choices.py): the Morning page and a job's menu list the box's
+    # models too, and a pick there loads the model on the box exactly as a header pick does.
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(*BOX_LISTED))
+    sent: list[httpx.Request] = []
+
+    def context(request):
+        if request.url.path.startswith("/v1/boxes/"):
+            sent.append(request)
+        return httpx.Response(200, json={"box": "tiiny", "loaded": "Qwen/Qwen3-8B"})
+
+    _routed(monkeypatch, context)
+    await gateway.select_morning_model(_Client(COCKPIT), {"model": BOX_ID})
+    assert choices.read_pick("morning") == BOX_ID
+    assert [(r.method, r.url.path) for r in sent] == [("POST", "/v1/boxes/tiiny/load")]
+
+    saved = {}
+    monkeypatch.setattr(jobs, "save", lambda *a: saved.setdefault("change", a[2]) and {})
+    replies = []
+
+    class Connection:
+        async def send(self, text):
+            replies.append(json.loads(text))
+
+    change = {"job": "prospect-event", "model": "box/tiiny/Llama-3.2-3B"}
+    await HANDLERS["jobs.save"][0](gateway, Connection(), _Client(COCKPIT),
+                                   {"type": "jobs.save", "change": change})
+    assert saved["change"] == change and len(sent) == 1  # already running: nothing loaded
+
+    with pytest.raises(ValueError, match="list has changed"):
+        await gateway.select_morning_model(_Client(COCKPIT), {"model": "box/tiiny/Gone"})
+    await HANDLERS["jobs.save"][0](gateway, Connection(), _Client(COCKPIT), {
+        "type": "jobs.save", "change": {"job": "prospect-event", "model": "box/tiiny/Gone"}})
+    assert "list has changed" in replies[-1]["value"]["error"]
 
 
 async def test_a_load_the_box_refuses_says_why_and_keeps_the_pick(monkeypatch):

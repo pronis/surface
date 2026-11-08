@@ -228,7 +228,8 @@ function modelPick(job, tiers) {
   const pick = node("select", "job-model");
   pick.title = "the model this job runs on — a tier from background/tiers.toml";
   mount(pick, "jobs", {
-    selected: "tier:" + job.model, fallback: tiers, keepMode: true,
+    selected: /^box\//.test(job.model) ? job.model : "tier:" + job.model, fallback: tiers,
+    keepMode: true, shared: "box", onopen: () => send({ type: "models.shared" }),
     onpick: (id) => save({ job: job.id, model: tierName(id) }),
   });
   return pick;

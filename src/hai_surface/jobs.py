@@ -43,6 +43,9 @@ GATES = ("afk", "change", "battery", "signed-in", "soft-budget")
 #: `runner.parse_duration`'s shape: one integer, one unit.
 _INTERVAL = re.compile(r"^[1-9]\d*[smhd]$")
 _START = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+#: A model on the owner's box as hai-context names it (`box/<box>/<model>`): a job may run on one
+#: as one completion. Whether the box lists it is the gateway's check (library.on_jobs_save).
+_BOX_MODEL = re.compile(r"box/[A-Za-z0-9_-]+/(?!.*\.\.)[\w.-]+(?:/[\w.-]+)*", re.ASCII)
 
 #: How far a job's rank may be moved from the default 0. A rank is only ever
 #: compared with another rank, so the range exists to keep a fat-fingered
@@ -263,8 +266,9 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
             # says it reads HAI_JOB_MODEL, and a pick it ignores would be a lie.
             if not isinstance(manifest[job].get("model"), str):
                 raise JobsError(f"{job} calls no model it lets you pick")
-            if not isinstance(tier, str) or tier not in _tiers(jobs_path):
-                raise JobsError(f"model is a tier out of {TIERS_FILE}")
+            if not isinstance(tier, str) or not (
+                    tier in _tiers(jobs_path) or _BOX_MODEL.fullmatch(tier)):
+                raise JobsError(f"model is a tier out of {TIERS_FILE} or a model on your box")
             todo.append((table, "model", tier))
         if "folder" in change:
             name, path = manifest[job].get("folder"), change["folder"]

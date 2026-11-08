@@ -162,7 +162,7 @@ def save_key(name: str, key: str) -> None:
     key = key.strip() if isinstance(key, str) else ""
     if not KEY_SHAPE.fullmatch(key):
         raise ValueError("That does not look like an API key: copy it whole from "
-                         "TiinyOS, Settings, API Key.")
+                         "what `tiiny auth key` prints.")
     target = key_path(name)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")  # 0600 from creation

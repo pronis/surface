@@ -253,7 +253,7 @@ export function renderSetup() {
     const box = node("div", "setup-options setup-box");
     box.dataset.box = found.name;
     box.append(node("p", "setup-note",
-      "A Tiiny is plugged in by USB. Paste its API key (TiinyOS → Settings → API Key) to use its models here."));
+      "A Tiiny is plugged in by USB. Paste its API key to use its models here: run `tiiny auth key` in a terminal (the Tiiny CLI; the ? page says how to install it)."));
     const field = document.createElement("input");
     field.type = "password";
     field.autocomplete = "off";

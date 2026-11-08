@@ -89,3 +89,4 @@ transcripts
 voice
 voice.hush
 voice.set
+voice.stt

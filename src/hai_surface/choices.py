@@ -32,6 +32,8 @@ SHARED = "shared/"
 BOX = "box/"
 #: The header's switch for lending this box's model, beside "load when needed".
 SHARING = "sharing"
+#: The header's switch for transcribing the microphone on the owner's own box (`voice.stt`).
+STT = "stt"
 #: The local model through hai-context, one completion: Morning's default, and the chat's
 #: turn on the loaded GGUF when the switch says "one completion".
 LOCAL = "local"
@@ -198,7 +200,8 @@ def shared_status(listed: list[dict]) -> dict[str, str]:
 
 
 def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[dict],
-                  on_demand: bool = False, sharing: bool = False) -> list[dict]:
+                  on_demand: bool = False, sharing: bool = False, stt_box: str = "",
+                  stt: bool = False) -> list[dict]:
     """The options one picker offers, in the order it shows them: each model once, with
     what this picker cannot run left out. `local` is the GGUFs on disk (models.local_models,
     each with its `label`); the header lists them all, the other pickers run on the loaded
@@ -222,6 +225,11 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
              "hint": "Let the friends on your guest list use the loaded model; the Sharing "
                      "panel sets who and how much"},
         ]
+        if stt_box:  # only an owner with a keyed box is offered the switch
+            options.append({
+                "id": STT, "kind": "power", "label": ("✓ " if stt else "") + "transcribe on " + stt_box,
+                "hint": "Your words go to your own box for their transcript; the laptop "
+                        "transcribes when the box is away"})
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}
                     for m in local if not _EMBEDDER.search(m["name"])]

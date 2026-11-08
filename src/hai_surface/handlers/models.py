@@ -147,6 +147,8 @@ async def model_menu(gw) -> dict:
     except ValueError as exc:  # an unreadable sharing.json is "off" here; its panel says why
         logger.warning("sharing.json unreadable (%s); showing sharing off", exc)
         sharing = False
+    keyed = [b["name"] for b in await asyncio.to_thread(boxes.state) if b["keyed"]]
+    stt_box = keyed[0] if keyed else ""
     try:
         morning_pick = choices.read_pick("morning")
     except choices.ChoiceError as exc:
@@ -168,7 +170,7 @@ async def model_menu(gw) -> dict:
             "choices": {
                 name: {"options": choices.model_options(
                     name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand,
-                    sharing=sharing),
+                    sharing=sharing, stt_box=stt_box, stt=gw._stt == "box"),
                     "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
                 for name in choices.CONSUMERS}}
 

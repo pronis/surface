@@ -131,6 +131,16 @@ def test_the_on_demand_choice_is_ticked_when_it_is_on():
     assert [o["label"] for o in listed] == ["no model", "✓ load when needed", "share with friends"]
 
 
+def test_the_transcription_row_needs_a_keyed_box_and_is_ticked_when_on():
+    def row(**kw):
+        listed = choices.model_options("header", local=[], cloud=CLOUD, tiers=[], **kw)
+        return [o for o in listed if o["id"] == choices.STT]
+    assert row() == [] and row(stt=True) == []
+    assert row(stt_box="tiiny")[0]["label"] == "transcribe on tiiny"
+    assert row(stt_box="tiiny", stt=True)[0]["label"] == "✓ transcribe on tiiny"
+    assert row(stt_box="tiiny")[0]["group"] == "power"
+
+
 def test_an_unknown_picker_is_refused():
     with pytest.raises(choices.ChoiceError):
         choices.model_options("nowhere", local=[], cloud={}, tiers=[])

@@ -493,6 +493,8 @@ _HEADER_OPTS = [
     {"id": "none", "label": "no model", "kind": "power", "group": "power"},
     {"id": "on-demand", "label": "load when needed", "kind": "power", "group": "power"},
     {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power"},
+    # Listed by the gateway only with a keyed box; this one is the owner's tiiny, keyed.
+    {"id": "stt", "label": "transcribe on tiiny", "kind": "power", "group": "power"},
     *_GGUF_OPTS,
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
@@ -505,7 +507,7 @@ MODELS_VIEW = {
     "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
-    "voice": {"on": True, "box": True},
+    "voice": {"on": True, "box": True, "stt": False},
     "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
@@ -1382,7 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
                                        "subscription.limit", "chat.mode", "thinking.set",
-                                       "voice.set"):
+                                       "voice.set", "voice.stt"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1404,6 +1406,10 @@ class Handler(BaseHTTPRequestHandler):
                     MODELS_VIEW["thinking"][message["lane"]] = message["on"]
                 if message["type"] == "voice.set":
                     MODELS_VIEW["voice"]["on"] = message["on"]
+                if message["type"] == "voice.stt":
+                    MODELS_VIEW["voice"]["stt"] = message["on"]
+                    stt_row = next(o for o in _HEADER_OPTS if o["id"] == "stt")
+                    stt_row["label"] = ("✓ " if message["on"] else "") + "transcribe on tiiny"
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -4512,7 +4518,7 @@ def main() -> int:
         # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
         tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
         ggufs = ["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"]
-        if offered != [["none", "on-demand", "sharing", *ggufs, *tiers[1:]], ["", *tiers],
+        if offered != [["none", "on-demand", "sharing", "stt", *ggufs, *tiers[1:]], ["", *tiers],
                        ["", *tiers], tiers]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
         disabled = cdp.evaluate("[...document.querySelectorAll('#model-select option,"
@@ -4662,6 +4668,22 @@ def main() -> int:
         if model_frames != [{"type": "model.select", "model": "sharing"}] \
                 or kept != "shared/ada-box/Tiny-Model-1B":
             return fail(f"the sharing switch sent {model_frames} and left the pick at {kept}")
+        # The transcription switch, the row beside the other two: listed (group-less, like them),
+        # one press sends voice.stt on, the tick follows the answer and the pick stays.
+        stt_js = ("(() => { const o = [...document.querySelector('#model-select').options]"
+                  ".find(o => o.value === 'stt'); return o ? [o.textContent, o.parentElement.tagName]"
+                  " : null; })()")
+        if cdp.evaluate(stt_js) != ["transcribe on tiiny", "SELECT"]:
+            return fail(f"the menu did not list the transcription row: {cdp.evaluate(stt_js)}")
+        model_frames.clear()
+        pick_in("#model-select", "stt")
+        until(lambda: model_frames, bool, 5)
+        ticked = until(lambda: cdp.evaluate(stt_js), lambda v: v and v[0].startswith("✓"), 5)
+        kept = cdp.evaluate("document.querySelector('#model-select').value")
+        if model_frames != [{"type": "voice.stt", "on": True}] \
+                or ticked != ["✓ transcribe on tiiny", "SELECT"] \
+                or kept != "shared/ada-box/Tiny-Model-1B":
+            return fail(f"the transcription row sent {model_frames}, shows {ticked}, pick {kept}")
         pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
         until(lambda: cdp.evaluate("document.querySelector('#model-select').value"),
               lambda v: v == "local:/m/Nemotron-4B.gguf", 5)
@@ -7750,6 +7772,11 @@ def main() -> int:
                 shown_pick = until(lambda js=picked_js: cdp.evaluate(js),
                                    lambda v, want=want_pick: v == want, 10)
                 MODELS_VIEW["choices"]["header"]["selected"] = header_pick
+                # The transcription switch pressed above is still ticked in the reloaded menu.
+                stt_back = until(lambda: cdp.evaluate(stt_js),
+                                 lambda v: v == ["✓ transcribe on tiiny", "SELECT"], 10)
+                if stt_back != ["✓ transcribe on tiiny", "SELECT"]:
+                    return fail(f"a reload lost the transcription tick: {stt_back}")
                 if sharing_frames != [{"type": "models.shared"}] * 2 or shown_pick != want_pick:
                     return fail(f"after a reload the box pick read {shown_pick} and the page "
                                 f"asked {sharing_frames} before the menu opened")

@@ -99,6 +99,11 @@ if (el.modelSelect) {
     onopen: () => sendQuiet({ type: "models.shared" }),
     onpick: (id, menu) => {
       if (!link.isOpen()) return;
+      // A switch like the compose box's: flips the transcriber, picks no model.
+      if (id === "stt") {
+        link.send({ type: "voice.stt", on: !(model.models && model.models.voice && model.models.voice.stt) });
+        return;
+      }
       // Loading a GGUF takes seconds; the menu says so rather than looking idle.
       menu.disabled = true;
       link.send({ type: "model.select", model: id });

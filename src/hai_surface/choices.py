@@ -121,7 +121,8 @@ def runs(consumer: str, tier: dict, cloud: dict) -> bool:
         return True
     if tier.get("runner") == "omp" or kind == "local":
         # The loaded GGUF is the header's own GGUF rows, and Morning's one local option.
-        return False
+        # Morning also takes "any loaded" (`ctx-any-local`), which is no GGUF row.
+        return consumer == "morning" and tier.get("runner") == "ctx" and not on_llama(tier)
     if cloud.get("local_only"):
         return False
     if kind == "cloud":

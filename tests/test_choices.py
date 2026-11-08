@@ -117,10 +117,15 @@ def test_a_job_may_pick_whichever_local_model_is_loaded_in_either_mode():
     assert {"tier:ctx-local", "tier:local"} <= set(found)
     # Only the GGUF is the Morning default; the header lists the box's models itself.
     assert choices.local_tier(tiers) == "tier:ctx-local"
-    for consumer in ("header", "morning"):
-        listed = {o["id"] for o in choices.model_options(consumer, local=LOCAL, cloud=CLOUD,
-                                                         tiers=tiers)}
-        assert not {"tier:ctx-any-local", "tier:any-local"} & listed, consumer
+    listed = {o["id"] for o in choices.model_options("header", local=LOCAL, cloud=CLOUD,
+                                                     tiers=tiers)}
+    assert not {"tier:ctx-any-local", "tier:any-local"} & listed
+    # Morning takes one completion, and stays local when privacy mode is on.
+    for cloud in (CLOUD, {**CLOUD, "configured": False, "local_only": True}):
+        morning = [o["id"] for o in choices.model_options("morning", local=LOCAL, cloud=cloud,
+                                                          tiers=tiers)]
+        assert morning[:2] == ["tier:ctx-local", "tier:ctx-any-local"]
+        assert "tier:any-local" not in morning
 
 
 def test_a_job_on_any_local_asks_hai_context_for_it_with_the_local_tuning(monkeypatch):

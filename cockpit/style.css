@@ -313,15 +313,11 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
   background: var(--dim); opacity: .25;
 }
 .gpu-dot[data-state="idle"] { background: rgb(var(--teal)); opacity: .75; }
-.gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; animation: gpu-pulse 1s ease-in-out infinite; }
+/* Generating is a steady glow, never motion (the owner, 2026-11-08). */
+.gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
 .gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
-/* The Tiiny box is a ring round the same dot (no control of its own): solid teal while
-   a model runs there, hollow while it is up with none loaded, dashed amber when it is down. */
-.gpu-dot[data-box] { margin: 0 5px; outline: 2px solid transparent; outline-offset: 2px; }
-.gpu-dot[data-box="running"] { outline-color: rgb(var(--teal)); }
-.gpu-dot[data-box="idle"] { outline-color: var(--dim); }
-.gpu-dot[data-box="down"] { outline: 2px dashed rgb(var(--amber)); outline-offset: 2px; }
-@keyframes gpu-pulse { 50% { transform: scale(1.5); box-shadow: 0 0 12px var(--glow); } }
+/* A model running on the owner's box is a second green ring round the same dot. */
+.gpu-dot[data-box="running"] { margin: 0 5px; outline: 2px solid rgb(var(--teal)); outline-offset: 2px; }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */

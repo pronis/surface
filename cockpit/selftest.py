@@ -1098,6 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
         "/vendor/gridstack-all.js": "vendor/gridstack-all.js",
         "/vendor/gridstack.min.css": "vendor/gridstack.min.css",
         "/data/doctor.json": "fixtures/doctor-last.json",
+        "/fixtures/gate-mono.ttf": "fixtures/DejaVuSansMono.ttf",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
         # reached in production through the cockpit/avatar symlink; served here by
@@ -1146,7 +1147,7 @@ class Handler(BaseHTTPRequestHandler):
     types = {".html": "text/html", ".js": "text/javascript",
              ".mjs": "text/javascript",
              ".css": "text/css", ".json": "application/json",
-             ".wasm": "application/wasm"}
+             ".wasm": "application/wasm", ".ttf": "font/ttf"}
 
     def log_message(self, *args) -> None:
         pass
@@ -3061,6 +3062,13 @@ def main() -> int:
             const calm = document.createElement("style");
             calm.textContent = "*, *::backdrop { backdrop-filter: none !important; }";
             document.head.append(calm);
+            // The page's monospace resolves to whatever font the box has installed, and the
+            // header's fold steps flipped between two boxes' gates: every box grades one file.
+            const mono = document.createElement("style");
+            mono.textContent = '@font-face { font-family: "Gate Mono";'
+              + ' src: url("/fixtures/gate-mono.ttf"); }'
+              + ' :root { --mono: "Gate Mono", monospace !important; }';
+            document.head.append(mono);
             const grid = document.getElementById("grid");
             if (!grid) return;
             window.__preLayoutVisible = [...grid.children]
@@ -5144,6 +5152,13 @@ def main() -> int:
         # The window is resizable down to 480px: in a small one the mode strip ran
         # under the face's controls (header.js fitHeader), in edit mode or not.
         editing = cdp.evaluate("!!document.body.dataset.edit")
+        # The table below holds only in the gate's own font; a fallback is the box's font again.
+        gate_font = until(lambda: cdp.evaluate(
+            "[[...document.fonts].some(f => f.family.replace(/\"/g, '') === 'Gate Mono'"
+            " && f.status === 'loaded'), getComputedStyle(document.body).fontFamily]"),
+            lambda v: v and v[0] and v[1].startswith('"Gate Mono"'), 5)
+        if not gate_font or not gate_font[0] or not gate_font[1].startswith('"Gate Mono"'):
+            return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
         # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
         # widths; 1100 is where both pick step 1, 680 to 880 are where the settings and then

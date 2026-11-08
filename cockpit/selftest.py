@@ -4056,7 +4056,7 @@ def main() -> int:
                 " r = d.getBoundingClientRect(),"
                 " p = document.querySelector('.model-pick').getBoundingClientRect();"
                 " return {state: d.dataset.state, label: d.getAttribute('aria-label'),"
-                " title: d.title, box: d.dataset.box || '', right: r.right, left: p.left, w: r.width,"
+                " title: d.title, box: d.dataset.box || '', anim: getComputedStyle(d).animationName, right: r.right, left: p.left, w: r.width,"
                 " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === d};"
                 " })()")
             if not dot or dot["state"] != state or not dot["label"] or dot["w"] < 4 \
@@ -4065,7 +4065,9 @@ def main() -> int:
                 return fail(f"the GPU dot is wrong for {state}: {dot!r}")
             if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
                 return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
-            want = {"off": "", "idle": "running", "busy": "idle", "other": "down"}[state]
+            want = "running" if state == "idle" else ""  # the ring is a running box alone
+            if dot["anim"] != "none":
+                return fail(f"the GPU dot moves for {state} (the owner wants it still): {dot!r}")
             if dot["box"] != want or any(b["text"] not in dot["label"]
                                          for b in frame.get("box", [])):
                 return fail(f"the GPU dot does not show the box for {state}: {dot!r}")

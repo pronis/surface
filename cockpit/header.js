@@ -115,11 +115,10 @@ export function renderGpu(f = gpuFrame) {
   const other = (f.holders || []).some((h) => h.kind !== "model");
   el.gpuDot.dataset.state = f.card !== "active" ? "off"
     : f.busy ? "busy" : other ? "other" : "idle";
-  // The ring is the Tiiny box (gateway BOX rows): running, up with nothing loaded, or down.
-  const rows = f.box || [];
-  const box = rows.some((b) => b.state === "running") ? "running"
-    : rows.some((b) => b.state === "idle") ? "idle" : rows.length ? "down" : "";
-  if (box) el.gpuDot.dataset.box = box; else delete el.gpuDot.dataset.box;
+  // A second green ring while a model runs on the owner's box (gateway box rows); any other
+  // state of the box is only in the hover (the owner, 2026-11-08: no more than that).
+  if ((f.box || []).some((b) => b.state === "running")) el.gpuDot.dataset.box = "running";
+  else delete el.gpuDot.dataset.box;
   const text = gpuSummary(f);
   el.gpuDot.title = text;
   el.gpuDot.setAttribute("aria-label", text.replaceAll("\n", ", "));

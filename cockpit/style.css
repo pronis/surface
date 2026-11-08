@@ -225,6 +225,14 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
+/* Reads the orange line's notice (stream.js); there only while the line shows one. */
+.deck-read {
+  display: none; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0;
+  border: 1px solid rgba(var(--amber), .5); border-radius: 50%; background: none;
+  color: var(--warn); font-size: 13px; line-height: 1; cursor: pointer;
+}
+header:has(.dock-say.notice) .deck-read { display: flex; }
+.deck-read:hover { background: rgba(var(--amber), .15); }
 .deck-volume { width: 72px; height: 12px; margin: 0; accent-color: rgb(var(--teal)); }
 /* The browser held the music back until a click: the button says so. */
 .head-controls:has(.head-deck.ask) .head-btn.music { animation: ask 1.6s ease-in-out infinite; }
@@ -327,14 +335,15 @@ html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rg
   margin-top: -12px; height: calc(var(--fs-1) * 1.35);
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
-     deck's 36px inset, its 200px track, gap and 72px slider, plus 12px air, less
-     the header's own 16px padding — so the ellipsis cuts before it. */
-  padding-right: calc(77px + 36px + 200px + 8px + 72px + 12px - 16px);
+     deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and
+     72px slider, plus 12px air, less the header's own 16px padding — so the
+     ellipsis cuts before it. */
+  padding-right: calc(77px + 36px + 16px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 /* The impaired strip rides the deck's line too (left of the track): the lines
    stop short of its widest as well while it shows. */
 header:has(.strip:not(:empty)) .dock-lines {
-  padding-right: calc(77px + 36px + 360px + 8px + 200px + 8px + 72px + 12px - 16px);
+  padding-right: calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 72px + 12px - 16px);
 }
 /* The face's own width, whatever the label under it says: a column as wide as
    "WORKING" moved the face left, and the tailnet dots with it onto the volume
@@ -836,10 +845,34 @@ button[disabled] { cursor: default; opacity: .5; }
   user-select: all;
 }
 
-.transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+.transcript { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 0; }
+.transcript[hidden] { display: none; }
 .msg { padding: 6px 10px; border-radius: var(--r); max-width: 85%; font-size: var(--fs-3); white-space: pre-wrap; word-break: break-word; }
-.msg-user { align-self: flex-end; background: rgba(var(--teal), .1); border: 1px solid rgba(var(--teal), .2); color: var(--ink); }
-.msg-assistant { align-self: flex-start; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); }
+.msg-user { align-self: flex-end; max-width: 75%; background: rgba(var(--teal), .1); border: 1px solid rgba(var(--teal), .2); color: var(--ink); }
+.msg-tool { align-self: flex-start; max-width: 85%; font-size: var(--fs-2); color: var(--dim); }
+.msg-tool summary { cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+.msg-tool summary::before { content: "▸"; }
+.msg-tool[open] summary::before { content: "▾"; }
+.msg-tool-name { font-family: var(--mono); color: var(--ink); }
+.msg-tool-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
+/* A reply is rendered Markdown (compose.js): its blocks space it, not the source's newlines. */
+.msg-note { align-self: center; margin: 0; max-width: 92%; color: var(--dim); font-size: var(--fs-2); text-align: center; }
+.msg-assistant { align-self: flex-start; max-width: 92%; padding: 8px 12px; white-space: normal; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); line-height: 1.55; }
+/* Drawn, not written: the word must stay out of textContent, which is what the history sends. */
+.msg.stopped::after { content: "stopped"; display: block; color: var(--dim); font-size: var(--fs-2); }
+/* A reply not yet begun shows three dots filling in, never an empty box. Four
+   steps a cycle: each step is a repaint, priced on WebKitGTK's CPU path. */
+.msg-assistant:empty:not(.ended)::before {
+  content: "..."; display: inline-block; width: 3ch; overflow: hidden; white-space: nowrap; vertical-align: bottom;
+  color: var(--dim); animation: reply-dots 1.2s steps(4, end) infinite;
+}
+@keyframes reply-dots { from { width: 0; } to { width: 4ch; } }
+/* Drawn for the same reason as stopped: the history must not carry it. */
+.msg-assistant:empty:not(.ended)[data-reading]::before { content: attr(data-reading); width: auto; animation: none; }
+.msg-assistant > :first-child { margin-top: 0; }
+.msg-assistant > :last-child { margin-bottom: 0; }
+.msg-assistant .md-p { white-space: normal; }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever
@@ -853,10 +886,23 @@ button[disabled] { cursor: default; opacity: .5; }
 /* The agent / one-completion switch: pressed (teal) is agent, the mode with tools. */
 .compose .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .compose .chat-mode { white-space: nowrap; }
+.compose .research-deep { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); }
 .compose .chat-mode:disabled { opacity: .55; cursor: default; }
-/* A narrow panel wraps the buttons under the field rather than squeezing it to nothing. */
-.talk-thread .compose { flex-wrap: wrap; }
-.talk-thread .compose textarea { flex: 1 1 140px; min-width: 0; }
+/* Talk's box is one framed control: the field, growing with what is typed (compose.js), over a
+   row with the two switches on the left and the actions on the right, so a narrow panel never
+   squeezes the field beside four buttons. */
+.talk-thread .compose {
+  flex-direction: column; gap: 0; margin: 0 10px 10px 0; padding: 0;
+  border: 1px solid var(--hair); border-radius: var(--r); background: var(--layer-1);
+}
+.talk-thread .compose:focus-within { border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
+.talk-thread .compose textarea { flex: none; border: 0; background: transparent; padding: 9px 11px; max-height: 160px; }
+.talk-thread .compose textarea:focus { border: 0; box-shadow: none; }
+.compose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; }
+.compose-bar button { align-self: auto; }
+.compose-actions { display: flex; gap: 6px; margin-left: auto; }
+.compose-bar #compose-send { border-color: rgba(var(--teal), .45); background: rgba(var(--teal), .16); }
+.compose-bar #compose-send:hover { border-color: rgba(var(--teal), .7); background: rgba(var(--teal), .24); }
 
 /* Research: a form on top, then two columns — past pages on the left (the
    same .history/.session look the coding-session list already uses, so a
@@ -869,10 +915,28 @@ button[disabled] { cursor: default; opacity: .5; }
 /* Talk: the same two columns, past talks on the left, narrower than
    Research's because the shipped cockpit gives Talk three grid columns. */
 .talk-body { display: flex; gap: 10px; flex: 1; min-height: 0; }
-.talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px 8px; }
 .talk-side .reader-note:empty { display: none; }
-#talk-list { flex: 1; min-height: 0; }
-#talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); }
+/* Right padding keeps the cross clear of the 21px overlay scrollbar, as #history does. */
+#talk-list { flex: 1; min-height: 0; padding-right: 12px; }
+/* The cross floats over the row's corner, shown on hover or while armed, so it
+   takes no width from a title; red is the whole "click again". */
+#talk-list .session-group { position: relative; }
+#talk-list .session-del {
+  position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0;
+  line-height: 1; background: var(--layer-3); opacity: 0;
+}
+#talk-list .session-group:hover .session-del, #talk-list .session-del.armed,
+#talk-list .session-del:focus-visible { opacity: 1; }
+#talk-list .session-del.armed::after { content: none; }
+#talk-list .session-del:disabled { display: none; }
+#talk-list .session-answering {
+  display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
+  background: rgb(var(--teal)); vertical-align: middle; animation: session-answering 1.4s ease-in-out infinite;
+}
+@keyframes session-answering { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #talk-list .session-answering { animation: none; } }
+#talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* Coder: the goal, the repository and the check stacked, then past runs in the
@@ -1403,9 +1467,18 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 /* The status shrinks too, after the path, ending in "…" (its title holds the
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
-/* The self-compact threshold, left of .term-max (same order: the DOM keeps it first). */
-.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
+.terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+/* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
+.term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
+.term-ask[hidden] { display: none; }
+.term-ask > select {
+  font: inherit; color: var(--ink); background: transparent;
+  text-transform: none; letter-spacing: 0; border: 1px solid var(--hair); border-radius: 3px;
+  padding: 0 2px; max-width: 12ch; cursor: pointer;
+}
+.term-ask option { color: initial; }
+/* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */
+.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); margin-right: 6px; }
 .term-compact[hidden] { display: none; }
 .term-compact > button { cursor: pointer; font: inherit; }
 .term-compact > button[aria-pressed="true"] { color: var(--ink); }

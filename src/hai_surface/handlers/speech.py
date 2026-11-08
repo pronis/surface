@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import re
+from collections import deque
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
@@ -244,7 +245,8 @@ async def say(gw, text: str) -> asyncio.Future[bool] | None:
     answers in text, which is what it did before it could talk, and not a
     failed turn.
     """
-    if not gw.config.speak or not text.strip():
+    # The speak switch is read per sentence, so turning it off quiets the rest of a reply.
+    if not gw.config.speak or gw._voice == "off" or not text.strip():
         return None
     speaker = await _voice_out(gw)
     if speaker is None:
@@ -265,11 +267,10 @@ async def hush(gw) -> None:
     """Cut off whatever is being said, and stop the turn behind it from
     queuing its next sentence. Silent when nothing is being said.
 
-    hai-voice's own `stop` only drops the utterance playing right now
-    (hai-voice/src/hai_voice/__main__.py:298-304 kills the speaker and sets
-    the cut flag, but never touches what is already sitting in its
-    `incoming` queue) — so without the flag below, a barge-in would cut
-    one sentence and the next would start immediately anyway.
+    hai-voice's own `stop` cuts the line playing and the ones already queued
+    behind it (`run_speak`'s stop generation), but not a line sent after it:
+    without the flag below, the turn would go on sending the rest of its
+    sentences once the cut ones answer.
     """
     if gw._active_speech_hush is not None:
         gw._active_speech_hush.set()
@@ -331,18 +332,20 @@ async def _drop_speaker(gw) -> None:
 async def _speak_turn(
     gw, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
 ) -> None:
-    """Feed one turn's sentences to the speaker one at a time.
+    """Feed one turn's sentences to the speaker, one ahead of the one being heard.
 
-    Each is only sent once the last has been heard out or cut off, so
-    `hush()` setting `hushed` always lands before the next one is queued —
-    see `hush()`'s docstring for why that has to be true one at a time
-    rather than checked once up front. `voice.speaking` brackets the whole
-    turn, once, regardless of how many sentences it took: announcing per
-    utterance was the thing worth avoiding here, or the orb would strobe
-    between every sentence.
+    hai-voice synthesizes the sentence sent ahead while the current one still
+    plays, so a reply runs on without a pause per sentence. Never more than
+    one ahead: `hush()` setting `hushed` stops the turn sending a third, and
+    hai-voice's stop cuts the one playing and the one queued behind it, each
+    answered "stopped". `voice.speaking` brackets the whole turn, once,
+    regardless of how many sentences it took: announcing per utterance was
+    the thing worth avoiding here, or the orb would strobe between every
+    sentence.
     """
     started = False
     interrupted = False
+    in_flight: deque[asyncio.Future[bool]] = deque()
     while True:
         sentence = await sentences.get()
         if sentence is None or hushed.is_set():
@@ -350,6 +353,7 @@ async def _speak_turn(
         waiter = await say(gw, sentence)
         if waiter is None:
             continue
+        in_flight.append(waiter)
         if not started:
             started = True
             await gw.emit(
@@ -357,10 +361,14 @@ async def _speak_turn(
                 + [event(AG.CUSTOM, gw.translator.session_id, name="voice.speaking",
                          value={"on": True, "listen": gw.config.open_mic})]
             )
-        if await waiter:
+        if len(in_flight) > 1 and await in_flight.popleft():
             interrupted = True
             hushed.set()
             break
+    # What was sent still answers, heard or cut, before the turn stops speaking.
+    for waiter in in_flight:
+        if await waiter:
+            interrupted = True
     if started:
         await gw.emit(
             gw.translator.speaking(False)

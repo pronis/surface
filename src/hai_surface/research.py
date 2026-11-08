@@ -24,6 +24,7 @@ import logging
 import os
 import shlex
 import shutil
+import signal
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -46,8 +47,12 @@ MAX_SOURCES = 12
 #: needs a bound, not a call that waits forever for one CLI invocation.
 TIMEOUT_S = 600.0
 #: hai-research makes one model call per source, so a deeper run gets longer:
-#: the bound is the larger of `TIMEOUT_S` and this much per source asked for.
-PER_SOURCE_S = 120.0
+#: the bound is the larger of `TIMEOUT_S` and this much per source asked for. It is
+#: hai-research's longest wait for one model call (`synth.DEFAULT_TIMEOUT`, 240 s,
+#: and `HAI_RESEARCH_MODEL_TIMEOUT_S` when set), so a run whose every call is slow
+#: but inside that wait is not killed from here.
+PER_SOURCE_S = 240.0
+MODEL_TIMEOUT_ENV = "HAI_RESEARCH_MODEL_TIMEOUT_S"
 #: The places hai-research's `--where` knows, and the one it searches when the
 #: asker does not say (the CLI's own default too). `vault` is the owner's private
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
@@ -57,6 +62,10 @@ DEFAULT_WHERE = ("web",)
 #: picks the places (evidence weighs web, code and docs); the places it may pick at most.
 SELECTIONS = ("fixed", "evidence")
 MOST_PLACES = 3
+#: hai-research's depths (`synth.DEPTHS`). `extended` splits the question into at
+#: most `synth.MAX_ANGLES` angles and reads the web once per angle.
+DEPTHS = ("normal", "extended")
+MAX_ANGLES = 4
 #: `list` and `show` only read files off the disk. They get their own, far
 #: shorter bound: sharing a run's ten minutes would leave a page that clicked a
 #: row waiting that long on a CLI that has hung, for a read that should take
@@ -101,6 +110,8 @@ async def _invoke(argv: list[str], timeout: float) -> dict:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # Its own session, so a stop reaches the agents and model calls it started.
+            start_new_session=True,
         )
     except FileNotFoundError as exc:
         raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
@@ -111,6 +122,11 @@ async def _invoke(argv: list[str], timeout: float) -> dict:
         with contextlib.suppress(ProcessLookupError):
             await proc.wait()
         raise ResearchError(f"research CLI timed out after {timeout:.0f}s") from None
+    except asyncio.CancelledError:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        await proc.wait()
+        raise
     stdout = out.decode(errors="replace").strip()
     try:
         parsed = json.loads(stdout) if stdout else None
@@ -147,6 +163,7 @@ async def run(
     sources: int = DEFAULT_SOURCES,
     where: Sequence[str] | None = DEFAULT_WHERE,
     selection: str | None = None,
+    depth: str | None = None,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
@@ -155,15 +172,25 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says.
     """
-    # One pass per place, plus one model call for the presentation step.
+    # One pass per place, plus one model call for the presentation step; an
+    # extended run reads the web once per angle, and one more call splits them.
+    passes = len(where) if where else MOST_PLACES
+    if depth == "extended":
+        passes += MAX_ANGLES - 1
+    try:
+        per = float(os.environ[MODEL_TIMEOUT_ENV])
+    except (KeyError, ValueError):  # unset, or text the CLI itself will refuse
+        per = PER_SOURCE_S
     bound = timeout if timeout is not None else max(
-        TIMEOUT_S, PER_SOURCE_S * sources * (len(where) if where else MOST_PLACES) + PER_SOURCE_S
+        TIMEOUT_S, per * sources * passes + per * (2 if depth == "extended" else 1)
     )
     tail = ["ask", "--max-sources", str(sources)]
     if where:  # none named: the CLI's selection picks the places
         tail += ["--where", ",".join(where)]
     if selection:
         tail += ["--selection", selection]
+    if depth:
+        tail += ["--depth", depth]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     return await _invoke([*(argv or command()), *tail], bound)

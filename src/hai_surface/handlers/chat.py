@@ -49,6 +49,13 @@ async def on_chat(
         client.turn.add_done_callback(gw._brief_tasks.discard)
 
 
+@handles("chat.stop")
+async def on_chat_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.stop_turn()
+
+
 @handles("approval")
 async def on_approval(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -93,6 +100,23 @@ async def on_talk_switch(
                              lambda: switch_talk(gw, client, message))
 
 
+@handles("talk.delete", principal=COCKPIT_ONLY)
+async def on_talk_delete(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "talk.list", lambda: delete_talk(gw, client, message))
+
+
+def delete_talk(gw, client: _Client, message: dict) -> dict:
+    """Throw a past talk away. The one on screen is refused: it is still being
+    written, and a switch would have to come first."""
+    talk_id = str(message.get("id") or "")
+    if talk_id == gw._talk_id:
+        raise RuntimeError("the talk on screen cannot be deleted; open another one first")
+    talks.trash(talk_id)
+    return gw.talk_listing(client)
+
+
 def _session_list(gw) -> dict:
     """R8: which past sessions the cockpit's replay view can pick from."""
     return event(AG.CUSTOM, gw.translator.session_id, name="session.list",
@@ -112,20 +136,41 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     Every attached body is handed the new thread as a `MESSAGES_SNAPSHOT`,
     the same event a connecting page resumes from, so the orb and a second
     cockpit agree with the page that asked.
+
+    During an answer the live thread stays where it is, since the reply is being written
+    into it. A talk opened then goes to the page that asked, to read; that page makes
+    it the live one when the answer ends (talk.js).
     """
-    if gw.state.replying():
-        raise RuntimeError("a reply is still coming; switch once it ends")
-    if message.get("type") == "talk.open":
-        talk_id = str(message.get("id") or "")
-        messages = (await asyncio.to_thread(talks.load, talk_id))["messages"]
-    else:
-        talk_id, messages = talks.new_id(), []
+    opening = message.get("type") == "talk.open"
+    talk_id = str(message.get("id") or "") if opening else talks.new_id()
+    messages = (await asyncio.to_thread(talks.load, talk_id))["messages"] if opening else []
+    # `_turn` too: until its first chunk, which can take a minute, a turn holds no open message.
+    if gw.state.replying() or gw._turn is not None:
+        if not opening:
+            raise RuntimeError("a reply is still coming; start a new talk once it ends")
+        return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
     _save_talk(gw)
     gw._talk_id = talk_id
     gw.state.replace_messages(messages)
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                            messages=list(gw.state.messages))])
     return gw.talk_listing(client)
+
+
+async def note_talk(gw, talk_id: str, text: str) -> None:
+    """A line in a talk that is not a message: the page draws it, the model never sees it,
+    since a turn carries the roles the page keeps. The talk may no longer be the live one."""
+    if talk_id == gw._talk_id:
+        await gw.emit([event(AG.CUSTOM, gw.translator.session_id, name="talk.note",
+                             value={"text": text})])
+        _save_talk(gw)
+        return
+    try:
+        # In the loop, for `_save_talk`'s reason and so opening this talk cannot land between
+        # the read and the write and lose the note on its next save.
+        talks.save(talk_id, [*talks.load(talk_id)["messages"], {"role": "note", "content": text}])
+    except (OSError, ValueError, KeyError) as exc:  # thrown away since: nothing to mark
+        logger.warning("talk %s took no note: %s", talk_id, exc)
 
 
 def _save_talk(gw) -> None:

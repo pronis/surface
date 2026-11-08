@@ -1,36 +1,188 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
 import { el, model, node } from "./model.js";
+import { renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
 
 export const msgNodes = new Map(); // messageId -> the <div class="msg"> it fills in place
 
-export function transcriptReset(messages) {
-  msgNodes.clear();
-  el.transcript.replaceChildren();
-  if (!messages.length) {
-    el.transcript.append(node("p", "empty", "Nothing said yet. The box you type into is in the header, with the face."));
-    return;
-  }
-  for (const m of messages) addBubble(m.id, m.role, m.content);
+// A Talk turn's tool calls, drawn in the thread between the question and the answer.
+// They reach the page off the engine's bus (thread "orchestrator", no run id), so a call
+// counts as this conversation's only while a reply is open, the rule `SurfaceState` keeps
+// them by. The rows of a finished turn come back with its message in every snapshot.
+// shortcut: an evals chat landing during an owner turn would draw here too; the engine's
+// events would need the chat run's id to tell them apart.
+const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">, while it runs
+let openReply = null; // the assistant bubble still being written
+let thinking = null; // { id, row }: the reasoning being written, open until the step ends
+
+/** The assistant bubble opens before the agent's tools run: they go above it. */
+export function talkReplyOpened(id) {
+  openReply = msgNodes.get(id) || null;
 }
 
-export function addBubble(id, role, text) {
-  const empty = el.transcript.querySelector(".empty");
-  if (empty) empty.remove();
-  const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"), text);
-  el.transcript.append(bubble);
-  if (id) msgNodes.set(id, bubble);
+export function talkReplyClosed(id) {
+  if (openReply === msgNodes.get(id)) openReply = null;
+  thoughtDone();
+}
+
+/** The owner cut this turn: its bubble says so (style.css) and its running tools with it. */
+export function replyStopped(id) {
+  msgNodes.get(id)?.classList.add("stopped", "ended");
+  for (const row of toolNodes.values()) row.querySelector(".msg-tool-state").textContent = "stopped";
+  toolNodes.clear();
+  thoughtDone();
   el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+/** Read off the state, not off a press, so a reload or a second page keeps the same buttons. */
+export function stopControls() {
+  el.composeSend.textContent = model.state.chat_turn ? "Stop" : "Send";
+  el.composeStopResearch.hidden = !model.state.researching;
+  el.researchStop.hidden = !model.state.researching;
+}
+
+function thoughtDone() {
+  if (!thinking) return;
+  thinking.row.open = false;
+  thinking.row.querySelector(".msg-tool-state").textContent = "done";
+  thinking = null;
+}
+
+function toolRow(name, args, state, result) {
+  const row = node("details", "msg-tool");
+  const summary = node("summary", null);
+  summary.append(node("span", "msg-tool-name", name), node("span", "msg-tool-args", args),
+    node("span", "msg-tool-state", state));
+  row.append(summary, node("div", "msg-tool-result", result));
+  return row;
+}
+
+/** Before the first word the bubble only has its dots: a long prompt takes a minute to read. */
+export function modelReading(percent) {
+  if (!openReply) return;
+  if (percent < 100) openReply.dataset.reading = `Reading the conversation… ${percent}%`;
+  else delete openReply.dataset.reading;
+}
+
+function placeRow(row) {
+  delete openReply.dataset.reading;
+  if (openReply.isConnected && !openReply.textContent) el.transcript.insertBefore(row, openReply);
+  else el.transcript.append(row);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+export function toolCallStarted(id, name) {
+  if (!openReply) return;
+  thoughtDone();
+  const row = toolRow(name, "", "running", "");
+  placeRow(row);
+  toolNodes.set(id, row);
+}
+
+/** One model call's reasoning: `id` is its exchange, a new one closes the last. */
+export function thoughtWritten(value) {
+  if (!openReply) return;
+  const id = "thinking-" + value.exchange;
+  if (thinking?.id !== id) {
+    thoughtDone();
+    const row = toolRow("thinking", "", "writing", "");
+    row.open = true;
+    placeRow(row);
+    thinking = { id, row };
+  }
+  thinking.row.querySelector(".msg-tool-result").textContent += value.delta || "";
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+export function toolCallArgs(id, delta) {
+  const args = toolNodes.get(id)?.querySelector(".msg-tool-args");
+  if (args) args.textContent += delta || "";
+}
+
+export function toolCallDone(id, content) {
+  const row = toolNodes.get(id);
+  if (!row) return;
+  row.querySelector(".msg-tool-state").textContent = "done";
+  row.querySelector(".msg-tool-result").textContent = content || "(no result)";
+  toolNodes.delete(id);
+}
+
+export function transcriptReset(messages) {
+  msgNodes.clear();
+  toolNodes.clear();
+  openReply = null;
+  thinking = null;
+  el.transcript.replaceChildren();
+  drawThread(el.transcript, messages);
+}
+
+/** `box` is the live transcript, or talk.js's read-only view, which holds no open message. */
+export function drawThread(box, messages) {
+  if (!messages.length) {
+    box.append(node("p", "empty", "Nothing said yet. Type below, or press Talk and speak."));
+    return;
+  }
+  for (const m of messages) {
+    if (m.role === "note") {
+      box.append(node("p", "msg-note", m.content));
+      continue;
+    }
+    for (const t of m.tools || []) {
+      const running = t.result === null;
+      const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
+        t.result || (running ? "" : "(no result)"));
+      box.append(row);
+      if (running && m.open) toolNodes.set(t.id, row);
+      if (t.kind === "thinking" && m.open && t === m.tools.at(-1)) {
+        row.open = true;
+        row.querySelector(".msg-tool-state").textContent = "writing";
+        thinking = { id: t.id, row };
+      }
+    }
+    const bubble = addBubble(box === el.transcript ? m.id : null, m.role, m.content, box);
+    if (m.open && m.role !== "user") openReply = bubble;
+    if (m.stopped) bubble.classList.add("stopped", "ended");
+  }
+}
+
+// A reply's Markdown source: a streamed delta can close a `**` the last one opened, so the
+// whole reply is drawn again from it. What the owner typed stays plain text.
+const replySource = new WeakMap();
+
+function fill(bubble, text) {
+  if (!bubble.classList.contains("msg-assistant")) {
+    bubble.textContent = text;
+    return;
+  }
+  replySource.set(bubble, text);
+  bubble.replaceChildren();
+  renderMarkdown(bubble, text);
+}
+
+export function addBubble(id, role, text, box = el.transcript) {
+  const empty = box.querySelector(".empty");
+  if (empty) empty.remove();
+  const bubble = node("div", "msg msg-" + (role === "user" ? "user" : "assistant"));
+  fill(bubble, text || "");
+  box.append(bubble);
+  if (id) msgNodes.set(id, bubble);
+  box.scrollTop = box.scrollHeight;
   return bubble;
 }
 
 export function appendBubble(id, delta) {
   const bubble = msgNodes.get(id);
   if (!bubble) return;
-  bubble.textContent += delta;
+  fill(bubble, (replySource.get(bubble) ?? bubble.textContent) + delta);
+  el.transcript.scrollTop = el.transcript.scrollHeight;
+}
+
+/** A research run's end, in the talk that started it. Not a message: the model's history leaves it out. */
+export function noteAdded(text) {
+  el.transcript.append(node("p", "msg-note", text));
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
@@ -41,13 +193,33 @@ export function appendBubble(id, delta) {
     would double it up. */
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
+  if (model.state.chat_turn) {
+    // Enter is a submit with no button: during a reply it keeps what is typed and stops nothing.
+    if (e.submitter === el.composeSend) link.send({ type: "chat.stop" });
+    return;
+  }
+  // The answer just ended and the talk on screen is not live yet: this would land in the other.
+  if (model.viewing) return;
   const text = el.composeInput.value.trim();
   if (!text || !link.isOpen()) return;
   // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,
   // the same way a turn typed on the avatar page reaches this history.
   link.send({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] });
   el.composeInput.value = "";
+  fitInput();
 };
+
+// The field grows with what is typed, up to a few lines, then scrolls.
+export function fitInput() {
+  const box = el.composeInput;
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+}
+el.composeInput.addEventListener("input", fitInput);
+
+for (const button of [el.composeStopResearch, el.researchStop]) {
+  button.onclick = () => link.send({ type: "research.stop" });
+}
 
 /* A <textarea> inside a form never submits on Enter — the browser inserts a
    newline instead, so the Send button was the only way to send anything at

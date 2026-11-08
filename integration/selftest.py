@@ -113,7 +113,7 @@ STATIC = {
     "/vendor/xterm.css": "cockpit/vendor/xterm.css",
     "/vendor/xterm-addon-fit.js": "cockpit/vendor/xterm-addon-fit.js",
     "/a2ui-catalog.json": "cockpit/a2ui-catalog.json",
-    "/doctor/last.json": "cockpit/fixtures/doctor-last.json",
+    "/data/doctor.json": "cockpit/fixtures/doctor-last.json",
     "/gateway.js": "cockpit/gateway.js",
     "/header.js": "cockpit/header.js",
     "/microphone.js": "cockpit/microphone.js",
@@ -384,7 +384,9 @@ def main() -> int:
         # is the seam a real one would sit behind.
         cdp.evaluate(cockpit.send_expr("hello hai"))
         chatted = cockpit.until(
-            lambda: cdp.evaluate(SUMMARY), lambda s: len(s["transcript"]) >= 2, 20
+            # The reply's bubble opens empty before its text arrives: wait for the text too.
+            lambda: cdp.evaluate(SUMMARY),
+            lambda s: len(s["transcript"]) >= 2 and s["transcript"][1].get("text"), 20
         )
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply through the real gateway", chatted)

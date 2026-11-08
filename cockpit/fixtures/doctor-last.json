@@ -1,12 +1,15 @@
 {
-  "generated": "2026-09-03T09:12:04Z",
-  "host": "galaxybook",
-  "parts": {
-    "openjarvis": {"wired": true, "ok": true, "detail": "127.0.0.1:8000, 41ms"},
-    "surface": {"wired": true, "ok": true, "detail": "ws://127.0.0.1:18700"},
-    "senses": {"wired": false, "detail": "no ingest listening on :18702"},
-    "voice": {"wired": true, "ok": false, "status": "degraded",
-              "detail": "kokoro weights missing - TTS falls back to espeak"},
-    "gpu": {"wired": true, "ok": true, "status": "ok", "detail": "RTX 4050, driver 580"}
-  }
+  "generated_at": "2026-09-03T09:12:04+0100",
+  "parts": [
+    {"name": "openjarvis server", "status": "up", "wired": true,
+     "probe": "GET http://127.0.0.1:8000/health", "output": "200 in 41ms", "note": ""},
+    {"name": "senses", "status": "absent", "wired": true,
+     "probe": "connect 127.0.0.1:18702", "output": "connection refused", "note": ""},
+    {"name": "voice", "status": "impaired", "wired": true,
+     "probe": "hai-voice --check", "output": "kokoro weights missing", "note": "TTS falls back to espeak"},
+    {"name": "research", "status": "absent", "wired": false,
+     "probe": "", "output": "", "note": "nothing calls it yet"},
+    {"name": "background", "status": "up", "wired": false,
+     "probe": "", "output": "", "note": "no daemon by design"}
+  ]
 }

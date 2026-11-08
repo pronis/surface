@@ -17,12 +17,15 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import COCKPIT, GATEWAY, OMP
 from hai_surface.handlers import ANY, handles
+from hai_surface.handlers import chat as chat_area
 
 if TYPE_CHECKING:
     from hai_surface.gateway import _Client
 
 
 logger = logging.getLogger(__name__)
+
+NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds the whole of it
 
 
 @handles("coding.list")
@@ -184,6 +187,12 @@ async def research_run(
             "error": f"research selection must be one of {', '.join(research.SELECTIONS)}",
         })
         return
+    depth = message.get("depth")
+    if depth is not None and depth not in research.DEPTHS:
+        await _research_frame(gw, connection, "research.error", {
+            "error": f"research depth must be one of {', '.join(research.DEPTHS)}",
+        })
+        return
     where = list(dict.fromkeys(where)) if where is not None else None
     # The research lane's own token reads untrusted pages: it must never start
     # a vault search. The engine's `research_private` asks the owner first and
@@ -200,17 +209,31 @@ async def research_run(
     # `research.run`, arriving while that send is in flight, reads
     # `_research_task` as still empty and starts a race instead of a
     # refusal.
-    gw._research_task = asyncio.create_task(_run_research(gw, question, sources, where, selection))
+    gw._research_turn = gw._turn if client.principal != COCKPIT else None
+    # The tool's answer ends the turn as the run begins, so the end has to reach the talk itself.
+    talk = gw._talk_id if gw._research_turn is not None else None
+    gw._research_task = asyncio.create_task(
+        _run_research(gw, question, sources, where, selection, depth, talk)
+    )
     await gw.emit(
         gw.translator.research(True)
         + [event(AG.CUSTOM, gw.translator.session_id,
                  name="research.started",
-                 value={"question": question, "where": where})]
+                 value={"question": question, "where": where, "depth": depth or "normal"})]
     )
 
 
+@handles("research.stop")
+async def on_research_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    if gw._research_task is not None:
+        gw._research_task.cancel()
+
+
 async def _run_research(
-    gw, question: str, sources: int, where: list[str] | None, selection: str | None = None
+    gw, question: str, sources: int, where: list[str] | None, selection: str | None = None,
+    depth: str | None = None, talk: str | None = None,
 ) -> None:
     """The run itself, off the message handler so the socket stays live for it.
 
@@ -219,8 +242,22 @@ async def _run_research(
     either way, which a raised exception here would not do.
     """
     private = "vault" in (where or ())
+
+    async def note(text: str) -> None:
+        if talk is not None:
+            await chat_area.note_talk(gw, talk, text)
+
     try:
-        result = await research.run(question, sources=sources, where=where, selection=selection)
+        result = await research.run(
+            question, sources=sources, where=where, selection=selection, depth=depth
+        )
+    except asyncio.CancelledError:
+        await gw.emit(gw.translator.research(False) + [event(
+            AG.CUSTOM, gw.translator.session_id, name="research.error",
+            value={"error": "Stopped."},
+        )])
+        await note("Research stopped.")
+        return
     except Exception as exc:  # noqa: BLE001 - a crashed CLI must not kill the socket
         logger.warning("research.run failed: %s", exc)
         failed = event(AG.CUSTOM, gw.translator.session_id,
@@ -228,6 +265,9 @@ async def _run_research(
         if private:  # an error can quote the vault; only the cockpit reads it
             failed["redacted"] = {"error": "private research failed"}
         await gw.emit(gw.translator.research(False) + [failed])
+        # Talks reach the other box: a vault run's error, which can quote the vault, stays out.
+        await note("Private research failed. The Research panel has the reason." if private
+                   else f"Research failed: {str(exc)[:NOTE_CHARS]}")
         if private:
             await gw._announce("Private research failed", question, urgency=2,
                                  opens={"surface": "research"})
@@ -256,6 +296,8 @@ async def _run_research(
     if private:
         done["redacted"] = {"private": True}
     await gw.emit(gw.translator.research(False) + [done])
+    await note("Private research finished. It is in the Research panel." if private
+               else f"Research finished: {_landed(question, result)}")
     # A run takes minutes and outlives the reply that started it, so the
     # owner is somewhere else when it lands. `research.done` reaches an
     # attached body that renders panels and nobody else; a notification is
@@ -300,4 +342,7 @@ def _landed(question: str, result: dict) -> str:
     cited = f"{count} source{'' if count == 1 else 's'}"
     if result.get("unverified"):
         cited += ", some claims unverified"
+    dropped = result.get("dropped")
+    if isinstance(dropped, list) and dropped:
+        cited += f", {len(dropped)} left out, the model took too long"
     return f"{title} ({cited})."

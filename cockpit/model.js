@@ -4,7 +4,7 @@
 
 export const qs = new URLSearchParams(location.search);
 export const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
-export const DOCTOR = qs.get("doctor") || "doctor/last.json";
+export const DOCTOR = qs.get("doctor") || "data/doctor.json";
 export const CATALOG = qs.get("catalog") || "a2ui-catalog.json";
 export const PREVIEW = 140;
 // A closed activity row holds this much of its text (one line shows of it);
@@ -29,7 +29,8 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   replayEvent: $("replay-event"),
   history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
-  composeMic: $("compose-mic"), composeMode: $("compose-mode"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  composeSend: $("compose-send"), composeStopResearch: $("compose-stop-research"), researchStop: $("research-stop"),
+  composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
@@ -44,6 +45,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
 
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
+  viewing: null,         // the talk on screen when it is not the live one (talk.js)
   runs: new Map(),       // runId -> ledger row
   approvals: new Map(),  // approvalId -> request payload
   answering: new Set(),  // approvalIds answered here and not yet resolved: their buttons stay dead

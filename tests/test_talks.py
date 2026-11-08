@@ -6,7 +6,7 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import talks
+from hai_surface import research, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
@@ -116,8 +116,10 @@ async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
         await ws.send(json.dumps({"type": "talk.new"}))
         fresh, listed = await switched(ws)
         assert fresh["messages"] == []
-        assert [t["title"] for t in listed["talks"]] == ["first talk"]
-        old_id = listed["talks"][0]["id"]
+        # The new talk has no file yet and is still listed, on top, as the current one.
+        assert [t["title"] for t in listed["talks"]] == ["New talk", "first talk"]
+        assert listed["talks"][0]["id"] == listed["current"]
+        old_id = listed["talks"][1]["id"]
         assert listed["current"] != old_id
 
         await ws.send(json.dumps({"type": "talk.open", "id": old_id}))
@@ -127,8 +129,196 @@ async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
         assert listed["current"] == old_id
 
 
+async def test_a_talk_opened_during_an_answer_is_read_and_the_live_thread_stays():
+    released = asyncio.Event()
+
+    async def slow(request, agent=False):
+        await released.wait()
+        for frame in [chunk("chatcmpl-s"), chunk("chatcmpl-s", content="late"),
+                      chunk("chatcmpl-s", finish="stop")]:
+            yield frame
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=slow)
+    talks.save("0123456789ab", [{"role": "user", "content": "older question"}])
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}) as ws:
+            await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "now"}]}))
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+            live = gateway._talk_id
+            # The model has not said a word: no message is open, as in a minute's prompt read.
+            assert not gateway.state.replying()
+
+            await ws.send(json.dumps({"type": "talk.open", "id": "0123456789ab"}))
+            shown = await recv_until(ws, lambda ev: ev.get("name") == "talk.list")
+            assert shown["value"]["view"]["id"] == "0123456789ab"
+            assert [m["content"] for m in shown["value"]["view"]["messages"]] == ["older question"]
+            assert shown["value"]["current"] == live and gateway._talk_id == live
+            assert gateway.state.messages[-1]["content"] == "now"
+
+            await ws.send(json.dumps({"type": "talk.new"}))
+            refused = await recv_until(ws, lambda ev: ev.get("name") == "talk.list")
+            assert "a reply is still coming" in refused["value"]["error"]
+
+            released.set()
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END
+                             and "user" not in ev["messageId"])
+            await recv_until(ws, lambda ev: ev["type"] == AG.STATE_DELTA
+                             and any(p["path"] == "/chat_turn" and not p["value"] for p in ev["delta"]))
+
+            await ws.send(json.dumps({"type": "talk.open", "id": "0123456789ab"}))
+            back, listed = await switched(ws)
+            assert [m["content"] for m in back["messages"]] == ["older question"]
+            assert listed["current"] == "0123456789ab" and "view" not in listed
+    assert [m["content"] for m in talks.load(live)["messages"]] == ["now", "late"]
+
+
+async def _research_during_a_turn(monkeypatch, outcome, *, where=None, switch=False):
+    """A turn starts a run as the engine's tool does; the run ends after the turn, maybe
+    with another talk live. Returns the talk's id."""
+    released, ended = asyncio.Event(), asyncio.Event()
+
+    async def run(question, **kw):
+        await released.wait()
+        ended.set()
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    async def turn(request, agent=False):
+        await ended_turn.wait()
+        for frame in [chunk("c"), chunk("c", content="Researching ..."), chunk("c", finish="stop")]:
+            yield frame
+
+    ended_turn = asyncio.Event()
+    monkeypatch.setattr(research, "run", run)
+    tokens = {"cockpit": TOKEN, "gateway": "engine-secret"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0), chat=turn)
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        url = f"ws://127.0.0.1:{port}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
+                connect(url, additional_headers={"x-hai-token": "engine-secret"}) as tool:
+            await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await page.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "look"}]}))
+            await recv_until(page, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+            talk = gateway._talk_id
+            await tool.send(json.dumps({"type": "research.run", "question": "why", "where": where}))
+            await recv_until(page, lambda ev: ev.get("name") == "research.started")
+            ended_turn.set()
+            await recv_until(page, lambda ev: ev["type"] == AG.STATE_DELTA and any(
+                p["path"] == "/chat_turn" and not p["value"] for p in ev["delta"]))
+            if switch:
+                await page.send(json.dumps({"type": "talk.new"}))
+                await switched(page)
+            released.set()
+            await asyncio.wait_for(gateway._research_task, 5)
+            shown = None if switch else await recv_until(page, lambda ev: ev.get("name") == "talk.note")
+        return talk, shown
+
+
+@pytest.mark.parametrize("switch", [False, True])
+async def test_a_failed_run_is_noted_in_the_talk_that_started_it(monkeypatch, switch):
+    talk, shown = await _research_during_a_turn(monkeypatch, RuntimeError("did not answer: timed out"),
+                                                switch=switch)
+    notes = [m for m in talks.load(talk)["messages"] if m["role"] == "note"]
+    assert [m["content"] for m in notes] == ["Research failed: did not answer: timed out"]
+    assert switch or shown["value"]["text"] == notes[0]["content"]
+
+
+async def test_a_finished_run_is_noted_with_what_it_left_out(monkeypatch):
+    talk, _ = await _research_during_a_turn(monkeypatch, {
+        "title": "Why", "sources": ["a", "b"], "dropped": ["c"], "slug": "why"})
+    assert talks.load(talk)["messages"][-1] == {
+        "role": "note",
+        "content": "Research finished: Why (2 sources, 1 left out, the model took too long).",
+    }
+
+
+async def test_a_private_run_keeps_its_error_out_of_the_talk(monkeypatch):
+    talk, _ = await _research_during_a_turn(monkeypatch, RuntimeError("the vault says: a secret"),
+                                            where=["vault"])
+    note = talks.load(talk)["messages"][-1]
+    assert note["role"] == "note" and "secret" not in note["content"]
+
+
+async def test_a_run_started_from_the_panel_adds_nothing_to_a_talk(monkeypatch):
+    async def run(question, **kw):
+        return {"title": "Why", "sources": []}
+
+    monkeypatch.setattr(research, "run", run)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
+                      chat=chat_source([chunk("c")]))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}) as ws:
+            await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "research.run", "question": "why"}))
+            await recv_until(ws, lambda ev: ev.get("name") == "research.done")
+    assert gateway.state.messages == []
+
+
+async def test_opening_talks_keeps_their_order(gateway_url):
+    """Live, 2026-11-03: each click re-saved the talk left behind as updated now,
+    so the list reshuffled under the owner's pointer."""
+    old = [{"id": "u1", "role": "user", "content": "older"}]
+    new = [{"id": "u2", "role": "user", "content": "newer"}]
+    talks.save("aaaaaaaaaaaa", old)
+    talks.save("bbbbbbbbbbbb", new)
+    before = [t["id"] for t in talks.listing()["talks"]]
+    assert before == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
+    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        for talk_id in ("aaaaaaaaaaaa", "bbbbbbbbbbbb", "aaaaaaaaaaaa"):
+            await ws.send(json.dumps({"type": "talk.open", "id": talk_id}))
+            _, listed = await switched(ws)
+            assert [t["id"] for t in listed["talks"]] == before
+
+
+async def test_a_question_is_saved_before_its_reply_ends():
+    """Live, 2026-11-03: a restart while the reply was still coming lost the
+    owner's question, because the talk was written only once the reply ended."""
+    async def never_answers(request: dict, **_):
+        await asyncio.Event().wait()
+        yield {}
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
+                      chat=never_answers)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+            await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "chat", "messages": [
+                {"role": "user", "content": "what is the sync situation?"}]}))
+            await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+            saved = talks.load(gateway._talk_id)["messages"]
+    assert [(m["role"], m["content"]) for m in saved] == [
+        ("user", "what is the sync situation?")]
+
+
+async def test_delete_trashes_a_past_talk_and_refuses_the_one_on_screen(
+        gateway_url, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "old"}])
+    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+        await ws.send(json.dumps({"type": "talk.delete", "id": "aaaaaaaaaaaa"}))
+        listed = (await recv_until(ws, is_custom("talk.list")))["value"]
+        assert [t["id"] for t in listed["talks"]] == [listed["current"]]
+        # Moved, never unlinked: the file manager's Trash can put it back.
+        trash = tmp_path / "data" / "Trash"
+        assert json.loads((trash / "files" / "aaaaaaaaaaaa.json").read_text())["title"] == "old"
+        assert (trash / "info" / "aaaaaaaaaaaa.json.trashinfo").exists()
+
+        await ws.send(json.dumps({"type": "talk.delete", "id": listed["current"]}))
+        refused = (await recv_until(ws, is_custom("talk.list")))["value"]
+        assert "cannot be deleted" in refused["error"]
+
+
 @pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},
-                                     {"type": "talk.open", "id": "0123456789ab"}])
+                                     {"type": "talk.open", "id": "0123456789ab"},
+                                     {"type": "talk.delete", "id": "0123456789ab"}])
 async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, message):
     async with connect(gateway_url,
                        additional_headers={"x-hai-token": "surface-secret"}) as ws:

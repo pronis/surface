@@ -5,7 +5,8 @@ a thread goes when the owner starts another, and where it comes back from when
 they open it again. One JSON file per talk under
 `$XDG_STATE_HOME/hai/talks/<id>.json`, or `$HAI_TALKS_DIR/<id>.json` when two
 boxes share their talks: `{id, title, updated, messages}`, the
-messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries.
+messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries, a reply
+with the `tools` it called.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import re
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+from hai_surface.transcripts import to_trash
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +63,17 @@ def title_of(messages: list[dict]) -> str:
 
 
 def save(talk_id: str, messages: list[dict]) -> None:
-    """Writes the talk whole, atomically. An empty talk is never written."""
+    """Writes the talk whole, atomically. An empty talk is never written, and an
+    unchanged one keeps its `updated`: the list is ordered by it, and opening a
+    talk then leaving it is not using it."""
     if not messages:
         return
     path = _path(talk_id)
+    try:
+        if load(talk_id)["messages"] == messages:
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # new, or unreadable: written whole below
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {"id": talk_id, "title": title_of(messages),
             "updated": datetime.now().astimezone().isoformat(), "messages": messages}
@@ -75,6 +85,15 @@ def save(talk_id: str, messages: list[dict]) -> None:
 def load(talk_id: str) -> dict:
     """One talk. A missing or corrupt file raises rather than reading as empty."""
     return json.loads(_path(talk_id).read_text(encoding="utf-8"))
+
+
+def trash(talk_id: str) -> None:
+    """Move one talk's file to the desktop Trash, so a click too many can be undone.
+    A shared folder carries the removal to the other box like any delete."""
+    path = _path(talk_id)
+    if not path.exists():
+        raise FileNotFoundError(f"no talk {talk_id}")
+    to_trash(path)
 
 
 def listing() -> dict:

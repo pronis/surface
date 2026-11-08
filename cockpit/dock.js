@@ -59,6 +59,7 @@ export function showTopNotice(arrived = false) {
     if (!top || li._rank > top._rank || (li._rank === top._rank && li._at > top._at)) top = li;
   }
   showSaid(top?._line || "", !!top);
+  el.dockSay._row = top; // what #deck-read marks read (stream.js)
 }
 export function showSaid(text, notice = false) {
   el.dockSay.textContent = text || "";

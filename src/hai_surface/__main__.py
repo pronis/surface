@@ -30,6 +30,8 @@ from hai_surface.sessionlog import SessionLog
 from hai_surface.sources import (
     bus_events,
     chat_frames,
+    chat_reasoning,
+    chat_stop,
     poll_approvals,
     poll_budget,
     poll_terminal_activity,
@@ -59,6 +61,7 @@ async def run(config: Config) -> None:
     gateway = Gateway(
         config,
         chat=functools.partial(chat_frames, config),
+        stop=functools.partial(chat_stop, config),
         approvals=functools.partial(resolve_approval, config),
         log=SessionLog(config.session_log, max_bytes=config.session_log_max_bytes),
     )
@@ -82,6 +85,10 @@ async def run(config: Config) -> None:
 
     async def pump_bus() -> None:
         async for payload in bus_events(config):
+            await gateway.ingest_bus(payload)
+
+    async def pump_reasoning() -> None:
+        async for payload in chat_reasoning(config):
             await gateway.ingest_bus(payload)
 
     async def pump_approvals() -> None:
@@ -144,7 +151,7 @@ async def run(config: Config) -> None:
         if await models.keep_idle_current():
             logging.getLogger("hai_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
-        pumps = [pump_bus, pump_notifications, pump_budget, pump_terminal, pump_runs,
+        pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_matrix, watch_inbox,
                  gateway.watch_gpu, watch_reminders, watch_mail]
         if config.approvals_source == "poll":

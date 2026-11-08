@@ -1,0 +1,16 @@
+# omp's "cloud" profile, laid over its own config.yml by `--config=` in
+# terminals.toml: this file loads after that one and wins, so it holds only what
+# the composition owns. The profile's config.yml stays the owner's, written by
+# omp itself (`/model` saves the model roles there, atomically, so a link to a
+# template would be replaced by a plain file on the first pick).
+#
+# Not here, on purpose:
+# - model roles: an overlay key would override the owner's `/model` pick on
+#   every start;
+# - `tools.approvalMode`: the launcher's `omp_hook.js` already asks before every
+#   tool call that needs it, and fails closed; omp's own prompt on top would ask
+#   twice for each write.
+
+# Read the owner's ~/.claude (CLAUDE.md, skills, commands, plugin skills and
+# agents, MCP servers) and ~/.codex (AGENTS.md, MCP servers, skills, prompts).
+enabledProviders: [claude, codex]

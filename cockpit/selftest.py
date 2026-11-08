@@ -202,7 +202,7 @@ BROKEN_PAGE_FIXTURE = {
 # subagent is never a row of its own but rides under the session that spawned
 # it, and the cockpit leg grades that a click folds those out.
 TRANSCRIPT_LIST = {"sessions": [
-    {"agent": "claude-code", "id": "f8503e97", "project": "/home/someone/code",
+    {"agent": "claude-code", "id": "f8503e97", "project": "/home/someone/code", "launcher": "claude",
      "title": "Autostart configuration", "at": 2_000_000, "megabytes": 0.1, "subagents": [
          {"id": "agent-a1", "title": "Analyze chat chunk 1", "kind": "general-purpose",
           "at": 2_000_000},
@@ -242,7 +242,7 @@ RESEARCH_PANEL = {
     ],
 }
 # The Talk panel's past conversations (talks.py's listing shape), and every
-# talk.new / talk.open the page sends: talk.js only asks, the gateway switches.
+# talk.new / talk.open / talk.delete the page sends: talk.js only asks, the gateway switches.
 TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
     {"id": "aaaaaaaaaaaa", "title": "plan the week", "updated": "2026-10-09T09:00:00",
      "count": 4},
@@ -250,6 +250,7 @@ TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
      "count": 2},
 ]}
 TALK_ASKS: list[dict] = []
+TALK_ANSWERING: list[bool] = []
 
 RESEARCH_READ = {
     "slug": "local-llm-eval", "title": "local LLM eval frameworks",
@@ -501,6 +502,8 @@ MODELS_VIEW = {
     "selected": "tier:ctx-local", "gguf": "local:/m/Qwen3-0.6B-Q8_0.gguf",
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
+    "voice": {"on": True, "box": True},
+    "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
         "planner": {"selected": "", "options": _TIER_OPTS},
@@ -635,7 +638,10 @@ MORNING_VIEW = {
         # Connected to the engine, whose login it refused.
         {"name": "ada@four.example", "source": "engine", "offline": False, "synced": None,
          "messages": []},
-    ]},
+        # Connected and answering, at a provider whose calendar the page can add.
+        {"name": "ada@gmx.example.net", "source": "engine", "offline": True,
+         "synced": _ago(0), "messages": []},
+    ], "calendar_domains": ["gmx.example.net"]},
     "today": {"events": [{"title": "Birthday", "all_day": True, "start": None, "end": None},
                          {"title": "<i>Standup</i>", "all_day": False,
                           "start": "09:00", "end": "09:15",
@@ -700,7 +706,7 @@ PROSPECT_LOG = {"total": 3, "events": [
 PROSPECT_CALENDAR = {"profile": True, "unreadable": ["Work <b>live</b>"], "days": [
     {"date": "2026-10-20", "events": [
         {"title": "<b>Dinner</b>", "all_day": False, "start": "18:30", "end": "20:00",
-         "suggested": False},
+         "suggested": False, "details": {"location": "Rue <i>Haute</i> 1", "calendar": "Home"}},
         {"title": "Royal Palace", "all_day": False, "start": "19:00", "end": "21:00",
          "suggested": True, "url": "https://palace.example/", "clash": "Dinner 18:30"}]},
     {"date": "2026-10-21", "events": []},
@@ -989,10 +995,44 @@ SAVE_TEST_DOC = {
 CHAT_REPLY_ID = "chatcmpl-selftest"
 CHAT_REPLY_FRAMES = [
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}]},
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says "}, "finish_reason": None}]},
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hi back."}, "finish_reason": None}]},
+    # The bold opens in one delta and closes in the next: the bubble is redrawn from the whole reply.
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says **hi"}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": " back**."}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
+# The tool call a Talk turn makes, in the `/v1/agents/events` shape the engine's
+# chat agent publishes it in (recorded live 2026-11-03: agent "orchestrator").
+TOOL_CALL_START_BUS = {"type": "tool_call_start", "data": {
+    "agent": "orchestrator", "tool": "research",
+    "arguments": {"question": "hello hai", "depth": "extended"}}}
+TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
+    "agent": "orchestrator", "tool": "research", "success": True,
+    "result": "Researching 'hello hai' in the places it matches."}}
+#: Set by the reload leg: the next connection attaches in the middle of a Talk turn.
+MID_TURN: list[bool] = []
+# A page reloaded after Stop: the gateway's truth has the reply closed as stopped.
+STOPPED_TURN: list[bool] = []
+
+
+def reasoning(delta: str, exchange: int = 7) -> dict:
+    return {"type": "chat_reasoning", "data": {"exchange": exchange, "delta": delta}}
+
+
+# Every node of the Talk thread in order: a bubble's role, or a tool row's name and state.
+def researching_frame(on: bool) -> bytes:
+    return json.dumps(Translator("thread-selftest").flag("researching", on)[0]).encode()
+
+
+TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
+  n.classList.contains('msg-tool')
+    ? {tool: n.querySelector('.msg-tool-name').textContent,
+       args: n.querySelector('.msg-tool-args').textContent,
+       state: n.querySelector('.msg-tool-state').textContent,
+       result: n.querySelector('.msg-tool-result').textContent,
+       open: n.open}
+    : {role: n.classList.contains('msg-user') ? 'user' : 'assistant',
+       note: n.classList.contains('msg-note'),
+       stopped: n.classList.contains('stopped'), text: n.textContent})"""
 
 
 # -- the stdlib WebSocket wire ----------------------------------------------
@@ -1057,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
         "/vendor/xterm-addon-fit.js": "vendor/xterm-addon-fit.js",
         "/vendor/gridstack-all.js": "vendor/gridstack-all.js",
         "/vendor/gridstack.min.css": "vendor/gridstack.min.css",
-        "/doctor/last.json": "fixtures/doctor-last.json",
+        "/data/doctor.json": "fixtures/doctor-last.json",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
         # reached in production through the cockpit/avatar symlink; served here by
@@ -1186,7 +1226,33 @@ class Handler(BaseHTTPRequestHandler):
         PAGE_SOCKET[0] = self.connection
         translator = Translator("thread-selftest")
         state = SurfaceState()
-        out = state.snapshot(translator.session_id)
+        # A page reloaded mid-turn: the gateway's truth has a reply open and two tools
+        # on it, one done and one running, and the feed still holds their events.
+        replayed: list[dict] = []
+        if MID_TURN:
+            for ev in [event(AG.TEXT_MESSAGE_START, translator.session_id,
+                             messageId="reply-open", role="assistant"),
+                       *translator.bus(TOOL_CALL_START_BUS), *translator.bus(TOOL_CALL_END_BUS),
+                       *translator.bus(TOOL_CALL_START_BUS),
+                       *translator.bus(reasoning("the page reloads ")),
+                       *translator.flag("chat_turn", True)]:
+                state.apply(ev)
+            replayed = [{**ev, "replay": True} for ev in state.feed]
+        if STOPPED_TURN:
+            for ev in [event(AG.TEXT_MESSAGE_START, translator.session_id,
+                             messageId="reply-stopped", role="assistant"),
+                       *translator.bus(TOOL_CALL_START_BUS),
+                       event(AG.CUSTOM, translator.session_id, name="talk.stopped",
+                             value={"id": "reply-stopped"}),
+                       event(AG.TEXT_MESSAGE_END, translator.session_id,
+                             messageId="reply-stopped"),
+                       event(AG.CUSTOM, translator.session_id, name="talk.note",
+                             value={"text": "Research failed: timed out"})]:
+                state.apply(ev)
+        out = state.snapshot(translator.session_id) + replayed
+        if MID_TURN:
+            # Before FRAMES: any tool they start closes the row being written.
+            out.extend(translator.bus(reasoning("in mid thought")))
         for name, data in FRAMES:
             out.extend(translator.named(name, data))
         # PAGE_FORMAT.md: the data model arrives as an ordinary STATE_DELTA (the
@@ -1196,6 +1262,10 @@ class Handler(BaseHTTPRequestHandler):
         out.append(event(AG.STATE_DELTA, translator.session_id,
                           delta=[{"op": "replace", "path": "/page_data", "value": PAGE_DATA}]))
         out.extend(translator.named("a2ui_page", {"page": PAGE_FIXTURE}))
+        if MID_TURN:
+            # What the turn does after the attach: the running tool ends, a new one starts.
+            out.extend(translator.bus(TOOL_CALL_END_BUS) + translator.bus(TOOL_CALL_START_BUS))
+            out.extend(translator.bus(reasoning("a new step", 8)))
         for ev in out:
             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
         # R8: a fake stand-in for the gateway's session log — one session, the
@@ -1214,8 +1284,19 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            if message.get("type") == "chat.stop":
+                # Mirrors Gateway._close_stopped on the reply the reload left open.
+                for ev in [event(AG.CUSTOM, translator.session_id, name="talk.stopped",
+                                 value={"id": "reply-open"}),
+                           event(AG.TEXT_MESSAGE_END, translator.session_id,
+                                 messageId="reply-open"),
+                           *translator.flag("chat_turn", False)]:
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
             if message.get("type") == "chat":
                 chat_frames.append(message)
+                if STOPPED_TURN:
+                    continue
                 # Mirrors Gateway.run_chat: the user's own turn goes out first,
                 # as its own TEXT_MESSAGE_START/CONTENT/END, then chat_start on
                 # the first reply frame, then every frame through chat_chunk.
@@ -1237,6 +1318,12 @@ class Handler(BaseHTTPRequestHandler):
                             send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                     for ev in translator.chat_chunk(frame):
                         send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                    if i == 0:
+                        # As live: the reply bubble is open, then the agent's tools
+                        # arrive off the engine's bus on its own thread, no run id.
+                        for ev in (translator.bus(TOOL_CALL_START_BUS)
+                                   + translator.bus(TOOL_CALL_END_BUS)):
+                            send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 # PAGE_FORMAT.md's other half of the gate: a whole-page rewrite,
                 # sent once the valid page's round-trip has already been graded,
                 # fumbled the way a small model sometimes will.
@@ -1290,7 +1377,8 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
-                                       "subscription.limit", "chat.mode"):
+                                       "subscription.limit", "chat.mode", "thinking.set",
+                                       "voice.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1308,6 +1396,10 @@ class Handler(BaseHTTPRequestHandler):
                 if (message["type"] == "chat.mode"
                         and message["mode"] in MODELS_VIEW["chat"]["modes"]):
                     MODELS_VIEW["chat"]["mode"] = message["mode"]
+                if message["type"] == "thinking.set":
+                    MODELS_VIEW["thinking"][message["lane"]] = message["on"]
+                if message["type"] == "voice.set":
+                    MODELS_VIEW["voice"]["on"] = message["on"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -1473,10 +1565,15 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("calendars.add", "calendars.remove"):
                 CALENDAR_ASKS.append(message)
                 kept = MORNING_VIEW["today"]["calendars"]
-                if message["type"] == "calendars.add":
+                if message["type"] == "calendars.add" and message.get("account"):
+                    kept.append({"id": f"dav0{len(CALENDAR_ASKS):04d}", "name": message["name"],
+                                 "host": "caldav.example", "kind": "caldav",
+                                 "account": message["account"],
+                                 "fetched": "2026-10-14T08:05:00+00:00", "error": None})
+                elif message["type"] == "calendars.add":
                     bad = "broken" in message["address"]
                     kept.append({"id": f"c0ffee{len(CALENDAR_ASKS):02d}", "name": message["name"],
-                                 "host": "calendar.example",
+                                 "host": "calendar.example", "kind": "ical",
                                  "fetched": None if bad else "2026-10-14T08:05:00+00:00",
                                  "error": "the server answered 404" if bad else None})
                 else:
@@ -1594,12 +1691,26 @@ class Handler(BaseHTTPRequestHandler):
                          "value": {"note": "2026-10-07.md", "created": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "talk.delete":
+                # Answered as gateway.delete_talk does: the list without it, the
+                # opened talk still current (the leg deletes after opening bbbb).
+                TALK_ASKS.append(message)
+                reply = {"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "bbbbbbbbbbbb",
+                    "talks": [t for t in TALK_LIST["talks"] if t["id"] != message.get("id")]}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") in ("talk.list", "talk.new", "talk.open"):
                 if message["type"] != "talk.list":
                     TALK_ASKS.append(message)
                 current = message.get("id") or TALK_LIST["current"]
                 reply = {"type": "CUSTOM", "name": "talk.list",
                          "value": {**TALK_LIST, "current": current}}
+                if message["type"] == "talk.open" and TALK_ANSWERING:
+                    # Mirrors chat.switch_talk during an answer: the live talk stays current.
+                    reply["value"] = {**TALK_LIST, "view": {"id": message["id"], "messages": [
+                        {"role": "user", "content": "saved question"},
+                        {"role": "assistant", "content": "saved answer"}]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcripts":
@@ -1730,7 +1841,9 @@ class Handler(BaseHTTPRequestHandler):
         )
         self.wfile.flush()
         send_frame(self.connection, json.dumps(
-            {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"}]}
+            {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"},
+                           {"key": "omp-cloud", "title": "omp-cloud", "prefill": True},
+                           {"key": "claude", "title": "claude", "prefill": True}]}
         ).encode(), mask=False)
         # The directory row, the same shape terminal.py sends: the page must
         # build its hops from this and from nothing it knows on its own.
@@ -1826,6 +1939,8 @@ class Handler(BaseHTTPRequestHandler):
                 _terminal_broadcast()
                 continue
             if isinstance(msg.get("input"), str):
+                with TERMINAL_LOCK:
+                    TERMINAL_INPUTS.append(msg["input"])
                 send_frame(self.connection, json.dumps(
                     {"output": msg["input"].replace("\n", "\r\n")}
                 ).encode(), mask=False)
@@ -1849,6 +1964,8 @@ TERMINAL_DIRS = {"cwd": "/home/owner/Documents", "up": True, "dirs": ["GitHub", 
 TERMINAL_STATE: list[dict] = []
 TERMINAL_CLIENTS: list = []
 TERMINAL_LOCK = threading.Lock()
+#: Every keystroke frame the page sent, in arrival order.
+TERMINAL_INPUTS: list[str] = []
 #: Every `paste_image` this fake has seen, in arrival order — the coding-mode
 #: leg's proof that a synthesised image paste left the page as this message
 #: rather than being swallowed as an ordinary text paste.
@@ -2124,6 +2241,7 @@ SUMMARY = """(() => {
     link: document.getElementById('link').dataset.link,
     stripClass: document.getElementById('strip').className,
     chips: [...document.querySelectorAll('#strip .chip')].map(c => c.dataset.part || c.textContent),
+    voiceDetail: document.querySelector('#strip .chip[data-part="voice"] i')?.textContent || null,
     setup: {
       hidden: document.getElementById('setup').hidden,
       cls: document.getElementById('setup').className,
@@ -2154,6 +2272,7 @@ SUMMARY = """(() => {
         text: s.textContent, unresolved: s.dataset.unresolved || null,
       })),
       texts: [...document.querySelectorAll('#page .a2ui-text')].map(t => t.textContent),
+      listed: [...document.querySelectorAll('#page .a2ui-list > li > .a2ui-text')].map(t => t.textContent),
       unknown: document.querySelectorAll('#page .a2ui-unknown').length,
       unknownComponents: document.querySelectorAll('#page [data-unknown-component]').length,
       errors: document.querySelectorAll('#page .a2ui-error').length,
@@ -2637,6 +2756,13 @@ DOCK_SAY = "(() => document.getElementById('dock-say').textContent)()"
 #: textarea swallows the single-key mode switches the palette leg presses
 #: further down.
 COMPOSE_VALUE = "(() => document.getElementById('compose-input').value)()"
+SEND_LABEL = "document.getElementById('compose-send').textContent"
+PRESS_SEND = "document.getElementById('compose-send').click()"
+SET_COMPOSE = "document.getElementById('compose-input').value = %s"
+COMPOSE_ENTER = ("document.getElementById('compose-input').dispatchEvent(new KeyboardEvent('keydown',"
+                 " {key: 'Enter', bubbles: true}))")
+RESEARCH_STOPS = ("['compose-stop-research', 'research-stop'].map(id =>"
+                  " getComputedStyle(document.getElementById(id)).display)")
 CLEAR_COMPOSE = ("(() => { const b = document.getElementById('compose-input');"
                  " b.value = ''; b.blur(); return document.activeElement.tagName; })()")
 EDIT_STATE = "(() => (document.body.dataset.edit || null))()"
@@ -3061,8 +3187,7 @@ def main() -> int:
                         f"panel: {row and {**row, 'text': len(row['text'])}}")
         cdp.click(row["x"], row["y"])
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and v["open"], 5)
-        # Whole as the gateway sent it: translate.py caps a tool result at 512.
-        if not row or row["text"] != LONG_RESULT[:512] + "…":
+        if not row or row["text"] != LONG_RESULT:
             return fail(f"clicking the tool row did not show its whole result: {row}")
         cdp.click(row["x"], row["y"])
         row = until(lambda: cdp.evaluate(TOOL_ROW), lambda v: v and not v["open"], 5)
@@ -3379,6 +3504,27 @@ def main() -> int:
         if not row or "Hush" in after[0] or "Hush" in after[1] or "Loud" not in after[1]:
             return fail(f"a quiet notice popped up or took the top line, or lost its row: "
                         f"row={row} {after}")
+        # The × left of the track reads the notice on the orange line, by key, as a
+        # click on its row would; with nothing left for the line it goes away.
+        cross = ("(() => { const b = document.getElementById('deck-read'),"
+                 " r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                 " return {shown: b.checkVisibility(), x, y,"
+                 " hit: document.elementFromPoint(x, y) === b}; })()")
+        spot = cdp.evaluate(cross)
+        if not spot or not spot["shown"] or not spot["hit"]:
+            return fail(f"the orange line's × is hidden or covered: {spot}")
+        shot.with_name("cockpit-notice-cross.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        sent = len(notice_opens)
+        cdp.click(spot["x"], spot["y"])
+        until(lambda: len(notice_opens) > sent, bool, 5)
+        loud_seen = cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                                 ".find((r) => r._line?.includes('Loud')).classList.contains('seen')")
+        said = until(lambda: cdp.evaluate(DOCK_SAY), lambda t: "Loud" not in t, 5)
+        if (not loud_seen or len(notice_opens) != sent + 1 or not notice_opens[-1].get("key")
+                or "Loud" in said or cdp.evaluate(cross)["shown"] != bool(said)):
+            return fail(f"the × did not read the orange line's notice: seen={loud_seen} "
+                        f"said={said!r} {notice_opens[sent:]}")
         # Notices from one sender are one row, newest first, until that row is
         # seen: Sal three times, Xav once, Sal again is two rows, not five.
         for who, body in (("Sal", "a"), ("Sal", "b"), ("Sal", "c"), ("Xav", "x"), ("Sal", "d")):
@@ -4383,6 +4529,33 @@ def main() -> int:
             if state != want_state or model_frames[-1] != {"type": "chat.mode", "mode": want_mode}:
                 return fail(f"pressing the chat switch to {want_mode}: {state}, {model_frames}")
 
+        # The thinking switch: the chat button and the research checkbox each send one
+        # thinking.set for their own lane and draw what the gateway answered.
+        think = ("(() => { const b = document.querySelector('#compose-think'),"
+                 " c = document.querySelector('#research-think');"
+                 " return [b.getAttribute('aria-pressed'), b.disabled, c.checked]; })()")
+        model_frames.clear()
+        for press, want_frame, want_state in (
+                ("#compose-think", {"type": "thinking.set", "lane": "chat", "on": True},
+                 ["true", False, False]),
+                ("#research-think", {"type": "thinking.set", "lane": "research", "on": True},
+                 ["true", False, True]),
+                ("#compose-think", {"type": "thinking.set", "lane": "chat", "on": False},
+                 ["false", False, True])):
+            cdp.evaluate(f"document.querySelector('{press}').click()")
+            state = until(lambda: cdp.evaluate(think), lambda v, w=want_state: v == w, 5)
+            if state != want_state or model_frames[-1] != want_frame:
+                return fail(f"pressing {press}: {state}, {model_frames}")
+
+        # The speak switch: each press one voice.set, the button drawing what came back.
+        speak = "document.querySelector('#compose-voice').getAttribute('aria-pressed')"
+        model_frames.clear()
+        for want in (False, True):
+            cdp.evaluate("document.querySelector('#compose-voice').click()")
+            state = until(lambda: cdp.evaluate(speak), lambda v, w=want: v == str(w).lower(), 5)
+            if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
+                return fail(f"pressing speak to {want}: {state}, {model_frames}")
+
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"
                          f" s.value = '{value}';"
@@ -4688,11 +4861,16 @@ def main() -> int:
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
             return cdp.evaluate("(() => { const t = document.getElementById('tip');"
                                 " return t?.classList.contains('on') ? t.textContent : null; })()")
-        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 5)
+        # 15s, not 5: under the gate's parallel legs the tip's 450ms timer has missed 5s twice.
+        shown = until(hover_tip, lambda t: t == "Weekly, finds events worth your time.", 15)
+        at = cdp.evaluate(name_js) or name_at
+        under = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({at['x']}, {at['y']});"
+                             " return e ? `${e.tagName}.${e.className}` : null; })()")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
         if shown != "Weekly, finds events worth your time.":
-            return fail(f"hovering a job's name did not show what it does: {shown}")
+            return fail(f"hovering a job's name did not show what it does: {shown} "
+                        f"(under the pointer: {under})")
         # A running job says since when and stops in two clicks: the first only
         # arms the button, nothing leaves the page until the second.
         running_rows = cdp.evaluate(
@@ -5652,6 +5830,43 @@ def main() -> int:
             return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
         if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
+        bold = cdp.evaluate("[...document.querySelectorAll('#transcript .msg-assistant')].at(-1)"
+                            "?.querySelector('strong')?.textContent")
+        if bold != "hi back":
+            return fail(f"the reply's Markdown was not drawn across its deltas: {bold!r}")
+        # A reply not yet begun shows dots; one that ended empty does not.
+        dots = cdp.evaluate("""(() => { const b = document.createElement('div');
+          b.className = 'msg msg-assistant'; document.getElementById('transcript').append(b);
+          const before = getComputedStyle(b, '::before').content;
+          // Frozen one step in, the box is 1ch wide: the dots must stay on one line.
+          const pin = document.createElement('style');
+          pin.textContent = '#transcript .msg-assistant::before { animation-play-state: paused; animation-delay: -0.3s; }';
+          document.head.append(pin); const tall = b.offsetHeight;
+          b.textContent = 'x'; const line = b.offsetHeight; b.textContent = ''; pin.remove();
+          b.classList.add('ended'); const after = getComputedStyle(b, '::before').content;
+          b.remove(); return [before, after, tall <= line]; })()""")
+        if dots != ['"..."', "none", True]:
+            return fail(f"an empty reply bubble does not show its waiting dots: {dots}")
+        # A list row's date: the clock alone today, "Yesterday" for yesterday, the year only
+        # when it is not this one, nothing for a missing date.
+        dates = cdp.evaluate("""import('./reader.js').then(({shortWhen}) => {
+          const now = new Date(2026, 10, 3, 18, 0), at = (...a) => new Date(...a).toISOString();
+          return [shortWhen(at(2026, 10, 3, 9, 5), now), shortWhen(at(2026, 10, 2, 23, 0), now),
+                  shortWhen(at(2026, 9, 9, 9, 0), now), shortWhen(at(2025, 9, 9, 9, 0), now),
+                  shortWhen("", now)]; })""")
+        today = (dates or [""])[0].replace("AM", "").replace("PM", "")
+        if not dates or len(dates) != 5 or "05" not in today or any(c.isalpha() for c in today) \
+                or not dates[1].startswith("Yesterday ") or "2026" in dates[2] \
+                or "2025" not in dates[3] or dates[4] != "":
+            return fail(f"a list row's short date is wrong: {dates}")
+        # The turn's tool call sits in the thread between the question and the answer.
+        thread = until(lambda: cdp.evaluate(TALK_THREAD),
+                       lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)
+        if not thread or len(thread) < 3 or thread[-3].get("role") != "user" \
+                or thread[-1].get("role") != "assistant" or thread[-2].get("tool") != "research" \
+                or "extended" not in thread[-2].get("args", "") \
+                or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
+            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
         page_problems = check_page_broken(chatted)
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])
@@ -6097,6 +6312,33 @@ def main() -> int:
             return fail(f"the last calendar was not removed: {empty}")
         # Open, the box takes the panel's height from the day under it; the owner shuts it.
         cdp.evaluate("document.getElementById('cal-plus').click()")
+        # A connected mailbox at a calendar provider is offered; "Add its calendar" sends the
+        # account (no address, no password), and the row then names the account, not a host.
+        offer_js = ("[...document.querySelectorAll('#cal-offers .cal-offer')]"
+                    ".map((r) => r.textContent)")
+        offered = cdp.evaluate(offer_js)
+        if offered != ["ada@gmx.example.netAdd its calendar"]:
+            return fail(f"the calendar form did not offer the connected GMX-type mailbox: {offered}")
+        cdp.evaluate("document.querySelector('#cal-offers .cal-go').click()")
+        dav = until(lambda: cdp.evaluate(cal_js), lambda c: any(
+            r.startswith("ada@gmx.example.net") for r in c["rows"]), 5)
+        want_dav = {"type": "calendars.add", "name": "ada@gmx.example.net",
+                    "account": "ada@gmx.example.net"}
+        if CALENDAR_ASKS[-1] != want_dav or not any(
+                "ada@gmx.example.net · fetched" in r for r in dav["rows"]):
+            return fail(f"Add its calendar did not send the account or list its row: "
+                        f"{CALENDAR_ASKS[-1]} {dav}")
+        if cdp.evaluate(offer_js) != []:
+            return fail("an added mailbox is still offered")
+        # The mail form shows the calendar box only for such an address.
+        cal_box = cdp.evaluate(
+            "(() => { const f = document.getElementById('mail-add-form').elements;"
+            " const seen = (v) => { f.email.value = v; f.email.dispatchEvent(new Event('input'));"
+            "  return !document.getElementById('mail-add-cal').hidden; };"
+            " const out = [seen('ada@gmx.example.net'), seen('ada@five.example')];"
+            " f.email.value = ''; f.email.dispatchEvent(new Event('input')); return out; })()")
+        if cal_box != [True, False]:
+            return fail(f"the mail form's calendar box shows for the wrong addresses: {cal_box}")
         print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.
@@ -6142,6 +6384,15 @@ def main() -> int:
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
             return fail(f"the clock or its ring did not draw: {dawn}")
+        # Two ticks rewrite nothing that did not change; a minute or the day turning
+        # inside the window accounts for at most two writes.
+        rewrites = cdp.evaluate(
+            "new Promise((r) => { let n = 0; const o = new MutationObserver((m) => { n += m.length; });"
+            " for (const id of ['dawn-clock', 'dawn-date', 'dawn-hello'])"
+            "  o.observe(document.getElementById(id), {childList: true, characterData: true, subtree: true});"
+            " setTimeout(() => { o.disconnect(); r(n); }, 2200); })")
+        if rewrites > 2:
+            return fail(f"the clock tick rewrote unchanged text {rewrites} times in two ticks")
         tracks = dict(re.findall(r'src: "(music/[a-z0-9-]+\.mp3)", title: "([^"]+)"',
                                  (HERE / "morning.js").read_text()))
         shipped = {f"music/{p.name}" for p in (HERE / "music").glob("*.mp3")}
@@ -6539,6 +6790,188 @@ def main() -> int:
         replayed = until(lambda: cdp.evaluate(REPLAY_ROWS), lambda r: r.get("missed") == 1, 5)
         if replayed != {"drawn live": 1, "missed": 1}:
             return fail(f"the reconnect's feed replay drew rows twice or not at all: {replayed}")
+        # A page reloaded mid-turn gets the tools back from the snapshot, each once,
+        # and the ones the turn runs after the attach land in the same place.
+        MID_TURN.append(True)
+        old_socket = PAGE_SOCKET[0]
+        old_socket.shutdown(socket.SHUT_RDWR)
+        rows = until(lambda: [r for r in cdp.evaluate(TALK_THREAD) if r.get("tool") == "research"],
+                     lambda t: len(t) >= 3 and t[-1]["state"] == "running", 30)
+        MID_TURN.clear()
+        if [r["state"] for r in rows or []] != ["done", "done", "running"] \
+                or rows[0]["args"].count("extended") != 1 or "Researching" not in rows[0]["result"]:
+            return fail(f"a reload mid-turn lost or doubled the tool lines: {rows}")
+        # The reasoning the snapshot brought goes on being written into the same row.
+        thoughts = until(lambda: [r for r in cdp.evaluate(TALK_THREAD)
+                                  if r.get("tool") == "thinking"],
+                         lambda t: len(t) >= 2, 10)
+        if [(r["result"], r["state"], r["open"]) for r in thoughts or []] != [
+                ("the page reloads in mid thought", "done", False),
+                ("a new step", "writing", True)]:
+            return fail(f"the thinking did not carry on over a reload: {thoughts}")
+        print("ok reload    a turn's tools survive a reload mid-turn, each drawn once", flush=True)
+        # Its own scope: main()'s names run on for thousands of lines past this leg.
+        def stop_leg():
+            # The same reply is still open: Send has become Stop, from the snapshot alone.
+            button = until(lambda: cdp.evaluate(SEND_LABEL), lambda v: v == "Stop", 5)
+            if button != "Stop":
+                return fail(f"a reload during a reply did not show Stop: {button!r}")
+            # Enter submits with no button: it must neither send nor stop nor lose the text.
+            cdp.evaluate(SET_COMPOSE % json.dumps("typed during the reply"))
+            cdp.evaluate(COMPOSE_ENTER)
+            typed = until(lambda: cdp.evaluate(COMPOSE_VALUE), lambda v: v != "typed during the reply", 1)
+            if typed != "typed during the reply" or "chat.stop" in page_frames[-1]:
+                return fail(f"Enter during a reply acted on the turn: {typed!r}, {page_frames[-1][-4:]}")
+            known = len(chat_frames)
+            # The panel is not laid out in this leg, so the write is counted: the word Stop adds
+            # must not land below the fold.
+            cdp.evaluate("(() => { const t = document.querySelector('#transcript'); window.followed = 0;"
+                         " Object.defineProperty(t, 'scrollTop', {configurable: true,"
+                         " get: () => 0, set: () => { window.followed += 1; }}); })()")
+            cdp.evaluate(PRESS_SEND)
+            ended = until(lambda: cdp.evaluate(TALK_THREAD), lambda t: any(r.get("stopped") for r in t), 5)
+            followed = cdp.evaluate("delete document.querySelector('#transcript').scrollTop, window.followed")
+            if not followed:
+                return fail(f"the word stopped landed below the fold: {followed}")
+            if "chat.stop" not in page_frames[-1] or len(chat_frames) != known:
+                return fail(f"pressing Stop did not send chat.stop alone: {page_frames[-1][-4:]}")
+            bubbles = [r for r in ended or [] if r.get("stopped")]
+            tools = [r for r in ended or [] if r.get("tool") == "research"]
+            if len(bubbles) != 1 or "stopped" in bubbles[0]["text"] or tools[-1]["state"] != "stopped":
+                return fail(f"the stopped reply did not read as stopped: {ended}")
+            button = until(lambda: cdp.evaluate(SEND_LABEL), lambda v: v == "Send", 5)
+            if button != "Send":
+                return fail(f"Stop stayed on the button after the turn ended: {button!r}")
+            # Nothing empty goes on to the model, in the page's history as in a snapshot's.
+            STOPPED_TURN.append(True)
+            def next_turn():
+                known = len(chat_frames)
+                cdp.evaluate(SET_COMPOSE % json.dumps("typed during the reply"))
+                cdp.evaluate(PRESS_SEND)
+                sent = until(lambda: chat_frames[known:], bool, 5)
+                return (sent or [{}])[-1].get("messages") or []
+            said = next_turn()
+            if not said or not all(m["content"] for m in said):
+                STOPPED_TURN.clear()
+                return fail(f"the turn after a stopped reply carried an empty message: {said}")
+            # A research run's end draws in the talk, never in what the model is sent.
+            send_frame(PAGE_SOCKET[0], json.dumps({"type": AG.CUSTOM, "name": "talk.note",
+                                                   "value": {"text": "Research failed: timed out"}}).encode(),
+                       mask=False)
+            noted = until(lambda: cdp.evaluate(TALK_THREAD), lambda t: any(r.get("note") for r in t), 5)
+            if not noted or not any(r.get("note") and "timed out" in r["text"] for r in noted):
+                STOPPED_TURN.clear()
+                return fail(f"a talk note did not draw: {noted}")
+            said = next_turn()
+            if not said or any("timed out" in m["content"] for m in said):
+                STOPPED_TURN.clear()
+                return fail(f"a talk note went to the model: {said}")
+            # The word and the row come back with the reply.
+            PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
+            # Only the snapshot leaves the running row last: the old page ends on its thinking row.
+            def reloaded(thread):
+                rows = [r for r in thread if r.get("tool")]
+                return any(r.get("stopped") for r in thread) and rows[-1]["state"] == "stopped"
+            back = until(lambda: cdp.evaluate(TALK_THREAD), reloaded, 30)
+            if not back or not reloaded(back):
+                STOPPED_TURN.clear()
+                return fail(f"a reload lost the stopped reply: {back}")
+            if not any(r.get("note") for r in back):
+                STOPPED_TURN.clear()
+                return fail(f"a reload lost the talk note: {back}")
+            said = next_turn()
+            STOPPED_TURN.clear()
+            if not said or not all(m["content"] and "timed out" not in m["content"] for m in said):
+                return fail(f"a reload brought an empty message or a note into the history: {said}")
+            # A research run outlives the turn that asked for it, so it has its own button on both pages.
+            send_frame(PAGE_SOCKET[0], researching_frame(True), mask=False)
+            shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: "none" not in v, 5)
+            if not shown or "none" in shown:
+                return fail(f"a running research did not show its stop buttons: {shown}")
+            cdp.evaluate("document.getElementById('compose-stop-research').click();"
+                         " document.getElementById('research-stop').click()")
+            pressed = until(lambda: page_frames[-1].count("research.stop"), lambda n: n == 2, 5)
+            if pressed != 2:
+                return fail(f"the stop research buttons sent {pressed} research.stop frames")
+            send_frame(PAGE_SOCKET[0], researching_frame(False), mask=False)
+            shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: v == ["none"] * 2, 5)
+            if shown != ["none"] * 2:
+                return fail(f"the stop research buttons outlived the run: {shown}")
+            print("ok stop      Stop cuts the turn, stays over a reload, Enter does not; research has its own",
+                  flush=True)
+        failed = stop_leg()
+        if failed is not None:
+            return failed
+        def talk_view_leg():
+            def live(*frames):
+                for frame in frames:
+                    send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
+            shapes = """(() => { const v = document.getElementById('talk-view'),
+              t = document.getElementById('transcript');
+              return {view: v.hidden ? null : v.innerText, live: t.hidden ? null : t.innerText,
+                      kept: t.textContent, send: document.getElementById('compose-send').textContent,
+                      note: document.getElementById('talk-status').textContent,
+                      current: [...document.querySelectorAll('#talk-list .session[aria-current=true]')]
+                        .map(r => r.querySelector('.session-title').textContent)}; })()"""
+            rows = "document.querySelectorAll('#talk-list .session')"
+            def flag(on):
+                return Translator("thread-selftest").flag("chat_turn", on)[0]
+            def reply_frame(kind, **fields):
+                return {"type": kind, "threadId": "thread-selftest", "messageId": "reply-view", **fields}
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST}, flag(True),
+                 reply_frame("TEXT_MESSAGE_START", role="assistant"))
+            drawn = ("getComputedStyle([...document.querySelectorAll('#transcript .msg-assistant')].at(-1),"
+                     " '::before').content")
+            reading = {"type": "CUSTOM", "name": "talk.reading", "value": {"exchange": 9, "reading": 38}}
+            until(lambda: cdp.evaluate(drawn), lambda c: "..." in c, 5)
+            live(reading)
+            said = until(lambda: cdp.evaluate(drawn), lambda c: "38%" in c, 5)
+            if not said or "38%" not in said:
+                return fail(f"the bubble did not say the model is reading: {said}")
+            live({**reading, "value": {"exchange": 9, "reading": 100}})
+            said = until(lambda: cdp.evaluate(drawn), lambda c: "%" not in c, 5)
+            if said is None or "%" in said:
+                return fail(f"the reading status outlived the read: {said}")
+            TALK_ANSWERING.append(True)
+            del TALK_ASKS[:]
+            until(lambda: cdp.evaluate(f"{rows}.length"), lambda n: n >= 2, 5)
+            dots = "[...document.querySelectorAll('#talk-list .session:has(.session-answering)')].map(r => r.textContent)"
+            on = until(lambda: cdp.evaluate(dots), lambda d: d, 5)
+            if len(on or []) != 1 or "plan the week" not in on[0]:
+                return fail(f"the answering talk has no mark in the selector: {on}")
+            cdp.evaluate(f"{rows}[1].click()")
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            on = cdp.evaluate(dots)
+            if len(on) != 1 or "plan the week" not in on[0]:
+                return fail(f"the mark did not stay on the answering talk during a view: {on}")
+            if not seen or "saved answer" not in seen["view"] or seen["live"] is not None \
+                    or seen["send"] != "Stop" or seen["current"] != ["why is the orb grey"] or not seen["note"]:
+                return fail(f"a talk opened during an answer did not show read-only: {seen}")
+            live(reply_frame("TEXT_MESSAGE_CONTENT", delta="still coming"))
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: "still coming" in r["kept"], 5)
+            if not seen or "still coming" in seen["view"]:
+                return fail(f"the answer wrote into the talk being read: {seen}")
+            cdp.evaluate(f"{rows}[0].click()")
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["live"], 5)
+            if not seen or "still coming" not in seen["live"] or seen["view"] is not None \
+                    or seen["current"] != ["plan the week"]:
+                return fail(f"going back did not show the answer in progress: {seen}")
+            cdp.evaluate(f"{rows}[1].click()")
+            until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            TALK_ANSWERING.clear()
+            del TALK_ASKS[:]
+            live(reply_frame("TEXT_MESSAGE_END"), flag(False))
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"] is None, 5)
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or seen["note"]:
+                return fail(f"the answer's end did not make the talk on screen live: {asks} {seen}")
+            if cdp.evaluate(dots):
+                return fail(f"the mark outlived the answer: {cdp.evaluate(dots)}")
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            print("ok talk view a talk read during an answer stays apart and takes over at its end", flush=True)
+        failed = talk_view_leg()
+        if failed is not None:
+            return failed
         # An app sending the same notice twice gets one row. A restarted
         # gateway's daemon counts ids from 1 again: its id 2 closing dims only
         # its own row, not the previous run's id 2 kept in the feed.
@@ -6691,15 +7124,34 @@ def main() -> int:
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
                     "     return r.width > 0 && r.right <= box.right + 0.5; })};"
                     " s.textContent = was; return out; })()")
-                if not (squeezed["n"] >= 2 and squeezed["cut"] and squeezed["inside"]):
+                if not (squeezed["n"] >= 3 and squeezed["cut"] and squeezed["inside"]):
                     return fail(f"a long terminal status pushed the heading's controls "
                                 f"out of the panel: {squeezed}")
+                # The ask-agent menu sits among the heading's other controls: none drawn
+                # over another, none under something else.
+                term_ctl = ".terminal-panel h2 :is(#terminal-ask, #terminal-compact, " \
+                           "#terminal-max, .doc-btn)"
+                head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
+                head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
+                if head_covered["seen"] < 3 or head_covered["out"] or head_overlap["out"]:
+                    return fail(f"the terminal heading's controls cover each other: "
+                                f"{head_covered} {head_overlap}")
+
+                # Left to right after the status: the folder, self-compact, the ask-agent
+                # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
+                head_order = cdp.evaluate(
+                    "(() => { const r = ['terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "   .map(e => document.getElementById(e).getBoundingClientRect());"
+                    " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
+                if head_order is not True:
+                    return fail("the terminal heading does not read folder, self-compact, "
+                                "ask with, ⛶ from left to right")
 
                 # Left of the maximise button, the self-compact switch and number:
                 # a click on the word switches it off and greys the number out, a
@@ -6927,6 +7379,17 @@ def main() -> int:
                                 f"gateway as paste_image: {TERMINAL_PASTES}")
                 if TERMINAL_PASTES[-1].get("type") != "image/png":
                     return fail(f"paste_image carried the wrong type: {TERMINAL_PASTES[-1]}")
+
+                # xterm alone sends all three as CR, which submits the prompt.
+                cdp.evaluate("document.querySelector('#terminal-screen"
+                             " .term-tab:not([hidden]) .xterm-helper-textarea').focus()")
+                for name, mods, want in (("Enter", 0, "\r"), ("Shift+Enter", 8, "\n"),
+                                         ("Ctrl+Enter", 2, "\n")):
+                    inputs_before = len(TERMINAL_INPUTS)
+                    cdp.key("Enter", "Enter", text="\r", modifiers=mods)
+                    sent = until(lambda at=inputs_before: TERMINAL_INPUTS[at:], lambda v: v, 5)
+                    if sent != [want]:
+                        return fail(f"{name} in a terminal sent {sent}, wanted {[want]}")
 
                 # A terminal outlives its socket now, so the page is a switcher
                 # over several of them. Start a second one and the row must
@@ -7336,8 +7799,40 @@ def main() -> int:
                         or current != ["false", "true"]:
                     return fail(f"New talk / a row click did not reach the gateway: "
                                 f"{asks}, current {current}")
+                # The cross: gone on the current row, a corner of the others taking no
+                # width from the title, armed and the same width on the first click with
+                # nothing sent, talk.delete on the second.
+                rows_w = cdp.evaluate("[...document.querySelectorAll('#talk-list .session')]"
+                                      ".map(r => r.parentElement.clientWidth - r.offsetWidth)")
+                cross = "document.querySelectorAll('#talk-list .session-del')"
+                hidden = cdp.evaluate(f"[...{cross}].map(b => getComputedStyle(b).display"
+                                      " === 'none' ? 'hidden' : 'visible')")
+                width = cdp.evaluate(f"{cross}[0].getBoundingClientRect().width")
+                del TALK_ASKS[:]
+                cdp.evaluate(f"{cross}[0].click()")
+                armed = cdp.evaluate(f"(() => {{ const b = {cross}[0]; return {{armed: "
+                                     "b.classList.contains('armed'), color: getComputedStyle(b)"
+                                     ".color, width: b.getBoundingClientRect().width}; })()")
+                sent_early = list(TALK_ASKS)
+                shot.with_name("cockpit-talk-armed.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate(f"{cross}[0].click()")
+                left = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session-title')]"
+                    ".map(e => e.textContent)"), lambda v: v == ["why is the orb grey"], 5)
+                asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+                bad = cdp.evaluate("getComputedStyle(document.body).getPropertyValue('--bad')")
+                if hidden != ["visible", "hidden"] or sent_early or not armed["armed"] \
+                        or armed["width"] != width or width > 24 or rows_w != [0, 0] \
+                        or asks != [("talk.delete", "aaaaaaaaaaaa")] \
+                        or left != ["why is the orb grey"]:
+                    return fail(f"the talk cross did not arm then delete: visibility {hidden}, "
+                                f"width {width}, rows short of their group by {rows_w}, "
+                                f"armed {armed} (--bad {bad}), sent early "
+                                f"{sent_early}, asks {asks}, left {left}")
                 print("ok talk      past talks listed, New talk and a row click sent, "
-                      "the opened one marked current", flush=True)
+                      "the opened one marked current, the cross armed then deleted",
+                      flush=True)
                 # Subagents stay folded under their session, behind its own
                 # caret: a click on the row reads the session and nothing more.
                 rows = until(lambda: cdp.evaluate(HISTORY_ROWS),
@@ -7609,6 +8104,27 @@ def main() -> int:
                 drawer_calendar_shot = shot.with_name("cockpit-selftest-drawer-calendar.png")
                 drawer_calendar_shot.write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # A calendar event opens its details in the reader, as the Today panel's do:
+                # pressed where it is drawn, so a row something covers fails too.
+                row = cdp.evaluate(
+                    "(() => { const r = [...document.querySelectorAll('#drawer-days .news-item')]"
+                    "  .find((li) => li.querySelector('.news-title').textContent === '<b>Dinner</b>');"
+                    " const b = r.getBoundingClientRect();"
+                    " return {x: b.x + b.width / 2, y: b.y + b.height / 2,"
+                    "  day: r.previousElementSibling.textContent}; })()")
+                cdp.click(row["x"], row["y"])
+                event = until(lambda: cdp.evaluate(
+                    "(() => { const r = document.getElementById('reader'),"
+                    " b = document.getElementById('reader-body'); return {open: r.open,"
+                    " title: document.getElementById('reader-title').textContent,"
+                    " sub: document.getElementById('reader-sub').textContent,"
+                    " body: b.textContent, injected: b.querySelectorAll('i').length}; })()"),
+                    lambda o: o["open"], 5)
+                cdp.evaluate("document.getElementById('reader').close()")
+                if (not event["open"] or event["title"] != "<b>Dinner</b>"
+                        or event["sub"] != f"{row['day']} · 18:30–20:00 · Home"
+                        or event["body"] != "Where: Rue <i>Haute</i> 1" or event["injected"]):
+                    return fail(f"a Calendar tab event did not open its details in the reader: {event}")
                 cdp.evaluate("document.getElementById('news-close').click()")
                 if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
                              bool, 5):
@@ -7679,7 +8195,8 @@ def main() -> int:
                 print("ok news      drawer opened beside the clock on today's items by score, "
                       "inert text, closed again, the clock untouched; the Prospects handle "
                       "opens it on Events (answered, taken back), the Calendar tab draws the "
-                      "fortnight and names the calendars not on disk; a handle pressed twice "
+                      "fortnight, names the calendars not on disk and opens an event's details "
+                      "in the reader; a handle pressed twice "
                       "closes it and the quote returns "
                       f"({morning_drawer_shot}, {drawer_events_shot}, {drawer_calendar_shot})",
                       flush=True)
@@ -8216,7 +8733,7 @@ def main() -> int:
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
         # start a Claude, and only an HAI OS notice with none may.
-        cdp.evaluate("window.__asked = []; "
+        cdp.evaluate("window.__asked = []; window.__realStart = window.startTerminal; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
@@ -8265,7 +8782,7 @@ def main() -> int:
                        "body": "The diff was too large to review in one pass.",
                        "importance": 1}}
         ).encode(), mask=False)
-        row = '#stream .kind-notice[title="Double-click to ask Claude about it"]'
+        row = '#stream .kind-notice[title="Double-click to ask about it"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
         if not cdp.evaluate(
                 f"document.querySelector({json.dumps(row)}).classList.contains('to-terminal')"):
@@ -8277,7 +8794,44 @@ def main() -> int:
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
                 or "background/" not in ask[1]["prefill"]:
-            return fail(f"a target-less notice's double-click did not ask Claude about it: {asked}")
+            return fail(f"a target-less notice's double-click did not ask about it: {asked}")
+
+        # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
+        # to begin with: pick omp-cloud, double-click another ask row, and the launch the page
+        # sends names omp-cloud and carries the text; pick claude again and it names claude.
+        cdp.evaluate("window.startTerminal = window.__realStart")
+        ask_sel = until(lambda: cdp.evaluate(
+            "(() => { const s = document.getElementById('terminal-ask-agent');"
+            " return {hidden: s.parentElement.hidden, label: s.parentElement.firstChild.textContent,"
+            " options: [...s.options].map(o => o.value),"
+            " value: s.value, stored: window.haiStore.get('hai.askAgent')}; })()"),
+            lambda v: v["options"], 5)
+        if ask_sel["options"] != ["omp-cloud", "claude"] or ask_sel["hidden"] \
+                or ask_sel["label"] != "ask with" \
+                or ask_sel["value"] != "claude" or ask_sel["stored"] is not None:
+            return fail(f"the ask-agent menu is not the launchers that take an ask, on claude: "
+                        f"{ask_sel}")
+        for n, (agent, want) in enumerate([("omp-cloud", "omp-cloud"), ("claude", "claude")]):
+            cdp.evaluate(f"(() => {{ const s = document.getElementById('terminal-ask-agent');"
+                         f" s.value = {json.dumps(agent)}; s.dispatchEvent(new Event('change')); }})()")
+            mark = f"agent switch {n}"
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": {"app": "HAI OS", "summary": mark, "body": "held for review",
+                           "importance": 1}}).encode(), mask=False)
+            find = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                    f".find(li => li.textContent.includes({json.dumps(mark)}))")
+            until(lambda find=find: cdp.evaluate(f"!!{find}"), bool, 5)
+            del TERMINAL_LAUNCH_MSGS[:]
+            cdp.evaluate(f"{find}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}))")
+            launch = until(lambda: next(
+                (m for m in TERMINAL_LAUNCH_MSGS if "launch" in m), None), bool, 5)
+            if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
+                return fail(f"with the ask agent on {agent} the double-click launched "
+                            f"{launch} ({TERMINAL_LAUNCH_MSGS})")
+        if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "claude":
+            return fail("the ask-agent menu did not keep its pick in haiStore")
+        cdp.evaluate("window.haiStore.remove('hai.askAgent')")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
@@ -8515,8 +9069,14 @@ def check_render(s: dict) -> list[str]:
     for part in ("tools", "senses", "voice"):
         if part not in s["chips"]:
             bad.append(f"{part} missing from the impaired strip {s['chips']}")
-    if "gpu" in s["chips"] or "openjarvis" in s["chips"]:
+    if "openjarvis server" in s["chips"] or "background" in s["chips"]:
         bad.append(f"a healthy part is on the strip: {s['chips']}")
+    # The doctor marks a part nothing calls yet absent and unwired: expected, not impaired.
+    if "research" in s["chips"]:
+        bad.append(f"an unwired absent part is on the strip: {s['chips']}")
+    # Its status and the report's age: the doctor runs only by hand, so an old report must say so.
+    if not re.fullmatch(r"impaired · \d+d ago", s["voiceDetail"] or ""):
+        bad.append(f"the doctor chip does not say its status and age: {s['voiceDetail']!r}")
     setup = s["setup"]
     if setup["hidden"] or "bad" not in setup["cls"]:
         bad.append(f"setup banner not raised on an unfinished box: {setup}")
@@ -8613,6 +9173,9 @@ def check_page_valid(s: dict) -> list[str]:
         bad.append(f"page CPU stat wrong: {stats}")
     if s["page"]["texts"] != ["gateway", "voice"]:
         bad.append(f"page's each-loop over services wrong: {s['page']['texts']}")
+    # The fixture puts bare text in the list: a <ul> holds only <li>, so each is wrapped.
+    if s["page"]["listed"] != ["gateway", "voice"]:
+        bad.append(f"page's list items are not each in an <li>: {s['page']['listed']}")
     expected = json.dumps(PAGE_FIXTURE, separators=(",", ":"))
     if s["page"]["roundTrip"] != expected:
         bad.append("page did not round-trip unchanged")

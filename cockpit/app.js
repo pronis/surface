@@ -5,7 +5,7 @@
 
    Query parameters, all optional:
      gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
-     doctor=<url>        D5's machine/doctor/last.json  (default doctor/last.json)
+     doctor=<url>        hai-doctor's last report       (default data/doctor.json)
      catalog=<url>       the a2ui component catalog     (default a2ui-catalog.json)
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it.
@@ -21,7 +21,7 @@
 
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
-import { initTalk, talkList } from "./talk.js";
+import { initTalk, talkList, talkTurn } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
@@ -36,7 +36,10 @@ import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected,
 import { qs, GATEWAY, MAX_CHAT, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
-import { msgNodes, transcriptReset, addBubble, appendBubble } from "./compose.js";
+import {
+  msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
+  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded,
+} from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
@@ -173,10 +176,14 @@ function handle(ev) {
       renderStrip();
       renderPage();
       renderTrust();
+      stopControls();
+      talkTurn();
       break;
     }
     case "STATE_DELTA":
       applyPatch(model.state, ev.delta);
+      stopControls();
+      talkTurn();
       el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       renderPage();
@@ -185,7 +192,10 @@ function handle(ev) {
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,
       // never from whatever the client happened to send itself meanwhile.
-      model.chatMessages = (ev.messages || []).slice(-MAX_CHAT).map((m) => ({ role: m.role, content: m.content }));
+      // A reply stopped before its first word said nothing, so the next turn does not carry it.
+      // A note is for the owner, not the model.
+      model.chatMessages = (ev.messages || []).filter((m) => m.content && m.role !== "note").slice(-MAX_CHAT)
+        .map((m) => ({ role: m.role, content: m.content }));
       transcriptReset(ev.messages || []);
       break;
     case "ACTIVITY_SNAPSHOT":
@@ -234,17 +244,22 @@ function handle(ev) {
     case "TOOL_CALL_START":
       startDoing("tool:" + ev.toolCallId, ev.toolCallName + "()");
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
+      // A replayed tool is in the MESSAGES_SNAPSHOT that precedes it already.
+      if (!ev.replay) toolCallStarted(ev.toolCallId, ev.toolCallName);
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);
+      if (!ev.replay) toolCallArgs(ev.toolCallId, ev.delta);
       break;
     case "TOOL_CALL_RESULT":
       endDoing("tool:" + ev.toolCallId);
       amend(ev.toolCallId, ev.content, "done");
+      if (!ev.replay) toolCallDone(ev.toolCallId, ev.content);
       break;
     case "TEXT_MESSAGE_START":
       pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId)._msg = ev.messageId;
       addBubble(ev.messageId, ev.role || "assistant", "");
+      if (ev.role !== "user") talkReplyOpened(ev.messageId);
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const li = rows.get(ev.messageId);
@@ -258,12 +273,19 @@ function handle(ev) {
       // shows: this reply, and a user turn typed anywhere (the avatar page's echo too).
       // A replayed one is in the MESSAGES_SNAPSHOT that precedes it already.
       const bubble = msgNodes.get(ev.messageId);
+      talkReplyClosed(ev.messageId);
+      // A reply that ended with no text stops showing its dots (style.css).
+      bubble?.classList.add("ended");
       if (bubble && !ev.replay) {
-        model.chatMessages.push({
-          role: bubble.classList.contains("msg-user") ? "user" : "assistant",
-          content: bubble.textContent,
-        });
+        if (bubble.textContent) {
+          model.chatMessages.push({
+            role: bubble.classList.contains("msg-user") ? "user" : "assistant",
+            content: bubble.textContent,
+          });
+        }
         model.chatMessages.splice(0, model.chatMessages.length - MAX_CHAT);
+        // The Talk list moves with each reply: the live talk takes its title and its place.
+        if (!bubble.classList.contains("msg-user")) link.send({ type: "talk.list" });
       }
       break;
     }
@@ -298,6 +320,14 @@ function custom(ev) {
     approvalRequested(value, ev);
   } else if (ev.name === "approval.resolved") {
     approvalResolved(value, ev);
+  } else if (ev.name === "talk.thinking") {
+    thoughtWritten(value);
+  } else if (ev.name === "talk.note") {
+    noteAdded(value.text);
+  } else if (ev.name === "talk.reading") {
+    modelReading(value.reading);
+  } else if (ev.name === "talk.stopped") {
+    replyStopped(value.id);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {

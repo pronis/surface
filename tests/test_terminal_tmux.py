@@ -294,6 +294,39 @@ async def test_a_drag_on_the_normal_screen_copies_to_the_page(tmp_path):
     await served
 
 
+def _process(proc, pid, comm, *, children=(), ticks=(0, 0, 0, 0), state="S"):
+    (proc / pid / "task" / pid).mkdir(parents=True, exist_ok=True)
+    (proc / pid / "task" / pid / "children").write_text(" ".join(children))
+    rest = [state] + ["0"] * 10 + [str(t) for t in ticks] + ["0"] * 5
+    (proc / pid / "stat").write_text(f"{pid} ({comm}) {' '.join(rest)}\n")
+
+
+def test_a_command_counts_only_while_it_spends_cpu(tmp_path, monkeypatch):
+    """A server left under an agent held an armed shutdown off all day (2026-11-06)."""
+    pane = "hai-claude-1\t%1\t10\t0\tdone\n"
+    monkeypatch.setattr(
+        terminal_tmux, "_tmux", lambda *_: subprocess.CompletedProcess([], 0, stdout=pane, stderr="")
+    )
+    _process(tmp_path, "10", "claude", children=["20"])
+    _process(tmp_path, "20", "zsh", children=["30"], ticks=(1, 1, 0, 0))
+    _process(tmp_path, "30", "python3", ticks=(50, 50, 0, 0))
+    seen = {}
+
+    def read():
+        return terminal_tmux.background_sessions(now=0.0, seen=seen, proc=tmp_path, root=tmp_path)
+
+    assert read() == ["hai-claude-1"], "a command with no reading yet was not counted"
+    assert seen == {"%1": 102}
+    assert read() == [], "an idle server held the box up"
+
+    _process(tmp_path, "30", "python3", ticks=(52, 53, 0, 0))
+    assert read() == ["hai-claude-1"], "a grandchild spending CPU was not seen"
+
+    _process(tmp_path, "30", "python3", ticks=(52, 53, 0, 0), state="Z")
+    _process(tmp_path, "20", "zsh", state="Z")
+    assert read() == [] and seen == {}, "a finished command stayed"
+
+
 def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
     """tmux's own `session_activity` does not move with output (measured
     2026-09-12) — `window_activity` does, and that difference is the whole

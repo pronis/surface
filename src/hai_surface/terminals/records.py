@@ -45,7 +45,19 @@ PASTE_DIR = "pastes"
 
 #: The launchers that carry a conversation worth resuming. Everything else in
 #: the table is a command that is cheap to simply run again.
-OMP_KEYS = frozenset({"omp", "omp-hai"})
+OMP_KEYS = frozenset({"omp", "omp-hai", "omp-cloud"})
+
+#: The hook that places an ask's text (`HAI_PREFILL`) in an omp tab's input box.
+PREFILL_HOOK = "omp_state_hook.js"
+
+
+def takes_prefill(key: str, spec: dict[str, Any]) -> bool:
+    """Whether a launch of `key` may carry an ask's text: Claude Code by a paste
+    into its box, an omp launcher by `HAI_PREFILL`, which only the state hook reads,
+    so one table entry without it is refused as any other launcher is."""
+    return key in tmux.CLAUDE_KEYS or (
+        key in OMP_KEYS and any(PREFILL_HOOK in str(arg) for arg in spec["argv"])
+    )
 
 
 def _record_reported_ids(reported: dict[str, str]) -> None:
@@ -176,8 +188,11 @@ def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool)
     Claude Code is given a session id we mint, so resuming it is that id again
     — and because `~/.claude/projects` is a Syncthing folder, the id resolves on
     the other box too. omp has no such flag, so each tab gets a session
-    directory of its own under `STATE_DIR` and resumes the newest file in it;
-    that directory syncs for the same reason.
+    directory of its own under `STATE_DIR`, and resumes the file its pane
+    reported (the record's `session_id`, found across every omp root: the tab
+    may have moved on to a file outside its directory), the newest file in the
+    directory only when there is no id or it is gone; that directory syncs for
+    the same reason.
 
     Mutates `record` for Claude Code: the minted id has to be written down, and
     this is the one place that knows it.
@@ -190,7 +205,11 @@ def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool)
         with contextlib.suppress(OSError):
             directory.mkdir(parents=True, exist_ok=True)
         args = ["--session-dir", str(directory)]
-        if resuming and (previous := _newest_session(directory)):
+        previous = None
+        if resuming and record.get("session_id"):
+            with contextlib.suppress(transcripts.TranscriptError):
+                previous, _ = transcripts._find("oh-my-pi", record["session_id"])
+        if resuming and (previous := previous or _newest_session(directory)):
             args += ["--resume", str(previous)]
         return args
     return []

@@ -123,7 +123,44 @@ cwd = "~/Documents/GitHub/hai-os"
 # here rather than derived is that this table is where a launcher's environment
 # is declared. HAI_TOKEN below is what authenticates that call as `omp`, the
 # agents' own principal: it raises rows and may never answer them.
-env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000" }
+# HAI_MEMORY_TOOLS reaches the hai-memory server omp starts from the project's
+# .mcp.json: the small model searches and reads pages and writes none, until
+# the owner decides it may (the gate's autonomous bar would let a write through).
+env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_MEMORY_TOOLS = "memory_search,memory_read" }
+token_env = "HAI_TOKEN"
+
+# omp on the owner's own ChatGPT subscription, through omp's ChatGPT (Codex)
+# login, direct to OpenAI: never through hai-context, since a subscription is
+# the owner's own plan and not the composition's to route. It sits right
+# after omp-hai, where the owner asked for its button.
+#
+# No Claude models: omp's own Anthropic login impersonates Claude Code, and the
+# one bridge that drives the unmodified `claude` binary (pi-claude-code) proxies
+# that binary's requests and rewrites them under its plan login, which is the
+# routing Anthropic bars. Claude stays in `claude` above (DECISIONS.md D.111).
+#
+# Profile `cloud` keeps its login, sessions and model pick apart from his own
+# omp; `--config=` lays `omp-cloud-config.yml` over that profile's config.yml
+# (it loads after it and wins) to read his ~/.claude and ~/.codex setup. It
+# carries the same fail-closed gate as omp-hai, named `omp-cloud` on the
+# approval card, and the same token, which authenticates only the gate's call.
+#
+# `-e` loads machine/policy/omp-hooks, which runs the Claude Code command hooks
+# in the settings file OMP_HOOKS_SETTINGS names (`~/` expanded there) from omp's
+# own events: the owner's context rules, prompt hooks and Stop notice. Plugins'
+# own hooks.json files are not covered (its README lists the gaps).
+[terminals.omp-cloud]
+title = "omp-cloud — your ChatGPT plan, direct to OpenAI, gated"
+argv = [
+  "omp",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
+  "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
+  "-e", "~/Documents/GitHub/hai-os/machine/policy/omp-hooks/src/omp-hooks.ts",
+  "--profile", "cloud",
+  "--config=~/Documents/GitHub/hai-os/hai-surface/omp-cloud-config.yml",
+]
+cwd = "~/Documents/GitHub/hai-os"
+env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_POLICY_AGENT = "omp-cloud", OMP_HOOKS_SETTINGS = "~/.claude/settings.json" }
 token_env = "HAI_TOKEN"
 
 [terminals.doctor]

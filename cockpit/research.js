@@ -9,7 +9,7 @@
    Wire shapes, the contract three pieces built to together:
      -> {"type":"research.list"}                    <- CUSTOM research.list  {pages:[...]}
      -> {"type":"research.read","slug":...}         <- CUSTOM research.read  {slug,title,updated,panel,markdown}
-     -> {"type":"research.run","question":...}      <- CUSTOM research.started {question}
+     -> {"type":"research.run","question":...,"depth"?}  <- CUSTOM research.started {question,where,depth}
                                                      <- CUSTOM research.done    {slug,title,updated,panel,markdown,sources,unverified}
                                                      <- CUSTOM research.error   {error}
    The three run frames are broadcast to every attached body, not answered to
@@ -22,7 +22,7 @@
    nothing here uses innerHTML; every string lands as a text node or as
    textContent. */
 
-import { openReader, renderMarkdown, readerWhen } from "./reader.js";
+import { openReader, renderMarkdown, shortWhen } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,12 +38,14 @@ let send = null;
 let a2uiNode = null;
 let pages = [];
 let running = false;
+let thinkBroken = false;
 let selected = { title: "", sub: "", markdown: "" };
 
 function elements() {
   if (!els) {
     els = {
       form: $("research-form"), input: $("research-question"), ask: $("research-ask"),
+      deep: $("research-deep"), think: $("research-think"),
       status: $("research-status"), list: $("research-list"), panel: $("research-panel"),
       readFull: $("research-read-full"),
     };
@@ -56,6 +58,8 @@ function setBusy(busy) {
   const e = elements();
   e.ask.disabled = busy;
   e.input.disabled = busy;
+  e.deep.disabled = busy;
+  e.think.disabled = busy || thinkBroken;
 }
 
 function renderList() {
@@ -73,7 +77,7 @@ function renderList() {
     const meta = node("span", "session-meta");
     meta.append(
       node("span", "chip", page.status || "proposal"),
-      node("span", "session-when", page.updated ? readerWhen(page.updated) : ""),
+      node("span", "session-when", page.updated ? shortWhen(page.updated) : ""),
     );
     row.append(meta);
     row.onclick = () => {
@@ -106,6 +110,17 @@ function showPage(value) {
   e.readFull.hidden = !selected.markdown;
 }
 
+/* The model menu's thinking state: a persistent setting the gateway holds, not part of a run. */
+export function setThinking(state) {
+  const e = elements();
+  thinkBroken = !!state.error;
+  e.think.checked = state.research === true;
+  e.think.disabled = running || thinkBroken;
+  const label = e.think.parentElement;
+  label.dataset.title ||= label.title; // the page's own wording, kept to restore after an error
+  label.title = state.error || label.dataset.title;
+}
+
 export function initResearch(sendMessage, panelRenderer) {
   send = sendMessage;
   a2uiNode = panelRenderer;
@@ -116,10 +131,15 @@ export function initResearch(sendMessage, panelRenderer) {
     if (!question || running) return;
     setBusy(true);
     e.status.textContent = `Researching: "${question}"…`;
-    if (!send({ type: "research.run", question })) {
+    const run = { type: "research.run", question };
+    if (e.deep.checked) run.depth = "extended";
+    if (!send(run)) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);
     }
+  });
+  e.think.addEventListener("change", () => {
+    if (!send({ type: "thinking.set", lane: "research", on: e.think.checked })) e.think.checked = !e.think.checked;
   });
   e.readFull.addEventListener("click", () => {
     if (!selected.markdown) return;
@@ -152,7 +172,9 @@ export function researchStarted(value) {
   // started through hai-research's plugin lands here too, and the form has to
   // lock for that one as well — the gateway allows only one run at a time.
   setBusy(true);
-  elements().status.textContent = `Researching: "${(value && value.question) || ""}"…`;
+  const deep = value && value.depth === "extended";
+  elements().status.textContent =
+    `${deep ? "Deep research" : "Researching"}: "${(value && value.question) || ""}"…`;
 }
 
 export function researchDone(value) {

@@ -123,6 +123,7 @@ class Gateway:
         *,
         translator: Translator | None = None,
         chat: ChatRunner | None = None,
+        stop: Callable[[str], Awaitable[None]] | None = None,
         approvals: ApprovalResolver | None = None,
         log: SessionLog | None = None,
     ) -> None:
@@ -131,6 +132,7 @@ class Gateway:
         self.translator = translator or Translator(raw=config.raw)
         self.state = SurfaceState()
         self._chat = chat
+        self._stop = stop
         self._approvals = approvals
         self._seq = Sequencer()
         self.log = log or SessionLog()
@@ -179,6 +181,13 @@ class Gateway:
         # or raced against it (both would write into the same wiki slug logic
         # hai-research owns, which this gateway has no business arbitrating).
         self._research_task: asyncio.Task | None = None
+        # The turn that started that run, if one did: its Stop cuts the run too, and a
+        # run the owner started from the panel stays his.
+        self._research_turn: asyncio.Task | None = None
+        # The chat turn running, on the gateway and not the connection that asked,
+        # so a reloaded page can stop it.
+        self._turn: asyncio.Task | None = None
+        self._turn_id = ""
         # The one coding run in flight: a run commits to a branch and spends money
         # for up to hours, and a second would race the first for the same budget.
         self._coding_task: asyncio.Task | None = None
@@ -195,6 +204,9 @@ class Gateway:
         # memory) or one hai-context completion. The switch beside the compose box; kept
         # beside the pick, so it too survives a restart.
         self._mode = self._saved_pick(key="mode")
+        # Whether a reply is spoken aloud: the compose box's speak switch, kept beside the
+        # mode. "off" silences replies; anything else leaves it to `config.speak`.
+        self._voice = self._saved_pick(key="voice")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -502,6 +514,17 @@ class Gateway:
         choices.write_pick("header", mode, key="mode")
         return await models_area.model_menu(self)
 
+    async def set_voice(self, client: _Client, message: dict) -> dict:
+        """The compose box's speak switch: replies read aloud or not, answered with the menu."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch the voice")
+        on = message.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("voice.set takes on: true or false")
+        self._voice = "" if on else "off"
+        choices.write_pick("header", self._voice, key="voice")
+        return await models_area.model_menu(self)
+
     async def select_model(self, client: _Client, message: dict) -> dict:
         """Point the box at one model, answered with the menu as it now stands.
 
@@ -638,7 +661,14 @@ class Gateway:
         # The owner's conversations: not for a coding agent holding the surface token.
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not read the talks")
-        return {"current": self._talk_id, **talks.listing()}
+        listed = talks.listing()
+        if not any(t["id"] == self._talk_id for t in listed["talks"]):
+            # The live talk has no file until its first reply is saved: listed from
+            # memory, on top, so the one just started is where the owner looks.
+            messages = list(self.state.messages)
+            listed["talks"].insert(0, {"id": self._talk_id, "updated": "", "count": len(messages),
+                                       "title": talks.title_of(messages) if messages else "New talk"})
+        return {"current": self._talk_id, **listed}
 
     def _background(self, coro) -> None:
         async def quietly() -> None:
@@ -775,10 +805,42 @@ class Gateway:
                 "ok": terminal.answer_held_message(name, decision)}
 
     async def _chat_turn(self, request: dict) -> None:
+        self._turn, self._turn_id = asyncio.current_task(), uuid.uuid4().hex
+        await self.emit(self.translator.flag("chat_turn", True))
         try:
-            await self.run_chat(request)
+            await self.run_chat({**request, "turn": self._turn_id})
         except Exception:  # noqa: BLE001 - a task's exception is otherwise read by nobody
             logger.exception("chat turn failed")
+        finally:
+            self._turn = None
+            await self.emit(self.translator.flag("chat_turn", False))
+
+    async def stop_turn(self) -> None:
+        """The owner pressed Stop: everything the running turn started goes."""
+        # Taken first: a second press must not cancel the stopped turn's own closing.
+        turn, self._turn = self._turn, None
+        if turn is None or turn.done():
+            return
+        await speech_area.hush(self)
+        if self._stop is not None:
+            await self._stop(self._turn_id)
+        if self._research_turn is turn and self._research_task is not None:
+            self._research_task.cancel()
+        turn.cancel()
+
+    async def _close_stopped(self) -> None:
+        """A cancelled turn closes like a failed one: an open message keeps `replying()`
+        true and `switch_talk` refusing until a restart."""
+        thread = self.translator.session_id
+        if self.state._open_reply() is None:
+            await self.emit([event(AG.TEXT_MESSAGE_START, thread, role="assistant",
+                                   messageId=f"stopped-{uuid.uuid4().hex[:12]}")])
+        replies = [mid for mid, m in list(self.state._open.items()) if m["role"] == "assistant"]
+        await self.emit(
+            [event(AG.CUSTOM, thread, name="talk.stopped", value={"id": mid}) for mid in replies]
+            + [event(AG.TEXT_MESSAGE_END, thread, messageId=mid) for mid in replies]
+            + self.translator.chat_stopped()
+        )
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""
@@ -802,6 +864,8 @@ class Gateway:
                 event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=content),
                 event(AG.TEXT_MESSAGE_END, thread, messageId=message_id),
             ])
+            # Saved now, not only once the reply ends: a restart mid-reply lost the question.
+            chat_area._save_talk(self)
         started = False
         # Sentences reach the speaker as they complete, not once the whole
         # reply is written — fed to `_speak_turn` as a background task so a
@@ -840,6 +904,12 @@ class Gateway:
             # Whatever was already split off and queued still gets said — it
             # is finished text. What was never confirmed complete is not.
             sentences.put_nowait(None)
+            chat_area._save_talk(self)
+            return
+        except asyncio.CancelledError:
+            # Stop comes only from `stop_turn`, or a shutdown that wants the talk saved too.
+            sentences.put_nowait(None)
+            await self._close_stopped()
             chat_area._save_talk(self)
             return
         tail = splitter.flush()

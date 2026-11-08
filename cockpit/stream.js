@@ -125,6 +125,21 @@ $("stream-read").addEventListener("click", () => {
   showTopNotice();
   if (keys.length) link.send({ type: "notification.open", keys });
 });
+/* One notice read, as its row clicked. Through the gateway (key only, so the
+   sending app is not clicked too): a reload of the page replays the feed, and
+   the replay of notification.seen is what keeps the row dim. */
+function readNotice(li) {
+  li.classList.add("seen");
+  showTopNotice();
+  if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
+  else if (li._key) link.send({ type: "notification.open", key: li._key });
+}
+// The × left of the track reads the orange line's notice; the next one takes the line.
+$("deck-read").onmousedown = (e) => e.preventDefault(); // never takes the focus out of a terminal
+$("deck-read").addEventListener("click", () => {
+  const li = el.dockSay._row;
+  if (li && el.dockSay.classList.contains("notice") && !li.classList.contains("seen")) readNotice(li);
+});
 document.addEventListener("hai:layout", (e) => {
   if (!e.detail.current) return;
   streamPage = e.detail.current.id;
@@ -209,15 +224,8 @@ export function setPreview(li, v) {
 el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
   if (!li || e.detail > 1 || String(getSelection())) return;
-  // A notice clicked is read. Through the gateway (key only, so the sending app is
-  // not clicked too): a reload of the page replays the feed, and the replay
-  // of notification.seen is what keeps the row dim.
-  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) {
-    li.classList.add("seen");
-    showTopNotice();
-    if (li._keys?.length > 1) link.send({ type: "notification.open", keys: li._keys });
-    else if (li._key) link.send({ type: "notification.open", key: li._key });
-  }
+  // A notice clicked is read.
+  if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) readNotice(li);
   // One row open at a time: opening this one closes the last.
   for (const other of el.stream.querySelectorAll(".row.open")) {
     if (other !== li) { other.classList.remove("open"); setPreview(other, other._full); }
@@ -256,7 +264,7 @@ function askAbout(value, timestamp) {
 
 /** What a row leads to: its terminal, Messages on its message, its app's own
     action, its web link (the window hands it to the browser), the panel its
-    kind belongs to, or a new Claude Code about an HAI OS notice. Any other
+    kind belongs to, or a new agent (the Terminal panel's ask setting, Claude Code by default) about an HAI OS notice. Any other
     notice leads nowhere. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
@@ -270,7 +278,7 @@ function openRow(li) {
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
   } else if (li._ask) {
-    window.startTerminal?.("claude", { cd: "@hai-os", prefill: li._ask });
+    window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: li._ask });
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -435,7 +443,7 @@ export function notificationRead(value, ev) {
     // OS's own condition notices: another app's, a quiet report or a low one
     // (a merge done) is nothing for Claude to look into.
     row._ask = askAbout(value, ev.timestamp);
-    row.title = "Double-click to ask Claude about it";
+    row.title = "Double-click to ask about it";
   }
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);

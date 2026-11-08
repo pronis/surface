@@ -27,6 +27,8 @@
    "+" in its heading opens a form that connects one more through the engine:
      -> {"type":"mail.connect", email, password, host?}
      <- CUSTOM mail.connected {account, connected} | {error}
+   At a provider with a CalDAV calendar (mail.calendar_domains) the form offers "Also show
+   this account's calendar"; once connected, the page sends calendars.add {name, account}.
 
    The first time the dawn panel is on screen each day it runs the wake
    sequence — the ring sweeps in, the greeting types itself, the mail lands
@@ -84,7 +86,7 @@
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
-import { initCalendars, renderCalendars } from "./calendars.js";
+import { hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
 import { initNewsDrawer } from "./prospects.js";
 
 const $ = (id) => document.getElementById(id);
@@ -406,12 +408,16 @@ function greeting(owner) {
   return owner ? `${part}, ${owner}.` : `${part}.`;
 }
 
+// Writing the same text still replaces the node and repaints it: once a second, for a minute's change.
+function put(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
 function tick() {
   const now = new Date();
-  $("dawn-clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  $("dawn-clock").dateTime = now.toISOString();
-  $("dawn-date").textContent = now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
-  if (!$("dawn").classList.contains("typing")) $("dawn-hello").textContent = greeting(last?.owner);
+  put("dawn-clock", now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+  put("dawn-date", now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
+  if (!$("dawn").classList.contains("typing")) put("dawn-hello", greeting(last?.owner));
   if (document.body.dataset.phase !== phase()) applyPhase();
 }
 
@@ -449,7 +455,7 @@ function maybeWake() {
 
 // -- the ring ------------------------------------------------------------------
 
-const ring = { canvas: null, ctx: null, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
+const ring = { canvas: null, ctx: null, shown: false, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
 
 const drawerOpen = () => $("dawn").classList.contains("drawer-open");
 
@@ -506,7 +512,7 @@ const typing = () => document.activeElement?.matches(
 
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !visible(ring.canvas) || document.hidden || typing() || document.body.dataset.edit) return;
+  if (!ring.ctx || !ring.shown || document.hidden || typing() || document.body.dataset.edit) return;
   const sweeping = bootAt && now - bootAt < 1400;
   if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
   drawnAt = now;
@@ -786,42 +792,13 @@ function renderWeather(w) {
     + (w.rain >= 30 ? `, rain ${w.rain}%` : "");
 }
 
-const ANSWERS = { "needs-action": "Not answered yet", accepted: "Accepted", tentative: "Tentative",
-  declined: "Declined" };
-
-// An event's details in the reader. The description comes off the network: text nodes only.
-function openEvent(e, when) {
-  const d = e.details || {};
-  const host = openReader(e.title, [when, d.calendar].filter(Boolean).join(" · "));
-  const line = (label, value) => {
-    const p = node("p", "reader-note");
-    p.append(node("b", "", `${label}: `), value);
-    host.append(p);
-  };
-  if (d.location) line("Where", d.location);
-  if (d.link) {
-    const a = node("a", "", d.link);
-    if (/^https?:\/\//i.test(d.link)) { a.href = d.link; a.target = "_blank"; a.rel = "noopener noreferrer"; }
-    line("Link", a);
-  }
-  if (d.organizer) line("Organizer", d.organizer);
-  if (d.response) host.append(node("p", "reader-note", ANSWERS[d.response] || d.response));
-  if (d.description) host.append(node("p", "event-description", d.description));
-  if (!host.children.length) host.append(node("p", "empty", "No more details."));
-}
-
 // Today's events, then the dated tasks whose day has come, in the mail rows'
 // shape: the title where the sender is, the time where the date is.
 function renderAgenda(today) {
   const items = [];
   const row = (title, right, cls = "", open = null, pending = false) => {
     const li = node("li", `mail-row${cls}`);
-    if (open) {
-      li.tabIndex = 0;
-      li.setAttribute("role", "button");
-      li.onclick = open;
-      li.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } };
-    }
+    if (open) pressable(li, open);
     li.style.setProperty("--i", String(items.length));
     const top = node("div", "mail-top");
     top.append(node("b", "mail-from", pending ? `${title} (?)` : title), node("span", "mail-when", right));
@@ -840,7 +817,7 @@ function renderAgenda(today) {
   if (today?.error) items.unshift(node("li", "mail-note", `Could not read the calendar: ${today.error}`));
   if (!items.length) items.push(node("li", "empty", viewDate ? "Nothing on the calendar that day." : "Nothing on the calendar and nothing due today."));
   $("agenda-list").replaceChildren(...items);
-  renderCalendars(today?.calendars);
+  renderCalendars(today?.calendars, last?.mail);
 }
 
 // -- suggestions and links -------------------------------------------------------
@@ -1339,6 +1316,9 @@ export function initMorning(sendFn) {
   ring.ctx = ring.canvas.getContext("2d");
   new ResizeObserver(sizeRing).observe(ring.canvas.parentElement);
   sizeRing();
+  // Told when the ring shows or hides, never asked each frame: checkVisibility() there
+  // forced a style and layout pass every frame on every page (Lighthouse, 2026-11-07).
+  new IntersectionObserver(([e]) => { ring.shown = e.isIntersecting; }).observe(ring.canvas);
   requestAnimationFrame(draw);
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
@@ -1394,9 +1374,13 @@ export function initMorning(sendFn) {
     $("mail-plus").setAttribute("aria-expanded", String(open));
     if (open) $("mail-add-form").elements.email.focus();
   };
+  $("mail-add-form").elements.email.oninput = (e) => {
+    $("mail-add-cal").hidden = !hasCalendar(e.target.value, last?.mail);
+  };
   $("mail-add-form").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target.elements;
+    wantCalendar = !$("mail-add-cal").hidden && f.calendar.checked;
     $("mail-add-status").textContent = send({
       type: "mail.connect", email: f.email.value, password: f.password.value, host: f.host.value,
     }) ? "Logging in…" : "Not connected to hai-surface.";
@@ -1560,6 +1544,8 @@ function saveJournal() {
 }
 
 // The engine logged in (or not); on success the panel reads the mail again.
+let wantCalendar = false; // the mail form's box was ticked when it was sent
+
 export function mailConnected(value) {
   const status = $("mail-add-status");
   if (value.error) {
@@ -1567,6 +1553,11 @@ export function mailConnected(value) {
     return;
   }
   $("mail-add-form").reset();
+  $("mail-add-cal").hidden = true;
+  if (value.connected && wantCalendar) {
+    send({ type: "calendars.add", name: String(value.account).slice(0, 60), account: value.account });
+  }
+  wantCalendar = false;
   status.textContent = value.connected
     ? `${value.account} is connected. Its newest mail shows here; the engine indexes the rest of the inbox.`
     : `${value.account} was not connected.`;

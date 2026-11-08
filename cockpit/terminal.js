@@ -102,6 +102,13 @@
   const LAST_TAB = "hai.terminal.tab";
   // Session name -> the `since` stamp of the finish last seen on screen.
   const SEEN = "hai.terminal.seen";
+  // The launcher an ask opens, and the keys the gateway offers for it (`prefill`).
+  const ASK_AGENT = "hai.askAgent";
+  let askKeys = [];
+  window.askAgent = () => {
+    const key = window.haiStore.get(ASK_AGENT);
+    return askKeys.includes(key) ? key : "claude";
+  };
   const seenMap = () => { try { return JSON.parse(window.haiStore.get(SEEN)) || {}; } catch { return {}; } };
   // Once per load: a restore must never pull a tab out from under someone who
   // has already picked one, and `reconcileTabs` runs on every broadcast.
@@ -270,11 +277,11 @@
     // paste; plain Ctrl+V stays ^V, which is Claude Code's own key for
     // pasting an image out of the clipboard.
     //
-    // Ctrl+Enter is a new line rather than a send: xterm sends it as a plain
-    // CR, the same as Enter, so it goes out as a line feed (Ctrl+J), which
-    // Claude Code reads as a newline in any terminal.
+    // Ctrl+Enter and Shift+Enter are a new line rather than a send: xterm
+    // sends both as a plain CR, the same as Enter, so they go out as a line
+    // feed (Ctrl+J), which Claude Code and omp read as a newline in any terminal.
     term.attachCustomKeyEventHandler((event) => {
-      if (event.type === "keydown" && event.ctrlKey && !event.shiftKey && !event.altKey && event.key === "Enter") {
+      if (event.type === "keydown" && event.ctrlKey !== event.shiftKey && !event.altKey && event.key === "Enter") {
         sendOn(tab, { input: "\n" });
         event.preventDefault();
         return false;
@@ -580,6 +587,8 @@
   }
 
   function buttons(launchers) {
+    askKeys = launchers.filter((l) => l.prefill).map((l) => l.key);
+    paintAsk();
     bar.replaceChildren();
     for (const { key, title, custom } of launchers) {
       const b = mkEl("button", key, title, () => launchNew(key));
@@ -920,6 +929,17 @@
     const id = activeConversation();
     if (id) window.saveSession?.(id, !window.sessionSaved?.(id));
   };
+
+  // Which agent an HAI OS notice's "ask" opens (stream.js): a per-window setting,
+  // Claude Code until the owner picks another. Only the launchers the gateway says
+  // take an ask are offered, and a stored pick that is no longer one falls back.
+  const askSelect = document.getElementById("terminal-ask-agent");
+  function paintAsk() {
+    askSelect.replaceChildren(...askKeys.map((k) => new Option(k, k)));
+    askSelect.value = window.askAgent();
+    askSelect.parentElement.hidden = askKeys.length < 2;
+  }
+  askSelect.onchange = () => window.haiStore.set(ASK_AGENT, askSelect.value);
 
   // The self-compact threshold, left of ⛶: one setting the gateway keeps for the
   // owner's Claude Code Stop hook (self_compact.py), mirrored here like the saved set.

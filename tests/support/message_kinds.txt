@@ -6,6 +6,7 @@ calendars.remove
 cap
 chat
 chat.mode
+chat.stop
 coding.list
 coding.run
 compact
@@ -59,6 +60,7 @@ replay
 research.list
 research.read
 research.run
+research.stop
 sessions
 setup
 setup.apply
@@ -75,12 +77,15 @@ stack.down
 stack.refresh
 subscription.limit
 tailnet
+talk.delete
 talk.list
 talk.new
 talk.open
+thinking.set
 transcript
 transcript.delete
 transcript.save
 transcripts
 voice
 voice.hush
+voice.set

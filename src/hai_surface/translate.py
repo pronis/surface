@@ -31,7 +31,7 @@ from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 
 # R10: the surface gets a preview of a tool result, never the payload.
-TOOL_RESULT_PREVIEW = 512
+TOOL_RESULT_PREVIEW = 4000
 
 _STEP_EVENTS = {
     "workflow_node_start": ("STARTED", "node"),
@@ -258,6 +258,9 @@ class Translator:
             return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
         if name in ("approval_requested", "approval_resolved"):
             return self._approval(name, thread, data)
+        if name == "chat_reasoning":
+            kind = "talk.reading" if "reading" in data else "talk.thinking"
+            return [event(AG.CUSTOM, thread, name=kind, value=dict(data))]
         if name == "notification":
             # Display only (V2-5a): every notification the surface receives
             # rides straight through, never suppressed; `importance` only
@@ -575,6 +578,20 @@ class Translator:
             out.extend(self._mode(self._rest(), thread))
         return out
 
+    def flag(self, name: str, on: bool, thread_id: str | None = None) -> list[dict]:
+        """A fact of the box's a page must find on connect, so a reload keeps its buttons."""
+        return [event(AG.STATE_DELTA, thread_id or self.session_id,
+                      delta=[{"op": "add", "path": f"/{name}", "value": on}])]
+
+    def chat_stopped(self, thread_id: str | None = None) -> list[dict]:
+        """The turn was cut: no finish chunk will ever close its run."""
+        thread = thread_id or self.session_id
+        self._messages.clear()
+        run_id = self._runs.pop(thread, None)
+        out = [event(AG.RUN_FINISHED, thread, runId=run_id,
+                     result={"finish_reason": "stopped"})] if run_id else []
+        return out + self._mode(self._rest(), thread)
+
     def chat_start(self, message_id: str, thread_id: str | None = None) -> list[dict]:
         """A chat request began: the `chatcmpl-` id is the run id (Spec 1)."""
         thread = thread_id or self.session_id
@@ -598,6 +615,7 @@ class Translator:
         """
         self._researching = on
         thread = thread_id or self.session_id
+        flag = self.flag("researching", on, thread)
         if on:
-            return self._mode("research", thread)
-        return self._mode(self._rest(), thread)
+            return flag + self._mode("research", thread)
+        return flag + self._mode(self._rest(), thread)

@@ -63,11 +63,20 @@ export function readerMessage(text) {
   d.body.replaceChildren(node("p", "empty", text));
 }
 
-const when = (iso) => {
-  if (!iso) return "";
-  const t = typeof iso === "number" ? new Date(iso * 1000) : new Date(iso);
-  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString();
-};
+/* An instant for a list row, where the seconds and this year are noise:
+   "14:05" today, "Yesterday 18:00", "9 Oct 09:00", the year only when it differs. */
+export function shortWhen(iso, now = new Date()) {
+  const t = typeof iso === "number" ? new Date(iso * 1000) : new Date(iso || NaN);
+  if (Number.isNaN(t.getTime())) return "";
+  const clock = t.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(t)) / 86400000);
+  if (days === 0) return clock;
+  if (days === 1) return `Yesterday ${clock}`;
+  const date = t.toLocaleDateString(undefined, {
+    day: "numeric", month: "short", ...(t.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return `${date} ${clock}`;
+}
 
 /* -- a coding session ------------------------------------------------------
    Roles read as a conversation; the machinery of one is folded away. A tool
@@ -296,8 +305,6 @@ function inline(text) {
   if (at < text.length) out.append(document.createTextNode(text.slice(at)));
   return out;
 }
-
-export { when as readerWhen };
 
 /* -- an editable file ------------------------------------------------------
    The one thing in the reader that writes: any file in the library, opened

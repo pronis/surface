@@ -191,10 +191,14 @@ def _set_size(fd: int, cols: Any, rows: Any) -> None:
 def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> dict[str, Any]:
     """The `{"launchers": [...]}` frame, `custom` marking the ones the
     cockpit's own "×" is allowed to remove — everything else is
-    `terminals.toml`, editable only by hand."""
+    `terminals.toml`, editable only by hand. In the table's order, which is
+    the order of the buttons: the shipped entries as written, then the custom
+    ones (`load_table`). `prefill` is whether a launch of it may carry an ask's
+    text, which is what the cockpit's default-agent menu offers."""
     custom = set(_load_user_terms(_user_table_path(default_path)))
     return {"launchers": [
-        {"key": k, "title": table[k]["title"], "custom": k in custom} for k in sorted(table)
+        {"key": k, "title": table[k]["title"], "custom": k in custom,
+         "prefill": records.takes_prefill(k, table[k])} for k in table
     ]}
 
 
@@ -496,10 +500,13 @@ async def serve(
                 except (TerminalError, transcripts.TranscriptError) as exc:
                     await connection.send(json.dumps({"error": f"cannot resume: {exc}"}))
                     continue
+                prefill = msg.get("prefill")
+                accepted = isinstance(prefill, str) and records.takes_prefill(key, spec)
                 try:
                     tmux._create_session(
                         name, spec, token, str(cwd), cols, rows,
                         key=key, dream_toml=dream_toml, extra=extra,
+                        prefill=prefill if accepted and key in records.OMP_KEYS and not msg.get("resume") else None,
                     )
                 except TerminalError as exc:
                     await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
@@ -512,13 +519,12 @@ async def serve(
                 await connection.send(json.dumps(
                     {"started": key, "session": name, "title": spec["title"]}
                 ))
-                prefill = msg.get("prefill")
                 if prefill is not None:
-                    if key in tmux.CLAUDE_KEYS and isinstance(prefill, str):
+                    if accepted and key in tmux.CLAUDE_KEYS:
                         task = asyncio.create_task(tmux.prefill_claude(name, prefill))
                         _PREFILLS.add(task)
                         task.add_done_callback(_PREFILLS.discard)
-                    else:
+                    elif not accepted:
                         logger.warning("terminal: prefill refused for %r", key)
                 pump = asyncio.create_task(_pump(connection, attachment, name, table))
                 await _broadcast_sessions(table)

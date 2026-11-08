@@ -456,7 +456,7 @@ async def test_add_custom_over_the_socket_runs_the_exact_command_frozen(
     )
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
     frame = await conn.wait_for("launchers", nth=2)
-    assert {"key": "greeter", "title": "greeter", "custom": True} in frame["launchers"]
+    assert {"key": "greeter", "title": "greeter", "custom": True, "prefill": False} in frame["launchers"]
 
     conn.push({"launch": "greeter", "cols": 80, "rows": 24})
     await conn.wait_for_text("hi there")
@@ -514,7 +514,8 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         headers = {"x-hai-token": "shared-local-token"}
         async with connect(url + "/terminal", additional_headers=headers) as ws:
-            assert [c["key"] for c in json.loads(await ws.recv())["launchers"]] == ["cat", "echo"]
+            # The table's own order, which is the order its buttons appear in.
+            assert [c["key"] for c in json.loads(await ws.recv())["launchers"]] == ["echo", "cat"]
             await ws.send(json.dumps({"launch": "echo", "cols": 80, "rows": 24}))
             seen = []
             async with asyncio.timeout(10):
@@ -644,6 +645,56 @@ async def test_a_prefill_is_refused_for_a_launcher_that_is_not_claude(tmp_path, 
     assert sent == []
     conn.hang_up()
     await served
+
+
+def _omp_table(tmp_path, *, hook: bool):
+    """`omp-cloud` and `omp` stand-ins that print the HAI_PREFILL their pane got; `hook`
+    says whether the argv names the state hook, the only thing that reads it."""
+    argv = '"/bin/sh", "-c", \'echo "ask=[$HAI_PREFILL]"; sleep 30\', "x"'
+    if hook:
+        argv += ', "--hook=/somewhere/omp_state_hook.js"'
+    path = tmp_path / "omp.toml"
+    path.write_text(f'[terminals.omp-cloud]\nargv = [{argv}]\ncwd = "/tmp"\n'
+                    f'[terminals.omp]\nargv = [{argv}]\ncwd = "/tmp"\n')
+    return terminal_table.load_table(path)
+
+
+async def _omp_launch(tmp_path, key, *, hook=True, **extra):
+    conn = FakeConnection({"launch": key, "cols": 120, "rows": 24, **extra})
+    served = asyncio.ensure_future(terminal_serve.serve(
+        conn, "token", _omp_table(tmp_path, hook=hook)))
+    await conn.wait_for("started")
+    name = conn.of_type("started")[0]["session"]
+    await _until(lambda: "ask=[" in terminal_tmux._tmux("capture-pane", "-p", "-t", f"={name}:").stdout)
+    shown = terminal_tmux._tmux("capture-pane", "-p", "-t", f"={name}:").stdout
+    conn.hang_up()
+    await served
+    return shown
+
+
+@pytest.mark.parametrize("key", ["omp-cloud", "omp"])
+async def test_an_omp_launch_with_a_prefill_hands_the_cleaned_text_to_its_pane(tmp_path, key):
+    shown = await _omp_launch(tmp_path, key, prefill="the notice\n\x1b[201~ its body  " + "x" * 900)
+    want = terminal_tmux.clean_prefill("the notice\n\x1b[201~ its body  " + "x" * 900)
+    assert want.startswith("the notice [201~ its body x") and len(want) == terminal_tmux.PREFILL_MAX
+    assert f"ask=[{want}]" in "".join(shown.split("\n")), shown
+
+
+async def test_an_omp_launch_without_a_usable_prefill_or_a_hook_gets_no_text(tmp_path):
+    for hook, extra in [(True, {}), (False, {"prefill": "text"}), (True, {"prefill": ["a list"]})]:
+        # none at all, a launcher whose argv has no state hook, and a non-string
+        assert "ask=[]" in await _omp_launch(tmp_path, "omp-cloud", hook=hook, **extra), extra
+
+
+async def test_the_launchers_frame_says_which_launchers_take_a_prefill(tmp_path):
+    claude = _omp_table(tmp_path, hook=True)
+    claude["claude"] = {**claude["omp"], "argv": ["/bin/cat"]}
+    claude["cat"] = {**claude["omp"], "argv": ["/bin/cat"]}
+    frame = terminal_serve._launchers_frame(claude, tmp_path / "t.toml")["launchers"]
+    assert {f["key"]: f["prefill"] for f in frame} == {
+        "omp-cloud": True, "omp": True, "claude": True, "cat": False}
+    bare = terminal_serve._launchers_frame(_omp_table(tmp_path, hook=False), tmp_path / "t.toml")
+    assert [f["prefill"] for f in bare["launchers"]] == [False, False], "an omp without the hook"
 
 
 async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,

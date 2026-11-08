@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import boxes, choices, coding, models, sources
+from hai_surface import boxes, choices, coding, models, sources, thinking
+from hai_surface.config import COCKPIT
 from hai_surface.handlers import COCKPIT_ONLY, handles
 from hai_surface.handlers import sharing as sharing_area
 
@@ -60,6 +61,30 @@ async def on_chat_mode(
     await gw.private_async(
         connection, "models.list", lambda: gw.select_chat_mode(client, message)
     )
+
+
+@handles("thinking.set", principal=COCKPIT_ONLY)
+async def on_thinking_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(
+        connection, "models.list", lambda: set_thinking(gw, client, message)
+    )
+
+
+async def set_thinking(gw, client: _Client, message: dict) -> dict:
+    """Switch the local model's thinking in one lane, answered with the menu."""
+    if client.principal != COCKPIT:
+        raise PermissionError(f"principal {client.principal!r} may not switch thinking")
+    await asyncio.to_thread(thinking.set_lane, message.get("lane"), message.get("on"))
+    return await model_menu(gw)
+
+
+@handles("voice.set", principal=COCKPIT_ONLY)
+async def on_voice_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "models.list", lambda: gw.set_voice(client, message))
 
 
 @handles("brief.model", principal=COCKPIT_ONLY)
@@ -122,9 +147,15 @@ async def model_menu(gw) -> dict:
         morning_pick = ""
     if morning_pick in ("", choices.LOCAL):
         morning_pick = choices.local_tier(tiers) or choices.LOCAL
-    return {"local": local, "cloud": cloud, "selected": selected, "active": active,
+    try:
+        think = await asyncio.to_thread(thinking.read)
+    except thinking.ThinkingError as exc:  # the switch says why; the rest of the menu stands
+        think = {"error": str(exc)}
+    return {"local": local, "cloud": cloud, "thinking": think, "selected": selected, "active": active,
             "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(gw._pick))},
+            # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
+            "voice": {"on": gw._voice != "off", "box": gw.config.speak},
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {

@@ -8,9 +8,10 @@ A terminal is busy when its agent says it is `working`, when it is `waiting`
 on the owner (a permission prompt, a question: the owner would come back to
 that, not to a dark screen), when its agent has work left running after its
 turn ended (`terminal.background_sessions`: a subagent between its start and
-stop hooks, or a background command under the agent; a subagent whose stop hook
-never came stops counting after `terminal.SUBAGENT_MAX_S`, a command when it
-exits, a dead pane at once), or when its pane drew something in the last
+stop hooks, or a background command under the agent while it spends CPU, since a
+server left under an agent would otherwise hold the box up for good; a subagent
+whose stop hook never came stops counting after `terminal.SUBAGENT_MAX_S`, a dead
+pane at once), or when its pane drew something in the last
 `terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
 restarts on every busy reading, and the box powers off once it has run for the
 armed number of minutes.
@@ -87,6 +88,7 @@ class Watch:
         self.minutes = DEFAULT_MINUTES
         self.quiet_since: float | None = None
         self.busy: list[str] = []
+        self.ticks: dict[str, int] = {}  # pane to CPU ticks, `terminal.background_sessions`
 
     def arm(self, now: float, minutes: float) -> None:
         self.armed_at, self.minutes, self.quiet_since, self.busy = now, minutes, None, []
@@ -180,7 +182,7 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
             continue
         now = time.time()
         listed = await asyncio.to_thread(terminal._listed_sessions)
-        background = await asyncio.to_thread(terminal.background_sessions, now=now)
+        background = await asyncio.to_thread(terminal.background_sessions, now=now, seen=watch.ticks)
         if not watch.tick(now, busy(listed, now, background)):
             continue
         logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)

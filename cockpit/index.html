@@ -161,6 +161,11 @@ try {
            Outside <main>, so it is never a GridStack item and needs no page
            entry to stay visible in every one of them. -->
       <span id="strip" class="strip"></span>
+      <!-- Reads the notice on the orange line, as a click on its Activity row
+           would. Here rather than at the line's end: the deck's place does not
+           move with the notice's length, so it can be clicked again and again. -->
+      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
+              aria-label="Mark the orange notice read">×</button>
       <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
       <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
     </span>
@@ -333,12 +338,22 @@ try {
       </div>
       <div class="talk-thread">
         <div id="transcript" class="transcript"><p class="empty">Nothing said yet.</p></div>
+        <div id="talk-view" class="transcript" hidden></div>
         <form id="compose-form" class="compose">
           <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
-          <button id="compose-mode" type="button" class="chat-mode" aria-pressed="true" data-mode="agent"
-                  title="How the chat runs">agent</button>
-          <button id="compose-mic" type="button" class="mic" title="Hold to talk">Talk</button>
-          <button id="compose-send" type="submit">Send</button>
+          <div class="compose-bar">
+            <button id="compose-mode" type="button" class="chat-mode" aria-pressed="true" data-mode="agent"
+                    title="How the chat runs">agent</button>
+            <button id="compose-think" type="button" class="chat-mode" aria-pressed="false"
+                    title="Let the local model think before it answers">think</button>
+            <button id="compose-voice" type="button" class="chat-mode" aria-pressed="true"
+                    title="Read replies aloud">speak</button>
+            <span class="compose-actions">
+              <button id="compose-mic" type="button" class="mic" title="Press to speak, press again (or F10) to send">Talk</button>
+              <button id="compose-stop-research" type="button" hidden>Stop research</button>
+              <button id="compose-send" type="submit">Send</button>
+            </span>
+          </div>
         </form>
       </div>
     </div>
@@ -382,7 +397,14 @@ try {
     <form id="research-form" class="compose">
       <input id="research-question" type="text" maxlength="500"
              placeholder="Ask a research question…" autocomplete="off">
+      <label class="research-deep" title="Deep research: split the question into a few angles and read the web once for each. Reads more pages and takes several times longer.">
+        <input id="research-deep" type="checkbox"> Deep research
+      </label>
+      <label class="research-deep" id="research-think-label" title="Let the local model think before it writes the answer. Slower; applies to every research run until you switch it off.">
+        <input id="research-think" type="checkbox"> Think
+      </label>
       <button id="research-ask" type="submit">Research</button>
+      <button id="research-stop" type="button" hidden>Stop</button>
     </form>
     <p id="research-status" class="reader-note"></p>
     <div class="research-body">
@@ -487,10 +509,14 @@ try {
       <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
            takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here"><span></span></span>
-      <!-- Left of the ⛶: when the owner's Claude Code sessions compact themselves
+      <!-- Right of the path: when the owner's Claude Code sessions compact themselves
            (self_compact.py, read by his Stop hook). The word switches it, the
            number is thousands of tokens; hidden until the gateway answers. -->
       <span id="terminal-compact" class="term-compact" hidden><button type="button" id="terminal-compact-on" class="count" aria-pressed="true">self-compact</button><input id="terminal-compact-k" type="number" min="20" max="1000" step="10" aria-label="Compact past this many thousand tokens">k</span>
+      <!-- Which agent an HAI OS notice's "ask" opens (terminal.js paintAsk); shown once
+           the gateway has named two launchers that take an ask. Right of self-compact, left of the ⛶. -->
+      <label id="terminal-ask" class="term-ask" hidden
+             title="Which agent opens when you double-click an HAI OS notice to ask about it">ask with<select id="terminal-ask-agent"></select></label>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
@@ -618,7 +644,7 @@ try {
       <div id="gate-rules" class="gate-rules"><p class="empty">Asking the engine for the gate…</p></div>
       <form id="gate-form" class="gate-form">
         <input id="gate-tool" type="text" placeholder="tool (bash, write…)" autocomplete="off">
-        <select id="gate-class"><option value="">every class</option></select>
+        <select id="gate-class" aria-label="Command class"><option value="">every class</option></select>
         <button class="approve" type="submit" value="allow">Allow</button>
         <button class="deny" type="submit" value="deny">Deny</button>
       </form>
@@ -654,10 +680,10 @@ try {
     <h2>Replay</h2>
     <div class="replay">
       <div class="replay-controls">
-        <select id="replay-session"><option value="">no sessions yet</option></select>
+        <select id="replay-session" aria-label="Session to replay"><option value="">no sessions yet</option></select>
         <button id="replay-load" type="button" disabled>Load</button>
       </div>
-      <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
+      <input id="replay-scrubber" type="range" aria-label="Position in the session" min="0" max="0" value="0" disabled>
       <div id="replay-position" class="replay-position">—</div>
       <pre id="replay-event" class="replay-event">pick a session and load it</pre>
     </div>
@@ -853,6 +879,7 @@ try {
         <input name="email" type="email" required maxlength="254" placeholder="Address" aria-label="Email address">
         <input name="password" type="password" required maxlength="1024" placeholder="App password" aria-label="App password" autocomplete="new-password">
         <input name="host" maxlength="253" placeholder="IMAP server (optional)" aria-label="IMAP server">
+        <label id="mail-add-cal" class="mail-add-cal" hidden><input name="calendar" type="checkbox" checked> Also show this account's calendar</label>
         <button type="submit" class="mail-add-go">Connect</button>
         <span id="mail-add-status" class="mail-add-status" aria-live="polite"></span>
       </form>
@@ -872,6 +899,7 @@ try {
         <input name="address" required maxlength="2000" placeholder="iCal address (https:// or webcal://)" aria-label="iCal address">
         <button type="submit" class="cal-go">Add</button>
       </form>
+      <ul id="cal-offers" class="cal-list" aria-label="Connected mailboxes with a calendar"></ul>
       <p id="cal-status" class="cal-status" aria-live="polite"></p>
       <ul id="cal-list" class="cal-list"></ul>
     </div>

@@ -403,3 +403,20 @@ def test_mark_seen_refuses_a_malformed_mark_before_the_engine(change):
     with pytest.raises(ValueError):
         sources.mark_seen(_mail_config(), {**mark, **change},
                           transport=httpx.MockTransport(handler))
+
+
+async def test_chat_reasoning_reads_hai_context_as_the_surface():
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=(
+            b'event: reasoning\ndata: {"exchange": 7, "delta": "hm"}\n\n'))
+
+    frames = sources.chat_reasoning(
+        Config(tokens={"surface": "surface-token"}), transport=httpx.MockTransport(answer))
+    frame = await anext(frames)
+    await frames.aclose()
+    assert frame == {"type": "chat_reasoning", "data": {"exchange": 7, "delta": "hm"}}
+    assert str(seen[0].url) == "http://127.0.0.1:18701/v1/chat/reasoning"
+    assert seen[0].headers["authorization"] == "Bearer surface-token"

@@ -71,10 +71,17 @@ function a2uiBuild(value, scope) {
     if (bound !== undefined) n.dataset[key] = String(bound);
   }
   const children = Array.isArray(value.children) ? value.children : [];
+  // A list's child sent as plain text (no listItem) still lands in an <li>: a <ul> holds nothing else.
+  const put = (child) => {
+    if (n.tagName !== "UL" || child.tagName === "LI") return n.append(child);
+    const li = node("li", "a2ui-list-item");
+    li.append(child);
+    n.append(li);
+  };
   if (rule.each && typeof props[rule.each] === "string") {
     const items = atPath(model.state, props[rule.each]);
     if (Array.isArray(items)) {
-      for (const item of items) for (const child of children) n.append(a2uiNode(child, item));
+      for (const item of items) for (const child of children) put(a2uiNode(child, item));
     } else {
       const ph = node("span", "a2ui-unresolved", "—");
       ph.dataset.unresolved = props[rule.each];
@@ -82,7 +89,7 @@ function a2uiBuild(value, scope) {
     }
     return n;
   }
-  for (const child of children) n.append(a2uiNode(child, scope));
+  for (const child of children) put(a2uiNode(child, scope));
   return n;
 }
 

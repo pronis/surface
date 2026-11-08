@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import os
@@ -130,13 +131,19 @@ def speak_command(repo_root: Path | None = None) -> list[str]:
     return _resolve("HAI_VOICE_SPEAK", DEFAULT_SPEAK_COMMAND, repo_root)
 
 
-def write_wav(path: Path, pcm: bytes, rate: int) -> None:
+def wav_bytes(pcm: bytes, rate: int) -> bytes:
     """The samples as a 16-bit mono WAV, which is what every decoder wants."""
-    with wave.open(str(path), "wb") as out:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(rate)
         out.writeframes(pcm)
+    return buffer.getvalue()
+
+
+def write_wav(path: Path, pcm: bytes, rate: int) -> None:
+    path.write_bytes(wav_bytes(pcm, rate))
 
 
 async def transcribe(pcm: bytes, rate: int, argv: list[str] | None = None) -> str:

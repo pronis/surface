@@ -207,6 +207,9 @@ class Gateway:
         # Whether a reply is spoken aloud: the compose box's speak switch, kept beside the
         # mode. "off" silences replies; anything else leaves it to `config.speak`.
         self._voice = self._saved_pick(key="voice")
+        # "box" sends the microphone's utterance to the owner's box for its transcript;
+        # "" (the default) keeps the local transcribers. Kept beside the speak switch.
+        self._stt = self._saved_pick(key="stt")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -523,6 +526,17 @@ class Gateway:
             raise ValueError("voice.set takes on: true or false")
         self._voice = "" if on else "off"
         choices.write_pick("header", self._voice, key="voice")
+        return await models_area.model_menu(self)
+
+    async def set_stt(self, client: _Client, message: dict) -> dict:
+        """The microphone's "transcribe on the box" switch, answered with the menu."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch the transcriber")
+        on = message.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("voice.stt takes on: true or false")
+        self._stt = "box" if on else ""
+        choices.write_pick("header", self._stt, key="stt")
         return await models_area.model_menu(self)
 
     async def select_model(self, client: _Client, message: dict) -> dict:

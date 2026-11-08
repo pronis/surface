@@ -1309,7 +1309,7 @@ GUARDED = (
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "sharing.set", "stack.down",
     "stack.refresh",
     "subscription.limit", "talk.delete", "talk.list", "talk.new", "talk.open", "thinking.set", "transcript.delete",
-    "transcript.save", "voice.set", "work",
+    "transcript.save", "voice.set", "voice.stt", "work",
 )
 
 

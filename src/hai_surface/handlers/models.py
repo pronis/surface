@@ -80,6 +80,13 @@ async def set_thinking(gw, client: _Client, message: dict) -> dict:
     return await model_menu(gw)
 
 
+@handles("voice.stt", principal=COCKPIT_ONLY)
+async def on_voice_stt(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "models.list", lambda: gw.set_stt(client, message))
+
+
 @handles("voice.set", principal=COCKPIT_ONLY)
 async def on_voice_set(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -155,7 +162,7 @@ async def model_menu(gw) -> dict:
             "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(gw._pick))},
             # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
-            "voice": {"on": gw._voice != "off", "box": gw.config.speak},
+            "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box"},
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {

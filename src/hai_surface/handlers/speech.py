@@ -13,10 +13,11 @@ import re
 from collections import deque
 from typing import TYPE_CHECKING
 
+import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import voice
+from hai_surface import sources, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.handlers import handles
@@ -121,7 +122,10 @@ async def voice_end(gw, connection: ServerConnection, client: _Client) -> None:
     if utt is None or utt.over_budget:
         return  # nothing recorded, or the cap already answered with an error
     streamed = utt.live.final if utt.live is not None else None
-    if not double_shot and streamed is not None:
+    boxed = await _box_text(gw, bytes(utt.pcm), utt.rate)
+    if boxed is not None:
+        value = {"text": boxed}
+    elif not double_shot and streamed is not None:
         value = {"text": streamed}
     else:
         value = await _transcribe(gw, bytes(utt.pcm), utt.rate)
@@ -141,7 +145,9 @@ async def transcribe(gw, connection: ServerConnection, message: dict) -> None:
     except (ValueError, binascii.Error) as exc:
         await _send_voice(gw, connection, {"error": str(exc)})
         return
-    value = await _transcribe(gw, pcm, int(message.get("rate") or voice.RATE))
+    rate = int(message.get("rate") or voice.RATE)
+    boxed = await _box_text(gw, pcm, rate)
+    value = {"text": boxed} if boxed is not None else await _transcribe(gw, pcm, rate)
     await _send_voice(gw, connection, value)
 
 
@@ -215,6 +221,19 @@ async def _pump_partials(
             )))
     except ConnectionClosed:
         pass
+
+
+async def _box_text(gw, pcm: bytes, rate: int) -> str | None:
+    """The owner's box's transcript when that switch is on, else `None`: also on any failure,
+    so the caller does what it always did. Audio and text are never logged, only the reason."""
+    if gw._stt != "box" or not pcm or rate != voice.RATE or len(pcm) > voice.MAX_BYTES:
+        return None
+    try:
+        # An empty answer to audio that was sent is a box failure too, not silence.
+        return await sources.box_transcribe(gw.config, voice.wav_bytes(pcm, rate)) or None
+    except (httpx.HTTPError, RuntimeError, KeyError, ValueError) as exc:
+        logger.warning("box transcription failed, using the local one: %s", type(exc).__name__)
+        return None
 
 
 async def _transcribe(gw, pcm: bytes, rate: int) -> dict:

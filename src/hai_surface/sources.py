@@ -598,6 +598,26 @@ async def shared_models(
         isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict))]
 
 
+#: Short because the owner is waiting on his own sentence: the box answers a clip in
+#: about 1.5 s, and a slower one is not worth holding the transcript for.
+BOX_STT_TIMEOUT_S = 6.0
+
+
+async def box_transcribe(
+    config: Config, wav: bytes, *, transport: httpx.BaseTransport | None = None
+) -> str:
+    """One utterance's WAV to text on the owner's box, through hai-context's
+    `/v1/audio/transcriptions` as `surface`. Anything but a 200 with a `text` raises, so the
+    caller falls back; the box locked or away is a 502 or 503."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=BOX_STT_TIMEOUT_S, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/audio/transcriptions", headers=headers,
+                                     files={"file": ("utterance.wav", wav, "audio/wav")})
+    if response.status_code != 200:
+        raise RuntimeError(f"hai-context answered {response.status_code}")
+    return str(response.json()["text"]).strip()
+
+
 async def box_load(
     config: Config, model: str, *, transport: httpx.BaseTransport | None = None
 ) -> None:

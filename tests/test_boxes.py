@@ -175,3 +175,39 @@ def test_the_card_handler_answers_with_the_boxes_and_a_refusal_beside_them(monke
     saved = asyncio.run(card.save_box_key("tiiny", KEY))
     assert saved["box_saved"] == "tiiny" and saved["boxes"][0]["keyed"] is True
     assert KEY not in json.dumps(saved)
+
+
+def _box_env(monkeypatch, tmp_path, names=("tiiny",)):
+    f = tmp_path / "boxes.json"
+    f.write_text(json.dumps({"boxes": {n: {"url": "http://x"} for n in names}}))
+    monkeypatch.setenv("HAI_BOXES_FILE", str(f))
+
+
+def _m(model, **hai_box):
+    return {"id": f"box/tiiny/{model}" if model else "box/tiiny", "hai_box": {"box": "tiiny", **hai_box}}
+
+
+def test_summary_names_the_running_model(monkeypatch, tmp_path):
+    _box_env(monkeypatch, tmp_path)
+    rows = boxes.summary([_m("Qwen3.6-35B-A3B", available=True, loaded=True),
+                          _m("other", available=True, loaded=False)])
+    assert rows == [{"name": "tiiny", "state": "running", "text": "tiiny: Qwen3.6-35B-A3B running"}]
+
+
+def test_summary_idle_when_nothing_runs(monkeypatch, tmp_path):
+    _box_env(monkeypatch, tmp_path)
+    rows = boxes.summary([_m("a", available=True, loaded=False)])
+    assert rows == [{"name": "tiiny", "state": "idle", "text": "tiiny: no model running"}]
+
+
+def test_summary_down_carries_the_reason_or_silence(monkeypatch, tmp_path):
+    _box_env(monkeypatch, tmp_path)
+    down = boxes.summary([_m("", available=False, reason="not answering; is it plugged in?")])
+    assert down == [{"name": "tiiny", "state": "down",
+                     "text": "tiiny: not answering; is it plugged in?"}]
+    assert boxes.summary(None)[0]["text"] == "tiiny: not answering"
+
+
+def test_summary_is_empty_without_a_box(monkeypatch, tmp_path):
+    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "none.json"))
+    assert boxes.summary([_m("a", available=True, loaded=True)]) == []

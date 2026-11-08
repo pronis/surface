@@ -192,3 +192,28 @@ def state() -> list[dict]:
             keyed = False
         out.append({"name": name, "url": entry.get("url"), "keyed": keyed})
     return out
+
+
+def summary(listed: list[dict] | None) -> list[dict]:
+    """The header dot's view of each configured box, from hai-context's list (sources.shared_models).
+
+    `[{"name", "state": "running" | "idle" | "down", "text"}]`: running names the loaded
+    chat model, idle is a box up with none loaded, down carries the list's own reason (`listed`
+    None: hai-context itself did not answer). No box configured, no rows.
+    """
+    rows = []
+    for name in names():
+        mine = [m["hai_box"] for m in listed or [] if isinstance(m.get("hai_box"), dict)
+                and m["hai_box"].get("box") == name]
+        up = [b for b in mine if b.get("available")]
+        running = [m["id"].removeprefix(f"{PREFIX}{name}/") for m in listed or []
+                   if isinstance(m.get("hai_box"), dict) and m["hai_box"].get("box") == name
+                   and m["hai_box"].get("loaded")]
+        if running:
+            rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} running"})
+        elif up:
+            rows.append({"name": name, "state": "idle", "text": f"{name}: no model running"})
+        else:
+            reason = next((b.get("reason") for b in mine if b.get("reason")), "not answering")
+            rows.append({"name": name, "state": "down", "text": f"{name}: {reason}"})
+    return rows

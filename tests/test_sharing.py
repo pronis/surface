@@ -357,6 +357,8 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
             {"id": "hai-local", "object": "model"},
             {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}]})
 
+    await sources.shared_models(config(), boxes=True, transport=httpx.MockTransport(context))
+    assert seen.pop().url.params["shared"] == "boxes"
     listed = await sources.shared_models(config(), transport=httpx.MockTransport(context))
 
     # The friends' list alone: hai-context asking llama-server would load an unloaded model.

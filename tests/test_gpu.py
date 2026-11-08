@@ -226,8 +226,8 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
 
     calls = []
 
-    async def listed(cfg):
-        calls.append(1)
+    async def listed(cfg, *, boxes=False):
+        calls.append(boxes)  # the boxes plugged in here alone: never a friend's, on a poll
         return [{"id": "box/tiiny/Qwen", "hai_box": {"box": "tiiny", "available": True, "loaded": True}}]
 
     gw = Gateway(config())
@@ -245,4 +245,4 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     assert gw._gpu_frame["box"] == [
         {"name": "tiiny", "state": "running", "text": "tiiny: Qwen running"}]
     await gw.gpu_once()
-    assert calls == [1]  # not asked again inside the interval
+    assert calls == [True]  # not asked again inside the interval

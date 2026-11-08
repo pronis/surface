@@ -577,7 +577,7 @@ async def cloud_options(
 
 
 async def shared_models(
-    config: Config, *, transport: httpx.BaseTransport | None = None
+    config: Config, *, boxes: bool = False, transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
     """What the friends' boxes lend and the owner's own boxes hold, off hai-context's
     `/v1/models?shared=only`, which leaves out the local list: asking llama-server for it
@@ -585,12 +585,13 @@ async def shared_models(
 
     One entry per model a remote shares (`hai_shared.available`) or an own box has installed
     (`hai_box`, `loaded` marking the one running), or one for a box that offers nothing right
-    now, with the reason. Read when the header menu opens, never on a poll: hai-context asks
-    every box for its list to answer.
+    now, with the reason. Read when a model menu opens, never on a poll: hai-context asks
+    every box for its list to answer. `boxes` asks only the boxes plugged in here
+    (`?shared=boxes`), which may be polled: the GPU dot does, and a box pick checks it.
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "only"},
+        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes" if boxes else "only"},
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []

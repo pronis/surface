@@ -305,6 +305,9 @@ SHARED_VIEW = {"options": [
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
 sharing_frames: list[dict] = []
+#: How many models.shared asks the fake answers with an error first, as the gateway does while
+#: hai-context restarts.
+shared_failures = [0]
 TAILNET = {"on": False}
 TAILNET_VIEW = {
     "server": {"name": "hai", "known": True, "online": True, "last_seen": None,
@@ -1505,7 +1508,11 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("sharing", "sharing.set", "models.shared"):
                 if message["type"] == "models.shared":
                     sharing_frames.append(message)
-                    reply = {"type": "CUSTOM", "name": "models.shared", "value": SHARED_VIEW}
+                    value = SHARED_VIEW
+                    if shared_failures[0]:
+                        shared_failures[0] -= 1
+                        value = {"error": "All connection attempts failed"}
+                    reply = {"type": "CUSTOM", "name": "models.shared", "value": value}
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
@@ -7703,6 +7710,9 @@ def main() -> int:
                 box_pick = SHARED_VIEW["options"][0]["id"]
                 MODELS_VIEW["choices"]["header"]["selected"] = box_pick
                 sharing_frames.clear()
+                # The first answer fails, as it did when the reload landed while hai-context
+                # restarted: the page asks again rather than keep a lone fallback row.
+                shared_failures[0] = 1
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),
@@ -7738,13 +7748,13 @@ def main() -> int:
                              " o && o.parentElement.label]; })()")
                 want_pick = [box_pick, "Qwen3-8B ✓", "tiiny"]
                 shown_pick = until(lambda js=picked_js: cdp.evaluate(js),
-                                   lambda v, want=want_pick: v == want, 5)
+                                   lambda v, want=want_pick: v == want, 10)
                 MODELS_VIEW["choices"]["header"]["selected"] = header_pick
-                if sharing_frames != [{"type": "models.shared"}] or shown_pick != want_pick:
+                if sharing_frames != [{"type": "models.shared"}] * 2 or shown_pick != want_pick:
                     return fail(f"after a reload the box pick read {shown_pick} and the page "
                                 f"asked {sharing_frames} before the menu opened")
                 print("ok reload    a pick on the owner's box is listed before the menu "
-                      "opens", flush=True)
+                      "opens, asked again after a failed answer", flush=True)
                 marks = {f"hai-{seen_key}-91": "rgba(74, 222, 128, 0.35)",
                         f"hai-{seen_key}-92": "rgb(74, 222, 128)"}
                 dots = until(

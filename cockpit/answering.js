@@ -126,9 +126,20 @@ export function modelsList(value) {
   }
 }
 let sharedAsked = false;
+// A reload while hai-context restarts got one failed answer and showed the pick as a lone
+// fallback row until the menu was opened (2026-11-08); a box pick asks again until it lands.
+const SHARED_RETRY_MS = 3000;
+const SHARED_RETRIES = 10;
+let sharedRetries = 0;
 
 /** CUSTOM models.shared: the friends' models the menu can pick. Why one is missing is the
  *  Sharing panel's to say (sharing.js remoteStatus), never a greyed row here (D.90). */
 export function sharedList(value) {
   feedShared(value.error ? [] : value.options);
+  if (!value.error) {
+    sharedRetries = 0;
+  } else if (/^(shared|box)\//.test(el.modelSelect.value) && sharedRetries < SHARED_RETRIES) {
+    sharedRetries += 1;
+    setTimeout(() => sendQuiet({ type: "models.shared" }), SHARED_RETRY_MS);
+  }
 }

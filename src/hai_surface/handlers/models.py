@@ -34,7 +34,7 @@ async def on_models(
 async def on_models_shared(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # Asked when the header menu opens, never on a poll: hai-context asks every friend's
+    # Asked when a model menu opens, never on a poll: hai-context asks every friend's
     # box for its list to answer, and a box that is off costs it a timeout.
     gw._background(gw.private_async(connection, "models.shared", lambda: shared_menu(gw)))
 

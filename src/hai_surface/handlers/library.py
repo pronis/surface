@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import jobs, layout, library, memory_open, notes, self_compact, transcripts
+from hai_surface import (
+    choices,
+    jobs,
+    layout,
+    library,
+    memory_open,
+    notes,
+    self_compact,
+    transcripts,
+)
 from hai_surface.handlers import COCKPIT_ONLY, handles
 from hai_surface.terminals.table import TerminalError, load_table, profile_launchers
 
@@ -162,9 +172,17 @@ async def on_jobs(
 async def on_jobs_save(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "jobs.saved", lambda: jobs.save(
-        gw.config.jobs_toml, gw.config.dream_toml, message.get("change"),
-        gw.config.job_runs))
+    change = message.get("change")
+
+    async def save() -> dict:
+        # A model on the owner's box is checked against its list, and loaded, as a header pick is.
+        model = change.get("model") if isinstance(change, dict) else None
+        if isinstance(model, str) and model.startswith(choices.BOX):
+            await gw.take_box(model)
+        return await asyncio.to_thread(jobs.save, gw.config.jobs_toml, gw.config.dream_toml,
+                                       change, gw.config.job_runs)
+
+    await gw.private_async(connection, "jobs.saved", save)
 
 
 @handles("jobs.stop", principal=COCKPIT_ONLY)

@@ -50,7 +50,9 @@ function paint(m) {
   }
   const groups = {};
   const want = opts.selected !== undefined ? opts.selected : ((entry && entry.selected) || held);
-  const current = opts.keepMode && listed.find((o) => o.id === want);
+  // A job on a box model runs it as one completion (background/coder.py, Catalogue.tier).
+  const current = opts.keepMode && (listed.find((o) => o.id === want)
+    || (/^box\//.test(want || "") && { mode: "completion" }));
   for (const o of listed) {
     if (current && current.mode && o.mode && o.mode !== current.mode) continue;
     const option = node("option", o.label);
@@ -60,8 +62,12 @@ function paint(m) {
     if (o.group === "power") { select.append(option); continue; }
     (groups[o.group] ||= []).push(option);
   }
-  if (opts.shared) {
+  // `shared: "box"` takes only the models on the box plugged in here, and only for one
+  // completion: what a job or the Morning page can run.
+  const boxOnly = opts.shared === "box";
+  if (opts.shared && !(boxOnly && current && current.mode === "agent")) {
     for (const o of shared) {
+      if (boxOnly && !/^box\//.test(o.id)) continue;
       const option = node("option", o.label);
       option.value = o.id;
       option.title = o.hint || "";
@@ -89,8 +95,9 @@ function paint(m) {
 
 /** Fill `select` for `consumer`. `opts`: `auto` (label of an empty first choice), `selected`
  *  (the value it holds, when the caller knows it), `fallback` (tier names to offer until the
- *  gateway has answered), `keepMode` (show only the selected option's mode) and
- *  `onpick(id, select)`. */
+ *  gateway has answered), `keepMode` (show only the selected option's mode), `shared` (true:
+ *  the friends' and the owner's boxes' models too; "box": the box plugged in here only),
+ *  `onopen()` and `onpick(id, select)`. */
 export function mount(select, consumer, opts = {}) {
   const m = { select, consumer, opts };
   mounted.add(m);

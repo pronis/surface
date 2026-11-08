@@ -1336,7 +1336,10 @@ export function initMorning(sendFn) {
   $("head-music").onclick = () =>
     (speaking ? send({ type: "voice.hush" }) : playing ? pause() : play());
   for (const id of ["direction-model", "reflection-model"]) {
-    mountModelSelect($(id), "morning", { onpick: (pick) => send({ type: "brief.model", model: pick }) });
+    mountModelSelect($(id), "morning", {
+      shared: "box", onopen: () => send({ type: "models.shared" }),
+      onpick: (pick) => send({ type: "brief.model", model: pick }),
+    });
   }
   $("direction-again").onclick = () => askBrief(true);
   $("reflection-again").onclick = () => askBrief(true);

@@ -12,6 +12,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 
+import httpx
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
@@ -613,7 +614,8 @@ class Gateway:
         """A pick of a model on the owner's own box (boxes.py), from any picker: it must be one
         the box lists, and one installed but not running is loaded there, in place of the chat
         model it ran; the laptop's GGUF stays loaded beside it."""
-        listed = {m["id"]: m["hai_box"] for m in await sources.shared_models(self.config)
+        listed = {m["id"]: m["hai_box"]
+                  for m in await sources.shared_models(self.config, boxes=True)
                   if "hai_box" in m}
         if choice not in listed or not listed[choice].get("available"):
             raise ValueError(f"no model {choice!r} on your box; its list has changed")
@@ -781,8 +783,9 @@ class Gateway:
 
     async def _fetch_box(self) -> None:
         try:
-            listed = await asyncio.wait_for(sources.shared_models(self.config), self.BOX_TIMEOUT_S)
-        except Exception:  # noqa: BLE001 - the box reads as not answering
+            listed = await asyncio.wait_for(
+                sources.shared_models(self.config, boxes=True), self.BOX_TIMEOUT_S)
+        except (httpx.HTTPError, TimeoutError, ValueError):  # the box reads as not answering
             listed = None
         self._box_rows = boxes.summary(listed)
 

@@ -7681,6 +7681,13 @@ def main() -> int:
                                                "since": since, "cwd": TERMINAL_DIRS["cwd"]})
                 cdp.evaluate("localStorage.setItem('hai.terminal.seen', JSON.stringify("
                              f"{{'hai-{seen_key}-91': 's1', 'hai-{seen_key}-92': 's1'}}))")
+                # The header's pick on the owner's own box, through the same reload: the box's
+                # models were fetched only as the menu opened, which rebuilt the open menu
+                # under the pointer and slid the pick to another row (2026-11-08).
+                header_pick = MODELS_VIEW["choices"]["header"]["selected"]
+                box_pick = SHARED_VIEW["options"][0]["id"]
+                MODELS_VIEW["choices"]["header"]["selected"] = box_pick
+                sharing_frames.clear()
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),
@@ -7710,6 +7717,19 @@ def main() -> int:
                     )
                     return fail(f"a reload did not come back to the tab that was "
                                 f"showing: {state}")
+                picked_js = ("(() => { const s = document.querySelector('#model-select');"
+                             " const o = s.selectedOptions[0];"
+                             " return [s.value, o && o.textContent,"
+                             " o && o.parentElement.label]; })()")
+                want_pick = [box_pick, "Qwen3-8B ✓", "tiiny"]
+                shown_pick = until(lambda js=picked_js: cdp.evaluate(js),
+                                   lambda v, want=want_pick: v == want, 5)
+                MODELS_VIEW["choices"]["header"]["selected"] = header_pick
+                if sharing_frames != [{"type": "models.shared"}] or shown_pick != want_pick:
+                    return fail(f"after a reload the box pick read {shown_pick} and the page "
+                                f"asked {sharing_frames} before the menu opened")
+                print("ok reload    a pick on the owner's box is listed before the menu "
+                      "opens", flush=True)
                 marks = {f"hai-{seen_key}-91": "rgba(74, 222, 128, 0.35)",
                         f"hai-{seen_key}-92": "rgb(74, 222, 128)"}
                 dots = until(

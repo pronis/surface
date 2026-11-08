@@ -116,8 +116,16 @@ export function modelsList(value) {
   } else {
     model.models = value;
     renderModels();
+    // A pick on a box or a friend's box is only in the list the menu fetches as it opens; asked
+    // then, it rebuilt the open menu under the pointer and the pick slid to another row.
+    const picked = (value.choices && value.choices.header && value.choices.header.selected) || "";
+    if (!sharedAsked && /^(shared|box)\//.test(picked)) {
+      sharedAsked = true;
+      sendQuiet({ type: "models.shared" });
+    }
   }
 }
+let sharedAsked = false;
 
 /** CUSTOM models.shared: the friends' models the menu can pick. Why one is missing is the
  *  Sharing panel's to say (sharing.js remoteStatus), never a greyed row here (D.90). */

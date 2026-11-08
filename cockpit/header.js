@@ -106,6 +106,7 @@ function gpuSummary(f) {
   if (f.busy) lines.push("local model generating");
   for (const h of f.holders || []) lines.push(`${h.name}, pid ${h.pid}`);
   if (f.asked?.length) lines.push(`asked by ${f.asked.join(", ")}`);
+  for (const b of f.box || []) lines.push(b.text);
   return lines.join("\n");
 }
 export function renderGpu(f = gpuFrame) {
@@ -114,6 +115,11 @@ export function renderGpu(f = gpuFrame) {
   const other = (f.holders || []).some((h) => h.kind !== "model");
   el.gpuDot.dataset.state = f.card !== "active" ? "off"
     : f.busy ? "busy" : other ? "other" : "idle";
+  // The ring is the Tiiny box (gateway BOX rows): running, up with nothing loaded, or down.
+  const rows = f.box || [];
+  const box = rows.some((b) => b.state === "running") ? "running"
+    : rows.some((b) => b.state === "idle") ? "idle" : rows.length ? "down" : "";
+  if (box) el.gpuDot.dataset.box = box; else delete el.gpuDot.dataset.box;
   const text = gpuSummary(f);
   el.gpuDot.title = text;
   el.gpuDot.setAttribute("aria-label", text.replaceAll("\n", ", "));

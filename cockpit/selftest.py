@@ -4037,20 +4037,26 @@ def main() -> int:
                          "holders": []}),
                 ("idle", {"card": "active", "since": time.time() - 90, "busy": False,
                           "holders": [
-                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}]}),
+                              {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
+                          "box": [{"name": "tiiny", "state": "running",
+                                   "text": "tiiny: Qwen3.6-35B-A3B running"}]}),
                 ("busy", {"card": "active", "since": time.time() - 90, "busy": True, "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
-                          "asked": ["morning", "context"]}),
+                          "asked": ["morning", "context"],
+                          "box": [{"name": "tiiny", "state": "idle",
+                                   "text": "tiiny: no model running"}]}),
                 ("other", {"card": "active", "since": time.time() - 3700, "busy": False,
                            "holders": [
-                               {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}]})):
+                               {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}],
+                           "box": [{"name": "tiiny", "state": "down",
+                                    "text": "tiiny: not answering; is it plugged in?"}]})):
             dot = cdp.evaluate(
                 "(() => { window.__renderGpu(" + json.dumps({"type": "gpu.state", **frame})
                 + "); const d = document.getElementById('gpu-dot'),"
                 " r = d.getBoundingClientRect(),"
                 " p = document.querySelector('.model-pick').getBoundingClientRect();"
                 " return {state: d.dataset.state, label: d.getAttribute('aria-label'),"
-                " title: d.title, right: r.right, left: p.left, w: r.width,"
+                " title: d.title, box: d.dataset.box || '', right: r.right, left: p.left, w: r.width,"
                 " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === d};"
                 " })()")
             if not dot or dot["state"] != state or not dot["label"] or dot["w"] < 4 \
@@ -4059,9 +4065,13 @@ def main() -> int:
                 return fail(f"the GPU dot is wrong for {state}: {dot!r}")
             if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
                 return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
+            want = {"off": "", "idle": "running", "busy": "idle", "other": "down"}[state]
+            if dot["box"] != want or any(b["text"] not in dot["label"]
+                                         for b in frame.get("box", [])):
+                return fail(f"the GPU dot does not show the box for {state}: {dot!r}")
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
-            if state in ("off", "busy", "other"):
+            if state in ("off", "idle", "busy", "other"):
                 head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                                     ".getBoundingClientRect(); return {x: r.x, y: r.y,"
                                     " width: r.width, height: r.height + 8, scale: 1}; })()")

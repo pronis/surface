@@ -215,3 +215,34 @@ def test_watch_keeps_the_last_caller_while_the_card_is_held(tmp_path, monkeypatc
     assert [read(), read(), read()] == [["morning"], ["morning"], ["inbox"]]
     (tmp_path / "proc/10/fd/0").unlink()
     assert read() == []
+
+
+async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeypatch, tmp_path):
+    import json
+
+    from hai_surface import sources
+    from hai_surface.gateway import Gateway
+    from tests.test_models import config
+
+    calls = []
+
+    async def listed(cfg):
+        calls.append(1)
+        return [{"id": "box/tiiny/Qwen", "hai_box": {"box": "tiiny", "available": True, "loaded": True}}]
+
+    gw = Gateway(config())
+    monkeypatch.setattr(gw._gpu, "read", lambda *a, **k: {"type": "gpu.state", "card": "absent"})
+    monkeypatch.setattr(gpu, "card", lambda *a: ("absent", None))
+    monkeypatch.setattr(sources, "shared_models", listed)
+    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "none.json"))
+    await gw.gpu_once()
+    assert calls == [] and "box" not in gw._gpu_frame
+    (tmp_path / "boxes.json").write_text(json.dumps({"boxes": {"tiiny": {"url": "http://x"}}}))
+    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
+    await gw.gpu_once()
+    await gw._box_task
+    await gw.gpu_once()
+    assert gw._gpu_frame["box"] == [
+        {"name": "tiiny", "state": "running", "text": "tiiny: Qwen running"}]
+    await gw.gpu_once()
+    assert calls == [1]  # not asked again inside the interval

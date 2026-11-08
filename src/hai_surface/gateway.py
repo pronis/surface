@@ -16,6 +16,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
+    boxes,
     choices,
     dbus_daemon,
     dnd,
@@ -139,6 +140,10 @@ class Gateway:
         self._clients: set[_Client] = set()
         self._gpu = gpu.Watch()
         self._gpu_frame: dict | None = None
+        # The dot's box rows (boxes.summary), refreshed off the poll: hai-context asks the box.
+        self._box_rows: list[dict] = []
+        self._box_at = 0.0
+        self._box_task: asyncio.Task | None = None
         # Messages the owner has not seen here yet, told to every cockpit socket as
         # the dot on the Messages button: a notice raised, until its row is opened,
         # Messages is opened, or the server reports it read.
@@ -742,6 +747,9 @@ class Gateway:
             except RuntimeError:
                 active = False
         frame = await asyncio.to_thread(self._gpu.read, time.time(), active)
+        self._refresh_box()
+        if self._box_rows:
+            frame = {**frame, "box": self._box_rows}
         if frame == self._gpu_frame:
             return False
         self._gpu_frame = frame
@@ -749,6 +757,27 @@ class Gateway:
             if client.principal == COCKPIT:
                 client.offer(frame)
         return True
+
+    BOX_EVERY_S = 30.0  # slower than the 2 s dot: hai-context asks the box for its list
+    BOX_TIMEOUT_S = 3.0
+
+    def _refresh_box(self) -> None:
+        """Start a refresh of the box rows when due; nothing is fetched with no box configured."""
+        if not boxes.names():
+            self._box_rows = []
+            return
+        now = time.monotonic()
+        if (self._box_task and not self._box_task.done()) or now - self._box_at < self.BOX_EVERY_S:
+            return
+        self._box_at = now
+        self._box_task = asyncio.create_task(self._fetch_box())
+
+    async def _fetch_box(self) -> None:
+        try:
+            listed = await asyncio.wait_for(sources.shared_models(self.config), self.BOX_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 - the box reads as not answering
+            listed = None
+        self._box_rows = boxes.summary(listed)
 
     async def watch_gpu(self) -> None:
         while True:

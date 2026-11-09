@@ -18,9 +18,10 @@ Files and mail are the owner's private text and, for mail, strangers'. They go
 to the model as delimited data in the user message, never in the system
 prompt, and are never logged. A day's results are cached in
 `$XDG_STATE_HOME/hai/brief/YYYY-MM-DD.json`, so the model runs once per part
-per day, and each stage's note beside it, so asking again re-runs only the
-stages whose material changed and the final call; a failure is returned, never
-cached, and never costs the page more than one line.
+per day; a part the day's journal note already holds (the other box wrote it)
+is taken from there instead. Each stage's note is kept beside it, so asking
+again re-runs only the stages whose material changed and the final call; a
+failure is returned, never cached, and never costs the page more than one line.
 
 The quote is not the model's: a 4B model misattributes quotes. It is picked by
 date from `quotes.json`, public-domain wording only (Long's Marcus Aurelius and
@@ -480,6 +481,11 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
             return {**out, "text": hit, "cached": True}
+        # The cache is this box's alone; the note syncs, so the other box's text is kept.
+        hit = None if force else _from_note(part, date)
+        if hit:
+            _store(date, part, hit)
+            return {**out, "text": hit, "cached": True}
         _, out["missing"] = load_files()
         _today.cache_clear()  # a fresh read of the day each run
         if part == "dusk" and _nothing_recorded(_today(now)):
@@ -521,6 +527,21 @@ def past(part: str, now: datetime) -> dict:
                 "error": f"the kept brief cannot be read ({type(exc).__name__})"}
     return {"part": part, "date": date,
             **({"text": text, "cached": True} if text else {"absent": True})}
+
+
+def _from_note(part: str, date: str) -> str | None:
+    """The part as the day's journal note already holds it, written on either box
+    or by the owner in Obsidian; None when there is no note or no such section."""
+    folder = day.journal_dir()
+    note = folder / f"{date}.md" if folder else None
+    try:
+        if note is None or not note.is_file():
+            return None
+        sections = day.split(note.read_text(encoding="utf-8"))[2]
+    except OSError as exc:
+        logger.warning("the %s note was not read: %s", part, exc)
+        return None
+    return sections.get(day.REFLECTION if part == "dusk" else day.MORNING) or None
 
 
 def _to_note(part: str, text: str, now: datetime) -> str | None:

@@ -464,6 +464,27 @@ def test_the_morning_starts_the_note_and_the_evening_adds_to_it(box, tmp_path, m
     assert note.read_text().count(day.THE_DAY) == 1 and "Ignored" not in note.read_text()
 
 
+def test_a_part_already_in_the_note_is_read_from_it_not_the_model(box, tmp_path, monkeypatch):
+    # The other box wrote today's note; this box's cache is empty.
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    (folder / f"{NOW:%Y-%m-%d}.md").write_text(day.compose(
+        "", "my words", {day.MORNING: "Their morning.", day.REFLECTION: "Their evening."}))
+
+    def never(*args, **kwargs):
+        raise AssertionError("a part the note holds must not reach the model")
+
+    monkeypatch.setattr(brief, "chat", never)
+    out = brief.read("tok", "dawn", now=NOW)
+    assert (out["text"], out["cached"]) == ("Their morning.", True)
+    assert brief.read("tok", "dusk", now=NOW.replace(hour=21))["text"] == "Their evening."
+    # Kept in this box's cache too, so the page's next read needs no note.
+    assert brief.cached(f"{NOW:%Y-%m-%d}")["dawn"]["text"] == "Their morning."
+    # Asked again on purpose, the model runs.
+    monkeypatch.setattr(brief, "chat", lambda *a: "Fresh.")
+    assert brief.read("tok", "dawn", force=True, now=NOW)["text"] == "Fresh."
+
+
 def test_a_morning_after_the_journal_goes_above_the_day(box, tmp_path):
     note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
     day.save("my words", now=NOW)

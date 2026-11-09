@@ -20,7 +20,9 @@ function renderModels() {
   feedModels(value ? value.choices : null);
   if (!value) return;
   menu.disabled = false;
-  menu.title = value.error ? value.error : "Which model answers";
+  menu.title = value.error ? value.error : value.away
+    ? `${value.away.split("/")[1]} is not answering; answering on the local model until it is back`
+    : "Which model answers";
   renderChatMode(value.chat);
   renderThinking(value);
   renderVoice(value.voice);

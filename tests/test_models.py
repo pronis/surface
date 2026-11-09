@@ -8,7 +8,7 @@ import json
 import httpx
 import pytest
 
-from hai_surface import coding, models, sources
+from hai_surface import boxes, choices, coding, models, sources
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
 from hai_surface.handlers import models as models_area
@@ -451,3 +451,106 @@ async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):
     assert models.SLEEP_IDLE_S == 60
     # The server sleeps after its proxy exits, never at the same moment (SLEEP_AFTER_EXIT_S).
     assert models.SLEEP_AFTER_EXIT_S == 30
+
+
+BOX_PICK = "box/tiiny/Qwen/Qwen3.6-35B-A3B"
+
+
+def _down(state: str = "down") -> list[dict]:
+    return [{"name": "tiiny", "state": state, "text": f"tiiny: {state}"}]
+
+
+async def _boxed_gateway(models_dir, monkeypatch, state: str | None):
+    """A gateway whose saved pick is on the Tiiny, the Nemotron-like GGUF loaded, and the
+    box row in `state` (None: not read yet); `sent` collects what reaches the chat seam."""
+    loaded = models_dir / "NVIDIA-Nemotron-3-Nano-4B.gguf"
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(sources, "cloud_options", _options)
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded(str(loaded)))
+    gateway = Gateway(config())
+    gateway._keep_pick(BOX_PICK)
+    gateway._box_rows = _down(state) if state else []
+    sent: list[dict] = []
+
+    async def chat(request, **_):
+        sent.append(request)
+        return
+        yield  # pragma: no cover - an empty async generator
+
+    gateway._chat = chat
+    return gateway, sent, loaded
+
+
+async def test_a_picked_box_that_stops_answering_falls_back_to_the_local_model(
+    models_dir, monkeypatch
+):
+    gateway, sent, loaded = await _boxed_gateway(models_dir, monkeypatch, "down")
+
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+    menu = await models_area.model_menu(gateway)
+
+    assert "model" not in sent[0]
+    assert menu["selected"] == models.LOCAL_PREFIX + str(loaded)
+    assert menu["choices"]["header"]["selected"] == menu["selected"]
+    assert menu["away"] == BOX_PICK
+    # The pick is kept: a Tiiny reboot must not lose the owner's choice.
+    assert choices.read_pick("header") == BOX_PICK
+    assert gateway._pick == BOX_PICK
+
+
+async def test_a_picked_box_that_answers_keeps_the_turn(models_dir, monkeypatch):
+    for state in ("running", "idle", None):
+        gateway, sent, _ = await _boxed_gateway(models_dir, monkeypatch, state)
+        await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+        menu = await models_area.model_menu(gateway)
+        assert sent[0]["model"] == BOX_PICK
+        assert menu["selected"] == BOX_PICK
+        assert menu["away"] == ""
+
+
+async def test_an_explicit_local_pick_while_the_box_is_down_replaces_the_saved_pick(
+    models_dir, monkeypatch
+):
+    gateway, _, loaded = await _boxed_gateway(models_dir, monkeypatch, "down")
+    await gateway.select_model(_Client(COCKPIT), {"model": models.LOCAL_PREFIX + str(loaded)})
+    assert choices.read_pick("header") == ""
+    assert gateway._pick == ""
+
+    gateway, _, loaded = await _boxed_gateway(models_dir, monkeypatch, "down")
+    monkeypatch.setattr(models, "select_local", _select_local)
+    other = models_dir / "Qwen3-0.6B-Q8_0.gguf"
+    await gateway.select_model(_Client(COCKPIT), {"model": models.LOCAL_PREFIX + str(other)})
+    assert choices.read_pick("header") == ""
+
+
+async def test_the_poll_pushes_a_fresh_menu_when_the_picked_box_flips(models_dir, monkeypatch):
+    gateway, _, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
+    cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
+    gateway._clients |= {cockpit, surface}
+    answers: list = [None]  # hai-context lists nothing: the box reads down
+
+    async def shared(_config, **_kwargs):
+        return answers[0]
+
+    monkeypatch.setattr(sources, "shared_models", shared)
+
+    await gateway._fetch_box()  # up (not read) -> down
+    pushed = cockpit.queue.get_nowait()
+    assert pushed["name"] == "models.list"
+    assert pushed["value"]["selected"] != BOX_PICK
+    assert pushed["value"]["away"] == BOX_PICK
+    assert surface.queue.empty()
+
+    await gateway._fetch_box()  # still down: nothing new
+    assert cockpit.queue.empty()
+
+    answers[0] = [_m("Qwen/Qwen3.6-35B-A3B", available=True, loaded=True)]
+    await gateway._fetch_box()  # down -> up
+    pushed = cockpit.queue.get_nowait()
+    assert pushed["value"]["selected"] == BOX_PICK
+    assert pushed["value"]["away"] == ""
+
+
+def _m(model, **hai_box):
+    return {"id": f"box/tiiny/{model}", "hai_box": {"box": "tiiny", **hai_box}}

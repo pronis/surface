@@ -507,9 +507,19 @@ class Gateway:
         self._pick = pick
         choices.write_pick("header", pick)
 
+    def _effective_pick(self) -> str:
+        """The pick that routes a turn and shows in the header. A pick on a box that reads
+        "down" falls back to the local model, never to a cloud one; the saved pick stays, so
+        the box answers again when it is back (a reboot must not lose the owner's choice)."""
+        if self._pick.startswith(choices.BOX):
+            name = self._pick.removeprefix(choices.BOX).split("/", 1)[0]
+            if any(r["name"] == name and r["state"] == "down" for r in self._box_rows):
+                return ""
+        return self._pick
+
     def _chat_mode(self) -> str:
         """The switch's position, or the one mode the pick has when it cannot chat both ways."""
-        modes = choices.chat_modes(self._pick)
+        modes = choices.chat_modes(self._effective_pick())
         return self._mode if self._mode in modes else modes[0]
 
     async def select_chat_mode(self, client: _Client, message: dict) -> dict:
@@ -517,7 +527,7 @@ class Gateway:
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not choose the chat mode")
         mode = str(message.get("mode") or "")
-        if mode not in choices.chat_modes(self._pick):
+        if mode not in choices.chat_modes(self._effective_pick()):
             raise ValueError(f"the picked model cannot chat as {mode[:32]!r}")
         self._mode = mode
         choices.write_pick("header", mode, key="mode")
@@ -787,7 +797,22 @@ class Gateway:
                 sources.shared_models(self.config, boxes=True), self.BOX_TIMEOUT_S)
         except (httpx.HTTPError, TimeoutError, ValueError):  # the box reads as not answering
             listed = None
+        before = self._effective_pick()
         self._box_rows = boxes.summary(listed)
+        if self._effective_pick() != before:
+            await self._push_menu()
+
+    async def _push_menu(self) -> None:
+        """A fresh models.list to every open cockpit: the header repaints without a reload."""
+        try:
+            menu = await models_area.model_menu(self)
+        except Exception as exc:  # noqa: BLE001 - the next poll or a page load asks again
+            logger.warning("models.list push failed: %s", exc)
+            return
+        frame = self.stamp(event(AG.CUSTOM, self.translator.session_id, name="models.list", value=menu))
+        for client in self._clients:
+            if client.principal == COCKPIT:
+                client.offer(frame)
 
     async def watch_gpu(self) -> None:
         while True:
@@ -902,8 +927,8 @@ class Gateway:
         # else by the engine; `local` is one hai-context completion on the loaded GGUF, the
         # switch's other position. A caller naming its own model still wins.
         if not request.get("model"):
-            if self._pick:
-                request = {**request, "model": self._pick}
+            if pick := self._effective_pick():
+                request = {**request, "model": pick}
             elif self._chat_mode() == choices.COMPLETION:
                 request = {**request, "model": choices.LOCAL}
         messages = request.get("messages") or []

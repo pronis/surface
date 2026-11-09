@@ -134,8 +134,9 @@ async def model_menu(gw) -> dict:
     gguf = next((m["id"] for m in local if m["active"]), "")
     tiers = await asyncio.to_thread(coding.tiers)
     # No pick is the loaded GGUF, which the header lists by name.
-    if gw._pick:
-        selected = gw._pick
+    pick = gw._effective_pick()
+    if pick:
+        selected = pick
     elif loaded == models.NONE:
         selected = models.NONE
     else:
@@ -162,7 +163,9 @@ async def model_menu(gw) -> dict:
         think = {"error": str(exc)}
     return {"local": local, "cloud": cloud, "thinking": think, "selected": selected, "active": active,
             "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
-            "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(gw._pick))},
+            "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(pick))},
+            # The saved box pick the header is not using while its box is down.
+            "away": gw._pick if pick != gw._pick else "",
             # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
             "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box"},
             # Every picker's list, from one place (choices.py); the page keeps what each

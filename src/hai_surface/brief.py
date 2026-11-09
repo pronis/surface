@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import threading
 from dataclasses import replace
@@ -570,13 +571,50 @@ def _signature(subjects: list[str]) -> str:
     return hashlib.sha256("\n".join(subjects).encode()).hexdigest()[:16]
 
 
+def work_dir() -> Path:
+    """`HAI_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
+    folder, so each box's summaries reach the other."""
+    return Path(os.environ.get("HAI_WORK_DIR")
+                or Path(__file__).resolve().parents[3] / ".hai-shared" / "work")
+
+
+def _host() -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "_", socket.gethostname()) or "host"
+
+
+def _work_entries(date: str) -> dict[str, dict]:
+    """Every box's work entry for the day, by host, newest first. One file per
+    box, `<date>.<host>.json`, so each has one writer and Syncthing never merges."""
+    out: list[tuple[str, dict]] = []
+    for path in work_dir().glob(f"{date}.*.json"):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.warning("work summaries in %s not read: %s", path.name, exc)
+            continue
+        if isinstance(entry, dict):
+            out.append((path.name[len(date) + 1:-len(".json")], entry))
+    return dict(sorted(out, key=lambda he: str(he[1].get("at") or ""), reverse=True))
+
+
 def work_cached(when: datetime | None = None) -> dict | None:
-    """The day's work summaries as `work` last wrote them, without asking the model."""
+    """The day's work summaries from every box, without asking the model: each
+    repository's from the newest box that has it, and the newest box's overall."""
     date = f"{(when or datetime.now()).astimezone():%Y-%m-%d}"
-    try:
-        return cached(date).get("work") or None
-    except (OSError, ValueError):
-        return None
+    entries = _work_entries(date)
+    if not entries:
+        try:  # a day from before the shared folder
+            return cached(date).get("work") or None
+        except (OSError, ValueError):
+            return None
+    repos: dict[str, str] = {}
+    for entry in entries.values():
+        for repo, text in (entry.get("repos") or {}).items():
+            repos.setdefault(repo, text)
+    # shortcut: the overall is one box's, so it may miss a repository only the other
+    # box saw; sum the boxes' overalls with the model if that ever shows.
+    overall = next((e["overall"] for e in entries.values() if e.get("overall")), "")
+    return {"repos": repos, "overall": overall if len(repos) > 1 else ""}
 
 
 def work(token: str, now: datetime | None = None) -> dict:
@@ -586,17 +624,21 @@ def work(token: str, now: datetime | None = None) -> dict:
     Each runs as its own local-model call, so a small model reads one
     repository's commits at a time. Cached per day on each repository's commit
     subjects: a repository runs again only when it gained commits. One commit
-    is its own summary and costs no call. Run by the `work-summary` background job
+    is its own summary and costs no call. Kept in this box's own file in
+    `work_dir()`, which syncs; a repository the other box already summarised
+    from the same commits takes its text, and the day's overall likewise. Run by the `work-summary` background job
     (hai-os `background/jobs.toml`), never by the page. Returns
     {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()
     date = f"{now:%Y-%m-%d}"
     with _work_lock:
-        try:
-            kept = cached(date).get("work") or {}
-        except (OSError, ValueError):
-            kept = {}
+        entries = _work_entries(date)
+        if (kept := entries.pop(_host(), None)) is None:
+            try:  # written before the shared folder, earlier today
+                kept = cached(date).get("work") or {}
+            except (OSError, ValueError):
+                kept = {}
         repos = day.commits(day.code_root(), day.midnight(now))
         of, texts = dict(kept.get("of") or {}), dict(kept.get("repos") or {})
         error = None
@@ -605,7 +647,13 @@ def work(token: str, now: datetime | None = None) -> dict:
             sig = _signature(r["subjects"])
             if of.get(r["repo"]) == sig and texts.get(r["repo"]):
                 continue
-            if len(r["subjects"]) == 1:
+            # The other box summarised the same commits: its text, no call.
+            theirs = next((e["repos"][r["repo"]] for e in entries.values()
+                           if (e.get("of") or {}).get(r["repo"]) == sig
+                           and (e.get("repos") or {}).get(r["repo"])), None)
+            if theirs:
+                text = theirs
+            elif len(r["subjects"]) == 1:
                 text = r["subjects"][0]
             else:
                 lines = "\n".join(
@@ -624,6 +672,10 @@ def work(token: str, now: datetime | None = None) -> dict:
         texts = {k: v for k, v in texts.items() if k in live}
         of = {k: v for k, v in of.items() if k in live}
         overall, whole = kept.get("overall") or "", _signature(sorted(of.values()))
+        if kept.get("overall_of") != whole and (theirs := next(
+                (e["overall"] for e in entries.values()
+                 if e.get("overall_of") == whole and e.get("overall")), None)):
+            overall, kept = theirs, {**kept, "overall_of": whole}
         if len(texts) > 1 and (kept.get("overall_of") != whole or not overall) and not error:
             block = "\n".join(f"{k}: {v}" for k, v in texts.items())
             try:
@@ -633,9 +685,14 @@ def work(token: str, now: datetime | None = None) -> dict:
                 error = f"the local model did not answer ({type(exc).__name__})"
         elif len(texts) <= 1:
             overall = ""
-        entry = {"of": of, "repos": texts, "overall": overall,
+        entry = {"at": now.isoformat(), "of": of, "repos": texts, "overall": overall,
                  "overall_of": whole if overall else None}
-        _put(date, "work", entry)
+        folder = work_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{date}.{_host()}.json"
+        temp = path.with_name(f".{path.name}.tmp")
+        temp.write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
     return {"date": date, "repos": texts, "overall": overall, "written": written,
             **({"error": error} if error else {})}
 

@@ -356,6 +356,39 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     assert brief.work_cached(NOW)["repos"]["loci"] == "Start with the gate."
 
 
+def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypatch, tmp_path):
+    subjects = ["feat: a", "fix: b"]
+    # The other box summarised hai-surface and ingram today; this box sees hai-surface and loci.
+    other = tmp_path / "work" / f"{EVENING:%Y-%m-%d}.desk.json"
+    other.parent.mkdir()
+    other.write_text(json.dumps({
+        "at": "2026-10-07T17:00:00+02:00",
+        "of": {"hai-os/hai-surface": brief._signature(subjects), "ingram": "x"},
+        "repos": {"hai-os/hai-surface": "Their summary.", "ingram": "Ingram work."},
+        "overall": "Their day.", "overall_of": "y"}))
+    monkeypatch.setattr(brief, "_host", lambda: "laptop")
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("hai-os/hai-surface", subjects), _repo("loci", ["deploy"])])
+    out = brief.work("tok", EVENING)
+    # Only the day's overall is asked: hai-surface's commits match the other box's.
+    assert [c["system"] for c in box] == [brief.WORK_ALL_SYSTEM]
+    assert out["repos"] == {"hai-os/hai-surface": "Their summary.", "loci": "deploy"}
+    assert (tmp_path / "work" / f"{EVENING:%Y-%m-%d}.laptop.json").is_file()
+    # The page shows both boxes' repositories, the newest box's overall.
+    kept = brief.work_cached(EVENING)
+    assert kept["repos"] == {"hai-os/hai-surface": "Their summary.", "loci": "deploy",
+                             "ingram": "Ingram work."}
+    assert kept["overall"] == "Start with the gate."
+    # The other box, once it has pulled the same commits, asks the model nothing.
+    monkeypatch.setattr(brief, "_host", lambda: "desk")
+    again = brief.work("tok", EVENING.replace(hour=19))
+    assert len(box) == 1 and again["overall"] == "Start with the gate."
+    assert again["repos"]["loci"] == "deploy"
+    # A day from before the shared folder is read from the old cache.
+    brief._put("2026-10-06", "work", {"repos": {"old": "Kept."}, "overall": ""})
+    assert brief.work_cached(day.noon(datetime(2026, 10, 6).date()))["repos"] == {"old": "Kept."}
+
+
 def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
         _repo("one", ["a"]), _repo("two", ["b", "c"])])

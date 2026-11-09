@@ -81,6 +81,13 @@ def saved_sessions_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def work_summaries_in_tmp(monkeypatch, tmp_path):
+    """The work summaries default to the shared `.hai-shared/work` (brief.py), which
+    Syncthing carries to the other box: never the owner's."""
+    monkeypatch.setenv("HAI_WORK_DIR", str(tmp_path / "work"))
+
+
+@pytest.fixture(autouse=True)
 def self_compact_in_tmp(monkeypatch, tmp_path):
     """The self-compact setting defaults to the owner's Claude Code profile, which his
     hook reads on every turn's end (self_compact.py): never the owner's."""

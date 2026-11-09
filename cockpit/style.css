@@ -1807,6 +1807,8 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .sharing-who code { color: var(--ink); }
 .sharing-used { display: flex; flex-direction: column; }
 .sharing-limits label { display: flex; flex-direction: column; flex: 1; min-width: 9em; }
+/* A label that wraps to more lines must not stretch its neighbours' inputs: each sits at the row's foot. */
+.sharing-limits input { flex: none; margin-top: auto; }
 .sharing-limits button { align-self: flex-end; }
 .sharing .dial span { text-transform: none; font-size: var(--fs-1); }
 

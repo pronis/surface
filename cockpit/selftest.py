@@ -281,6 +281,10 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searche
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
+    "priority": "strict", "guest_turn_after": 3, "queue_wait_s": 600, "queue_error": "",
+    "queue": {"card": {"owner_requests": 1, "running": "ada@example.test",
+                       "waiting": ["bo@example.test"]},
+              "boxes": {"tiiny": {"owner_requests": 0, "running": None, "waiting": []}}},
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
     "boxes": ["tiiny"], "own_boxes": ["tiiny"],
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
@@ -1522,8 +1526,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "models", "boxes", "max_tokens",
-                                    "max_body_bytes", "requests_per_login"):
+                        for key in ("on", "policy", "priority", "models", "boxes", "max_tokens",
+                                    "max_body_bytes", "requests_per_login",
+                                    "guest_turn_after", "queue_wait_s"):
                             if key in message:
                                 SHARING_VIEW[key] = message[key]
                         if "add_guest" in message:
@@ -4766,6 +4771,38 @@ def main() -> int:
                 or until(lambda: cdp.evaluate(limits_js), lambda v: v == ["2048", "4", "2"],
                          5) != ["2048", "4", "2"]:
             return fail(f"saving the limits sent {sharing_frames}")
+        # The queue: one line per model, logins only, and the owner's priority switch: the turn
+        # count is open only for turns, and each control leaves as the message that owns it.
+        queue_js = ("[...document.querySelectorAll('#sharing-queue .sharing-queue-line')]"
+                    ".map(l => l.textContent)")
+        queue = until(lambda: cdp.evaluate(queue_js), bool, 5)
+        if queue != ["This computer: you (1 request); ada@example.test answering; waiting: "
+                     "bo@example.test", "tiiny: idle"]:
+            return fail(f"the Sharing panel's queue reads {queue}")
+        turn_js = "document.getElementById('sharing-turn-after').disabled"
+        if cdp.evaluate(turn_js) is not True:
+            return fail("the turn count is open under the strict priority")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-priority [data-priority=turns]').click()")
+        until(lambda: sharing_frames, bool, 5)
+        note = until(lambda: cdp.evaluate(
+            "document.getElementById('sharing-priority-note').textContent"),
+            lambda v: v.startswith("Turns"), 5)
+        if sharing_frames != [{"type": "sharing.set", "priority": "turns"}] \
+                or note != "Turns: a friend goes after 3 of your requests." \
+                or cdp.evaluate(turn_js) is not False:
+            return fail(f"choosing turns sent {sharing_frames}, note {note!r}")
+        wait = cdp.evaluate("document.getElementById('sharing-queue-min').value")
+        if wait != "10":
+            return fail(f"the longest wait reads {wait!r} minutes, not 10")
+        sharing_frames.clear()
+        cdp.evaluate("""(() => { document.getElementById('sharing-turn-after').value = '5';
+          document.getElementById('sharing-queue-min').value = '2.5';
+          document.getElementById('sharing-limits').requestSubmit(); })()""")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "guest_turn_after": 5,
+                               "queue_wait_s": 150}]:
+            return fail(f"saving the turn count and the wait sent {sharing_frames}")
         # The friends' boxes used: each with the state the menu's last ask saw, added and
         # removed as the message that owns the file, and "check" asking as the menu does.
         remotes_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
@@ -4841,7 +4878,7 @@ def main() -> int:
             return fail(f"the Sharing form's controls overlap: {overlapped}")
         overlapped = cdp.evaluate(OVERLAPPING % json.dumps(
             "#sharing-limits input, #sharing-limits button"))
-        if not overlapped or overlapped["seen"] != 4 or overlapped["out"]:
+        if not overlapped or overlapped["seen"] != 6 or overlapped["out"]:
             return fail(f"the Sharing limits' controls overlap: {overlapped}")
         cdp.evaluate("document.querySelector('#modes button[data-mode=board]').click()")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.

@@ -4,13 +4,14 @@
 
      -> {"type":"sharing"}                                   re-asked every minute
      -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens | remove_guest
-                               | max_tokens, max_body_bytes, requests_per_login
+                               | priority | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
-     <- CUSTOM sharing.state {on, policy, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
+     <- CUSTOM sharing.state {on, policy, priority, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
-                              usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
+                              guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
+                              queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, boxes:[{name, url, keyed}]}
                               or {error}
@@ -40,6 +41,13 @@ const LIMIT_INPUTS = {
   max_tokens: ["sharing-max-tokens", (n) => n],
   max_body_bytes: ["sharing-max-mb", (n) => Math.round((n / MB) * 100) / 100],
   requests_per_login: ["sharing-at-once", (n) => n],
+  guest_turn_after: ["sharing-turn-after", (n) => n],
+  queue_wait_s: ["sharing-queue-min", (n) => Math.round((n / 60) * 100) / 100],
+};
+
+const PRIORITY_NOTE = {
+  strict: "Strict: friends wait while you use the model.",
+  turns: (n) => `Turns: a friend goes after ${n} of your requests.`,
 };
 
 const TAILNET_LINE = {
@@ -51,6 +59,27 @@ const TAILNET_LINE = {
 const tokens = (n) => Number(n || 0).toLocaleString();
 const counts = (c) => `${tokens((c?.prompt_tokens || 0) + (c?.completion_tokens || 0))} tokens, `
   + `${tokens(c?.requests)} requests, ${tokens(c?.searches)} searches`;
+
+/** One model's queue as a sentence: logins only, never what anyone asked. */
+export function queueLine(name, q) {
+  const parts = [];
+  if (q.owner_requests) parts.push(`you (${q.owner_requests} request${q.owner_requests === 1 ? "" : "s"})`);
+  if (q.running) parts.push(`${q.running} answering`);
+  if (q.waiting?.length) parts.push(`waiting: ${q.waiting.join(", ")}`);
+  return `${name}: ${parts.join("; ") || "idle"}`;
+}
+
+function renderQueue(state) {
+  const box = $("sharing-queue");
+  box.replaceChildren();
+  if (!state.queue) {
+    box.append(node("span", "trust-line", state.queue_error || "queue unavailable"));
+    return;
+  }
+  const lines = [["This computer", state.queue.card || {}],
+    ...Object.entries(state.queue.boxes || {})];
+  for (const [name, q] of lines) box.append(node("span", "trust-line sharing-queue-line", queueLine(name, q)));
+}
 
 function say(text) {
   $("sharing-note").textContent = text || "";
@@ -159,6 +188,11 @@ export function sharingState(value) {
   $("sharing-count").textContent = value.on ? "on" : "off";
   for (const s of $("sharing-policy").children) s.classList.toggle("lit", s.dataset.policy === value.policy);
   $("sharing-policy-note").textContent = POLICY_NOTE[value.policy] || "";
+  for (const s of $("sharing-priority").children) s.classList.toggle("lit", s.dataset.priority === value.priority);
+  $("sharing-priority-note").textContent = value.priority === "turns"
+    ? PRIORITY_NOTE.turns(value.guest_turn_after) : PRIORITY_NOTE.strict;
+  $("sharing-turn-after").disabled = value.priority !== "turns";
+  renderQueue(value);
   const box = $("sharing-model");
   box.disabled = !value.loaded;
   box.checked = !!value.loaded && value.models.includes(value.loaded);
@@ -183,6 +217,7 @@ export function sharingState(value) {
 export function initSharing() {
   $("sharing-on").onchange = (e) => set({ on: e.target.checked });
   for (const s of $("sharing-policy").children) s.onclick = () => set({ policy: s.dataset.policy });
+  for (const s of $("sharing-priority").children) s.onclick = () => set({ priority: s.dataset.priority });
   $("sharing-model").onchange = (e) => {
     const state = model.sharing;
     if (!state || !state.loaded) return;
@@ -203,6 +238,8 @@ export function initSharing() {
       max_tokens: Number($("sharing-max-tokens").value),
       max_body_bytes: Math.round(Number($("sharing-max-mb").value) * MB),
       requests_per_login: Number($("sharing-at-once").value),
+      guest_turn_after: Number($("sharing-turn-after").value),
+      queue_wait_s: Math.round(Number($("sharing-queue-min").value) * 60),
     };
     if (!Object.values(typed).every((n) => Number.isInteger(n) && n > 0)) {
       return say("each limit is a number above zero; answers and requests are whole numbers");

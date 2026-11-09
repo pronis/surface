@@ -34,6 +34,9 @@ DEFAULT_FILE = "~/.config/hai/sharing.json"
 #: hai-context's guest door (RULES.md): the port a friend's box is told to use.
 DEFAULT_PORT = 18710
 POLICIES = ("finish", "stop")
+#: How a friend waits behind the owner (hai-context gate.py): never ahead, or after N of the
+#: owner's requests.
+PRIORITIES = ("strict", "turns")
 #: A Tailscale login as hai-context lowercases it. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
@@ -45,6 +48,8 @@ LIMITS = {
     "max_tokens": (4096, 1_000_000),
     "max_body_bytes": (4 * 1024 * 1024, 256 * 1024 * 1024),
     "requests_per_login": (1, 64),
+    "guest_turn_after": (3, 1000),
+    "queue_wait_s": (600, 86_400),
 }
 _EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "searches": 0}
 #: The friends' boxes this one uses, hai-context's `remotes.json` (its remotes.py reads it).
@@ -142,6 +147,7 @@ def normalized(raw: dict) -> dict:
     return {
         "on": raw.get("on") is True,
         "policy": "stop" if raw.get("policy") == "stop" else "finish",
+        "priority": "turns" if raw.get("priority") == "turns" else "strict",
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,
@@ -161,7 +167,7 @@ def _cap(value) -> int:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `models`, `boxes`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
@@ -174,6 +180,10 @@ def apply(raw: dict, message: dict) -> dict:
         if message["policy"] not in POLICIES:
             raise ValueError(f"policy is one of {', '.join(POLICIES)}")
         out["policy"] = message["policy"]
+    if "priority" in message:
+        if message["priority"] not in PRIORITIES:
+            raise ValueError(f"priority is one of {', '.join(PRIORITIES)}")
+        out["priority"] = message["priority"]
     if "models" in message:
         listed = message["models"]
         if not isinstance(listed, list) or not all(
@@ -308,6 +318,11 @@ async def view(gw) -> dict:
         usage = (await sources.guest_usage(gw.config)).get("guests") or {}
     except Exception as exc:  # noqa: BLE001 - hai-context down is "no counts", not a dead panel
         usage_error = f"usage unavailable: {exc}"
+    queue, queue_error = None, ""
+    try:
+        queue = await sources.guest_queue(gw.config)
+    except Exception as exc:  # noqa: BLE001 - same as the counts: a line says so, the panel stays up
+        queue_error = f"queue unavailable: {exc}"
     guests = {login: {**entry,
                       "today": (usage.get(login) or {}).get("today") or _EMPTY_COUNTS,
                       "last_30_days": (usage.get(login) or {}).get("last_30_days")
@@ -326,6 +341,7 @@ async def view(gw) -> dict:
     except (RuntimeError, ValueError) as exc:  # a range Src parses as neither: line lost, panel up
         tailnet_error = f"tailnet: could not be read ({exc})"
     return {**state, "guests": guests, "usage_error": usage_error,
+            "queue": queue, "queue_error": queue_error,
             "tailnet_error": tailnet_error,
             "remotes": used, "remotes_error": remotes_error,
             "loaded": await loaded_stem(), "own_boxes": await asyncio.to_thread(boxes.names),

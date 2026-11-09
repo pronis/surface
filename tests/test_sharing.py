@@ -26,6 +26,18 @@ def config() -> Config:
                   host="127.0.0.1", port=0)
 
 
+REAL_QUEUE = sources.guest_queue
+
+
+@pytest.fixture(autouse=True)
+def no_live_queue(monkeypatch):
+    """A view must never reach the live hai-context for the queue; a test that wants one sets it."""
+    async def down(*_a, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "guest_queue", down)
+
+
 @pytest.fixture
 def file(tmp_path):
     return tmp_path / "sharing.json"
@@ -34,21 +46,32 @@ def file(tmp_path):
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
         "on": False, "policy": "finish", "models": [], "boxes": [], "guests": {},
-        "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1}
+        "priority": "strict",
+        "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
+        "guest_turn_after": 3, "queue_wait_s": 600}
 
 
 def test_the_door_limits_are_set_kept_and_read_back_as_hai_context_reads_them(file):
     file.write_text(json.dumps({"max_tokens": "lots", "requests_per_login": 0}))
     # What hai-context would not take reads as the default it falls back to.
     assert [sharing.normalized(sharing.read())[k] for k in sharing.LIMITS] == [
-        4096, 4 * 1024 * 1024, 1]
+        4096, 4 * 1024 * 1024, 1, 3, 600]
 
     state = sharing.change({"max_tokens": 512, "max_body_bytes": 1024 * 1024,
                             "requests_per_login": 3})
 
-    assert [state[k] for k in sharing.LIMITS] == [512, 1024 * 1024, 3]
+    assert [state[k] for k in sharing.LIMITS][:3] == [512, 1024 * 1024, 3]
     saved = json.loads(file.read_text())
-    assert [saved[k] for k in sharing.LIMITS] == [512, 1024 * 1024, 3]
+    assert [saved[k] for k in list(sharing.LIMITS)[:3]] == [512, 1024 * 1024, 3]
+
+
+def test_the_priority_and_the_queue_numbers_are_written_and_read_back(file):
+    state = sharing.change({"priority": "turns", "guest_turn_after": 5, "queue_wait_s": 120})
+
+    assert (state["priority"], state["guest_turn_after"], state["queue_wait_s"]) == ("turns", 5, 120)
+    saved = json.loads(file.read_text())
+    assert (saved["priority"], saved["guest_turn_after"], saved["queue_wait_s"]) == ("turns", 5, 120)
+    assert sharing.change({"priority": "strict"})["priority"] == "strict"
 
 
 def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
@@ -83,6 +106,10 @@ def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
     {"max_body_bytes": "4MB"}, {"max_body_bytes": 256 * 1024 * 1024 + 1},
     {"requests_per_login": -1}, {"requests_per_login": 65},
     {"max_tokens": 100, "requests_per_login": 0},
+    {"priority": "fair"}, {"priority": True}, {"priority": None},
+    {"guest_turn_after": 0}, {"guest_turn_after": -2}, {"guest_turn_after": 2.5},
+    {"guest_turn_after": "3"}, {"queue_wait_s": 0}, {"queue_wait_s": True},
+    {"queue_wait_s": 86_401},
 ])
 def test_a_malformed_change_is_refused_and_writes_nothing(file, message):
     file.write_text('{"on": false}')
@@ -680,3 +707,55 @@ async def test_switching_sharing_on_lends_every_own_box_as_a_local_model(file, m
     assert json.loads(file.read_text())["boxes"] == ["tiiny"]
     with pytest.raises(ValueError, match="boxes is a list of box names"):
         sharing.change({"boxes": ["../etc"]})
+
+
+QUEUE = {"card": {"owner_requests": 1, "running": "ana@example", "waiting": ["ben@example"]},
+         "boxes": {"tiiny": {"owner_requests": 0, "running": None, "waiting": []}}}
+
+
+async def test_the_queue_is_read_under_the_surface_principal():
+    seen: list[httpx.Request] = []
+
+    def context(request):
+        seen.append(request)
+        return httpx.Response(200, json=QUEUE)
+
+    got = await REAL_QUEUE(config(), transport=httpx.MockTransport(context))
+
+    assert got == QUEUE
+    assert seen[0].url.path == "/v1/guests/queue"
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+
+
+async def test_the_view_carries_the_queue_and_says_so_when_hai_context_is_down(file, monkeypatch):
+    async def none():
+        return None
+
+    async def usage(*_a, **_k):
+        return {"guests": {}}
+
+    async def queue(*_a, **_k):
+        return QUEUE
+
+    async def tailnet(*args):
+        return STATUS if args[0] == "status" else netmap_for(18710, 18710)
+
+    monkeypatch.setattr(models, "loaded_model", none)
+    monkeypatch.setattr(sources, "guest_usage", usage)
+    monkeypatch.setattr(sharing, "tailscale", tailnet)
+    monkeypatch.setattr(sources, "guest_queue", queue)
+    seen = await sharing.view(Gateway(config()))
+    assert seen["queue"] == QUEUE and seen["queue_error"] == ""
+    assert seen["priority"] == "strict" and seen["guest_turn_after"] == 3
+
+    monkeypatch.undo()
+    monkeypatch.setattr(models, "loaded_model", none)
+    monkeypatch.setattr(sources, "guest_usage", usage)
+    monkeypatch.setattr(sharing, "tailscale", tailnet)
+
+    async def down(*_a, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "guest_queue", down)
+    seen = await sharing.view(Gateway(config()))
+    assert seen["queue"] is None and "queue unavailable" in seen["queue_error"]

@@ -662,6 +662,18 @@ async def guest_usage(
         return response.json()
 
 
+async def guest_queue(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """Per model (`card`, `boxes`): the owner's requests in flight, who is answering and which
+    guest logins wait, from hai-context. Logins only; the route answers `surface` alone."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/guests/queue", headers=headers)
+        response.raise_for_status()
+        return response.json()
+
+
 #: What a refused shared turn says to the owner, by the status hai-context answers with:
 #: the friend's box is a different machine, so each way it can fail has its own sentence.
 _SHARED_REFUSALS = {

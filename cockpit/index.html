@@ -604,6 +604,11 @@ try {
       <div class="trust-line">when you need the model yourself</div>
       <div id="sharing-policy" class="dial"><span data-policy="finish">finish</span><span data-policy="stop">stop</span></div>
       <div id="sharing-policy-note" class="trust-line"></div>
+      <div class="trust-line">when you and a friend both want the model</div>
+      <div id="sharing-priority" class="dial"><span data-priority="strict" title="Friends wait while you use the model.">strict</span><span data-priority="turns" title="A friend goes after a number of your requests, so a long task of yours never holds one back for long.">turns</span></div>
+      <div id="sharing-priority-note" class="trust-line"></div>
+      <div class="trust-line">who is using each model now</div>
+      <div id="sharing-queue" class="sharing-guests"></div>
       <label class="trust-line"><input id="sharing-model" type="checkbox" disabled> share <em id="sharing-loaded">…</em></label>
       <div id="sharing-other" class="trust-line"></div>
       <div id="sharing-boxes"></div>
@@ -619,6 +624,8 @@ try {
         <label class="trust-line">longest answer, tokens <input id="sharing-max-tokens" type="number" min="1" max="1000000" step="1" inputmode="numeric" autocomplete="off"></label>
         <label class="trust-line">largest request, MB <input id="sharing-max-mb" type="number" min="0.01" max="256" step="any" inputmode="decimal" autocomplete="off"></label>
         <label class="trust-line">requests at once <input id="sharing-at-once" type="number" min="1" max="64" step="1" inputmode="numeric" autocomplete="off"></label>
+        <label class="trust-line">a friend goes after this many of your requests <input id="sharing-turn-after" type="number" min="1" max="1000" step="1" inputmode="numeric" autocomplete="off" title="Only with turns: after this many of your requests while a friend waits, the friend's next request goes."></label>
+        <label class="trust-line">longest wait for a friend, minutes <input id="sharing-queue-min" type="number" min="0.02" max="1440" step="any" inputmode="decimal" autocomplete="off" title="A friend still waiting after this long is told to try again later."></label>
         <button class="approve" type="submit">Save</button>
       </form>
       <div class="trust-line">friends' models you use <button id="sharing-remote-check" class="gate-remove" type="button">check</button></div>

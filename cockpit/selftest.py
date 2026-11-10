@@ -2752,7 +2752,7 @@ POWER_STATE = """(() => {
   const hit = l.hidden ? null
     : document.elementFromPoint(lr.x + lr.width / 2, lr.y + lr.height / 2);
   return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom,
-                   right: br.right},
+                   right: br.right, groupRight: b.parentElement.getBoundingClientRect().right},
           label: {top: lr.top, left: lr.left, right: lr.right},
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
@@ -3986,7 +3986,7 @@ def main() -> int:
             problems.append(f"the question runs off the page: {asked['label']}")
         if not asked["onTop"]:
             problems.append("something covers the question")
-        if abs(asked["label"]["right"] - asked["button"]["right"]) > 1:
+        if abs(asked["label"]["right"] - asked["button"]["groupRight"]) > 1:
             problems.append(f"the question does not hang from its button: {asked}")
         if asked["fill"] in ("transparent", "rgba(0, 0, 0, 0)"):
             problems.append("the question has no background of its own")
@@ -4012,6 +4012,47 @@ def main() -> int:
         off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
         if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:
             return fail(f"a click while armed did not cancel: {shutdown_frames} {off}")
+
+        # The daily times drawer: the caret beside the power button opens it, it stays open
+        # (no hover needed) with every control on top and on the page, and the caret closes it.
+        times_state = """(() => {
+          const t = document.getElementById('head-times-toggle'), d = document.getElementById('head-times');
+          const tr = t.getBoundingClientRect(), dr = d.getBoundingClientRect();
+          return {cx: tr.x + tr.width / 2, cy: tr.y + tr.height / 2, bottom: tr.bottom,
+                  expanded: t.getAttribute('aria-expanded'), shown: getComputedStyle(d).visibility,
+                  opacity: getComputedStyle(d).opacity,
+                  box: {top: dr.top, left: dr.left, right: dr.right, bottom: dr.bottom},
+                  viewport: document.documentElement.clientWidth,
+                  kept: localStorage.getItem('hai.timesOpen')};
+        })()"""
+        times = cdp.evaluate(times_state)
+        if times["expanded"] != "false" or times["shown"] != "hidden":
+            return fail(f"the times drawer is open before the caret was pressed: {times}")
+        cdp.click(times["cx"], times["cy"])
+        opened = until(lambda: cdp.evaluate(times_state),
+                       lambda t: t["shown"] == "visible" and t["opacity"] == "1", 5)
+        problems = []
+        if opened["expanded"] != "true" or opened["shown"] != "visible" or opened["kept"] != "1":
+            problems.append(f"the caret did not open the drawer: {opened}")
+        if opened["box"]["top"] < opened["bottom"]:
+            problems.append(f"the drawer is not under the caret: {opened}")
+        if opened["box"]["left"] < 0 or opened["box"]["right"] > opened["viewport"]:
+            problems.append(f"the drawer runs off the page: {opened['box']}")
+        # Away from the caret: the drawer stayed open on hover alone before.
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=5, y=opened["box"]["bottom"] + 200)
+        inside = cdp.evaluate(COVERED % json.dumps("#head-times input, #head-times-toggle"))
+        if not inside or inside["seen"] < 3 or inside["out"]:
+            problems.append(f"a times control is hidden or covered with the drawer open: {inside}")
+        if problems:
+            return fail("; ".join(problems), opened)
+        (Path(tempfile.gettempdir()) / "cockpit-header-times.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": max(0, opened["box"]["right"] - 440), "y": 0, "width": 440,
+                "height": opened["box"]["bottom"] + 20, "scale": 1})["data"]))
+        cdp.click(opened["cx"], opened["cy"])
+        closed = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
+        if closed["expanded"] != "false" or closed["shown"] != "hidden" or closed["kept"] != "":
+            return fail(f"the caret did not close the drawer: {closed}")
 
         # Do not disturb: the button sits clear of the music and power buttons, a
         # click asks the gateway for the flip and lights from the gateway's answer,

@@ -505,17 +505,24 @@ def dock_height(closed_height, wanted):
     )
 
 
-def fullscreen_zoom(window, screen):
-    """Page zoom that fills `screen` with the dashboard laid out at `window`.
+#: The CSS width the dashboard is laid out at once its window is wider: past
+#: it the page scales up instead of reflowing into more columns. Tuning knobs.
+DASHBOARD_TARGET_WIDTH = 1280
+#: However wide the screen, the page never zooms past this.
+DASHBOARD_MAX_ZOOM = 2.0
 
-    The smaller of the two ratios, so the page's CSS viewport keeps the
-    window's size on that axis and gains only the leftover on the other: the
-    dashboard grows rather than reflowing into more columns.
+
+def comfortable_zoom(width):
+    """Page zoom that lays the dashboard out at a comfortable width, for both modes.
+
+    A window `width` pixels wide shows `DASHBOARD_TARGET_WIDTH` CSS pixels, so a
+    small window keeps its 1:1 layout (never shrunk), a wide window or screen
+    grows the page rather than reflowing it, and `DASHBOARD_MAX_ZOOM` keeps a
+    large monitor from overzooming.
     """
-    (ww, wh), (sw, sh) = window, screen
-    if ww <= 0 or wh <= 0:
+    if width <= 0:
         return 1.0
-    return max(1.0, min(sw / ww, sh / wh))
+    return max(1.0, min(width / DASHBOARD_TARGET_WIDTH, DASHBOARD_MAX_ZOOM))
 
 
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,

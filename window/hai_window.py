@@ -48,6 +48,8 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     ASK_TITLE,
     AVATAR_MARKERS,
     COCKPIT,
+    DASHBOARD_MAX_ZOOM,
+    DASHBOARD_TARGET_WIDTH,
     DEFAULT_PORTS,
     DEFAULT_TOKEN_DIR,
     DEFAULT_TOKEN_FILE,
@@ -86,12 +88,12 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     checkout_head,
     cinny_bases,
     coalesced,
+    comfortable_zoom,
     default_dashboard_size,
     default_token_file,
     derive_cockpit_url,
     dock_height,
     external_url,
-    fullscreen_zoom,
     guarded,
     has_other_account,
     head_moved,
@@ -868,6 +870,7 @@ def main(argv=None):
     pages.on_release = on_release
     placement.holder = holder
     placement.cockpit_view = cockpit_view
+    placement.zoom(args.dashboard_size[0])
     placement.css_scale = css_scale
     placement.shown = shown
     placement.tell_pages = pages.tell_pages

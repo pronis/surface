@@ -211,3 +211,58 @@ def test_summary_down_carries_the_reason_or_silence(monkeypatch, tmp_path):
 def test_summary_is_empty_without_a_box(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "none.json"))
     assert boxes.summary([_m("a", available=True, loaded=True)]) == []
+
+
+def _plugged(monkeypatch, tmp_path, entries, peers):
+    (tmp_path / "boxes.json").write_text(json.dumps({"boxes": entries}))
+    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
+    monkeypatch.setenv("HAI_BOX_KEY_DIR", str(tmp_path))
+    monkeypatch.setattr(boxes, "_peers", lambda: [boxes.ipaddress.ip_address(p) for p in peers])
+    monkeypatch.setattr(boxes, "DOWN_POLL_S", 0.01)
+
+
+def test_power_off_asks_only_the_plugged_in_box_with_its_key_then_waits_until_it_is_down(
+        monkeypatch, tmp_path):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13", "serial": "S1"},
+                                     "tiiny-2": {"url": "http://172.18.0.2", "serial": "S2"}},
+             peers=["172.16.242.13"])
+    (tmp_path / "box-tiiny").write_text(KEY + "\n")
+    (tmp_path / "box-tiiny-2").write_text(KEY)
+    seen, polls = [], []
+
+    def handle(request):
+        if request.url.port == boxes.DISCOVERY_PORT:
+            polls.append(request.url.host)
+            # answers once more after accepting, then is down
+            return httpx.Response(200, json={"serial_number": "S1"}) if len(polls) < 2 \
+                else httpx.Response(502)
+        seen.append((request.method, request.url.host, request.url.path,
+                     request.headers["host"], request.headers["authorization"]))
+        return httpx.Response(200, json={})
+
+    off = asyncio.run(boxes.power_off_attached(transport=httpx.MockTransport(handle)))
+    assert off == ["tiiny"]
+    assert seen == [("POST", "172.16.242.13", "/api/v1/sys/shutdown/", "p8800.api.tiiny",
+                     f"Bearer {KEY}")]
+    assert polls == ["172.16.242.13", "172.16.242.13"]
+
+
+def test_power_off_skips_a_box_without_a_key_and_one_that_refuses(monkeypatch, tmp_path):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13"},
+                                     "tiiny-2": {"url": "http://172.18.0.2"}},
+             peers=["172.16.242.13", "172.18.0.2"])
+    (tmp_path / "box-tiiny-2").write_text(KEY)
+
+    def handle(request):
+        return httpx.Response(401)
+
+    assert asyncio.run(boxes.power_off_attached(transport=httpx.MockTransport(handle))) == []
+
+
+def test_power_off_with_nothing_plugged_in_asks_nothing(monkeypatch, tmp_path):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13"}}, peers=[])
+
+    def handle(request):
+        raise AssertionError(f"asked {request.url}")
+
+    assert asyncio.run(boxes.power_off_attached(transport=httpx.MockTransport(handle))) == []

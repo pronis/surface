@@ -27,6 +27,10 @@ own, never Syncthing's, so arming one box never powers off the other — because
 `git_sync` restarts this gateway whenever its code changes, and an evening of
 agents committing here would otherwise disarm it silently. Only an arming from
 the current boot is restored: one left by a crash or a power cut is dropped.
+
+Before the box itself goes down, every inference box plugged into it by USB (the Tiiny)
+is powered off and waited for (`boxes.power_off_attached`), since it may draw its power
+from this machine and wants power kept until it is down.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hai_surface import statefile, terminal
+from hai_surface import boxes, statefile, terminal
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +195,10 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
         cancel(watch)
         if on_poweroff is not None:
             await on_poweroff()
+        # A box on this machine's USB link goes down first, while it still has power.
+        off = await boxes.power_off_attached()
+        if off:
+            logger.info("shutdown: powered off %s", ", ".join(off))
         proc = await asyncio.create_subprocess_exec(*POWEROFF)
         if await proc.wait() != 0:
             logger.warning("shutdown: %s exited %s", " ".join(POWEROFF), proc.returncode)

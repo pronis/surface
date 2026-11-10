@@ -21,7 +21,9 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -38,6 +40,10 @@ CONNECT_S, TOTAL_S = 1.5, 3.0
 NAME_SHAPE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 KEY_SHAPE = re.compile(r"[A-Za-z0-9-]{8,128}")
 BASE_NAME = "tiiny"
+# tiiny: the documented power-off (dev.tiiny.ai, "Shut down device"); the box wants power
+# kept until it is down, so the caller waits for its discovery port to stop answering.
+SHUTDOWN_PATH, SHUTDOWN_HOST = "/api/v1/sys/shutdown/", "p8800.api.tiiny"
+DOWN_WAIT_S, DOWN_POLL_S = 90.0, 2.0
 
 logger = logging.getLogger(__name__)
 
@@ -217,3 +223,62 @@ def summary(listed: list[dict] | None) -> list[dict]:
             reason = next((b.get("reason") for b in mine if b.get("reason")), "not answering")
             rows.append({"name": name, "state": "down", "text": f"{name}: {reason}"})
     return rows
+
+
+def _attached() -> list[tuple[str, str]]:
+    """`(name, ip)` of each listed box whose address is a USB peer of this machine."""
+    try:
+        raw = statefile.read_json(path(), {})
+    except ValueError:
+        return []
+    listed = raw.get("boxes") if isinstance(raw, dict) else None
+    if not isinstance(listed, dict):
+        return []
+    peers = {str(p) for p in _peers()}
+    found = []
+    for name, entry in listed.items():
+        if not (isinstance(name, str) and NAME_SHAPE.fullmatch(name) and isinstance(entry, dict)):
+            continue
+        host = urlsplit(str(entry.get("url", ""))).hostname
+        if host in peers:
+            found.append((name, host))
+    return found
+
+
+async def power_off_attached(transport=None) -> list[str]:
+    """Power off every box plugged into this machine, waiting until each is down.
+
+    Only a box on this machine's own USB link is asked, so arming one machine never powers
+    off a box plugged into another. Returns the names that accepted. `transport` is a test's."""
+    targets = await asyncio.to_thread(_attached)
+    accepted: list[str] = []
+    if not targets:
+        return accepted
+    async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(
+            TOTAL_S, connect=CONNECT_S), follow_redirects=False, trust_env=False) as client:
+        for name, ip in targets:
+            try:
+                key = key_path(name).read_text(encoding="utf-8").strip()
+            except OSError:
+                logger.warning("box %s: no key, left on", name)
+                continue
+            try:
+                got = await client.post(f"http://{ip}{SHUTDOWN_PATH}", headers={
+                    "host": SHUTDOWN_HOST, "authorization": f"Bearer {key}"})
+            except httpx.HTTPError as exc:
+                logger.warning("box %s: power-off not sent: %s", name, exc)
+                continue
+            if not got.is_success:
+                logger.warning("box %s: power-off answered %s", name, got.status_code)
+                continue
+            accepted.append(name)
+        deadline = time.monotonic() + DOWN_WAIT_S
+        waiting = {ip for name, ip in targets if name in accepted}
+        while waiting and time.monotonic() < deadline:
+            await asyncio.sleep(DOWN_POLL_S)
+            for ip in list(waiting):
+                if await _ask(client, ipaddress.ip_address(ip)) is None:
+                    waiting.discard(ip)
+        if waiting:
+            logger.warning("boxes still answering after %ss: %s", DOWN_WAIT_S, sorted(waiting))
+    return accepted

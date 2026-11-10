@@ -179,15 +179,16 @@ def _times(monkeypatch, tmp_path):
     monkeypatch.setattr(shutdown, "WAKEALARM", tmp_path / "wakealarm")
 
 
-def test_the_scheduled_time_defaults_to_eight_pm_and_wake_is_off(monkeypatch, tmp_path):
+def test_the_scheduled_time_is_off_until_set(monkeypatch, tmp_path):
+    # 2026-11-10: a 20:00 default powered off a box whose owner had set no time.
     _times(monkeypatch, tmp_path)
-    assert shutdown.schedule() == {"at": "20:00", "wake": None}
+    assert shutdown.schedule() == {"at": None, "wake": None}
     assert shutdown.set_schedule("21:30", "07:15") == {"at": "21:30", "wake": "07:15"}
     assert shutdown.set_schedule("", "") == {"at": None, "wake": None}
     with pytest.raises(ValueError):
         shutdown.set_schedule("25:00", None)
     (tmp_path / "cfg" / "shutdown.json").write_text("{broken")
-    assert shutdown.schedule()["at"] == "20:00"
+    assert shutdown.schedule()["at"] is None
 
 
 def test_due_only_once_a_day_and_never_for_a_box_started_after_it():
@@ -245,3 +246,35 @@ def test_the_scheduled_time_goes_through_the_idle_holds_then_the_tiiny_then_powe
     asyncio.run(go())
     assert order == ["tiiny"]
     assert "every terminal quiet" in caplog.text  # the line family's script waits for
+
+
+async def test_someone_at_the_desk_holds_the_poweroff(tmp_path, monkeypatch):
+    """2026-11-10: every tab quiet, the owner streaming the desktop through Moonlight,
+    and the box powered off under him. Input on the desktop holds it like a working tab."""
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions", lambda: [])
+    monkeypatch.setattr(shutdown.terminal, "background_sessions", lambda **_: [])
+    present = [True]
+    monkeypatch.setattr(shutdown.desk_idle.Desk, "in_use", lambda self: present[0])
+    powered = []
+
+    async def off():
+        powered.append("tiiny")
+        return []
+
+    monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
+    monkeypatch.setattr(shutdown, "POWEROFF", ("true",))
+    monkeypatch.setattr(shutdown, "POLL_S", 0.01)
+    watch = shutdown.Watch()
+    task = asyncio.create_task(shutdown.run(watch))
+    await asyncio.sleep(0.05)
+    watch.arm(time.time(), 0.1 / 60)
+    await asyncio.sleep(0.4)
+    assert not powered, "powered off under someone at the desk"
+    assert watch.busy == ["desktop"]
+    present[0] = False
+    for _ in range(100):
+        if powered:
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    assert powered == ["tiiny"]

@@ -14,7 +14,8 @@ whose stop hook never came stops counting after `terminal.SUBAGENT_MAX_S`, a dea
 pane at once), or when its pane drew something in the last
 `terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
 restarts on every busy reading, and the box powers off once it has run for the
-armed number of minutes.
+armed number of minutes. Someone using the desktop holds it too: input within
+`desk_idle.IDLE_S` on the compositor's idle clock, a Moonlight stream's included.
 
 The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` in the composition root's
 `local.env`, re-read at every arm so an edit needs no restart. That one line is
@@ -44,7 +45,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hai_surface import boxes, statefile, terminal
+from hai_surface import boxes, desk_idle, statefile, terminal
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ ARMED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown.json"
 SCHEDULE_FILE = Path.home() / ".config" / "hai" / "shutdown.json"
 FIRED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown-fired.json"
 WAKEALARM = Path("/sys/class/rtc/rtc0/wakealarm")
-DEFAULT_AT = "20:00"
+DEFAULT_AT = None  # off unless this box's owner sets a time: a default would power off other people's boxes
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 POLL_S = 5.0
 POWEROFF = ("systemctl", "poweroff")
@@ -81,8 +82,8 @@ def idle_minutes(path: Path | None = None) -> float:
 def schedule(path: Path | None = None) -> dict:
     """`{"at", "wake"}` from this machine's `SCHEDULE_FILE`: "HH:MM" or None for off.
 
-    Absent file or key: `at` is `DEFAULT_AT`, `wake` is off. An unreadable file reads as the
-    defaults, so a broken edit never leaves the box without its evening shutdown."""
+    Absent file or key: both off. An unreadable file reads as off too: a box never
+    powers itself off on a time nobody set."""
     try:
         raw = statefile.read_json(path or SCHEDULE_FILE, {})
     except (OSError, ValueError):
@@ -91,7 +92,7 @@ def schedule(path: Path | None = None) -> dict:
     at = raw.get("at", DEFAULT_AT)
     wake = raw.get("wake")
     if not (isinstance(at, str) and CLOCK.fullmatch(at)):
-        at = None if at in (None, "") else DEFAULT_AT
+        at = None
     return {"at": at, "wake": wake if isinstance(wake, str) and CLOCK.fullmatch(wake) else None}
 
 
@@ -257,6 +258,8 @@ def cancel(watch: Watch) -> dict:
 async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> None:
     """Read the terminals every `POLL_S` while armed; power off when `tick` says so."""
     restore(watch)
+    desk = desk_idle.Desk(terminal._desktop_env)
+    desk.start()
     while True:
         await asyncio.sleep(POLL_S)
         now = time.time()
@@ -272,7 +275,10 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
             continue
         listed = await asyncio.to_thread(terminal._listed_sessions)
         background = await asyncio.to_thread(terminal.background_sessions, now=now, seen=watch.ticks)
-        if not watch.tick(now, busy(listed, now, background)):
+        held = busy(listed, now, background)
+        if desk.in_use():  # someone at the keyboard, mouse or a Moonlight stream
+            held.append("desktop")
+        if not watch.tick(now, held):
             continue
         logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)
         # Disarmed first, so a refused poweroff does not retry every five seconds

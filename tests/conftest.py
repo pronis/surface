@@ -41,6 +41,16 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_real_desktop_idle(monkeypatch):
+    """`shutdown.run` asks the live compositor whether someone is at the desk: never the
+    real one, whose typing owner would hold every test's poweroff. Unknown, as on a box
+    with no session; a test that wants a person there sets `in_use` itself."""
+    from hai_surface import desk_idle
+
+    monkeypatch.setattr(desk_idle.Desk, "start", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def no_real_speaker(monkeypatch, tmp_path):
     """A plain `Config` speaks, so every chat turn reaches `Speaker.start()`: never
     hai-voice's live venv, which loads Kokoro at several cores per test. A missing

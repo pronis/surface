@@ -46,6 +46,7 @@ class Pages:
         self.hand_token = hand_token
         self.token_pages = token_pages
         self.on_hyprland = on_hyprland
+        self.summon = ""  # the key bind_summon bound, named in the hide dialog
         self.args = state.args
         self.options = state.options
         self.ui = state.ui
@@ -247,7 +248,7 @@ class Pages:
         """Say the options to both pages: the orb draws its mini look, the cockpit's
         window controls show what is on. Both are loaded whether or not one is on screen."""
         state = json.dumps({
-            **self.options, "summon": self.args.summon_key if self.on_hyprland else "",
+            **self.options, "summon": self.summon,
             "minutes": self.args.minimise_minutes})
         self.orb_view.run_javascript(
             f"window.haiMini && window.haiMini({json.dumps(self.state.small())})", None, None, None)

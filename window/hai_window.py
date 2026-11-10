@@ -41,7 +41,8 @@ import threading
 # (tests import this file by path) it is not, and the sibling import fails.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import hypr  # noqa: E402  (the path above has to be set first)
+import cinnamon  # noqa: E402  (the path above has to be set first)
+import hypr  # noqa: E402
 import tray  # noqa: E402
 from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read these off this module)
     ASK_TITLE,
@@ -440,12 +441,19 @@ def main(argv=None):
             return
         toggle = str(pathlib.Path(__file__).resolve().parent / "hai-window-toggle")
         try:
-            hypr.bind(args.summon_key, toggle, "Hide or show HAI OS")
-        except hypr.HyprError as exc:
+            if on_hyprland:
+                hypr.bind(args.summon_key, toggle, "Hide or show HAI OS")
+            else:
+                cinnamon.bind(args.summon_key, toggle, "Hide or show HAI OS")
+        except (hypr.HyprError, cinnamon.CinnamonError) as exc:
             print(f"hai-window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
+            return
+        pages.summon = args.summon_key
 
     if on_hyprland:
         bind_voice()
+        bind_summon()
+    elif cinnamon.active():
         bind_summon()
 
     def shown():

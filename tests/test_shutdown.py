@@ -278,3 +278,25 @@ async def test_someone_at_the_desk_holds_the_poweroff(tmp_path, monkeypatch):
         await asyncio.sleep(0.02)
     task.cancel()
     assert powered == ["tiiny"]
+
+
+def test_a_restart_drops_an_arming_from_a_schedule_now_off(monkeypatch, tmp_path):
+    """2026-11-10: the old 20:00 default armed boxes whose owner set no time; the update
+    that removed the default restarts the gateway, which must not re-arm it."""
+    import datetime as dt
+    import json
+
+    _times(monkeypatch, tmp_path)
+    monkeypatch.setattr(shutdown, "ARMED_FILE", tmp_path / "state" / "armed.json")
+    monkeypatch.setattr(shutdown, "booted_at", lambda: 1.0)
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "armed.json").write_text(json.dumps({"armed_at": time.time(), "minutes": 5}))
+    (tmp_path / "state" / "fired.json").write_text(json.dumps({"day": dt.date.today().isoformat()}))
+    watch = shutdown.Watch()
+    shutdown.restore(watch)
+    assert watch.armed_at is None and not (tmp_path / "state" / "armed.json").exists()
+    # A box whose owner did set a time keeps the arming across the restart.
+    shutdown.set_schedule("20:00", None)
+    (tmp_path / "state" / "armed.json").write_text(json.dumps({"armed_at": time.time(), "minutes": 5}))
+    shutdown.restore(watch)
+    assert watch.armed_at is not None

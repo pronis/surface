@@ -73,6 +73,7 @@ sharing.set
 shutdown
 shutdown.arm
 shutdown.cancel
+shutdown.schedule
 stack.down
 stack.refresh
 subscription.limit

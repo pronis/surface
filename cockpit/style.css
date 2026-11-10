@@ -1828,3 +1828,9 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
   opacity: 0; transition: opacity var(--t) var(--ease);
 }
 #tip.on { opacity: 1; }
+
+.head-times { display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 31; flex-direction: column;
+  gap: 4px; padding: 8px 10px; font-size: 12px; white-space: nowrap; background: var(--bg, #111); border: 1px solid var(--line, #444); border-radius: 8px; }
+.power-wrap:hover .head-times, .power-wrap:focus-within .head-times { display: flex; }
+.head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
+.time-note { opacity: .7; }

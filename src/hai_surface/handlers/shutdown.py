@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import stack
+from hai_surface import shutdown, stack
 from hai_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -43,6 +43,17 @@ async def on_shutdown_set(
     kind = message.get("type")
     await gw.private(connection, "shutdown.read",
                        lambda: gw.set_shutdown(client, kind == "shutdown.arm"))
+
+
+@handles("shutdown.schedule", principal=COCKPIT_ONLY)
+async def on_shutdown_schedule(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    def save() -> dict:
+        shutdown.set_schedule(message.get("at"), message.get("wake"))
+        return gw.shutdown.status(time.time())
+
+    await gw.private(connection, "shutdown.read", save)
 
 
 @handles("dnd.set", principal=COCKPIT_ONLY)

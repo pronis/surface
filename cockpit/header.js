@@ -43,6 +43,11 @@ export function renderShutdown(v) {
     label.textContent = "shutdown armed";
   }
   label.hidden = !label.textContent;
+  if (document.activeElement !== el.timeAt) el.timeAt.value = v.at || "";
+  if (document.activeElement !== el.timeWake) el.timeWake.value = v.wake || "";
+  const needSetup = !!v.wake && !v.wake_ready;
+  el.timeNote.hidden = !needSetup;
+  el.timeNote.textContent = needSetup ? "Turn-on needs the one-time root setup from install.sh" : "";
   el.headPower.title = v.armed ? "Cancel the shutdown" : "Shut down after last activity";
 }
 el.headPower.onclick = () => {
@@ -57,6 +62,9 @@ el.headPower.onclick = () => {
   }
   renderShutdown(shutdown);
 };
+const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
+el.timeAt.onchange = sendTimes;
+el.timeWake.onchange = sendTimes;
 setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
 
 // Restart what changed (index.html #head-refresh). The gateway's answer names the

@@ -1829,9 +1829,21 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 }
 #tip.on { opacity: 1; }
 
-.head-times { display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 31; flex-direction: column;
-  gap: 4px; padding: 8px 10px; font-size: 12px; white-space: nowrap; background: var(--bg, #111); border: 1px solid var(--line, #444); border-radius: 8px; }
-.power-wrap:hover .head-times, .power-wrap:focus-within .head-times { display: flex; }
+/* The daily times drawer: open while the caret says so (header.js), over the music deck and
+   the shutdown line, which moves into the drawer as .time-status while it is open. */
+.head-times { display: flex; visibility: hidden; opacity: 0; transform: translateY(-6px); position: absolute; top: calc(100% + 4px); right: 0; z-index: 31; flex-direction: column;
+  gap: 4px; padding: 8px 10px; font-size: 12px; white-space: nowrap; background: var(--bg, #111); border: 1px solid var(--line, #444); border-radius: 8px;
+  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s; }
+.power-wrap.times-open .head-times { visibility: visible; opacity: 1; transform: none; transition: opacity .12s ease, transform .12s ease; }
+.power-wrap.times-open .head-power-label { display: none; }
+.head-btn.times-toggle { width: 14px; margin-left: 2px; }
+.head-btn.times-toggle svg { transition: transform .12s ease; }
+.head-btn.times-toggle[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+.head-btn.times-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.time-status { color: #d97757; }
+.time-status[hidden] { display: none; }
+.head-menu .head-times { position: static; display: none; }
+.head-menu .power-wrap.times-open .head-times { display: flex; }
 .head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
 .time-note { opacity: .7; }
 .head-times label { display: flex; align-items: center; gap: 6px; }

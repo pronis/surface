@@ -43,6 +43,8 @@ export function renderShutdown(v) {
     label.textContent = "shutdown armed";
   }
   label.hidden = !label.textContent;
+  el.timeStatus.textContent = label.textContent;
+  el.timeStatus.hidden = label.hidden;
   if (document.activeElement !== el.timeAt) el.timeAt.value = v.at || "";
   if (document.activeElement !== el.timeWake) el.timeWake.value = v.wake || "";
   // An empty time field reads "--:--", which does not say off: name the state beside it.
@@ -74,6 +76,15 @@ el.timeWake.onchange = sendTimes;
 for (const b of document.querySelectorAll(".time-clear")) {
   b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
 }
+// The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
+const TIMES_OPEN_KEY = "hai.timesOpen";
+const setTimesOpen = (open) => {
+  el.timesToggle.setAttribute("aria-expanded", String(open));
+  el.headPower.parentElement.classList.toggle("times-open", open);
+  try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }
+};
+el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
+try { setTimesOpen(localStorage.getItem(TIMES_OPEN_KEY) === "1"); } catch { setTimesOpen(false); }
 // Read even while disarmed: the scheduled time arms the watch from the gateway side.
 setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 

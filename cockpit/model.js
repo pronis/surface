@@ -33,6 +33,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
+  timeAt: $("time-at"), timeWake: $("time-wake"), timeNote: $("time-note"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),

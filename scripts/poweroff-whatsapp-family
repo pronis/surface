@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Tell a family member on WhatsApp that this computer is off.
+
+Run by poweroff-whatsapp-family.service's ExecStop. That unit is ordered after
+Tuwunel and the WhatsApp bridge, so at shutdown it stops first and both are
+still up while it sends. It sends nothing unless poweroff.target is the queued
+job, so a reboot or a plain `systemctl --user stop` stays silent.
+It also sends nothing unless this boot's poweroff came from the cockpit's
+"Shut down after last activity" (hai-surface logs IDLE_LINE just before it
+powers off), so a poweroff by hand stays silent too. And nothing unless the
+charger is plugged in, so a poweroff on battery stays silent (the owner's ask).
+
+It uses the Matrix owner token hai-texting already keeps; no new credential.
+`--now [ROOM]` skips the poweroff check (and optionally sends elsewhere) for testing.
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+# The person's room is this machine's config, never code: {"room": "!id:server"}.
+CONFIG = pathlib.Path(os.environ.get("HAI_POWEROFF_FAMILY_CONFIG", "~/.config/hai/poweroff-whatsapp-family.json")).expanduser()
+TEXT = "L'ordi est éteint."
+SERVER = "http://127.0.0.1:18707"
+TOKEN = pathlib.Path.home() / ".config/hai/credentials/matrix-owner-token"
+# shortcut: the bridge's send-status events are off, so delivery is not confirmed; this
+# only gives the bridge time to hand the message to WhatsApp before it is stopped.
+# user@.service gets 5s to stop on Ubuntu, then SIGKILL takes the bridge too.
+BRIDGE_GRACE_S = 4
+IDLE_LINE = "every terminal quiet"
+
+
+def powering_off() -> bool:
+    jobs = subprocess.run(["systemctl", "list-jobs", "--no-legend"], capture_output=True, text=True).stdout
+    return "poweroff.target" in jobs
+
+
+def idle_poweroff() -> bool:
+    log = subprocess.run(
+        ["journalctl", "--user", "-b", "-u", "hai-surface", "-g", IDLE_LINE, "-q", "-n", "1", "-o", "cat"],
+        capture_output=True, text=True,
+    ).stdout
+    return IDLE_LINE in log
+
+
+def _read(path: pathlib.Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def on_mains(root: str = "/sys/class/power_supply") -> bool:
+    """A Mains supply is online and no battery reports discharging.
+
+    A battery drawing down means the box is not on mains whatever a supply claims,
+    so a stale or contradictory `online` flag cannot send the message."""
+    supplies = list(pathlib.Path(root).glob("*"))
+    if any(_read(p / "status") == "Discharging" for p in supplies if _read(p / "type") == "Battery"):
+        return False
+    return any(_read(p / "type") == "Mains" and _read(p / "online") == "1" for p in supplies)
+
+
+def main(argv: list[str]) -> int:
+    room = ""
+    if argv[:1] == ["--now"]:
+        room = argv[1] if len(argv) > 1 else ""
+    elif not powering_off():
+        print("not a poweroff; nothing sent")
+        return 0
+    elif not idle_poweroff():
+        print("poweroff by hand, not after an automatic shutdown; nothing sent")
+        return 0
+    elif not on_mains():
+        print("charger unplugged; nothing sent")
+        return 0
+    room = room or json.loads(CONFIG.read_text())["room"]
+    path = f"/_matrix/client/v3/rooms/{urllib.parse.quote(room)}/send/m.room.message/poweroff-{time.time_ns()}"
+    req = urllib.request.Request(
+        SERVER + path,
+        method="PUT",
+        data=json.dumps({"msgtype": "m.text", "body": TEXT}).encode(),
+        headers={"Authorization": "Bearer " + TOKEN.read_text().strip(), "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        print("sent", json.load(resp)["event_id"])
+    time.sleep(BRIDGE_GRACE_S)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

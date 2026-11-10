@@ -171,3 +171,77 @@ async def test_the_loop_powers_off_once_and_only_after_the_quiet(tmp_path, monke
     assert (tmp_path / "poweroff").read_text() == "off\n", "not exactly one poweroff"
     assert announced == [True]
     assert watch.armed_at is None and not shutdown.ARMED_FILE.exists()
+
+
+def _times(monkeypatch, tmp_path):
+    monkeypatch.setattr(shutdown, "SCHEDULE_FILE", tmp_path / "cfg" / "shutdown.json")
+    monkeypatch.setattr(shutdown, "FIRED_FILE", tmp_path / "state" / "fired.json")
+    monkeypatch.setattr(shutdown, "WAKEALARM", tmp_path / "wakealarm")
+
+
+def test_the_scheduled_time_defaults_to_eight_pm_and_wake_is_off(monkeypatch, tmp_path):
+    _times(monkeypatch, tmp_path)
+    assert shutdown.schedule() == {"at": "20:00", "wake": None}
+    assert shutdown.set_schedule("21:30", "07:15") == {"at": "21:30", "wake": "07:15"}
+    assert shutdown.set_schedule("", "") == {"at": None, "wake": None}
+    with pytest.raises(ValueError):
+        shutdown.set_schedule("25:00", None)
+    (tmp_path / "cfg" / "shutdown.json").write_text("{broken")
+    assert shutdown.schedule()["at"] == "20:00"
+
+
+def test_due_only_once_a_day_and_never_for_a_box_started_after_it():
+    import datetime as dt
+
+    day = dt.datetime(2026, 11, 10, 20, 1)
+    morning = dt.datetime(2026, 11, 10, 8, 0).timestamp()
+    assert shutdown.due(day, "20:00", morning, None)
+    assert not shutdown.due(dt.datetime(2026, 11, 10, 19, 59), "20:00", morning, None)
+    assert not shutdown.due(day, "20:00", morning, "2026-11-10")
+    assert not shutdown.due(day, None, morning, None)
+    assert not shutdown.due(day, "20:00", dt.datetime(2026, 11, 10, 20, 0, 30).timestamp(), None)
+
+
+def test_wake_alarm_is_written_for_the_next_occurrence(tmp_path):
+    import datetime as dt
+
+    alarm = tmp_path / "wakealarm"
+    alarm.write_text("")
+    now = dt.datetime(2026, 11, 10, 20, 0)
+    assert shutdown.set_wake("07:30", now, alarm)
+    assert alarm.read_text() == str(int(dt.datetime(2026, 11, 11, 7, 30).timestamp()))
+    assert not shutdown.set_wake(None, now, alarm)
+    assert not shutdown.set_wake("07:30", now, tmp_path / "missing" / "wakealarm")
+
+
+def test_the_scheduled_time_goes_through_the_idle_holds_then_the_tiiny_then_poweroff(
+        monkeypatch, tmp_path, caplog):
+    _times(monkeypatch, tmp_path)
+    shutdown.set_schedule("00:00", None)  # already past today
+    monkeypatch.setattr(shutdown, "booted_at", lambda: 1.0)
+    order = []
+    state = {"busy": True}
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions",
+                        lambda: [("a", "working", None)] if state["busy"] else [])
+
+    async def off():
+        order.append("tiiny")
+        return ["tiiny"]
+
+    monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
+    monkeypatch.setattr(shutdown, "POWEROFF", ("sh", "-c", "echo poweroff"))
+    watch = shutdown.Watch()
+    monkeypatch.setattr(shutdown, "idle_minutes", lambda *_: 0.0001)  # 6 ms of quiet
+    caplog.set_level(logging.INFO)
+
+    async def go():
+        task = asyncio.create_task(shutdown.run(watch))
+        await asyncio.sleep(0.2)
+        assert watch.armed_at is not None and not order  # held by the working agent
+        state["busy"] = False
+        await asyncio.sleep(0.5)
+        task.cancel()
+
+    asyncio.run(go())
+    assert order == ["tiiny"]
+    assert "every terminal quiet" in caplog.text  # the line family's script waits for

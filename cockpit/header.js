@@ -33,7 +33,7 @@ export function renderShutdown(v) {
   el.headPower.classList.toggle("armed", !!v.armed);
   el.headPower.classList.toggle("asking", !!powerAsking);
   if (powerAsking) {
-    label.textContent = `Shut down once every tab is quiet for ${v.minutes} min? Click again`;
+    label.textContent = `Shut down once every tab and the desktop are quiet for ${v.minutes} min? Click again`;
   } else if (!v.armed) {
     label.textContent = "";
   } else if (v.seconds_left != null && !(v.busy && v.busy.length)) {

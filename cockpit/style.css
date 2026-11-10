@@ -1834,3 +1834,9 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .power-wrap:hover .head-times, .power-wrap:focus-within .head-times { display: flex; }
 .head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
 .time-note { opacity: .7; }
+.head-times label { display: flex; align-items: center; gap: 6px; }
+.time-state { font-weight: 600; }
+.head-times label.off input { opacity: .45; }
+.head-times label.off .time-state { color: var(--warn, #e0a040); }
+.time-clear { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; padding: 0 6px; cursor: pointer; }
+.head-times label.off .time-clear { display: none; }

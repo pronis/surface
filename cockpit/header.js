@@ -45,6 +45,12 @@ export function renderShutdown(v) {
   label.hidden = !label.textContent;
   if (document.activeElement !== el.timeAt) el.timeAt.value = v.at || "";
   if (document.activeElement !== el.timeWake) el.timeWake.value = v.wake || "";
+  // An empty time field reads "--:--", which does not say off: name the state beside it.
+  for (const [input, on, what] of [[el.timeAt, v.at, "shutdown"], [el.timeWake, v.wake, "turn-on"]]) {
+    const row = input.closest("label");
+    row.classList.toggle("off", !on);
+    row.querySelector(".time-state").textContent = on ? "on" : `off: no daily ${what}`;
+  }
   const needSetup = !!v.wake && !v.wake_ready;
   el.timeNote.hidden = !needSetup;
   el.timeNote.textContent = needSetup ? "Turn-on needs the one-time root setup from install.sh" : "";
@@ -65,6 +71,9 @@ el.headPower.onclick = () => {
 const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
 el.timeAt.onchange = sendTimes;
 el.timeWake.onchange = sendTimes;
+for (const b of document.querySelectorAll(".time-clear")) {
+  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
+}
 // Read even while disarmed: the scheduled time arms the watch from the gateway side.
 setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 

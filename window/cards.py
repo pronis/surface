@@ -28,6 +28,10 @@ from shared import (
     external_url,
 )
 
+#: How much of a chat message the orb's ask card shows before it ellipsizes;
+#: the cockpit's card shows all of it.
+MESSAGE_LINES = 14
+
 
 class Cards:
     """Hooks, set by `main()` before a card shows: `placement`, `open_terminal`,
@@ -292,8 +296,10 @@ class Cards:
                 and asked["id"] == self.ask["id"]):
             # The page reposts the question it is already showing (the queue count moved,
             # or an answer failed): redraw its lines, keep what was typed and the focus.
-            what, detail, more = self.ask["lines"]
+            what, message, detail, more = self.ask["lines"]
             what.set_text(str(asked.get("what") or "a tool call"))
+            message.set_text(str(asked.get("message") or ""))
+            message.set_visible(bool(asked.get("message")))
             detail.set_text(str(asked.get("detail") or ""))
             detail.set_visible(bool(asked.get("detail")))
             waiting = int(asked.get("more") or 0)
@@ -307,6 +313,9 @@ class Cards:
         card = self.new_card("hai-ask")
         what = self.add_line(card, "what", 1)
         what.set_text(str(asked.get("what") or "a tool call"))
+        # A chat send: who gets what, which its arguments (a text file's path) never say.
+        message = self.add_line(card, "message", MESSAGE_LINES)
+        message.set_text(str(asked.get("message") or ""))
         detail = self.add_line(card, "detail", 2)
         detail.set_text(str(asked.get("detail") or ""))
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
@@ -325,12 +334,13 @@ class Cards:
         waiting = int(asked.get("more") or 0)
         more.set_text(f"{waiting} more waiting" if waiting > 0 else "")
         card.show_all()  # every control, then the lines with nothing in them
+        message.set_visible(bool(asked.get("message")))
         detail.set_visible(bool(asked.get("detail")))
         more.set_visible(waiting > 0)
         self.stack.pack_start(card, False, False, 0)
         self.stack.reorder_child(card, 0)  # the one thing here that is waiting on him
         self.ask["card"], self.ask["widgets"] = card, (*buttons.get_children(), message)
-        self.ask["id"], self.ask["lines"] = asked.get("id"), (what, detail, more)
+        self.ask["id"], self.ask["lines"] = asked.get("id"), (what, message, detail, more)
         self.notif_win.set_title(ASK_TITLE)
         self.restack()
 

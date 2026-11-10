@@ -110,6 +110,7 @@ TOAST_CSS = b"""
 .hai-toast.light .app { color: #0f766e; }
 .hai-ask .what { font-weight: 600; color: #f59e0b; }
 .hai-ask .more { opacity: 0.7; font-size: 12px; }
+.hai-ask .message { background-color: rgba(255,255,255,0.05); padding: 4px 6px; }
 .hai-ask button { background-image: none; background-color: rgba(255,255,255,0.07);
   border: 1px solid rgba(255,255,255,0.14); color: #e8ebee; padding: 2px 0; }
 .hai-ask button.approve { color: #4ade80; border-color: rgba(74,222,128,0.45); }

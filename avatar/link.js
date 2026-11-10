@@ -128,6 +128,8 @@ function askLines(value) {
   return {
     what: agent ? `${agent}: ${what}` : String(what),
     detail: typeof detail === "string" ? detail : (detail === undefined ? "" : JSON.stringify(detail)),
+    // Who gets what, for a chat send: the arguments only name a text file.
+    message: typeof payload.preview === "string" ? payload.preview : "",
   };
 }
 

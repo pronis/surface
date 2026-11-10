@@ -239,6 +239,13 @@ def restore(watch: Watch) -> None:
         logger.info("shutdown: armed before this boot, dropped")
         _save(watch)
         return
+    fired = (statefile.read_json(FIRED_FILE, {}) or {}).get("day")
+    if schedule()["at"] is None and fired == dt.date.today().isoformat():
+        # The scheduled time armed it, and no time is set any more: the 20:00 default
+        # that armed boxes whose owner never chose one (2026-11-10) must not come back.
+        logger.info("shutdown: armed by a schedule that is now off, dropped")
+        _save(watch)
+        return
     watch.arm(armed_at, minutes)
 
 

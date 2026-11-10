@@ -86,7 +86,8 @@ FRAMES = [
     ("approval_requested", {"id": "a-2", "action_type": "agent_permission_prompt",
                             "description": "scribe asks to run mail.send", "tier": "high",
                             "payload": {"agent": "scribe", "tool": "mail.send",
-                                        "arguments": "to: mail.alex@example.org"}}),
+                                        "arguments": "to: mail.alex@example.org",
+                                        "preview": "To Ana:\nsee you at noon"}}),
     # Spec 2's ingest contract, already triaged by the core: source/kind/payload/
     # urgency/sender plus the fixed table's decision and one-sentence reason.
     ("channel_message_received", {"source": "dbus-notify", "kind": "toast",
@@ -2274,6 +2275,7 @@ SUMMARY = """(() => {
              document.getElementById('total-cost').textContent],
     approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
     approvalTitles: [...document.querySelectorAll('.approval h3')].map(h => h.textContent),
+    approvalMessages: [...document.querySelectorAll('.approval .message')].map(m => m.textContent),
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
     panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
@@ -6062,6 +6064,9 @@ def main() -> int:
         # reads `payload`, and reads "action" if it reads the top level alone.
         if after["approvalTitles"] != ["mail.send"]:
             return fail(f"card does not name the tool: {after['approvalTitles']}", after)
+        # A chat send's arguments name a file: the message the hook read out of it is shown whole.
+        if after["approvalMessages"] != ["To Ana:\nsee you at noon"]:
+            return fail(f"card does not show the message: {after['approvalMessages']}", after)
         if posted != ["/v1/approvals/a-1/approve"]:
             return fail(f"approvals REST saw {posted}")
 
@@ -8104,7 +8109,10 @@ def main() -> int:
                 if TRANSCRIPT_SAVED or saving_off["text"] != "save" or saving_off["star"]:
                     return fail(f"a second click on save did not unsave: "
                                 f"{TRANSCRIPT_SAVED} {saving_off}")
-                # The row's own star saves too, one real press at its centre.
+                # The row's own star saves too, one real press at its centre. The floating
+                # cards (a message approval's preview makes them taller) can reach this row,
+                # so they are out of the way, as the Sources leg does; the page restores them.
+                cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
                 star_at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-star');"
                     " if (!b) return null; const r = b.getBoundingClientRect();"

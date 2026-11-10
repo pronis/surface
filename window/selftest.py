@@ -684,7 +684,8 @@ def main():
         question = {
             "type": "CUSTOM", "name": "approval.requested",
             "value": {"id": "ask-1", "payload": {"agent": "claude-code", "tool": "Bash",
-                                                 "arguments": {"command": "touch hello"}}},
+                                                 "arguments": {"command": "touch hello"},
+                                                 "preview": "To Ana:\nthe guide is attached."}},
         }
         ask_ids = []
         deadline = time.time() + 20

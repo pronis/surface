@@ -101,7 +101,7 @@ NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 # agent's own terminal, the card beside the orb — takes it down again.
 # The row's real shape, as `/v1/approvals/pending` serializes it: what the card
 # needs is inside `payload`, and reading only the top level names no tool.
-ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"}}}}]'
+ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"},"preview":"To Ana:\nhello there"}}}]'
 ASK_Q="events=$(enc "$ASK")&step=50"
 
 # Three notices, the direct message first: the line keeps it over the group
@@ -224,6 +224,7 @@ a1 = json.loads(sys.argv[15])
 assert a1["waiting"] == 1 and a1["id"] == "r1", ("approval card did not show", a1)
 assert a1["what"] == "claude-code: Bash", ("card names neither the agent nor the tool", a1)
 assert "touch hello.txt" in a1["detail"], ("card does not show what would run", a1)
+assert a1["message"] == "To Ana:\nhello there", ("card does not show the message a send sends", a1)
 print(f"ok ask       card shown: {a1['what']!r} / {a1['detail']!r}")
 
 a2 = json.loads(sys.argv[16])

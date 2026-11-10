@@ -479,6 +479,7 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 .approval-notices .more { margin: 0; color: var(--dim); font-size: var(--fs-2); }
+.approval-notices .approval .message { max-height: 4.5em; overflow: auto; }
 /* A notice floated here on a page without the Activity panel (stream.js toastNotice),
    drawn like the toast beside the orb: the app, the summary, two lines of body. */
 .notice-toasts { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
@@ -745,6 +746,9 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
 .approval h3 { margin: 0; font-size: var(--fs-3); }
 .approval .meta { margin: 2px 0 6px; color: var(--dim); font-size: var(--fs-2); }
 .approval .preview { display: block; margin-bottom: 8px; white-space: normal; }
+.approval .message { margin: 0 0 8px; padding: 6px 8px; max-height: 40vh; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-3); color: var(--ink);
+  background: var(--layer-2); border-radius: 4px; }
 .buttons { display: flex; gap: 8px; }
 button {
   font: inherit; font-size: var(--fs-2); padding: 4px 14px; border-radius: var(--r-s); cursor: pointer;

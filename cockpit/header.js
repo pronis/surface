@@ -65,7 +65,8 @@ el.headPower.onclick = () => {
 const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
 el.timeAt.onchange = sendTimes;
 el.timeWake.onchange = sendTimes;
-setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
+// Read even while disarmed: the scheduled time arms the watch from the gateway side.
+setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 
 // Restart what changed (index.html #head-refresh). The gateway's answer names the
 // units git_sync is restarting; the reload waits for them, since the page's own

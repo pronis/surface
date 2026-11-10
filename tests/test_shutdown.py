@@ -17,8 +17,11 @@ from tests.test_models import config
 
 @pytest.fixture(autouse=True)
 def _own_files(tmp_path, monkeypatch):
-    """Never the owner's real local.env or armed record."""
+    """Never the owner's real local.env, armed record, schedule, fired day or RTC alarm."""
     monkeypatch.setattr(shutdown, "ENV_FILE", tmp_path / "local.env")
+    monkeypatch.setattr(shutdown, "SCHEDULE_FILE", tmp_path / "cfg" / "shutdown.json")
+    monkeypatch.setattr(shutdown, "FIRED_FILE", tmp_path / "state" / "fired.json")
+    monkeypatch.setattr(shutdown, "WAKEALARM", tmp_path / "wakealarm")
     monkeypatch.setattr(shutdown, "ARMED_FILE", tmp_path / "state" / "shutdown.json")
     monkeypatch.setattr(shutdown, "POWEROFF", ("sh", "-c", f"echo off >> {tmp_path}/poweroff"))
     monkeypatch.setattr(shutdown, "POLL_S", 0.01)

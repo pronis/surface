@@ -950,10 +950,13 @@ try {
         <button id="memory-archive" class="journal-save" type="button">Archive ticked, keep the rest</button>
       </div>
       <!-- Under the facts: every change the machine made or proposes, for the owner to
-           cancel, approve or reject (proposals.js, src/hai_surface/proposals.py; D.83). -->
+           keep, cancel, approve or reject (proposals.js, src/hai_surface/proposals.py; D.83). -->
       <h3 class="prop-head">Changes the machine made or proposes</h3>
       <ol id="proposals-list" class="prop-list"><li class="empty">Reading the changes…</li></ol>
-      <span id="proposals-status" class="journal-status"></span>
+      <div id="proposals-foot" class="memory-foot">
+        <span id="proposals-status" class="journal-status"></span>
+        <button id="proposals-keep-all" class="journal-save" type="button" hidden>Keep all live changes</button>
+      </div>
     </div>
   </section>
 </div>

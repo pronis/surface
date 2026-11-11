@@ -1,7 +1,7 @@
 """The evening review's door into hai-os's proposals store: a subprocess, never an import.
 
 `machine/proposals.py` keeps every change the machine made or proposes (D.83) and acts on it:
-`list`, `approve`, `cancel`, `reject`, each printing one JSON object. This runs that command the
+`list`, `approve`, `approve-share`, `keep`, `keep-applied`, `cancel`, `reject`, each printing one JSON object. This runs that command the
 way `coding.py` runs the coder, so the gateway holds none of the store's rules. The id and the verb
 come from the page, so both are checked before any process exists.
 
@@ -30,7 +30,9 @@ DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
 DEFAULT_SCRIPT = "machine/proposals.py"
 #: `proposals.py`'s own id shape: kind, UTC stamp, eight hex digits.
 ID = re.compile(r"[a-z]+-\d{8}T\d{6}-[0-9a-f]{8}")
-ACTIONS = ("approve", "cancel", "reject")
+ACTIONS = ("approve", "approve-share", "keep", "cancel", "reject")
+#: The one verb with no id: keep every change that is already live.
+KEEP_APPLIED = "keep-applied"
 #: Approving a branch runs git and a page write runs `hai-memory`; past this the card says so.
 TIMEOUT_S = 60.0
 #: Changes the local model reads per job run, and how much of a diff it is shown.
@@ -119,8 +121,12 @@ def review(ask: Callable[[str, str], str], limit: int = REVIEW_PER_RUN) -> int:
 
 
 def act(proposal_id: object, action: object) -> dict:
-    """Do one verb on one proposal; the reply is the fresh list, or the command's error."""
+    """Do one verb on one proposal, or keep every applied one; the reply is the fresh list,
+    or the command's error."""
+    if action == KEEP_APPLIED and proposal_id is None:
+        done = _run(KEEP_APPLIED)
+        return done if "error" in done else listing()
     if not isinstance(proposal_id, str) or not ID.fullmatch(proposal_id) or action not in ACTIONS:
-        raise ValueError("proposals.act needs a proposal id and approve, cancel or reject")
+        raise ValueError("proposals.act needs a proposal id and approve, approve-share, keep, cancel or reject")
     done = _run(action, proposal_id)
     return done if "error" in done else listing()

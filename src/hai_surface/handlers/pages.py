@@ -14,6 +14,7 @@ from hai_surface import (
     calendars,
     day,
     facts,
+    mail_rank,
     morning,
     proposals,
     prospects,
@@ -80,7 +81,7 @@ async def on_mail_seen(
 async def on_mail_rank(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # Which mail the local model would show first (brief.important).
+    # The mail the morning job rated Important and is still unread (mail_rank.important).
     gw._background(gw.private(
         connection, "mail.ranked", lambda: rank_mail(gw, client)))
 
@@ -299,7 +300,7 @@ def read_work(gw, client, when=None):
 
 def rank_mail(gw, client):
     # Mail is the owner's and strangers' text: the cockpit alone.
-    return brief.important(token_for(gw.config.tokens, SURFACE))
+    return mail_rank.important()
 
 
 def save_journal(gw, client, text, base="", section=None, date=None):

@@ -536,9 +536,11 @@ JOBS_VIEW = {
          "folder": "~/meetings",
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
-        # A job that declares a model gets the tier picker (jobs.py's `model`).
+        # A job that declares a model gets the tier picker (jobs.py's `model`), and one
+        # that names a count the count line, here not set on this box (jobs.py's `count`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
-         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "",
+         "count": "",
+         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "skipped (disabled)",
          "at": None, "ran_at": None, "model": "sonnet",
          "description": "Weekly, finds events worth your time."},
     ],
@@ -635,7 +637,7 @@ MORNING_VIEW = {
     "mail": {"profile": True, "accounts": [
         {"name": "ada@one.example", "offline": True, "synced": _ago(0), "messages": [
             {"from": "Grace", "subject": "Compiler notes", "date": _ago(1), "read": False},
-            {"from": "Linus", "subject": "Old thread", "date": _ago(72), "read": True},
+            {"from": "Linus", "subject": "Old thread", "date": _ago(72), "read": False},
         ]},
         {"name": "ada@two.example", "offline": True, "synced": _ago(0), "messages": [
             {"from": "<b>Mallory</b>", "subject": "<img src=x onerror=alert(1)>",
@@ -781,8 +783,10 @@ MEMORY_VIEW = {
 }
 MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
-#: an applied skill whose diff is long enough to collapse, and a pending repo change. Markup in
-#: a title and a diff line proves they render as text. `PROPOSAL_ACTS` is what the page sent.
+#: an applied skill whose diff is long enough to collapse, a pending repo change, an applied page,
+#: an applied skill made on another box (only Keep), a pending drafted skill (Approve and share), and a
+#: pending skill offered from hai-kit (no share: it is shared already). Markup in a title and a diff line proves
+#: they render as text. `PROPOSAL_ACTS` is what the page sent.
 SKILL_DIFF = "\n".join(
     ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
     + [f"+line {n} <img src=x onerror=alert(1)>" for n in range(48)] + ["-gone"])
@@ -795,8 +799,22 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
      "kind": "skill", "state": "applied", "title": "Skill <b>tea</b>",
      "why": "Learned from two runs.", "diff": SKILL_DIFF, "change": {"type": "files"},
      "review": {"junk": True, "text": "Fifty copies of one <i>line</i>, no instructions."}},
+    {"id": "skill-20261012T080000-dddddddd", "at": "2026-10-12T08:00:00Z", "host": "otherbox",
+     "kind": "skill", "state": "applied", "title": "Skill from the other box",
+     "why": "Drafted there.", "diff": "+x\n", "change": {"type": "files"}},
+    {"id": "page-20261012T100000-cccccccc", "at": "2026-10-12T10:00:00Z", "host": "box",
+     "kind": "page", "state": "applied", "title": "A measured number",
+     "why": "Learned.", "diff": "+n\n", "change": {"type": "page"}},
+    {"id": "skill-20261012T190000-eeeeeeee", "at": "2026-10-12T19:00:00Z", "host": "box",
+     "kind": "skill", "state": "pending", "title": "html-to-md",
+     "why": "drafted for: convert HTML", "diff": "+steps\n", "change": {"type": "files"}},
+    {"id": "skill-20261012T200000-ffffffff", "at": "2026-10-12T20:00:00Z", "host": "box",
+     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "hai-kit",
+     "why": "shared through hai-kit", "diff": "+rows\n", "change": {"type": "files"},
+     "offered": "plugins/hai-learned/skills/pdf-tables"},
 ]}
-PROPOSAL_ACTS: list[tuple[str, str]] = []
+PROPOSAL_ACTS: list[tuple[str | None, str]] = []
+PROPOSALS_ACTED: set[str | None] = set()
 #: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
 #: part, and the asks it saw. Markup in every text proves they render as text.
 BRIEF = {
@@ -1670,8 +1688,12 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "proposals.act":
-                PROPOSAL_ACTS.append((message["id"], message["action"]))
-                left = [p for p in PROPOSALS_VIEW["proposals"] if p["id"] != message["id"]]
+                PROPOSAL_ACTS.append((message.get("id"), message["action"]))
+                gone = {message.get("id")} | ({p["id"] for p in PROPOSALS_VIEW["proposals"]
+                                               if p["state"] == "applied"}
+                                              if message["action"] == "keep-applied" else set())
+                PROPOSALS_ACTED.update(gone)
+                left = [p for p in PROPOSALS_VIEW["proposals"] if p["id"] not in PROPOSALS_ACTED]
                 reply = {"type": "CUSTOM", "name": "proposals.listed",
                          "value": {**PROPOSALS_VIEW, "proposals": left}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -2757,6 +2779,7 @@ POWER_STATE = """(() => {
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
           clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
+          at: hit && hit !== l ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
           color: getComputedStyle(l).color, fill: getComputedStyle(l).backgroundColor};
 })()"""
 TOASTS_AND_SAY = "[window.__toasts, document.getElementById('dock-say').textContent]"
@@ -4535,6 +4558,19 @@ def main() -> int:
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_folder, 5)
         if jobs_frames[-1].get("change") != want_folder:
             return fail(f"setting a folder sent no jobs.save: {jobs_frames[-1]}")
+        # The count line likewise: a number leaves as a number, an emptied box as "".
+        counts = cdp.evaluate("[...document.querySelectorAll('#jobs-list input.job-count')]"
+                              ".map(i => [i.closest('.job').querySelector('b').textContent,"
+                              " i.value, i.placeholder])")
+        if counts != [["prospect-event", "", "30"]]:
+            return fail(f"the count line is not on prospect-event alone, empty: {counts}")
+        for typed, want in (("400", 400), ("", "")):
+            cdp.evaluate("((v) => { const i = document.querySelector('#jobs-list input.job-count');"
+                         " i.value = v; i.dispatchEvent(new Event('change')); })(" + json.dumps(typed) + ")")
+            want_count = {"job": "prospect-event", "count": want}
+            until(lambda w=want_count: jobs_frames[-1].get("change"), lambda c, w=want_count: c == w, 5)
+            if jobs_frames[-1].get("change") != want_count:
+                return fail(f"setting the count to {typed!r} sent no jobs.save: {jobs_frames[-1]}")
         # Graded by eye: the start field's place beside the interval is layout, not text.
         # The panel sits on one page only: open each in turn until it has a box.
         box = cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');
@@ -4558,12 +4594,17 @@ def main() -> int:
                         ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet",
                          "tier:opus"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
-        # A job that calls no model says so, in place of a picker that would mislead.
-        nomodel = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-nomodel')]"
-                               ".map(n => [n.closest('.job').querySelector('b').textContent,"
-                               " n.textContent])")
-        if nomodel != [["dream-tick", "no model"], ["observe", "no model"]]:
-            return fail(f"the jobs without a model did not say so: {nomodel}")
+        # A job that calls no model shows nothing for it: no label, no "no model".
+        # A disabled job's skip reason is left to its struck-through name, and the
+        # runner's pass time to the hover.
+        quiet = cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')].map(r => [
+          r.querySelector('b').textContent,
+          [...r.querySelectorAll('.job-floor')].some(n => n.textContent === 'model'),
+          r.querySelector('.job-status').textContent])""")
+        if quiet != [["dream-tick", False, "skipped (change) · never ran"], ["observe", False, "ran"],
+                     ["prospect-event", True, "never ran"]] \
+                or "no model" in cdp.evaluate("document.querySelector('#jobs-list').textContent"):
+            return fail(f"the jobs panel still shows noise: {quiet}")
         cdp.evaluate("(() => { const s = document.querySelector('#jobs-list select.job-model');"
                      " s.value = 'tier:haiku'; s.dispatchEvent(new Event('change')); })()")
         picked = until(lambda: jobs_frames[-1].get("change"),
@@ -6228,6 +6269,22 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        # A pick a deep run found below the newest rows is listed under Important all the
+        # same; a ranked mail opened since (read) is not. Put back as the fake answered
+        # after, so the legs below see the fixture.
+        deep = until(lambda: cdp.evaluate(
+            "import('./morning.js').then((m) => { const k = (p) => `${p.date}|${p.from}|${p.subject}`;"
+            " const old = {date: '2026-09-01T08:00:00+00:00', from: 'Deep Pick',"
+            "  subject: 'from a deep run', account: 'me@example.com', body: 'x'};"
+            " const read = {...old, from: 'Read Pick', read: true};"
+            " m.mailRanked({keys: [k(read), k(old)], picks: [read, old]});"
+            " const rows = [...document.querySelectorAll("
+            "  '#mail-list .mail-section, #mail-list .mail-from')].map((e) => e.textContent);"
+            " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
+            " m.mailRanked({keys: [k(linus)]}); return rows; })"),
+            lambda v: isinstance(v, list) and "Deep Pick" in v, 5)
+        if not isinstance(deep, list) or deep[:3] != ["Important", "Deep Pick", "Since last night"]:
+            return fail(f"a pick below the newest rows was not listed alone under Important: {deep}")
         if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
             return fail(f"the ring does not fill its stage, the stage holds a void, the block"
                         f" is off centre, or the handles or the quote overlap: {dawn['fit']}")
@@ -6745,18 +6802,27 @@ def main() -> int:
             "  .replace(' dl-extra', '+')),"
             " extraShown: [...c.querySelectorAll('.dl-extra')]"
             "  .some((l) => l.checkVisibility())}))"),
-            lambda c: len(c) == 2, 5)
-        if ([c["kind"] for c in cards] != ["skill", "repo"]
-                or [c["title"] for c in cards] != ["Skill <b>tea</b>", "Merge hai-coder/run-7"]
-                or [c["buttons"] for c in cards] != [["Cancel"], ["Approve", "Reject"]]
+            lambda c: len(c) == 6, 5)
+        if ([c["kind"] for c in cards] != ["skill", "skill", "page", "repo", "skill", "skill"]
+                or [c["title"] for c in cards][1:] != ["Skill <b>tea</b>", "A measured number",
+                                                       "Merge hai-coder/run-7", "html-to-md",
+                                                       "pdf-tables"]
+                or [c["buttons"] for c in cards] != [["Keep"], ["Keep", "Cancel"],
+                                                     ["Keep", "Cancel"], ["Approve", "Reject"],
+                                                     ["Approve", "Approve and share", "Reject"],
+                                                     ["Approve", "Reject"]]
                 or any(c["injected"] for c in cards)
-                or cards[0].get("review") != "prop-review junk" or "review" in cards[1]
-                or cards[0].get("reviewText")
+                or cards[1].get("review") != "prop-review junk" or "review" in cards[3]
+                or cards[1].get("reviewText")
                 != "likely junkFifty copies of one <i>line</i>, no instructions."
-                or cards[0]["classes"][:4] != ["file", "file", "hunk", "add"]
-                or cards[0]["classes"][-1] != "del+" or cards[0]["extraShown"]
-                or cards[1]["classes"] != ["hunk", "del", "add"]):
+                or cards[1]["classes"][:4] != ["file", "file", "hunk", "add"]
+                or cards[1]["classes"][-1] != "del+" or cards[1]["extraShown"]
+                or cards[3]["classes"] != ["hunk", "del", "add"]):
             return fail(f"the proposal cards did not render as specified: {cards}")
+        keep_all = "(() => { const b = document.getElementById('proposals-keep-all');" \
+            " return b.checkVisibility() ? b.textContent : null; })()"
+        if cdp.evaluate(keep_all) != "Keep all 3 live changes":
+            return fail(f"Keep all did not offer the three live changes: {cdp.evaluate(keep_all)!r}")
         cdp.evaluate(
             "(() => { const h = document.querySelector('.prop-head');"
             " const pb = h.closest('.panel-body');"
@@ -6791,9 +6857,31 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#proposals-list .prop-cancel').click()")
         until(lambda: PROPOSAL_ACTS, bool, 5)
         left = until(lambda: cdp.evaluate(
-            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 1, 5)
-        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 1:
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 5, 5)
+        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 5:
             return fail(f"the second click did not cancel the skill: {PROPOSAL_ACTS} {left}")
+        # Keep all arms on its first click and keeps every live change on its second.
+        cdp.evaluate("document.getElementById('proposals-keep-all').click()")
+        armed = until(lambda: cdp.evaluate(keep_all), lambda t: t and "again" in t, 5)
+        if len(PROPOSAL_ACTS) != 1 or armed != "Keep all 2? Click again":
+            return fail(f"Keep all acted on its first click: {PROPOSAL_ACTS} {armed!r}")
+        cdp.evaluate("document.getElementById('proposals-keep-all').click()")
+        left = until(lambda: cdp.evaluate(
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 3, 5)
+        if PROPOSAL_ACTS[1:] != [(None, "keep-applied")] or left != 3 or cdp.evaluate(keep_all):
+            return fail(f"Keep all did not keep the live changes: {PROPOSAL_ACTS} {left}")
+        # Approve and share publishes to other people: it arms first, then sends its own verb.
+        share = "[...document.querySelectorAll('#proposals-list .prop-btn')]" \
+            ".find((b) => b.textContent.startsWith('Approve and share'))"
+        cdp.evaluate(f"{share}.click()")
+        armed = until(lambda: cdp.evaluate(f"{share}?.textContent"), lambda t: t and "again" in t, 5)
+        if len(PROPOSAL_ACTS) != 2 or armed != "Approve and share? Click again":
+            return fail(f"Approve and share acted on its first click: {PROPOSAL_ACTS} {armed!r}")
+        cdp.evaluate(f"{share}.click()")
+        left = until(lambda: cdp.evaluate(
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 2, 5)
+        if PROPOSAL_ACTS[2:] != [("skill-20261012T190000-eeeeeeee", "approve-share")] or left != 2:
+            return fail(f"Approve and share did not send its verb: {PROPOSAL_ACTS} {left}")
         # The review's file row opens the avatar library's editor on that file.
         cdp.evaluate("document.querySelector('#memory [data-doc=\"soul\"]').click()")
         opened = until(lambda: cdp.evaluate(
@@ -6825,7 +6913,7 @@ def main() -> int:
             " reflection_shown: !document.getElementById('reflection').hidden,"
             " direction_shown: !document.getElementById('direction').hidden,"
             " buttons: [...document.querySelectorAll('#reflection button, #direction button,"
-            " #memory-archive, #proposals-list')].filter((b) => b.checkVisibility()).length,"
+            " #memory-archive, #proposals-list, #proposals-foot')].filter((b) => b.checkVisibility()).length,"
             " note: document.getElementById('journal-entry').value,"
             " read_only: document.getElementById('journal-entry').readOnly,"
             " hint: document.getElementById('journal-entry').placeholder,"

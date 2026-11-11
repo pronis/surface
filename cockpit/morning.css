@@ -310,5 +310,6 @@ body.dawn-boot .mail-row, body.dawn-boot .mail-section {
 .memory-pick input { margin-top: 3px; accent-color: rgb(var(--violet)); }
 .memory-text { min-width: 0; overflow-wrap: anywhere; }
 .memory-foot { display: flex; align-items: center; gap: 10px; }
+.memory-foot[hidden] { display: none; }
 .memory-foot button:disabled { opacity: .4; }
 #agenda-list[hidden] { display: none; }

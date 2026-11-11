@@ -144,7 +144,7 @@ def with_engine(mail: dict, engine: dict) -> dict:
     from its own Data Sources page or this cockpit's mail panel) and read live
     over IMAP; Thunderbird's cache stays the fallback for the rest.
     """
-    linked = [_engine_account(a, engine.get("fetched"))
+    linked = [engine_account(a, engine.get("fetched"))
               for a in engine.get("accounts") or [] if isinstance(a, dict)]
     # shortcut: a Thunderbird account is matched by its display name, which is
     # its address unless renamed there; a renamed one shows twice.
@@ -154,7 +154,7 @@ def with_engine(mail: dict, engine: dict) -> dict:
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
 
 
-def _engine_account(entry: dict, fetched: str | None) -> dict:
+def engine_account(entry: dict, fetched: str | None) -> dict:
     reached = bool(entry.get("reached"))
     account = str(entry.get("account", ""))
     messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True,
@@ -227,13 +227,43 @@ def find_profile(root: Path) -> Path | None:
     return max(prefs, key=lambda p: p.stat().st_mtime).parent if prefs else None
 
 
-def read_mail(profile: Path) -> dict:
+def read_mail(profile: Path, limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
+    """`ids` keeps each message's id and its account's `.msf` path (`summary`), so a reader
+    can ask later whether it has been read (`read_flags`); the page needs neither."""
     prefs_file = profile / "prefs.js"
     if not prefs_file.is_file():
         return {"profile": False, "accounts": []}
     prefs = dict(PREF.findall(prefs_file.read_text(encoding="utf-8", errors="replace")))
-    return {"profile": True, "accounts": [_account(profile, prefs, server)
+    return {"profile": True, "accounts": [_account(profile, prefs, server, limit, ids)
                                           for server in _imap_servers(prefs)]}
+
+
+def deep(unread: int, skip: frozenset[str] = frozenset()) -> list[dict]:
+    """The offline accounts not named in `skip` (lowercase), ids kept, each with its newest
+    messages down to its `unread`-th unread one, the read ones above it included: what the
+    morning job's mail rating reads (`mail_rank.grade`)."""
+    profile = find_profile(THUNDERBIRD.expanduser())
+    if not profile or not (profile / "prefs.js").is_file():
+        return []
+    prefs = dict(PREF.findall((profile / "prefs.js").read_text(encoding="utf-8", errors="replace")))
+    out = []
+    for server in _imap_servers(prefs):
+        scan = unread
+        while True:
+            account = _account(profile, prefs, server, scan, ids=True)
+            if not account["offline"] or account["name"].lower() in skip:
+                break
+            messages = account["messages"]
+            # Fewer than asked: the whole inbox (or MAX_WINDOW of it) has been read.
+            ends = [i for i, m in enumerate(messages) if not m.get("read")]
+            if len(ends) >= unread:
+                out.append({**account, "messages": messages[:ends[unread - 1] + 1]})
+                break
+            if len(messages) < scan:
+                out.append(account)
+                break
+            scan *= 4
+    return out
 
 
 def _imap_servers(prefs: dict[str, str]) -> list[str]:
@@ -243,7 +273,8 @@ def _imap_servers(prefs: dict[str, str]) -> list[str]:
     return [s for s in order if s and prefs.get(f"mail.server.{s}.type") == "imap"]
 
 
-def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
+def _account(profile: Path, prefs: dict[str, str], server: str,
+             limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
     key = f"mail.server.{server}"
     name = prefs.get(f"{key}.name") or prefs.get(f"{key}.userName") or server
     # The absolute path first: a profile moved between homes keeps a
@@ -262,28 +293,40 @@ def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
     seen = max(f.stat().st_mtime for f in (inbox, summary) if f.is_file())
     synced = datetime.fromtimestamp(seen, UTC).isoformat()
     return {"name": name, "offline": True, "synced": synced,
-            "messages": _with_read(newest(inbox), summary)}
+            "messages": _with_read(newest(inbox, limit), summary, ids),
+            **({"summary": str(summary)} if ids else {})}
 
 
 _FLAGS: dict[Path, tuple[tuple[int, int], dict[str, int]]] = {}
 
 
-def _with_read(messages: list[dict], summary: Path) -> list[dict]:
-    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
-    a message the summary does not hold keeps the mbox's own hint."""
+def read_flags(summary: Path) -> dict[str, int]:
+    """The folder's `.msf` flags by message id, re-parsed only when Thunderbird rewrote it;
+    {} when it cannot be read."""
     try:
         st = summary.stat()
         key = (st.st_size, st.st_mtime_ns)
         hit = _FLAGS.get(summary)
         if not hit or hit[0] != key:
             _FLAGS[summary] = hit = (key, mork.flags(summary))
-        flags = hit[1]
+        return hit[1]
     except (OSError, ValueError):
-        flags = {}
+        return {}
+
+
+def is_read(flags: dict[str, int], message_id: str | None) -> bool:
+    f = flags.get(message_id or "")
+    return f is not None and bool(f & READ_FLAG)
+
+
+def _with_read(messages: list[dict], summary: Path, ids: bool = False) -> list[dict]:
+    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
+    a message the summary does not hold keeps the mbox's own hint."""
+    flags = read_flags(summary)
     out = []
     for m in messages:
         f = flags.get(m["id"])
-        out.append({**{k: v for k, v in m.items() if k != "id"},
+        out.append({**{k: v for k, v in m.items() if ids or k != "id"},
                     **({"read": bool(f & READ_FLAG)} if f is not None else {})})
     return out
 
@@ -481,7 +524,9 @@ def _sender(headers) -> str:
         return _text(headers, "from")
     if not addresses:
         return _text(headers, "from")
-    return addresses[0].display_name or addresses[0].addr_spec
+    # A name's 8-bit bytes come back as lone surrogates, which no request can encode; most are UTF-8.
+    name = addresses[0].display_name or addresses[0].addr_spec
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def _date(headers) -> datetime | None:

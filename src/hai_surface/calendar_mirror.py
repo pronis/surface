@@ -13,11 +13,14 @@ display name, default the source's name; created when absent) and `_OWNER` (the 
 invitations are sent to, when the feed's `X-WR-CALNAME` is not an email). None of the first
 three set means the job does nothing. The target is found each run by RFC 6764 discovery.
 
-The copy carries time, title, place, description, recurrence and conference link and no
-`ORGANIZER` or `ATTENDEE`: a CalDAV server doing RFC 6638 scheduling (GMX has an Outbox) may
-email an invitation to every attendee of an event it receives, which would put mail from the
-owner's personal address into a work calendar's clients' inboxes. An unanswered invitation is marked
-`(?) ` with `STATUS:TENTATIVE`; a declined or cancelled one is left out.
+The copy carries time, title, place, description and recurrence and no `ORGANIZER` or
+`ATTENDEE`: a CalDAV server doing RFC 6638 scheduling (GMX has an Outbox) may email an
+invitation to every attendee of an event it receives, which would put mail from the owner's
+personal address into a work calendar's clients' inboxes. What those lines and the conference
+property said goes into the description as text instead: the meeting link, the organizer and
+each participant with their answer, above the source's own description (HTML made plain). An
+unanswered invitation is marked `(?) ` with `STATUS:TENTATIVE`; a declined or cancelled one is
+left out.
 
 The job writes and deletes only `hai-mirror-<sha1(uid)>.ics` resources its state file lists
 (`calendar-mirror-state.json`), so the owner's own events are never touched.
@@ -39,7 +42,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from . import caldav, calendars
+from . import agenda, caldav, calendars
 
 PREFIX = "hai-mirror-"
 PAST_ENV = "HAI_CALENDAR_MIRROR_PAST_DAYS"
@@ -48,6 +51,10 @@ REQUIRED = ("SOURCE", "ACCOUNT", "SERVER")
 DEFAULT_PAST_DAYS = 7
 _STRIP = ("ORGANIZER", "ATTENDEE")
 _STRIP_PREFIX = ("X-GOOGLE-", "X-MS-")
+# Rewritten from the event's own lines by `_description`; the HTML twins would win over it.
+_REWRITE = ("DESCRIPTION", "X-ALT-DESC", "X-MOZ-GOOGLE-HTML-DESCRIPTION")
+_ANSWER = {"ACCEPTED": "accepted", "DECLINED": "declined", "TENTATIVE": "maybe",
+           "DELEGATED": "delegated"}
 
 
 class MirrorError(Exception):
@@ -195,25 +202,60 @@ def _end(ev: list[str]) -> datetime | None:
         return None
 
 
+def _who(params: dict[str, str], value: str) -> str:
+    address = re.sub(r"(?i)^mailto:", "", value).strip()
+    name = params.get("CN", "").strip()
+    return f"{name} <{address}>" if name and name.lower() != address.lower() else address
+
+
+def _description(ev: list[str]) -> str:
+    """The event's description as plain text, headed by what the copy cannot carry as
+    properties: the meeting link, the organizer and each participant with their answer."""
+    link, organizer, people, text = "", "", [], ""
+    for name, params, value, _ in _props(ev):
+        if name in agenda.CONFERENCE and not link:
+            link = value.strip()
+        elif name == "ORGANIZER":
+            organizer = _who(params, value)
+        elif name == "ATTENDEE":
+            answer = _ANSWER.get(params.get("PARTSTAT", "").upper(), "not answered")
+            people.append(f"- {_who(params, value)} ({answer})")
+        elif name == "DESCRIPTION":
+            text = agenda._plain(calendars._text(value), limit=None)
+    head = ([f"Meeting link: {link}"] if link else []) \
+        + ([f"Organizer: {organizer}"] if organizer else []) \
+        + (["Participants:", *people] if people else [])
+    return "\n\n".join(part for part in ("\n".join(head), text) if part)
+
+
+def _escape(text: str) -> str:
+    """RFC 5545 TEXT: backslash, semicolon and comma escaped, newlines as `\\n`."""
+    return re.sub(r"([\\;,])", r"\\\1", text.replace("\r", "")).replace("\n", "\\n")
+
+
 def _clean(ev: list[str], mark: bool) -> list[str]:
     """The event without scheduling properties, marked tentative when `mark`."""
-    out, depth, summary = [], 0, False
+    out, depth, summary, nested = [], 0, False, None
     for line in ev:
         name, _, _ = calendars._prop(line)
         if name in _STRIP or name.startswith(_STRIP_PREFIX):
             continue
         if name == "BEGIN":
             depth += 1
+            nested = len(out) if nested is None else nested
         elif name == "END":
             depth -= 1
-        elif depth == 0 and mark and name == "STATUS":
+        elif depth == 0 and (name in _REWRITE or (mark and name == "STATUS")):
             continue
         elif depth == 0 and mark and name == "SUMMARY":
             line, summary = re.sub(r"^([^:]*(?:\"[^\"]*\"[^:]*)*:)", r"\1(?) ", line, count=1), True
         out.append(line)
+    added = [f"DESCRIPTION:{_escape(text)}"] if (text := _description(ev)) else []
     if mark:
-        out += ["STATUS:TENTATIVE"] + ([] if summary else ["SUMMARY:(?) "])
-    return ["BEGIN:VEVENT", *out, "END:VEVENT"]
+        added += ["STATUS:TENTATIVE"] + ([] if summary else ["SUMMARY:(?) "])
+    # RFC 5545 puts an event's own properties before its alarms.
+    at = len(out) if nested is None else nested
+    return ["BEGIN:VEVENT", *out[:at], *added, *out[at:], "END:VEVENT"]
 
 
 def build(text: str, owner: str, now: datetime, past_days: int) -> tuple[dict[str, str], dict]:

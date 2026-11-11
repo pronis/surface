@@ -9,9 +9,10 @@
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
         a job's `description` ("" when the manifest has none) is the hover help on its name
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
-     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?|folder?}}
+     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?|folder?|count?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
         `folder` is a path ("" clears it), offered only on a job whose `folder` is not null
+        `count` is a whole number ("" clears it), offered only on a job whose `count` is not null
         a job's `running` ({run, since, pid} or null) is set while its child process is alive
      -> {"type":"jobs.save","change":{order:[every job id, first runs first]}}
      -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
@@ -101,26 +102,22 @@ function jobRow(job, gates, tiers, index, ids) {
   label.append(box, node("b", null, job.id));
   if (job.description) label.title = job.description;
   const status = node("span", "job-status");
-  // `at` is when the runner last *looked* at this job, not when it last ran —
-  // a disabled job is still visited every pass. Only a pass that ran the job
-  // gets the bare timestamp; every other status says "checked", or the line
-  // reads as "disabled, ran 3m ago".
+  // `at` is when the runner last *looked* at this job, not when it last ran: a
+  // disabled job is still visited every pass, so that time goes on the hover only.
+  // The struck-through name already says "disabled", so that skip reason is dropped.
   const when = ago(job.at);
-  status.textContent = job.status
-    ? `${job.status}${when ? (job.status === "ran" ? " · " : " · checked ") + when : ""}`
-    : "no pass recorded yet";
-  status.title = when ? `runner's last pass over this job: ${when}` : "";
-  // The last real run rides on the head's line, so the gates line keeps its room.
   const ran = ago(job.ran_at);
-  if (job.status !== "ran") status.textContent += ran ? ` · ran ${ran}` : " · never ran";
+  const why = job.status === "skipped (disabled)" && !job.enabled ? "" : job.status;
+  status.textContent = why === "ran" ? `ran${when ? " " + when : ""}`
+    : [why, ran ? `ran ${ran}` : "never ran"].filter(Boolean).join(" · ");
+  // The line shortens with an ellipsis in a narrow panel, so the hover carries all of it.
+  status.title = `${status.textContent}\n` + (job.status
+    ? `runner's last pass over this job${when ? ": " + when : ""}, ${job.status}`
+    : "the runner has not passed over this job yet");
   if (job.status === "FAILED") status.classList.add("bad");
-  head.append(moveButtons(index, ids), label, status);
-  const end = node("span", "job-actions");
-  if (job.running) end.append(runningNote(job));
-  end.append(runNow(job));
-  head.append(end);
+  head.append(moveButtons(index, ids));
 
-  const chips = node("div", "job-gates");
+  const chips = node("span", "job-gates");
   for (const g of gates) {
     const on = job.gates.includes(g);
     const chip = node("button", "chip" + (on ? " ok" : ""), g);
@@ -137,16 +134,32 @@ function jobRow(job, gates, tiers, index, ids) {
     title: "run at most once per: 30m, 12h, 7d" }, (v) => save({ job: job.id, min_interval: v }));
   const start = field(job.start, { type: "text", placeholder: "any time", size: 5,
     title: "not before this time of day, local: 17:00" }, (v) => save({ job: job.id, start: v }));
-  chips.append(node("span", "job-floor", "from"), start,
-               node("span", "job-floor", "every"), floor);
-  // Only a job that calls a model gets the picker; the rest say so rather than offer one that misleads.
-  chips.append(node("span", "job-floor", "model"),
-               job.model != null ? modelPick(job, tiers) : node("span", "job-nomodel", "no model"));
+  // One wrapping line right of the arrows: each setting flows up while there is room,
+  // a label never wraps away from its field, and a wrapped line starts under the switch.
+  const rest = node("span", "job-rest");
+  rest.append(label, chips, pair("from", start), pair("every", floor));
+  // Only a job that calls a model gets the picker; the rest show nothing.
+  if (job.model != null) rest.append(pair("model", modelPick(job, tiers)));
+  if (job.count != null) rest.append(countPair(job));
+  if (job.folder != null) rest.append(folderPair(job));
+  const end = node("span", "job-actions");
+  if (job.running) end.append(runningNote(job));
+  end.append(runNow(job));
+  // The last pass shortens before Run now drops to a line of its own.
+  const tail = node("span", "job-tail");
+  tail.append(status, end);
+  rest.append(tail);
+  head.append(rest);
   row.append(head);
-  row.append(chips);
-  if (job.folder != null) row.append(folderLine(job));
   if (job.config) row.append(focusLine(job.config));
   return row;
+}
+
+function pair(label, control, after) {
+  const box = node("span", "job-pair");
+  box.append(node("span", "job-floor", label), control);
+  if (after) box.append(node("span", "job-floor", after));
+  return box;
 }
 
 // The list is the priority, top first. Nothing moves here: the arrow sends the
@@ -237,22 +250,29 @@ function modelPick(job, tiers) {
 
 // The folder this job reads, set for this machine only; the gateway refuses a
 // path that is not a folder here, and the refusal shows in the panel's note.
-function folderLine(job) {
-  const line = node("div", "job-gates");
-  line.append(node("span", "job-floor", "folder"),
-    field(job.folder, { type: "text", size: 40, className: "job-folder",
+function folderPair(job) {
+  const box = pair("folder", field(job.folder, { type: "text", size: 40, className: "job-folder",
       placeholder: "not set on this machine: the job does nothing",
       title: "the folder this job works on, on this machine only: ~/Documents/meetings" },
     (v) => save({ job: job.id, folder: v })));
-  return line;
+  box.classList.add("job-pair-wide");
+  return box;
+}
+
+// How many messages of each inbox the job reads, for this machine only: raised for
+// one deep Run now, then cleared back to the job's own default.
+function countPair(job) {
+  return pair("reads", field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
+      placeholder: "30", title: "how many of the newest unread messages of each inbox it rates; empty is its default, 30" },
+    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), "per inbox");
 }
 
 // What a job's own config file steers it toward, and the way into that file:
 // the same library editor the face opens, asked for by event because the
 // socket's answers land in app.js.
 function focusLine(config) {
-  const line = node("div", "job-gates");
-  line.append(node("span", "job-floor", "looks for"),
+  const line = node("div", "job-focus");
+  line.append(node("span", "job-floor", "looks for "),
     node("span", null, config.focus.length ? config.focus.join(" · ") : "nothing set"));
   const edit = node("button", "chip", "Edit focus");
   edit.type = "button";

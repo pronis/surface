@@ -19,6 +19,7 @@ from hai_surface import (
     dbus_daemon,
     dial,
     facts,
+    mail_rank,
     morning,
     research,
     sources,
@@ -1124,9 +1125,9 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
 
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
-    """Ranking hands the owner's inbox to the model: no coding agent may ask."""
+    """The ranking holds the owner's inbox: no coding agent may read it."""
     asked = []
-    monkeypatch.setattr(brief, "important", lambda *args: asked.append(args) or {"keys": []})
+    monkeypatch.setattr(mail_rank, "important", lambda *args: asked.append(args) or {"keys": []})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1139,7 +1140,7 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     assert answer["name"] == ("mail.ranked" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"keys": []}
-        assert asked == [("surface-secret",)]
+        assert asked == [()]
     else:
         assert "may not send" in answer["value"]["error"]
         assert asked == []

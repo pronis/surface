@@ -2,16 +2,19 @@
    memory review on the Morning page. The gateway runs hai-os's machine/proposals.py
    (src/hai_surface/proposals.py); every reply is the fresh list:
      -> {"type":"proposals.list"}
-     -> {"type":"proposals.act", id, action:"approve"|"cancel"|"reject"}
+     -> {"type":"proposals.act", id, action:"approve"|"approve-share"|"keep"|"cancel"|"reject"}
+     -> {"type":"proposals.act", action:"keep-applied"}
      <- CUSTOM proposals.listed {host, proposals:[{id, at, host, kind:"skill"|"page"|"repo"|"code",
                                   state:"applied"|"pending"|..., title, why, diff,
                                   review?:{text, junk}}]} | {error}
    `review` is the local model's reading of the change (the work-summary job,
    proposals.review): one sentence, and junk when it judged the change not worth keeping.
-   An applied change is already live and offers Cancel; a pending one is not and offers
-   Approve and Reject. Cancel and Reject arm on a first click and run on the second:
+   An applied change is already live and offers Keep (close it as it is) and Cancel; a
+   pending one is not and offers Approve and Reject. A pending skill also offers "Approve and
+   share": installed here and published in hai-kit's hai-learned package for every other box.
+   "Keep all live changes" keeps every applied one. Cancel, Reject, Approve and share and Keep all arm on a first click and run on the second:
    confirm() freezes WebKitGTK. A change from another host that is files or a branch
-   shows no buttons (that box alone can act on it). Title, why, review and diff are
+   offers only Keep, which writes nothing (that box alone can undo or bring it in). Title, why, review and diff are
    untrusted text: textContent only, never innerHTML. */
 
 const $ = (id) => document.getElementById(id);
@@ -26,9 +29,12 @@ const node = (tag, cls, text) => {
 const COLLAPSED_LINES = 40;
 // What a card says it can do, by state; the verb is what the gateway is sent.
 const BUTTONS = {
-  applied: [{ action: "cancel", label: "Cancel", arm: true }],
+  applied: [{ action: "keep", label: "Keep" }, { action: "cancel", label: "Cancel", arm: true }],
   pending: [{ action: "approve", label: "Approve" }, { action: "reject", label: "Reject", arm: true }],
 };
+// Only a skill drafted here is shared (one offered from hai-kit is shared already);
+// it publishes to other people, so it asks twice.
+const SHARE = { action: "approve-share", label: "Approve and share", arm: true };
 
 let send = null;
 let armed = null; // "<id>:<action>", the one button waiting for its second click
@@ -67,8 +73,9 @@ function act(id, action) {
   armed = null;
   acting = id;
   errors.delete(id);
-  if (!send({ type: "proposals.act", id, action })) {
-    errors.set(id, "Not connected to hai-surface.");
+  if (!send(id ? { type: "proposals.act", id, action } : { type: "proposals.act", action })) {
+    if (id) errors.set(id, "Not connected to hai-surface.");
+    else $("proposals-status").textContent = "Not connected to hai-surface.";
     render(last);
   }
 }
@@ -116,9 +123,13 @@ function card(p, here) {
   // proposals.py refuses files and branch changes made on another box.
   const foreign = p.host && here && p.host !== here && p.change && p.change.type !== "page";
   if (foreign) {
-    foot.append(node("span", "prop-note", `Made on ${p.host}: only that box can act on it.`));
+    const keep = (BUTTONS[p.state] || []).filter((spec) => spec.action === "keep");
+    foot.append(...keep.map((spec) => button(p, spec)),
+      node("span", "prop-note", `Made on ${p.host}: only that box can undo or bring it in.`));
   } else {
-    foot.append(...(BUTTONS[p.state] || []).map((spec) => button(p, spec)));
+    const specs = [...(BUTTONS[p.state] || [])];
+    if (p.kind === "skill" && p.state === "pending" && !p.offered) specs.splice(1, 0, SHARE);
+    foot.append(...specs.map((spec) => button(p, spec)));
   }
   if (errors.has(p.id)) foot.append(node("span", "prop-error", errors.get(p.id)));
   li.append(foot);
@@ -134,6 +145,12 @@ function render(value) {
   const rows = open.map((p) => card(p, value.host));
   if (!rows.length) rows.push(node("li", "empty", "Nothing changed or waiting."));
   $("proposals-list").replaceChildren(...rows);
+  const live = open.filter((p) => p.state === "applied").length;
+  const all = $("proposals-keep-all");
+  all.hidden = live < 2;
+  all.textContent = armed === "all:keep-applied" ? `Keep all ${live}? Click again`
+    : `Keep all ${live} live changes`;
+  all.classList.toggle("armed", armed === "all:keep-applied");
 }
 
 export function proposalsRead(value) {
@@ -157,4 +174,14 @@ export function askProposals() {
 
 export function initProposals(sendFn) {
   send = sendFn;
+  const all = $("proposals-keep-all");
+  all.onmousedown = (e) => e.preventDefault();
+  all.onclick = () => {
+    if (armed !== "all:keep-applied") {
+      armed = "all:keep-applied";
+      render(last);
+      return;
+    }
+    act(null, "keep-applied");
+  };
 }

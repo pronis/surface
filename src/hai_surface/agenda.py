@@ -62,6 +62,7 @@ MEETING_LINK = re.compile(r"https?://[^\s\"'<>]*(meet\.google\.com|zoom\.us|team
                           r"teams\.live\.com|whereby\.com|meet\.jit\.si|webex\.com)"
                           r"[^\s\"'<>]*", re.I)
 ANY_LINK = re.compile(r"https?://[^\s\"'<>]+", re.I)
+HTML_TAG = re.compile(r"(?i)</?(a|b|br|div|em|h\d|i|li|ol|p|span|strong|table|td|tr|u|ul)\b[^>]*>")
 VIRTUAL_PLACE = re.compile(r"^\s*https?://|\b(microsoft teams|teams meeting|zoom|google meet|"
                            r"online|webex|whereby|jitsi|discord|skype)\b", re.I)
 
@@ -240,11 +241,14 @@ def where(props: dict[str, str]) -> dict:
     return {}
 
 
-def _plain(html_text: str) -> str:
-    """A description as plain text: tags dropped (block ends become newlines), entities decoded."""
-    text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h\d)>", "\n", html_text or "")
-    text = html.unescape(re.sub(r"<[^>]*>", "", text))
-    return re.sub(r"\n\s*\n(\s*\n)+", "\n\n", text).strip()[:MAX_DESCRIPTION]
+def _plain(html_text: str, limit: int | None = MAX_DESCRIPTION) -> str:
+    """A description as plain text: tags dropped (block ends become newlines), entities decoded.
+    Text with no HTML tag is left as it is: Outlook writes links as `<https://...>`."""
+    text = html_text or ""
+    if HTML_TAG.search(text):
+        text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h\d)>", "\n", text)
+        text = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return re.sub(r"\n\s*\n(\s*\n)+", "\n\n", text).strip()[:limit]
 
 
 def details(props: dict[str, str], placed: dict, **known: str) -> dict:

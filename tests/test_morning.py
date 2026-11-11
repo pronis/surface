@@ -275,6 +275,15 @@ def test_a_message_carries_its_body_as_text():
     assert multi["body"] == "the plain one"
 
 
+def test_a_sender_name_outside_ascii_reads_as_text_on_both_paths():
+    # The parser keeps a name's 8-bit bytes as lone surrogates, which no request can encode.
+    thunderbird = morning._message("From - x\nFrom: Anna Groß <a@x.org>\n\nb\n".encode())
+    engine = morning.engine_account({"connector": "imap", "account": "me@example.com",
+                                     "reached": True, "messages": [
+        {"headers": {"from": "Anna Groß <a@x.org>"}, "body": ""}]}, None)
+    assert thunderbird["from"] == engine["messages"][0]["from"] == "Anna Groß"
+
+
 def test_an_engine_body_is_kept_and_its_html_reduced(monkeypatch):
     engine = {"accounts": [{"connector": "imap", "account": "me@example.com", "reached": True,
                             "messages": [

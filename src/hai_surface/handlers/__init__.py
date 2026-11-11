@@ -13,8 +13,11 @@ from typing import NamedTuple
 # Who may send a kind: `ANY` is every token (the stream's own resync, HAI OS's notices
 # from machine/notify.py and the omp gate, the engine's research tool), `OWNER` the
 # cockpit or a box still on the one shared secret, `COCKPIT_ONLY` the cockpit's own
-# socket alone. A kind with no handler is `OWNER`'s to send and is ignored.
+# socket alone, `GATEWAY_OR_COCKPIT` the engine's own token or the cockpit's (a kind that
+# starts work on the owner's say, approved before the engine sends it). A kind with no
+# handler is `OWNER`'s to send and is ignored.
 OWNER, COCKPIT_ONLY, ANY = "owner", "cockpit", "any"
+GATEWAY_OR_COCKPIT = "gateway_or_cockpit"
 
 
 class Handler(NamedTuple):

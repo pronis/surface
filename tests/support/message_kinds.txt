@@ -82,6 +82,7 @@ talk.delete
 talk.list
 talk.new
 talk.open
+terminal.spawn
 thinking.set
 transcript
 transcript.delete

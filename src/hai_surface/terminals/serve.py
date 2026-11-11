@@ -492,28 +492,18 @@ async def serve(
                         "allowed": sorted(table),
                     }))
                     continue
-                name = tmux._next_name(key, tmux._list_sessions())
                 cols, rows = _dim(msg.get("cols"), 80), _dim(msg.get("rows"), 24)
-                record: dict[str, Any] = {"key": key, "cwd": str(cwd)}
-                try:
-                    extra = records._launch_args(key, name, record, msg.get("resume"))
-                except (TerminalError, transcripts.TranscriptError) as exc:
-                    await connection.send(json.dumps({"error": f"cannot resume: {exc}"}))
-                    continue
                 prefill = msg.get("prefill")
                 accepted = isinstance(prefill, str) and records.takes_prefill(key, spec)
                 try:
-                    tmux._create_session(
-                        name, spec, token, str(cwd), cols, rows,
-                        key=key, dream_toml=dream_toml, extra=extra,
+                    name = records.launch_session(
+                        key, spec, token, str(cwd), cols, rows,
+                        dream_toml=dream_toml, resume=msg.get("resume"), on_launch=on_launch,
                         prefill=prefill if accepted and key in records.OMP_KEYS and not msg.get("resume") else None,
                     )
                 except TerminalError as exc:
-                    await connection.send(json.dumps({"error": f"could not start {key}: {exc}"}))
+                    await connection.send(json.dumps({"error": str(exc)}))
                     continue
-                records._remember(name, record)
-                if on_launch:
-                    on_launch(key)
                 attachment = Attachment(name, cols, rows)
                 attached = name
                 await connection.send(json.dumps(

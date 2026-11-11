@@ -263,7 +263,7 @@ function folderPair(job) {
 // one deep Run now, then cleared back to the job's own default.
 function countPair(job) {
   return pair("reads", field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
-      placeholder: "30", title: "the newest messages of each inbox it reads; empty is its default, 30" },
+      placeholder: "30", title: "how many of the newest unread messages of each inbox it rates; empty is its default, 30" },
     (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), "per inbox");
 }
 

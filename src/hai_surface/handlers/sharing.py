@@ -224,18 +224,21 @@ def change(message: dict) -> dict:
 
 
 async def switched(message: dict) -> dict:
-    """`message`, plus the loaded model and every box of the owner's own when it switches
-    sharing on with none of either listed: the switch alone must lend something, or a friend
-    meets a door that shares nothing, and a box is lent as one more local model."""
+    """`message`, plus every box of the owner's own when it switches sharing on with no box
+    listed, and the loaded model only when no box is lent either: the switch alone must lend
+    something, or a friend meets a door that shares nothing."""
     if message.get("on") is not True:
         return message
     state = await asyncio.to_thread(lambda: normalized(read()))
     out = dict(message)
-    if "models" not in message and not state["models"] and (stem := await loaded_stem()):
-        out["models"] = [stem]
     if "boxes" not in message and not state["boxes"]:
         if own := await asyncio.to_thread(boxes.names):
             out["boxes"] = own
+    # The laptop model only when no box is lent: an emptied list beside a lent box is the
+    # owner's choice to keep the laptop model off the door, not a gap to fill.
+    lent = out.get("boxes", state["boxes"])
+    if "models" not in message and not state["models"] and not lent and (stem := await loaded_stem()):
+        out["models"] = [stem]
     return out
 
 

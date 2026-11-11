@@ -171,6 +171,15 @@ try {
     </span>
     <span class="power-wrap">
     <span id="head-power-label" class="head-power-label" hidden></span>
+    <!-- The daily times (shutdown.py schedule): a drawer the caret beside the power button
+         opens and closes (header.js), open until closed. Empty turns one off; the turn-on
+         needs the root setup install.sh names. -->
+    <span id="head-times" class="head-times">
+      <span id="time-status" class="time-status" hidden></span>
+      <label>Shut down at <input type="time" id="time-at" aria-label="Shut down every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-at" title="Turn off">Turn off</button></label>
+      <label>Turn on at <input type="time" id="time-wake" aria-label="Turn on every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-wake" title="Turn off">Turn off</button></label>
+      <span id="time-note" class="time-note" hidden></span>
+    </span>
     <button type="button" id="head-power" class="head-btn power" title="Shut down after last activity"
             aria-label="Shut down after last activity">
       <!-- Cut on the diagonal: Claude's spark in the top-left half (the tabs
@@ -186,6 +195,14 @@ try {
         <g clip-path="url(#power-br)" stroke="currentColor" stroke-width="1.4">
           <path d="M8 1.8v5.4M4.6 4.2a5 5 0 1 0 6.8 0"/>
         </g>
+      </svg>
+    </button>
+    <button type="button" id="head-times-toggle" class="head-btn times-toggle" aria-expanded="false"
+            aria-controls="head-times" title="Daily shutdown and turn-on times"
+            aria-label="Daily shutdown and turn-on times">
+      <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 6.5l3 3 3-3"/>
       </svg>
     </button>
     </span>

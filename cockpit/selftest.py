@@ -86,7 +86,8 @@ FRAMES = [
     ("approval_requested", {"id": "a-2", "action_type": "agent_permission_prompt",
                             "description": "scribe asks to run mail.send", "tier": "high",
                             "payload": {"agent": "scribe", "tool": "mail.send",
-                                        "arguments": "to: mail.alex@example.org"}}),
+                                        "arguments": "to: mail.alex@example.org",
+                                        "preview": "To Ana:\nsee you at noon"}}),
     # Spec 2's ingest contract, already triaged by the core: source/kind/payload/
     # urgency/sender plus the fixed table's decision and one-sentence reason.
     ("channel_message_received", {"source": "dbus-notify", "kind": "toast",
@@ -2274,6 +2275,7 @@ SUMMARY = """(() => {
              document.getElementById('total-cost').textContent],
     approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
     approvalTitles: [...document.querySelectorAll('.approval h3')].map(h => h.textContent),
+    approvalMessages: [...document.querySelectorAll('.approval .message')].map(m => m.textContent),
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
     panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
@@ -2750,7 +2752,7 @@ POWER_STATE = """(() => {
   const hit = l.hidden ? null
     : document.elementFromPoint(lr.x + lr.width / 2, lr.y + lr.height / 2);
   return {button: {cx: br.x + br.width / 2, cy: br.y + br.height / 2, bottom: br.bottom,
-                   right: br.right},
+                   right: br.right, groupRight: b.parentElement.getBoundingClientRect().right},
           label: {top: lr.top, left: lr.left, right: lr.right},
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
@@ -3984,7 +3986,7 @@ def main() -> int:
             problems.append(f"the question runs off the page: {asked['label']}")
         if not asked["onTop"]:
             problems.append("something covers the question")
-        if abs(asked["label"]["right"] - asked["button"]["right"]) > 1:
+        if abs(asked["label"]["right"] - asked["button"]["groupRight"]) > 1:
             problems.append(f"the question does not hang from its button: {asked}")
         if asked["fill"] in ("transparent", "rgba(0, 0, 0, 0)"):
             problems.append("the question has no background of its own")
@@ -4010,6 +4012,47 @@ def main() -> int:
         off = until(power_state, lambda p: not p["armed"] and p["hidden"], 5)
         if shutdown_frames[-1]["type"] != "shutdown.cancel" or off["armed"] or not off["hidden"]:
             return fail(f"a click while armed did not cancel: {shutdown_frames} {off}")
+
+        # The daily times drawer: the caret beside the power button opens it, it stays open
+        # (no hover needed) with every control on top and on the page, and the caret closes it.
+        times_state = """(() => {
+          const t = document.getElementById('head-times-toggle'), d = document.getElementById('head-times');
+          const tr = t.getBoundingClientRect(), dr = d.getBoundingClientRect();
+          return {cx: tr.x + tr.width / 2, cy: tr.y + tr.height / 2, bottom: tr.bottom,
+                  expanded: t.getAttribute('aria-expanded'), shown: getComputedStyle(d).visibility,
+                  opacity: getComputedStyle(d).opacity,
+                  box: {top: dr.top, left: dr.left, right: dr.right, bottom: dr.bottom},
+                  viewport: document.documentElement.clientWidth,
+                  kept: localStorage.getItem('hai.timesOpen')};
+        })()"""
+        times = cdp.evaluate(times_state)
+        if times["expanded"] != "false" or times["shown"] != "hidden":
+            return fail(f"the times drawer is open before the caret was pressed: {times}")
+        cdp.click(times["cx"], times["cy"])
+        opened = until(lambda: cdp.evaluate(times_state),
+                       lambda t: t["shown"] == "visible" and t["opacity"] == "1", 5)
+        problems = []
+        if opened["expanded"] != "true" or opened["shown"] != "visible" or opened["kept"] != "1":
+            problems.append(f"the caret did not open the drawer: {opened}")
+        if opened["box"]["top"] < opened["bottom"]:
+            problems.append(f"the drawer is not under the caret: {opened}")
+        if opened["box"]["left"] < 0 or opened["box"]["right"] > opened["viewport"]:
+            problems.append(f"the drawer runs off the page: {opened['box']}")
+        # Away from the caret: the drawer stayed open on hover alone before.
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=5, y=opened["box"]["bottom"] + 200)
+        inside = cdp.evaluate(COVERED % json.dumps("#head-times input, #head-times-toggle"))
+        if not inside or inside["seen"] < 3 or inside["out"]:
+            problems.append(f"a times control is hidden or covered with the drawer open: {inside}")
+        if problems:
+            return fail("; ".join(problems), opened)
+        (Path(tempfile.gettempdir()) / "cockpit-header-times.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": max(0, opened["box"]["right"] - 440), "y": 0, "width": 440,
+                "height": opened["box"]["bottom"] + 20, "scale": 1})["data"]))
+        cdp.click(opened["cx"], opened["cy"])
+        closed = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
+        if closed["expanded"] != "false" or closed["shown"] != "hidden" or closed["kept"] != "":
+            return fail(f"the caret did not close the drawer: {closed}")
 
         # Do not disturb: the button sits clear of the music and power buttons, a
         # click asks the gateway for the flip and lights from the gateway's answer,
@@ -6062,6 +6105,9 @@ def main() -> int:
         # reads `payload`, and reads "action" if it reads the top level alone.
         if after["approvalTitles"] != ["mail.send"]:
             return fail(f"card does not name the tool: {after['approvalTitles']}", after)
+        # A chat send's arguments name a file: the message the hook read out of it is shown whole.
+        if after["approvalMessages"] != ["To Ana:\nsee you at noon"]:
+            return fail(f"card does not show the message: {after['approvalMessages']}", after)
         if posted != ["/v1/approvals/a-1/approve"]:
             return fail(f"approvals REST saw {posted}")
 
@@ -8104,7 +8150,10 @@ def main() -> int:
                 if TRANSCRIPT_SAVED or saving_off["text"] != "save" or saving_off["star"]:
                     return fail(f"a second click on save did not unsave: "
                                 f"{TRANSCRIPT_SAVED} {saving_off}")
-                # The row's own star saves too, one real press at its centre.
+                # The row's own star saves too, one real press at its centre. The floating
+                # cards (a message approval's preview makes them taller) can reach this row,
+                # so they are out of the way, as the Sources leg does; the page restores them.
+                cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
                 star_at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-star');"
                     " if (!b) return null; const r = b.getBoundingClientRect();"

@@ -33,7 +33,7 @@ export function renderShutdown(v) {
   el.headPower.classList.toggle("armed", !!v.armed);
   el.headPower.classList.toggle("asking", !!powerAsking);
   if (powerAsking) {
-    label.textContent = `Shut down once every tab is quiet for ${v.minutes} min? Click again`;
+    label.textContent = `Shut down once every tab and the desktop are quiet for ${v.minutes} min? Click again`;
   } else if (!v.armed) {
     label.textContent = "";
   } else if (v.seconds_left != null && !(v.busy && v.busy.length)) {
@@ -43,6 +43,19 @@ export function renderShutdown(v) {
     label.textContent = "shutdown armed";
   }
   label.hidden = !label.textContent;
+  el.timeStatus.textContent = label.textContent;
+  el.timeStatus.hidden = label.hidden;
+  if (document.activeElement !== el.timeAt) el.timeAt.value = v.at || "";
+  if (document.activeElement !== el.timeWake) el.timeWake.value = v.wake || "";
+  // An empty time field reads "--:--", which does not say off: name the state beside it.
+  for (const [input, on, what] of [[el.timeAt, v.at, "shutdown"], [el.timeWake, v.wake, "turn-on"]]) {
+    const row = input.closest("label");
+    row.classList.toggle("off", !on);
+    row.querySelector(".time-state").textContent = on ? "on" : `off: no daily ${what}`;
+  }
+  const needSetup = !!v.wake && !v.wake_ready;
+  el.timeNote.hidden = !needSetup;
+  el.timeNote.textContent = needSetup ? "Turn-on needs the one-time root setup from install.sh" : "";
   el.headPower.title = v.armed ? "Cancel the shutdown" : "Shut down after last activity";
 }
 el.headPower.onclick = () => {
@@ -57,7 +70,23 @@ el.headPower.onclick = () => {
   }
   renderShutdown(shutdown);
 };
-setInterval(() => { if (shutdown.armed) sendQuiet({ type: "shutdown" }); }, 5000);
+const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
+el.timeAt.onchange = sendTimes;
+el.timeWake.onchange = sendTimes;
+for (const b of document.querySelectorAll(".time-clear")) {
+  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
+}
+// The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
+const TIMES_OPEN_KEY = "hai.timesOpen";
+const setTimesOpen = (open) => {
+  el.timesToggle.setAttribute("aria-expanded", String(open));
+  el.headPower.parentElement.classList.toggle("times-open", open);
+  try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }
+};
+el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
+try { setTimesOpen(localStorage.getItem(TIMES_OPEN_KEY) === "1"); } catch { setTimesOpen(false); }
+// Read even while disarmed: the scheduled time arms the watch from the gateway side.
+setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 
 // Restart what changed (index.html #head-refresh). The gateway's answer names the
 // units git_sync is restarting; the reload waits for them, since the page's own

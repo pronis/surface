@@ -14,7 +14,8 @@ whose stop hook never came stops counting after `terminal.SUBAGENT_MAX_S`, a dea
 pane at once), or when its pane drew something in the last
 `terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
 restarts on every busy reading, and the box powers off once it has run for the
-armed number of minutes.
+armed number of minutes. Someone using the desktop holds it too: input within
+`desk_idle.IDLE_S` on the compositor's idle clock, a Moonlight stream's included.
 
 The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` in the composition root's
 `local.env`, re-read at every arm so an edit needs no restart. That one line is
@@ -36,12 +37,15 @@ from this machine and wants power kept until it is down.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
+import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hai_surface import boxes, statefile, terminal
+from hai_surface import boxes, desk_idle, statefile, terminal
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +53,11 @@ ENV_KEY = "HAI_SHUTDOWN_IDLE_MINUTES"
 DEFAULT_MINUTES = 5.0
 ENV_FILE = Path(__file__).resolve().parents[3] / "local.env"
 ARMED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown.json"
+SCHEDULE_FILE = Path.home() / ".config" / "hai" / "shutdown.json"
+FIRED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown-fired.json"
+WAKEALARM = Path("/sys/class/rtc/rtc0/wakealarm")
+DEFAULT_AT = None  # off unless this box's owner sets a time: a default would power off other people's boxes
+CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 POLL_S = 5.0
 POWEROFF = ("systemctl", "poweroff")
 
@@ -68,6 +77,70 @@ def idle_minutes(path: Path | None = None) -> float:
                 return DEFAULT_MINUTES
             return minutes if minutes > 0 else DEFAULT_MINUTES
     return DEFAULT_MINUTES
+
+
+def schedule(path: Path | None = None) -> dict:
+    """`{"at", "wake"}` from this machine's `SCHEDULE_FILE`: "HH:MM" or None for off.
+
+    Absent file or key: both off. An unreadable file reads as off too: a box never
+    powers itself off on a time nobody set."""
+    try:
+        raw = statefile.read_json(path or SCHEDULE_FILE, {})
+    except (OSError, ValueError):
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    at = raw.get("at", DEFAULT_AT)
+    wake = raw.get("wake")
+    if not (isinstance(at, str) and CLOCK.fullmatch(at)):
+        at = None
+    return {"at": at, "wake": wake if isinstance(wake, str) and CLOCK.fullmatch(wake) else None}
+
+
+def set_schedule(at: str | None, wake: str | None) -> dict:
+    """Store both times; "" or None turns one off. A malformed time raises ValueError."""
+    for value in (at, wake):
+        if value and not CLOCK.fullmatch(value):
+            raise ValueError(f"not an HH:MM time: {value!r}")
+    statefile.write_json(SCHEDULE_FILE, {"at": at or None, "wake": wake or None})
+    return schedule()
+
+
+def _at(day: dt.date, clock: str) -> dt.datetime:
+    return dt.datetime.combine(day, dt.time(int(clock[:2]), int(clock[3:])))
+
+
+def due(now: dt.datetime, at: str | None, boot: float, fired: str | None) -> bool:
+    """True once today's `at` has passed in a boot that began before it, and not yet fired today.
+
+    A box switched on after the time stays up: starting the evening's work must not be
+    answered with a shutdown."""
+    if not at or fired == now.date().isoformat():
+        return False
+    when = _at(now.date(), at)
+    return now >= when and dt.datetime.fromtimestamp(boot) < when
+
+
+def set_wake(clock: str | None, now: dt.datetime, path: Path | None = None) -> bool:
+    """Program the RTC alarm for the next `clock`; False when none is wanted or `path` is not writable.
+
+    Writing needs the one-time root setup `machine/install/install.sh` warns about."""
+    path = path or WAKEALARM
+    if not clock:
+        return False
+    when = _at(now.date(), clock)
+    if when <= now:
+        when += dt.timedelta(days=1)
+    try:
+        path.write_text("0")  # the kernel refuses a new alarm while one is set
+        path.write_text(str(int(when.timestamp())))
+    except OSError as exc:
+        logger.warning("shutdown: could not set the wake alarm: %s", exc)
+        return False
+    return True
+
+
+def wake_ready(path: Path | None = None) -> bool:
+    return os.access(path or WAKEALARM, os.W_OK)
 
 
 def busy(
@@ -114,11 +187,16 @@ class Watch:
 
     def status(self, now: float) -> dict:
         if self.armed_at is None:
-            return {"armed": False, "minutes": idle_minutes()}
+            return {"armed": False, "minutes": idle_minutes(), **self._plan()}
         left = None
         if self.quiet_since is not None:
             left = max(0.0, self.minutes * 60 - (now - self.quiet_since))
-        return {"armed": True, "minutes": self.minutes, "busy": self.busy, "seconds_left": left}
+        return {"armed": True, "minutes": self.minutes, "busy": self.busy, "seconds_left": left, **self._plan()}
+
+    @staticmethod
+    def _plan() -> dict:
+        times = schedule()
+        return {"at": times["at"], "wake": times["wake"], "wake_ready": wake_ready()}
 
 
 def _save(watch: Watch) -> None:
@@ -161,6 +239,13 @@ def restore(watch: Watch) -> None:
         logger.info("shutdown: armed before this boot, dropped")
         _save(watch)
         return
+    fired = (statefile.read_json(FIRED_FILE, {}) or {}).get("day")
+    if schedule()["at"] is None and fired == dt.date.today().isoformat():
+        # The scheduled time armed it, and no time is set any more: the 20:00 default
+        # that armed boxes whose owner never chose one (2026-11-10) must not come back.
+        logger.info("shutdown: armed by a schedule that is now off, dropped")
+        _save(watch)
+        return
     watch.arm(armed_at, minutes)
 
 
@@ -180,14 +265,27 @@ def cancel(watch: Watch) -> dict:
 async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> None:
     """Read the terminals every `POLL_S` while armed; power off when `tick` says so."""
     restore(watch)
+    desk = desk_idle.Desk(terminal._desktop_env)
+    desk.start()
     while True:
         await asyncio.sleep(POLL_S)
-        if watch.armed_at is None:
-            continue
         now = time.time()
+        if watch.armed_at is None:
+            # The scheduled time arms the same watch, so every hold of the idle shutdown applies.
+            when = dt.datetime.fromtimestamp(now)
+            fired = (statefile.read_json(FIRED_FILE, {}) or {}).get("day")
+            if not due(when, schedule()["at"], booted_at(), fired):
+                continue
+            statefile.write_json(FIRED_FILE, {"day": when.date().isoformat()})
+            logger.info("shutdown: scheduled time reached, waiting for every terminal to be quiet")
+            arm(watch)
+            continue
         listed = await asyncio.to_thread(terminal._listed_sessions)
         background = await asyncio.to_thread(terminal.background_sessions, now=now, seen=watch.ticks)
-        if not watch.tick(now, busy(listed, now, background)):
+        held = busy(listed, now, background)
+        if desk.in_use():  # someone at the keyboard, mouse or a Moonlight stream
+            held.append("desktop")
+        if not watch.tick(now, held):
             continue
         logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)
         # Disarmed first, so a refused poweroff does not retry every five seconds
@@ -199,6 +297,7 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
         off = await boxes.power_off_attached()
         if off:
             logger.info("shutdown: powered off %s", ", ".join(off))
+        set_wake(schedule()["wake"], dt.datetime.now())
         proc = await asyncio.create_subprocess_exec(*POWEROFF)
         if await proc.wait() != 0:
             logger.warning("shutdown: %s exited %s", " ".join(POWEROFF), proc.returncode)

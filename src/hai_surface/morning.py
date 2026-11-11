@@ -524,7 +524,9 @@ def _sender(headers) -> str:
         return _text(headers, "from")
     if not addresses:
         return _text(headers, "from")
-    return addresses[0].display_name or addresses[0].addr_spec
+    # A name's 8-bit bytes come back as lone surrogates, which no request can encode; most are UTF-8.
+    name = addresses[0].display_name or addresses[0].addr_spec
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def _date(headers) -> datetime | None:

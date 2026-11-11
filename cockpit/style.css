@@ -1473,7 +1473,10 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 /* The status shrinks too, after the path, ending in "…" (its title holds the
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+/* The fold sits beside the status, before the rule (order 0, unlike the ⛶ it borrows its look from). */
+#terminal-fold { order: 0; padding: 1px 3px; }
+.terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs { display: none; }
+.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }

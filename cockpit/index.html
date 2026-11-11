@@ -523,6 +523,11 @@ try {
        page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal">
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
+      <!-- Right of the status, before the rule: folds the launcher and folder rows
+           away so the screen gets their height (terminal.js fold). -->
+      <button type="button" id="terminal-fold" class="term-max" aria-expanded="true"
+              aria-controls="terminal-launchers terminal-dirs"
+              title="Hide the launchers and folders above the terminal">▾</button>
       <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
            takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here"><span></span></span>

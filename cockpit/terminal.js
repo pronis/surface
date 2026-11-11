@@ -91,6 +91,27 @@
     addEventListener("resize", () => { if (panel.classList.contains("max")) placeFloat(box); });
   }
 
+  // Folded, the launcher and folder rows give their height to the screen (xterm
+  // refits from its ResizeObserver). Kept per window, like the last tab.
+  const FOLD = "hai.terminal.folded";
+  const foldBtn = document.getElementById("terminal-fold");
+  const fold = (on) => {
+    panel.classList.toggle("folded", on);
+    foldBtn.setAttribute("aria-expanded", String(!on));
+    foldBtn.textContent = on ? "▸" : "▾";
+    foldBtn.title = `${on ? "Show" : "Hide"} the launchers and folders above the terminal`;
+  };
+  if (foldBtn && panel) {
+    fold(window.haiStore.get(FOLD) === "1");
+    foldBtn.onclick = () => {
+      const on = !panel.classList.contains("folded");
+      fold(on);
+      if (on) window.haiStore.set(FOLD, "1");
+      else window.haiStore.remove(FOLD);
+      activeTab?.term?.focus();
+    };
+  }
+
   // Every open tab, whether attached (has a socket and a live xterm) or only
   // listed (built from a `sessions` frame, not yet clicked). A tab keeps its
   // name null from the moment it is launched until `started` names it, so a
@@ -126,10 +147,16 @@
   // parameter is the only copy — app.js strips it from the URL a moment later.
   const token = () => window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
 
-  const say = (msg, bad) => {
-    status.textContent = status.title = msg;
+  // The chip stays short; `tip`, when given, is the longer hover help.
+  const say = (msg, bad, tip) => {
+    status.textContent = msg;
+    status.title = tip || msg;
     status.classList.toggle("err", Boolean(bad));
   };
+
+  const tabTip = (name, title) =>
+    `${name} runs ${title}. What you type goes to it; the tab row or Ctrl+1–9 switches tabs, ` +
+    "save keeps it under Past sessions and stop ends it. The arrow beside this chip hides the launchers and folders.";
 
   const sendCtl = (msg) => {
     if (controlSocket?.readyState === WebSocket.OPEN) controlSocket.send(JSON.stringify(msg));
@@ -790,7 +817,7 @@
         remember(tab);
         tab.title = msg.title;
         paint(tab);
-        if (tab === activeTab) say(`running ${msg.started} — ${msg.title}`);
+        if (tab === activeTab) say(`running ${msg.started}`, false, tabTip(msg.session, msg.title));
         // The socket is open now, which it was not when this tab was first
         // shown: whatever size it settled at in the meantime has never
         // reached the session behind it.
@@ -809,7 +836,7 @@
         tab.key = msg.key;
         tab.title = msg.title;
         paint(tab);
-        if (tab === activeTab) say(`attached ${msg.attached} — ${msg.title}`);
+        if (tab === activeTab) say(`attached ${msg.attached}`, false, tabTip(msg.attached, msg.title));
         // Same as `started`: a reopened cockpit fits its terminal before the
         // socket exists, so the session is still the size it was left at.
         tab.refit();

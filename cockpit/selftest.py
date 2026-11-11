@@ -7344,6 +7344,17 @@ def main() -> int:
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
 
+                # The status chip names only what it did and the tab; the launcher's
+                # description and what to do with the tab are in its hover.
+                chip = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('terminal-status');"
+                    " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()"),
+                    lambda v: v["text"].startswith(("running ", "attached ")), 5)
+                if not (chip["text"].startswith(("running ", "attached ")) and " — " not in chip["text"]
+                        and "What you type goes to it" in chip["tip"]):
+                    return fail(f"the terminal status chip still carries the description, "
+                                f"or its hover says nothing more: {chip}")
+
                 # A status longer than the heading is cut short with "…" and
                 # never pushes self-compact, the ⛶ or the ? out of the panel.
                 squeezed = cdp.evaluate(
@@ -7351,34 +7362,60 @@ def main() -> int:
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-fold, #terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
                     "     return r.width > 0 && r.right <= box.right + 0.5; })};"
                     " s.textContent = was; return out; })()")
-                if not (squeezed["n"] >= 3 and squeezed["cut"] and squeezed["inside"]):
+                if not (squeezed["n"] >= 4 and squeezed["cut"] and squeezed["inside"]):
                     return fail(f"a long terminal status pushed the heading's controls "
                                 f"out of the panel: {squeezed}")
                 # The ask-agent menu sits among the heading's other controls: none drawn
                 # over another, none under something else.
-                term_ctl = ".terminal-panel h2 :is(#terminal-ask, #terminal-compact, " \
+                term_ctl = ".terminal-panel h2 :is(#terminal-fold, #terminal-ask, #terminal-compact, " \
                            "#terminal-max, .doc-btn)"
                 head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
                 head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
-                if head_covered["seen"] < 3 or head_covered["out"] or head_overlap["out"]:
+                if head_covered["seen"] < 4 or head_covered["out"] or head_overlap["out"]:
                     return fail(f"the terminal heading's controls cover each other: "
                                 f"{head_covered} {head_overlap}")
 
-                # Left to right after the status: the folder, self-compact, the ask-agent
+                # Left to right: the status, the fold, the folder, self-compact, the ask-agent
                 # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
                 head_order = cdp.evaluate(
-                    "(() => { const r = ['terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "(() => { const r = ['terminal-status', 'terminal-fold', 'terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
                     "   .map(e => document.getElementById(e).getBoundingClientRect());"
                     " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
                 if head_order is not True:
-                    return fail("the terminal heading does not read folder, self-compact, "
-                                "ask with, ⛶ from left to right")
+                    return fail("the terminal heading does not read status, fold, folder, "
+                                "self-compact, ask with, ⛶ from left to right")
+
+                # The fold takes the launcher and folder rows out of the panel, so the
+                # screen gets their height; a second click puts them back.
+                fold_probe = (
+                    "(() => { const f = document.getElementById('terminal-fold'),"
+                    " r = f.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, hit: document.elementFromPoint(x, y) === f,"
+                    " open: f.getAttribute('aria-expanded'),"
+                    " rows: ['terminal-launchers', 'terminal-dirs']"
+                    "   .map(e => document.getElementById(e).offsetHeight),"
+                    " screen: document.getElementById('terminal-screen').offsetHeight}; })()")
+                fold_before = cdp.evaluate(fold_probe)
+                if not (fold_before["hit"] and fold_before["open"] == "true" and all(fold_before["rows"])):
+                    return fail(f"the fold is not clickable over two shown rows: {fold_before}")
+                cdp.click(fold_before["x"], fold_before["y"])
+                folded = until(lambda e=fold_probe: cdp.evaluate(e),
+                               lambda v: v["open"] == "false" and not any(v["rows"]), 5)
+                if not (folded["open"] == "false" and not any(folded["rows"])
+                        and folded["screen"] > fold_before["screen"]):
+                    return fail(f"folding left the rows taking space or the screen as it was: "
+                                f"{fold_before} {folded}")
+                cdp.click(folded["x"], folded["y"])
+                unfolded = until(lambda e=fold_probe: cdp.evaluate(e),
+                                 lambda v: v["open"] == "true" and all(v["rows"]), 5)
+                if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]):
+                    return fail(f"a second click did not bring the rows back: {fold_before} {unfolded}")
 
                 # Left of the maximise button, the self-compact switch and number:
                 # a click on the word switches it off and greys the number out, a

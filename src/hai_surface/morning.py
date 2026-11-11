@@ -144,7 +144,7 @@ def with_engine(mail: dict, engine: dict) -> dict:
     from its own Data Sources page or this cockpit's mail panel) and read live
     over IMAP; Thunderbird's cache stays the fallback for the rest.
     """
-    linked = [_engine_account(a, engine.get("fetched"))
+    linked = [engine_account(a, engine.get("fetched"))
               for a in engine.get("accounts") or [] if isinstance(a, dict)]
     # shortcut: a Thunderbird account is matched by its display name, which is
     # its address unless renamed there; a renamed one shows twice.
@@ -154,7 +154,7 @@ def with_engine(mail: dict, engine: dict) -> dict:
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
 
 
-def _engine_account(entry: dict, fetched: str | None) -> dict:
+def engine_account(entry: dict, fetched: str | None) -> dict:
     reached = bool(entry.get("reached"))
     account = str(entry.get("account", ""))
     messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True,
@@ -238,13 +238,32 @@ def read_mail(profile: Path, limit: int = PER_ACCOUNT, ids: bool = False) -> dic
                                           for server in _imap_servers(prefs)]}
 
 
-def deep(limit: int) -> list[dict]:
-    """The offline accounts with their newest `limit` messages each, ids kept: what the
+def deep(unread: int, skip: frozenset[str] = frozenset()) -> list[dict]:
+    """The offline accounts not named in `skip` (lowercase), ids kept, each with its newest
+    messages down to its `unread`-th unread one, the read ones above it included: what the
     morning job's mail rating reads (`mail_rank.grade`)."""
     profile = find_profile(THUNDERBIRD.expanduser())
-    if not profile:
+    if not profile or not (profile / "prefs.js").is_file():
         return []
-    return [a for a in read_mail(profile, limit, ids=True)["accounts"] if a["offline"]]
+    prefs = dict(PREF.findall((profile / "prefs.js").read_text(encoding="utf-8", errors="replace")))
+    out = []
+    for server in _imap_servers(prefs):
+        scan = unread
+        while True:
+            account = _account(profile, prefs, server, scan, ids=True)
+            if not account["offline"] or account["name"].lower() in skip:
+                break
+            messages = account["messages"]
+            # Fewer than asked: the whole inbox (or MAX_WINDOW of it) has been read.
+            ends = [i for i, m in enumerate(messages) if not m.get("read")]
+            if len(ends) >= unread:
+                out.append({**account, "messages": messages[:ends[unread - 1] + 1]})
+                break
+            if len(messages) < scan:
+                out.append(account)
+                break
+            scan *= 4
+    return out
 
 
 def _imap_servers(prefs: dict[str, str]) -> list[str]:

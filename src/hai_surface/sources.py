@@ -424,20 +424,41 @@ MAIL_TTL_S = 240.0
 _mail: tuple[float, dict] | None = None
 
 
-def engine_mail(config: Config, *, transport: httpx.BaseTransport | None = None) -> dict:
+#: Messages this process marked read (`mark_seen`), as (account, uidvalidity, uid).
+_marked: set[tuple[str, str, str]] = set()
+
+
+def engine_mail(config: Config, *, unread: int | None = None,
+                transport: httpx.BaseTransport | None = None) -> dict:
     """The engine's `/v1/mail/recent` as the cockpit, the only principal it answers
     (`mail_read_principals`), stamped with when it was fetched. Synchronous: the
-    gateway calls it from the Morning read's thread."""
+    gateway calls it from the Morning read's thread. `unread` asks instead for that
+    many of each account's newest unread messages (the mail rating's read), never cached."""
     global _mail
-    if _mail and time.monotonic() - _mail[0] < MAIL_TTL_S:
+    if unread is None and _mail and time.monotonic() - _mail[0] < MAIL_TTL_S:
         return _mail[1]
     headers = {"Authorization": f"Bearer {token_for(config.tokens, COCKPIT)}"}
-    # Every account's newest messages are fetched over IMAP before the engine answers.
-    with httpx.Client(timeout=120.0, transport=transport) as client:
-        response = client.get(f"{config.openjarvis}/v1/mail/recent", headers=headers)
+    params = {"unseen": "true", "limit": str(unread)} if unread is not None else {}
+    # Every account's newest messages are fetched over IMAP before the engine answers:
+    # a deep unread read is hundreds of messages per account.
+    with httpx.Client(timeout=120.0 if unread is None else 900.0, transport=transport) as client:
+        response = client.get(f"{config.openjarvis}/v1/mail/recent", headers=headers,
+                              params=params)
     value = {**_engine_answer(response), "fetched": datetime.now(UTC).isoformat()}
-    _mail = (time.monotonic(), value)
+    if unread is None:
+        _mail = (time.monotonic(), value)
     return value
+
+
+def engine_read(account: str, uidvalidity: str, uid: str) -> bool:
+    """Whether this process has seen that message read: opened here (`mark_seen`), or read
+    in the last `engine_mail` answer, which another client's reading reaches within
+    `MAIL_TTL_S`."""
+    if (account, uidvalidity, uid) in _marked:
+        return True
+    return any(m.get("read") is True and (m.get("uid"), m.get("uidvalidity")) == (uid, uidvalidity)
+               for a in (_mail[1].get("accounts") or [] if _mail else [])
+               if a.get("account") == account for m in a.get("messages") or [])
 
 
 def connect_mail(
@@ -478,6 +499,7 @@ def mark_seen(
     with httpx.Client(timeout=60.0, transport=transport) as client:
         response = client.post(f"{config.openjarvis}/v1/mail/seen", json=body, headers=headers)
     _engine_answer(response)
+    _marked.add((body["account"], body["uidvalidity"], body["uid"]))
     for account in (_mail[1].get("accounts") or []) if _mail else []:
         if account.get("account") == body["account"]:
             for m in account.get("messages") or []:

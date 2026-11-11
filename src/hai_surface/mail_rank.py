@@ -1,9 +1,13 @@
 """Which unread mail the Morning page shows under Important.
 
 The `morning-brief` background job grades it (`grade`, `scripts/morning_brief.py`); the page
-only reads the result (`important`), so a refresh never wakes a model. Only unread mail is
-graded: a message the owner has opened is never Important, and one opened after it was graded
-is dropped when the page asks, from Thunderbird's `.msf` read flags (`morning.read_flags`).
+only reads the result (`important`), so a refresh never wakes a model. The mail is the engine's
+IMAP accounts (`/v1/mail/recent?unseen=true`, `sources.engine_mail`), read on the server, and
+Thunderbird's offline inboxes for any address the engine has not connected, the same rule the
+page uses (`morning.with_engine`). Only unread mail is graded: a message the owner has opened is
+never Important, and one opened after it was graded is dropped when the page asks, from the
+engine's last answer and the marks the cockpit sent (`sources.engine_read`), or Thunderbird's
+`.msf` read flags (`morning.read_flags`).
 
 Each message is graded once, in batches of `BATCH`, on the model the job's picker names
 (`HAI_JOB_MODEL`, `ctx-any-local` by default: the inference box's model first). The model
@@ -13,9 +17,9 @@ criteria note (`Profile/mail.md` in the prospecting folder, opened from the job'
 the job writes from `DEFAULT_CRITERIA` when it is missing. Changing the note or the model
 grades everything again on the next run.
 
-How deep the job reads is the Jobs panel's count (`HAI_MAIL_ROWS`: the newest messages of each
-inbox, `ROWS` when unset, of which the unread are graded): a one-off run over a few hundred finds what the daily run never reaches,
-and its picks are kept until they are read or `KEEP_DAYS` old.
+How deep the job reads is the Jobs panel's count (`HAI_MAIL_ROWS`: the newest unread messages
+of each inbox, `ROWS` when unset): a one-off run over a few hundred finds what the daily run
+never reaches, and its picks are kept until they are read or `KEEP_DAYS` old.
 """
 
 from __future__ import annotations
@@ -27,9 +31,10 @@ import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from hai_surface import brief, llm, morning, prospects, stages
+from hai_surface import brief, llm, morning, prospects, sources, stages
+from hai_surface.config import Config
 
-#: The newest messages of each inbox the job looks at when the Jobs panel sets no count.
+#: The newest unread messages of each inbox the job grades when the Jobs panel sets no count.
 ROWS = 30
 ROWS_ENV = "HAI_MAIL_ROWS"
 #: Messages per model call: short enough for the 4B model to answer each one.
@@ -169,8 +174,13 @@ def grade(token: str, now: datetime | None = None) -> dict:
         kept = {}
     scores: dict[str, int] = kept.get("scores") or {}
     picks: dict[str, dict] = {p["key"]: p for p in kept.get("picks") or [] if isinstance(p, dict)}
-    listed = [{**m, "account": a["name"], "summary": a["summary"]}
-              for a in morning.deep(rows_setting()) for m in a["messages"]]
+    rows = rows_setting()
+    engine = sources.engine_mail(Config.from_env(), unread=rows)
+    linked = [morning.engine_account(a, engine.get("fetched"))
+              for a in engine.get("accounts") or [] if isinstance(a, dict)]
+    taken = frozenset(a["name"].lower() for a in linked)
+    listed = [{**m, "account": a["name"], **({"summary": a["summary"]} if "summary" in a else {})}
+              for a in [*linked, *morning.deep(rows, taken)] for m in a["messages"]]
     unread = [m for m in listed if not m.get("read")]
     todo = [m for m in unread if key(m) not in scores]
     failures, graded = [], 0
@@ -188,13 +198,16 @@ def grade(token: str, now: datetime | None = None) -> dict:
             if points >= BAR:
                 picks[key(m)] = {"key": key(m), "score": points, "body": str(m.get("body", ""))[:BODY_CHARS],
                                  **{f: m.get(f) for f in ("date", "from", "subject", "account",
-                                                          "personal", "urgent", "id", "summary")}}
+                                                          "personal", "urgent", "id", "summary",
+                                                          "mark")}}
     if todo and len(failures) == -(-len(todo) // BATCH):
         raise RankError(f"no batch could be graded ({failures[0]})")
     unread_keys = {key(m) for m in unread}
     read_keys = {key(m) for m in listed} - unread_keys
+    gone = {p["key"] for p in picks.values() if _read_on_server(p, linked, rows, unread_keys)}
     # A pick read since is gone; one deeper than this run reads stays until it is read or old.
-    kept_picks = [p for k, p in picks.items() if k not in read_keys and _recent(p, now)]
+    kept_picks = [p for k, p in picks.items()
+                  if k not in read_keys and k not in gone and _recent(p, now)]
     kept_picks.sort(key=lambda p: p.get("date") or "", reverse=True)
     kept_picks.sort(key=lambda p: p["score"], reverse=True)
     kept_picks = kept_picks[:KEEP]
@@ -202,7 +215,26 @@ def grade(token: str, now: datetime | None = None) -> dict:
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
             "picks": kept_picks})
     return {"graded": graded, "important": len(kept_picks), "unread": len(unread),
-            "failed": len(failures)}
+            "failed": len(failures),
+            **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
+
+
+def _read_on_server(pick: dict, linked: list[dict], rows: int, unread_keys: set[str]) -> bool:
+    """Whether an engine pick is no longer unread on its server. The engine answered with the
+    newest `rows` unread of each account, by UID, which grows with arrival: a pick at or above
+    the oldest UID listed (any UID, when fewer than `rows` came back) is unread only if it was
+    listed. A mailbox whose UIDVALIDITY changed has renumbered: the pick names nothing."""
+    mark = pick.get("mark") or {}
+    account = next((a for a in linked if a["name"] == mark.get("account")), None)
+    if account is None or not account["offline"] or pick["key"] in unread_keys:
+        return False  # not an engine pick, an unreached account, or still unread
+    marks = [m["mark"] for m in account["messages"] if m.get("mark")]
+    if not marks:
+        return True  # nothing unread left in that inbox
+    if any(m["uidvalidity"] != mark.get("uidvalidity") for m in marks):
+        return True
+    floor = min(int(m["uid"]) for m in marks) if len(marks) >= rows else 0
+    return int(mark.get("uid") or 0) >= floor
 
 
 def important() -> dict:
@@ -213,13 +245,16 @@ def important() -> dict:
         return {"keys": [], "picks": [], "error": str(exc)}
     out, flags = [], {}
     for p in kept.get("picks") or []:
-        summary = p.get("summary")
+        summary, mark = p.get("summary"), p.get("mark")
         if summary and summary not in flags:
             flags[summary] = morning.read_flags(Path(summary))
         if morning.is_read(flags.get(summary) or {}, p.get("id")):
             continue
+        if mark and sources.engine_read(mark["account"], mark["uidvalidity"], mark["uid"]):
+            continue
+        # `mark` lets the page mark the pick read on its server when it is opened.
         out.append({f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
-                                           "urgent", "body", "score")})
+                                           "urgent", "body", "score", "mark") if f in p})
         if len(out) == SHOWN:
             break
     return {"keys": [key(p) for p in out], "picks": out, "at": kept.get("at")}

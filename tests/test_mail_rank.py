@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import library, mail_rank, morning
+from hai_surface import library, mail_rank, morning, sources
 
 NOW = datetime(2026, 11, 11, 8, 0, tzinfo=UTC)
 
@@ -52,6 +52,10 @@ def inbox(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
     monkeypatch.delenv(mail_rank.ROWS_ENV, raising=False)
     monkeypatch.delenv("HAI_JOB_MODEL", raising=False)
+    # No engine account unless a test connects one (`engine`).
+    monkeypatch.setattr(sources, "engine_mail", lambda config, unread=None: {"accounts": []})
+    monkeypatch.setattr(sources, "_marked", set())
+    monkeypatch.setattr(sources, "_mail", None)
 
     def flags(old="1", boss="0", news="0"):
         (folder / "INBOX.msf").write_text(MSF.format(old=old, boss=boss, news=news))
@@ -69,6 +73,26 @@ def model(monkeypatch):
         return "1: 2\n2: 9.4\n7: 10\nthe rest is noise: 3"
     monkeypatch.setattr(mail_rank.brief, "chat", chat)
     return asked
+
+
+def _imap(uid, sender, subject, date, validity="9"):
+    return {"id": f"imap:<{uid}@y>", "read": False, "body": f"imap text {uid}", "uid": str(uid),
+            "uidvalidity": validity,
+            "headers": {"from": sender, "subject": subject, "date": date, "message-id": f"<{uid}@y>"}}
+
+
+@pytest.fixture
+def engine(monkeypatch):
+    """The engine's IMAP answer the rating gets: {"accounts": [...]}, set per test."""
+    answer = {"accounts": []}
+    asked = []
+
+    def engine_mail(config, unread=None):
+        asked.append(unread)
+        return answer
+    monkeypatch.setattr(sources, "engine_mail", engine_mail)
+    answer["asked"] = asked
+    return answer
 
 
 def test_only_unread_mail_is_rated_and_the_page_shows_the_pick(inbox, model):
@@ -145,3 +169,72 @@ def test_the_kept_file_holds_scores_only_for_unread_mail(inbox, model):
     mail_rank.grade("tok", now=NOW)
     kept = json.loads(Path(mail_rank.state_file()).read_text())
     assert sorted(kept["scores"].values()) == [2, 9]
+
+
+def test_the_count_is_unread_mail_thunderbird_reads_past_the_read_ones(inbox, model, monkeypatch):
+    # The newest message is read: one unread asked for is the contract, below it.
+    inbox(news="1")
+    monkeypatch.setenv(mail_rank.ROWS_ENV, "1")
+    out = mail_rank.grade("tok", now=NOW)
+    assert out["unread"] == 1
+    assert "Contract to sign today" in model[0] and "Top stories" not in model[0]
+
+
+def test_engine_accounts_are_rated_and_replace_the_same_thunderbird_inbox(inbox, model, engine):
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(52, "Cy <cy@y.org>", "Invoice overdue",
+                                              "Wed, 11 Nov 2026 07:30:00 +0100"),
+                                        _imap(50, "Bo <bo@y.org>", "Weekly digest",
+                                              "Tue, 10 Nov 2026 07:30:00 +0100")]}]
+    out = mail_rank.grade("tok", now=NOW)
+    assert engine["asked"] == [mail_rank.ROWS], "the engine was not asked for the unread"
+    assert out["unread"] == 2
+    assert "Invoice overdue" in model[0] and "Contract to sign today" not in model[0]
+    pick = mail_rank.important()["picks"][0]
+    assert pick["subject"] == "Weekly digest" and pick["body"] == "imap text 50"
+    assert pick["mark"] == {"connector": "imap", "account": "me@example.com", "uid": "50",
+                            "uidvalidity": "9"}
+
+
+def test_an_engine_pick_opened_in_the_cockpit_leaves_the_page(inbox, model, engine):
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(50, "Al <al@y.org>", "Hello",
+                                              "Tue, 10 Nov 2026 07:30:00 +0100"),
+                                        _imap(49, "Bo <bo@y.org>", "Weekly digest",
+                                              "Mon, 09 Nov 2026 07:30:00 +0100")]}]
+    mail_rank.grade("tok", now=NOW)
+    assert mail_rank.important()["keys"]
+    sources._marked.add(("me@example.com", "9", "49"))
+    assert mail_rank.important()["keys"] == []
+
+
+@pytest.mark.parametrize("listed, rows, kept", [
+    ([60, 55], "2", False),   # read since: at or above the oldest unread listed, not listed
+    ([60, 55], "5", False),   # fewer unread than asked: every unread was listed
+    ([60, 58], "2", True),    # below the oldest listed of a full answer: still unread, deeper
+    ([], "2", False),         # nothing unread left
+])
+def test_an_engine_pick_read_elsewhere_is_dropped_by_the_next_run(inbox, model, engine,
+                                                                  monkeypatch, listed, rows, kept):
+    def mail(uid, subject):
+        return _imap(uid, "Bo <bo@y.org>", subject, "Tue, 10 Nov 2026 07:30:00 +0100")
+    account = {"connector": "imap", "account": "me@example.com", "reached": True}
+    # The model's second line scores 9: the pick is the second message of each batch.
+    engine["accounts"] = [{**account, "messages": [mail(58, "Hello"), mail(57, "Weekly digest")]}]
+    mail_rank.grade("tok", now=NOW)
+    assert mail_rank.important()["picks"][0]["mark"]["uid"] == "57"
+    monkeypatch.setenv(mail_rank.ROWS_ENV, rows)
+    engine["accounts"] = [{**account, "messages": [mail(u, f"other {u}") for u in listed]}]
+    mail_rank.grade("tok", now=NOW)
+    assert any(k.endswith("|Weekly digest") for k in mail_rank.important()["keys"]) is kept
+
+
+def test_an_unreached_engine_account_keeps_its_picks(inbox, model, engine):
+    account = {"connector": "imap", "account": "me@example.com"}
+    engine["accounts"] = [{**account, "reached": True, "messages": [
+        _imap(58, "Al <al@y.org>", "Hello", "Tue, 10 Nov 2026 07:30:00 +0100"),
+        _imap(57, "Bo <bo@y.org>", "Weekly digest", "Mon, 09 Nov 2026 07:30:00 +0100")]}]
+    mail_rank.grade("tok", now=NOW)
+    engine["accounts"] = [{**account, "reached": False, "messages": []}]
+    mail_rank.grade("tok", now=NOW)
+    assert mail_rank.important()["keys"]

@@ -954,7 +954,7 @@ function applyPhase() {
   $("memory").hidden = !dusk;
   // A past day's facts are looked at, not acted on, and its changes are not listed.
   $("memory-archive").hidden = !!viewDate;
-  for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-status")) el.hidden = !!viewDate;
+  for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-foot")) el.hidden = !!viewDate;
   $("journal-entry").placeholder = viewDate ? "Add to that day's journal"
     : dusk ? "A few lines for the Daily Journal" : "It opens today's note in the Daily Journal";
   $("journal-ask").textContent = viewDate ? "The journal for that day"

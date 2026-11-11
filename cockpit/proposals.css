@@ -51,7 +51,7 @@
   padding: 4px 12px; border-radius: var(--r-s); cursor: pointer; font: 500 var(--fs-2) var(--sans);
   border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink);
 }
-.prop-approve { border-color: rgba(var(--green), .5); background: rgba(var(--green), .12); }
+.prop-approve, .prop-keep { border-color: rgba(var(--green), .5); background: rgba(var(--green), .12); }
 .prop-btn:hover, .prop-btn:focus-visible { background: var(--layer-3); }
 .prop-btn.armed { color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
 .prop-note { font-size: var(--fs-1); color: var(--dim); }

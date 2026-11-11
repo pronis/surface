@@ -56,9 +56,17 @@ def test_an_error_from_the_command_comes_back_on_the_card(tmp_path, monkeypatch)
     assert calls(seen) == [["approve", GOOD_ID]]  # no list after a refused act
 
 
+def test_keep_and_keep_applied_reach_the_command(tmp_path, monkeypatch):
+    seen = stub(tmp_path, LISTING, monkeypatch)
+    assert proposals.act(GOOD_ID, "keep") == LISTING
+    assert proposals.act(None, "keep-applied") == LISTING
+    assert calls(seen) == [["keep", GOOD_ID], ["list"], ["keep-applied"], ["list"]]
+
+
 @pytest.mark.parametrize(("pid", "action"), [
     ("../../etc/passwd", "approve"), ("--help", "cancel"), ("skill-1", "reject"),
     (GOOD_ID + "\n", "approve"), (GOOD_ID, "delete"), (GOOD_ID, "show"), (None, "approve"),
+    (GOOD_ID, "keep-applied"), (None, "keep"),
 ])
 def test_a_bad_id_or_action_never_reaches_the_subprocess(tmp_path, monkeypatch, pid, action):
     seen = stub(tmp_path, LISTING, monkeypatch)

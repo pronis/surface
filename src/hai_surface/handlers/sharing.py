@@ -37,6 +37,9 @@ POLICIES = ("finish", "stop")
 #: How a friend waits behind the owner (hai-context gate.py): never ahead, or after N of the
 #: owner's requests.
 PRIORITIES = ("strict", "turns")
+#: Whom the owner's scheduled jobs give way to (hai-context gate.py): everyone, only the owner's
+#: own requests, or nobody.
+BACKGROUND_YIELDS = ("everyone", "owner", "nobody")
 #: A Tailscale login as hai-context lowercases it. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
@@ -148,6 +151,8 @@ def normalized(raw: dict) -> dict:
         "on": raw.get("on") is True,
         "policy": "stop" if raw.get("policy") == "stop" else "finish",
         "priority": "turns" if raw.get("priority") == "turns" else "strict",
+        "background_yield": raw["background_yield"]
+        if raw.get("background_yield") in BACKGROUND_YIELDS else "everyone",
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,
@@ -167,7 +172,7 @@ def _cap(value) -> int:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `models`, `boxes`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
@@ -184,6 +189,10 @@ def apply(raw: dict, message: dict) -> dict:
         if message["priority"] not in PRIORITIES:
             raise ValueError(f"priority is one of {', '.join(PRIORITIES)}")
         out["priority"] = message["priority"]
+    if "background_yield" in message:
+        if message["background_yield"] not in BACKGROUND_YIELDS:
+            raise ValueError(f"background_yield is one of {', '.join(BACKGROUND_YIELDS)}")
+        out["background_yield"] = message["background_yield"]
     if "models" in message:
         listed = message["models"]
         if not isinstance(listed, list) or not all(

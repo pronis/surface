@@ -282,7 +282,8 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searche
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
-    "priority": "strict", "guest_turn_after": 3, "queue_wait_s": 600, "queue_error": "",
+    "priority": "strict", "background_yield": "everyone", "guest_turn_after": 3,
+    "queue_wait_s": 600, "queue_error": "",
     "queue": {"card": {"owner_requests": 1, "running": "ada@example.test",
                        "waiting": ["bo@example.test"]},
               "boxes": {"tiiny": {"owner_requests": 0, "running": None, "waiting": []}}},
@@ -1545,7 +1546,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "priority", "models", "boxes", "max_tokens",
+                        for key in ("on", "policy", "priority", "background_yield", "models", "boxes", "max_tokens",
                                     "max_body_bytes", "requests_per_login",
                                     "guest_turn_after", "queue_wait_s"):
                             if key in message:
@@ -4876,6 +4877,18 @@ def main() -> int:
                 or note != "Turns: a friend goes after 3 of your requests." \
                 or cdp.evaluate(turn_js) is not False:
             return fail(f"choosing turns sent {sharing_frames}, note {note!r}")
+        # Background jobs' setting: three choices, the file's lit, each leaving as its own key.
+        yield_js = ("[...document.querySelectorAll('#sharing-yield span')].map(s =>"
+                    " [s.textContent, s.classList.contains('lit')])")
+        if cdp.evaluate(yield_js) != [["everyone", True], ["only you", False], ["nobody", False]]:
+            return fail(f"the background setting reads {cdp.evaluate(yield_js)}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-yield [data-yield=owner]').click()")
+        until(lambda: sharing_frames, bool, 5)
+        yield_lit = until(lambda: cdp.evaluate(yield_js), lambda v: v[1][1], 5)
+        if sharing_frames != [{"type": "sharing.set", "background_yield": "owner"}] \
+                or yield_lit != [["everyone", False], ["only you", True], ["nobody", False]]:
+            return fail(f"choosing only you sent {sharing_frames}, panel {yield_lit}")
         wait = cdp.evaluate("document.getElementById('sharing-queue-min').value")
         if wait != "10":
             return fail(f"the longest wait reads {wait!r} minutes, not 10")

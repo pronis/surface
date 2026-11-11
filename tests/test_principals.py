@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 
 from hai_surface import sources
 from hai_surface.config import GATEWAY, SURFACE, Config, ConfigError, read_tokens, token_for
-from hai_surface.gateway import Gateway
+from hai_surface.gateway import GATEWAY_OR_COCKPIT, HANDLERS, Gateway
 from tests.fakes import AGENT_SPEND_BODY, RUN_SPEND_BODY, chat_source
 from tests.test_sources import TOKEN, FakeContext, dream_toml
 
@@ -167,7 +167,9 @@ async def test_an_agent_token_sends_nothing_but_the_open_kinds(who):
         Config(tokens={"cockpit": TOKEN, who: secret}, host="127.0.0.1", port=0),
         chat=chat_source([]), approvals=approvals,
     )
-    closed = sorted(dispatched_kinds() - ANY_PRINCIPAL)
+    # The engine's own token may start a tab (`terminal.spawn`): every other kind is closed to it.
+    open_to_it = {k for k, h in HANDLERS.items() if h.principal == GATEWAY_OR_COCKPIT and who == GATEWAY}
+    closed = sorted(dispatched_kinds() - ANY_PRINCIPAL - open_to_it)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",

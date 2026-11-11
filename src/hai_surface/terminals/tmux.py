@@ -454,11 +454,12 @@ _RULE = "─"
 _PASTES = itertools.count()
 
 
-def clean_prefill(text: str) -> str:
+def clean_prefill(text: str, cap: int = PREFILL_MAX) -> str:
     """`text` as one capped line: control characters dropped (an ESC could end the
-    bracketed paste early and run the rest as keys), every run of whitespace a space."""
+    bracketed paste early and run the rest as keys), every run of whitespace a space.
+    `cap` is the prefill's own unless the caller has a reason for a longer one."""
     kept = "".join(c if c.isprintable() else " " for c in text)
-    return " ".join(kept.split())[:PREFILL_MAX]
+    return " ".join(kept.split())[:cap]
 
 
 def _input_ready(name: str) -> bool:
@@ -522,19 +523,20 @@ def _argv_for(
     spec: dict[str, Any],
     dream_toml: str | None,
     extra: list[str] | None = None,
+    task: str | None = None,
 ) -> list[str]:
-    """`spec["argv"]`, with the owner's current dial and any resume flags folded in.
+    """`spec["argv"]`, with the owner's current dial and any resume flags folded in,
+    and `task` (a spawn's first message) as the last element: both agents read a
+    trailing positional as the message they start on.
 
     Read fresh at every spawn rather than once at `load_table` time: the whole
     point of a click-to-switch dial is that the next terminal an already-open
     page starts picks it up without a reconnect.
     """
     argv = [*spec["argv"], *(extra or [])]
-    if key not in CLAUDE_KEYS or not dream_toml:
-        return argv
-    if read_dial(dream_toml) == "experimental":
-        return [*argv, SKIP_PERMISSIONS_FLAG]
-    return argv
+    if key in CLAUDE_KEYS and dream_toml and read_dial(dream_toml) == "experimental":
+        argv.append(SKIP_PERMISSIONS_FLAG)
+    return [*argv, task] if task else argv
 
 
 def _create_session(
@@ -549,6 +551,7 @@ def _create_session(
     dream_toml: str | None = None,
     extra: list[str] | None = None,
     prefill: str | None = None,
+    task: str | None = None,
 ) -> None:
     # The server forks from whichever client first needs one, and inherits that
     # client's cgroup for as long as it lives — so the scope goes on the first
@@ -578,7 +581,7 @@ def _create_session(
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,
-        "--", *_argv_for(key, spec, dream_toml, extra),
+        "--", *_argv_for(key, spec, dream_toml, extra, task),
         env=base,
         scope=not _list_sessions(),
     )

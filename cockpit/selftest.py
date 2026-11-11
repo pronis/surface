@@ -4583,6 +4583,24 @@ def main() -> int:
           return {x: r.x, y: r.y, width: r.width, height: Math.min(r.height, 520)}; })()""")
         shot.with_name("cockpit-jobs-start.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
+        # At every width the page's zoom can leave the panel: the arrows sit on the name's
+        # line, and Run now ends at the row's right edge. A merge once dropped the row's
+        # CSS and the arrows stood alone above the name, Run now at the left (2026-11-11).
+        for width in (1000, 560, 380):
+            rows = cdp.evaluate("""((w) => { const list = document.querySelector('#jobs-list');
+              list.style.width = w + 'px';
+              const mid = (n) => { const r = n.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+              return [...list.querySelectorAll('.job')].map(r => [r.querySelector('b').textContent,
+                Math.round(Math.abs(mid(r.querySelector('.job-move')) - mid(r.querySelector('.job-switch')))),
+                Math.round(r.getBoundingClientRect().right
+                  - r.querySelector('.job-actions').getBoundingClientRect().right)]); })("""
+                               + str(width) + ")")
+            shot.with_name(f"cockpit-jobs-{width}.png").write_bytes(base64.b64decode(
+                cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
+            if len(rows) != 3 or any(off > 2 or gap > 2 for _, off, gap in rows):
+                return fail(f"at {width}px a job row's arrows left the name's line or Run now"
+                            f" left the right edge ([job, off line px, gap to right px]): {rows}")
+        cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The tier picker: shown only on the job that declares a model, and a pick

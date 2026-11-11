@@ -133,8 +133,11 @@ class Desk:
                     bind += _message(_REGISTRY, 0, body)
                 # get_idle_notification(id, timeout ms, seat)
                 bind += _message(_NOTIFIER, 1, struct.pack("=III", _NOTE, self.idle_s * 1000, _SEAT))
+                # The timer starts with this send: in use until it says idled. Set first, so a
+                # reader that saw the request never reads the state from before it; a failed
+                # send ends the watch and `_loop` sets None.
+                self._state = False
                 sock.sendall(bind)
-                self._state = False  # the timer starts now: in use until it says idled
             elif obj == _NOTE:
                 self._state = op == 0  # 0 idled, 1 resumed
 

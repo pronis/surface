@@ -94,6 +94,8 @@ class Desk:
                 why = "compositor closed the connection"
             except (OSError, ValueError, struct.error) as exc:
                 why = str(exc)
+            if self._state is not None:
+                said = None  # it was connected: the next failure is news again
             self._state = None
             if why != said:
                 logger.info("desk idle: no idle clock (%s); the terminals alone decide", why)
@@ -138,6 +140,8 @@ class Desk:
                 # send ends the watch and `_loop` sets None.
                 self._state = False
                 sock.sendall(bind)
+                # Said once per connection, so the journal shows the watch came back after a failure.
+                logger.info("desk idle: watching the compositor's idle clock (%s s)", self.idle_s)
             elif obj == _NOTE:
                 self._state = op == 0  # 0 idled, 1 resumed
 

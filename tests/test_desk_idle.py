@@ -11,8 +11,9 @@ def _global(name, iface, version):
     return desk_idle._message(2, 0, body + struct.pack("=I", version))
 
 
-def test_the_compositor_idle_clock_drives_in_use():
+def test_the_compositor_idle_clock_drives_in_use(caplog):
     """A fake compositor: registry globals, sync done, then idled and resumed."""
+    caplog.set_level("INFO", logger="hai_surface.desk_idle")
     ours, theirs = socket.socketpair()
     desk = desk_idle.Desk(dict, idle_s=60)
     assert desk.in_use() is None
@@ -27,6 +28,11 @@ def test_the_compositor_idle_clock_drives_in_use():
     # get_idle_notification(new id 6, 60000 ms, seat 4) is the last request
     assert binds[-12:] == struct.pack("=III", 6, 60000, 4)
     assert desk.in_use() is True
+    for _ in range(100):  # the log line follows the send the fake just read
+        if "watching the compositor's idle clock" in caplog.text:
+            break
+        threading.Event().wait(0.01)
+    assert "watching the compositor's idle clock (60 s)" in caplog.text
     theirs.sendall(desk_idle._message(6, 0, b""))  # idled
     for _ in range(100):
         if desk.in_use() is False:

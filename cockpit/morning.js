@@ -130,7 +130,8 @@ const DAWN_KEY = "hai.dawn";
 // kept under the old key would carry that over; a new key starts everyone
 // at full again.
 const VOLUME_KEY = "hai.volume.v2";
-// "dawn" or "dusk" pins the phase instead of the clock: the selftest's handle.
+// "dawn" or "dusk" pins the phase instead of the clock, until the clock reaches
+// that phase itself: the moon/sun on the clock (flipPhase) and the selftest's handle.
 const PHASE_KEY = "hai.phase";
 // An unsaved entry survives a reload; the base is the note's section text the
 // box was last filled from or saved as. One pair per section the box edits.
@@ -214,6 +215,9 @@ function stored(key) {
 function store(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode: this load only */ }
 }
+function unstore(key) {
+  try { localStorage.removeItem(key); } catch { /* private mode: nothing was kept */ }
+}
 const today = () => new Date().toDateString();
 
 // The last answer of each read, kept for the same day only: a reload paints it
@@ -231,13 +235,27 @@ function recall(name) {
   } catch { return null; }
 }
 
-// Time-based for now: the evening runs from DUSK_HOUR until 04:00.
+// The evening runs from DUSK_HOUR until 04:00.
+function clockPhase() {
+  const h = new Date().getHours();
+  return h >= DUSK_HOUR || h < 4 ? "dusk" : "dawn";
+}
 function phase() {
   if (viewDate) return "dusk";
   const pinned = stored(PHASE_KEY);
-  if (pinned === "dawn" || pinned === "dusk") return pinned;
-  const h = new Date().getHours();
-  return h >= DUSK_HOUR || h < 4 ? "dusk" : "dawn";
+  if (pinned === "dawn" || pinned === "dusk") {
+    if (pinned !== clockPhase()) return pinned;
+    // The clock caught up: an evening opened at 15:00 must not still be there next morning.
+    unstore(PHASE_KEY);
+  }
+  return clockPhase();
+}
+// The moon/sun on the clock: the other half of the day, now.
+function flipPhase() {
+  const next = phase() === "dusk" ? "dawn" : "dusk";
+  if (next === clockPhase()) unstore(PHASE_KEY);
+  else store(PHASE_KEY, next);
+  applyPhase();
 }
 // The Morning page plays the evening's track once the day is over.
 const trackFor = (mode) => (mode === "morning" && phase() === "dusk" ? "evening" : mode);
@@ -932,6 +950,11 @@ function applyPhase() {
   const p = phase();
   document.body.dataset.phase = p;
   const dusk = p === "dusk";
+  // A past day is always its evening, so there is nothing to turn.
+  const flip = $("phase-flip");
+  flip.hidden = !!viewDate;
+  flip.title = dusk ? "Back to the morning" : "Turn to the evening review";
+  flip.setAttribute("aria-label", flip.title);
   if (sectionNow() !== boxSection) {
     // 17:00 turned the box over: what it held goes to its own section first.
     saveJournal();
@@ -1355,6 +1378,7 @@ export function initMorning(sendFn) {
   $("day-next").onclick = () => shiftDay(1);
   renderNav();
   $("dawn-clock").onclick = wake;
+  $("phase-flip").onclick = flipPhase;
   initNewsDrawer(send);
   initCalendars(send);
   $("dawn-clock").title = "Run the morning sequence again";

@@ -8300,12 +8300,39 @@ def main() -> int:
                     "   === b}; })()")
                 if not handle["hit"]:
                     return fail(f"the news handle is missing or covered: {handle}")
-                covered = cdp.evaluate(COVERED % json.dumps("#news-open, #dawn-clock"))
-                overlapping = cdp.evaluate(OVERLAPPING % json.dumps("#news-open, #dawn-clock"))
-                if covered["seen"] != 2 or covered["out"] or overlapping["seen"] != 2 \
+                apart = "#news-open, #dawn-clock, #phase-flip"
+                covered = cdp.evaluate(COVERED % json.dumps(apart))
+                overlapping = cdp.evaluate(OVERLAPPING % json.dumps(apart))
+                if covered["seen"] != 3 or covered["out"] or overlapping["seen"] != 3 \
                         or overlapping["out"]:
-                    return fail(f"the news handle and the clock are not apart: "
+                    return fail(f"the news handle, the clock and its moon are not apart: "
                                 f"{covered} {overlapping}")
+                # The moon on the clock turns the page to the evening review and the sun
+                # back, and a pin the clock has caught up with is dropped, so an evening
+                # opened early is not still there the next morning.
+                moon_js = ("(() => { const f = document.getElementById('phase-flip');"
+                           " const r = f.getBoundingClientRect();"
+                           " return {phase: document.body.dataset.phase, title: f.title,"
+                           "  x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                moon_was = cdp.evaluate(moon_js)
+                cdp.click(moon_was["x"], moon_was["y"])
+                moon_on = until(lambda: cdp.evaluate(moon_js), lambda v: v["phase"] == "dusk", 5)
+                cdp.click(moon_on["x"], moon_on["y"])
+                moon_off = until(lambda: cdp.evaluate(moon_js), lambda v: v["phase"] == "dawn", 5)
+                cdp.evaluate("(() => { const h = new Date().getHours();"
+                             " localStorage.setItem('hai.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
+                pin_left = until(lambda: cdp.evaluate("localStorage.getItem('hai.phase')"),
+                                 lambda v: v is None, 5)
+                cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
+                phase_now = until(lambda: cdp.evaluate("document.body.dataset.phase"),
+                                  lambda v: v == "dawn", 10)
+                if ((moon_was["phase"], moon_was["title"], moon_on["phase"], moon_on["title"],
+                     moon_off["phase"])
+                        != ("dawn", "Turn to the evening review", "dusk", "Back to the morning", "dawn")
+                        or pin_left is not None or phase_now != "dawn"):
+                    return fail(f"the clock's moon did not turn the page and back, or a pin "
+                                f"the clock reached was kept: {moon_was} {moon_on} {moon_off} "
+                                f"{pin_left!r} {phase_now!r}")
                 cdp.click(handle["x"], handle["y"])
                 drawer = until(lambda: cdp.evaluate(
                     "(() => { const d = document.getElementById('news-drawer');"

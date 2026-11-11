@@ -140,8 +140,39 @@ def test_no_put_body_ever_carries_a_scheduling_line(world):
     world.run()
     assert world.fake.bodies, "no PUT happened"
     for body in world.fake.bodies:
-        assert not re.search(r"ATTENDEE|ORGANIZER|X-GOOGLE|mailto:", body), body
-    assert "Boss" not in unfolded(world.body("acc@example.com"))
+        assert not re.search(r"^(ATTENDEE|ORGANIZER|X-GOOGLE)|mailto:", body, re.M), body
+
+
+def test_link_organizer_and_participants_ride_in_the_description(world):
+    world.run()
+    body = unfolded(world.body("acc@example.com"))
+    assert ("DESCRIPTION:Meeting link: https://meet.example.com/abc\\n"
+            "Organizer: Boss <boss@example.com>\\nParticipants:\\n"
+            f"- Someone <{OWNER}> (accepted)\\n\\n{LONG.strip()}\r\n") in body
+    assert body.count("DESCRIPTION:") == 1
+    pending = unfolded(world.body("pend@example.com"))
+    assert "- Someone <ME@EXAMPLE.COM> (not answered)" in pending
+    assert "- Someone <client@example.com> (accepted)" in pending
+    # The event's own properties stay ahead of its alarm, and the alarm keeps no attendee.
+    assert pending.index("DESCRIPTION:") < pending.index("STATUS:TENTATIVE") \
+        < pending.index("BEGIN:VALARM")
+    assert "DESCRIPTION" not in unfolded(world.body("day@example.com"))
+
+
+def test_html_description_is_made_plain_and_a_bare_link_survives(world):
+    world.text = feed(vevent("html@example.com", ":20261110T130000Z", "SUMMARY:Booked",
+                             "DESCRIPTION:<b>Booked by</b>\\nAnn\\, B<br>https://x.example",
+                             "X-ALT-DESC;FMTTYPE=text/html:<html>Booked</html>",
+                             "X-MOZ-GOOGLE-HTML-DESCRIPTION:true", end=":20261110T140000Z"),
+                      vevent("outlook@example.com", ":20261110T150000Z", "SUMMARY:Webinar",
+                             "DESCRIPTION:Cancel here <https://events.example/cancel>",
+                             end=":20261110T160000Z"))
+    world.run()
+    html = unfolded(world.body("html@example.com"))
+    assert "DESCRIPTION:Booked by\\nAnn\\, B\\nhttps://x.example\r\n" in html
+    assert "X-ALT-DESC" not in html and "X-MOZ-GOOGLE-HTML" not in html
+    assert "DESCRIPTION:Cancel here <https://events.example/cancel>\r\n" in \
+        unfolded(world.body("outlook@example.com"))
 
 
 def test_pending_invite_is_marked_tentative_once(world):
@@ -150,7 +181,7 @@ def test_pending_invite_is_marked_tentative_once(world):
     assert "SUMMARY:(?) Intro call" in body
     assert body.count("STATUS:") == 1 and "STATUS:TENTATIVE" in body
     assert "STATUS:CONFIRMED" not in body
-    assert "<p>Hello <b>client</b></p>" in body  # the description is carried untouched
+    assert "Hello client\\n\\nSee you\r\n" in body  # the description, made plain
     assert "(?)" not in unfolded(world.body("acc@example.com"))
     assert "STATUS:CONFIRMED" in unfolded(world.body("acc@example.com"))
 
@@ -172,7 +203,7 @@ def test_lines_are_folded_at_75_octets_and_multibyte_text_survives(world):
     lines = body.split("\r\n")
     assert max(len(line.encode()) for line in lines) <= 75
     assert any(line.startswith(" ") for line in lines), "nothing was folded"
-    assert f"DESCRIPTION:{LONG}" in unfolded(body)
+    assert LONG.strip() in unfolded(body)
 
 
 def test_second_run_writes_nothing(world):

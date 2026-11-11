@@ -69,11 +69,13 @@
    the journal note's reflection is theirs:
      -> {"type":"brief.edit", part, text}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
-   and picks the mail to show first, by number only, cached on the set of mail:
+   and reads the mail the morning job rated Important (mail_rank.py):
      -> {"type":"work"}  (after a day.read whose commit count moved)
      <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, error?}
      -> {"type":"mail.rank"}
-     <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], error?}
+     <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], picks:[{date, from, subject,
+        account, personal, urgent, body, score}, ...], at, error?}
+        the morning job's Important mail still unread, best first; the page asks no model
    The direction (dawn, with the day's quote) sits under the greeting; the
    reflection (dusk) above the journal form. Model text is textContent too.
 
@@ -150,8 +152,9 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let send = null;
 let last = null;
-// mail.ranked's keys: the mail the local model would show first.
+// mail.ranked's keys and rows: the unread mail the morning job rated Important.
 let important = [];
+let importantRows = [];
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
 let speaking = false; // the box is talking: the music button is a stop square
@@ -641,11 +644,14 @@ function renderMail(mail) {
     .slice(0, MAIL_ROWS);
   const cut = overnightCutoff();
   const key = (m) => `${m.date}|${m.from}|${m.subject}`;
-  // The model's picks first, in its order; then, within "since last night" and
+  // A pick older than the newest rows (a deep run found it) is shown all the same.
+  const listed = new Set(rows.map(key));
+  rows.push(...importantRows.filter((p) => !listed.has(key(p))));
+  // The job's picks first, in its order, unless opened since; then, within "since last night" and
   // "earlier", unread before read, then by personal (a person writing to you 2, a
   // group thread 1, a list or robot 0) plus one if urgent: an urgent letter, then a
   // letter or an urgent thread.
-  const rank = (m) => { const i = important.indexOf(key(m)); return i < 0 ? Infinity : i; };
+  const rank = (m) => { const i = m.read ? -1 : important.indexOf(key(m)); return i < 0 ? Infinity : i; };
   const fresh = (m) => (m.date && new Date(m.date) >= cut ? 0 : 1);
   const weight = (m) => (m.personal ?? 1) + (m.urgent ? 1 : 0);
   rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y))
@@ -1464,6 +1470,7 @@ export function workRead(value) {
 export function mailRanked(value) {
   if (value.error) console.warn("morning: mail not ranked:", value.error);
   important = value.keys || [];
+  importantRows = value.picks || [];
   if (last) renderMail(last.mail);
 }
 

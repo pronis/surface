@@ -536,8 +536,10 @@ JOBS_VIEW = {
          "folder": "~/meetings",
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
-        # A job that declares a model gets the tier picker (jobs.py's `model`).
+        # A job that declares a model gets the tier picker (jobs.py's `model`), and one
+        # that names a count the count line, here not set on this box (jobs.py's `count`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
+         "count": "",
          "min_interval": "7d", "start": "17:00", "priority": 0, "status": "",
          "at": None, "ran_at": None, "model": "sonnet",
          "description": "Weekly, finds events worth your time."},
@@ -635,7 +637,7 @@ MORNING_VIEW = {
     "mail": {"profile": True, "accounts": [
         {"name": "ada@one.example", "offline": True, "synced": _ago(0), "messages": [
             {"from": "Grace", "subject": "Compiler notes", "date": _ago(1), "read": False},
-            {"from": "Linus", "subject": "Old thread", "date": _ago(72), "read": True},
+            {"from": "Linus", "subject": "Old thread", "date": _ago(72), "read": False},
         ]},
         {"name": "ada@two.example", "offline": True, "synced": _ago(0), "messages": [
             {"from": "<b>Mallory</b>", "subject": "<img src=x onerror=alert(1)>",
@@ -4507,6 +4509,19 @@ def main() -> int:
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_folder, 5)
         if jobs_frames[-1].get("change") != want_folder:
             return fail(f"setting a folder sent no jobs.save: {jobs_frames[-1]}")
+        # The count line likewise: a number leaves as a number, an emptied box as "".
+        counts = cdp.evaluate("[...document.querySelectorAll('#jobs-list input.job-count')]"
+                              ".map(i => [i.closest('.job').querySelector('b').textContent,"
+                              " i.value, i.placeholder])")
+        if counts != [["prospect-event", "", "30"]]:
+            return fail(f"the count line is not on prospect-event alone, empty: {counts}")
+        for typed, want in (("400", 400), ("", "")):
+            cdp.evaluate("((v) => { const i = document.querySelector('#jobs-list input.job-count');"
+                         " i.value = v; i.dispatchEvent(new Event('change')); })(" + json.dumps(typed) + ")")
+            want_count = {"job": "prospect-event", "count": want}
+            until(lambda w=want_count: jobs_frames[-1].get("change"), lambda c, w=want_count: c == w, 5)
+            if jobs_frames[-1].get("change") != want_count:
+                return fail(f"setting the count to {typed!r} sent no jobs.save: {jobs_frames[-1]}")
         # Graded by eye: the start field's place beside the interval is layout, not text.
         # The panel sits on one page only: open each in turn until it has a box.
         box = cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');
@@ -6200,6 +6215,22 @@ def main() -> int:
             return fail(f"the mail panel did not list the fixture's mail: {dawn}")
         if dawn["injected"]:
             return fail(f"a sender's markup was rendered as HTML: {dawn}")
+        # A pick a deep run found below the newest rows is listed under Important all the
+        # same; a ranked mail opened since (read) is not. Put back as the fake answered
+        # after, so the legs below see the fixture.
+        deep = until(lambda: cdp.evaluate(
+            "import('./morning.js').then((m) => { const k = (p) => `${p.date}|${p.from}|${p.subject}`;"
+            " const old = {date: '2026-09-01T08:00:00+00:00', from: 'Deep Pick',"
+            "  subject: 'from a deep run', account: 'me@example.com', body: 'x'};"
+            " const read = {...old, from: 'Read Pick', read: true};"
+            " m.mailRanked({keys: [k(read), k(old)], picks: [read, old]});"
+            " const rows = [...document.querySelectorAll("
+            "  '#mail-list .mail-section, #mail-list .mail-from')].map((e) => e.textContent);"
+            " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
+            " m.mailRanked({keys: [k(linus)]}); return rows; })"),
+            lambda v: isinstance(v, list) and "Deep Pick" in v, 5)
+        if not isinstance(deep, list) or deep[:3] != ["Important", "Deep Pick", "Since last night"]:
+            return fail(f"a pick below the newest rows was not listed alone under Important: {deep}")
         if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
             return fail(f"the ring does not fill its stage, the stage holds a void, the block"
                         f" is off centre, or the handles or the quote overlap: {dawn['fit']}")

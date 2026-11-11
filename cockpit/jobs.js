@@ -9,9 +9,10 @@
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
         a job's `description` ("" when the manifest has none) is the hover help on its name
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
-     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?|folder?}}
+     -> {"type":"jobs.save","change":{job, enabled?|gates?|min_interval?|start?|priority?|model?|folder?|count?}}
         `model` is one of jobs.read's `tiers`, offered only on a job whose `model` is not null
         `folder` is a path ("" clears it), offered only on a job whose `folder` is not null
+        `count` is a whole number ("" clears it), offered only on a job whose `count` is not null
         a job's `running` ({run, since, pid} or null) is set while its child process is alive
      -> {"type":"jobs.save","change":{order:[every job id, first runs first]}}
      -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
@@ -145,6 +146,7 @@ function jobRow(job, gates, tiers, index, ids) {
   row.append(head);
   row.append(chips);
   if (job.folder != null) row.append(folderLine(job));
+  if (job.count != null) row.append(countLine(job));
   if (job.config) row.append(focusLine(job.config));
   return row;
 }
@@ -244,6 +246,18 @@ function folderLine(job) {
       placeholder: "not set on this machine: the job does nothing",
       title: "the folder this job works on, on this machine only: ~/Documents/meetings" },
     (v) => save({ job: job.id, folder: v })));
+  return line;
+}
+
+// How many messages of each inbox the job reads, for this machine only: raised for
+// one deep Run now, then cleared back to the job's own default.
+function countLine(job) {
+  const line = node("div", "job-gates");
+  line.append(node("span", "job-floor", "reads"),
+    field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
+      placeholder: "30", title: "the newest messages of each inbox it reads; empty is its default, 30" },
+    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })),
+    node("span", "job-floor", "per inbox"));
   return line;
 }
 

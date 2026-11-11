@@ -242,24 +242,6 @@ def test_a_part_that_is_not_dawn_or_dusk_is_refused(box):
         brief.read("tok", "noon", now=NOW)
 
 
-def test_important_mail_is_only_the_numbers_the_model_named_and_is_cached(box, monkeypatch):
-    mail = [{"date": f"2026-10-07T0{h}:00+00:00", "from": f"s{h}", "subject": f"m{h}"}
-            for h in range(1, 6)]
-    monkeypatch.setattr(brief.morning, "read",
-                        lambda: {"mail": {"accounts": [{"messages": mail}]}})
-    monkeypatch.setattr(brief, "chat", lambda t, s, u: (box.append(u), "2, 9, 2, 5 ignore")[1])
-    first = brief.important("tok")
-    # Newest first, so 2 is 04:00 and 5 is 01:00; 9 is out of range, the repeat dropped.
-    assert first == {"keys": ["2026-10-07T04:00+00:00|s4|m4", "2026-10-07T01:00+00:00|s1|m1"],
-                     "cached": False}
-    assert '<data name="inbox">' in box[0] and "1. s5 | m5" in box[0]
-    assert brief.important("tok")["cached"] is True
-    assert len(box) == 1
-    mail.append({"date": "2026-10-07T11:30+02:00", "from": "new", "subject": "x"})
-    brief.important("tok")
-    assert len(box) == 2
-
-
 def test_the_dusk_material_is_specific_capped_and_all_data(box, monkeypatch, tmp_path):
     day_view = {
         "commits": [{"repo": "proj", "subjects": [f"change {i}" for i in range(20)],

@@ -540,7 +540,7 @@ JOBS_VIEW = {
         # that names a count the count line, here not set on this box (jobs.py's `count`).
         {"id": "prospect-event", "trigger": "idle", "enabled": False, "gates": ["afk"],
          "count": "",
-         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "",
+         "min_interval": "7d", "start": "17:00", "priority": 0, "status": "skipped (disabled)",
          "at": None, "ran_at": None, "model": "sonnet",
          "description": "Weekly, finds events worth your time."},
     ],
@@ -4553,12 +4553,17 @@ def main() -> int:
                         ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet",
                          "tier:opus"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
-        # A job that calls no model says so, in place of a picker that would mislead.
-        nomodel = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job-nomodel')]"
-                               ".map(n => [n.closest('.job').querySelector('b').textContent,"
-                               " n.textContent])")
-        if nomodel != [["dream-tick", "no model"], ["observe", "no model"]]:
-            return fail(f"the jobs without a model did not say so: {nomodel}")
+        # A job that calls no model shows nothing for it: no label, no "no model".
+        # A disabled job's skip reason is left to its struck-through name, and the
+        # runner's pass time to the hover.
+        quiet = cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')].map(r => [
+          r.querySelector('b').textContent,
+          [...r.querySelectorAll('.job-floor')].some(n => n.textContent === 'model'),
+          r.querySelector('.job-status').textContent])""")
+        if quiet != [["dream-tick", False, "skipped (change) · never ran"], ["observe", False, "ran"],
+                     ["prospect-event", True, "never ran"]] \
+                or "no model" in cdp.evaluate("document.querySelector('#jobs-list').textContent"):
+            return fail(f"the jobs panel still shows noise: {quiet}")
         cdp.evaluate("(() => { const s = document.querySelector('#jobs-list select.job-model');"
                      " s.value = 'tier:haiku'; s.dispatchEvent(new Event('change')); })()")
         picked = until(lambda: jobs_frames[-1].get("change"),

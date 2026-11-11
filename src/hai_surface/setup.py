@@ -137,19 +137,20 @@ async def choose_other(value: object, argv: list[str] | None = None,
 
 
 async def choose_companions(value: object, argv: list[str] | None = None,
-                            answers: list[str] | None = None) -> dict:
+                            answers: list[str] | None = None, *, add: bool = False) -> dict:
     """Store the companion apps the owner ticked, and answer with the check re-run.
 
     Only the ids are stored here: `companions.sh` installs them, which the card
     starts in a terminal tab once this reply carries `companions_chosen`. An
-    empty list is a full answer (none)."""
+    empty list is a full answer (none). `add` keeps the apps already ticked: a
+    terminal tab missing its program ticks that one app alone."""
     if (not isinstance(value, list) or len(value) > COMPANIONS_MAX
             or not all(isinstance(i, str) and COMPANION_ID.fullmatch(i) for i in value)):
         raise SetupError("setup.companions needs a short list of companion ids")
     base = argv or command(env="HAI_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
     try:
         # One argv element, never a shell: the ids were matched above.
-        await _json([*base, "choose", ",".join(value)])
+        await _json([*base, "add" if add else "choose", ",".join(value)])
     except SetupError as exc:
         state = await read(answers)
         state["apply_error"] = str(exc)

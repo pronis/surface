@@ -856,6 +856,21 @@
       if (msg.error) {
         tab.term?.writeln(`\r\n\x1b[31m${msg.error}\x1b[0m`);
         if (tab === activeTab) say(msg.error, true);
+        // A launcher whose program a companion app installs (omp): offer it here,
+        // through the setup card's own install flow, which opens the companions tab.
+        if (msg.install && tab.host && !tab.host.querySelector(".term-install")) {
+          const offer = document.createElement("button");
+          offer.type = "button";
+          offer.className = "term-install";
+          offer.textContent = `Install ${msg.install}`;
+          offer.title = `Download ${msg.install} into ~/.local/bin and open it again from its launcher`;
+          offer.onclick = () => {
+            window.installCompanion?.(msg.install);
+            offer.disabled = true;
+            offer.textContent = "installing in the companions tab";
+          };
+          tab.host.append(offer);
+        }
       }
     };
     // The gateway restarts under an open page — git_sync restarts

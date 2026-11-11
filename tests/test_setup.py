@@ -313,6 +313,16 @@ def test_choose_companions_stores_then_rereads_the_check(tmp_path):
     assert json.loads(seen.read_text()) == ["choose", "obsidian,signal-desktop"]
 
 
+def test_a_tab_missing_its_program_adds_that_app_to_the_ticked_ones(tmp_path):
+    seen = tmp_path / "argv"
+    stand_in = [sys.executable, "-c",
+                f"import json, pathlib, sys; pathlib.Path({str(seen)!r})"
+                f".write_text(json.dumps(sys.argv[1:])); print('{{}}')"]
+    state = asyncio.run(setup.choose_companions(["omp"], stand_in, ANSWERS, add=True))
+    assert state["companions_chosen"] == ["omp"]
+    assert json.loads(seen.read_text()) == ["add", "omp"]
+
+
 def test_choose_companions_none_is_a_full_answer():
     state = asyncio.run(setup.choose_companions([], STORES_IDS, ANSWERS))
     assert state["companions_chosen"] == []

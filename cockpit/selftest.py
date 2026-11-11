@@ -271,6 +271,11 @@ setup_apply_frames: list[dict] = []
 setup_messages_frames: list[dict] = []
 # Every {type:"setup.other"} the page sends: "Do you already have a Matrix account?" (B11).
 setup_other_frames: list[dict] = []
+# Every {type:"setup.companions"} the page sends: a terminal tab's Install button among them.
+setup_companions_frames: list[dict] = []
+#: While on, the fake gateway refuses an `omp` launch as hai-surface does on a box
+#: without omp (tmux._create_session), naming the companion that installs it.
+OMP_MISSING = {"on": False}
 #: Set once the owner has chosen their own server: the check then asks the Matrix-account
 #: question, and `other` carries the answer once given (setup_state._messages).
 SETUP_OWN = {"on": False, "other": None}
@@ -1498,6 +1503,11 @@ class Handler(BaseHTTPRequestHandler):
                          "value": {**SETUP_VIEW, "chosen": message.get("choice")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "setup.companions":
+                setup_companions_frames.append(message)
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "setup.other":
                 setup_other_frames.append(message)
                 SETUP_OWN["other"] = message.get("choice") == "yes"
@@ -1931,6 +1941,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if isinstance(msg.get("launch"), str):
                 key = msg["launch"]
+                if key == "omp" and OMP_MISSING["on"]:
+                    send_frame(self.connection, json.dumps({
+                        "error": "could not start omp: omp is not installed on this computer",
+                        "install": "omp",
+                    }).encode(), mask=False)
+                    continue
                 with TERMINAL_LOCK:
                     taken = {s["name"] for s in TERMINAL_STATE}
                     n = 1
@@ -8296,6 +8312,28 @@ def main() -> int:
                 if jumped != 1 or any("launch" in m for m in TERMINAL_LAUNCH_MSGS):
                     return fail(f"the ↗ launched again or selected no tab: "
                                 f"{TERMINAL_LAUNCH_MSGS}, active {jumped}")
+                # A box without omp: its launcher's tab offers the companion install,
+                # one real press on the offer ticks omp without unticking the rest.
+                OMP_MISSING["on"] = True
+                del setup_companions_frames[:]
+                cdp.evaluate("window.__tabBeforeOmp = document.querySelector('#terminal-tabs .active')")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
+                             ".find(b => b.textContent.trim() === 'omp')?.click()")
+                offer = until(lambda: cdp.evaluate(
+                    "(() => { const b = [...document.querySelectorAll('.term-tab:not([hidden]) .term-install')][0];"
+                    " if (!b) return null; const r = b.getBoundingClientRect();"
+                    " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, text: b.textContent, hit: document.elementFromPoint(x, y) === b}; })()"),
+                    lambda v: bool(v and v["hit"]), 5)
+                OMP_MISSING["on"] = False
+                if not offer or not offer["hit"] or offer["text"] != "Install omp":
+                    return fail(f"a tab refused for a missing omp offered no install: {offer}")
+                cdp.click(offer["x"], offer["y"])
+                asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
+                if asked != [{"type": "setup.companions", "ids": ["omp"], "add": True}]:
+                    return fail(f"the Install button did not add omp to the ticked apps: {asked}")
+                # Back to the resumed tab: the refused omp tab has no session to save.
+                cdp.evaluate("window.__tabBeforeOmp.click()")
                 # Save, left of stop, marks the conversation in the shown tab; the
                 # past session's row gets its star, and the saved filter asks for it.
                 saving_before = until(lambda: cdp.evaluate(SAVE_STATE),

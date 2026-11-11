@@ -20,7 +20,17 @@ from hai_surface.terminals.table import TerminalError
 logger = logging.getLogger(__name__)
 
 # Where the owner's own tools live, prepended to the child's PATH.
-USER_BIN = (Path.home() / ".bun" / "bin", Path.home() / ".local" / "bin")
+# omp alone has been installed by bun, a mise shim and npm on different boxes.
+USER_BIN = (
+    Path.home() / ".bun" / "bin",
+    Path.home() / ".local" / "bin",
+    Path.home() / ".local" / "share" / "mise" / "shims",
+    Path.home() / ".npm-global" / "bin",
+)
+
+#: Launcher programs a hai-os companion app (machine/install/companions.py) installs,
+#: by the companion id that installs them; a tab missing one offers the install.
+COMPANION_PROGRAMS = {"omp"}
 
 # Our own tmux server, never the owner's interactive one: every session this
 # module creates lives behind this socket name, under this config, so a
@@ -583,8 +593,10 @@ def _create_session(
     # empty window with no message (omp-hai on a second box, 2026-11-11).
     program = spec["argv"][0]
     if shutil.which(program, path=own["PATH"]) is None:
+        name = Path(program).name
         raise TerminalError(
-            f"{program} is not installed on this computer (searched {own['PATH']})"
+            f"{program} is not installed on this computer (searched {own['PATH']})",
+            install=name if name in COMPANION_PROGRAMS else None,
         )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
     result = _tmux(

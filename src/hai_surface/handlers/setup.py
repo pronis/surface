@@ -71,7 +71,8 @@ async def on_setup_companions(
     # The companion apps ticked on the setup card; installing them runs
     # downloads on this box, so the cockpit's alone, like the rest.
     await gw.private_async(connection, "setup.read",
-                             lambda: choose_companions(gw, client, message.get("ids")))
+                             lambda: choose_companions(gw, client, message.get("ids"),
+                                                       add=message.get("add") is True))
 
 
 async def read_state() -> dict:
@@ -113,5 +114,5 @@ async def choose_other(gw, client: _Client, value: object) -> dict:
     return await with_boxes(await setup.choose_other(value))
 
 
-async def choose_companions(gw, client: _Client, value: object) -> dict:
-    return await with_boxes(await setup.choose_companions(value))
+async def choose_companions(gw, client: _Client, value: object, *, add: bool = False) -> dict:
+    return await with_boxes(await setup.choose_companions(value, add=add))

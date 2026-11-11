@@ -125,7 +125,7 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
 
     # systemd hands the service a system-only PATH, and `~/.bun/bin/omp` is a
     # bun script: without its interpreter's directory it dies at the shebang.
-    assert env["PATH"].split(os.pathsep)[:2] == [str(d) for d in terminal_tmux.USER_BIN]
+    assert env["PATH"].split(os.pathsep)[:len(terminal_tmux.USER_BIN)] == [str(d) for d in terminal_tmux.USER_BIN]
     assert os.environ["PATH"].split(os.pathsep)[0] in env["PATH"].split(os.pathsep)
 
     conn.hang_up()

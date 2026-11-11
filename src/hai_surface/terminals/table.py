@@ -15,7 +15,14 @@ DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent.parent / "terminal
 
 
 class TerminalError(RuntimeError):
-    """The launcher table cannot be used as given."""
+    """The launcher table cannot be used as given.
+
+    `install` names the hai-os companion app that would provide a missing
+    program, so the tab can offer to install it."""
+
+    def __init__(self, message: str, install: str | None = None) -> None:
+        super().__init__(message)
+        self.install = install
 
 
 #: A custom terminal's own key: lowercase, short, no path or shell characters

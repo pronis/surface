@@ -155,6 +155,9 @@ useLink(createLink({
 // The terminal heading's self-compact switch and number (terminal.js), a classic
 // script with no socket of its own; the answer comes back as `hai:compact`.
 window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
+// A terminal tab whose program is missing (terminal.js) ticks the companion app that
+// installs it; the `setup.read` answer opens the companions tab (setup.js).
+window.installCompanion = (id) => link.send({ type: "setup.companions", ids: [id], add: true });
 
 function handle(ev) {
   switch (ev.type) {

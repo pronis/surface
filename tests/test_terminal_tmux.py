@@ -57,9 +57,36 @@ def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
     program not installed here opened as an empty tab with no message (omp-hai
     on a second box, 2026-11-11). The launch is refused, naming the program."""
     spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "hai"]}
-    with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed"):
+    with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed") as err:
         terminal_tmux._create_session("hai-cat-1", spec, "token", "/tmp", 80, 24, key="cat")
+    assert err.value.install is None
     assert "hai-cat-1" not in terminal_tmux._list_sessions()
+
+
+async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, monkeypatch):
+    """omp is a hai-os companion app, so the refusal frame names it for the tab's
+    Install button; the program is looked for in every USER_BIN directory."""
+    monkeypatch.setattr(terminal_tmux, "USER_BIN", (tmp_path / "nothing-here",))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    table["omp"] = {**table["cat"], "argv": ["omp", "--profile", "hai"]}
+    conn = FakeConnection({"launch": "omp", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    refused = await conn.wait_for("error")
+    assert refused["install"] == "omp"
+    assert "omp is not installed" in refused["error"]
+    conn.hang_up()
+    await served
+    # Found once it sits in a directory the tabs search (a mise shim on a second box).
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    (shims / "omp").write_text("#!/bin/sh\nsleep 5\n")
+    (shims / "omp").chmod(0o755)
+    monkeypatch.setattr(terminal_tmux, "USER_BIN", (shims,))
+    conn = FakeConnection({"launch": "omp", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for("started")
+    conn.hang_up()
+    await served
 
 
 async def test_a_session_carries_the_title_and_state_its_agent_set(table):

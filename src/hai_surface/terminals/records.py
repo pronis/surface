@@ -273,7 +273,7 @@ def launch_session(
             key=key, dream_toml=dream_toml, extra=extra, prefill=prefill, task=task,
         )
     except TerminalError as exc:
-        raise TerminalError(f"could not start {key}: {exc}") from exc
+        raise TerminalError(f"could not start {key}: {exc}", install=exc.install) from exc
     _remember(name, record)
     if on_launch:
         on_launch(key)

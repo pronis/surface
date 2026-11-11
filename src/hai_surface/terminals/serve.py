@@ -502,7 +502,10 @@ async def serve(
                         prefill=prefill if accepted and key in records.OMP_KEYS and not msg.get("resume") else None,
                     )
                 except TerminalError as exc:
-                    await connection.send(json.dumps({"error": str(exc)}))
+                    frame = {"error": str(exc)}
+                    if exc.install:
+                        frame["install"] = exc.install
+                    await connection.send(json.dumps(frame))
                     continue
                 attachment = Attachment(name, cols, rows)
                 attached = name

@@ -245,6 +245,17 @@ def test_the_local_request_names_its_caller_as_the_task(monkeypatch):
     assert posted.headers[0][llm.TASK_HEADER] == "inbox"
 
 
+def test_a_call_inside_a_scheduled_job_is_marked_background(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setenv(llm.RUNNER_JOB_ENV, "morning-brief")
+    posted = Posted(monkeypatch)
+    complete(parent="inbox")
+    assert posted.headers[0][llm.PRIORITY_HEADER] == "background"
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV)
+    complete(parent="inbox")
+    assert llm.PRIORITY_HEADER not in posted.headers[1]
+
+
 def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     choices.write_pick("morning", "tier:haiku")

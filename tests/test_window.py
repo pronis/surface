@@ -354,16 +354,16 @@ def test_a_dock_asking_for_the_screen_is_capped():
     assert hai_window.dock_height(280, 4000) == 180 + hai_window.DOCK_MAX
 
 
-def test_fullscreen_zoom_scales_by_the_tighter_axis():
-    # 1280x800 on 1920x1200 is the same shape: exactly 1.5 both ways.
-    assert hai_window.fullscreen_zoom((1280, 800), (1920, 1200)) == 1.5
-    # A wider window is bounded by width, so nothing is cut off the right.
-    assert hai_window.fullscreen_zoom((1600, 800), (1920, 1200)) == 1.2
+def test_comfortable_zoom_holds_the_target_width():
+    w = hai_window.DASHBOARD_TARGET_WIDTH
+    assert hai_window.comfortable_zoom(w) == 1.0
+    assert hai_window.comfortable_zoom(int(w * 1.5)) == 1.5
 
 
-def test_fullscreen_zoom_never_shrinks_and_survives_an_unmapped_window():
-    assert hai_window.fullscreen_zoom((2000, 1300), (1920, 1200)) == 1.0
-    assert hai_window.fullscreen_zoom((0, 0), (1920, 1200)) == 1.0
+def test_comfortable_zoom_never_shrinks_overzooms_or_divides_by_zero():
+    assert hai_window.comfortable_zoom(480) == 1.0
+    assert hai_window.comfortable_zoom(10_000) == hai_window.DASHBOARD_MAX_ZOOM
+    assert hai_window.comfortable_zoom(0) == 1.0
 
 
 def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():

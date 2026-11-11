@@ -25,8 +25,8 @@ from shared import (
     anchored,
     beside,
     coalesced,
+    comfortable_zoom,
     dock_height,
-    fullscreen_zoom,
     mini_size,
     write_window_size,
 )
@@ -297,6 +297,7 @@ class Placement:
             # The next open grows to what was dragged, not to the startup size.
             self.args.dashboard_size = self.ui["size"]
             self.persist_size_soon(self.ui["size"])
+            self.zoom(event.width)
         # The cards are anchored to the orb, not to the screen: dragging the
         # orb across the desktop carries whatever is waiting beside it, rather
         # than leaving it standing where the orb used to be. Every pixel of the
@@ -349,6 +350,13 @@ class Placement:
         # leave an invisible window with no way back.
         self.swap["timer"] = GLib.timeout_add(ms, self.unblank)
 
+    def zoom(self, width):
+        """The cockpit, and every Cinny view with it, at `comfortable_zoom(width)`."""
+        level = comfortable_zoom(width)
+        self.cockpit_view.set_zoom_level(level)
+        for v in self.cinny["views"].values():
+            v.set_zoom_level(level)
+
     def set_full(self, on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""
         if on == self.ui["full"]:
@@ -356,18 +364,13 @@ class Placement:
         self.ui["full"] = on
         if on:
             monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
-            geometry = monitor.get_geometry()
-            self.cockpit_view.set_zoom_level(
-                fullscreen_zoom(self.win.get_size(), (geometry.width, geometry.height))
-            )
+            self.zoom(monitor.get_geometry().width)
             self.unpin()  # the screen's size is past the pinned maximum
             self.win.fullscreen()
         else:
-            self.cockpit_view.set_zoom_level(1.0)
+            self.zoom(self.args.dashboard_size[0])
             self.win.unfullscreen()
             self.pin(self.ui["size"])
-        for v in self.cinny["views"].values():
-            v.set_zoom_level(self.cockpit_view.get_zoom_level())
 
     def fit_orb(self, was):
         """The closed window takes the small or the normal size after `small()` changed."""

@@ -112,7 +112,9 @@ argv = [
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_hook.js",
   "--hook=~/Documents/GitHub/hai-os/machine/policy/omp_state_hook.js",
   "--profile", "hai",
-  "--model", "hai/hai-local",
+  # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
+  # owner's, before this box's own llama-server (hai-context, D.120).
+  "--model", "hai/any-local",
   # ~9.7k tokens of a 32k window went to omp's startup prompt; these cut it to
   # ~5.7k (measured 2026-10-20), dropping task, eval, todo, find and web tools.
   "--no-skills", "--no-lsp", "--no-rules",

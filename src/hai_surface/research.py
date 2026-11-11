@@ -53,6 +53,8 @@ TIMEOUT_S = 600.0
 #: but inside that wait is not killed from here.
 PER_SOURCE_S = 240.0
 MODEL_TIMEOUT_ENV = "HAI_RESEARCH_MODEL_TIMEOUT_S"
+#: hai-research's `synth.MODEL_ENV`: the model its calls name; unset, this box's own card.
+MODEL_ENV = "HAI_RESEARCH_MODEL"
 #: The places hai-research's `--where` knows, and the one it searches when the
 #: asker does not say (the CLI's own default too). `vault` is the owner's private
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
@@ -103,7 +105,7 @@ def command(repo_root: Path | None = None) -> list[str]:
     return _resolve("HAI_RESEARCH_CLI", DEFAULT_COMMAND, repo_root)
 
 
-async def _invoke(argv: list[str], timeout: float) -> dict:
+async def _invoke(argv: list[str], timeout: float, env: dict[str, str] | None = None) -> dict:
     """Run one subcommand, parse its one JSON object, or raise `ResearchError`."""
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -112,6 +114,7 @@ async def _invoke(argv: list[str], timeout: float) -> dict:
             stderr=asyncio.subprocess.PIPE,
             # Its own session, so a stop reaches the agents and model calls it started.
             start_new_session=True,
+            env=env,
         )
     except FileNotFoundError as exc:
         raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
@@ -164,13 +167,14 @@ async def run(
     where: Sequence[str] | None = DEFAULT_WHERE,
     selection: str | None = None,
     depth: str | None = None,
+    model: str | None = None,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
     Whether the question is one this should even be spawned for is the
     gateway's call (`MAX_QUESTION` and `MAX_SOURCES`, checked before a run
     starts, not here) — this function's job is only to run the CLI and hand
-    back what it says.
+    back what it says. ``model``, when given, is the one every model call names.
     """
     # One pass per place, plus one model call for the presentation step; an
     # extended run reads the web once per angle, and one more call splits them.
@@ -193,4 +197,5 @@ async def run(
         tail += ["--depth", depth]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
-    return await _invoke([*(argv or command()), *tail], bound)
+    env = {**os.environ, MODEL_ENV: model} if model else None
+    return await _invoke([*(argv or command()), *tail], bound, env)

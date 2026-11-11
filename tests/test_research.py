@@ -109,7 +109,7 @@ async def test_an_extended_run_hands_its_depth_to_the_cli():
 async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     bounds = []
 
-    async def invoke(argv, timeout):
+    async def invoke(argv, timeout, env=None):
         bounds.append(timeout)
         return {}
 
@@ -131,7 +131,7 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
 async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
     bounds = []
 
-    async def invoke(argv, timeout):
+    async def invoke(argv, timeout, env=None):
         bounds.append(timeout)
         return {}
 
@@ -504,3 +504,29 @@ async def test_a_failed_vault_run_leaks_no_error_text(multi, tmp_path, monkeypat
         toast = await asyncio.wait_for(next_named(other, "notification"), 2)
         assert toast["value"]["summary"] == "Private research failed"
         assert "SECRET" not in toast["value"]["body"]
+
+
+@pytest.mark.parametrize(("pick", "model"), [
+    ("shared/hai/Qwen3.6-35B-A3B", "shared/hai/Qwen3.6-35B-A3B"),
+    ("box/tiiny/Qwen/Qwen3.6-35B-A3B", "box/tiiny/Qwen/Qwen3.6-35B-A3B"),
+    ("", None),  # this box's own model: the CLI's own default
+])
+async def test_a_research_run_uses_the_model_the_owner_picked(
+    running, tmp_path, monkeypatch, pick, model
+):
+    # A friend picked the owner's shared model, and his research still asked his own card
+    # for every step, each of which timed out (2026-11-11).
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os\n"
+        "print(json.dumps({'model': os.environ.get('HAI_RESEARCH_MODEL')}))\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("HAI_RESEARCH_MODEL", raising=False)
+    gateway, url = running
+    gateway._pick = pick
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "q"}))
+        done = await next_named(ws, "research.done")
+        assert done["value"] == {"model": model}

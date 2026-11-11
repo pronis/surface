@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import coding, research
+from hai_surface import choices, coding, research
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import COCKPIT, GATEWAY, OMP
@@ -248,8 +248,12 @@ async def _run_research(
             await chat_area.note_talk(gw, talk, text)
 
     try:
+        # The header's pick when it is a box's or a friend's model: research then uses it
+        # like the chat does, rather than this computer's own card (2026-11-11).
+        pick = gw._effective_pick()
         result = await research.run(
-            question, sources=sources, where=where, selection=selection, depth=depth
+            question, sources=sources, where=where, selection=selection, depth=depth,
+            model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
         )
     except asyncio.CancelledError:
         await gw.emit(gw.translator.research(False) + [event(

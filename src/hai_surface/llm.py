@@ -27,6 +27,11 @@ LOCAL_MODEL = "hai-local"
 # hai-context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
 TASK_HEADER = "x-hai-task"
+# Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
+# inside one is marked background, and the model's gate holds it behind the owner's own
+# requests and, as `sharing.json` `background_yield` says, guests'.
+RUNNER_JOB_ENV = "HAI_RUNNER_JOB"
+PRIORITY_HEADER = "x-hai-priority"
 
 
 class AskError(RuntimeError):
@@ -87,7 +92,9 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         return str(answer["text"])
     response = httpx.post(
         f"{CONTEXT_URL}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent},
+        headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
+                 **({PRIORITY_HEADER: "background"} if os.environ.get(RUNNER_JOB_ENV, "").strip()
+                    else {})},
         json={
             "model": local or LOCAL_MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],

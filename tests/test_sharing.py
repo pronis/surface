@@ -46,7 +46,7 @@ def file(tmp_path):
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
         "on": False, "policy": "finish", "models": [], "boxes": [], "guests": {},
-        "priority": "strict",
+        "priority": "strict", "background_yield": "everyone",
         "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
         "guest_turn_after": 3, "queue_wait_s": 600}
 
@@ -72,6 +72,15 @@ def test_the_priority_and_the_queue_numbers_are_written_and_read_back(file):
     saved = json.loads(file.read_text())
     assert (saved["priority"], saved["guest_turn_after"], saved["queue_wait_s"]) == ("turns", 5, 120)
     assert sharing.change({"priority": "strict"})["priority"] == "strict"
+
+
+def test_the_background_setting_is_written_read_back_and_unknown_reads_as_everyone(file):
+    assert sharing.normalized(sharing.read())["background_yield"] == "everyone"
+    for choice in ("owner", "nobody", "everyone"):
+        assert sharing.change({"background_yield": choice})["background_yield"] == choice
+        assert json.loads(file.read_text())["background_yield"] == choice
+    file.write_text('{"background_yield": "friends"}')
+    assert sharing.normalized(sharing.read())["background_yield"] == "everyone"
 
 
 def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
@@ -107,6 +116,7 @@ def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
     {"requests_per_login": -1}, {"requests_per_login": 65},
     {"max_tokens": 100, "requests_per_login": 0},
     {"priority": "fair"}, {"priority": True}, {"priority": None},
+    {"background_yield": "friends"}, {"background_yield": True}, {"background_yield": None},
     {"guest_turn_after": 0}, {"guest_turn_after": -2}, {"guest_turn_after": 2.5},
     {"guest_turn_after": "3"}, {"queue_wait_s": 0}, {"queue_wait_s": True},
     {"queue_wait_s": 86_401},

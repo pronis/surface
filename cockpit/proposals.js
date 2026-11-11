@@ -32,7 +32,8 @@ const BUTTONS = {
   applied: [{ action: "keep", label: "Keep" }, { action: "cancel", label: "Cancel", arm: true }],
   pending: [{ action: "approve", label: "Approve" }, { action: "reject", label: "Reject", arm: true }],
 };
-// Only a skill is shared; it publishes to other people, so it asks twice.
+// Only a skill drafted here is shared (one offered from hai-kit is shared already);
+// it publishes to other people, so it asks twice.
 const SHARE = { action: "approve-share", label: "Approve and share", arm: true };
 
 let send = null;
@@ -127,7 +128,7 @@ function card(p, here) {
       node("span", "prop-note", `Made on ${p.host}: only that box can undo or bring it in.`));
   } else {
     const specs = [...(BUTTONS[p.state] || [])];
-    if (p.kind === "skill" && p.state === "pending") specs.splice(1, 0, SHARE);
+    if (p.kind === "skill" && p.state === "pending" && !p.offered) specs.splice(1, 0, SHARE);
     foot.append(...specs.map((spec) => button(p, spec)));
   }
   if (errors.has(p.id)) foot.append(node("span", "prop-error", errors.get(p.id)));

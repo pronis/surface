@@ -784,7 +784,8 @@ MEMORY_VIEW = {
 MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
 #: an applied skill whose diff is long enough to collapse, a pending repo change, an applied page,
-#: an applied skill made on another box (only Keep), and a pending drafted skill (Approve and share). Markup in a title and a diff line proves
+#: an applied skill made on another box (only Keep), a pending drafted skill (Approve and share), and a
+#: pending skill offered from hai-kit (no share: it is shared already). Markup in a title and a diff line proves
 #: they render as text. `PROPOSAL_ACTS` is what the page sent.
 SKILL_DIFF = "\n".join(
     ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
@@ -807,6 +808,10 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
     {"id": "skill-20261012T190000-eeeeeeee", "at": "2026-10-12T19:00:00Z", "host": "box",
      "kind": "skill", "state": "pending", "title": "html-to-md",
      "why": "drafted for: convert HTML", "diff": "+steps\n", "change": {"type": "files"}},
+    {"id": "skill-20261012T200000-ffffffff", "at": "2026-10-12T20:00:00Z", "host": "box",
+     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "hai-kit",
+     "why": "shared through hai-kit", "diff": "+rows\n", "change": {"type": "files"},
+     "offered": "plugins/hai-learned/skills/pdf-tables"},
 ]}
 PROPOSAL_ACTS: list[tuple[str | None, str]] = []
 PROPOSALS_ACTED: set[str | None] = set()
@@ -6751,13 +6756,15 @@ def main() -> int:
             "  .replace(' dl-extra', '+')),"
             " extraShown: [...c.querySelectorAll('.dl-extra')]"
             "  .some((l) => l.checkVisibility())}))"),
-            lambda c: len(c) == 5, 5)
-        if ([c["kind"] for c in cards] != ["skill", "skill", "page", "repo", "skill"]
+            lambda c: len(c) == 6, 5)
+        if ([c["kind"] for c in cards] != ["skill", "skill", "page", "repo", "skill", "skill"]
                 or [c["title"] for c in cards][1:] != ["Skill <b>tea</b>", "A measured number",
-                                                       "Merge hai-coder/run-7", "html-to-md"]
+                                                       "Merge hai-coder/run-7", "html-to-md",
+                                                       "pdf-tables"]
                 or [c["buttons"] for c in cards] != [["Keep"], ["Keep", "Cancel"],
                                                      ["Keep", "Cancel"], ["Approve", "Reject"],
-                                                     ["Approve", "Approve and share", "Reject"]]
+                                                     ["Approve", "Approve and share", "Reject"],
+                                                     ["Approve", "Reject"]]
                 or any(c["injected"] for c in cards)
                 or cards[1].get("review") != "prop-review junk" or "review" in cards[3]
                 or cards[1].get("reviewText")
@@ -6804,8 +6811,8 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#proposals-list .prop-cancel').click()")
         until(lambda: PROPOSAL_ACTS, bool, 5)
         left = until(lambda: cdp.evaluate(
-            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 4, 5)
-        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 4:
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 5, 5)
+        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 5:
             return fail(f"the second click did not cancel the skill: {PROPOSAL_ACTS} {left}")
         # Keep all arms on its first click and keeps every live change on its second.
         cdp.evaluate("document.getElementById('proposals-keep-all').click()")
@@ -6814,8 +6821,8 @@ def main() -> int:
             return fail(f"Keep all acted on its first click: {PROPOSAL_ACTS} {armed!r}")
         cdp.evaluate("document.getElementById('proposals-keep-all').click()")
         left = until(lambda: cdp.evaluate(
-            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 2, 5)
-        if PROPOSAL_ACTS[1:] != [(None, "keep-applied")] or left != 2 or cdp.evaluate(keep_all):
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 3, 5)
+        if PROPOSAL_ACTS[1:] != [(None, "keep-applied")] or left != 3 or cdp.evaluate(keep_all):
             return fail(f"Keep all did not keep the live changes: {PROPOSAL_ACTS} {left}")
         # Approve and share publishes to other people: it arms first, then sends its own verb.
         share = "[...document.querySelectorAll('#proposals-list .prop-btn')]" \
@@ -6826,8 +6833,8 @@ def main() -> int:
             return fail(f"Approve and share acted on its first click: {PROPOSAL_ACTS} {armed!r}")
         cdp.evaluate(f"{share}.click()")
         left = until(lambda: cdp.evaluate(
-            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 1, 5)
-        if PROPOSAL_ACTS[2:] != [("skill-20261012T190000-eeeeeeee", "approve-share")] or left != 1:
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 2, 5)
+        if PROPOSAL_ACTS[2:] != [("skill-20261012T190000-eeeeeeee", "approve-share")] or left != 2:
             return fail(f"Approve and share did not send its verb: {PROPOSAL_ACTS} {left}")
         # The review's file row opens the avatar library's editor on that file.
         cdp.evaluate("document.querySelector('#memory [data-doc=\"soul\"]').click()")

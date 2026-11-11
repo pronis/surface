@@ -781,8 +781,9 @@ MEMORY_VIEW = {
 }
 MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
-#: an applied skill whose diff is long enough to collapse, and a pending repo change. Markup in
-#: a title and a diff line proves they render as text. `PROPOSAL_ACTS` is what the page sent.
+#: an applied skill whose diff is long enough to collapse, a pending repo change, an applied page,
+#: and an applied skill made on another box (only Keep). Markup in a title and a diff line proves
+#: they render as text. `PROPOSAL_ACTS` is what the page sent.
 SKILL_DIFF = "\n".join(
     ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
     + [f"+line {n} <img src=x onerror=alert(1)>" for n in range(48)] + ["-gone"])
@@ -795,8 +796,15 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
      "kind": "skill", "state": "applied", "title": "Skill <b>tea</b>",
      "why": "Learned from two runs.", "diff": SKILL_DIFF, "change": {"type": "files"},
      "review": {"junk": True, "text": "Fifty copies of one <i>line</i>, no instructions."}},
+    {"id": "skill-20261012T080000-dddddddd", "at": "2026-10-12T08:00:00Z", "host": "otherbox",
+     "kind": "skill", "state": "applied", "title": "Skill from the other box",
+     "why": "Drafted there.", "diff": "+x\n", "change": {"type": "files"}},
+    {"id": "page-20261012T100000-cccccccc", "at": "2026-10-12T10:00:00Z", "host": "box",
+     "kind": "page", "state": "applied", "title": "A measured number",
+     "why": "Learned.", "diff": "+n\n", "change": {"type": "page"}},
 ]}
-PROPOSAL_ACTS: list[tuple[str, str]] = []
+PROPOSAL_ACTS: list[tuple[str | None, str]] = []
+PROPOSALS_ACTED: set[str | None] = set()
 #: What the fake gateway answers {type:"brief"} with (brief.py's shape), per
 #: part, and the asks it saw. Markup in every text proves they render as text.
 BRIEF = {
@@ -1670,8 +1678,12 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "proposals.act":
-                PROPOSAL_ACTS.append((message["id"], message["action"]))
-                left = [p for p in PROPOSALS_VIEW["proposals"] if p["id"] != message["id"]]
+                PROPOSAL_ACTS.append((message.get("id"), message["action"]))
+                gone = {message.get("id")} | ({p["id"] for p in PROPOSALS_VIEW["proposals"]
+                                               if p["state"] == "applied"}
+                                              if message["action"] == "keep-applied" else set())
+                PROPOSALS_ACTED.update(gone)
+                left = [p for p in PROPOSALS_VIEW["proposals"] if p["id"] not in PROPOSALS_ACTED]
                 reply = {"type": "CUSTOM", "name": "proposals.listed",
                          "value": {**PROPOSALS_VIEW, "proposals": left}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -2757,6 +2769,7 @@ POWER_STATE = """(() => {
           viewport: document.documentElement.clientWidth,
           text: l.textContent, hidden: l.hidden, armed: b.classList.contains('armed'),
           clipped: l.scrollWidth > l.clientWidth + 1, onTop: hit === l,
+          at: hit && hit !== l ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
           color: getComputedStyle(l).color, fill: getComputedStyle(l).backgroundColor};
 })()"""
 TOASTS_AND_SAY = "[window.__toasts, document.getElementById('dock-say').textContent]"
@@ -6704,18 +6717,24 @@ def main() -> int:
             "  .replace(' dl-extra', '+')),"
             " extraShown: [...c.querySelectorAll('.dl-extra')]"
             "  .some((l) => l.checkVisibility())}))"),
-            lambda c: len(c) == 2, 5)
-        if ([c["kind"] for c in cards] != ["skill", "repo"]
-                or [c["title"] for c in cards] != ["Skill <b>tea</b>", "Merge hai-coder/run-7"]
-                or [c["buttons"] for c in cards] != [["Cancel"], ["Approve", "Reject"]]
+            lambda c: len(c) == 4, 5)
+        if ([c["kind"] for c in cards] != ["skill", "skill", "page", "repo"]
+                or [c["title"] for c in cards][1:] != ["Skill <b>tea</b>", "A measured number",
+                                                       "Merge hai-coder/run-7"]
+                or [c["buttons"] for c in cards] != [["Keep"], ["Keep", "Cancel"],
+                                                     ["Keep", "Cancel"], ["Approve", "Reject"]]
                 or any(c["injected"] for c in cards)
-                or cards[0].get("review") != "prop-review junk" or "review" in cards[1]
-                or cards[0].get("reviewText")
+                or cards[1].get("review") != "prop-review junk" or "review" in cards[3]
+                or cards[1].get("reviewText")
                 != "likely junkFifty copies of one <i>line</i>, no instructions."
-                or cards[0]["classes"][:4] != ["file", "file", "hunk", "add"]
-                or cards[0]["classes"][-1] != "del+" or cards[0]["extraShown"]
-                or cards[1]["classes"] != ["hunk", "del", "add"]):
+                or cards[1]["classes"][:4] != ["file", "file", "hunk", "add"]
+                or cards[1]["classes"][-1] != "del+" or cards[1]["extraShown"]
+                or cards[3]["classes"] != ["hunk", "del", "add"]):
             return fail(f"the proposal cards did not render as specified: {cards}")
+        keep_all = "(() => { const b = document.getElementById('proposals-keep-all');" \
+            " return b.checkVisibility() ? b.textContent : null; })()"
+        if cdp.evaluate(keep_all) != "Keep all 3 live changes":
+            return fail(f"Keep all did not offer the three live changes: {cdp.evaluate(keep_all)!r}")
         cdp.evaluate(
             "(() => { const h = document.querySelector('.prop-head');"
             " const pb = h.closest('.panel-body');"
@@ -6750,9 +6769,19 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#proposals-list .prop-cancel').click()")
         until(lambda: PROPOSAL_ACTS, bool, 5)
         left = until(lambda: cdp.evaluate(
-            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 1, 5)
-        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 1:
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 3, 5)
+        if PROPOSAL_ACTS != [("skill-20261012T090000-aaaaaaaa", "cancel")] or left != 3:
             return fail(f"the second click did not cancel the skill: {PROPOSAL_ACTS} {left}")
+        # Keep all arms on its first click and keeps every live change on its second.
+        cdp.evaluate("document.getElementById('proposals-keep-all').click()")
+        armed = until(lambda: cdp.evaluate(keep_all), lambda t: t and "again" in t, 5)
+        if len(PROPOSAL_ACTS) != 1 or armed != "Keep all 2? Click again":
+            return fail(f"Keep all acted on its first click: {PROPOSAL_ACTS} {armed!r}")
+        cdp.evaluate("document.getElementById('proposals-keep-all').click()")
+        left = until(lambda: cdp.evaluate(
+            "document.querySelectorAll('#proposals-list .prop').length"), lambda n: n == 1, 5)
+        if PROPOSAL_ACTS[1:] != [(None, "keep-applied")] or left != 1 or cdp.evaluate(keep_all):
+            return fail(f"Keep all did not keep the live changes: {PROPOSAL_ACTS} {left}")
         # The review's file row opens the avatar library's editor on that file.
         cdp.evaluate("document.querySelector('#memory [data-doc=\"soul\"]').click()")
         opened = until(lambda: cdp.evaluate(
@@ -6784,7 +6813,7 @@ def main() -> int:
             " reflection_shown: !document.getElementById('reflection').hidden,"
             " direction_shown: !document.getElementById('direction').hidden,"
             " buttons: [...document.querySelectorAll('#reflection button, #direction button,"
-            " #memory-archive, #proposals-list')].filter((b) => b.checkVisibility()).length,"
+            " #memory-archive, #proposals-list, #proposals-foot')].filter((b) => b.checkVisibility()).length,"
             " note: document.getElementById('journal-entry').value,"
             " read_only: document.getElementById('journal-entry').readOnly,"
             " hint: document.getElementById('journal-entry').placeholder,"

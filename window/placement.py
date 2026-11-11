@@ -28,7 +28,10 @@ from shared import (
     comfortable_zoom,
     dock_height,
     mini_size,
+    read_window_zoom,
+    step_zoom,
     write_window_size,
+    write_window_zoom,
 )
 
 
@@ -52,6 +55,7 @@ class Placement:
         self.state_save = {"timer": None}
         self.follow_soon = coalesced(GLib.idle_add, self.follow_fullscreen)
         self.pinned = None  # the size `pin` last published, None while unpinned
+        self.set_zoom = read_window_zoom()  # Ctrl +/-'s level, None for the default
 
     def workarea_x11(self):
         display = Gdk.Display.get_default()
@@ -351,12 +355,26 @@ class Placement:
         self.swap["timer"] = GLib.timeout_add(ms, self.unblank)
 
     def zoom(self, width):
-        """The cockpit, and every Cinny view with it, at `comfortable_zoom` for a
-        window `width` window pixels wide."""
-        level = comfortable_zoom(width, self.css_scale())
+        """The cockpit, and every Cinny view with it, at the zoom the owner set, else at
+        `comfortable_zoom` for a window `width` window pixels wide."""
+        level = self.set_zoom or comfortable_zoom(width, self.css_scale())
         self.cockpit_view.set_zoom_level(level)
         for v in self.cinny["views"].values():
             v.set_zoom_level(level)
+
+    def zoom_by(self, direction):
+        """Ctrl + (1), Ctrl - (-1) or Ctrl 0 (0, back to the default), saved per box."""
+        current = self.cockpit_view.get_zoom_level()
+        self.set_zoom = step_zoom(current, direction) if direction else None
+        try:
+            write_window_zoom(self.set_zoom)
+        except OSError as exc:
+            print(f"hai-window: could not save the zoom: {exc}", file=sys.stderr)
+        if self.ui["full"]:
+            monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
+            self.zoom(monitor.get_geometry().width)
+        else:
+            self.zoom(self.args.dashboard_size[0])
 
     def set_full(self, on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""

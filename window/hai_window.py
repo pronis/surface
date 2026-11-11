@@ -779,6 +779,11 @@ def main(argv=None):
     # levels at once and took the cockpit straight past the dock to the orb.
     # The timestamp is the whole guard: no two real presses share one.
     handled = {"escape": 0}
+    # Shift or the keypad give `plus`; a plain Ctrl = is the same key on most layouts.
+    # Ctrl _ is left to the terminal: both it and Ctrl - send ^_, a TUI's undo.
+    zoom_keys = {Gdk.KEY_plus: 1, Gdk.KEY_equal: 1, Gdk.KEY_KP_Add: 1,
+                 Gdk.KEY_minus: -1, Gdk.KEY_KP_Subtract: -1,
+                 Gdk.KEY_0: 0, Gdk.KEY_KP_0: 0}
 
     def on_key(_widget, event):
         # F11 toggles the cockpit fullscreen, focused terminal or not, and is
@@ -786,6 +791,14 @@ def main(argv=None):
         if event.keyval == Gdk.KEY_F11 and ui["level"] == 1:
             placement.set_full(not ui["full"])
             return True
+        # Ctrl + / Ctrl - / Ctrl 0 zoom the cockpit as in a browser, over a terminal too.
+        mods = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK
+                              | Gdk.ModifierType.SUPER_MASK)
+        if ui["level"] == 1 and mods == Gdk.ModifierType.CONTROL_MASK:
+            direction = zoom_keys.get(event.keyval)
+            if direction is not None:
+                placement.zoom_by(direction)
+                return True
         # A page that has claimed the keyboard gets Escape untouched. This
         # handler is on the toplevel and runs *before* GTK's default handler
         # propagates the key to the focused child, so the page cannot decline

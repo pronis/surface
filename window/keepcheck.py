@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -45,6 +46,8 @@ PROBE = """<script>(() => {
   window.__keep = id;
   const say = (m) => console.log("PROBE " + m);
   say("load id=" + id + " vis=" + document.visibilityState);
+  // A page zoom changes the page's own width in CSS pixels (Ctrl + / Ctrl -).
+  addEventListener("resize", () => say("width=" + innerWidth));
   document.addEventListener("visibilitychange", () =>
     say("vis=" + document.visibilityState + " keep=" + window.__keep + " id=" + id
         + " active=" + (document.activeElement && (document.activeElement.id
@@ -199,6 +202,30 @@ def main():
         until(lambda: any(p.startswith("vis=visible") for p in probes())
               or "vis=visible" in first, 5)
         time.sleep(3)  # past the page's own settling, so the cockpit is as heavy as it gets
+
+        # Ctrl + / Ctrl - / Ctrl 0: the zoom steps, is saved per box, and 0 drops it again.
+        def zoom_key(key):
+            st.run("xdotool", "windowfocus", wid)
+            st.run("xdotool", "key", "--clearmodifiers", key)
+
+        def saved_zoom():
+            return json.loads(state_file.read_text()).get("zoom", "unset")
+
+        def widths():
+            return [p for p in probes() if p.startswith("width=")]
+
+        zoom_key("ctrl+equal")
+        st.check(until(lambda: saved_zoom() == 1.1, 5), f"Ctrl + saved {saved_zoom()}")
+        st.check(until(lambda: "width=909" in widths(), 5),
+                 f"Ctrl + zoomed the 1000-pixel page to 909 CSS pixels: {widths()}")
+        zoom_key("ctrl+minus")
+        zoom_key("ctrl+minus")
+        st.check(until(lambda: saved_zoom() == 0.9, 5), f"Ctrl - twice saved {saved_zoom()}")
+        zoom_key("ctrl+0")
+        st.check(until(lambda: saved_zoom() == "unset", 5),
+                 f"Ctrl 0 dropped the saved zoom: {saved_zoom()}")
+        st.check(until(lambda: widths()[-1:] == ["width=1000"], 5),
+                 f"Ctrl 0 put the page back at 1000 CSS pixels: {widths()}")
 
         escape()
         st.check(until(lambda: size_is(st.SIZE)), "Escape closed the window to the orb")

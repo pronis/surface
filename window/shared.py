@@ -442,6 +442,29 @@ def write_window_size(size, path=WINDOW_STATE_FILE):
     _write_state({**_read_state(path), "width": int(width), "height": int(height)}, path)
 
 
+def read_window_zoom(path=WINDOW_STATE_FILE):
+    """The page zoom the owner set with Ctrl +/-, or None for `comfortable_zoom`'s default.
+    Anything not a number within `ZOOM_STEPS` reads as unset, never as a broken page."""
+    zoom = _read_state(path).get("zoom")
+    if isinstance(zoom, bool) or not isinstance(zoom, (int, float)):
+        return None
+    return float(zoom) if ZOOM_STEPS[0] <= zoom <= ZOOM_STEPS[-1] else None
+
+
+def write_window_zoom(zoom, path=WINDOW_STATE_FILE):
+    """Persist `zoom`, or drop it with None (Ctrl 0: back to the default), keeping the rest."""
+    state = {k: v for k, v in _read_state(path).items() if k != "zoom"}
+    _write_state(state if zoom is None else {**state, "zoom": zoom}, path)
+
+
+def step_zoom(current, direction):
+    """The next of `ZOOM_STEPS` above (`direction` > 0) or below `current`, clamped at the
+    ends; a default zoom between two steps goes to the nearer one in that direction."""
+    if direction > 0:
+        return next((z for z in ZOOM_STEPS if z > current + 0.005), ZOOM_STEPS[-1])
+    return next((z for z in reversed(ZOOM_STEPS) if z < current - 0.005), ZOOM_STEPS[0])
+
+
 def read_window_options(path=WINDOW_STATE_FILE):
     """The owner's window options, off for any that is missing or not exactly true."""
     saved = _read_state(path).get("options")
@@ -509,12 +532,15 @@ def dock_height(closed_height, wanted):
 #: The CSS width the dashboard is laid out at once its window is wider: past
 #: it the page scales up instead of reflowing into more columns. Tuning knobs.
 DASHBOARD_TARGET_WIDTH = 1280
-#: However wide the screen, the page never zooms past this.
-DASHBOARD_MAX_ZOOM = 2.0
+#: However wide the screen, the default zoom never goes past this; Ctrl + can.
+DASHBOARD_MAX_ZOOM = 1.5
+#: The levels Ctrl + and Ctrl - step through, a browser's.
+ZOOM_STEPS = (0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 
 
 def comfortable_zoom(width, scale):
-    """Page zoom that lays the dashboard out at a comfortable width, for both modes.
+    """The default page zoom, until the owner sets one with Ctrl +/-: the dashboard laid
+    out at a comfortable width, for both modes.
 
     `width` is in window pixels and `scale` is window pixels per CSS pixel
     (`css_scale`): under XWayland at 1.875 a 2880-pixel window is 1536 CSS pixels

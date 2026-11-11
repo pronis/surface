@@ -19,6 +19,7 @@ SPEC = importlib.util.spec_from_file_location(
 )
 hai_window = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(hai_window)
+import shared  # noqa: E402  (window/ is on sys.path once hai_window is loaded)
 
 
 def test_top_right_of_a_single_screen():
@@ -388,10 +389,45 @@ def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
             levels.append(level)
 
     fake = types.SimpleNamespace(
-        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"views": {"a": View()}}
+        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"views": {"a": View()}},
+        set_zoom=None,
     )
     Placement.zoom(fake, 2880)
     assert levels == [1.2, 1.2]
+
+    # A zoom the owner set with Ctrl +/- wins over the default, whatever the width.
+    levels.clear()
+    fake.set_zoom = 0.9
+    Placement.zoom(fake, 2880)
+    assert levels == [0.9, 0.9]
+
+
+def test_zoom_steps_like_a_browser_and_stops_at_the_ends():
+    step = shared.step_zoom
+    assert step(1.0, 1) == 1.1 and step(1.0, -1) == 0.9
+    # a default between two steps goes to the nearer one in that direction
+    assert step(1.2, 1) == 1.25 and step(1.2, -1) == 1.1
+    assert step(shared.ZOOM_STEPS[-1], 1) == shared.ZOOM_STEPS[-1]
+    assert step(shared.ZOOM_STEPS[0], -1) == shared.ZOOM_STEPS[0]
+
+
+def test_the_set_zoom_is_saved_per_box_and_ctrl_0_drops_it(tmp_path):
+    path = str(tmp_path / "window.json")
+    assert shared.read_window_zoom(path) is None
+    hai_window.write_window_size((1400, 900), path=path)
+    shared.write_window_zoom(1.25, path)
+    assert shared.read_window_zoom(path) == 1.25
+    assert hai_window.read_window_size(path=path) == (1400, 900)
+    shared.write_window_zoom(None, path)
+    assert shared.read_window_zoom(path) is None
+    assert "zoom" not in __import__("json").loads((tmp_path / "window.json").read_text())
+
+
+def test_a_hand_edited_zoom_out_of_range_reads_as_the_default(tmp_path):
+    path = tmp_path / "window.json"
+    for bad in ('"big"', "true", "0", "40", "null"):
+        path.write_text(f'{{"zoom": {bad}}}', encoding="utf-8")
+        assert shared.read_window_zoom(str(path)) is None, bad
 
 
 def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():

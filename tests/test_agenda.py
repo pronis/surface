@@ -153,3 +153,10 @@ def test_a_thunderbird_event_carries_details_and_its_calendar_name(tmp_path):
     (event,) = agenda.events(tmp_path, TODAY)
     assert event["details"] == {"description": "Notes & more", "location": "Room 4",
                                 "calendar": "Net"}
+
+
+def test_a_plain_description_keeps_an_outlook_style_link():
+    text = "Cancel here <https://events.example/cancel>"
+    assert agenda.details({"DESCRIPTION": text}, {})["details"]["description"] == text
+    html = "<p>Hi &amp; <b>bye</b></p>"
+    assert agenda.details({"DESCRIPTION": html}, {})["details"]["description"] == "Hi & bye"

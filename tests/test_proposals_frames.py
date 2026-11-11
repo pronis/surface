@@ -63,10 +63,16 @@ def test_keep_and_keep_applied_reach_the_command(tmp_path, monkeypatch):
     assert calls(seen) == [["keep", GOOD_ID], ["list"], ["keep-applied"], ["list"]]
 
 
+def test_approve_share_reaches_the_command(tmp_path, monkeypatch):
+    seen = stub(tmp_path, LISTING, monkeypatch)
+    assert proposals.act(GOOD_ID, "approve-share") == LISTING
+    assert calls(seen) == [["approve-share", GOOD_ID], ["list"]]
+
+
 @pytest.mark.parametrize(("pid", "action"), [
     ("../../etc/passwd", "approve"), ("--help", "cancel"), ("skill-1", "reject"),
     (GOOD_ID + "\n", "approve"), (GOOD_ID, "delete"), (GOOD_ID, "show"), (None, "approve"),
-    (GOOD_ID, "keep-applied"), (None, "keep"),
+    (GOOD_ID, "keep-applied"), (None, "keep"), (None, "approve-share"),
 ])
 def test_a_bad_id_or_action_never_reaches_the_subprocess(tmp_path, monkeypatch, pid, action):
     seen = stub(tmp_path, LISTING, monkeypatch)

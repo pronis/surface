@@ -2,7 +2,7 @@
    memory review on the Morning page. The gateway runs hai-os's machine/proposals.py
    (src/hai_surface/proposals.py); every reply is the fresh list:
      -> {"type":"proposals.list"}
-     -> {"type":"proposals.act", id, action:"approve"|"keep"|"cancel"|"reject"}
+     -> {"type":"proposals.act", id, action:"approve"|"approve-share"|"keep"|"cancel"|"reject"}
      -> {"type":"proposals.act", action:"keep-applied"}
      <- CUSTOM proposals.listed {host, proposals:[{id, at, host, kind:"skill"|"page"|"repo"|"code",
                                   state:"applied"|"pending"|..., title, why, diff,
@@ -10,8 +10,9 @@
    `review` is the local model's reading of the change (the work-summary job,
    proposals.review): one sentence, and junk when it judged the change not worth keeping.
    An applied change is already live and offers Keep (close it as it is) and Cancel; a
-   pending one is not and offers Approve and Reject. "Keep all live changes" keeps every
-   applied one. Cancel, Reject and Keep all arm on a first click and run on the second:
+   pending one is not and offers Approve and Reject. A pending skill also offers "Approve and
+   share": installed here and published in hai-kit's hai-learned package for every other box.
+   "Keep all live changes" keeps every applied one. Cancel, Reject, Approve and share and Keep all arm on a first click and run on the second:
    confirm() freezes WebKitGTK. A change from another host that is files or a branch
    offers only Keep, which writes nothing (that box alone can undo or bring it in). Title, why, review and diff are
    untrusted text: textContent only, never innerHTML. */
@@ -31,6 +32,8 @@ const BUTTONS = {
   applied: [{ action: "keep", label: "Keep" }, { action: "cancel", label: "Cancel", arm: true }],
   pending: [{ action: "approve", label: "Approve" }, { action: "reject", label: "Reject", arm: true }],
 };
+// Only a skill is shared; it publishes to other people, so it asks twice.
+const SHARE = { action: "approve-share", label: "Approve and share", arm: true };
 
 let send = null;
 let armed = null; // "<id>:<action>", the one button waiting for its second click
@@ -123,7 +126,9 @@ function card(p, here) {
     foot.append(...keep.map((spec) => button(p, spec)),
       node("span", "prop-note", `Made on ${p.host}: only that box can undo or bring it in.`));
   } else {
-    foot.append(...(BUTTONS[p.state] || []).map((spec) => button(p, spec)));
+    const specs = [...(BUTTONS[p.state] || [])];
+    if (p.kind === "skill" && p.state === "pending") specs.splice(1, 0, SHARE);
+    foot.append(...specs.map((spec) => button(p, spec)));
   }
   if (errors.has(p.id)) foot.append(node("span", "prop-error", errors.get(p.id)));
   li.append(foot);

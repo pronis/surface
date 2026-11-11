@@ -420,3 +420,35 @@ async def test_chat_reasoning_reads_hai_context_as_the_surface():
     assert frame == {"type": "chat_reasoning", "data": {"exchange": 7, "delta": "hm"}}
     assert str(seen[0].url) == "http://127.0.0.1:18701/v1/chat/reasoning"
     assert seen[0].headers["authorization"] == "Bearer surface-token"
+
+
+def test_the_unread_mail_read_asks_the_engine_for_unseen_and_is_never_cached(monkeypatch):
+    monkeypatch.setattr(sources, "_mail", None)
+    asked = []
+
+    def handle(request):
+        asked.append((request.url.path, dict(request.url.params), request.headers["authorization"]))
+        return httpx.Response(200, json={"accounts": []})
+    config = Config(tokens={"gateway": TOKEN, "cockpit": "ck"})
+    transport = httpx.MockTransport(handle)
+    sources.engine_mail(config, unread=30, transport=transport)
+    sources.engine_mail(config, unread=30, transport=transport)
+    sources.engine_mail(config, transport=transport)
+    sources.engine_mail(config, transport=transport)
+    assert asked == [("/v1/mail/recent", {"unseen": "true", "limit": "30"}, "Bearer ck")] * 2 \
+        + [("/v1/mail/recent", {}, "Bearer ck")]
+
+
+def test_a_message_marked_seen_or_read_in_the_last_answer_reads_as_read(monkeypatch):
+    monkeypatch.setattr(sources, "_marked", set())
+    monkeypatch.setattr(sources, "_mail", (0.0, {"accounts": [{"account": "me@x", "messages": [
+        {"uid": "7", "uidvalidity": "9", "read": True}, {"uid": "8", "uidvalidity": "9"}]}]}))
+    assert sources.engine_read("me@x", "9", "7")
+    assert not sources.engine_read("me@x", "9", "8")
+    assert not sources.engine_read("other@x", "9", "7")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"seen": True}))
+    sources.mark_seen(Config(tokens={"gateway": TOKEN, "cockpit": "ck"}),
+                      {"connector": "imap", "account": "me@x", "uid": "99", "uidvalidity": "9"},
+                      transport=transport)
+    # 99 is deeper than the last answer: only the mark itself remembers it.
+    assert sources.engine_read("me@x", "9", "99")

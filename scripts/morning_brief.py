@@ -29,7 +29,9 @@ def main() -> int:
     print(f"morning-brief: {mail['graded']} of {mail['unread']} unread mails graded"
           + (f" ({mail['failed']} batches failed, tried again next run)" if mail["failed"] else "")
           + f", {mail['important']} important, "
-          f"the dawn text {'kept' if dawn.get('cached') else 'written'}")
+          f"the dawn text {'kept' if dawn.get('cached') else 'written'}"
+          + (f"; the engine's mail could not be read ({mail['engine_error']}), Thunderbird's only"
+             if mail.get("engine_error") else ""))
     if not dawn.get("cached"):
         runs.report("The morning text is written")
     return 0

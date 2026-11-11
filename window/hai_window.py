@@ -870,8 +870,8 @@ def main(argv=None):
     pages.on_release = on_release
     placement.holder = holder
     placement.cockpit_view = cockpit_view
-    placement.zoom(args.dashboard_size[0])
     placement.css_scale = css_scale
+    placement.zoom(args.dashboard_size[0])
     placement.shown = shown
     placement.tell_pages = pages.tell_pages
     placement.set_rules = pages.set_rules

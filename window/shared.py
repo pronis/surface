@@ -513,17 +513,21 @@ DASHBOARD_TARGET_WIDTH = 1280
 DASHBOARD_MAX_ZOOM = 2.0
 
 
-def comfortable_zoom(width):
+def comfortable_zoom(width, scale):
     """Page zoom that lays the dashboard out at a comfortable width, for both modes.
 
-    A window `width` pixels wide shows `DASHBOARD_TARGET_WIDTH` CSS pixels, so a
+    `width` is in window pixels and `scale` is window pixels per CSS pixel
+    (`css_scale`): under XWayland at 1.875 a 2880-pixel window is 1536 CSS pixels
+    wide, and reading it as 2880 zoomed the page to the cap.
+
+    A window that wide shows `DASHBOARD_TARGET_WIDTH` CSS pixels, so a
     small window keeps its 1:1 layout (never shrunk), a wide window or screen
     grows the page rather than reflowing it, and `DASHBOARD_MAX_ZOOM` keeps a
     large monitor from overzooming.
     """
     if width <= 0:
         return 1.0
-    return max(1.0, min(width / DASHBOARD_TARGET_WIDTH, DASHBOARD_MAX_ZOOM))
+    return max(1.0, min(width / scale / DASHBOARD_TARGET_WIDTH, DASHBOARD_MAX_ZOOM))
 
 
 #: The face is not square: avatar/index.html gives the canvas a 320x256 raster,

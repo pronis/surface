@@ -356,14 +356,42 @@ def test_a_dock_asking_for_the_screen_is_capped():
 
 def test_comfortable_zoom_holds_the_target_width():
     w = hai_window.DASHBOARD_TARGET_WIDTH
-    assert hai_window.comfortable_zoom(w) == 1.0
-    assert hai_window.comfortable_zoom(int(w * 1.5)) == 1.5
+    assert hai_window.comfortable_zoom(w, 1.0) == 1.0
+    assert hai_window.comfortable_zoom(int(w * 1.5), 1.0) == 1.5
 
 
 def test_comfortable_zoom_never_shrinks_overzooms_or_divides_by_zero():
-    assert hai_window.comfortable_zoom(480) == 1.0
-    assert hai_window.comfortable_zoom(10_000) == hai_window.DASHBOARD_MAX_ZOOM
-    assert hai_window.comfortable_zoom(0) == 1.0
+    assert hai_window.comfortable_zoom(480, 1.0) == 1.0
+    assert hai_window.comfortable_zoom(10_000, 1.0) == hai_window.DASHBOARD_MAX_ZOOM
+    assert hai_window.comfortable_zoom(0, 1.0) == 1.0
+
+
+def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
+    """Under XWayland at 1.875 a 2880-pixel window is 1536 CSS pixels wide: zoom 1.2,
+    not the 2.0 cap the raw device width gave (the cockpit at 768 CSS pixels)."""
+    import types
+    # The gate's venv has no gi: placement.py needs only the names at import time.
+    if importlib.util.find_spec("gi") is None:
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.GLib = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "placement", raising=False)
+    Placement = importlib.import_module("placement").Placement
+
+    levels = []
+
+    class View:
+        def set_zoom_level(self, level):
+            levels.append(level)
+
+    fake = types.SimpleNamespace(
+        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"views": {"a": View()}}
+    )
+    Placement.zoom(fake, 2880)
+    assert levels == [1.2, 1.2]
 
 
 def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():

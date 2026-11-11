@@ -970,12 +970,12 @@ function applyPhase() {
   $("mail-synced").hidden = dusk;
   // The heading's own text node: edit.js appends its buttons into the same h2.
   const h2 = document.querySelector('[data-surface="mail"] h2');
-  const label = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+  const label = [...(h2.querySelector(":scope > .h2-title") || h2).childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (label) label.textContent = dusk ? "The day " : "Mail ";
   $("direction").hidden = dusk;
   $("reflection").hidden = !dusk;
   const agenda = document.querySelector('[data-surface="agenda"] h2');
-  const agendaLabel = [...agenda.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+  const agendaLabel = [...(agenda.querySelector(":scope > .h2-title") || agenda).childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
   if (agendaLabel) agendaLabel.textContent = dusk ? "Memory today " : "Agenda ";
   $("agenda-list").hidden = dusk && !viewDate;
   if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";

@@ -96,11 +96,26 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // does, and the heading's "?" and "x" keep the panel's corner whether or
   // not it overflows. The edit controls edit.js appends stay outside it.
   function bodied(el) {
-    if (el.tagName !== "SECTION" || el.querySelector(":scope > .panel-body")) return;
+    if (el.tagName !== "SECTION") return;
+    titled(el.querySelector(":scope > h2"));
+    if (el.querySelector(":scope > .panel-body")) return;
     const body = document.createElement("div");
     body.className = "panel-body";
     body.append(...[...el.children].filter((c) => c.tagName !== "H2" && !c.matches(".edit-del, .edit-desc")));
     el.append(body);
+  }
+
+  // A heading's words go in .h2-title, the only part of it that shrinks
+  // (style.css): a narrow panel cuts its name to "…" and keeps its controls.
+  // The text node itself moves, so code holding it keeps writing the label.
+  function titled(h2) {
+    if (!h2 || h2.querySelector(":scope > .h2-title")) return;
+    const words = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (!words) return;
+    const title = document.createElement("span");
+    title.className = "h2-title";
+    words.replaceWith(title);
+    title.append(words);
   }
 
   function put(el, item) {

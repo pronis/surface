@@ -644,6 +644,12 @@ h2::before {
   opacity: .8; margin-left: 4px;
 }
 h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--hair), transparent); }
+/* Short of room, the name goes first, to "…" and then nothing (layout.js
+   titled); a control never shrinks, or a clipped pill hides half its toggles.
+   :where keeps this at zero weight, so a control that is meant to shrink
+   (.term-here, #terminal-status) says so with its own rule. */
+:where(h2) > * { flex-shrink: 0; }
+h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .count {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 7px; color: var(--dim);
   background: var(--layer-2); font-size: var(--fs-0); letter-spacing: 0;

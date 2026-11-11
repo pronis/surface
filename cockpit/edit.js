@@ -356,7 +356,7 @@
         // decorateItems() appends its own "x"/pencil buttons into every h2, so
         // firstChild alone can land on one of those once edit mode has run;
         // the label is the first actual text node, never an injected control.
-        const textNode = [...h2.childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
+        const textNode = [...(h2.querySelector(":scope > .h2-title") || h2).childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
         const label = textNode ? textNode.textContent.trim() : "";
         return { surface: el.dataset.surface, label: label || el.dataset.surface };
       })

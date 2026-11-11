@@ -10,6 +10,7 @@
      -> {"type":"research.list"}                    <- CUSTOM research.list  {pages:[...]}
      -> {"type":"research.read","slug":...}         <- CUSTOM research.read  {slug,title,updated,panel,markdown}
      -> {"type":"research.run","question":...,"depth"?}  <- CUSTOM research.started {question,where,depth}
+                                                     <- CUSTOM research.progress {text}, each step
                                                      <- CUSTOM research.done    {slug,title,updated,panel,markdown,sources,unverified}
                                                      <- CUSTOM research.error   {error}
    The three run frames are broadcast to every attached body, not answered to
@@ -175,6 +176,12 @@ export function researchStarted(value) {
   const deep = value && value.depth === "extended";
   elements().status.textContent =
     `${deep ? "Deep research" : "Researching"}: "${(value && value.question) || ""}"…`;
+}
+
+export function researchProgress(value) {
+  // Each step as the CLI takes it, under the question line researchStarted wrote.
+  if (!value || !value.text) return;
+  elements().status.append(document.createElement("br"), value.text);
 }
 
 export function researchDone(value) {

@@ -22,7 +22,7 @@
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { initTalk, talkList, talkTurn } from "./talk.js";
-import { initResearch, researchList, researchRead, researchStarted, researchDone, researchError } from "./research.js";
+import { initResearch, researchList, researchRead, researchStarted, researchProgress, researchDone, researchError } from "./research.js";
 import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
@@ -400,6 +400,8 @@ function custom(ev) {
     researchRead(value);
   } else if (ev.name === "research.started") {
     researchStarted(value);
+  } else if (ev.name === "research.progress") {
+    researchProgress(value);
   } else if (ev.name === "research.done") {
     researchDone(value);
   } else if (ev.name === "research.error") {

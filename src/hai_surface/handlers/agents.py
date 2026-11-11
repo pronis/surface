@@ -247,6 +247,13 @@ async def _run_research(
         if talk is not None:
             await chat_area.note_talk(gw, talk, text)
 
+    async def step(text: str) -> None:
+        shown = event(AG.CUSTOM, gw.translator.session_id,
+                      name="research.progress", value={"text": text})
+        if private:  # a step names the note it reads; only the cockpit reads it
+            shown["redacted"] = {"text": "Private research step"}
+        await gw.emit([shown])
+
     try:
         # The header's pick when it is a box's or a friend's model: research then uses it
         # like the chat does, rather than this computer's own card (2026-11-11).
@@ -254,6 +261,7 @@ async def _run_research(
         result = await research.run(
             question, sources=sources, where=where, selection=selection, depth=depth,
             model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
+            on_progress=step,
         )
     except asyncio.CancelledError:
         await gw.emit(gw.translator.research(False) + [event(

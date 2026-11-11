@@ -109,7 +109,7 @@ async def test_an_extended_run_hands_its_depth_to_the_cli():
 async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     bounds = []
 
-    async def invoke(argv, timeout, env=None):
+    async def invoke(argv, timeout, env=None, on_progress=None):
         bounds.append(timeout)
         return {}
 
@@ -131,7 +131,7 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
 async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
     bounds = []
 
-    async def invoke(argv, timeout, env=None):
+    async def invoke(argv, timeout, env=None, on_progress=None):
         bounds.append(timeout)
         return {}
 
@@ -151,6 +151,33 @@ async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():
 async def test_a_failed_exit_with_no_usable_stdout_falls_back_to_stderr():
     with pytest.raises(research.ResearchError, match="stack trace nobody wants"):
         await research.listing(FAILS_WITH_STDERR_ONLY)
+
+
+async def test_each_step_reaches_the_caller_as_it_happens_and_never_the_error_text():
+    # A run showed one fixed line for 24 minutes while every source timed out (2026-11-11).
+    script = (
+        "import json, os, sys, time\n"
+        "assert os.environ['HAI_RESEARCH_PROGRESS'] == '1'\n"
+        "print('progress: Reading https://a.example', file=sys.stderr, flush=True)\n"
+        "time.sleep(0.5)\n"
+        "print('boom', file=sys.stderr)\n"
+        "print('progress: Dropped https://a.example: timed out', file=sys.stderr)\n"
+        "sys.exit(1)\n"
+    )
+    seen = []
+
+    async def step(text):
+        seen.append((text, asyncio.get_running_loop().time()))
+
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(research.ResearchError) as failed:
+        await research.run("q", [sys.executable, "-c", script], on_progress=step)
+    assert str(failed.value) == "boom"
+    assert [text for text, _ in seen] == [
+        "Reading https://a.example", "Dropped https://a.example: timed out",
+    ]
+    # The first step arrived while the CLI still ran, not when it exited.
+    assert seen[0][1] - started < 0.4
 
 
 async def test_a_clean_exit_with_no_json_object_is_still_an_error():
@@ -530,3 +557,20 @@ async def test_a_research_run_uses_the_model_the_owner_picked(
         await ws.send(json.dumps({"type": "research.run", "question": "q"}))
         done = await next_named(ws, "research.done")
         assert done["value"] == {"model": model}
+
+
+async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, sys\n"
+        "print('progress: Searching the web: q', file=sys.stderr, flush=True)\n"
+        "print(json.dumps({'slug': 's'}))\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    gateway, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "q"}))
+        step = await next_named(ws, "research.progress")
+        assert step["value"] == {"text": "Searching the web: q"}
+        await next_named(ws, "research.done")

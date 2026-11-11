@@ -25,7 +25,7 @@ import os
 import shlex
 import shutil
 import signal
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,9 @@ PER_SOURCE_S = 240.0
 MODEL_TIMEOUT_ENV = "HAI_RESEARCH_MODEL_TIMEOUT_S"
 #: hai-research's `synth.MODEL_ENV`: the model its calls name; unset, this box's own card.
 MODEL_ENV = "HAI_RESEARCH_MODEL"
+#: Asks the CLI to print each step on stderr, prefixed, as it happens.
+PROGRESS_ENV = "HAI_RESEARCH_PROGRESS"
+PROGRESS_PREFIX = "progress: "
 #: The places hai-research's `--where` knows, and the one it searches when the
 #: asker does not say (the CLI's own default too). `vault` is the owner's private
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
@@ -105,8 +108,17 @@ def command(repo_root: Path | None = None) -> list[str]:
     return _resolve("HAI_RESEARCH_CLI", DEFAULT_COMMAND, repo_root)
 
 
-async def _invoke(argv: list[str], timeout: float, env: dict[str, str] | None = None) -> dict:
-    """Run one subcommand, parse its one JSON object, or raise `ResearchError`."""
+async def _invoke(
+    argv: list[str],
+    timeout: float,
+    env: dict[str, str] | None = None,
+    on_progress: Callable[[str], Awaitable[None]] | None = None,
+) -> dict:
+    """Run one subcommand, parse its one JSON object, or raise `ResearchError`.
+
+    A stderr line carrying `PROGRESS_PREFIX` goes to ``on_progress`` as it arrives and is
+    kept out of the error text; every other line is kept for the failure fallback.
+    """
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -118,8 +130,24 @@ async def _invoke(argv: list[str], timeout: float, env: dict[str, str] | None = 
         )
     except FileNotFoundError as exc:
         raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
+
+    async def errors() -> bytes:
+        kept = []
+        async for raw in proc.stderr:
+            line = raw.decode(errors="replace").rstrip()
+            if on_progress is not None and line.startswith(PROGRESS_PREFIX):
+                await on_progress(line.removeprefix(PROGRESS_PREFIX))
+            else:
+                kept.append(raw)
+        return b"".join(kept)
+
+    async def finish() -> tuple[bytes, bytes]:
+        out, err = await asyncio.gather(proc.stdout.read(), errors())
+        await proc.wait()
+        return out, err
+
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await asyncio.wait_for(finish(), timeout)
     except TimeoutError:
         proc.kill()
         with contextlib.suppress(ProcessLookupError):
@@ -168,13 +196,15 @@ async def run(
     selection: str | None = None,
     depth: str | None = None,
     model: str | None = None,
+    on_progress: Callable[[str], Awaitable[None]] | None = None,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
     Whether the question is one this should even be spawned for is the
     gateway's call (`MAX_QUESTION` and `MAX_SOURCES`, checked before a run
     starts, not here) — this function's job is only to run the CLI and hand
-    back what it says. ``model``, when given, is the one every model call names.
+    back what it says. ``model``, when given, is the one every model call names;
+    ``on_progress``, when given, gets each step of the run as it happens.
     """
     # One pass per place, plus one model call for the presentation step; an
     # extended run reads the web once per angle, and one more call splits them.
@@ -197,5 +227,8 @@ async def run(
         tail += ["--depth", depth]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
-    env = {**os.environ, MODEL_ENV: model} if model else None
-    return await _invoke([*(argv or command()), *tail], bound, env)
+    extra = {MODEL_ENV: model} if model else {}
+    if on_progress is not None:
+        extra[PROGRESS_ENV] = "1"
+    env = {**os.environ, **extra} if extra else None
+    return await _invoke([*(argv or command()), *tail], bound, env, on_progress)

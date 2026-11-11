@@ -76,7 +76,19 @@ SYSTEM = (
 
 #: How a line names `morning.personal`'s score.
 PERSONAL = ("bulk", "group", "direct")
-SCORE = re.compile(r"^\s*\[?(\d+)\]?\s*[:=.)-]\s*(\d+(?:\.\d+)?)", re.MULTILINE)
+SCORE = re.compile(r"\s*\[?(\d+)\]?\s*[:=.)-]\s*(\d+(?:\.\d+)?)")
+
+
+def _pairs(answer: str) -> list[tuple[str, str]]:
+    """(number, score) from each line's start; several on one line ("1:0 2:7") only when
+    the line holds nothing else, so a number inside echoed text is never read as a score."""
+    found = []
+    for row in answer.splitlines():
+        if len(every := SCORE.findall(row)) > 1 and not SCORE.sub("", row).strip(" ,;"):
+            found += every
+        elif first := SCORE.match(row):
+            found.append(first.groups())
+    return found
 
 
 class RankError(RuntimeError):
@@ -127,7 +139,11 @@ def score(token: str, batch: list[dict], notes: str) -> dict[int, int]:
     lines = "\n".join(line(n, m) for n, m in enumerate(batch, 1))
     answer = brief.chat(token, SYSTEM, f"{stages.data('criteria', notes)}\n\n{stages.data('inbox', lines)}")
     out: dict[int, int] = {}
-    for n, points in SCORE.findall(answer):
+    pairs = _pairs(answer)
+    # Counted from 0, every score lands on the next email; the batch is asked again next run.
+    if any(int(n) == 0 for n, _ in pairs):
+        raise ValueError("the answer numbers the emails from 0")
+    for n, points in pairs:
         i = int(n) - 1
         if 0 <= i < len(batch) and i not in out:
             out[i] = max(0, min(10, round(float(points))))

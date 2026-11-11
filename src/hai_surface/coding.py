@@ -34,8 +34,9 @@ from .terminal import USER_BIN
 DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
 DEFAULT_SCRIPT = "background/coder.py"
 #: Every repository a run may be pointed at sits under here (the owner's choice,
-#: 2026-09-27): his projects, the composition and its sidecars.
-REPOS_ROOT = Path.home() / "Documents" / "GitHub"
+#: 2026-09-27): his projects, the composition and its sidecars. It is the folder the
+#: hai-os checkout sits in, wherever that is.
+REPOS_ROOT = Path(__file__).resolve().parents[4]
 #: `coder.GOAL_RUNS`, restated: each run's `result.json` is read from here.
 RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs"
 MAX_GOAL = 4000

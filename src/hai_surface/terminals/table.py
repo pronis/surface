@@ -89,7 +89,9 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
             # `~` expanded here rather than written out, so the table is the
             # same file on every box, not only the one it was written on.
             "argv": [_expand_home(a) for a in argv],
-            "cwd": str(Path(spec.get("cwd", "~")).expanduser()),
+            # Resolved: the table names the root link, and a tab started in the
+            # link would key its Claude and omp sessions by a second path.
+            "cwd": str(Path(spec.get("cwd", "~")).expanduser().resolve()),
             "env": {str(k): str(v) for k, v in (spec.get("env") or {}).items()},
             "title": spec.get("title") or key,
             # Named rather than pasted, so the table never holds the secret and

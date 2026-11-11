@@ -101,7 +101,7 @@ def test_the_budget_poll_and_dream_toml_have_defaults(tmp_path):
     assert config.budget_poll_s == DEFAULT_BUDGET_POLL_S == 30.0
     assert config.dream_toml == DEFAULT_DREAM_TOML
     # The dial is hai-os's file; the sidecar only reads it.
-    assert DEFAULT_DREAM_TOML.endswith("/hai-os/background/dream.toml")
+    assert DEFAULT_DREAM_TOML.endswith("/.local/share/hai/root/background/dream.toml")
 
 
 def test_the_budget_poll_and_dream_toml_come_from_the_environment(tmp_path):

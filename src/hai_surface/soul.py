@@ -30,7 +30,7 @@ from . import notes
 
 HOME = Path.home()
 
-DEFAULT_SOUL_MD = "~/Documents/GitHub/hai-os/machine/alignment/proposals/SOUL.md"
+DEFAULT_SOUL_MD = "~/.local/share/hai/root/machine/alignment/proposals/SOUL.md"
 #: The heading whose body is the owner's rulebook, and the vault note it mirrors.
 RULEBOOK_HEADING = "## The owner's rulebook"
 RULEBOOK_NOTE = "Work/Plans/HAI OS/Hai OS RULEBOOK.md"

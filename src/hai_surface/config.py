@@ -41,13 +41,13 @@ NOTIFICATIONS_ROUTES = ("takeover", "daemon", "monitor", "off")
 DEFAULT_BUDGET_POLL_S = 30.0
 # hai-os owns the trust dial; this sidecar reads it off disk rather than
 # importing hai-os, which is not a dependency of any sidecar.
-DEFAULT_DREAM_TOML = "~/Documents/GitHub/hai-os/background/dream.toml"
+DEFAULT_DREAM_TOML = "~/.local/share/hai/root/background/dream.toml"
 # Where the lit level's caps are published for hai-context to read per
 # escalation (`caps.publish`). Its own default path, restated for the same
 # reason the dial's is.
 DEFAULT_CAPS_FILE = "~/.config/hai/cloud-caps.json"
 # The background runner's manifest, which the jobs panel edits (jobs.py).
-DEFAULT_JOBS_TOML = "~/Documents/GitHub/hai-os/background/jobs.toml"
+DEFAULT_JOBS_TOML = "~/.local/share/hai/root/background/jobs.toml"
 # Off: the streaming process's own final line is the transcript. On: the batch
 # engine re-decodes the whole recording and its answer replaces it. Default off
 # since the streaming model became Nemotron 0.6B, which matches the batch engines

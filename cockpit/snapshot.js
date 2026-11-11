@@ -62,7 +62,7 @@
   // A tile with nothing in it is the common case on a box that has just been
   // installed, and "nothing here" leaves the reader stuck. Every empty state
   // says what would fill it and names the one command that does, run from
-  // ~/Documents/GitHub/hai-os.
+  // the hai-os checkout (~/.local/share/hai/root links to it).
   const hint = (host, why, cmd) => {
     const p = node("p", "empty");
     p.append(document.createTextNode(why));

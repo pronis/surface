@@ -184,7 +184,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # the page: `install.sh` re-run bare is idempotent, while its own `--trust`
     # would set the autonomy preset from a click.
     assert table["install"]["argv"] == [
-        os.path.expanduser("~/Documents/GitHub/hai-os/machine/install/install.sh")
+        os.path.expanduser("~/.local/share/hai/root/machine/install/install.sh")
     ]
 
 
@@ -261,3 +261,13 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
     spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
               "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}
     assert terminal_table.profile_launchers(spaced) == {"p1": "a", "p2": "b"}
+
+
+def test_a_tab_started_in_the_root_link_runs_in_the_checkout(tmp_path):
+    """The shipped table names `~/.local/share/hai/root`; a tab must start in the
+    checkout it points at, or Claude and omp key its sessions by a second path."""
+    checkout = tmp_path / "hai-os"
+    checkout.mkdir()
+    (tmp_path / "root").symlink_to(checkout)
+    terms = terminal_table._parse_terms({"t": {"argv": ["true"], "cwd": str(tmp_path / "root")}})
+    assert terms["t"]["cwd"] == str(checkout)

@@ -8366,9 +8366,9 @@ def main() -> int:
                            "  x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
                 moon_was = cdp.evaluate(moon_js)
                 cdp.click(moon_was["x"], moon_was["y"])
-                moon_on = until(lambda: cdp.evaluate(moon_js), lambda v: v["phase"] == "dusk", 5)
+                moon_on = until(lambda js=moon_js: cdp.evaluate(js), lambda v: v["phase"] == "dusk", 5)
                 cdp.click(moon_on["x"], moon_on["y"])
-                moon_off = until(lambda: cdp.evaluate(moon_js), lambda v: v["phase"] == "dawn", 5)
+                moon_off = until(lambda js=moon_js: cdp.evaluate(js), lambda v: v["phase"] == "dawn", 5)
                 cdp.evaluate("(() => { const h = new Date().getHours();"
                              " localStorage.setItem('hai.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
                 pin_left = until(lambda: cdp.evaluate("localStorage.getItem('hai.phase')"),

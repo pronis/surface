@@ -52,6 +52,16 @@ def test_the_tmux_server_runs_outside_this_process_cgroup(table):
     assert server != open("/proc/self/cgroup").read(), "the server shares this cgroup"
 
 
+def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
+    """tmux exec's a multi-word argv itself and keeps the dead pane blank, so a
+    program not installed here opened as an empty tab with no message (omp-hai
+    on a second box, 2026-11-11). The launch is refused, naming the program."""
+    spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "hai"]}
+    with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed"):
+        terminal_tmux._create_session("hai-cat-1", spec, "token", "/tmp", 80, 24, key="cat")
+    assert "hai-cat-1" not in terminal_tmux._list_sessions()
+
+
 async def test_a_session_carries_the_title_and_state_its_agent_set(table):
     """A tab is named by what the program inside says it is doing — Claude Code
     titles its pane with the task — and marked by what its hooks say it is

@@ -8,6 +8,7 @@ import itertools
 import logging
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -577,6 +578,14 @@ def _create_session(
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.
         own["HAI_PREFILL"] = clean_prefill(prefill)
+    # tmux exec's a multi-word argv itself and keeps the dead pane blank
+    # (remain-on-exit-format ""), so a program missing on this box opened as an
+    # empty window with no message (omp-hai on a second box, 2026-11-11).
+    program = spec["argv"][0]
+    if shutil.which(program, path=own["PATH"]) is None:
+        raise TerminalError(
+            f"{program} is not installed on this computer (searched {own['PATH']})"
+        )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,

@@ -96,3 +96,14 @@ def test_thinking_is_not_replayed_to_a_page_that_has_it_in_the_snapshot():
     open_reply(state)
     apply(state, translator.bus(thinking(7, "once")))
     assert state.feed == []
+
+
+def test_a_tool_called_mid_reply_records_how_much_text_came_before_it():
+    state, translator = SurfaceState(), Translator(THREAD)
+    open_reply(state)
+    state.apply(event(AG.TEXT_MESSAGE_CONTENT, THREAD, messageId="chatcmpl-1", delta="Let me look. "))
+    apply(state, translator.bus(thinking(8, "hm")) + translator.bus(START) + translator.bus(END))
+    state.apply(event(AG.TEXT_MESSAGE_CONTENT, THREAD, messageId="chatcmpl-1", delta="Found it."))
+    message = in_snapshot(state)[0]
+    assert message["content"] == "Let me look. Found it."
+    assert [(t["name"], t["at"]) for t in message["tools"]] == [("thinking", 13), ("research", 13)]

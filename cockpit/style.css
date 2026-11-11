@@ -49,6 +49,9 @@ html[data-theme="light-blue"] {
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
 }
 * { box-sizing: border-box; }
+/* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
+   WebKit rounds its content a pixel wider than the box and drew a horizontal bar. */
+textarea { overflow-x: hidden; }
 /* A background on <body> and none on <html> is propagated to the canvas and
    painted over the whole viewport, square corners and all — body's own
    border-radius below would never be seen. A background on the root stops
@@ -876,6 +879,8 @@ button[disabled] { cursor: default; opacity: .5; }
 @keyframes reply-dots { from { width: 0; } to { width: 4ch; } }
 /* Drawn for the same reason as stopped: the history must not carry it. */
 .msg-assistant:empty:not(.ended)[data-reading]::before { content: attr(data-reading); width: auto; animation: none; }
+/* The text after a reply's tool rows (compose.js): when none came, no empty box is left. */
+.msg-assistant.msg-more.ended:empty:not(.stopped) { display: none; }
 .msg-assistant > :first-child { margin-top: 0; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }
@@ -902,7 +907,7 @@ button[disabled] { cursor: default; opacity: .5; }
   border: 1px solid var(--hair); border-radius: var(--r); background: var(--layer-1);
 }
 .talk-thread .compose:focus-within { border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
-.talk-thread .compose textarea { flex: none; border: 0; background: transparent; padding: 9px 11px; max-height: 160px; }
+.talk-thread .compose textarea { flex: none; border: 0; background: transparent; padding: 9px 11px; max-height: 160px; overflow-y: hidden; }
 .talk-thread .compose textarea:focus { border: 0; box-shadow: none; }
 .compose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; }
 .compose-bar button { align-self: auto; }

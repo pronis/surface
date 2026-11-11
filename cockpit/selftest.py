@@ -6075,6 +6075,36 @@ def main() -> int:
                 or "extended" not in thread[-2].get("args", "") \
                 or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
             return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
+        # A tool called after the reply began cuts it: the text after the call is drawn under
+        # its row, live and from a snapshot (a row's `at`, state.py), and the history keeps it whole.
+        cut = cdp.evaluate("""import('./compose.js').then((c) => {
+          const shape = (nodes) => nodes.map(n => n.classList.contains('msg-tool')
+            ? 'tool:' + n.querySelector('.msg-tool-name').textContent
+            : (getComputedStyle(n).display === 'none' ? 'hidden:' : 'text:') + n.textContent);
+          const t = document.getElementById('transcript'), before = t.children.length;
+          c.addBubble('cut-live', 'assistant', ''); c.talkReplyOpened('cut-live');
+          c.appendBubble('cut-live', 'Let me look.'); c.toolCallStarted('cut-t1', 'today');
+          c.toolCallDone('cut-t1', 'ok'); c.appendBubble('cut-live', ' Found it.');
+          c.toolCallStarted('cut-t2', 'today'); c.toolCallDone('cut-t2', 'ok');
+          c.talkReplyClosed('cut-live'); c.msgNodes.get('cut-live').classList.add('ended');
+          const added = [...t.children].slice(before), live = shape(added);
+          added.forEach(n => n.remove());
+          const box = document.createElement('div'); t.append(box);
+          c.drawThread(box, [{id: 'cut-snap', role: 'assistant', content: 'Let me look. Found it.',
+            tools: [{id: 'a', name: 'thinking', kind: 'thinking', args: '', result: 'hm', at: 0},
+                    {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12}]}]);
+          const snap = shape([...box.children]); box.remove();
+          return {live, snap, said: c.saidSoFar('cut-live')}; })""")
+        if cut != {"live": ["text:Let me look.", "tool:today", "text:Found it.", "tool:today", "hidden:"],
+                   "snap": ["tool:thinking", "text:Let me look.", "tool:today", "text:Found it."],
+                   "said": "Let me look. Found it."}:
+            return fail(f"a tool called mid-reply does not cut the reply where it ran: {cut}")
+        # Text boxes wrap, so none may scroll sideways: at WebKit's fractional zooms a rounded
+        # pixel drew a horizontal bar on the compose field.
+        sideways = cdp.evaluate("""[...document.querySelectorAll('textarea')]
+          .map(t => [t.id, getComputedStyle(t).overflowX])""")
+        if not sideways or any(x != "hidden" for _, x in sideways):
+            return fail(f"a text box can scroll sideways: {sideways}")
         page_problems = check_page_broken(chatted)
         if page_problems:
             return fail("; ".join(page_problems), chatted["page"])

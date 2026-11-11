@@ -92,8 +92,10 @@ class SurfaceState:
             # reply is the turn that called them, and they stay on it in the talk file.
             reply = self._open_reply()
             if reply is not None:
+                # `at`: how much of the reply was written when the call began, so the
+                # page draws the text after it below the row, as it happened.
                 row = {"id": ev.get("toolCallId"), "name": ev.get("toolCallName"),
-                       "args": "", "result": None}
+                       "args": "", "result": None, "at": len(reply["content"])}
                 reply.setdefault("tools", []).append(row)
                 self._running[row["id"]] = row
         elif type_ == AG.TOOL_CALL_ARGS:
@@ -127,7 +129,7 @@ class SurfaceState:
         row_id = f"thinking-{value.get('exchange')}"
         if not rows or rows[-1]["id"] != row_id:
             rows.append({"id": row_id, "kind": "thinking", "name": "thinking", "args": "",
-                         "result": ""})
+                         "result": "", "at": len(reply["content"])})
         rows[-1]["result"] += value.get("delta") or ""
 
     def save_feed(self, path: Path) -> None:

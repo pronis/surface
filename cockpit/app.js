@@ -38,7 +38,7 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded,
+  talkReplyOpened, talkReplyClosed, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -277,10 +277,11 @@ function handle(ev) {
       // A reply that ended with no text stops showing its dots (style.css).
       bubble?.classList.add("ended");
       if (bubble && !ev.replay) {
-        if (bubble.textContent) {
+        const content = saidSoFar(ev.messageId);
+        if (content) {
           model.chatMessages.push({
             role: bubble.classList.contains("msg-user") ? "user" : "assistant",
-            content: bubble.textContent,
+            content,
           });
         }
         model.chatMessages.splice(0, model.chatMessages.length - MAX_CHAT);

@@ -16,11 +16,20 @@ export const msgNodes = new Map(); // messageId -> the <div class="msg"> it fill
 // events would need the chat run's id to tell them apart.
 const toolNodes = new Map(); // toolCallId -> <details class="msg-tool">, while it runs
 let openReply = null; // the assistant bubble still being written
+let openId = null; // its message id
+// A reply is drawn as one bubble per stretch of text between its tool rows; this is the whole
+// reply's source, which the history reads.
+const said = new Map(); // messageId -> its text so far
 let thinking = null; // { id, row }: the reasoning being written, open until the step ends
 
 /** The assistant bubble opens before the agent's tools run: they go above it. */
 export function talkReplyOpened(id) {
   openReply = msgNodes.get(id) || null;
+  openId = id;
+}
+
+export function saidSoFar(id) {
+  return said.get(id) ?? "";
 }
 
 export function talkReplyClosed(id) {
@@ -70,7 +79,14 @@ export function modelReading(percent) {
 function placeRow(row) {
   delete openReply.dataset.reading;
   if (openReply.isConnected && !openReply.textContent) el.transcript.insertBefore(row, openReply);
-  else el.transcript.append(row);
+  else {
+    // The reply had begun: what it writes after this call goes in a bubble under the row.
+    el.transcript.append(row);
+    if (openReply.isConnected) {
+      openReply = addBubble(openId, "assistant", "");
+      openReply.classList.add("msg-more");
+    }
+  }
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
@@ -112,6 +128,7 @@ export function toolCallDone(id, content) {
 
 export function transcriptReset(messages) {
   msgNodes.clear();
+  said.clear();
   toolNodes.clear();
   openReply = null;
   thinking = null;
@@ -130,7 +147,14 @@ export function drawThread(box, messages) {
       box.append(node("p", "msg-note", m.content));
       continue;
     }
+    const text = m.content || "";
+    let from = 0; // where the text not yet drawn starts: a row's `at` (state.py) cuts it
     for (const t of m.tools || []) {
+      const at = Math.min(t.at || 0, text.length);
+      if (at > from) {
+        addBubble(null, m.role, text.slice(from, at), box).classList.toggle("msg-more", from > 0);
+        from = at;
+      }
       const running = t.result === null;
       const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
         t.result || (running ? "" : "(no result)"));
@@ -142,8 +166,14 @@ export function drawThread(box, messages) {
         thinking = { id: t.id, row };
       }
     }
-    const bubble = addBubble(box === el.transcript ? m.id : null, m.role, m.content, box);
-    if (m.open && m.role !== "user") openReply = bubble;
+    const bubble = addBubble(box === el.transcript ? m.id : null, m.role, text.slice(from), box);
+    if (box === el.transcript) said.set(m.id, text);
+    if (from) bubble.classList.add("msg-more");
+    if (!m.open) bubble.classList.add("ended");
+    if (m.open && m.role !== "user") {
+      openReply = bubble;
+      openId = m.id;
+    }
     if (m.stopped) bubble.classList.add("stopped", "ended");
   }
 }
@@ -169,6 +199,7 @@ export function addBubble(id, role, text, box = el.transcript) {
   fill(bubble, text || "");
   box.append(bubble);
   if (id) msgNodes.set(id, bubble);
+  if (id && !said.has(id)) said.set(id, text || "");
   box.scrollTop = box.scrollHeight;
   return bubble;
 }
@@ -176,6 +207,7 @@ export function addBubble(id, role, text, box = el.transcript) {
 export function appendBubble(id, delta) {
   const bubble = msgNodes.get(id);
   if (!bubble) return;
+  said.set(id, (said.get(id) ?? "") + delta);
   fill(bubble, (replySource.get(bubble) ?? bubble.textContent) + delta);
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
@@ -209,11 +241,13 @@ el.composeForm.onsubmit = (e) => {
   fitInput();
 };
 
-// The field grows with what is typed, up to a few lines, then scrolls.
+// The field grows with what is typed, up to a few lines, then scrolls. Below the cap it shows no
+// bar: at a fractional zoom its scrollHeight rounds a pixel over the height it was just given.
 export function fitInput() {
   const box = el.composeInput;
   box.style.height = "auto";
   box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
+  box.style.overflowY = box.scrollHeight > 161 ? "auto" : "hidden";
 }
 el.composeInput.addEventListener("input", fitInput);
 

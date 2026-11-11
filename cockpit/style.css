@@ -1759,38 +1759,31 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
   background: linear-gradient(135deg, transparent 0 50%, var(--accent) 50% 100%);
 }
 
-/* The background panel (jobs.js): a job is one wrapping line (name, gates,
-   cadence, model, last pass, Run now) and a "looks for" line only where the job
-   has a config note. */
+/* The background panel (jobs.js): a job is two lines (head, then gates and
+   cadence) and a muted description line only where the manifest has one. */
 .jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2); }
 .job { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 5px; border-bottom: 1px solid var(--hair); }
 .job.off b { color: var(--dim); text-decoration: line-through; }
-.job-head { display: flex; align-items: flex-start; gap: 6px; }
-.job-head > .job-move { min-height: 24px; }
-/* As wide as the longest shipped id, so the gates start in one column. */
-.job-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 11.5em; min-height: 24px; }
-.job-rest { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.job-tail { flex: 1 1 11em; min-width: 0; display: flex; align-items: center; gap: 6px; }
-.job-pair { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.job-pair-wide { flex: 1 1 18em; min-width: 0; }
+.job-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.job-switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .job-status, .job-ran, .job-floor, .job-knob, .job-running { color: var(--dim); font-size: var(--fs-1); }
-.job-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-status.bad { color: var(--bad); }
-.job-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+.job-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .job-running { display: flex; align-items: center; gap: 6px; }
-.job-move { display: flex; align-items: center; gap: 2px; }
+.job-move { display: flex; gap: 2px; }
 .job-move .chip { padding: 0 5px; line-height: 1.3; }
 .job-move .chip:disabled, .job-actions .chip:disabled { opacity: .35; cursor: default; }
 .job-gates, .job-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.job-focus { padding-left: 52px; }
-.job-focus .chip { margin-left: 6px; cursor: pointer; }
+.job-gates { padding-left: 52px; }
 .job-gates .chip, .job-actions .chip, .job-move .chip { cursor: pointer; }
 .job-knobs { gap: 4px 12px; padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); }
 .job-knobs h3 { margin: 0; font-size: var(--fs-1); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
 .jobs input[type="text"], .jobs input[type="number"] { width: 4.2em; }
 .jobs input[placeholder="any time"] { width: 5.2em; }
-.jobs input.job-folder { flex: 1; min-width: 8em; max-width: 36em; width: auto; }
+.jobs input.job-folder { flex: 1; min-width: 12em; max-width: 36em; width: auto; }
+.jobs .job-nomodel { color: var(--dim); font-size: var(--fs-1); }
 /* The tier a job's model calls run on (jobs.js modelPick), dressed like the replay's select. */
 .jobs select.job-model {
   font: inherit; font-size: var(--fs-1); background: var(--layer-3); color: var(--ink);

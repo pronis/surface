@@ -351,8 +351,9 @@ class Placement:
         self.swap["timer"] = GLib.timeout_add(ms, self.unblank)
 
     def zoom(self, width):
-        """The cockpit, and every Cinny view with it, at `comfortable_zoom(width)`."""
-        level = comfortable_zoom(width)
+        """The cockpit, and every Cinny view with it, at `comfortable_zoom` for a
+        window `width` window pixels wide."""
+        level = comfortable_zoom(width, self.css_scale())
         self.cockpit_view.set_zoom_level(level)
         for v in self.cinny["views"].values():
             v.set_zoom_level(level)

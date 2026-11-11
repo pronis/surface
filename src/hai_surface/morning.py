@@ -227,13 +227,24 @@ def find_profile(root: Path) -> Path | None:
     return max(prefs, key=lambda p: p.stat().st_mtime).parent if prefs else None
 
 
-def read_mail(profile: Path) -> dict:
+def read_mail(profile: Path, limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
+    """`ids` keeps each message's id and its account's `.msf` path (`summary`), so a reader
+    can ask later whether it has been read (`read_flags`); the page needs neither."""
     prefs_file = profile / "prefs.js"
     if not prefs_file.is_file():
         return {"profile": False, "accounts": []}
     prefs = dict(PREF.findall(prefs_file.read_text(encoding="utf-8", errors="replace")))
-    return {"profile": True, "accounts": [_account(profile, prefs, server)
+    return {"profile": True, "accounts": [_account(profile, prefs, server, limit, ids)
                                           for server in _imap_servers(prefs)]}
+
+
+def deep(limit: int) -> list[dict]:
+    """The offline accounts with their newest `limit` messages each, ids kept: what the
+    morning job's mail rating reads (`mail_rank.grade`)."""
+    profile = find_profile(THUNDERBIRD.expanduser())
+    if not profile:
+        return []
+    return [a for a in read_mail(profile, limit, ids=True)["accounts"] if a["offline"]]
 
 
 def _imap_servers(prefs: dict[str, str]) -> list[str]:
@@ -243,7 +254,8 @@ def _imap_servers(prefs: dict[str, str]) -> list[str]:
     return [s for s in order if s and prefs.get(f"mail.server.{s}.type") == "imap"]
 
 
-def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
+def _account(profile: Path, prefs: dict[str, str], server: str,
+             limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
     key = f"mail.server.{server}"
     name = prefs.get(f"{key}.name") or prefs.get(f"{key}.userName") or server
     # The absolute path first: a profile moved between homes keeps a
@@ -262,28 +274,40 @@ def _account(profile: Path, prefs: dict[str, str], server: str) -> dict:
     seen = max(f.stat().st_mtime for f in (inbox, summary) if f.is_file())
     synced = datetime.fromtimestamp(seen, UTC).isoformat()
     return {"name": name, "offline": True, "synced": synced,
-            "messages": _with_read(newest(inbox), summary)}
+            "messages": _with_read(newest(inbox, limit), summary, ids),
+            **({"summary": str(summary)} if ids else {})}
 
 
 _FLAGS: dict[Path, tuple[tuple[int, int], dict[str, int]]] = {}
 
 
-def _with_read(messages: list[dict], summary: Path) -> list[dict]:
-    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
-    a message the summary does not hold keeps the mbox's own hint."""
+def read_flags(summary: Path) -> dict[str, int]:
+    """The folder's `.msf` flags by message id, re-parsed only when Thunderbird rewrote it;
+    {} when it cannot be read."""
     try:
         st = summary.stat()
         key = (st.st_size, st.st_mtime_ns)
         hit = _FLAGS.get(summary)
         if not hit or hit[0] != key:
             _FLAGS[summary] = hit = (key, mork.flags(summary))
-        flags = hit[1]
+        return hit[1]
     except (OSError, ValueError):
-        flags = {}
+        return {}
+
+
+def is_read(flags: dict[str, int], message_id: str | None) -> bool:
+    f = flags.get(message_id or "")
+    return f is not None and bool(f & READ_FLAG)
+
+
+def _with_read(messages: list[dict], summary: Path, ids: bool = False) -> list[dict]:
+    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
+    a message the summary does not hold keeps the mbox's own hint."""
+    flags = read_flags(summary)
     out = []
     for m in messages:
         f = flags.get(m["id"])
-        out.append({**{k: v for k, v in m.items() if k != "id"},
+        out.append({**{k: v for k, v in m.items() if ids or k != "id"},
                     **({"read": bool(f & READ_FLAG)} if f is not None else {})})
     return out
 

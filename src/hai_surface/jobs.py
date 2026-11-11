@@ -12,8 +12,9 @@ What the page may change is a fixed list, validated here: whether a job is on,
 which gates it waits for, its cadence floor, its priority, the model tier its
 model calls run on (a name out of `tiers.toml` beside the manifest, handed to
 the job as `HAI_JOB_MODEL`), the folder a job that names one reads (`folder`
-in the manifest: the one `[jobs.<id>.env]` variable the page may set, and only
-to a directory that exists), and the dream tick's own numbers.
+in the manifest names the `[jobs.<id>.env]` variable, set only to a directory
+that exists), the count a job that names one reads (`count`, likewise, set only
+to a whole number in `COUNT_RANGE`), and the dream tick's own numbers.
 `repo`, `entrypoint` and the rest of `env` are deliberately not on it: whoever
 can set those chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
 the trust panel (`dial.py`), not to this one.
@@ -51,6 +52,8 @@ _BOX_MODEL = re.compile(r"box/[A-Za-z0-9_-]+/(?!.*\.\.)[\w.-]+(?:/[\w.-]+)*", re
 #: compared with another rank, so the range exists to keep a fat-fingered
 #: number readable in the file, not to mean anything by itself.
 PRIORITY_RANGE = (-99, 99)
+#: A job's `count` setting: one-off deep runs are what it is for, so it reaches well past a day's mail.
+COUNT_RANGE = (1, 2000)
 
 #: `[operator.gates]` numbers the page may set, with the range that keeps a
 #: typo from parking the loop: name -> (type, low, high).
@@ -190,6 +193,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             "model": spec.get("model") if isinstance(spec.get("model"), str) else None,
             # Absent (None) for a job that reads no folder; "" for one not set on this box.
             "folder": _folder(spec),
+            # The same for a job that reads a count (`count` in the manifest), as typed.
+            "count": _env_setting(spec, "count"),
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
@@ -212,7 +217,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     """Apply one change from the page, then answer with `read()`'s view of disk.
 
     `change` is `{"job": id, "enabled"?, "gates"?, "min_interval"?, "start"?,
-    "priority"?, "model"?, "folder"?}`, `{"order": [every job id, first runs first]}` or
+    "priority"?, "model"?, "folder"?, "count"?}`, `{"order": [every job id, first runs first]}` or
     `{"dream": {knob: number}}`. Everything is validated before either file is
     touched, so a refused change writes nothing at all.
     """
@@ -283,6 +288,17 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
                 raise JobsError(f"no folder at {path} on this machine")
             else:
                 todo.append((f"{table}.env", name, path))
+        if "count" in change:
+            name, count = manifest[job].get("count"), change["count"]
+            if not isinstance(name, str):
+                raise JobsError(f"{job} reads no count")
+            if count == "" or count is None:
+                todo.append((f"{table}.env", name, None))
+            elif (isinstance(count, bool) or not isinstance(count, int)
+                  or not COUNT_RANGE[0] <= count <= COUNT_RANGE[1]):
+                raise JobsError(f"the count is a whole number from {COUNT_RANGE[0]} to {COUNT_RANGE[1]}")
+            else:
+                todo.append((f"{table}.env", name, str(count)))
 
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
@@ -353,7 +369,13 @@ def _manifest(path: Path) -> dict:
 
 def _folder(spec: dict) -> str | None:
     """The path set for the job's `folder` variable on this machine, as typed."""
-    name = spec.get("folder")
+    return _env_setting(spec, "folder")
+
+
+def _env_setting(spec: dict, setting: str) -> str | None:
+    """The value this machine sets for the variable the job's `setting` key names: None for
+    a job without that key, "" for one not set here."""
+    name = spec.get(setting)
     if not isinstance(name, str):
         return None
     env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
@@ -367,5 +389,5 @@ def _priority(raw: object) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
-__all__ = ["DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save",
+__all__ = ["COUNT_RANGE", "DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save",
            "set_key", "start", "stop"]

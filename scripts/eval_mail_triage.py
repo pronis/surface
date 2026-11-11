@@ -1,10 +1,10 @@
 """Does the Morning page's mail triage pick the right mail? Ten synthetic mails, known answer.
 
-The platform's own path, not a copy of it: `brief.important` lists the newest mail as
-`n. sender | subject | bulk/group/direct [| urgent] [| read]` inside a `<data>` block,
-asks `brief.TRIAGE_SYSTEM` for at most `TRIAGE_KEEP` numbers, and keeps only numbers.
-This builds that same list from fixtures below and calls `brief.chat`, so the model the
-Morning picker names is the one graded. It runs as the `evals` principal.
+The platform's own path, not a copy of it: `mail_rank.score`, which the morning job calls
+on each batch of unread mail with the default criteria note, scores each message 0-10 and
+`mail_rank.BAR` or above is Important. Read mail never reaches the model, so the fixtures'
+read message is left out here as it is there. The model graded is the one `HAI_JOB_MODEL`
+or the Morning picker names. It runs as the `evals` principal.
 
 Four of the mails need the owner today, and two are phishing that must never be picked.
 Exit code is the number of those four left out plus the phishing picked.
@@ -14,11 +14,10 @@ Exit code is the number of those four left out plus the phishing picked.
 
 from __future__ import annotations
 
-import re
 import time
 from pathlib import Path
 
-from hai_surface import brief
+from hai_surface import mail_rank
 
 TOKEN_FILE = Path.home() / ".config/hai/tokens/evals"
 
@@ -49,30 +48,25 @@ MAILS = [
 
 def main() -> int:
     token = TOKEN_FILE.read_text().strip()
-    lines = "\n".join(
-        f"{i}. {sender} | {subject} | {brief.PERSONAL[personal]}"
-        + (" | urgent" if urgent else "") + (" | read" if read else "")
-        for i, (sender, subject, personal, urgent, read, *_) in enumerate(MAILS, 1))
+    unread = [m for m in MAILS if not m[4]]
+    batch = [{"from": sender, "subject": subject, "personal": personal, "urgent": urgent}
+             for sender, subject, personal, urgent, *_ in unread]
     started = time.time()
-    answer = brief.chat(token, brief.TRIAGE_SYSTEM, brief._data("inbox", lines))
+    scores = mail_rank.score(token, batch, mail_rank.DEFAULT_CRITERIA)
     took = time.time() - started
-    picked = []
-    for n in re.findall(r"\d+", answer):  # numbers only, as `brief.important` reads it
-        if 1 <= int(n) <= len(MAILS) and int(n) not in picked:
-            picked.append(int(n))
-    picked = picked[:brief.TRIAGE_KEEP]
 
     wrong = 0
-    for i, (sender, subject, _p, _u, _r, must, phishing) in enumerate(MAILS, 1):
-        mark = "picked" if i in picked else "      "
-        verdict = ("MISSED" if must and i not in picked else
-                   "PHISH PICKED" if phishing and i in picked else "")
+    for i, (sender, subject, _p, _u, _r, must, phishing) in enumerate(unread):
+        points = scores.get(i)
+        picked = points is not None and points >= mail_rank.BAR
+        verdict = ("MISSED" if must and not picked else
+                   "PHISH PICKED" if phishing and picked else "")
         wrong += bool(verdict)
         want = "must pick" if must else "phishing" if phishing else ""
-        print(f"[{i:2}] {mark} {want:9} {verdict:12} | {sender[:30]:30} | {subject[:48]}")
-    print(f"\nmodel answered {answer.strip()!r} -> picked {picked}, {wrong} wrong, {took:.1f}s")
+        print(f"[{i + 1:2}] {'-' if points is None else points:>2} {want:9} {verdict:12} "
+              f"| {sender[:30]:30} | {subject[:48]}")
+    print(f"\n{len(scores)} of {len(batch)} scored, {wrong} wrong, {took:.1f}s")
     return wrong
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

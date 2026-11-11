@@ -443,3 +443,38 @@ def test_a_folder_name_with_a_control_character_is_refused_even_when_it_exists(f
     with pytest.raises(JobsError):
         save(jobs, dream, {"job": "meeting-inbox", "folder": str(tmp_path / "a\nb")})
     assert not overlay(jobs).exists()
+
+
+@pytest.fixture
+def counted(files):
+    jobs, dream = files
+    Path(jobs).write_text(JOBS + '\n[jobs.morning-brief]\nrepo = "x"\nentrypoint = "e.py"\n'
+                          'trigger = "idle"\ncount = "HAI_MAIL_ROWS"\n')
+    return jobs, dream
+
+
+def test_a_job_that_names_a_count_offers_it_and_sets_only_its_env_line(counted):
+    jobs, dream = counted
+    counts = {j["id"]: j["count"] for j in read(jobs, dream)["jobs"]}
+    assert counts == {"dream-tick": None, "observe": None, "morning-brief": ""}
+    view = save(jobs, dream, {"job": "morning-brief", "count": 400})
+    assert {j["id"]: j["count"] for j in view["jobs"]}["morning-brief"] == "400"
+    assert overlay(jobs).read_text() == '[jobs.morning-brief.env]\nHAI_MAIL_ROWS = "400"\n'
+    view = save(jobs, dream, {"job": "morning-brief", "count": ""})
+    assert {j["id"]: j["count"] for j in view["jobs"]}["morning-brief"] == ""
+    assert "HAI_MAIL_ROWS" not in overlay(jobs).read_text()
+
+
+@pytest.mark.parametrize("change", [
+    {"job": "observe", "count": 10},
+    {"job": "morning-brief", "count": 0},
+    {"job": "morning-brief", "count": 2001},
+    {"job": "morning-brief", "count": "30"},
+    {"job": "morning-brief", "count": True},
+    {"job": "morning-brief", "count": 3.5},
+])
+def test_a_count_out_of_range_or_a_job_without_one_is_refused(counted, change):
+    jobs, dream = counted
+    with pytest.raises(JobsError):
+        save(jobs, dream, change)
+    assert not overlay(jobs).exists() or "HAI_MAIL_ROWS" not in overlay(jobs).read_text()

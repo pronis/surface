@@ -145,6 +145,22 @@ def test_every_batch_failing_fails_the_run_and_keeps_nothing(inbox, monkeypatch)
     assert mail_rank.important() == {"keys": [], "picks": [], "at": None}
 
 
+@pytest.mark.parametrize("answer, scores", [
+    # A small local model answered all on one line, and once numbered from 0 (2026-11-11).
+    ("1:0 2:9, 3:7", {0: 0, 1: 9, 2: 7}),
+    ("1: 2 - a newsletter\nmeeting 3: 30 is noise", {0: 2}),
+    ("0: 0\n1: 9\n2: 0", None),
+])
+def test_an_answer_is_read_by_its_numbers_and_one_counted_from_zero_fails(monkeypatch, answer, scores):
+    monkeypatch.setattr(mail_rank.brief, "chat", lambda token, system, user: answer)
+    batch = [{"from": "a", "subject": "s"}] * 3
+    if scores is None:
+        with pytest.raises(ValueError, match="from 0"):
+            mail_rank.score("tok", batch, "notes")
+    else:
+        assert mail_rank.score("tok", batch, "notes") == scores
+
+
 def test_a_corrupt_file_is_named_not_read_as_empty(inbox, model):
     path = mail_rank.state_file()
     path.parent.mkdir(parents=True)

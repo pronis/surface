@@ -10,12 +10,13 @@ import re
 import shutil
 import socket
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from hai_surface import transcripts
 from hai_surface.terminals import tmux
-from hai_surface.terminals.table import TerminalError
+from hai_surface.terminals.table import TerminalError, load_table
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,12 @@ def takes_prefill(key: str, spec: dict[str, Any]) -> bool:
     return key in tmux.CLAUDE_KEYS or (
         key in OMP_KEYS and any(PREFILL_HOOK in str(arg) for arg in spec["argv"])
     )
+
+
+def launchers_taking_prefill(table: dict[str, dict[str, Any]]) -> list[str]:
+    """The keys a launch may hand an ask's or a Talk task's text, in table order: the
+    cockpit's ask setting offers them and `terminal.spawn` accepts nothing else."""
+    return [key for key, spec in table.items() if takes_prefill(key, spec)]
 
 
 def _record_reported_ids(reported: dict[str, str]) -> None:
@@ -232,6 +239,47 @@ def _launch_args(key: str, name: str, record: dict[str, Any], resume: Any) -> li
     raise TerminalError(f"{key!r} cannot resume a session")
 
 
+def launch_session(
+    key: str,
+    spec: dict[str, Any],
+    token: str,
+    cwd: str,
+    cols: int,
+    rows: int,
+    *,
+    dream_toml: str | None = None,
+    resume: Any = None,
+    prefill: str | None = None,
+    task: str | None = None,
+    on_launch: Callable[[str], None] | None = None,
+) -> str:
+    """The one start of a tab: a free name, the record, the resume flags, the tmux
+    session, the remembered record and the launch trail. The `/terminal` socket's
+    `launch` and `terminal.spawn` both come through here, so they cannot drift apart.
+
+    `task` is a spawn's first message, put on the argv and never in the record: a
+    restore rebuilds the argv from the record and must not send it a second time.
+    Raises `TerminalError` with the sentence the caller shows, nothing started.
+    """
+    name = tmux._next_name(key, tmux._list_sessions())
+    record: dict[str, Any] = {"key": key, "cwd": cwd}
+    try:
+        extra = _launch_args(key, name, record, resume)
+    except (TerminalError, transcripts.TranscriptError) as exc:
+        raise TerminalError(f"cannot resume: {exc}") from exc
+    try:
+        tmux._create_session(
+            name, spec, token, cwd, cols, rows,
+            key=key, dream_toml=dream_toml, extra=extra, prefill=prefill, task=task,
+        )
+    except TerminalError as exc:
+        raise TerminalError(f"could not start {key}: {exc}") from exc
+    _remember(name, record)
+    if on_launch:
+        on_launch(key)
+    return name
+
+
 def restore_sessions(
     table: dict[str, dict[str, Any]],
     token: str,
@@ -280,3 +328,15 @@ def restore_sessions(
             continue
         restored.append(name)
     return restored
+
+
+if __name__ == "__main__":
+    # The engine's `code` tool lists its runners from here, loading the table the
+    # gateway loads, so the rule stays in this file and nothing repeats it.
+    import sys
+
+    if sys.argv[1:] != ["--launchers"]:
+        raise SystemExit("usage: python -m hai_surface.terminals.records --launchers")
+    _table = load_table()
+    print(json.dumps([{"key": k, "title": _table[k]["title"]}
+                      for k in launchers_taking_prefill(_table)]))

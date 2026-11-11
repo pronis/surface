@@ -36,7 +36,15 @@ from hai_surface import (
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
 from hai_surface.config import COCKPIT, GATEWAY, OMP, Config
-from hai_surface.handlers import ANY, COCKPIT_ONLY, HANDLERS, OWNER, Handler, handles  # noqa: F401
+from hai_surface.handlers import (  # noqa: F401
+    ANY,
+    COCKPIT_ONLY,
+    GATEWAY_OR_COCKPIT,
+    HANDLERS,
+    OWNER,
+    Handler,
+    handles,
+)
 from hai_surface.handlers import chat as chat_area
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.handlers import models as models_area
@@ -333,15 +341,7 @@ class Gateway:
                 # Logged, not emitted: a launch is accountability, and the
                 # AG-UI state has no place to fold it into. The session log is
                 # where hai-os's snapshot reads the surface's own activity from.
-                on_launch=lambda key: self.log.append(
-                    self.translator.session_id,
-                    self.stamp(event(
-                        AG.CUSTOM,
-                        self.translator.session_id,
-                        name="terminal.launched",
-                        value={"launcher": key},
-                    )),
-                ),
+                on_launch=self.log_launch,
             )
             return
         client = _Client(caller)
@@ -367,6 +367,17 @@ class Gateway:
         finally:
             self._clients.discard(client)
             await speech_area._stop_voice(self, client)
+
+    def log_launch(self, key: str) -> None:
+        self.log.append(
+            self.translator.session_id,
+            self.stamp(event(
+                AG.CUSTOM,
+                self.translator.session_id,
+                name="terminal.launched",
+                value={"launcher": key},
+            )),
+        )
 
     async def principal(self, connection: ServerConnection) -> str | None:
         """The name of the caller whose token was presented, or None for no/unknown token."""
@@ -451,6 +462,8 @@ class Gateway:
         rule = handler.principal if handler else OWNER
         if rule == COCKPIT_ONLY:
             allowed = client.principal == COCKPIT
+        elif rule == GATEWAY_OR_COCKPIT:
+            allowed = client.principal in (GATEWAY, COCKPIT)
         else:
             allowed = rule == ANY or self.owner(client.principal)
         if not allowed:
@@ -1011,6 +1024,7 @@ from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 from hai_surface.handlers import setup as setup_area  # noqa: E402,F401
 from hai_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401
+from hai_surface.handlers import terminals as terminals_area  # noqa: E402,F401
 
 # Every kind a token other than the cockpit's may send.
 ANY_PRINCIPAL = frozenset(kind for kind, h in HANDLERS.items() if h.principal == ANY)

@@ -422,6 +422,8 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
         {"type": "message", "timestamp": when,
          "message": {"provider": "hai", "model": "hai-local", "usage": usage(1500, 0)}},
         {"type": "message", "timestamp": when,
+         "message": {"provider": "hai", "model": "any-local", "usage": usage(500, 0)}},
+        {"type": "message", "timestamp": when,
          "message": {"provider": "openrouter", "model": "x/y", "usage": usage(10, 0.25)}},
     )) + "\n")
     today = f"{NOW:%Y-%m-%d}"
@@ -430,7 +432,7 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
                         agent_spend.omp_by_cwd(today, tmp_path / "omp"))
     assert [r.get("cost") for r in priced] == [
         {"subscription_usd": 2.5},
-        {"subscription_usd": 2.5, "paid_usd": 0.25, "local_tokens": 1500},
+        {"subscription_usd": 2.5, "paid_usd": 0.25, "local_tokens": 2000},
         None,  # nothing ran there: no cost at all, never zeros
     ]
 

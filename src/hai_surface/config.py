@@ -27,6 +27,9 @@ JARVIS = "jarvis"
 # The cockpit page's own socket, and the only principal this sidecar lends the engine
 # for changing the coding agent's gate (`sources.write_policy`).
 COCKPIT = "cockpit"
+# The owner's own phone app, reaching the Talk thread through hai-context's door, which holds
+# this token and admits only his Tailscale login (`/talk`). Minted by install.sh.
+PHONE = "phone"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # ws_bridge forwards only a fixed event-type whitelist over `/v1/agents/events`,
 # and approvals are not in it yet — poll is the only source that works today.

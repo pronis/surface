@@ -14,10 +14,12 @@ from typing import NamedTuple
 # from machine/notify.py and the omp gate, the engine's research tool), `OWNER` the
 # cockpit or a box still on the one shared secret, `COCKPIT_ONLY` the cockpit's own
 # socket alone, `GATEWAY_OR_COCKPIT` the engine's own token or the cockpit's (a kind that
-# starts work on the owner's say, approved before the engine sends it). A kind with no
-# handler is `OWNER`'s to send and is ignored.
+# starts work on the owner's say, approved before the engine sends it), `TALK` the owner's
+# page or his phone (asking in the Talk thread and moving between talks, nothing else). A kind
+# with no handler is `OWNER`'s to send and is ignored.
 OWNER, COCKPIT_ONLY, ANY = "owner", "cockpit", "any"
 GATEWAY_OR_COCKPIT = "gateway_or_cockpit"
+TALK = "talk"
 
 
 class Handler(NamedTuple):

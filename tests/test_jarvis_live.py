@@ -154,6 +154,13 @@ async def test_over_the_hourly_rate_is_rate_limited_without_a_turn(seen, tmp_pat
     assert gw.notices[-1] == ("@jarvis", "Over the hourly limit, not answered")
 
 
+async def test_a_rate_of_zero_means_no_limit(seen, tmp_path):
+    write_config(tmp_path, "enabled = true\nrate = 0")
+    for n in range(1, 9):
+        await hit(Gw(), f"${n}")
+    assert {status_of(f"${n}") for n in range(1, 9)} == {"answered"}
+
+
 async def test_a_turn_older_than_an_hour_does_not_count_against_the_rate(seen, tmp_path):
     write_config(tmp_path, "enabled = true\nrate = 1")
     store("$old")

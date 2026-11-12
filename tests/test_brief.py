@@ -118,7 +118,7 @@ def test_the_model_cannot_restructure_the_journal_note(box, desk, monkeypatch):
     assert brief.read("tok", "dusk", now=NOW)["text"] == "Journal\nfake heading\nSecond line."
 
 
-@pytest.mark.parametrize("part", brief.PARTS)
+@pytest.mark.parametrize("part", ("dawn", "dusk"))  # chats has its own prompt and no day line
 def test_each_element_of_the_text_keeps_its_own_line(box, desk, monkeypatch, part):
     monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")
     # The 4B model often writes every sentence on one line: the split is the code's.
@@ -537,7 +537,7 @@ def test_the_final_calls_name_an_email_never_an_inbox(final):
     assert "never suggest checking an inbox" in final
 
 
-@pytest.mark.parametrize("part", brief.PARTS)
+@pytest.mark.parametrize("part", ("dawn", "dusk"))  # chats has its own prompt and no day line
 def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, desk, monkeypatch, part):
     monkeypatch.delenv(brief.WEEKEND_ENV, raising=False)
     final = {"dawn": brief.DAWN_SYSTEM, "dusk": brief.DUSK_SYSTEM}[part]

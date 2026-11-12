@@ -831,6 +831,8 @@ BRIEF = {
                        "work": "Notes <s>1</s>"}},
     "dusk": {"part": "dusk", "date": "2000-01-01",
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
+    "chats": {"part": "chats", "date": "2000-01-01",
+              "text": "whatsapp chat 1: Bob asks you for <b>the invoice</b>."},
 }
 BRIEF_ASKS: list[dict] = []
 #: Earlier days (the arrows under the clock): the fake keeps something for yesterday only,
@@ -6405,6 +6407,14 @@ def main() -> int:
                 or dawn["quote"] != BRIEF["dawn"]["quote"]["text"]
                 or dawn["by"] != "Ada <u>L.</u>, Notes <s>1</s>"):
             return fail(f"the direction or the quote did not render as plain text: {dawn}")
+        chats = until(lambda: cdp.evaluate(
+            "(() => ({text: document.getElementById('chats-text').textContent,"
+            " shown: !document.getElementById('chats').hidden,"
+            " markup: document.querySelectorAll('#chats b').length}))()"),
+            lambda v: v["shown"], 10)
+        if (chats["text"] != BRIEF["chats"]["text"] or not chats["shown"] or chats["markup"]
+                or ("chats", None) not in [(a["part"], a.get("force")) for a in BRIEF_ASKS]):
+            return fail(f"the Chats section did not render as plain text, or was not asked for: {chats}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
         if "ada@four.example refused the login" not in dawn["note"]:

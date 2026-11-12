@@ -2,8 +2,8 @@
 
 Plan: `docs/plans/jarvis-mentions.md`. `jarvis_watch` detects, `jarvis_turn` answers into a
 talk; this module is the policy between them: which hits may run (network, rate), the context
-each gets, and the one desktop notice after. The only thing sent into a chat is the answer,
-into the room the call came from (`reply`).
+each gets (read only when a local yes/no says the request needs it), and the one desktop notice
+after. The only thing sent into a chat is the answer, into the room the call came from (`reply`).
 
 Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
 
@@ -36,7 +36,8 @@ from urllib.parse import quote
 
 import httpx
 
-from hai_surface import inbox, jarvis_turn, jarvis_watch, matrix_notify, talks
+from hai_surface import inbox, jarvis_turn, jarvis_watch, llm, matrix_notify, talks
+from hai_surface.config import SURFACE, token_for
 from hai_surface.matrix_notify import PREFIX, _read, _state, localpart
 
 log = logging.getLogger("hai_surface.jarvis_live")
@@ -165,6 +166,23 @@ async def context_of(room: str, text: str, ts: int, n: int) -> list[dict]:
     return lines[-n:]
 
 
+DECIDE = ("Does answering this request need the earlier messages of the chat it was sent in? "
+          "Answer with one word, yes or no.")
+
+
+async def needs_context(token: str, text: str) -> bool:
+    """A local yes/no on the caller's line alone, so no one else's chat text can steer it.
+    Any failure, a cloud pick included, is no: the earlier messages stay unread."""
+    try:
+        answer = await asyncio.to_thread(
+            llm.complete, token, DECIDE, text, max_tokens=8, timeout=30.0, local_only=True,
+            local_extra={"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}})
+    except Exception as exc:  # noqa: BLE001 - fail closed on anything, LocalOnly included
+        log.warning("@jarvis context decision failed: %s", type(exc).__name__)
+        return False
+    return answer.strip().lower().startswith("yes")
+
+
 async def post_reply(room: str, event_id: str, text: str) -> bool:
     """The answer into `room` as the owner; False when it did not go. The txn id is the hit's,
     so a retry of the same hit cannot post twice."""
@@ -201,7 +219,9 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool) -
             jarvis_watch.mark(event_id, "rate-limited")
             return
         jarvis_watch.mark(event_id, "running")
-        context = await context_of(room, text, ts, cfg.context)
+        context = (await context_of(room, text, ts, cfg.context)
+                   if cfg.context > 0 and await needs_context(
+                       token_for(gw.config.tokens, SURFACE), text) else [])
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
                                             room=name, late=late, tools=cfg.tools)
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"

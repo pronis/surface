@@ -77,8 +77,15 @@ class Gw:
 def seen(monkeypatch):
     """room_info, history and run_hit faked; what they were called with is kept."""
     out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None,
-                          answer="", sent=[])
+                          decision="yes", asked=[], answer="", sent=[])
 
+    def complete(token, system, user, **kw):
+        out.asked.append((token, system, user, kw))
+        if isinstance(out.decision, Exception):
+            raise out.decision
+        return out.decision
+
+    monkeypatch.setattr(jarvis_live.llm, "complete", complete)
 
     async def room_info(room, networks=()):
         if out.info and networks and out.info[0] not in networks:
@@ -265,6 +272,33 @@ async def test_a_posted_reply_is_never_a_call():
     event = {"sender": OWNER, "content": {"msgtype": "m.text", "body": "Jarvis: @jarvis status"}}
     text = jarvis_watch.strip_fallback(event["content"])
     assert not jarvis_watch.is_trigger(event, OWNER, text)
+
+
+# ---- earlier messages only when asked -------------------------------------------
+
+
+async def test_a_request_not_needing_the_chat_runs_without_history(seen):
+    seen.decision = "No."
+    await hit(Gw())
+    assert seen.runs[0]["context"] == [] and not hasattr(seen, "history_limit")
+
+
+async def test_a_yes_fetches_the_context_and_the_decision_saw_only_the_callers_line(seen):
+    seen.history = [{"at": NOW - 30, "text": "Bob's private words", "who": "Bob"}]
+    seen.decision = " Yes, it does"
+    await hit(Gw())
+    assert [m["text"] for m in seen.runs[0]["context"]] == ["Bob's private words"]
+    (token, system, user, kw) = seen.asked[0]
+    assert token == "surface-secret" and kw["local_only"] is True
+    assert user == "@jarvis what did Bob say" and "Bob's private" not in system + user
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("down"), jarvis_live.llm.LocalOnly("cloud")])
+async def test_a_failed_decision_means_no_context_and_the_turn_still_runs(seen, failure):
+    seen.decision = failure
+    seen.history = [{"at": NOW - 30, "text": "x", "who": "Bob"}]
+    await hit(Gw())
+    assert seen.runs[0]["context"] == [] and status_of("$1") == "answered"
 
 
 # ---- gateway ---------------------------------------------------------------

@@ -230,10 +230,12 @@ async def _texts(events: list[dict]) -> list[str]:
 
 async def watch(on_hit: Callable[[str, str, int, str, bool, str], Awaitable[None]], *,
                 trusted: Callable[[], Iterable[str]] = lambda: (),
+                ready: Callable[[], Awaitable[None]] | None = None,
                 poll_timeout_ms: int = 30000, cycles: int | None = None) -> None:
     """Long-poll `/sync` as the watch device; `cycles` bounds the loop for tests and checks.
     `trusted` is read on every sync, so a change in the owner's file applies without a restart
-    (a callable: `jarvis_live` imports this module, never the reverse)."""
+    (a callable: `jarvis_live` imports this module, never the reverse). `ready` is awaited once,
+    as soon as `OWNER` is known: a hit decided before that reads as a stranger's."""
     global OWNER
     since, owner, failures, done = _load_batch(), "", 0, 0
     while cycles is None or done < cycles:
@@ -252,6 +254,9 @@ async def watch(on_hit: Callable[[str, str, int, str, bool, str], Awaitable[None
                 if not owner:
                     raise httpx.HTTPError("no owner id")
                 OWNER = owner
+                if ready:
+                    await ready()
+                    ready = None
                 senders = [owner, *(u for u in trusted() if u and u != owner)]
                 params = {"set_presence": "offline", "filter": sync_filter(senders),
                           "timeout": poll_timeout_ms if since else 0}

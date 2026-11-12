@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from types import SimpleNamespace
@@ -155,9 +156,15 @@ async def test_over_the_hourly_rate_is_rate_limited_without_a_turn(seen, tmp_pat
 
 
 async def test_a_hit_a_restart_cut_off_runs_again_when_the_watcher_starts(seen, monkeypatch):
-    # 2026-11-12: a hit marked running when hai-surface restarted was never answered.
-    async def no_sync(spawn, **kw):
-        return None
+    # 2026-11-12: a hit marked running when hai-surface restarted was never answered, then the
+    # owner's own resumed hit was marked skipped: it was decided before the watcher knew his id.
+    monkeypatch.setattr(jarvis_watch, "OWNER", "")
+
+    async def no_sync(spawn, ready=None, **kw):
+        await asyncio.sleep(0)  # the whoami request: spawned tasks run here
+        jarvis_watch.OWNER = OWNER
+        if ready:
+            await ready()
 
     monkeypatch.setattr(jarvis_watch, "watch", no_sync)
     ts = int(NOW * 1000)

@@ -211,3 +211,14 @@ async def test_encrypted_events_are_opened_and_an_encrypted_edit_never_fires(sta
                           enc("$e3")]]
     hits = await collect(2)
     assert [(h[0], h[3]) for h in hits] == [("$e1", "@jarvis sealed")]
+
+
+async def test_ready_runs_once_with_the_owner_known(state, server, monkeypatch):
+    monkeypatch.setattr(jw, "OWNER", "")
+    seen = []
+
+    async def ready():
+        seen.append(jw.OWNER)
+
+    await jw.watch(lambda *a: None, ready=ready, poll_timeout_ms=1, cycles=3)
+    assert seen == [OWNER]

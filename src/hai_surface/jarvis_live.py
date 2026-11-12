@@ -341,9 +341,12 @@ async def watch(gw) -> None:
         task.add_done_callback(TASKS.discard)
 
     # A hit a restart cut off (still new or running) is run again, once per start, as late or
-    # on time as it was when first seen; a day bounds how far back, and so a crash loop.
-    for event_id, room, ts, seen_at, text, sender in jarvis_watch.unfinished(
-            int(time.time() * 1000) - RESUME_MS):
-        await spawn(event_id, room, ts, text, seen_at - ts > jarvis_watch.LATE_MS, sender)
-    await jarvis_watch.watch(spawn, trusted=lambda: settings().trusted)
+    # on time as it was when first seen; a day bounds how far back, and so a crash loop. Only once
+    # the owner's id is known: before it, his own resumed hits were all marked skipped (2026-11-12).
+    async def resume() -> None:
+        for event_id, room, ts, seen_at, text, sender in jarvis_watch.unfinished(
+                int(time.time() * 1000) - RESUME_MS):
+            await spawn(event_id, room, ts, text, seen_at - ts > jarvis_watch.LATE_MS, sender)
+
+    await jarvis_watch.watch(spawn, trusted=lambda: settings().trusted, ready=resume)
 

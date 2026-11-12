@@ -56,9 +56,9 @@ def test_accounts_in_manager_order_with_newest_message_first(tmp_path):
     me, work = accounts
     assert me["offline"] is True and me["synced"]
     assert me["messages"] == [
-        {"from": "José", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False,
+        {"from": "José", "address": "j@x.org", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False,
          "personal": 2, "urgent": False, "body": BODY},
-        {"from": "Ada", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True,
+        {"from": "Ada", "address": "ada@x.org", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True,
          "personal": 2, "urgent": False, "body": BODY},
     ]
     # A `directory-rel` that climbs past the root falls back to `directory`.
@@ -90,7 +90,7 @@ def test_a_broken_message_never_sinks_the_inbox(tmp_path):
              ("B <b@x>", "fine", "Tue, 06 Oct 2026 07:00:00 +0000", "0001")))
     got = morning.read_mail(profile)["accounts"][0]["messages"]
     assert [m["subject"] for m in got] == ["fine", ""]
-    assert got[1] == {"from": "", "subject": "", "date": None, "read": False, "personal": 2,
+    assert got[1] == {"from": "", "address": "", "subject": "", "date": None, "read": False, "personal": 2,
                       "urgent": False, "body": BODY}
 
 

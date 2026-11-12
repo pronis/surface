@@ -248,7 +248,8 @@ TALK_LIST = {"current": "aaaaaaaaaaaa", "talks": [
     {"id": "aaaaaaaaaaaa", "title": "plan the week", "updated": "2026-10-09T09:00:00",
      "count": 4},
     {"id": "bbbbbbbbbbbb", "title": "why is the orb grey", "updated": "2026-10-08T18:00:00",
-     "count": 2},
+     "count": 2, "local_only": True, "unread": True,
+     "source": {"kind": "jarvis", "network": "whatsapp", "room": "family"}},
 ]}
 TALK_ASKS: list[dict] = []
 TALK_ANSWERING: list[bool] = []
@@ -8156,6 +8157,16 @@ def main() -> int:
                     ".map(e => e.textContent)"), lambda v, t=titles: v == t, 5)
                 if rows != titles:
                     return fail(f"the talk list did not render on socket open: {rows}")
+                # An unread @jarvis talk wears a static dot (no animation, it would read as
+                # "answering") with its label; a read one wears none.
+                unread = cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session')].map(r => { const d = "
+                    "r.querySelector('.session-unread'); return d && d.checkVisibility() ? "
+                    "[d.getAttribute('aria-label'), getComputedStyle(d).animationName, r.title, "
+                    "r.querySelector('.session-source')?.textContent] : null; })")
+                if unread != [None, ["Unread @jarvis answer", "none", "why is the orb grey \u00b7 2 "
+                                     "messages \u00b7 from @jarvis", "@jarvis \u00b7 whatsapp"]]:
+                    return fail(f"an unread @jarvis talk is not marked in the list: {unread}")
                 del TALK_ASKS[:]
                 cdp.evaluate("document.getElementById('talk-new').click()")
                 cdp.evaluate("document.querySelectorAll('#talk-list .session')[1].click()")

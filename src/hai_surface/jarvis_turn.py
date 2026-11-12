@@ -54,6 +54,14 @@ async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str],
     return str(sources._engine_answer(response)["id"])
 
 
+async def archive(config: Config, agent_id: str,
+                  *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Archive a talk's agent (the engine's DELETE only archives), so they do not pile up."""
+    async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
+        response = await client.delete(_url(config, agent_id), headers=_headers(config))
+    response.raise_for_status()
+
+
 def check_agent(record: dict, tools: Iterable[str]) -> None:
     conf = record.get("config") or {}
     listed = conf.get("tools")
@@ -125,7 +133,7 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
         messages = [{"id": f"user-{talks.new_id()}", "role": "user", "content": text}]
         try:
             agent_id = await ensure_agent(config, talk_id, tools, transport=transport)
-            talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id,
+            talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
             got = [f async for f in frames(config, agent_id, prompt(text, context), tools,
                                            transport=transport)]

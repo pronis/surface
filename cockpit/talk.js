@@ -115,9 +115,19 @@ function drawList() {
       dot.setAttribute("aria-label", "Answering");
       title.prepend(dot);
     }
+    const from = talk.source?.kind === "jarvis";
+    if (talk.unread) {
+      // Static on purpose: a pulse reads as "answering".
+      const dot = node("span", "session-unread");
+      dot.title = "Unread @jarvis answer";
+      dot.setAttribute("role", "img");
+      dot.setAttribute("aria-label", "Unread @jarvis answer");
+      title.prepend(dot);
+    }
     row.append(title);
-    row.title = `${talk.title} · ${talk.count} messages`;
+    row.title = `${talk.title} · ${talk.count} messages` + (from ? " · from @jarvis" : "");
     const meta = node("span", "session-meta");
+    if (from) meta.append(node("span", "session-source", `@jarvis \u00b7 ${talk.source.network || "chat"}`));
     meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
     row.append(meta);
     // The live talk may have no file yet (gateway.talk_listing): opening it would fail,

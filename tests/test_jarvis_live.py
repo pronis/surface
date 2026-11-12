@@ -1,0 +1,284 @@
+"""@jarvis live: the owner's switch, which hits run, the notice, the gateway ends, the unread mark."""
+
+from __future__ import annotations
+
+import json
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from hai_surface import jarvis_live, jarvis_turn, jarvis_watch, talks
+from hai_surface.config import Config
+from hai_surface.gateway import Gateway
+from hai_surface.handlers import chat as chat_area
+
+CONFIG = Config(tokens={"jarvis": "jarvis-secret", "surface": "surface-secret"},
+                openjarvis="http://engine.test", openjarvis_key="engine-key")
+NOW = time.time()
+
+
+@pytest.fixture(autouse=True)
+def owner_config_in_tmp(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
+def write_config(tmp_path, body: str) -> None:
+    (tmp_path / "config" / "hai").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "hai" / "jarvis.toml").write_text(body)
+
+
+# ---- config ----------------------------------------------------------------
+
+
+def test_a_missing_file_is_the_defaults_and_off():
+    assert jarvis_live.settings() == jarvis_live.Settings(
+        enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS)
+
+
+def test_a_file_sets_every_key(tmp_path):
+    write_config(tmp_path, 'enabled = true\nnetworks = ["signal"]\ncontext = 3\nrate = 2\n'
+                           'tools = ["think", "code"]\n')
+    assert jarvis_live.settings() == jarvis_live.Settings(True, ("signal",), 3, 2, ("think", "code"))
+
+
+@pytest.mark.parametrize("body", [
+    "enabled = [[[",                      # corrupt
+    'enabled = "yes"',                    # wrong type
+    "enabled = true\ncontext = -1",
+    'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
+    'enabled = true\ntools = ["web_search"]',
+])
+def test_a_corrupt_or_widening_file_counts_as_disabled(tmp_path, body):
+    write_config(tmp_path, body)
+    assert jarvis_live.settings() == jarvis_live.Settings()
+
+
+# ---- on_hit ----------------------------------------------------------------
+
+
+class Gw:
+    config = CONFIG
+
+    def __init__(self):
+        self.notices = []
+
+    async def _announce(self, summary, body, **kw):
+        self.notices.append((summary, body))
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """room_info, history and run_hit faked; what they were called with is kept."""
+    out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None)
+
+    async def room_info(room, networks=()):
+        if out.info and networks and out.info[0] not in networks:
+            return None
+        return out.info
+
+    async def history(room, limit=30):
+        out.history_limit = limit
+        return list(out.history)
+
+    async def run_hit(config, **kw):
+        out.runs.append(kw)
+        talk_id = talks.new_id()
+        talks.save(talk_id, [{"role": "user", "content": kw["text"]}], {"local_only": True})
+        return talk_id
+
+    monkeypatch.setattr(jarvis_live, "room_info", room_info)
+    monkeypatch.setattr(jarvis_live.matrix_notify, "history", history)
+    monkeypatch.setattr(jarvis_turn, "run_hit", run_hit)
+    return out
+
+
+def status_of(event_id):
+    import contextlib
+    with contextlib.closing(jarvis_watch._connect()) as db:
+        return db.execute("SELECT status FROM hits WHERE event_id = ?", (event_id,)).fetchone()[0]
+
+
+def store(event_id, text="@jarvis what did Bob say", ts=None):
+    ts = int(NOW * 1000) if ts is None else ts
+    assert jarvis_watch.record(event_id, "!r:box", ts, text)
+    return ts, text
+
+
+async def hit(gw, event_id="$1", late=False, **kw):
+    ts, text = store(event_id, **kw)
+    await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late)
+
+
+async def test_a_room_with_no_bridge_ghost_is_skipped_without_a_turn(seen):
+    seen.info = None
+    await hit(Gw())
+    assert (status_of("$1"), seen.runs) == ("skipped", [])
+
+
+async def test_a_network_outside_the_list_is_skipped_without_a_turn(seen, tmp_path):
+    write_config(tmp_path, 'enabled = true\nnetworks = ["signal"]')
+    await hit(Gw())
+    assert (status_of("$1"), seen.runs) == ("skipped", [])
+
+
+async def test_over_the_hourly_rate_is_rate_limited_without_a_turn(seen, tmp_path):
+    write_config(tmp_path, "enabled = true\nrate = 2")
+    gw = Gw()
+    for n in (1, 2, 3):
+        await hit(gw, f"${n}")
+    assert [status_of(f"${n}") for n in (1, 2, 3)] == ["answered", "answered", "rate-limited"]
+    assert len(seen.runs) == 2
+
+
+async def test_a_turn_older_than_an_hour_does_not_count_against_the_rate(seen, tmp_path):
+    write_config(tmp_path, "enabled = true\nrate = 1")
+    store("$old")
+    jarvis_watch.mark("$old", "answered")
+    import contextlib
+    with contextlib.closing(jarvis_watch._connect()) as db, db:
+        db.execute("UPDATE hits SET seen_at = ? WHERE event_id = '$old'",
+                   (int(NOW * 1000) - 2 * 3600 * 1000,))
+    await hit(Gw(), "$new")
+    assert status_of("$new") == "answered"
+
+
+async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_late(seen, tmp_path):
+    write_config(tmp_path, 'enabled = true\ncontext = 2\ntools = ["think"]')
+    text = "@jarvis  what did Bob\nsay"
+    ts = int(NOW * 1000)
+    seen.history = [
+        {"at": NOW - 30, "text": "one", "who": "Bob"},
+        {"at": NOW - 20, "text": "two", "who": "Bob"},
+        {"at": NOW - 10, "text": "three", "who": "Bob"},
+        {"at": ts / 1000, "text": "@jarvis what did Bob say", "who": "me", "from_me": True},
+    ]
+    gw = Gw()
+    store("$1", text, ts)
+    await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True)
+    (run,) = seen.runs
+    assert run["tools"] == ("think",)
+    assert run["late"] is True
+    assert (run["network"], run["room"], run["text"]) == ("whatsapp", "Family chat", text)
+    assert [m["text"] for m in run["context"]] == ["two", "three"]
+    assert seen.history_limit == 3
+    assert status_of("$1") == "answered"
+
+
+async def test_a_line_that_only_looks_like_the_hit_stays_in_the_context(seen):
+    """Same text from someone else, or from the owner long before: not the hit."""
+    ts, text = store("$1")
+    flat = " ".join(text.split())
+    seen.history = [{"at": NOW - 600, "text": flat, "who": "me", "from_me": True},
+                    {"at": ts / 1000, "text": flat, "who": "Bob"}]
+    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False)
+    assert len(seen.runs[0]["context"]) == 2
+
+
+async def test_the_notice_names_neither_the_text_nor_the_room(seen):
+    gw = Gw()
+    await hit(gw, text="@jarvis tell the secret plan")
+    assert gw.notices == [("@jarvis", "Answered in Talk")]
+    assert "secret" not in repr(gw.notices) and "Family" not in repr(gw.notices)
+
+
+async def test_a_failed_turn_is_marked_failed(seen, monkeypatch):
+    async def failing(config, **kw):
+        talk_id = talks.new_id()
+        talks.save(talk_id, [{"role": "note", "content": "@jarvis turn failed: X"}])
+        return talk_id
+
+    monkeypatch.setattr(jarvis_turn, "run_hit", failing)
+    await hit(Gw())
+    assert status_of("$1") == "failed"
+
+
+# ---- gateway ---------------------------------------------------------------
+
+
+async def test_a_continuation_passes_the_config_tools(tmp_path, monkeypatch):
+    write_config(tmp_path, 'enabled = true\ntools = ["think", "today"]')
+    got = []
+
+    def frames(config, agent_id, content, tools=None, **kw):
+        got.append((agent_id, content, tuple(tools)))
+        return "frames"
+
+    monkeypatch.setattr(jarvis_turn, "frames", frames)
+    gateway = Gateway(CONFIG)
+    gateway._talk_meta = {"local_only": True, "agent_id": "ag1"}
+    assert gateway._reply_frames({"messages": [{"content": "go on"}]}) == "frames"
+    assert got == [("ag1", "go on", ("think", "today"))]
+
+
+def deleting(monkeypatch, status=204):
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(status, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(jarvis_turn.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
+    return seen
+
+
+@pytest.mark.parametrize("status", [204, 500])
+async def test_trashing_an_at_jarvis_talk_archives_its_agent_and_trashes_even_when_that_fails(
+        monkeypatch, tmp_path, status):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    seen = deleting(monkeypatch, status)
+    talks.save("aaaaaaaaaaaa", [{"id": "u", "role": "user", "content": "x"}],
+               {"local_only": True, "agent_id": "ag9"})
+    out = await chat_area.delete_talk(Gateway(CONFIG), SimpleNamespace(principal="cockpit"),
+                                      {"id": "aaaaaaaaaaaa"})
+    (request,) = seen
+    assert (request.method, request.url.path) == ("DELETE", "/v1/managed-agents/ag9")
+    assert request.headers["authorization"] == "Bearer jarvis-secret"
+    assert all(t["id"] != "aaaaaaaaaaaa" for t in out["talks"])
+    assert (tmp_path / "data" / "Trash" / "files" / "aaaaaaaaaaaa.json").exists()
+
+
+async def test_trashing_a_plain_talk_calls_no_engine(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    seen = deleting(monkeypatch)
+    talks.save("bbbbbbbbbbbb", [{"id": "u", "role": "user", "content": "x"}])
+    await chat_area.delete_talk(Gateway(CONFIG), SimpleNamespace(principal="cockpit"),
+                                {"id": "bbbbbbbbbbbb"})
+    assert seen == []
+
+
+# ---- unread ----------------------------------------------------------------
+
+
+async def test_a_hit_talk_is_unread_until_opened_and_opening_keeps_the_other_meta():
+    def sse(request):
+        if request.method == "POST" and request.url.path == "/v1/managed-agents":
+            return httpx.Response(200, json={"id": "ag1"})
+        if request.method == "GET":
+            return httpx.Response(200, json={"id": "ag1", "config": {
+                "model": "any-local", "mcp_tools": False, "tools": list(jarvis_turn.DEFAULT_TOOLS)}})
+        return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+                                        "data: [DONE]\n\n",
+                              headers={"content-type": "text/event-stream"})
+
+    talk_id = await jarvis_turn.run_hit(CONFIG, text="@jarvis hi", context=[], network="whatsapp",
+                                        room="Family", late=False, transport=httpx.MockTransport(sse))
+    row = next(r for r in talks.listing()["talks"] if r["id"] == talk_id)
+    assert row["unread"] is True
+    gateway = Gateway(CONFIG)
+    await chat_area.switch_talk(gateway, SimpleNamespace(principal="cockpit"),
+                                {"type": "talk.open", "id": talk_id})
+    saved = talks.load(talk_id)
+    assert saved["unread"] is False
+    assert (saved["local_only"], saved["agent_id"], saved["source"]["network"]) == (
+        True, "ag1", "whatsapp")
+    assert "unread" not in gateway._talk_meta
+    gateway.state.messages.append({"id": "u2", "role": "user", "content": "more"})
+    chat_area._save_talk(gateway)  # the live meta cannot write the mark back
+    assert talks.load(talk_id)["unread"] is False
+    assert not any(r.get("unread") for r in talks.listing()["talks"])
+    assert json.loads(json.dumps(talks.listing()))["talks"][0]["local_only"] is True

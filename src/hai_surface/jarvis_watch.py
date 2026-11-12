@@ -124,6 +124,19 @@ def record(event_id: str, room_id: str, ts: int, text: str, status: str = "new")
         return cur.rowcount == 1
 
 
+def mark(event_id: str, status: str) -> None:
+    with contextlib.closing(_connect()) as db, db:
+        db.execute("UPDATE hits SET status = ? WHERE event_id = ?", (status, event_id))
+
+
+def count_since(ms: int, statuses: tuple[str, ...]) -> int:
+    """Hits first seen at or after `ms` (epoch ms) whose status is one of `statuses`."""
+    marks = ",".join("?" * len(statuses))
+    with contextlib.closing(_connect()) as db:
+        return db.execute(f"SELECT COUNT(*) FROM hits WHERE seen_at >= ? AND status IN ({marks})",
+                          (ms, *statuses)).fetchone()[0]
+
+
 def prune(days: int = 30) -> int:
     cutoff = int((time.time() - days * 86400) * 1000)
     with contextlib.closing(_connect()) as db, db:

@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 
-from hai_surface import mailwatch, matrix_notify, models, reminders, shutdown
+from hai_surface import jarvis_live, mailwatch, matrix_notify, models, reminders, shutdown
 from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
@@ -117,6 +117,9 @@ async def run(config: Config) -> None:
             functools.partial(inbox_area.matrix_read, gateway),
             functools.partial(inbox_area.matrix_rooms_read, gateway))
 
+    async def watch_jarvis() -> None:
+        await jarvis_live.watch(gateway)
+
     async def watch_inbox() -> None:
         await inbox_area.watch_inbox_replies(gateway)
 
@@ -156,6 +159,9 @@ async def run(config: Config) -> None:
                  gateway.watch_gpu, watch_reminders, watch_mail]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
+        # Off unless the owner's jarvis.toml says so at startup: a change needs a restart.
+        if jarvis_live.settings().enabled:
+            pumps.append(watch_jarvis)
         await asyncio.gather(*(supervised(pump) for pump in pumps))
 
 

@@ -116,7 +116,7 @@ def listing() -> dict:
             talk = json.loads(path.read_text(encoding="utf-8"))
             rows.append({"id": talk["id"], "title": talk["title"], "updated": talk["updated"],
                          "count": len(talk["messages"]),
-                         **{k: talk[k] for k in ("local_only", "source") if k in talk}})
+                         **{k: talk[k] for k in ("local_only", "source", "unread") if k in talk}})
         except (OSError, ValueError, KeyError, TypeError) as exc:
             # One half-synced file must not take the whole list down; `load` still raises on it.
             logger.error("talks: skipping unreadable %s: %r", path, exc)

@@ -63,7 +63,7 @@
    Fact text is untrusted: textContent only.
 
    The local model writes one short text per part per day (src/hai_surface/brief.py):
-     -> {"type":"brief", part:"dawn"|"dusk", force?}
+     -> {"type":"brief", part:"dawn"|"dusk"|"chats", force?}
      <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
    The owner may rewrite either text; it replaces the model's for the day, so
    the journal note's reflection is theirs:
@@ -200,6 +200,8 @@ const JOURNAL_IDLE_MS = 1500;
 const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
 const briefs = { dawn: null, dusk: null };
+// The chats part (brief.py): never kept in localStorage, since it is the owner's private chats.
+let chats = null;
 // The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`
 // is every earlier day opened this load: an answer for one of them that lands after the
 // page is back on today is dropped.
@@ -1057,6 +1059,18 @@ export function memoryRead(value, archived = false) {
 function askBrief(force = false) {
   // A past day has no phase of its own: whatever was kept for either part.
   for (const part of viewDate ? ["dusk", "dawn"] : [phase()]) askPart(part, force && !viewDate);
+  if (send && !viewDate && phase() === "dawn" && !chats && ask("brief", { part: "chats" })) {
+    chats = "pending";
+    renderChats();
+  }
+}
+
+// A section of its own under the direction: the text, the one-line refusal, or nothing.
+function renderChats() {
+  const text = chats === "pending" ? "Reading yesterday's chats…" : chats ? chats.error || chats.text || "" : "";
+  $("chats-text").textContent = text;
+  $("chats").hidden = !text || viewDate !== null;
+  $("chats").classList.toggle("quiet", chats === "pending" || !!(chats && chats.error));
 }
 
 function askPart(part, force) {
@@ -1306,6 +1320,8 @@ function setView(date) {
   last = lastDay = lastWork = null;
   workAskedFor = -1;
   briefs.dawn = briefs.dusk = null;
+  chats = null;
+  renderChats();
   openRepos.clear();
   memoryToday = [];
   $("day-list").replaceChildren();
@@ -1500,6 +1516,11 @@ export function mailRanked(value) {
 
 export function briefRead(value) {
   if (!onScreen(value)) return;
+  if (value.part === "chats") {
+    chats = value;
+    renderChats();
+    return;
+  }
   // A refused edit is the only answer without a part: its text goes back.
   if (value.error && !value.part && edited) {
     console.warn("morning: the edit was not kept:", value.error);
@@ -1517,6 +1538,7 @@ export function briefRead(value) {
 // up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
+  if (chats === "pending") chats = null;
   // The work answer may have been lost with the old socket: the day's reply asks again.
   workAskedFor = -1;
   if (phase() === "dusk") askDay();

@@ -85,13 +85,27 @@ def _local(tier: str) -> str:
     return LOCAL_MODEL if choices.on_llama(listed) else str(listed["model"]).removeprefix("hai/")
 
 
+class LocalOnly(RuntimeError):
+    """A call that must stay on the owner's computers met a cloud pick."""
+
+
+def local_name(chosen: str) -> str:
+    """The name to ask hai-context for when `chosen` is a model on the owner's own computers
+    (his box, or a local tier), with the local tuning; "" for the default and for anything else."""
+    if chosen.startswith(choices.BOX):
+        return chosen
+    return _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else ""
+
+
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
-             timeout: float, settings: bool = False, parent: str = "surface") -> str:
+             timeout: float, settings: bool = False, parent: str = "surface",
+             local_only: bool = False) -> str:
     chosen = pick(settings=settings)
-    # A model on the owner's box is asked for by its own name, with the local tuning.
-    local = chosen if chosen.startswith(choices.BOX) else (
-        _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else "")
+    local = local_name(chosen)
     if chosen.startswith(choices.TIER) and not local:
+        # Checked on the pick this call uses: the owner can change it mid-run.
+        if local_only:
+            raise LocalOnly("the pick names a cloud model")
         answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
         return str(answer["text"])
     response = httpx.post(

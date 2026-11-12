@@ -11,6 +11,7 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     context  = 10           # earlier messages of the room handed to the turn
     rate     = 6            # turns per hour
     tools    = [...]        # may narrow `jarvis_turn.DEFAULT_TOOLS`, never widen it
+    morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
 A missing file is the defaults (disabled). A file that is corrupt, or that lists a tool outside
 `DEFAULT_TOOLS`, or has a wrongly typed key, logs once per read and counts as disabled: a
@@ -53,6 +54,7 @@ class Settings:
     context: int = 10
     rate: int = 6
     tools: tuple[str, ...] = jarvis_turn.DEFAULT_TOOLS
+    morning_chats: bool = False
 
 
 def path() -> Path:
@@ -74,7 +76,8 @@ def settings() -> Settings:
             networks=tuple(_names(raw.get("networks", []))),
             context=_count(raw.get("context", 10)),
             rate=_count(raw.get("rate", 6)),
-            tools=tuple(_names(raw.get("tools", list(jarvis_turn.DEFAULT_TOOLS)))))
+            tools=tuple(_names(raw.get("tools", list(jarvis_turn.DEFAULT_TOOLS)))),
+            morning_chats=_typed(raw.get("morning_chats", False), bool))
         if not set(out.tools) <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
     except (ValueError, TypeError) as exc:

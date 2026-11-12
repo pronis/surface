@@ -137,6 +137,16 @@ def count_since(ms: int, statuses: tuple[str, ...]) -> int:
                           (ms, *statuses)).fetchone()[0]
 
 
+def missed_between(start_ms: int, end_ms: int) -> list[tuple[int, str]]:
+    """(ts ms, text) of the hits sent in [start, end) that were never answered live: over
+    the rate limit, or first seen more than `LATE_MS` after they were sent. Oldest first."""
+    with contextlib.closing(_connect()) as db:
+        return db.execute(
+            "SELECT ts, text FROM hits WHERE ts >= ? AND ts < ? "
+            "AND (status = 'rate-limited' OR seen_at - ts > ?) ORDER BY ts",
+            (start_ms, end_ms, LATE_MS)).fetchall()
+
+
 def prune(days: int = 30) -> int:
     cutoff = int((time.time() - days * 86400) * 1000)
     with contextlib.closing(_connect()) as db, db:

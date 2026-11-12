@@ -862,6 +862,10 @@ try {
         <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
         <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
     </div>
+    <!-- The chats of yesterday, read by a local model only (morning.js, brief.py `chats`). -->
+    <div id="chats" class="brief" aria-live="polite" hidden>
+      <p class="brief-text"><span id="chats-text"></span></p>
+    </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The prospecting drawer (prospects.js): Events to answer and the scored log, the graded News,
          and the Calendar of the next fortnight. -->

@@ -499,5 +499,7 @@ initSharing();
 initMorning(sendQuiet);
 initProposals(sendQuiet);
 loadDoctor();
+// The doctor reruns while the page stays open; read once, an "absent" chip outlived the part's restart.
+setInterval(loadDoctor, 60000);
 loadCatalog();
 link.connect();

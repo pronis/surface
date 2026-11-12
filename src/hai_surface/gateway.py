@@ -60,6 +60,9 @@ from hai_surface.translate import Translator
 
 logger = logging.getLogger(__name__)
 
+#: Bus events a running Talk turn's own stream already carries.
+TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
+
 # An OpenAI-shaped client sends its token as a bearer; a body sends the header.
 CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
@@ -242,6 +245,10 @@ class Gateway:
     # -- ingest -------------------------------------------------------------
 
     async def ingest_bus(self, payload: dict) -> list[dict]:
+        # A Talk turn's stream carries its own tool calls (both chat routes do); the bus
+        # copy of the same call drew it twice in the talk (2026-11-12).
+        if payload.get("type") in TURN_TOOL_EVENTS and self._turn is not None:
+            return []
         events = await self.emit(self.translator.bus(payload))
         if payload.get("type") == "notification" and isinstance(payload.get("data"), dict):
             await inbox_area._inbox_take(self, payload["data"])

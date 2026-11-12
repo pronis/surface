@@ -170,6 +170,27 @@ async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
     ]
 
 
+async def test_a_tool_call_the_stream_and_the_bus_both_carry_is_one_row():
+    # The engine sends a turn's tool events in its stream and on the bus (2026-11-12:
+    # one `mail` call drawn twice in the talk).
+    gateway: Gateway
+
+    async def turn(request, **_):
+        yield chunk("chatcmpl-abc")
+        for name in ("tool_call_start", "tool_call_end"):
+            data = {"tool": "mail", "arguments": {}, "agent": "orchestrator", "success": True}
+            yield {"event": name, "data": data}
+            await gateway.ingest_bus(bus(name, **data))
+        yield chunk("chatcmpl-abc", content="two unread")
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=turn)
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "mail?"}]})
+    reply = gateway.state.messages[-1]
+    assert reply["content"] == "two unread"
+    assert [row["name"] for row in reply.get("tools", [])] == ["mail"]
+
+
 async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
     log = SessionLog()
     gateway = Gateway(

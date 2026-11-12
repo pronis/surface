@@ -284,3 +284,58 @@ async def test_a_hit_talk_is_unread_until_opened_and_opening_keeps_the_other_met
     assert talks.load(talk_id)["unread"] is False
     assert not any(r.get("unread") for r in talks.listing()["talks"])
     assert json.loads(json.dumps(talks.listing()))["talks"][0]["local_only"] is True
+
+
+# ---- room_info, on a fake homeserver ---------------------------------------------
+
+
+@pytest.fixture
+def homeserver(monkeypatch, tmp_path):
+    """room_info against a MockTransport: the members are what the test sets."""
+    hs = SimpleNamespace(members={}, name="")
+    (tmp_path / "bridges").write_text("signal whatsapp")
+    monkeypatch.setenv("HAI_BRIDGES_FILE", str(tmp_path / "bridges"))
+    monkeypatch.setattr(jarvis_live, "_read", lambda key: "owner-token")
+
+    def answer(request):
+        path = request.url.path
+        if path.endswith("/account/whoami"):
+            return httpx.Response(200, json={"user_id": "@me:box"})
+        if path.endswith("/joined_members"):
+            return httpx.Response(200, json={"joined": hs.members})
+        if "/state/m.room.name" in path:
+            return httpx.Response(200, json={"name": hs.name}) if hs.name else httpx.Response(404)
+        return httpx.Response(404)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(jarvis_live.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    return hs
+
+
+async def test_a_note_to_self_room_holding_only_the_bridge_bot_is_bridged(homeserver):
+    # The Signal bridge's note-to-self portal: the owner and `signalbot`, no ghost (live, 2026-11-12).
+    homeserver.members = {"@me:box": {}, "@signalbot:box": {"display_name": "Signal bridge bot"}}
+    assert await jarvis_live.room_info("!nts:box") == ("signal", "")
+
+
+async def test_a_ghost_names_its_network_and_a_one_ghost_room(homeserver):
+    homeserver.members = {"@me:box": {}, "@whatsappbot:box": {},
+                          "@whatsapp_123:box": {"display_name": "Ana"}}
+    assert await jarvis_live.room_info("!dm:box") == ("whatsapp", "Ana")
+
+
+async def test_a_native_user_with_an_underscore_is_not_a_bridge(homeserver):
+    homeserver.members = {"@me:box": {}, "@bob_smith:box": {"display_name": "Bob"}}
+    assert await jarvis_live.room_info("!native:box") is None
+
+
+async def test_a_bridge_the_owner_did_not_enable_is_not_a_bridge(homeserver):
+    homeserver.members = {"@me:box": {}, "@telegrambot:box": {}, "@telegram_9:box": {}}
+    assert await jarvis_live.room_info("!tg:box") is None
+
+
+async def test_networks_picks_among_the_bridges_in_the_room(homeserver):
+    homeserver.members = {"@me:box": {}, "@signalbot:box": {}, "@whatsapp_1:box": {}}
+    assert (await jarvis_live.room_info("!r:box", ("signal",)))[0] == "signal"
+    assert await jarvis_live.room_info("!r:box", ("slack",)) is None

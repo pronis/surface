@@ -138,7 +138,14 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
             got = [f async for f in frames(config, agent_id, prompt(text, context), tools,
                                            transport=transport)]
-            messages.append(_fold(got))
+            reply = _fold(got)
+            # shortcut: the engine streams its own failure as reply text ("Error: <exc>",
+            # agent_manager_routes), with no structured mark; until it sends one, a reply that is
+            # only that is a failed turn, so it is never posted into a chat as the answer.
+            if not reply.get("tools") and reply["content"].startswith("Error: "):
+                messages.append({"role": "note", "content": "@jarvis turn failed: engine error"})
+            else:
+                messages.append(reply)
         except Exception as exc:  # noqa: BLE001 - a failed hit leaves a note, never text in a log
             logger.warning("@jarvis turn failed: %s", type(exc).__name__)
             messages.append({"role": "note", "content": f"@jarvis turn failed: {type(exc).__name__}"})

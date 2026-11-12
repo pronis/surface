@@ -6,7 +6,7 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import research, talks
+from hai_surface import jarvis_turn, research, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
@@ -257,6 +257,81 @@ async def test_a_run_started_from_the_panel_adds_nothing_to_a_talk(monkeypatch):
             await ws.send(json.dumps({"type": "research.run", "question": "why"}))
             await recv_until(ws, lambda ev: ev.get("name") == "research.done")
     assert gateway.state.messages == []
+
+
+async def barrier(ws):
+    """Wait until the gateway has handled every frame sent on `ws`: one socket's frames are
+    handled in order, so a refusal answers only after the frames before it."""
+    await ws.send(json.dumps({"type": "talk.delete"}))
+    await recv_until(ws, is_custom("refused"))
+
+
+async def _code_run_during_a_turn(*, switch=False, started=True, jarvis=False):
+    """A turn's `code` tool starts a lane run as the engine's plugin does; the run ends after
+    the turn, maybe with another talk live. Returns the talk's id and the live thread's messages."""
+    ended_turn = asyncio.Event()
+
+    async def turn(request, agent=False):
+        await ended_turn.wait()
+        for frame in [chunk("c"), chunk("c", content="Started the run."), chunk("c", finish="stop")]:
+            yield frame
+
+    tokens = {"cockpit": TOKEN, "gateway": "engine-secret"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0), chat=turn)
+    if jarvis:
+        jarvis_turn.RUNNING.add("aaaaaaaaaaaa")
+    try:
+        async with gateway.serve() as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            url = f"ws://127.0.0.1:{port}"
+            async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
+                    connect(url, additional_headers={"x-hai-token": "engine-secret"}) as tool:
+                await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+                await page.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "fix it"}]}))
+                await recv_until(page, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
+                talk = gateway._talk_id
+                if started:
+                    await tool.send(json.dumps({"type": "code.started", "run": "r1"}))
+                await barrier(tool)
+                ended_turn.set()
+                await recv_until(page, lambda ev: ev["type"] == AG.STATE_DELTA and any(
+                    p["path"] == "/chat_turn" and not p["value"] for p in ev["delta"]))
+                if switch:
+                    await page.send(json.dumps({"type": "talk.new"}))
+                    await switched(page)
+                await tool.send(json.dumps({"type": "code.ended", "run": "r1",
+                                            "title": "Coding run finished — 1/1 levels",
+                                            "body": "Fixed.\n\nThe work is on branch hai-coder/x of /repo."}))
+                await barrier(tool)
+                shown = list(gateway.state.messages)
+    finally:
+        jarvis_turn.RUNNING.discard("aaaaaaaaaaaa")
+    return talk, shown
+
+
+REPORT = "Coding run finished — 1/1 levels.\n\nFixed.\n\nThe work is on branch hai-coder/x of /repo."
+
+
+async def test_a_finished_code_run_answers_in_the_live_talk_the_model_reads():
+    talk, shown = await _code_run_during_a_turn()
+    last = talks.load(talk)["messages"][-1]
+    assert (last["role"], last["content"]) == ("assistant", REPORT)
+    assert shown[-1]["content"] == REPORT
+
+
+async def test_a_code_run_ending_after_a_switch_lands_unread_in_its_own_talk():
+    talk, shown = await _code_run_during_a_turn(switch=True)
+    saved = talks.load(talk)
+    assert (saved["messages"][-1]["role"], saved["messages"][-1]["content"]) == ("assistant", REPORT)
+    assert saved["unread"] is True
+    assert all(m.get("content") != REPORT for m in shown)
+
+
+@pytest.mark.parametrize("case", ["never started", "jarvis beside it"])
+async def test_a_code_run_with_no_known_talk_adds_nothing(case):
+    talk, _ = await _code_run_during_a_turn(started=case != "never started",
+                                            jarvis=case == "jarvis beside it")
+    assert all(m.get("content") != REPORT for m in talks.load(talk)["messages"])
 
 
 async def test_opening_talks_keeps_their_order(gateway_url):

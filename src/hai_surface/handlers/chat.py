@@ -184,12 +184,30 @@ async def note_talk(gw, talk_id: str, text: str) -> None:
                              value={"text": text})])
         _save_talk(gw)
         return
+    _append_saved(talk_id, {"role": "note", "content": text})
+
+
+async def say_in_talk(gw, talk_id: str, message_id: str, text: str) -> None:
+    """A whole assistant message added to a talk outside any turn (a coding run's result),
+    so the next turn carries it to the model. A talk no longer live is marked unread."""
+    if talk_id == gw._talk_id:
+        thread = gw.translator.session_id
+        # One `emit`: the three land under one lock, so no turn's frame falls between them.
+        await gw.emit([event(AG.TEXT_MESSAGE_START, thread, messageId=message_id, role="assistant"),
+                       event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=text),
+                       event(AG.TEXT_MESSAGE_END, thread, messageId=message_id)])
+        _save_talk(gw)
+        return
+    _append_saved(talk_id, {"id": message_id, "role": "assistant", "content": text}, {"unread": True})
+
+
+def _append_saved(talk_id: str, message: dict, meta: dict | None = None) -> None:
     try:
         # In the loop, for `_save_talk`'s reason and so opening this talk cannot land between
-        # the read and the write and lose the note on its next save.
-        talks.save(talk_id, [*talks.load(talk_id)["messages"], {"role": "note", "content": text}])
+        # the read and the write and lose the line on its next save.
+        talks.save(talk_id, [*talks.load(talk_id)["messages"], message], meta)
     except (OSError, ValueError, KeyError) as exc:  # thrown away since: nothing to mark
-        logger.warning("talk %s took no note: %s", talk_id, exc)
+        logger.warning("talk %s took no %s: %s", talk_id, message["role"], exc)
 
 
 def _save_talk(gw) -> None:

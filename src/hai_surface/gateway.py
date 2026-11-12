@@ -204,6 +204,8 @@ class Gateway:
         # The turn that started that run, if one did: its Stop cuts the run too, and a
         # run the owner started from the panel stays his.
         self._research_turn: asyncio.Task | None = None
+        # A `code` lane run started from a Talk turn -> the talk its report goes back into.
+        self._code_talks: dict[str, str] = {}
         # The chat turn running, on the gateway and not the connection that asked,
         # so a reloaded page can stop it.
         self._turn: asyncio.Task | None = None

@@ -219,6 +219,24 @@ def listed(env: dict[str, str] | None) -> list[dict]:
     return json.loads(run.stdout)
 
 
+def test_the_places_listing_is_the_folders_the_cockpit_row_pins(tmp_path):
+    """The engine's `code` tool offers a tab the folders the owner's folder row pins."""
+    import os
+
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "favorites.json").write_text(json.dumps(
+        {"places": [str(tmp_path / "proj"), str(tmp_path / "gone"), "/etc"]}))
+    src = Path(terminal_records.__file__).resolve().parents[2]
+    run = subprocess.run(
+        [sys.executable, "-m", "hai_surface.terminals.records", "--places"],
+        capture_output=True, text=True, timeout=30,
+        env={**os.environ, "PYTHONPATH": str(src), "HOME": str(tmp_path),
+             "HAI_FAVORITES_FILE": str(tmp_path / "favorites.json")},
+    )
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == [str(tmp_path / "proj")]
+
+
 def test_the_listing_is_exactly_the_launchers_that_take_a_prefill(table, tmp_path):
     out = listed({"HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")})
     assert out and out == [{"key": "claude", "title": "claude title"},

@@ -1,4 +1,5 @@
-"""Starting a cockpit tab from outside the cockpit page: the engine's `code` tool."""
+"""The engine's `code` tool: a cockpit tab started from outside the cockpit page, and a
+background lane run's result brought back into the talk that started it."""
 
 from __future__ import annotations
 
@@ -7,8 +8,10 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
+from hai_surface import jarvis_turn
 from hai_surface.config import OMP
 from hai_surface.handlers import GATEWAY_OR_COCKPIT, handles
+from hai_surface.handlers import chat as chat_area
 from hai_surface.terminals import serve as terminal_serve
 from hai_surface.terminals.spawn import spawn
 from hai_surface.terminals.table import TerminalError, load_table
@@ -38,3 +41,35 @@ async def on_terminal_spawn(
     await connection.send(json.dumps(reply))
     if "spawned" in reply:
         await terminal_serve._broadcast_sessions(table)
+
+
+#: The most of a run's report a talk takes: the judges' verdicts can run long.
+RUN_REPORT_CHARS = 4000
+RUN_ID_CHARS = 64
+
+
+@handles("code.started", principal=GATEWAY_OR_COCKPIT)
+async def on_code_started(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """The `code` tool started a lane run from inside a turn: its end goes to the live talk.
+    An @jarvis turn running beside it makes the asking talk unknowable, and so does no turn
+    at all; the run then reports on the desktop alone. The map lives in memory, so a surface
+    restart during the run loses only the talk's copy of the report."""
+    run = str(message.get("run") or "")[:RUN_ID_CHARS]
+    if run and gw._turn is not None and not jarvis_turn.RUNNING:
+        gw._code_talks[run] = gw._talk_id
+
+
+@handles("code.ended", principal=GATEWAY_OR_COCKPIT)
+async def on_code_ended(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """A lane run's report, as an assistant message in the talk that started it."""
+    run = str(message.get("run") or "")[:RUN_ID_CHARS]
+    talk = gw._code_talks.pop(run, None)
+    if talk is None:
+        return
+    title, body = str(message.get("title") or ""), str(message.get("body") or "")
+    text = f"{title}.\n\n{body}".strip()[:RUN_REPORT_CHARS]
+    await chat_area.say_in_talk(gw, talk, f"code-{run}", text)

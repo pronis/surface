@@ -283,6 +283,7 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
         # No await between the count and the mark: concurrent hits cannot both slip under.
         if jarvis_watch.count_since(int(time.time() * 1000) - HOUR_MS, STARTED) >= cfg.rate:
             jarvis_watch.mark(event_id, "rate-limited")
+            await gw._announce("@jarvis", "Over the hourly limit, not answered")
             return
         jarvis_watch.mark(event_id, "running")
         context = (await context_of(room, text, ts, cfg.context)

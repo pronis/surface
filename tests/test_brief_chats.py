@@ -32,16 +32,23 @@ class Seams:
         }
 
 
+def switch(tmp_path, text):
+    (tmp_path / "config" / "hai").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "hai" / "jarvis.toml").write_text(text)
+
+
 @pytest.fixture
 def seams(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    switch(tmp_path, "morning_chats = true\n")
     monkeypatch.setenv(inbox.DIR_ENV, str(tmp_path / "inbox"))
     monkeypatch.setattr(day, "journal_dir", lambda: tmp_path / "journal")
     monkeypatch.setattr(llm, "pick", lambda settings=False: "")
     s = Seams()
 
-    def chat(token, system, user):
-        s.chat_calls.append({"system": system, "user": user})
+    def chat(token, system, user, local_only=False):
+        s.chat_calls.append({"system": system, "user": user, "local_only": local_only})
         return "Bob wants the invoice." if system.startswith(brief.CHATS_SYSTEM) else "- one line"
 
     async def history(room, limit=30):
@@ -66,6 +73,22 @@ def hit(event_id, ts_hours, text, status, late_s=0):
         ts = int(at(ts_hours) * 1000)
         db.execute("INSERT INTO hits VALUES (?,?,?,?,?,?)",
                    (event_id, ROOM_A, ts, ts + late_s * 1000, text, status))
+
+
+@pytest.mark.parametrize("text", ["", "enabled = true\n", "morning_chats = false\n",
+                                  "morning_chats = 'yes'\n", "not toml ["])
+def test_the_chats_part_is_off_unless_the_owner_turned_it_on(seams, tmp_path, monkeypatch, text):
+    switch(tmp_path, text)
+    thread("WhatsApp", "Bob", ROOM_A, at(10))
+
+    def boom(*a, **k):
+        raise AssertionError("a chat was read while the part is off")
+
+    monkeypatch.setattr(inbox.Inbox, "rooms_since", boom)
+    monkeypatch.setattr(jarvis_watch, "missed_between", boom)
+    out = brief.read("tok", "chats", now=NOW)
+    assert out.get("off") is True and "text" not in out and "error" not in out
+    assert seams.chat_calls == [] and seams.history_rooms == []
 
 
 CLOUD = ["tier:cloud-opus", "tier:unknown", "shared/friend/model", "claude:opus"]
@@ -99,6 +122,20 @@ def test_a_local_pick_reads_the_chats(seams, tiers, monkeypatch, pick):
     thread("WhatsApp", "Bob", ROOM_A, at(10))
     assert "error" not in brief.read("tok", "chats", now=NOW)
     assert seams.history_rooms == [ROOM_A]
+    assert seams.chat_calls and all(c["local_only"] for c in seams.chat_calls)
+
+
+def test_a_pick_turned_cloud_mid_run_stops_the_call_before_the_cloud(monkeypatch, tiers):
+    # The gate in `read` runs once; every call re-picks, so the refusal lives at the pick.
+    monkeypatch.setattr(llm, "pick", lambda settings=False: "tier:cloud-opus")
+
+    def cloud(*a, **k):
+        raise AssertionError("a local-only call reached the cloud lane")
+
+    monkeypatch.setattr(llm, "ask", cloud)
+    with pytest.raises(llm.LocalOnly):
+        llm.complete("tok", "s", "u", max_tokens=1, local_extra={}, timeout=1,
+                     settings=True, local_only=True)
 
 
 def test_each_active_room_is_one_call_and_the_final_reads_the_notes(seams):

@@ -23,6 +23,8 @@ def chats_line(token: str) -> str:
         chats = brief.read(token, "chats")
     except Exception as exc:  # noqa: BLE001 - the dawn text is already kept
         return f"; the chats part failed ({type(exc).__name__})"
+    if chats.get("off"):
+        return ""
     return ("; the chats part: " + chats["error"] if chats.get("error")
             else "; the chats part kept" if chats.get("cached") else "; the chats part read")
 

@@ -51,7 +51,17 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from hai_surface import agenda, day, inbox, jarvis_watch, llm, matrix_notify, morning, stages
+from hai_surface import (
+    agenda,
+    day,
+    inbox,
+    jarvis_live,
+    jarvis_watch,
+    llm,
+    matrix_notify,
+    morning,
+    stages,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -487,11 +497,11 @@ def today_line(now: datetime) -> str:
     return line + ", a workday."
 
 
-def chat(token: str, system: str, user: str) -> str:
+def chat(token: str, system: str, user: str, local_only: bool = False) -> str:
     """One completion on the model the Morning picker names (llm.py). The seam tests replace."""
     return llm.complete(
         token, system, user, max_tokens=MAX_OUT_TOKENS, timeout=TIMEOUT_S, settings=True,
-        parent="morning",
+        parent="morning", local_only=local_only,
         # Without a penalty the 4B model loops on a long, repetitive prompt; Nemotron
         # otherwise answers into reasoning_content with empty content. Local model only.
         local_extra={"temperature": 0.5, "frequency_penalty": 0.6,
@@ -530,6 +540,9 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     out: dict = {"part": part, "date": date}
     if part == "dawn":
         out["quote"] = quote(now)
+    # Off unless the owner turned it on (`jarvis.toml` `morning_chats`): nothing read, nothing shown.
+    if part == "chats" and not jarvis_live.settings().morning_chats:
+        return {**out, "off": True}
     # Before any chat is read: a cloud pick would send the prompt to the coding lane.
     if part == "chats" and not _local_pick():
         return {**out, "error": CHATS_LOCAL_ONLY}
@@ -560,7 +573,9 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
             if part != "chats":
                 pipeline = replace(pipeline, final=pipeline.final + today_line(now))
             text, kept = stages.run(pipeline, now,
-                                    lambda system, user: chat(token, system, user), kept)
+                                    (lambda system, user: chat(token, system, user, local_only=True))
+                                    if part == "chats" else
+                                    (lambda system, user: chat(token, system, user)), kept)
             # One sentence per line, which the page and the journal note show as
             # lines; the model is asked for that but often writes one paragraph.
             text = _clean(text, "\n")

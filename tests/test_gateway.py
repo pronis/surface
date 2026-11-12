@@ -270,11 +270,14 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "approval", "id": "a1", "decision": "deny"}))
+        # The owner's desk may remember the answer; the phone may not (test_principals).
+        await ws.send(json.dumps({"type": "approval", "id": "a2", "decision": "approve",
+                                  "always": True}))
         for _ in range(50):
-            if calls:
+            if len(calls) == 2:
                 break
             await asyncio.sleep(0.02)
-    assert calls == [("a1", "deny", False, "")]
+    assert calls == [("a1", "deny", False, ""), ("a2", "approve", True, "")]
 
 
 async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
@@ -1381,7 +1384,7 @@ def test_no_kind_is_cockpit_only_unpinned():
 
 
 # The owner's page and his phone (`TALK`): still closed to every agent's token.
-TALK_KINDS = ("chat", "chat.stop", "talk.list", "talk.new", "talk.open")
+TALK_KINDS = ("approval", "chat", "chat.stop", "talk.list", "talk.new", "talk.open")
 
 
 def test_the_talk_kinds_are_pinned():

@@ -33,6 +33,11 @@ DEFAULT_FILE = "~/.config/hai/boxes.json"
 DEFAULT_KEY_DIR = "~/.config/hai/credentials"
 PREFIX = "box/"
 USB_RANGE = ipaddress.ip_network("172.16.0.0/12")
+# The rest hai-context gives a box after each request (its `gate.Pace`), written into each box
+# found unless the file already names one: at least 5 s, and as long as the box worked, so it
+# is busy at most half the time. The Tiiny dropped off USB hot after ~15 min of back-to-back
+# requests, twice on 2026-11-12.
+REST = {"pause_s": 5, "rest_ratio": 1.0}
 # tiiny: the discovery port, answered without a key.
 DISCOVERY_PORT = 39218
 CONNECT_S, TOTAL_S = 1.5, 3.0
@@ -156,7 +161,10 @@ def _merge(found: list[dict]) -> None:
             if known:
                 boxes[known]["url"] = url
             else:
-                boxes[_free_name(set(boxes))] = {"url": url, "serial": box["serial"]}
+                known = _free_name(set(boxes))
+                boxes[known] = {"url": url, "serial": box["serial"]}
+            for key, value in REST.items():
+                boxes[known].setdefault(key, value)
         if json.dumps(raw, sort_keys=True) != before:
             statefile.write_json(path(), raw, indent=2)
 

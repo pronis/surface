@@ -224,5 +224,41 @@ class Watch:
         }
 
 
-if __name__ == "__main__":  # the polybar GPU label (hai-os machine/install/polybar) asks this
-    print(",".join(callers()))
+def _age_s(pid: int, proc: Path, uptime: float) -> int | None:
+    """Seconds since the process started: field 22 of its stat, after the `(comm)` that may hold spaces."""
+    try:
+        fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        return round(uptime - int(fields[19]) / os.sysconf("SC_CLK_TCK"))
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def now(unit_active: bool, sysfs: str | Path = "/sys", proc: str | Path = "/proc") -> dict:
+    """One reading for a process that keeps no `Watch` (Talk's system_status): who holds the
+    card and for how long, each holder's own age standing in for `Watch`'s `since`."""
+    state, dev = card(sysfs)
+    if state != "active":
+        return {"card": state, "busy": False, "holders": []}
+    proc = Path(proc)
+    try:
+        uptime = float((proc / "uptime").read_text().split()[0])
+    except (OSError, IndexError, ValueError):
+        uptime = None
+    held = [{"name": h["name"], "kind": h["kind"],
+             "for_s": _age_s(h["pid"], proc, uptime) if uptime is not None else None}
+            for h in holders(dev, proc, sysfs)]
+    return {"card": state, "busy": model_busy(unit_active), "holders": held}
+
+
+if __name__ == "__main__":
+    import subprocess
+    import sys
+
+    if sys.argv[1:] == ["--now"]:
+        from hai_surface import models
+
+        _shown = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveState", models.UNIT],
+                                capture_output=True, text=True, timeout=5, check=False).stdout
+        print(json.dumps(now("ActiveState=active" in _shown)))
+    else:  # the polybar GPU label (hai-os machine/install/polybar) asks this
+        print(",".join(callers()))

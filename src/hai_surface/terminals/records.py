@@ -9,8 +9,10 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -330,13 +332,55 @@ def restore_sessions(
     return restored
 
 
+#: omp is a bun script, and its `--version` took 3-6 s cold on the owner's laptop (2026-11-12).
+VERSION_TIMEOUT_S = 10.0
+
+
+def _try_program(program: str, keys: list[str], env: dict[str, str]) -> tuple[bool, str]:
+    tabs = ", ".join(keys)
+    found = shutil.which(program, path=env["PATH"])
+    if not found:
+        return False, f"{program}: not installed where the cockpit looks, so the {tabs} tabs cannot open"
+    try:
+        done = subprocess.run([found, "--version"], env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=VERSION_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"{program}: {found} --version failed ({type(exc).__name__}), so the {tabs} tabs cannot start"
+    first = next((line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()), "")
+    if done.returncode != 0:
+        return False, f"{program}: {found} --version exit {done.returncode} {first}, so the {tabs} tabs cannot start"
+    return True, f"{program} {first} ({tabs})"
+
+
+def check_launchers(table: dict[str, dict[str, Any]]) -> tuple[bool, str]:
+    """Whether each program an agent launcher starts is found on the PATH its tab gets
+    and answers `--version`, as one line, problems first: the doctor's row for the
+    tabs a person, or Talk's `code` tool, opens (hai-os `machine/doctor`)."""
+    programs: dict[str, list[str]] = {}
+    for key in launchers_taking_prefill(table):
+        programs.setdefault(table[key]["argv"][0], []).append(key)
+    if not programs:
+        return False, "no agent launcher in the table"
+    # Concurrent, so two slow starts cost one: the doctor's whole run is on a 30 s budget.
+    with ThreadPoolExecutor() as pool:
+        results = list(pool.map(
+            lambda item: _try_program(item[0], item[1], tmux._child_env(table[item[1][0]], "")),
+            programs.items()))
+    return all(ok for ok, _ in results), "; ".join(
+        line for _, line in sorted(results, key=lambda r: r[0]))
+
+
 if __name__ == "__main__":
     # The engine's `code` tool lists its runners from here, loading the table the
     # gateway loads, so the rule stays in this file and nothing repeats it.
     import sys
 
+    if sys.argv[1:] == ["--check"]:
+        _ok, _line = check_launchers(load_table())
+        print(_line)
+        raise SystemExit(0 if _ok else 1)
     if sys.argv[1:] != ["--launchers"]:
-        raise SystemExit("usage: python -m hai_surface.terminals.records --launchers")
+        raise SystemExit("usage: python -m hai_surface.terminals.records --launchers | --check")
     _table = load_table()
     print(json.dumps([{"key": k, "title": _table[k]["title"]}
                       for k in launchers_taking_prefill(_table)]))

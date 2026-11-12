@@ -49,6 +49,8 @@ from hai_surface.matrix_notify import PREFIX, _read, _state, localpart
 log = logging.getLogger("hai_surface.jarvis_live")
 
 HOUR_MS = 3600 * 1000
+#: How far back a hit a restart cut off is still run again when the watcher starts.
+RESUME_MS = 24 * HOUR_MS
 #: One hit's own message in `history()`: its text, and a timestamp within this many ms.
 SAME_MS = 2000
 #: Statuses of a hit whose turn was started: what the hourly rate counts.
@@ -329,5 +331,10 @@ async def watch(gw) -> None:
         TASKS.add(task)
         task.add_done_callback(TASKS.discard)
 
+    # A hit a restart cut off (still new or running) is run again, once per start, as late or
+    # on time as it was when first seen; a day bounds how far back, and so a crash loop.
+    for event_id, room, ts, seen_at, text, sender in jarvis_watch.unfinished(
+            int(time.time() * 1000) - RESUME_MS):
+        await spawn(event_id, room, ts, text, seen_at - ts > jarvis_watch.LATE_MS, sender)
     await jarvis_watch.watch(spawn, trusted=lambda: settings().trusted)
 

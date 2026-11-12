@@ -154,6 +154,22 @@ async def test_over_the_hourly_rate_is_rate_limited_without_a_turn(seen, tmp_pat
     assert gw.notices[-1] == ("@jarvis", "Over the hourly limit, not answered")
 
 
+async def test_a_hit_a_restart_cut_off_runs_again_when_the_watcher_starts(seen, monkeypatch):
+    # 2026-11-12: a hit marked running when hai-surface restarted was never answered.
+    async def no_sync(spawn, **kw):
+        return None
+
+    monkeypatch.setattr(jarvis_watch, "watch", no_sync)
+    ts = int(NOW * 1000)
+    assert jarvis_watch.record("$cut", "!r:box", ts, "@jarvis cut off", "running", sender=OWNER)
+    assert jarvis_watch.record("$done", "!r:box", ts, "@jarvis done", "answered", sender=OWNER)
+    await jarvis_live.watch(Gw())
+    for task in list(jarvis_live.TASKS):
+        await task
+    assert [(r["text"], r["late"]) for r in seen.runs] == [("@jarvis cut off", False)]
+    assert (status_of("$cut"), status_of("$done")) == ("answered", "answered")
+
+
 async def test_a_rate_of_zero_means_no_limit(seen, tmp_path):
     write_config(tmp_path, "enabled = true\nrate = 0")
     for n in range(1, 9):

@@ -87,6 +87,29 @@ def test_store_is_idempotent_private_and_prunes(state):
     assert jw.record("$b", "!r", 1, "t") is True
 
 
+def test_unfinished_hits_are_new_or_running_with_a_sender_and_seen_since(state):
+    now = int(time.time() * 1000)
+    for event_id, status in (("$new", "new"), ("$run", "running"), ("$done", "answered")):
+        assert jw.record(event_id, "!r", now - 5, "t", status, sender="@me:box")
+    assert jw.record("$nosender", "!r", now, "t", "running")  # stored before senders were
+    assert [(e, s) for e, *_, s in jw.unfinished(now - 1000)] == [
+        ("$new", "@me:box"), ("$run", "@me:box")]
+    assert jw.unfinished(now + 1000) == []
+
+
+def test_a_store_made_before_the_sender_column_gains_it(state):
+    import sqlite3
+    state.mkdir(parents=True)
+    old = sqlite3.connect(state / "hits.db")
+    old.execute("CREATE TABLE hits(event_id TEXT PRIMARY KEY, room_id TEXT, "
+                "ts INTEGER, seen_at INTEGER, text TEXT, status TEXT)")
+    old.execute("INSERT INTO hits VALUES ('$old', '!r', 1, 1, 't', 'answered')")
+    old.commit()
+    old.close()
+    assert jw.record("$a", "!r", 1, "t", sender="@me:box") is True
+    assert jw.record("$old", "!r", 1, "t") is False
+
+
 def message(event_id, sender, body, ts=None, **content):
     return {"type": "m.room.message", "event_id": event_id, "sender": sender,
             "origin_server_ts": ts or int(time.time() * 1000),

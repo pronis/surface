@@ -71,7 +71,7 @@ def thread(app, who, room, last_at, state="waiting"):
 def hit(event_id, ts_hours, text, status, late_s=0):
     with jarvis_watch._connect() as db:
         ts = int(at(ts_hours) * 1000)
-        db.execute("INSERT INTO hits VALUES (?,?,?,?,?,?)",
+        db.execute("INSERT INTO hits (event_id, room_id, ts, seen_at, text, status) VALUES (?,?,?,?,?,?)",
                    (event_id, ROOM_A, ts, ts + late_s * 1000, text, status))
 
 

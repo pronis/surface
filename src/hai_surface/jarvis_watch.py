@@ -19,8 +19,8 @@ permanently in the foreground. So the reader is passive: it never posts receipts
 presence, and the sync filter turns off presence, account data and ephemeral events.
 
 What is stored. Only events of the owner, or of a trusted sender he listed, that start with
-`@jarvis` (after the reply fallback is removed; forwards and edits never count): the raw text, room id, timestamps and a
-status, in `$XDG_STATE_HOME/hai/jarvis/hits.db` (directory 0700, file 0600, 30 days), plus the
+`@jarvis` (after the reply fallback is removed; forwards and edits never count): the raw text, room id, timestamps, the
+sender and a status, in `$XDG_STATE_HOME/hai/jarvis/hits.db` (directory 0700, file 0600, 30 days), plus the
 sync's `next_batch` beside it so a restart replays nothing. Keeping the source lets a later
 step reprocess it. No message text, name or token is logged.
 
@@ -117,15 +117,31 @@ def _connect() -> sqlite3.Connection:
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE IF NOT EXISTS hits(event_id TEXT PRIMARY KEY, room_id TEXT, "
                "ts INTEGER, seen_at INTEGER, text TEXT, status TEXT)")
+    # Who sent it picks the tools a resumed hit runs with; a store from before has none.
+    if "sender" not in {row[1] for row in db.execute("PRAGMA table_info(hits)")}:
+        db.execute("ALTER TABLE hits ADD COLUMN sender TEXT")
     return db
 
 
-def record(event_id: str, room_id: str, ts: int, text: str, status: str = "new") -> bool:
+def record(event_id: str, room_id: str, ts: int, text: str, status: str = "new",
+           sender: str = "") -> bool:
     """Store a hit; False when the event id was already there (a replay)."""
     with contextlib.closing(_connect()) as db, db:
-        cur = db.execute("INSERT OR IGNORE INTO hits VALUES (?, ?, ?, ?, ?, ?)",
-                         (event_id, room_id, ts, int(time.time() * 1000), text, status))
+        cur = db.execute("INSERT OR IGNORE INTO hits (event_id, room_id, ts, seen_at, text, status,"
+                         " sender) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (event_id, room_id, ts, int(time.time() * 1000), text, status, sender))
         return cur.rowcount == 1
+
+
+def unfinished(since_ms: int) -> list[tuple[str, str, int, int, str, str]]:
+    """Hits first seen at or after `since_ms` whose turn never ended: a restart cut them off.
+    (event_id, room_id, ts, seen_at, text, sender), oldest first; a hit with no sender stored
+    is left out, since its tools cannot be chosen."""
+    with contextlib.closing(_connect()) as db:
+        return db.execute(
+            "SELECT event_id, room_id, ts, seen_at, text, sender FROM hits WHERE seen_at >= ? "
+            "AND status IN ('new', 'running') AND sender <> '' ORDER BY seen_at, rowid",
+            (since_ms,)).fetchall()
 
 
 def mark(event_id: str, status: str) -> None:
@@ -258,7 +274,7 @@ async def watch(on_hit: Callable[[str, str, int, str, bool, str], Awaitable[None
             if not is_trigger(e, senders, text):
                 continue
             ts = int(e.get("origin_server_ts") or 0)
-            if record(e.get("event_id", ""), e["room_id"], ts, text):
+            if record(e.get("event_id", ""), e["room_id"], ts, text, sender=e["sender"]):
                 await on_hit(e.get("event_id", ""), e["room_id"], ts, text,
                              time.time() * 1000 - ts > LATE_MS, e["sender"])
         nxt = response.get("next_batch")

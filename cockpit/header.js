@@ -73,8 +73,19 @@ el.headPower.onclick = () => {
 const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
 el.timeAt.onchange = sendTimes;
 el.timeWake.onchange = sendTimes;
+// The soft shutdown is a file of its own in the Claude Code profile, shared by both boxes.
+const sendSoft = () => sendQuiet({ type: "packup.set", at: el.timeSoft.value || null });
+el.timeSoft.onchange = sendSoft;
 for (const b of document.querySelectorAll(".time-clear")) {
-  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
+  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; (b.dataset.for === "time-soft" ? sendSoft : sendTimes)(); };
+}
+// The hook counts whole hours, so the gateway answers with the hour it stored.
+export function renderPackUp(v) {
+  if (!v || v.error) { sendQuiet({ type: "packup" }); return; }
+  el.timeSoftRow.hidden = !v.hooked;
+  if (document.activeElement !== el.timeSoft) el.timeSoft.value = v.at || "";
+  el.timeSoftRow.classList.toggle("off", !v.at);
+  el.timeSoftRow.querySelector(".time-state").textContent = v.at ? "on" : "off: agents work on";
 }
 // The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
 const TIMES_OPEN_KEY = "hai.timesOpen";

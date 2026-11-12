@@ -1873,6 +1873,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
 .time-note { opacity: .7; }
 .head-times label { display: flex; align-items: center; gap: 6px; }
+.head-times label[hidden] { display: none; }
 .time-state { font-weight: 600; }
 .head-times label.off input { opacity: .45; }
 .head-times label.off .time-state { color: var(--warn, #e0a040); }

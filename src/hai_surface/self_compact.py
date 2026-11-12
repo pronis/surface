@@ -19,12 +19,15 @@ DEFAULT_TOKENS = 170_000
 LOW, HIGH = 20_000, 1_000_000
 
 
+def profile() -> Path:
+    """The Claude Code profile the hook reads (`CLAUDE_CONFIG_DIR`, else `~/.claude`): a
+    Syncthing folder, so both boxes keep one setting. Read at call time."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
 def path() -> Path:
-    """`HAI_SELF_COMPACT_FILE`, else `self-compact.json` in the Claude Code profile the
-    hook reads (`CLAUDE_CONFIG_DIR`, else `~/.claude`): a Syncthing folder, so both
-    boxes keep one setting. Read at call time."""
-    profile = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    return Path(os.environ.get("HAI_SELF_COMPACT_FILE") or profile / "self-compact.json")
+    """`HAI_SELF_COMPACT_FILE`, else `self-compact.json` in the profile."""
+    return Path(os.environ.get("HAI_SELF_COMPACT_FILE") or profile() / "self-compact.json")
 
 
 def read() -> dict:

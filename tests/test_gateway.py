@@ -1293,6 +1293,15 @@ async def test_the_self_compact_setting_round_trips_over_the_socket():
     assert "whole number" in refused["value"]["error"]
 
 
+async def test_the_soft_shutdown_round_trips_over_the_socket():
+    asked = await ask_over_the_socket({"type": "packup"})
+    assert asked["value"]["at"] is None
+    answer = await ask_over_the_socket({"type": "packup.set", "at": "20:30"})
+    assert (answer["name"], answer["value"]["at"]) == ("packup.state", "20:00")
+    refused = await ask_over_the_socket({"type": "packup.set", "at": "late"})
+    assert "HH:MM" in refused["value"]["error"]
+
+
 # ---- the handler table: one place for who may send what -------------------------------
 
 
@@ -1305,7 +1314,7 @@ GUARDED = (
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.start", "jobs.stop",
     "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
-    "notification.open", "notification.seen", "policy.bar", "policy.rule", "proposals.act",
+    "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.down",
     "stack.refresh",

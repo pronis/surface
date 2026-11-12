@@ -46,6 +46,8 @@ morning
 note
 notification.open
 notification.seen
+packup
+packup.set
 policy
 policy.bar
 policy.rule

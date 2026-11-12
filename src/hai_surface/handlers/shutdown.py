@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import shutdown, stack
+from hai_surface import pack_up, shutdown, stack
 from hai_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -54,6 +54,21 @@ async def on_shutdown_schedule(
         return gw.shutdown.status(time.time())
 
     await gw.private(connection, "shutdown.read", save)
+
+
+@handles("packup")
+async def on_packup(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "packup.state", pack_up.read)
+
+
+@handles("packup.set", principal=COCKPIT_ONLY)
+async def on_packup_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only: an agent holding the surface token must not lift its own evening stop.
+    await gw.private(connection, "packup.state", lambda: pack_up.write(message.get("at")))
 
 
 @handles("dnd.set", principal=COCKPIT_ONLY)

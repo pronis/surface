@@ -104,16 +104,25 @@ async def on_talk_switch(
 async def on_talk_delete(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "talk.list", lambda: delete_talk(gw, client, message))
+    await gw.private_async(connection, "talk.list", lambda: delete_talk(gw, client, message))
 
 
-def delete_talk(gw, client: _Client, message: dict) -> dict:
+async def delete_talk(gw, client: _Client, message: dict) -> dict:
     """Throw a past talk away. The one on screen is refused: it is still being
-    written, and a switch would have to come first."""
+    written, and a switch would have to come first. An @jarvis talk's agent is archived too."""
     talk_id = str(message.get("id") or "")
     if talk_id == gw._talk_id:
         raise RuntimeError("the talk on screen cannot be deleted; open another one first")
-    talks.trash(talk_id)
+    try:
+        agent_id = (await asyncio.to_thread(talks.load, talk_id)).get("agent_id") or ""
+    except (OSError, ValueError, AttributeError):
+        agent_id = ""  # trash below says what is wrong with the file
+    await asyncio.to_thread(talks.trash, talk_id)
+    if agent_id:
+        try:
+            await jarvis_turn.archive(gw.config, agent_id)
+        except Exception as exc:  # noqa: BLE001 - the talk is already gone; an agent is only clutter
+            logger.warning("@jarvis agent not archived: %s", type(exc).__name__)
     return gw.talk_listing(client)
 
 
@@ -153,7 +162,10 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
         return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
     _save_talk(gw)
     gw._talk_id = talk_id
-    gw._talk_meta = {k: v for k, v in saved.items() if k not in ("id", "title", "updated", "messages")}
+    gw._talk_meta = {k: v for k, v in saved.items()
+                     if k not in ("id", "title", "updated", "messages", "unread")}
+    if saved.get("unread"):  # opened: read. The file is cleared before the live meta can write it back.
+        await asyncio.to_thread(talks.save, talk_id, messages, {"unread": False})
     gw.state.replace_messages(messages)
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                            messages=list(gw.state.messages))])

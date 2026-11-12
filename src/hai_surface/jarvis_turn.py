@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 #: hai-context's name for "a local model on one of the owner's own boxes".
 LOCAL_MODEL = "any-local"
 #: Read tools plus `code` (confirm-required: the owner approves it in the cockpit).
-DEFAULT_TOOLS = ("think", "calculator", "knowledge_search", "docs", "today", "system_status", "code")
+DEFAULT_TOOLS = ("think", "calculator", "knowledge_search", "docs", "today", "system_status", "recent_commits", "code")
 #: Talks whose hit is still running: the gateway must not make one live, or its save races ours.
 RUNNING: set[str] = set()
 

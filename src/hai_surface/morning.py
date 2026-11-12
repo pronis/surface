@@ -403,6 +403,8 @@ def _message(chunk: bytes) -> dict | None:
     headers = BytesHeaderParser(policy=policy).parsebytes(head.split(b"\n", 1)[-1])
     return {
         "from": _sender(headers),
+        # The reply address, for the engine's `mail` tool (`mail_text.py`); the page shows `from`.
+        "address": _address(headers),
         "subject": _text(headers, "subject"),
         "date": _date(headers),
         "read": bool(flags & READ_FLAG),
@@ -527,6 +529,14 @@ def _sender(headers) -> str:
     # A name's 8-bit bytes come back as lone surrogates, which no request can encode; most are UTF-8.
     name = addresses[0].display_name or addresses[0].addr_spec
     return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _address(headers) -> str:
+    try:
+        addresses = headers["from"].addresses if headers["from"] else ()
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return ""
+    return addresses[0].addr_spec if addresses else ""
 
 
 def _date(headers) -> datetime | None:

@@ -1,0 +1,75 @@
+"""The engine's `mail` tool text: Thunderbird's cache listed, searched and opened."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+
+import pytest
+
+from hai_surface import mail_text, morning
+from tests.test_morning import make_profile, mbox
+
+NOW = datetime(2026, 10, 6, 9, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def inbox(tmp_path, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    profile = make_profile(tmp_path)
+    monkeypatch.setenv(morning.PROFILE_ENV, str(profile))
+    (profile / "ImapMail" / "imap.me.com" / "INBOX").write_bytes(mbox(
+        ("Ada <ada@x.org>", "Lunch on Friday?", "Mon, 05 Oct 2026 21:00:00 +0000", "0001"),
+        ("Bank <noreply@bank.example>", "Your statement  is\n ready", "Tue, 06 Oct 2026 07:30:00 +0000", "0000"),
+    ))
+    # Later than the bank's by the instant, earlier as text: sorting the ISO strings put it last.
+    (profile / "ImapMail" / "imap.work.org" / "INBOX").write_bytes(mbox(
+        ("Cy <cy@w.org>", "Standup moved", "Tue, 06 Oct 2026 03:45:00 -0500", "0001"),
+    ))
+    yield profile
+    monkeypatch.delenv("TZ")
+    time.tzset()
+
+
+def test_the_list_is_newest_first_with_refs_and_unread_marked(inbox):
+    out = mail_text.render(now=NOW).splitlines()
+    assert out[0].startswith("3 messages found, newest first, as Thunderbird last synced")
+    cy, bank, ada = out[1:4]
+    assert cy.endswith("Tue 06 Oct 08:45, work@example.org: Cy: Standup moved")
+    assert bank.endswith("Tue 06 Oct 07:30, me@example.com, unread: Bank: Your statement is ready")
+    assert ada.endswith("Mon 05 Oct 21:00, me@example.com: Ada: Lunch on Friday?")
+    assert bank.startswith("[") and bank[7] == "]"
+    assert len(out) == 4
+
+
+def test_unread_find_and_account_narrow_the_list(inbox):
+    unread = mail_text.render(unread=True, now=NOW)
+    assert unread.startswith("1 unread message found") and "Bank" in unread and "Ada" not in unread
+    found = mail_text.render(find="lunch ADA", now=NOW)
+    assert found.startswith("1 message matching 'lunch ADA' found") and "Ada" in found
+    assert mail_text.render(find="ada@x.org", now=NOW).startswith("1 message matching")
+    work = mail_text.render(account="work", now=NOW)
+    assert work.startswith("1 message found") and "Cy" in work
+
+
+def test_an_account_not_kept_offline_is_named(inbox):
+    for directory in (inbox / "ImapMail" / "imap.work.org").iterdir():
+        directory.unlink()
+    (inbox / "ImapMail" / "imap.work.org").rmdir()
+    out = mail_text.render(now=NOW).splitlines()
+    assert out[-1] == "Not read (not kept offline in Thunderbird): work@example.org."
+
+
+def test_open_by_ref_gives_the_sender_address_and_the_body(inbox):
+    ref = mail_text.render(now=NOW).splitlines()[3][1:7]
+    assert mail_text.open_message(f"[{ref}]").splitlines() == [
+        "From: Ada <ada@x.org>", "To account: me@example.com", "Date: Mon 05 Oct 21:00",
+        "Subject: Lunch on Friday?", "", "body line", "From the archive, an escaped line"]
+    assert mail_text.open_message("zzzzzz").startswith("No message with ref 'zzzzzz'")
+
+
+def test_no_profile_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+    assert mail_text.render() == "No Thunderbird profile on this box, so no mail can be read."

@@ -150,6 +150,8 @@ async def test_over_the_hourly_rate_is_rate_limited_without_a_turn(seen, tmp_pat
         await hit(gw, f"${n}")
     assert [status_of(f"${n}") for n in (1, 2, 3)] == ["answered", "answered", "rate-limited"]
     assert len(seen.runs) == 2
+    # The owner reported a dropped call that said nothing anywhere (2026-11-12).
+    assert gw.notices[-1] == ("@jarvis", "Over the hourly limit, not answered")
 
 
 async def test_a_turn_older_than_an_hour_does_not_count_against_the_rate(seen, tmp_path):

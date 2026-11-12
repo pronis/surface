@@ -27,11 +27,15 @@ at startup, so a change needs a surface restart.
 from __future__ import annotations
 
 import asyncio
+import glob
 import hashlib
 import logging
+import mimetypes
 import os
+import re
 import time
 import tomllib
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -64,6 +68,8 @@ class Settings:
     reply: bool = False
     trusted: tuple[str, ...] = ()
     trusted_tools: tuple[str, ...] = ("think", "calculator", "today", "system_status")
+    files: tuple[str, ...] = ()
+    file_max_mb: int = 25
 
 
 def path() -> Path:
@@ -89,7 +95,9 @@ def settings() -> Settings:
             morning_chats=_typed(raw.get("morning_chats", False), bool),
             reply=_typed(raw.get("reply", False), bool),
             trusted=tuple(_names(raw.get("trusted", []))),
-            trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))))
+            trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))),
+            files=tuple(_names(raw.get("files", []))),
+            file_max_mb=_count(raw.get("file_max_mb", Settings.file_max_mb)))
         if not {*out.tools, *out.trusted_tools} <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
     except (ValueError, TypeError) as exc:
@@ -189,22 +197,69 @@ async def needs_context(token: str, text: str) -> bool:
     return answer.strip().lower().startswith("yes")
 
 
-async def post_reply(room: str, event_id: str, text: str) -> bool:
-    """The answer into `room` as the owner; False when it did not go. The txn id is the hit's,
-    so a retry of the same hit cannot post twice."""
+MAX_FILES = 3
+FILE_LINE = re.compile(r"^[ \t]*\[file:[ \t]*([^\]\n]*?)[ \t]*\][ \t]*$", re.M)
+
+
+def split_files(answer: str) -> tuple[str, list[str]]:
+    """The answer without its `[file: name]` lines, and those names in order."""
+    names = FILE_LINE.findall(answer)
+    return FILE_LINE.sub("", answer).strip(), names
+
+
+def find_file(name: str, folders: Iterable[str], max_bytes: int) -> Path | None:
+    """The one file called exactly `name` inside the allowed folders, or None.
+
+    A name is a bare file name: a path or a glob pattern finds nothing, a symlink counts only
+    where its target is inside the folder too, and two files of that name are none."""
+    if not name or name != Path(name).name or name.startswith(".") or glob.has_magic(name):
+        return None
+    found: set[Path] = set()
+    for folder in folders:
+        root = Path(folder).expanduser().resolve()
+        if not root.is_dir():
+            continue
+        for candidate in root.rglob(name):
+            real = candidate.resolve()
+            if real.is_file() and real.is_relative_to(root):
+                found.add(real)
+    if len(found) != 1:
+        return None
+    (one,) = found
+    return one if one.stat().st_size <= max_bytes else None
+
+
+async def post_reply(room: str, event_id: str, text: str, files: Sequence[Path] = ()) -> bool:
+    """The answer into `room` as the owner, each file first; False when any part did not go.
+    The txn ids are the hit's, so a retry of the same hit cannot post twice."""
     token = _read("matrix-owner-token")
     if not token:
         return False
     base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
     txn = "jarvis-" + hashlib.sha256(event_id.encode()).hexdigest()[:24]
+    send = f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/send/m.room.message/"
     try:
-        async with httpx.AsyncClient(timeout=15.0,
+        async with httpx.AsyncClient(timeout=60.0,
                                      headers={"Authorization": f"Bearer {token}"}) as http:
-            got = await http.put(
-                f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/send/m.room.message/{txn}",
-                json={"msgtype": "m.text", "body": f"Jarvis: {text}"})
+            for i, file in enumerate(files):
+                data = file.read_bytes()
+                mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                up = await http.post(f"{base}/_matrix/media/v3/upload", content=data,
+                                     params={"filename": file.name},
+                                     headers={"Content-Type": mime})
+                if up.status_code != 200:
+                    return False
+                got = await http.put(f"{send}{txn}-f{i}", json={
+                    "msgtype": "m.file", "body": file.name, "filename": file.name,
+                    "url": up.json()["content_uri"], "info": {"mimetype": mime, "size": len(data)}})
+                if got.status_code != 200:
+                    return False
+            if not text:
+                return True
+            got = await http.put(f"{send}{txn}",
+                                 json={"msgtype": "m.text", "body": f"Jarvis: {text}"})
         return got.status_code == 200
-    except httpx.HTTPError:
+    except (httpx.HTTPError, OSError, KeyError, ValueError):
         return False
 
 
@@ -242,7 +297,17 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
             messages = talks.load(talk_id)["messages"]
             answer = next((str(m.get("content") or "").strip() for m in reversed(messages)
                            if m.get("role") == "assistant"), "")
-            if answer and not await post_reply(room, event_id, answer):
+            body, names = split_files(answer)
+            # Files only for the owner's own call, only from the folders he listed; the walk
+            # runs off the event loop, since a listed folder can be large.
+            found = [await asyncio.to_thread(find_file, n, cfg.files, cfg.file_max_mb << 20)
+                     if own else None for n in names[:MAX_FILES]]
+            missing = [n for n, f in zip(names[:MAX_FILES], found, strict=True) if f is None]
+            missing += names[MAX_FILES:]
+            if missing:
+                body = f"{body}\n(not sent: {', '.join(missing)})".strip()
+            files = [f for f in found if f is not None]
+            if (body or files) and not await post_reply(room, event_id, body, files):
                 talks.save(talk_id, [*messages, {"role": "note", "content": "@jarvis reply not sent"}])
                 status = "reply-failed"
         jarvis_watch.mark(event_id, status)

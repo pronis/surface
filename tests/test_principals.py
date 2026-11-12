@@ -224,21 +224,22 @@ async def test_a_box_on_the_shared_token_alone_keeps_its_cockpit():
 
 
 async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
-    """The owner's phone app, through the door's `/talk`: the Talk thread and the list of
-    talks, never an approval, a terminal, a setting or the owner's mail."""
+    """The owner's phone app, through the door's `/talk`: the Talk thread, the list of
+    talks and a one-off approval answer, never a standing rule, a terminal, a setting or the
+    owner's mail."""
     monkeypatch.delenv("HAI_TALKS_DIR", raising=False)  # the state folder is tmp (conftest)
     from hai_surface.config import PHONE
     from hai_surface.gateway import ANY_PRINCIPAL, TALK
 
     talk = {k for k, h in HANDLERS.items() if h.principal == TALK}
-    assert talk == {"chat", "chat.stop", "talk.list", "talk.new", "talk.open"}
+    assert talk == {"approval", "chat", "chat.stop", "talk.list", "talk.new", "talk.open"}
     closed = sorted(dispatched_kinds() - ANY_PRINCIPAL - talk)
-    assert "approval" in closed and "talk.delete" in closed
+    assert "held.answer" in closed and "talk.delete" in closed
 
     answered = []
 
     async def approvals(*args, **kwargs):
-        answered.append(args)
+        answered.append((args, kwargs))
         return {}
 
     gateway = Gateway(
@@ -252,6 +253,8 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
             for kind in closed:
                 await ws.send(json.dumps({"type": kind, "id": "a1", "decision": "approve",
                                           "always": True}))
+            await ws.send(json.dumps({"type": "approval", "id": "a2", "decision": "approve",
+                                      "always": True}))
             await ws.send(json.dumps({"type": "talk.list"}))
             refused, listed = [], None
             while len(refused) < len(closed) or listed is None:
@@ -266,5 +269,5 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
                 await asyncio.wait_for(ws.recv(), 5)
 
     assert refused == closed
-    assert answered == []
+    assert answered == [(("a2", "approve"), {"always": False, "message": ""})]
     assert "current" in listed and "talks" in listed

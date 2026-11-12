@@ -56,10 +56,14 @@ async def on_chat_stop(
     await gw.stop_turn()
 
 
-@handles("approval")
+@handles("approval", principal=TALK)
 async def on_approval(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
+    # The phone answers this one call only: "always" writes a standing rule, the owner's
+    # desk's to write (DECISIONS D.21, D.128).
+    if not gw.owner(client.principal):
+        message = {**message, "always": False}
     await resolve_approval(gw, message)
 
 

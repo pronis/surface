@@ -12,6 +12,8 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     context  = 10           # earlier messages of the room handed to the turn
     rate     = 6            # turns per hour
     tools    = [...]        # may narrow `jarvis_turn.DEFAULT_TOOLS`, never widen it
+    trusted  = []           # Matrix ids (bridge ghosts) whose `@jarvis` calls run too, owner's choice
+    trusted_tools = [...]   # their tools: no private store, no `code`; never past `DEFAULT_TOOLS`
     reply    = false        # post the answer into the room of the call, as `Jarvis: <answer>`
     morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
@@ -60,6 +62,8 @@ class Settings:
     tools: tuple[str, ...] = jarvis_turn.DEFAULT_TOOLS
     morning_chats: bool = False
     reply: bool = False
+    trusted: tuple[str, ...] = ()
+    trusted_tools: tuple[str, ...] = ("think", "calculator", "today", "system_status")
 
 
 def path() -> Path:
@@ -83,8 +87,10 @@ def settings() -> Settings:
             rate=_count(raw.get("rate", 6)),
             tools=tuple(_names(raw.get("tools", list(jarvis_turn.DEFAULT_TOOLS)))),
             morning_chats=_typed(raw.get("morning_chats", False), bool),
-            reply=_typed(raw.get("reply", False), bool))
-        if not set(out.tools) <= set(jarvis_turn.DEFAULT_TOOLS):
+            reply=_typed(raw.get("reply", False), bool),
+            trusted=tuple(_names(raw.get("trusted", []))),
+            trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))))
+        if not {*out.tools, *out.trusted_tools} <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
     except (ValueError, TypeError) as exc:
         log.warning("jarvis.toml invalid (%s), @jarvis stays off", exc)
@@ -205,10 +211,15 @@ async def post_reply(room: str, event_id: str, text: str) -> bool:
 # ---- one hit -------------------------------------------------------------
 
 
-async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool) -> None:
+async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
+                 sender: str) -> None:
     """Decide one stored hit and run its turn; the status says what happened."""
     cfg = settings()
+    own = sender == jarvis_watch.OWNER
     try:
+        if not own and sender not in cfg.trusted:  # struck from the list since the sync saw it
+            jarvis_watch.mark(event_id, "skipped")
+            return
         info = await room_info(room, cfg.networks)
         if info is None:
             jarvis_watch.mark(event_id, "skipped")
@@ -223,7 +234,8 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool) -
                    if cfg.context > 0 and await needs_context(
                        token_for(gw.config.tokens, SURFACE), text) else [])
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
-                                            room=name, late=late, tools=cfg.tools)
+                                            room=name, late=late,
+                                            tools=cfg.tools if own else cfg.trusted_tools)
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
         status = "failed" if failed else "answered"
         if not failed and cfg.reply:
@@ -245,10 +257,10 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool) -
 
 async def watch(gw) -> None:
     """The watcher: each hit is its own task, so the sync loop never waits on a turn."""
-    async def spawn(event_id: str, room: str, ts: int, text: str, late: bool) -> None:
-        task = asyncio.create_task(on_hit(gw, event_id, room, ts, text, late))
+    async def spawn(event_id: str, room: str, ts: int, text: str, late: bool, sender: str) -> None:
+        task = asyncio.create_task(on_hit(gw, event_id, room, ts, text, late, sender))
         TASKS.add(task)
         task.add_done_callback(TASKS.discard)
 
-    await jarvis_watch.watch(spawn)
+    await jarvis_watch.watch(spawn, trusted=lambda: settings().trusted)
 

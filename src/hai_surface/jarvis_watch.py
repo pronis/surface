@@ -18,8 +18,8 @@ foreground WhatsApp Web tab). A device syncing as online all day would make the 
 permanently in the foreground. So the reader is passive: it never posts receipts, typing or
 presence, and the sync filter turns off presence, account data and ephemeral events.
 
-What is stored. Only the owner's own events that start with `@jarvis` (after the reply
-fallback is removed; forwards and edits never count): the raw text, room id, timestamps and a
+What is stored. Only events of the owner, or of a trusted sender he listed, that start with
+`@jarvis` (after the reply fallback is removed; forwards and edits never count): the raw text, room id, timestamps and a
 status, in `$XDG_STATE_HOME/hai/jarvis/hits.db` (directory 0700, file 0600, 30 days), plus the
 sync's `next_batch` beside it so a restart replays nothing. Keeping the source lets a later
 step reprocess it. No message text, name or token is logged.
@@ -40,7 +40,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from pathlib import Path
 
 import httpx
@@ -90,9 +90,13 @@ def strip_fallback(content: dict) -> str:
     return "" if text.lstrip().startswith(FORWARD_BODY) else text
 
 
-def is_trigger(event: dict, owner: str, text: str) -> bool:
-    """Only the owner's exact mxid, and `@jarvis` as the first word."""
-    return bool(owner) and event.get("sender") == owner and bool(TRIGGER.match(text))
+#: The owner's mxid once known: `jarvis_live` tells a trusted caller from the owner by it.
+OWNER = ""
+
+
+def is_trigger(event: dict, senders: Collection[str], text: str) -> bool:
+    """Only an exact mxid of `senders` (the owner, then the trusted), `@jarvis` as the first word."""
+    return event.get("sender") in senders and bool(TRIGGER.match(text))
 
 
 # ---- hits store ---------------------------------------------------------
@@ -156,12 +160,12 @@ def prune(days: int = 30) -> int:
 # ---- sync loop ----------------------------------------------------------
 
 
-def sync_filter(owner: str) -> str:
+def sync_filter(senders: list[str]) -> str:
     none = {"not_types": ["*"]}
     return json.dumps({
         "presence": none, "account_data": none,
         "room": {"ephemeral": none, "account_data": none, "state": none,
-                 "timeline": {"types": KINDS, "senders": [owner], "limit": 50}},
+                 "timeline": {"types": KINDS, "senders": senders, "limit": 50}},
     }, separators=(",", ":"))
 
 
@@ -208,9 +212,13 @@ async def _texts(events: list[dict]) -> list[str]:
     return out
 
 
-async def watch(on_hit: Callable[[str, str, int, str, bool], Awaitable[None]], *,
+async def watch(on_hit: Callable[[str, str, int, str, bool, str], Awaitable[None]], *,
+                trusted: Callable[[], Iterable[str]] = lambda: (),
                 poll_timeout_ms: int = 30000, cycles: int | None = None) -> None:
-    """Long-poll `/sync` as the watch device; `cycles` bounds the loop for tests and checks."""
+    """Long-poll `/sync` as the watch device; `cycles` bounds the loop for tests and checks.
+    `trusted` is read on every sync, so a change in the owner's file applies without a restart
+    (a callable: `jarvis_live` imports this module, never the reverse)."""
+    global OWNER
     since, owner, failures, done = _load_batch(), "", 0, 0
     while cycles is None or done < cycles:
         token = _read("matrix-watch-token")
@@ -227,7 +235,9 @@ async def watch(on_hit: Callable[[str, str, int, str, bool], Awaitable[None]], *
                     owner = who.json().get("user_id", "")
                 if not owner:
                     raise httpx.HTTPError("no owner id")
-                params = {"set_presence": "offline", "filter": sync_filter(owner),
+                OWNER = owner
+                senders = [owner, *(u for u in trusted() if u and u != owner)]
+                params = {"set_presence": "offline", "filter": sync_filter(senders),
                           "timeout": poll_timeout_ms if since else 0}
                 if since:
                     params["since"] = since
@@ -245,12 +255,12 @@ async def watch(on_hit: Callable[[str, str, int, str, bool], Awaitable[None]], *
         failures = 0
         events = _events(response) if since else []  # the first sync only sets the position
         for e, text in zip(events, await _texts(events), strict=True):
-            if not is_trigger(e, owner, text):
+            if not is_trigger(e, senders, text):
                 continue
             ts = int(e.get("origin_server_ts") or 0)
             if record(e.get("event_id", ""), e["room_id"], ts, text):
                 await on_hit(e.get("event_id", ""), e["room_id"], ts, text,
-                             time.time() * 1000 - ts > LATE_MS)
+                             time.time() * 1000 - ts > LATE_MS, e["sender"])
         nxt = response.get("next_batch")
         if isinstance(nxt, str) and nxt:
             since = nxt

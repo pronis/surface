@@ -38,7 +38,7 @@ def write_config(tmp_path, body: str) -> None:
 def test_a_missing_file_is_the_defaults_and_off():
     assert jarvis_live.settings() == jarvis_live.Settings(
         enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS,
-        reply=False)
+        reply=False, trusted=(), trusted_tools=("think", "calculator", "today", "system_status"))
 
 
 def test_a_file_sets_every_key(tmp_path):
@@ -52,6 +52,8 @@ def test_a_file_sets_every_key(tmp_path):
     'enabled = "yes"',                    # wrong type
     "enabled = true\ncontext = -1",
     'enabled = true\nreply = "yes"',
+    'enabled = true\ntrusted = "@family:box"',
+    'enabled = true\ntrusted_tools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["web_search"]',
 ])
@@ -78,6 +80,7 @@ def seen(monkeypatch):
     """room_info, history and run_hit faked; what they were called with is kept."""
     out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None,
                           decision="yes", asked=[], answer="", sent=[])
+    monkeypatch.setattr(jarvis_watch, "OWNER", OWNER)
 
     def complete(token, system, user, **kw):
         out.asked.append((token, system, user, kw))
@@ -121,9 +124,9 @@ def store(event_id, text="@jarvis what did Bob say", ts=None):
     return ts, text
 
 
-async def hit(gw, event_id="$1", late=False, **kw):
+async def hit(gw, event_id="$1", late=False, sender=OWNER, **kw):
     ts, text = store(event_id, **kw)
-    await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late)
+    await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late, sender)
 
 
 async def test_a_room_with_no_bridge_ghost_is_skipped_without_a_turn(seen):
@@ -171,7 +174,7 @@ async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_la
     ]
     gw = Gw()
     store("$1", text, ts)
-    await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True)
+    await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True, OWNER)
     (run,) = seen.runs
     assert run["tools"] == ("think",)
     assert run["late"] is True
@@ -187,7 +190,7 @@ async def test_a_line_that_only_looks_like_the_hit_stays_in_the_context(seen):
     flat = " ".join(text.split())
     seen.history = [{"at": NOW - 600, "text": flat, "who": "me", "from_me": True},
                     {"at": ts / 1000, "text": flat, "who": "Bob"}]
-    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False)
+    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False, OWNER)
     assert len(seen.runs[0]["context"]) == 2
 
 
@@ -271,7 +274,7 @@ async def test_a_failed_send_leaves_a_note_and_the_status(posting, tmp_path):
 async def test_a_posted_reply_is_never_a_call():
     event = {"sender": OWNER, "content": {"msgtype": "m.text", "body": "Jarvis: @jarvis status"}}
     text = jarvis_watch.strip_fallback(event["content"])
-    assert not jarvis_watch.is_trigger(event, OWNER, text)
+    assert not jarvis_watch.is_trigger(event, {OWNER}, text)
 
 
 # ---- earlier messages only when asked -------------------------------------------
@@ -299,6 +302,39 @@ async def test_a_failed_decision_means_no_context_and_the_turn_still_runs(seen, 
     seen.history = [{"at": NOW - 30, "text": "x", "who": "Bob"}]
     await hit(Gw())
     assert seen.runs[0]["context"] == [] and status_of("$1") == "answered"
+
+
+# ---- trusted callers ------------------------------------------------------------
+
+
+FAMILY = "@whatsapp_1:box"
+
+
+async def test_a_trusted_caller_gets_the_trusted_tools_and_the_owner_the_config_tools(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntools = ["think", "code"]')
+    await hit(Gw(), "$1", sender=FAMILY)
+    await hit(Gw(), "$2", sender=OWNER)
+    assert [r["tools"] for r in seen.runs] == [("think", "calculator", "today", "system_status"),
+                                               ("think", "code")]
+
+
+async def test_a_trusted_tools_list_can_be_narrowed_in_the_file(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntrusted_tools = ["think"]')
+    await hit(Gw(), sender=FAMILY)
+    assert seen.runs[0]["tools"] == ("think",)
+
+
+async def test_a_sender_no_longer_trusted_never_runs_with_the_owners_tools(seen, tmp_path):
+    write_config(tmp_path, "enabled = true")
+    await hit(Gw(), sender=FAMILY)
+    assert (status_of("$1"), seen.runs) == ("skipped", [])
+
+
+async def test_trusted_hits_share_the_rate(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\nrate = 1\ntrusted = ["{FAMILY}"]')
+    await hit(Gw(), "$1", sender=FAMILY)
+    await hit(Gw(), "$2", sender=OWNER)
+    assert [status_of("$1"), status_of("$2")] == ["answered", "rate-limited"]
 
 
 # ---- gateway ---------------------------------------------------------------

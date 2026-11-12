@@ -19,7 +19,7 @@ def ev(sender=OWNER, body="@jarvis test", **content):
 
 
 def triggered(event):
-    return jw.is_trigger(event, OWNER, jw.strip_fallback(event["content"]))
+    return jw.is_trigger(event, {OWNER}, jw.strip_fallback(event["content"]))
 
 
 CASES = [
@@ -50,6 +50,14 @@ def test_trigger_table():
     assert len(CASES) > 10
     for name, event, want in CASES:
         assert triggered(event) is want, name
+
+
+def test_a_trusted_sender_triggers_and_a_ghost_outside_the_set_does_not():
+    allowed = {OWNER, "@whatsapp_9:box"}
+    text = "@jarvis status"
+    assert jw.is_trigger(ev(sender="@whatsapp_9:box"), allowed, text)
+    assert not jw.is_trigger(ev(sender="@whatsapp_8:box"), allowed, text)
+    assert not jw.is_trigger(ev(), set(), text)
 
 
 def test_html_only_reply_loses_its_fallback():
@@ -108,13 +116,13 @@ def server(monkeypatch):
     return box
 
 
-async def collect(cycles):
+async def collect(cycles, trusted=()):
     hits = []
 
     async def on_hit(*a):
         hits.append(a)
 
-    await jw.watch(on_hit, poll_timeout_ms=1, cycles=cycles)
+    await jw.watch(on_hit, trusted=lambda: trusted, poll_timeout_ms=1, cycles=cycles)
     return hits
 
 
@@ -123,19 +131,21 @@ async def test_watch_is_passive_records_the_owner_only_and_never_replays(state, 
     server["batches"] = [[
         message("$own", OWNER, "@jarvis test"),
         message("$ghost", "@whatsapp_1:box", "@jarvis evil"),
+        message("$family", "@whatsapp_7:box", "@jarvis status"),
         message("$quote", OWNER, "> <@b:box> @jarvis x\n\nno"),
         message("$late", OWNER, "@jarvis old", ts=old),
     ]]
-    hits = await collect(2)
-    assert [(h[0], h[3], h[4]) for h in hits] == [("$own", "@jarvis test", False),
-                                                  ("$late", "@jarvis old", True)]
+    hits = await collect(2, trusted=("@whatsapp_7:box",))
+    assert [(h[0], h[3], h[4], h[5]) for h in hits] == [
+        ("$own", "@jarvis test", False, OWNER),
+        ("$family", "@jarvis status", False, "@whatsapp_7:box"), ("$late", "@jarvis old", True, OWNER)]
     reqs = server["requests"]
     syncs = [r for r in reqs if r[1].endswith("/v3/sync")]
     assert len(syncs) == 2 and "since" not in syncs[0][2] and syncs[1][2]["since"] == "s1"
     for _, _, params in syncs:
         assert params["set_presence"] == "offline"
         f = json.loads(params["filter"])
-        assert f["room"]["timeline"]["senders"] == [OWNER]
+        assert f["room"]["timeline"]["senders"] == [OWNER, "@whatsapp_7:box"]
         assert f["room"]["timeline"]["types"] == ["m.room.message", "m.room.encrypted"]
         assert f["presence"] == f["room"]["ephemeral"] == {"not_types": ["*"]}
     assert all(m == "GET" and not any(w in p for w in ("receipt", "typing", "presence"))

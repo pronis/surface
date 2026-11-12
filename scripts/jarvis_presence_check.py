@@ -10,7 +10,8 @@ import httpx
 
 from hai_surface.matrix_notify import PREFIX, _read
 
-tok = _read("matrix-owner-token"); base = "http://127.0.0.1:18707"
+tok = _read("matrix-owner-token")
+base = "http://127.0.0.1:18707"
 h = {"Authorization": f"Bearer {tok}"}
 me = httpx.get(f"{base}{PREFIX}v3/account/whoami", headers=h).json()["user_id"]
 p = httpx.get(f"{base}{PREFIX}v3/presence/{quote(me)}/status", headers=h).json()

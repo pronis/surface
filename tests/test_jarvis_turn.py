@@ -55,6 +55,12 @@ async def collect(engine, tools=jarvis_turn.DEFAULT_TOOLS):
     return [f async for f in jarvis_turn.frames(CONFIG, "ag1", "hi", tools, transport=engine.transport)]
 
 
+async def test_a_private_agent_says_so_to_the_engine():
+    engine = Engine()
+    await jarvis_turn.ensure_agent(CONFIG, "abc", ["think"], True, transport=engine.transport)
+    assert json.loads(engine.requests[0].content)["config"]["private"] is True
+
+
 async def test_agent_is_local_fenced_and_every_request_is_the_jarvis_principal():
     engine = Engine()
     agent = await jarvis_turn.ensure_agent(CONFIG, "abc", ["think", "code"], transport=engine.transport)
@@ -64,6 +70,7 @@ async def test_agent_is_local_fenced_and_every_request_is_the_jarvis_principal()
     assert body["config"]["model"] == "any-local"
     assert body["config"]["mcp_tools"] is False
     assert body["config"]["tools"] == ["think", "code"]
+    assert body["config"]["private"] is False
     await collect(engine, tools=["think", "code"])
     assert len(engine.requests) == 3  # create, re-read, message
     assert {r.headers["authorization"] for r in engine.requests} == {f"Bearer {JARVIS}"}

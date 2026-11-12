@@ -46,11 +46,12 @@ def _url(config: Config, agent_id: str = "") -> str:
     return f"{config.openjarvis}/v1/managed-agents" + (f"/{agent_id}" if agent_id else "")
 
 
-async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str],
+async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str], private: bool = False,
                        *, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    """`private`: someone else's call; the engine leaves the owner's MEMORY.md and USER.md out."""
     body = {"name": f"jarvis-{talk_id}", "agent_type": "simple",
             "config": {"model": LOCAL_MODEL, "tools": list(tools), "mcp_tools": False,
-                       "system_prompt": SYSTEM_PROMPT}}
+                       "system_prompt": SYSTEM_PROMPT, "private": private}}
     async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
         response = await client.post(_url(config), json=body, headers=_headers(config))
     return str(sources._engine_answer(response)["id"])
@@ -125,7 +126,7 @@ def _fold(chunks: list[dict]) -> dict:
 
 
 async def run_hit(config: Config, *, text: str, context: list[dict], network: str, room: str,
-                  late: bool, tools: Iterable[str] = DEFAULT_TOOLS,
+                  late: bool, tools: Iterable[str] = DEFAULT_TOOLS, private: bool = False,
                   transport: httpx.AsyncBaseTransport | None = None) -> str:
     """One hit into a new `local_only` talk; its id."""
     talk_id = talks.new_id()
@@ -134,7 +135,7 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
     try:
         messages = [{"id": f"user-{talks.new_id()}", "role": "user", "content": text}]
         try:
-            agent_id = await ensure_agent(config, talk_id, tools, transport=transport)
+            agent_id = await ensure_agent(config, talk_id, tools, private, transport=transport)
             talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
             got = [f async for f in frames(config, agent_id, prompt(text, context), tools,

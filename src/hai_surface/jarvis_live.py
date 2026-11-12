@@ -13,12 +13,16 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     rate     = 6            # turns per hour
     tools    = [...]        # may narrow `jarvis_turn.DEFAULT_TOOLS`, never widen it
     trusted  = []           # Matrix ids (bridge ghosts) whose `@jarvis` calls run too, owner's choice
-    trusted_tools = [...]   # their tools: no private store, no `code`; never past `DEFAULT_TOOLS`
+    trusted_tools = [...]   # their tools: may narrow `TRUSTED_TOOLS`, never widen it
     reply    = false        # post the answer into the room of the call, as `Jarvis: <answer>`
     morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
+A trusted caller never reaches the owner's vault, memory, profile or code: their tools are at
+most `TRUSTED_TOOLS` (no `knowledge_search`, `docs`, `recent_commits` or `code`), and their turn's
+agent is created `private`, so the engine leaves `MEMORY.md` and `USER.md` out of its prompt.
+
 A missing file is the defaults (disabled). A file that is corrupt, or that lists a tool outside
-`DEFAULT_TOOLS`, or has a wrongly typed key, logs once per read and counts as disabled: a
+`DEFAULT_TOOLS` (`TRUSTED_TOOLS` for `trusted_tools`), or has a wrongly typed key, logs once per read and counts as disabled: a
 config nobody can trust never turns the feature on, and a widened tool list is refused whole
 rather than trimmed, so the owner sees it stop. The watcher starts only if the file enables it
 at startup, so a change needs a surface restart.
@@ -49,6 +53,8 @@ from hai_surface.matrix_notify import PREFIX, _read, _state, localpart
 log = logging.getLogger("hai_surface.jarvis_live")
 
 HOUR_MS = 3600 * 1000
+#: Everything a trusted caller may be given: nothing that reads the owner's vault, memory or code.
+TRUSTED_TOOLS = ("think", "calculator", "today", "system_status")
 #: How far back a hit a restart cut off is still run again when the watcher starts.
 RESUME_MS = 24 * HOUR_MS
 #: One hit's own message in `history()`: its text, and a timestamp within this many ms.
@@ -69,7 +75,7 @@ class Settings:
     morning_chats: bool = False
     reply: bool = False
     trusted: tuple[str, ...] = ()
-    trusted_tools: tuple[str, ...] = ("think", "calculator", "today", "system_status")
+    trusted_tools: tuple[str, ...] = TRUSTED_TOOLS
     files: tuple[str, ...] = ()
     file_max_mb: int = 25
 
@@ -100,8 +106,10 @@ def settings() -> Settings:
             trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))),
             files=tuple(_names(raw.get("files", []))),
             file_max_mb=_count(raw.get("file_max_mb", Settings.file_max_mb)))
-        if not {*out.tools, *out.trusted_tools} <= set(jarvis_turn.DEFAULT_TOOLS):
+        if not set(out.tools) <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
+        if not set(out.trusted_tools) <= set(TRUSTED_TOOLS):
+            raise ValueError("trusted_tools")
     except (ValueError, TypeError) as exc:
         log.warning("jarvis.toml invalid (%s), @jarvis stays off", exc)
         return Settings()
@@ -294,7 +302,8 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
                        token_for(gw.config.tokens, SURFACE), text) else [])
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
                                             room=name, late=late,
-                                            tools=cfg.tools if own else cfg.trusted_tools)
+                                            tools=cfg.tools if own else cfg.trusted_tools,
+                                            private=not own)
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
         status = "failed" if failed else "answered"
         if not failed and cfg.reply:

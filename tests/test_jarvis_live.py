@@ -432,6 +432,14 @@ async def test_a_trusted_caller_gets_the_trusted_tools_and_the_owner_the_config_
     await hit(Gw(), "$2", sender=OWNER)
     assert [r["tools"] for r in seen.runs] == [("think", "calculator", "today", "system_status"),
                                                ("think", "code")]
+    # Theirs leaves the owner's MEMORY.md and USER.md out of the prompt; his keeps them.
+    assert [r["private"] for r in seen.runs] == [True, False]
+
+
+@pytest.mark.parametrize("tool", ["code", "knowledge_search", "recent_commits", "docs"])
+def test_a_trusted_tools_list_reaching_the_vault_or_code_counts_as_disabled(tmp_path, tool):
+    write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntrusted_tools = ["think", "{tool}"]')
+    assert jarvis_live.settings() == jarvis_live.Settings()
 
 
 async def test_a_trusted_tools_list_can_be_narrowed_in_the_file(seen, tmp_path):

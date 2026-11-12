@@ -246,3 +246,23 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
         {"name": "tiiny", "state": "running", "text": "tiiny: Qwen running"}]
     await gw.gpu_once()
     assert calls == [True]  # not asked again inside the interval
+
+
+def test_now_says_how_long_each_holder_has_kept_the_card(tmp_path):
+    """Talk's system_status asks this from a fresh process, so the age comes from /proc, not Watch."""
+    sysfs = _sys(tmp_path)
+    _proc(tmp_path, 10, "llama-server", ["llama-server"], ["/dev/nvidia0"])
+    _proc(tmp_path, 11, "obsidian", ["obsidian"], ["/dev/dri/renderD128"])
+    ticks = os.sysconf("SC_CLK_TCK")
+    # Field 22 of /proc/<pid>/stat is the start time in clock ticks after boot; comm may hold spaces.
+    for pid, start_s in ((10, 4000), (11, 9400)):
+        (tmp_path / f"proc/{pid}/stat").write_text(
+            f"{pid} (x y) S " + " ".join(["0"] * 18) + f" {start_s * ticks} 0 0\n")
+    (tmp_path / "proc/uptime").write_text("10000.00 5.0\n")
+    now = gpu.now(False, sysfs=sysfs, proc=tmp_path / "proc")
+    assert now["card"] == "active" and now["busy"] is False
+    assert [(h["name"], h["for_s"]) for h in now["holders"]] == [
+        ("llama-server (local model)", 6000), ("obsidian", 600)]
+    (sysfs / "devices/pci0000:00" / PCI / "power/runtime_status").write_text("suspended\n")
+    assert gpu.now(False, sysfs=sysfs, proc=tmp_path / "proc") == {
+        "card": "suspended", "busy": False, "holders": []}

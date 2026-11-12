@@ -379,8 +379,14 @@ if __name__ == "__main__":
         _ok, _line = check_launchers(load_table())
         print(_line)
         raise SystemExit(0 if _ok else 1)
+    if sys.argv[1:] == ["--tabs"]:
+        # Talk's system_status: the open tabs exactly as the cockpit's tab row lists them.
+        from hai_surface.terminals import serve
+
+        print(json.dumps(serve._sessions_frame(load_table())["sessions"]))
+        raise SystemExit(0)
     if sys.argv[1:] != ["--launchers"]:
-        raise SystemExit("usage: python -m hai_surface.terminals.records --launchers | --check")
+        raise SystemExit("usage: python -m hai_surface.terminals.records --launchers | --check | --tabs")
     _table = load_table()
     print(json.dumps([{"key": k, "title": _table[k]["title"]}
                       for k in launchers_taking_prefill(_table)]))

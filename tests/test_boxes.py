@@ -98,18 +98,23 @@ def refresh_with(monkeypatch, found):
 
 def test_refresh_names_a_new_serial_tiiny_then_tiiny_2(monkeypatch):
     refresh_with(monkeypatch, [{"ip": "172.16.5.2", "serial": "A"}])
-    assert listed() == {"boxes": {"tiiny": {"url": "http://172.16.5.2", "serial": "A"}}}
+    assert listed() == {"boxes": {"tiiny": {"url": "http://172.16.5.2", "serial": "A",
+                                            **boxes.REST}}}  # fmt: skip
     refresh_with(monkeypatch, [{"ip": "172.16.9.2", "serial": "B"}])
-    assert listed()["boxes"]["tiiny-2"] == {"url": "http://172.16.9.2", "serial": "B"}
+    assert listed()["boxes"]["tiiny-2"] == {"url": "http://172.16.9.2", "serial": "B",
+                                            **boxes.REST}  # fmt: skip
 
 
 def test_refresh_rewrites_a_known_serial_and_keeps_everything_else(monkeypatch):
     boxes.path().write_text(json.dumps({"extra": 1, "boxes": {
-        "desk": {"url": "http://172.17.0.2", "serial": "A", "host": "h"},
+        "desk": {"url": "http://172.17.0.2", "serial": "A", "host": "h", "pause_s": 30},
         "gone": {"url": "http://172.20.0.2", "serial": "Z"}}}))
     refresh_with(monkeypatch, [{"ip": "172.19.3.2", "serial": "A"}])
+    # A box found again gets the rest it lacked; one the owner set is his; one not found is
+    # left as it is.
     assert listed() == {"extra": 1, "boxes": {
-        "desk": {"url": "http://172.19.3.2", "serial": "A", "host": "h"},
+        "desk": {"url": "http://172.19.3.2", "serial": "A", "host": "h", "pause_s": 30,
+                 "rest_ratio": 1.0},
         "gone": {"url": "http://172.20.0.2", "serial": "Z"}}}
 
 

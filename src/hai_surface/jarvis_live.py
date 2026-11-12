@@ -2,7 +2,8 @@
 
 Plan: `docs/plans/jarvis-mentions.md`. `jarvis_watch` detects, `jarvis_turn` answers into a
 talk; this module is the policy between them: which hits may run (network, rate), the context
-each gets, and the one desktop notice after. Nothing is ever sent into a chat.
+each gets, and the one desktop notice after. The only thing sent into a chat is the answer,
+into the room the call came from (`reply`).
 
 Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
 
@@ -11,6 +12,7 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     context  = 10           # earlier messages of the room handed to the turn
     rate     = 6            # turns per hour
     tools    = [...]        # may narrow `jarvis_turn.DEFAULT_TOOLS`, never widen it
+    reply    = false        # post the answer into the room of the call, as `Jarvis: <answer>`
     morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
 A missing file is the defaults (disabled). A file that is corrupt, or that lists a tool outside
@@ -23,6 +25,7 @@ at startup, so a change needs a surface restart.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -42,7 +45,7 @@ HOUR_MS = 3600 * 1000
 #: One hit's own message in `history()`: its text, and a timestamp within this many ms.
 SAME_MS = 2000
 #: Statuses of a hit whose turn was started: what the hourly rate counts.
-STARTED = ("running", "answered", "failed")
+STARTED = ("running", "answered", "failed", "reply-failed")
 #: Hit tasks, held so the loop does not drop them mid-turn (a turn may wait on an approval).
 TASKS: set[asyncio.Task] = set()
 
@@ -55,6 +58,7 @@ class Settings:
     rate: int = 6
     tools: tuple[str, ...] = jarvis_turn.DEFAULT_TOOLS
     morning_chats: bool = False
+    reply: bool = False
 
 
 def path() -> Path:
@@ -77,7 +81,8 @@ def settings() -> Settings:
             context=_count(raw.get("context", 10)),
             rate=_count(raw.get("rate", 6)),
             tools=tuple(_names(raw.get("tools", list(jarvis_turn.DEFAULT_TOOLS)))),
-            morning_chats=_typed(raw.get("morning_chats", False), bool))
+            morning_chats=_typed(raw.get("morning_chats", False), bool),
+            reply=_typed(raw.get("reply", False), bool))
         if not set(out.tools) <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
     except (ValueError, TypeError) as exc:
@@ -160,6 +165,25 @@ async def context_of(room: str, text: str, ts: int, n: int) -> list[dict]:
     return lines[-n:]
 
 
+async def post_reply(room: str, event_id: str, text: str) -> bool:
+    """The answer into `room` as the owner; False when it did not go. The txn id is the hit's,
+    so a retry of the same hit cannot post twice."""
+    token = _read("matrix-owner-token")
+    if not token:
+        return False
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    txn = "jarvis-" + hashlib.sha256(event_id.encode()).hexdigest()[:24]
+    try:
+        async with httpx.AsyncClient(timeout=15.0,
+                                     headers={"Authorization": f"Bearer {token}"}) as http:
+            got = await http.put(
+                f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/send/m.room.message/{txn}",
+                json={"msgtype": "m.text", "body": f"Jarvis: {text}"})
+        return got.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 # ---- one hit -------------------------------------------------------------
 
 
@@ -181,9 +205,19 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool) -
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
                                             room=name, late=late, tools=cfg.tools)
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
-        jarvis_watch.mark(event_id, "failed" if failed else "answered")
+        status = "failed" if failed else "answered"
+        if not failed and cfg.reply:
+            messages = talks.load(talk_id)["messages"]
+            answer = next((str(m.get("content") or "").strip() for m in reversed(messages)
+                           if m.get("role") == "assistant"), "")
+            if answer and not await post_reply(room, event_id, answer):
+                talks.save(talk_id, [*messages, {"role": "note", "content": "@jarvis reply not sent"}])
+                status = "reply-failed"
+        jarvis_watch.mark(event_id, status)
         # Never the text, the room or the reply: the notice can show on a screen others see.
-        await gw._announce("@jarvis", "Failed, see Talk" if failed else "Answered in Talk")
+        await gw._announce("@jarvis", {"failed": "Failed, see Talk",
+                                       "reply-failed": "Reply not sent, see Talk"}.get(
+                                           status, "Answered in Talk"))
     except Exception as exc:  # noqa: BLE001 - one hit never takes the watcher down
         log.warning("@jarvis hit failed: %s", type(exc).__name__)
         jarvis_watch.mark(event_id, "failed")

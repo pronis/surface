@@ -13,10 +13,12 @@ from hai_surface import jarvis_live, jarvis_turn, jarvis_watch, talks
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
 from hai_surface.handlers import chat as chat_area
+from hai_surface.matrix_notify import PREFIX
 
 CONFIG = Config(tokens={"jarvis": "jarvis-secret", "surface": "surface-secret"},
                 openjarvis="http://engine.test", openjarvis_key="engine-key")
 NOW = time.time()
+OWNER = "@me:box"
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +37,8 @@ def write_config(tmp_path, body: str) -> None:
 
 def test_a_missing_file_is_the_defaults_and_off():
     assert jarvis_live.settings() == jarvis_live.Settings(
-        enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS)
+        enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS,
+        reply=False)
 
 
 def test_a_file_sets_every_key(tmp_path):
@@ -48,6 +51,7 @@ def test_a_file_sets_every_key(tmp_path):
     "enabled = [[[",                      # corrupt
     'enabled = "yes"',                    # wrong type
     "enabled = true\ncontext = -1",
+    'enabled = true\nreply = "yes"',
     'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["web_search"]',
 ])
@@ -72,7 +76,9 @@ class Gw:
 @pytest.fixture
 def seen(monkeypatch):
     """room_info, history and run_hit faked; what they were called with is kept."""
-    out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None)
+    out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None,
+                          answer="", sent=[])
+
 
     async def room_info(room, networks=()):
         if out.info and networks and out.info[0] not in networks:
@@ -86,7 +92,8 @@ def seen(monkeypatch):
     async def run_hit(config, **kw):
         out.runs.append(kw)
         talk_id = talks.new_id()
-        talks.save(talk_id, [{"role": "user", "content": kw["text"]}], {"local_only": True})
+        talks.save(talk_id, [{"role": "user", "content": kw["text"]},
+                             {"role": "assistant", "content": out.answer}], {"local_only": True})
         return talk_id
 
     monkeypatch.setattr(jarvis_live, "room_info", room_info)
@@ -195,6 +202,69 @@ async def test_a_failed_turn_is_marked_failed(seen, monkeypatch):
     await hit(gw)
     assert status_of("$1") == "failed"
     assert gw.notices == [("@jarvis", "Failed, see Talk")]
+
+
+# ---- reply in the chat -----------------------------------------------------
+
+
+@pytest.fixture
+def posting(monkeypatch, seen):
+    """The owner's send, on a MockTransport; `seen.sent` holds each request."""
+    monkeypatch.setattr(jarvis_live, "_read", lambda key: "owner-token")
+    seen.status = 200
+
+    def handle(request):
+        seen.sent.append(request)
+        return httpx.Response(seen.status, json={"event_id": "$x"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(jarvis_live.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
+    return seen
+
+
+async def test_a_reply_is_posted_to_the_hits_room_with_the_prefix(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer = "All good."
+    await hit(Gw(), "$1")
+    (req,) = posting.sent
+    assert req.method == "PUT"
+    assert req.url.path.startswith(f"{PREFIX}v3/rooms/!r:box/send/m.room.message/jarvis-")
+    assert req.headers["authorization"] == "Bearer owner-token"
+    assert json.loads(req.content) == {"msgtype": "m.text", "body": "Jarvis: All good."}
+    assert status_of("$1") == "answered"
+
+
+async def test_no_reply_is_posted_when_the_switch_is_off(posting, tmp_path):
+    write_config(tmp_path, "enabled = true")
+    posting.answer = "All good."
+    await hit(Gw())
+    assert posting.sent == []
+
+
+async def test_an_empty_answer_posts_nothing(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer = "  "
+    await hit(Gw())
+    assert posting.sent == []
+
+
+async def test_a_failed_send_leaves_a_note_and_the_status(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer, posting.status = "the secret plan", 500
+    gw = Gw()
+    await hit(gw)
+    assert status_of("$1") == "reply-failed"
+    (talk,) = [t for t in (talks.load(r["id"]) for r in talks.listing()["talks"])]
+    last = talk["messages"][-1]
+    assert last["role"] == "note" and "secret" not in last["content"]
+    assert "secret" not in repr(gw.notices)
+
+
+async def test_a_posted_reply_is_never_a_call():
+    event = {"sender": OWNER, "content": {"msgtype": "m.text", "body": "Jarvis: @jarvis status"}}
+    text = jarvis_watch.strip_fallback(event["content"])
+    assert not jarvis_watch.is_trigger(event, OWNER, text)
 
 
 # ---- gateway ---------------------------------------------------------------

@@ -28,7 +28,7 @@ from hai_surface import (
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import Config
-from hai_surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, Gateway, Handler, _Client
+from hai_surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, TALK, Gateway, Handler, _Client
 from hai_surface.handlers import chat as chat_area
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
@@ -1318,7 +1318,7 @@ GUARDED = (
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.down",
     "stack.refresh",
-    "subscription.limit", "talk.delete", "talk.list", "talk.new", "talk.open", "thinking.set", "transcript.delete",
+    "subscription.limit", "talk.delete", "thinking.set", "transcript.delete",
     "transcript.save", "voice.set", "voice.stt", "work",
 )
 
@@ -1378,3 +1378,18 @@ def test_the_open_kinds_are_the_three_an_agent_may_send():
 
 def test_no_kind_is_cockpit_only_unpinned():
     assert set(_kinds_ruled(COCKPIT_ONLY)) == set(GUARDED)
+
+
+# The owner's page and his phone (`TALK`): still closed to every agent's token.
+TALK_KINDS = ("chat", "chat.stop", "talk.list", "talk.new", "talk.open")
+
+
+def test_the_talk_kinds_are_pinned():
+    assert set(_kinds_ruled(TALK)) == set(TALK_KINDS)
+
+
+@pytest.mark.parametrize("kind", TALK_KINDS)
+async def test_a_talk_kind_is_refused_to_an_agent_token(kind, monkeypatch):
+    calls, sent = await _send_as("evals", kind, monkeypatch)
+    assert calls == [], f"{kind!r} ran for the evals token"
+    assert [(f["name"], f["value"]["type"]) for f in sent] == [("refused", kind)]

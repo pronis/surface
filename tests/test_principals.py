@@ -221,3 +221,50 @@ async def test_a_box_on_the_shared_token_alone_keeps_its_cockpit():
     migrated = Gateway(Config(tokens={GATEWAY: TOKEN, "cockpit": "c"}, host="127.0.0.1", port=0),
                        chat=chat_source([]))
     assert not migrated.owner(GATEWAY) and migrated.owner("cockpit")
+
+
+async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
+    """The owner's phone app, through the door's `/talk`: the Talk thread and the list of
+    talks, never an approval, a terminal, a setting or the owner's mail."""
+    monkeypatch.delenv("HAI_TALKS_DIR", raising=False)  # the state folder is tmp (conftest)
+    from hai_surface.config import PHONE
+    from hai_surface.gateway import ANY_PRINCIPAL, TALK
+
+    talk = {k for k, h in HANDLERS.items() if h.principal == TALK}
+    assert talk == {"chat", "chat.stop", "talk.list", "talk.new", "talk.open"}
+    closed = sorted(dispatched_kinds() - ANY_PRINCIPAL - talk)
+    assert "approval" in closed and "talk.delete" in closed
+
+    answered = []
+
+    async def approvals(*args, **kwargs):
+        answered.append(args)
+        return {}
+
+    gateway = Gateway(
+        Config(tokens={"cockpit": TOKEN, PHONE: "phone-secret"}, host="127.0.0.1", port=0),
+        chat=chat_source([]), approvals=approvals,
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": "phone-secret"}) as ws:
+            for kind in closed:
+                await ws.send(json.dumps({"type": kind, "id": "a1", "decision": "approve",
+                                          "always": True}))
+            await ws.send(json.dumps({"type": "talk.list"}))
+            refused, listed = [], None
+            while len(refused) < len(closed) or listed is None:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") == "refused":
+                    refused.append(frame["value"]["type"])
+                elif frame.get("name") == "talk.list":
+                    listed = frame["value"]
+        with pytest.raises(ConnectionClosed):
+            async with connect(f"ws://127.0.0.1:{port}/terminal",
+                               additional_headers={"x-hai-token": "phone-secret"}) as ws:
+                await asyncio.wait_for(ws.recv(), 5)
+
+    assert refused == closed
+    assert answered == []
+    assert "current" in listed and "talks" in listed

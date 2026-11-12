@@ -37,13 +37,14 @@ from hai_surface import (
 )
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import Sequencer, event
-from hai_surface.config import COCKPIT, GATEWAY, OMP, Config
+from hai_surface.config import COCKPIT, GATEWAY, OMP, PHONE, Config
 from hai_surface.handlers import (  # noqa: F401
     ANY,
     COCKPIT_ONLY,
     GATEWAY_OR_COCKPIT,
     HANDLERS,
     OWNER,
+    TALK,
     Handler,
     handles,
 )
@@ -468,6 +469,8 @@ class Gateway:
             allowed = client.principal == COCKPIT
         elif rule == GATEWAY_OR_COCKPIT:
             allowed = client.principal in (GATEWAY, COCKPIT)
+        elif rule == TALK:
+            allowed = client.principal == PHONE or self.owner(client.principal)
         else:
             allowed = rule == ANY or self.owner(client.principal)
         if not allowed:
@@ -714,7 +717,7 @@ class Gateway:
 
     def talk_listing(self, client: _Client) -> dict:
         # The owner's conversations: not for a coding agent holding the surface token.
-        if client.principal != COCKPIT:
+        if client.principal not in (COCKPIT, PHONE):
             raise PermissionError(f"principal {client.principal!r} may not read the talks")
         listed = talks.listing()
         if not any(t["id"] == self._talk_id for t in listed["talks"]):

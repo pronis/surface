@@ -13,7 +13,7 @@ from websockets.asyncio.server import ServerConnection
 from hai_surface import jarvis_turn, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
-from hai_surface.handlers import ANY, COCKPIT_ONLY, handles
+from hai_surface.handlers import ANY, COCKPIT_ONLY, TALK, handles
 
 if TYPE_CHECKING:
     from hai_surface.gateway import _Client
@@ -29,7 +29,7 @@ async def on_resync(
     client.offer({"type": "RESYNC"})
 
 
-@handles("chat")
+@handles("chat", principal=TALK)
 async def on_chat(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
@@ -49,7 +49,7 @@ async def on_chat(
         client.turn.add_done_callback(gw._brief_tasks.discard)
 
 
-@handles("chat.stop")
+@handles("chat.stop", principal=TALK)
 async def on_chat_stop(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
@@ -85,14 +85,14 @@ async def on_replay(
     await connection.send(json.dumps(_session_replay(gw, message.get("sessionId"))))
 
 
-@handles("talk.list", principal=COCKPIT_ONLY)
+@handles("talk.list", principal=TALK)
 async def on_talk_list(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     await gw.private(connection, "talk.list", lambda: gw.talk_listing(client))
 
 
-@handles("talk.new", "talk.open", principal=COCKPIT_ONLY)
+@handles("talk.new", "talk.open", principal=TALK)
 async def on_talk_switch(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:

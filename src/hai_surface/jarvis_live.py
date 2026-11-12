@@ -33,7 +33,7 @@ from urllib.parse import quote
 
 import httpx
 
-from hai_surface import jarvis_turn, jarvis_watch, matrix_notify, talks
+from hai_surface import inbox, jarvis_turn, jarvis_watch, matrix_notify, talks
 from hai_surface.matrix_notify import PREFIX, _read, _state, localpart
 
 log = logging.getLogger("hai_surface.jarvis_live")
@@ -108,12 +108,11 @@ def _names(value) -> list[str]:
 
 
 async def room_info(room: str, networks: tuple[str, ...] = ()) -> tuple[str, str] | None:
-    """(bridge network, room name) of a bridged room, None for a room with no bridge ghost.
+    """(bridge network, room name) of a bridged room, None for a room no enabled bridge is in.
 
-    A bridge's puppets are `<network>_…` users, so the network is the prefix of a joined
-    member other than the owner. shortcut: a native friend named `bob_smith` reads as a
-    network "bob"; with `networks` set that cannot match, and a wrong guess only runs a
-    local turn, so it is left until a bridge needs telling from such a user."""
+    A member other than the owner that an enabled bridge owns (`inbox.bridged_sender`: its
+    `<network>_…` ghosts or its `<network>bot`) names the network. The bot counts on its own:
+    Signal's note-to-self portal holds only the owner and `signalbot`."""
     token = _read("matrix-owner-token")
     if not token:
         return None
@@ -125,18 +124,19 @@ async def room_info(room: str, networks: tuple[str, ...] = ()) -> tuple[str, str
             owner = who.json().get("user_id", "") if who.status_code == 200 else ""
             got = await http.get(f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/joined_members")
             members = got.json().get("joined") or {} if got.status_code == 200 else {}
-            ghosts = {u: m for u, m in members.items()
-                      if u != owner and "_" in localpart(u)}
-            if not ghosts:
-                return None
-            prefixes = {localpart(u).split("_")[0]: u for u in ghosts}
-            network = next((n for n in networks if n in prefixes), "") if networks \
-                else sorted(prefixes)[0]
+            enabled = inbox.enabled_bridges()
+            found: dict[str, list[str]] = {}  # network -> its ghosts in the room
+            for user in members:
+                hit = inbox.bridged_sender(localpart(user), enabled) if user != owner else None
+                if hit:
+                    found.setdefault(hit[0], []).extend([] if hit[1] else [user])
+            network = next((n for n in networks if n in found), "") if networks \
+                else min(found, default="")
             if not network:
                 return None
             name = await _state(http, base, {}, room, "m.room.name", "", "name")
-            if not name and len(ghosts) == 1:
-                name = (next(iter(ghosts.values())) or {}).get("display_name")
+            if not name and len(found[network]) == 1:
+                name = (members.get(found[network][0]) or {}).get("display_name")
             return network, name or ""
     except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return None

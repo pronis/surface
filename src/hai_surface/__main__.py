@@ -19,7 +19,15 @@ import sys
 import threading
 import time
 
-from hai_surface import jarvis_live, mailwatch, matrix_notify, models, reminders, shutdown
+from hai_surface import (
+    away_mail,
+    jarvis_live,
+    mailwatch,
+    matrix_notify,
+    models,
+    reminders,
+    shutdown,
+)
 from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
@@ -126,6 +134,9 @@ async def run(config: Config) -> None:
     async def watch_reminders() -> None:
         await reminders.watch(gateway)
 
+    async def watch_away() -> None:
+        await away_mail.watch(gateway)
+
     async def watch_mail() -> None:
         await mailwatch.watch(gateway)
 
@@ -156,7 +167,7 @@ async def run(config: Config) -> None:
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_matrix, watch_inbox,
-                 gateway.watch_gpu, watch_reminders, watch_mail]
+                 gateway.watch_gpu, watch_reminders, watch_mail, watch_away]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         # Off unless the owner's jarvis.toml says so at startup: a change needs a restart.

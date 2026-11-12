@@ -160,6 +160,16 @@ window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens 
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
 window.installCompanion = (id) => link.send({ type: "setup.companions", ids: [id], add: true });
 
+/* A chat turn's run (translate.py mints its id from the reply's chatcmpl-) is
+   the conversation to the owner: its row opens Talk, not the run ledger, which
+   the first page holding it (setup) would show. */
+function chatRun(li, runId) {
+  if (!String(runId).startsWith("chatcmpl-")) return;
+  li._open = { surface: "talk" };
+  li.title = "Double-click to open the chat";
+  li.classList.add("to-terminal");
+}
+
 function handle(ev) {
   switch (ev.type) {
     case "STATE_SNAPSHOT": {
@@ -215,7 +225,7 @@ function handle(ev) {
       ledgerRow(ev.runId).status = "running";
       renderLedger();
       if (!doing.some((d) => d.key === "run:" + ev.runId)) startDoing("run:" + ev.runId, "run " + ev.runId);
-      pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
+      chatRun(pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp), ev.runId);
       break;
     case "RUN_FINISHED": {
       const result = ev.result || {};
@@ -228,9 +238,9 @@ function handle(ev) {
       });
       renderLedger();
       endDoing("run:" + ev.runId);
-      pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
+      chatRun(pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
         row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
-        .filter(Boolean).join(" · "), ev.timestamp);
+        .filter(Boolean).join(" · "), ev.timestamp), ev.runId);
       break;
     }
     case "RUN_ERROR":

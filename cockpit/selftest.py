@@ -9171,7 +9171,8 @@ def main() -> int:
             return fail(f"a terminal's notice seen before a reload came back lit: {replayed}")
         # A double-click on a row leads to the page that holds what it is about:
         # a finished research run to that page in the research panel, a reply to
-        # the chat. Each starts from a page that does not carry its panel.
+        # the chat, and so does a chat turn's run row, never the ledger (whose first
+        # page was setup, 2026-11-12). Each starts from a page that does not carry its panel.
         for surface, frames in (
             ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
@@ -9180,6 +9181,8 @@ def main() -> int:
             ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
                        "timestamp": time.time()},
                       {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
+            ("talk", [{"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                       "result": {"status": "done"}, "timestamp": time.time()}]),
         ):
             away = cdp.evaluate(f"""(() => {{
               const p = window.HaiLayout.pages.find(
@@ -9189,7 +9192,8 @@ def main() -> int:
             for frame in frames:
                 send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
-                   else '#stream .kind-say')
+                   else '#stream .kind-run[title="Double-click to open the chat"]'
+                   if frames[0]["type"] == "RUN_FINISHED" else '#stream .kind-say')
             until(lambda row=row: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"),
                   bool, 5)
             landed = cdp.evaluate(dblclick_row(row))

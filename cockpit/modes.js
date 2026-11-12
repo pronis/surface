@@ -50,7 +50,8 @@
       const el = document.querySelector(`[data-surface="${surface}"]`);
       if (!el) return;
       const shownIn = pages.filter((p) => p.items.some((it) => it.surface === surface)).map((p) => p.id);
-      if (!shownIn.includes(document.body.dataset.mode)) apply(shownIn[0]);
+      // On no page at all, stay: apply() would fall back to the first page.
+      if (shownIn.length && !shownIn.includes(document.body.dataset.mode)) apply(shownIn[0]);
       el.scrollIntoView({ block: "nearest" });
       el.classList.remove("jump");
       void el.offsetWidth; // restart the animation when jumped twice in a row

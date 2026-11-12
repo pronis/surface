@@ -227,15 +227,21 @@ def find_profile(root: Path) -> Path | None:
     return max(prefs, key=lambda p: p.stat().st_mtime).parent if prefs else None
 
 
-def read_mail(profile: Path, limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
+def read_mail(profile: Path, limit: int = PER_ACCOUNT, ids: bool = False, bodies: bool = True,
+              only: int | None = None) -> dict:
     """`ids` keeps each message's id and its account's `.msf` path (`summary`), so a reader
-    can ask later whether it has been read (`read_flags`); the page needs neither."""
+    can ask later whether it has been read (`read_flags`); the page needs neither.
+    `bodies=False` skips parsing each body, most of the cost (41 of 72 s for 1,523 messages
+    under load, 2026-11-12); `only` reads the one account at that place in the list."""
     prefs_file = profile / "prefs.js"
     if not prefs_file.is_file():
         return {"profile": False, "accounts": []}
     prefs = dict(PREF.findall(prefs_file.read_text(encoding="utf-8", errors="replace")))
-    return {"profile": True, "accounts": [_account(profile, prefs, server, limit, ids)
-                                          for server in _imap_servers(prefs)]}
+    servers = _imap_servers(prefs)
+    if only is not None:
+        servers = servers[only:only + 1] if only >= 0 else []
+    return {"profile": True, "accounts": [_account(profile, prefs, server, limit, ids, bodies)
+                                          for server in servers]}
 
 
 def deep(unread: int, skip: frozenset[str] = frozenset()) -> list[dict]:
@@ -274,7 +280,7 @@ def _imap_servers(prefs: dict[str, str]) -> list[str]:
 
 
 def _account(profile: Path, prefs: dict[str, str], server: str,
-             limit: int = PER_ACCOUNT, ids: bool = False) -> dict:
+             limit: int = PER_ACCOUNT, ids: bool = False, bodies: bool = True) -> dict:
     key = f"mail.server.{server}"
     name = prefs.get(f"{key}.name") or prefs.get(f"{key}.userName") or server
     # The absolute path first: a profile moved between homes keeps a
@@ -293,7 +299,7 @@ def _account(profile: Path, prefs: dict[str, str], server: str,
     seen = max(f.stat().st_mtime for f in (inbox, summary) if f.is_file())
     synced = datetime.fromtimestamp(seen, UTC).isoformat()
     return {"name": name, "offline": True, "synced": synced,
-            "messages": _with_read(newest(inbox, limit), summary, ids),
+            "messages": _with_read(newest(inbox, limit, bodies), summary, ids),
             **({"summary": str(summary)} if ids else {})}
 
 
@@ -358,18 +364,18 @@ def _boundaries(data: bytes, want: int) -> list[int]:
 _CACHE: dict[Path, tuple[tuple[int, int, int], list[dict]]] = {}
 
 
-def newest(inbox: Path, limit: int = PER_ACCOUNT) -> list[dict]:
+def newest(inbox: Path, limit: int = PER_ACCOUNT, bodies: bool = True) -> list[dict]:
     """`_newest`, remembered until the file's size or mtime changes."""
     st = inbox.stat()
-    key = (st.st_size, st.st_mtime_ns, limit)
+    key = (st.st_size, st.st_mtime_ns, limit, bodies)
     hit = _CACHE.get(inbox)
     if hit and hit[0] == key:
         return hit[1]
-    _CACHE[inbox] = (key, found := _newest(inbox, limit))
+    _CACHE[inbox] = (key, found := _newest(inbox, limit, bodies))
     return found
 
 
-def _newest(inbox: Path, limit: int) -> list[dict]:
+def _newest(inbox: Path, limit: int, bodies: bool = True) -> list[dict]:
     size = inbox.stat().st_size
     window = FIRST_WINDOW
     with inbox.open("rb") as f:
@@ -386,14 +392,14 @@ def _newest(inbox: Path, limit: int) -> list[dict]:
                 break
             window *= 4
     chunks = [data[a:b] for a, b in zip(starts, [*starts[1:], len(data)], strict=True)]
-    found = [m for m in (_message(c) for c in chunks[-limit * 2:]) if m]
+    found = [m for m in (_message(c, bodies) for c in chunks[-limit * 2:]) if m]
     # Arrival order in the file, then by the sender's own clock where it parses.
     found.reverse()
     found.sort(key=lambda m: m["date"].timestamp() if m["date"] else 0, reverse=True)
     return [{**m, "date": m["date"].isoformat() if m["date"] else None} for m in found[:limit]]
 
 
-def _message(chunk: bytes) -> dict | None:
+def _message(chunk: bytes, bodies: bool = True) -> dict | None:
     head = chunk.split(b"\n\n", 1)[0][:HEADER_CAP]
     status = STATUS.search(head)
     flags = int(status.group(1), 16) if status else 0
@@ -412,7 +418,7 @@ def _message(chunk: bytes) -> dict | None:
         "id": str(headers.get("message-id") or "").strip().strip("<>"),
         "personal": personal(headers),
         "urgent": urgent(headers),
-        "body": _body(chunk.split(b"\n", 1)[-1][:BODY_BYTES]),
+        "body": _body(chunk.split(b"\n", 1)[-1][:BODY_BYTES]) if bodies else "",
     }
 
 

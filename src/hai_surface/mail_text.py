@@ -18,9 +18,10 @@ from datetime import UTC, datetime
 
 from . import morning
 
-#: Messages read per account for a list; a search or an open reaches further back.
+#: Messages read per account for a list; a search or an open reaches further back. Headers
+#: only, but the read flags (`mork`) and headers of 6 accounts still took seconds under load.
 LIST_SCAN = 30
-FIND_SCAN = 200
+FIND_SCAN = 100
 #: Lines in one list: what a small model can take in one tool answer.
 MAX_LINES = 15
 MAX_SUBJECT = 120
@@ -28,10 +29,11 @@ MAX_SUBJECT = 120
 BODY_CHARS = 4000
 
 
-def ref(message: dict) -> str:
-    """Six hex characters naming one message, stable while it stays in the inbox."""
+def ref(message: dict, account: int) -> str:
+    """Six characters naming one message, stable while it stays in the inbox: its account's
+    place in Thunderbird's list, so an open parses only that inbox's bodies, then a hash."""
     key = message.get("id") or f"{message.get('from')}|{message.get('date')}|{message.get('subject')}"
-    return hashlib.sha1(key.encode("utf-8", "replace")).hexdigest()[:6]
+    return f"{account % 10}{hashlib.sha1(key.encode('utf-8', 'replace')).hexdigest()[:5]}"
 
 
 def _one_line(text: object, cap: int = MAX_SUBJECT) -> str:
@@ -54,12 +56,14 @@ def _ago(iso: str | None, now: datetime) -> str:
     return f"{minutes // 60} hours ago" if minutes < 48 * 60 else f"{minutes // 1440} days ago"
 
 
-def _accounts(scan: int) -> list[dict] | None:
+def _accounts(scan: int, bodies: bool = False, only: int | None = None) -> list[dict] | None:
     profile = morning.find_profile(morning.THUNDERBIRD.expanduser())
     if profile is None:
         return None
-    mail = morning.read_mail(profile, scan, ids=True)
-    return mail["accounts"] if mail["profile"] else None
+    mail = morning.read_mail(profile, scan, ids=True, bodies=bodies, only=only)
+    if not mail["profile"]:
+        return None
+    return [{**a, "place": (only if only is not None else i)} for i, a in enumerate(mail["accounts"])]
 
 
 def _messages(accounts: list[dict], account: str) -> list[tuple[dict, dict]]:
@@ -98,7 +102,7 @@ def render(account: str = "", unread: bool = False, find: str = "",
     for a, m in shown:
         state = "" if m["read"] else ", unread"
         # Labelled: unlabelled, the 4B model read the account as the sender (live, 2026-11-12).
-        lines.append(f"[{ref(m)}] {_when(m['date'])}{state}, from {_one_line(m['from'], 60)}"
+        lines.append(f"[{ref(m, a['place'])}] {_when(m['date'])}{state}, from {_one_line(m['from'], 60)}"
                      f" to {a['name']}: {_one_line(m['subject']) or '(no subject)'}")
     skipped = [a["name"] for a in accounts if not a["offline"]]
     if skipped:
@@ -107,12 +111,13 @@ def render(account: str = "", unread: bool = False, find: str = "",
 
 
 def open_message(wanted: str) -> str:
-    accounts = _accounts(FIND_SCAN)
+    wanted = wanted.strip().strip("[]").lower()
+    place = int(wanted[0]) if wanted[:1].isdigit() else -1
+    accounts = _accounts(FIND_SCAN, bodies=True, only=place)
     if accounts is None:
         return "No Thunderbird profile on this box, so no mail can be read."
-    wanted = wanted.strip().strip("[]").lower()
     for a, m in _messages(accounts, ""):
-        if ref(m) == wanted:
+        if ref(m, a["place"]) == wanted:
             body = str(m.get("body") or "").strip()
             if len(body) > BODY_CHARS:
                 body = body[:BODY_CHARS] + "\n(cut here)"

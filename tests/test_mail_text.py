@@ -73,3 +73,18 @@ def test_no_profile_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
     monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
     assert mail_text.render() == "No Thunderbird profile on this box, so no mail can be read."
+
+
+def test_a_list_parses_no_body_and_an_open_only_its_own_inbox(inbox, monkeypatch):
+    """Live 2026-11-12: a search parsed 1,523 bodies (41 of 72 s under load) and timed out."""
+    parsed: list[bytes] = []
+    real = morning._body
+    monkeypatch.setattr(morning, "_body", lambda raw: parsed.append(raw) or real(raw))
+    lines = mail_text.render(find="o", now=NOW).splitlines()
+    assert parsed == [] and len(lines) == 4
+    # The ref leads with its account's place in Thunderbird's list: me@ first, work@ second.
+    cy, bank = lines[1][1:7], lines[2][1:7]
+    assert cy[0] == "1" and bank[0] == "0"
+    assert "Standup moved" in mail_text.open_message(cy)
+    assert len(parsed) == 1, "only the work inbox's one message was parsed"
+    assert mail_text.open_message("9" + cy[1:]).startswith("No message with ref")

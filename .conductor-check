@@ -9,6 +9,12 @@ set -eu
 unset DISPLAY WAYLAND_DISPLAY
 . "$(dirname "$0")/gpu-quiet.sh"
 cd "$(dirname "$0")"
+# A worktree whose .venv links to the live one would re-sync it onto this tree, and
+# hai-surface.service would then run (or fail on) the worktree's code (2026-09-28, 2026-11-12).
+if [ -L .venv ]; then
+	echo "FAIL: .venv is a symlink; give this tree its own venv (rm .venv, the gate creates one)"
+	exit 1
+fi
 UV="$HOME/.local/bin/uv"
 # ~/.cache/uv is outside a task sandbox's write allowlist, so uv sync fails for
 # any task running this gate itself; $TMPDIR is writable there and empty here.

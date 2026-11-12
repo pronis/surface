@@ -233,7 +233,7 @@ def test_with_no_choice_the_request_is_the_local_one_with_its_tuning(monkeypatch
     posted = Posted(monkeypatch)
 
     assert complete(settings=True) == "local answer"
-    assert posted.bodies[0]["model"] == "hai-local" and posted.bodies[0]["frequency_penalty"] == 0.6
+    assert posted.bodies[0]["model"] == "any-local" and posted.bodies[0]["frequency_penalty"] == 0.6
     assert posted.headers[0][llm.TASK_HEADER] == "surface"
 
 

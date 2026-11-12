@@ -24,6 +24,10 @@ CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "HAI_JOB_MODEL"
 ASK_TIMEOUT_S = 300.0
 LOCAL_MODEL = "hai-local"
+# What a call with no model picked asks for: hai-context's "whichever local model", the owner's
+# inference box first, else this box's llama-server, so a box without one answers as before and
+# one with a Tiiny never wakes the small model (the owner, 2026-11-12).
+DEFAULT_MODEL = "any-local"
 # hai-context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
 TASK_HEADER = "x-hai-task"
@@ -96,7 +100,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
                  **({PRIORITY_HEADER: "background"} if os.environ.get(RUNNER_JOB_ENV, "").strip()
                     else {})},
         json={
-            "model": local or LOCAL_MODEL,
+            "model": local or DEFAULT_MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
             "max_tokens": max_tokens,

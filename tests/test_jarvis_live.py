@@ -53,6 +53,8 @@ def test_a_file_sets_every_key(tmp_path):
     "enabled = true\ncontext = -1",
     'enabled = true\nreply = "yes"',
     'enabled = true\ntrusted = "@family:box"',
+    'enabled = true\nfiles = "~/Documents"',
+    'enabled = true\nfile_max_mb = -1',
     'enabled = true\ntrusted_tools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["web_search"]',
@@ -225,7 +227,7 @@ def posting(monkeypatch, seen):
 
     def handle(request):
         seen.sent.append(request)
-        return httpx.Response(seen.status, json={"event_id": "$x"})
+        return httpx.Response(seen.status, json={"event_id": "$x", "content_uri": "mxc://box/file"})
 
     real = httpx.AsyncClient
     monkeypatch.setattr(jarvis_live.httpx, "AsyncClient",
@@ -269,6 +271,95 @@ async def test_a_failed_send_leaves_a_note_and_the_status(posting, tmp_path):
     last = talk["messages"][-1]
     assert last["role"] == "note" and "secret" not in last["content"]
     assert "secret" not in repr(gw.notices)
+
+
+def shared(tmp_path, *names: str, size: int = 5):
+    folder = tmp_path / "shared"
+    for name in names:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"x" * size)
+    return folder
+
+
+def sent_bodies(requests):
+    return [(r.method, r.url.path, json.loads(r.content) if r.method == "PUT" else r.content)
+            for r in requests]
+
+
+async def test_a_named_file_in_an_allowed_folder_goes_first_then_the_text(posting, tmp_path):
+    folder = shared(tmp_path, "deep/report.pdf")
+    write_config(tmp_path, f'enabled = true\nreply = true\nfiles = ["{folder}"]')
+    posting.answer = "Here it is.\n[file: report.pdf]"
+    await hit(Gw(), "$1")
+    upload, file_event, text = sent_bodies(posting.sent)
+    assert upload[:2] == ("POST", "/_matrix/media/v3/upload") and upload[2] == b"xxxxx"
+    assert posting.sent[0].url.params["filename"] == "report.pdf"
+    assert file_event[0] == "PUT" and "/send/m.room.message/jarvis-" in file_event[1]
+    assert file_event[2] == {"msgtype": "m.file", "body": "report.pdf", "filename": "report.pdf",
+                             "url": "mxc://box/file",
+                             "info": {"mimetype": "application/pdf", "size": 5}}
+    assert text[2] == {"msgtype": "m.text", "body": "Jarvis: Here it is."}
+    assert file_event[1] != text[1]  # each send its own txn
+    assert status_of("$1") == "answered"
+
+
+@pytest.mark.parametrize("files, name, why", [
+    ("", "report.pdf", "no folder allowed"),
+    ("shared", "missing.pdf", "not there"),
+    ("shared", "twice.txt", "two files carry the name"),
+    ("shared", "big.bin", "over the size cap"),
+    ("shared", "../outside.txt", "a path, not a name"),
+    ("shared", "*.pdf", "a pattern, not a name"),
+])
+async def test_a_file_that_cannot_be_named_safely_is_listed_as_not_sent(
+        posting, tmp_path, files, name, why):
+    folder = shared(tmp_path, "report.pdf", "a/twice.txt", "b/twice.txt")
+    (folder / "big.bin").write_bytes(b"x" * (1024 * 1024 + 1))
+    (tmp_path / "outside.txt").write_text("private")
+    allowed = f'files = ["{folder}"]\n' if files else ""
+    write_config(tmp_path, f"enabled = true\nreply = true\nfile_max_mb = 1\n{allowed}")
+    posting.answer = f"Sure.\n[file: {name}]"
+    await hit(Gw(), "$1")
+    assert [r.method for r in posting.sent] == ["PUT"], why
+    assert json.loads(posting.sent[0].content)["body"] == f"Jarvis: Sure.\n(not sent: {name})"
+
+
+async def test_a_symlink_out_of_the_allowed_folder_is_not_sent(posting, tmp_path):
+    folder = shared(tmp_path)
+    (tmp_path / "secret.txt").write_text("private")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "secret.txt").symlink_to(tmp_path / "secret.txt")
+    write_config(tmp_path, f'enabled = true\nreply = true\nfiles = ["{folder}"]')
+    posting.answer = "[file: secret.txt]"
+    await hit(Gw(), "$1")
+    assert [r.method for r in posting.sent] == ["PUT"]
+
+
+async def test_a_trusted_caller_never_gets_a_file(posting, tmp_path):
+    folder = shared(tmp_path, "report.pdf")
+    write_config(tmp_path, f'enabled = true\nreply = true\nfiles = ["{folder}"]\n'
+                           'trusted = ["@family:box"]')
+    posting.answer = "[file: report.pdf]"
+    await hit(Gw(), "$1", sender="@family:box")
+    assert [r.method for r in posting.sent] == ["PUT"]
+    assert json.loads(posting.sent[0].content)["body"] == "Jarvis: (not sent: report.pdf)"
+
+
+async def test_at_most_three_files_go_with_one_reply(posting, tmp_path):
+    folder = shared(tmp_path, "1.txt", "2.txt", "3.txt", "4.txt")
+    write_config(tmp_path, f'enabled = true\nreply = true\nfiles = ["{folder}"]')
+    posting.answer = "\n".join(f"[file: {i}.txt]" for i in range(1, 5))
+    await hit(Gw(), "$1")
+    assert [r.method for r in posting.sent].count("POST") == 3
+    assert json.loads(posting.sent[-1].content)["body"] == "Jarvis: (not sent: 4.txt)"
+
+
+async def test_a_failed_upload_is_a_failed_reply(posting, tmp_path):
+    folder = shared(tmp_path, "report.pdf")
+    write_config(tmp_path, f'enabled = true\nreply = true\nfiles = ["{folder}"]')
+    posting.answer, posting.status = "[file: report.pdf]", 500
+    await hit(Gw(), "$1")
+    assert status_of("$1") == "reply-failed"
 
 
 async def test_a_posted_reply_is_never_a_call():

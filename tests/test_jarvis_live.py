@@ -191,8 +191,10 @@ async def test_a_failed_turn_is_marked_failed(seen, monkeypatch):
         return talk_id
 
     monkeypatch.setattr(jarvis_turn, "run_hit", failing)
-    await hit(Gw())
+    gw = Gw()
+    await hit(gw)
     assert status_of("$1") == "failed"
+    assert gw.notices == [("@jarvis", "Failed, see Talk")]
 
 
 # ---- gateway ---------------------------------------------------------------

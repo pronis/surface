@@ -55,7 +55,7 @@ import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } 
 import { renderSenses, senseMessage } from "./senses.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking } from "./microphone.js";
-import { renderShutdown, renderDnd, renderGpu, stackRefreshed } from "./header.js";
+import { renderShutdown, renderPackUp, renderDnd, renderGpu, stackRefreshed } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -143,6 +143,7 @@ useLink(createLink({
     // The local model's text for the Morning page, written once a day and cached.
     briefAsk();
     link.send({ type: "shutdown" });
+    link.send({ type: "packup" });
     // The library's index, for the doc buttons on the panels it names.
     link.send({ type: "library" });
     // The gateway sends do not disturb and the unread count on connect only while on / above 0.
@@ -423,6 +424,8 @@ function custom(ev) {
     if (!value.error) renderDnd(value.on);
   } else if (ev.name === "shutdown.read") {
     renderShutdown(value);
+  } else if (ev.name === "packup.state") {
+    renderPackUp(value);
   } else if (ev.name === "stack.refresh") {
     stackRefreshed(value);
   } else if (ev.name === "models.shared") {

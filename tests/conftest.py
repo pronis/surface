@@ -102,6 +102,7 @@ def self_compact_in_tmp(monkeypatch, tmp_path):
     """The self-compact setting defaults to the owner's Claude Code profile, which his
     hook reads on every turn's end (self_compact.py): never the owner's."""
     monkeypatch.setenv("HAI_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
+    monkeypatch.setenv("HAI_PACK_UP_FILE", str(tmp_path / "pack-up.json"))
 
 
 @pytest.fixture(autouse=True)

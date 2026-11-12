@@ -34,6 +34,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   timeAt: $("time-at"), timeWake: $("time-wake"), timeNote: $("time-note"),
+  timeSoft: $("time-soft"), timeSoftRow: $("time-soft-row"),
   timeStatus: $("time-status"), timesToggle: $("head-times-toggle"),
   dockDoing: $("dock-doing"), dockSay: $("dock-say"),
   page: $("page"),

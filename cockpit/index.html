@@ -178,6 +178,9 @@ try {
       <span id="time-status" class="time-status" hidden></span>
       <label>Shut down at <input type="time" id="time-at" aria-label="Shut down every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-at" title="Turn off">Turn off</button></label>
       <label>Turn on at <input type="time" id="time-wake" aria-label="Turn on every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-wake" title="Turn off">Turn off</button></label>
+      <!-- The soft shutdown (pack_up.py): the hour the owner's Claude Code sessions pack up;
+           shown only on a box running the hook that reads it. -->
+      <label id="time-soft-row" title="From this hour, Claude Code sessions finish what they are on, store what they learned and start nothing new" hidden>Soft shutdown at <input type="time" id="time-soft" step="3600" aria-label="Soft shutdown every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-soft" title="Turn off">Turn off</button></label>
       <span id="time-note" class="time-note" hidden></span>
     </span>
     <button type="button" id="head-power" class="head-btn power" title="Shut down after last activity"

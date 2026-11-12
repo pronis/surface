@@ -216,6 +216,8 @@ TRANSCRIPT_DELETE_ASKS: list[dict] = []
 TRANSCRIPT_SAVED: list[str] = []
 #: The terminal heading's self-compact setting, as the fake gateway keeps it.
 COMPACT: dict = {"on": True, "tokens": 170_000}
+#: The power drawer's soft shutdown, as the fake gateway keeps it (pack_up.py's shape).
+PACKUP: dict = {"at": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: The terminal row's save button beside stop, and the past session's saved star.
@@ -1783,6 +1785,13 @@ class Handler(BaseHTTPRequestHandler):
                     [sid] if message.get("on") is not False else [])
                 reply = {"type": "CUSTOM", "name": "transcript.saved",
                          "value": {"saved": list(TRANSCRIPT_SAVED)}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") in ("packup", "packup.set"):
+                if message["type"] == "packup.set":
+                    at = message.get("at")
+                    PACKUP["at"] = f"{at[:2]}:00" if at else None
+                reply = {"type": "CUSTOM", "name": "packup.state", "value": dict(PACKUP)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("compact", "compact.set"):
@@ -4086,6 +4095,28 @@ def main() -> int:
         inside = cdp.evaluate(COVERED % json.dumps("#head-times input, #head-times-toggle"))
         if not inside or inside["seen"] < 3 or inside["out"]:
             problems.append(f"a times control is hidden or covered with the drawer open: {inside}")
+        # The soft shutdown row: shown from the gateway's answer, a change sends packup.set,
+        # the field takes the whole hour back, and Turn off clears it.
+        soft_state = """(() => {
+          const r = document.getElementById('time-soft-row'), i = document.getElementById('time-soft');
+          return {hidden: r.hidden, value: i.value, off: r.classList.contains('off'),
+                  state: r.querySelector('.time-state').textContent};
+        })()"""
+        soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)
+        if soft["hidden"] or soft["value"] != "19:00" or soft["off"]:
+            problems.append(f"the soft shutdown row does not show the stored hour: {soft}")
+        cdp.evaluate("(() => { const i = document.getElementById('time-soft');"
+                     " i.value = '21:30'; i.dispatchEvent(new Event('change')); })()")
+        soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "21:00", 5)
+        if soft["value"] != "21:00" or PACKUP["at"] != "21:00":
+            problems.append(f"a soft shutdown change did not round-trip as a whole hour: {soft} {PACKUP}")
+        cdp.evaluate("document.querySelector('[data-for=\"time-soft\"]').click()")
+        soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["off"], 5)
+        if not soft["off"] or soft["value"] or PACKUP["at"] is not None:
+            problems.append(f"Turn off did not switch the soft shutdown off: {soft} {PACKUP}")
+        cdp.evaluate("(() => { const i = document.getElementById('time-soft');"
+                     " i.value = '19:00'; i.dispatchEvent(new Event('change')); })()")
+        until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)
         if problems:
             return fail("; ".join(problems), opened)
         (Path(tempfile.gettempdir()) / "cockpit-header-times.png").write_bytes(base64.b64decode(

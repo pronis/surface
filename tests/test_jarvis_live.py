@@ -13,10 +13,12 @@ from hai_surface import jarvis_live, jarvis_turn, jarvis_watch, talks
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
 from hai_surface.handlers import chat as chat_area
+from hai_surface.matrix_notify import PREFIX
 
 CONFIG = Config(tokens={"jarvis": "jarvis-secret", "surface": "surface-secret"},
                 openjarvis="http://engine.test", openjarvis_key="engine-key")
 NOW = time.time()
+OWNER = "@me:box"
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +37,8 @@ def write_config(tmp_path, body: str) -> None:
 
 def test_a_missing_file_is_the_defaults_and_off():
     assert jarvis_live.settings() == jarvis_live.Settings(
-        enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS)
+        enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS,
+        reply=False, trusted=(), trusted_tools=("think", "calculator", "today", "system_status"))
 
 
 def test_a_file_sets_every_key(tmp_path):
@@ -48,6 +51,9 @@ def test_a_file_sets_every_key(tmp_path):
     "enabled = [[[",                      # corrupt
     'enabled = "yes"',                    # wrong type
     "enabled = true\ncontext = -1",
+    'enabled = true\nreply = "yes"',
+    'enabled = true\ntrusted = "@family:box"',
+    'enabled = true\ntrusted_tools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["web_search"]',
 ])
@@ -72,7 +78,17 @@ class Gw:
 @pytest.fixture
 def seen(monkeypatch):
     """room_info, history and run_hit faked; what they were called with is kept."""
-    out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None)
+    out = SimpleNamespace(runs=[], info=("whatsapp", "Family chat"), history=[], status=None,
+                          decision="yes", asked=[], answer="", sent=[])
+    monkeypatch.setattr(jarvis_watch, "OWNER", OWNER)
+
+    def complete(token, system, user, **kw):
+        out.asked.append((token, system, user, kw))
+        if isinstance(out.decision, Exception):
+            raise out.decision
+        return out.decision
+
+    monkeypatch.setattr(jarvis_live.llm, "complete", complete)
 
     async def room_info(room, networks=()):
         if out.info and networks and out.info[0] not in networks:
@@ -86,7 +102,8 @@ def seen(monkeypatch):
     async def run_hit(config, **kw):
         out.runs.append(kw)
         talk_id = talks.new_id()
-        talks.save(talk_id, [{"role": "user", "content": kw["text"]}], {"local_only": True})
+        talks.save(talk_id, [{"role": "user", "content": kw["text"]},
+                             {"role": "assistant", "content": out.answer}], {"local_only": True})
         return talk_id
 
     monkeypatch.setattr(jarvis_live, "room_info", room_info)
@@ -107,9 +124,9 @@ def store(event_id, text="@jarvis what did Bob say", ts=None):
     return ts, text
 
 
-async def hit(gw, event_id="$1", late=False, **kw):
+async def hit(gw, event_id="$1", late=False, sender=OWNER, **kw):
     ts, text = store(event_id, **kw)
-    await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late)
+    await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late, sender)
 
 
 async def test_a_room_with_no_bridge_ghost_is_skipped_without_a_turn(seen):
@@ -157,7 +174,7 @@ async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_la
     ]
     gw = Gw()
     store("$1", text, ts)
-    await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True)
+    await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True, OWNER)
     (run,) = seen.runs
     assert run["tools"] == ("think",)
     assert run["late"] is True
@@ -173,7 +190,7 @@ async def test_a_line_that_only_looks_like_the_hit_stays_in_the_context(seen):
     flat = " ".join(text.split())
     seen.history = [{"at": NOW - 600, "text": flat, "who": "me", "from_me": True},
                     {"at": ts / 1000, "text": flat, "who": "Bob"}]
-    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False)
+    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False, OWNER)
     assert len(seen.runs[0]["context"]) == 2
 
 
@@ -195,6 +212,129 @@ async def test_a_failed_turn_is_marked_failed(seen, monkeypatch):
     await hit(gw)
     assert status_of("$1") == "failed"
     assert gw.notices == [("@jarvis", "Failed, see Talk")]
+
+
+# ---- reply in the chat -----------------------------------------------------
+
+
+@pytest.fixture
+def posting(monkeypatch, seen):
+    """The owner's send, on a MockTransport; `seen.sent` holds each request."""
+    monkeypatch.setattr(jarvis_live, "_read", lambda key: "owner-token")
+    seen.status = 200
+
+    def handle(request):
+        seen.sent.append(request)
+        return httpx.Response(seen.status, json={"event_id": "$x"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(jarvis_live.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
+    return seen
+
+
+async def test_a_reply_is_posted_to_the_hits_room_with_the_prefix(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer = "All good."
+    await hit(Gw(), "$1")
+    (req,) = posting.sent
+    assert req.method == "PUT"
+    assert req.url.path.startswith(f"{PREFIX}v3/rooms/!r:box/send/m.room.message/jarvis-")
+    assert req.headers["authorization"] == "Bearer owner-token"
+    assert json.loads(req.content) == {"msgtype": "m.text", "body": "Jarvis: All good."}
+    assert status_of("$1") == "answered"
+
+
+async def test_no_reply_is_posted_when_the_switch_is_off(posting, tmp_path):
+    write_config(tmp_path, "enabled = true")
+    posting.answer = "All good."
+    await hit(Gw())
+    assert posting.sent == []
+
+
+async def test_an_empty_answer_posts_nothing(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer = "  "
+    await hit(Gw())
+    assert posting.sent == []
+
+
+async def test_a_failed_send_leaves_a_note_and_the_status(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer, posting.status = "the secret plan", 500
+    gw = Gw()
+    await hit(gw)
+    assert status_of("$1") == "reply-failed"
+    (talk,) = [t for t in (talks.load(r["id"]) for r in talks.listing()["talks"])]
+    last = talk["messages"][-1]
+    assert last["role"] == "note" and "secret" not in last["content"]
+    assert "secret" not in repr(gw.notices)
+
+
+async def test_a_posted_reply_is_never_a_call():
+    event = {"sender": OWNER, "content": {"msgtype": "m.text", "body": "Jarvis: @jarvis status"}}
+    text = jarvis_watch.strip_fallback(event["content"])
+    assert not jarvis_watch.is_trigger(event, {OWNER}, text)
+
+
+# ---- earlier messages only when asked -------------------------------------------
+
+
+async def test_a_request_not_needing_the_chat_runs_without_history(seen):
+    seen.decision = "No."
+    await hit(Gw())
+    assert seen.runs[0]["context"] == [] and not hasattr(seen, "history_limit")
+
+
+async def test_a_yes_fetches_the_context_and_the_decision_saw_only_the_callers_line(seen):
+    seen.history = [{"at": NOW - 30, "text": "Bob's private words", "who": "Bob"}]
+    seen.decision = " Yes, it does"
+    await hit(Gw())
+    assert [m["text"] for m in seen.runs[0]["context"]] == ["Bob's private words"]
+    (token, system, user, kw) = seen.asked[0]
+    assert token == "surface-secret" and kw["local_only"] is True
+    assert user == "@jarvis what did Bob say" and "Bob's private" not in system + user
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("down"), jarvis_live.llm.LocalOnly("cloud")])
+async def test_a_failed_decision_means_no_context_and_the_turn_still_runs(seen, failure):
+    seen.decision = failure
+    seen.history = [{"at": NOW - 30, "text": "x", "who": "Bob"}]
+    await hit(Gw())
+    assert seen.runs[0]["context"] == [] and status_of("$1") == "answered"
+
+
+# ---- trusted callers ------------------------------------------------------------
+
+
+FAMILY = "@whatsapp_1:box"
+
+
+async def test_a_trusted_caller_gets_the_trusted_tools_and_the_owner_the_config_tools(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntools = ["think", "code"]')
+    await hit(Gw(), "$1", sender=FAMILY)
+    await hit(Gw(), "$2", sender=OWNER)
+    assert [r["tools"] for r in seen.runs] == [("think", "calculator", "today", "system_status"),
+                                               ("think", "code")]
+
+
+async def test_a_trusted_tools_list_can_be_narrowed_in_the_file(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntrusted_tools = ["think"]')
+    await hit(Gw(), sender=FAMILY)
+    assert seen.runs[0]["tools"] == ("think",)
+
+
+async def test_a_sender_no_longer_trusted_never_runs_with_the_owners_tools(seen, tmp_path):
+    write_config(tmp_path, "enabled = true")
+    await hit(Gw(), sender=FAMILY)
+    assert (status_of("$1"), seen.runs) == ("skipped", [])
+
+
+async def test_trusted_hits_share_the_rate(seen, tmp_path):
+    write_config(tmp_path, f'enabled = true\nrate = 1\ntrusted = ["{FAMILY}"]')
+    await hit(Gw(), "$1", sender=FAMILY)
+    await hit(Gw(), "$2", sender=OWNER)
+    assert [status_of("$1"), status_of("$2")] == ["answered", "rate-limited"]
 
 
 # ---- gateway ---------------------------------------------------------------

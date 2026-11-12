@@ -21,6 +21,9 @@ SURFACE = "surface"
 # reaches none of the cockpit's messages. Absent until install.sh mints it, and then
 # the agent's gate fails closed rather than borrowing another principal's secret.
 OMP = "omp"
+# The `@jarvis` turns (`jarvis_turn`): an engine principal of their own, so they approve
+# nothing and write no long-term memory. Minted by install.sh.
+JARVIS = "jarvis"
 # The cockpit page's own socket, and the only principal this sidecar lends the engine
 # for changing the coding agent's gate (`sources.write_policy`).
 COCKPIT = "cockpit"

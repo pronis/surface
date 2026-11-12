@@ -24,6 +24,7 @@ from hai_surface import (
     favorites,
     gpu,
     inbox,
+    jarvis_turn,
     matrix_tunnel,
     models,
     shutdown,
@@ -227,6 +228,8 @@ class Gateway:
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
+        # The live talk's file metadata (`local_only`, `agent_id`, `source`), kept across saves.
+        self._talk_meta: dict = {}
         # The Inbox (inbox.py): the owner's chosen conversations, kept until handled.
         # One drafting task at a time, since the local model serves one slot;
         # `_inbox_more` is a kick that landed while it was finishing.
@@ -933,6 +936,16 @@ class Gateway:
             + self.translator.chat_stopped()
         )
 
+    def _reply_frames(self, request: dict):
+        """A `local_only` talk answers from its own agent, whatever the pick or mode: a
+        `cloud:` pick would otherwise ship the room's history out."""
+        if not self._talk_meta.get("local_only"):
+            return self._chat(request, agent=self._chat_mode() == choices.AGENT)
+        if not self._talk_meta.get("agent_id"):
+            raise RuntimeError("this @jarvis talk has no agent to answer it")
+        last = str((request.get("messages") or [{}])[-1].get("content", ""))
+        return jarvis_turn.frames(self.config, self._talk_meta["agent_id"], last)
+
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""
         # The owner's pick travels as the request's model, which is what `chat_frames`
@@ -969,7 +982,7 @@ class Gateway:
         sentences: asyncio.Queue[str | None] = asyncio.Queue()
         self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
         try:
-            async for chunk in self._chat(request, agent=self._chat_mode() == choices.AGENT):
+            async for chunk in self._reply_frames(request):
                 if not started:
                     await self.emit(
                         self.translator.chat_start(str(chunk.get("id") or "chatcmpl-unknown"))

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import talks
+from hai_surface import jarvis_turn, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.handlers import ANY, COCKPIT_ONLY, handles
@@ -143,14 +143,17 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     """
     opening = message.get("type") == "talk.open"
     talk_id = str(message.get("id") or "") if opening else talks.new_id()
-    messages = (await asyncio.to_thread(talks.load, talk_id))["messages"] if opening else []
+    saved = await asyncio.to_thread(talks.load, talk_id) if opening else {}
+    messages = saved.get("messages", [])
     # `_turn` too: until its first chunk, which can take a minute, a turn holds no open message.
-    if gw.state.replying() or gw._turn is not None:
+    # A talk whose @jarvis hit is still being written is read-only too: our save would race its.
+    if gw.state.replying() or gw._turn is not None or talk_id in jarvis_turn.RUNNING:
         if not opening:
             raise RuntimeError("a reply is still coming; start a new talk once it ends")
         return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
     _save_talk(gw)
     gw._talk_id = talk_id
+    gw._talk_meta = {k: v for k, v in saved.items() if k not in ("id", "title", "updated", "messages")}
     gw.state.replace_messages(messages)
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                            messages=list(gw.state.messages))])
@@ -176,7 +179,7 @@ async def note_talk(gw, talk_id: str, text: str) -> None:
 def _save_talk(gw) -> None:
     # In the loop, not a thread: one small file, and awaiting here would let
     # the turn's speaker task run ahead of `run_chat` returning.
-    talks.save(gw._talk_id, list(gw.state.messages))
+    talks.save(gw._talk_id, list(gw.state.messages), gw._talk_meta)
 
 
 async def resolve_approval(gw, message: dict) -> None:

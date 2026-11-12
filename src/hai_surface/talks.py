@@ -6,7 +6,8 @@ they open it again. One JSON file per talk under
 `$XDG_STATE_HOME/hai/talks/<id>.json`, or `$HAI_TALKS_DIR/<id>.json` when two
 boxes share their talks: `{id, title, updated, messages}`, the
 messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries, a reply
-with the `tools` it called.
+with the `tools` it called. A talk may carry metadata beside them (`local_only`, `agent_id`,
+`source`, see `jarvis_turn`); a later save keeps it.
 """
 
 from __future__ import annotations
@@ -62,20 +63,28 @@ def title_of(messages: list[dict]) -> str:
     return text[:TITLE_CHARS] or "(untitled talk)"
 
 
-def save(talk_id: str, messages: list[dict]) -> None:
+#: The keys a saved talk owns; any other key in its file is metadata a save keeps.
+_OWN = ("id", "title", "updated", "messages")
+
+
+def save(talk_id: str, messages: list[dict], meta: dict | None = None) -> None:
     """Writes the talk whole, atomically. An empty talk is never written, and an
     unchanged one keeps its `updated`: the list is ordered by it, and opening a
-    talk then leaving it is not using it."""
+    talk then leaving it is not using it. The metadata the file already holds
+    stays (`meta` adds to it), so a save that knows nothing of it cannot drop `local_only`."""
     if not messages:
         return
     path = _path(talk_id)
+    kept: dict = {}
     try:
-        if load(talk_id)["messages"] == messages:
+        old = load(talk_id)
+        kept = {k: v for k, v in old.items() if k not in _OWN}
+        if old["messages"] == messages and not (meta and {**kept, **meta} != kept):
             return
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # new, or unreadable: written whole below
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = {"id": talk_id, "title": title_of(messages),
+    body = {**kept, **(meta or {}), "id": talk_id, "title": title_of(messages),
             "updated": datetime.now().astimezone().isoformat(), "messages": messages}
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
@@ -106,7 +115,8 @@ def listing() -> dict:
         try:
             talk = json.loads(path.read_text(encoding="utf-8"))
             rows.append({"id": talk["id"], "title": talk["title"], "updated": talk["updated"],
-                         "count": len(talk["messages"])})
+                         "count": len(talk["messages"]),
+                         **{k: talk[k] for k in ("local_only", "source") if k in talk}})
         except (OSError, ValueError, KeyError, TypeError) as exc:
             # One half-synced file must not take the whole list down; `load` still raises on it.
             logger.error("talks: skipping unreadable %s: %r", path, exc)

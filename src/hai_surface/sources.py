@@ -882,6 +882,27 @@ async def chat_stop(
                 logger.warning("stop did not reach %s: %s", url, exc)
 
 
+async def sse_frames(response: httpx.Response) -> AsyncIterator[dict]:
+    """A streamed SSE response as `{...chunk}` or `{event, data}` frames, up to `[DONE]`."""
+    buffer = ""
+    async for line in response.aiter_lines():
+        if line:
+            buffer += line + "\n"
+            continue
+        frame = parse_sse(buffer)
+        buffer = ""
+        if frame is None:
+            continue
+        name, data = frame
+        if data == "[DONE]":
+            return
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            continue
+        yield {"event": name, "data": payload} if name else payload
+
+
 async def chat_frames(
     config: Config, request: dict, *, agent: bool = False,
     transport: httpx.BaseTransport | None = None,
@@ -945,20 +966,5 @@ async def chat_frames(
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         async with client.stream("POST", url, json=body, headers=headers) as response:
             response.raise_for_status()
-            buffer = ""
-            async for line in response.aiter_lines():
-                if line:
-                    buffer += line + "\n"
-                    continue
-                frame = parse_sse(buffer)
-                buffer = ""
-                if frame is None:
-                    continue
-                name, data = frame
-                if data == "[DONE]":
-                    return
-                try:
-                    payload = json.loads(data)
-                except ValueError:
-                    continue
-                yield {"event": name, "data": payload} if name else payload
+            async for frame in sse_frames(response):
+                yield frame

@@ -265,8 +265,7 @@ def cancel(watch: Watch) -> dict:
 async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> None:
     """Read the terminals every `POLL_S` while armed; power off when `tick` says so."""
     restore(watch)
-    desk = desk_idle.Desk(terminal._desktop_env)
-    desk.start()
+    desk = desk_idle.shared(terminal._desktop_env)
     while True:
         await asyncio.sleep(POLL_S)
         now = time.time()

@@ -146,6 +146,18 @@ class Desk:
                 self._state = op == 0  # 0 idled, 1 resumed
 
 
+
+_shared: Desk | None = None
+
+
+def shared(env_reader) -> Desk:
+    """The one started Desk of this process: one compositor connection for every reader."""
+    global _shared
+    if _shared is None:
+        _shared = Desk(env_reader)
+        _shared.start()
+    return _shared
+
 if __name__ == "__main__":
     # Live check: prints the verdict every 5 s; leave the keyboard alone for IDLE_S to see it flip.
     logging.basicConfig(level=logging.INFO)

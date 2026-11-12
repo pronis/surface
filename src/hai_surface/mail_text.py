@@ -97,8 +97,9 @@ def render(account: str = "", unread: bool = False, find: str = "",
                  "Open one with `open` set to its ref.")
     for a, m in shown:
         state = "" if m["read"] else ", unread"
-        lines.append(f"[{ref(m)}] {_when(m['date'])}, {a['name']}{state}: "
-                     f"{_one_line(m['from'], 60)}: {_one_line(m['subject']) or '(no subject)'}")
+        # Labelled: unlabelled, the 4B model read the account as the sender (live, 2026-11-12).
+        lines.append(f"[{ref(m)}] {_when(m['date'])}{state}, from {_one_line(m['from'], 60)}"
+                     f" to {a['name']}: {_one_line(m['subject']) or '(no subject)'}")
     skipped = [a["name"] for a in accounts if not a["offline"]]
     if skipped:
         lines.append(f"Not read (not kept offline in Thunderbird): {', '.join(skipped)}.")

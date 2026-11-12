@@ -36,9 +36,9 @@ def test_the_list_is_newest_first_with_refs_and_unread_marked(inbox):
     out = mail_text.render(now=NOW).splitlines()
     assert out[0].startswith("3 messages found, newest first, as Thunderbird last synced")
     cy, bank, ada = out[1:4]
-    assert cy.endswith("Tue 06 Oct 08:45, work@example.org: Cy: Standup moved")
-    assert bank.endswith("Tue 06 Oct 07:30, me@example.com, unread: Bank: Your statement is ready")
-    assert ada.endswith("Mon 05 Oct 21:00, me@example.com: Ada: Lunch on Friday?")
+    assert cy.endswith("Tue 06 Oct 08:45, from Cy to work@example.org: Standup moved")
+    assert bank.endswith("Tue 06 Oct 07:30, unread, from Bank to me@example.com: Your statement is ready")
+    assert ada.endswith("Mon 05 Oct 21:00, from Ada to me@example.com: Lunch on Friday?")
     assert bank.startswith("[") and bank[7] == "]"
     assert len(out) == 4
 

@@ -61,6 +61,34 @@ async def test_a_private_agent_says_so_to_the_engine():
     assert json.loads(engine.requests[0].content)["config"]["private"] is True
 
 
+async def test_a_friends_agent_names_who_asks_for_the_owners_card():
+    # The engine asks the owner before a friend's `today`, naming them (hai-os D.131).
+    engine = Engine()
+    talk_id = await jarvis_turn.run_hit(CONFIG, text="@jarvis is he free?", context=[],
+                                        network="whatsapp", room="Ada", late=False,
+                                        tools=["today"], private=True, transport=engine.transport)
+    conf = json.loads(engine.requests[0].content)["config"]
+    assert (conf["private"], conf["asker"]) == (True, "Ada (whatsapp)")
+    assert talks.load(talk_id)["private"] is True
+
+
+async def test_the_owners_agent_names_no_asker():
+    engine = Engine()
+    await jarvis_turn.ensure_agent(CONFIG, "abc", ["today"], False, "Ada", transport=engine.transport)
+    assert "asker" not in json.loads(engine.requests[0].content)["config"]
+
+
+@pytest.mark.parametrize("made_private, read_as_private", [(True, False), (False, True)])
+async def test_an_agent_whose_private_mark_changed_is_refused(made_private, read_as_private):
+    # Unmarking a friend's agent would let their calendar reads through without a card.
+    engine = Engine()
+    await jarvis_turn.ensure_agent(CONFIG, "abc", ["today"], made_private, transport=engine.transport)
+    with pytest.raises(jarvis_turn.JarvisRefused):
+        await jarvis_turn.frames(CONFIG, "ag1", "hi", ["today"], read_as_private,
+                                 transport=engine.transport).__anext__()
+    assert engine.posted_messages() == []
+
+
 async def test_agent_is_local_fenced_and_every_request_is_the_jarvis_principal():
     engine = Engine()
     agent = await jarvis_turn.ensure_agent(CONFIG, "abc", ["think", "code"], transport=engine.transport)
@@ -80,6 +108,7 @@ async def test_agent_is_local_fenced_and_every_request_is_the_jarvis_principal()
     {"model": "cloud:anything"},
     {"mcp_tools": True},
     {"tools": [*jarvis_turn.DEFAULT_TOOLS, "web_search"]},
+    {"private": True},
 ])
 async def test_a_patched_record_is_refused_before_any_message_is_posted(patch):
     engine = Engine()

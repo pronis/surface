@@ -975,7 +975,8 @@ class Gateway:
             raise RuntimeError("this @jarvis talk has no agent to answer it")
         last = str((request.get("messages") or [{}])[-1].get("content", ""))
         return jarvis_turn.frames(self.config, self._talk_meta["agent_id"], last,
-                                  jarvis_live.settings().tools)
+                                  jarvis_live.settings().tools,
+                                  self._talk_meta.get("private") is True)
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

@@ -49,11 +49,15 @@ def _url(config: Config, agent_id: str = "") -> str:
 
 
 async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str], private: bool = False,
+                       asker: str = "",
                        *, transport: httpx.AsyncBaseTransport | None = None) -> str:
-    """`private`: someone else's call; the engine leaves the owner's MEMORY.md and USER.md out."""
+    """`private`: someone else's call; the engine leaves the owner's MEMORY.md and USER.md out,
+    and asks the owner before a tool whose output is secret (his calendar) runs, naming `asker`
+    on the card (EvolveJarvis `talk_scope.begin_agent`, hai-os D.131)."""
     body = {"name": f"jarvis-{talk_id}", "agent_type": "simple",
             "config": {"model": LOCAL_MODEL, "tools": list(tools), "mcp_tools": False,
-                       "system_prompt": SYSTEM_PROMPT, "private": private}}
+                       "system_prompt": SYSTEM_PROMPT, "private": private,
+                       **({"asker": asker} if private else {})}}
     async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
         response = await client.post(_url(config), json=body, headers=_headers(config))
     return str(sources._engine_answer(response)["id"])
@@ -67,8 +71,11 @@ async def archive(config: Config, agent_id: str,
     response.raise_for_status()
 
 
-def check_agent(record: dict, tools: Iterable[str]) -> None:
+def check_agent(record: dict, tools: Iterable[str], private: bool = False) -> None:
     conf = record.get("config") or {}
+    # A friend's secret reads ask the owner only while the engine knows the agent is private.
+    if (conf.get("private") is True) != private:
+        raise JarvisRefused("private")
     listed = conf.get("tools")
     if conf.get("model") != LOCAL_MODEL:
         raise JarvisRefused("model")
@@ -79,11 +86,11 @@ def check_agent(record: dict, tools: Iterable[str]) -> None:
 
 
 async def frames(config: Config, agent_id: str, content: str, tools: Iterable[str] = DEFAULT_TOOLS,
-                 *, transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[dict]:
+                 private: bool = False, *, transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[dict]:
     """The agent's reply to one message, as the frames `sources.chat_frames` yields."""
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         got = await client.get(_url(config, agent_id), headers=_headers(config))
-        check_agent(sources._engine_answer(got), tools)
+        check_agent(sources._engine_answer(got), tools, private)
         # "immediate" + stream: the streaming branch marks the stored message delivered, so a
         # scheduler tick never runs it again (a "queued" one would be picked up later).
         body = {"content": content, "stream": True, "mode": "immediate"}
@@ -153,12 +160,14 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
     try:
         messages = [*earlier, {"id": f"user-{talks.new_id()}", "role": "user", "content": text}]
         try:
-            agent_id = agent_id or await ensure_agent(config, talk_id, tools, private,
+            asker = f"{room} ({network})" if network else room
+            agent_id = agent_id or await ensure_agent(config, talk_id, tools, private, asker,
                                                       transport=transport)
             talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
+                                           "private": private,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
             got = [f async for f in frames(config, agent_id, prompt(text, context, quoted), tools,
-                                           transport=transport)]
+                                           private, transport=transport)]
             reply = _fold(got)
             # shortcut: the engine streams its own failure as reply text ("Error: <exc>",
             # agent_manager_routes), with no structured mark; until it sends one, a reply that is

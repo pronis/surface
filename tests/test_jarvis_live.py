@@ -45,7 +45,7 @@ def test_only_the_owner_can_read_the_tabs():
 def test_a_missing_file_is_the_defaults_and_off():
     assert jarvis_live.settings() == jarvis_live.Settings(
         enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS,
-        reply=False, trusted=(), trusted_tools=("think", "calculator", "system_status"))
+        reply=False, trusted=(), trusted_tools=("think", "calculator", "today", "system_status"))
 
 
 def test_a_file_sets_every_key(tmp_path):
@@ -507,14 +507,13 @@ async def test_a_trusted_caller_gets_the_trusted_tools_and_the_owner_the_config_
     write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntools = ["think", "code"]')
     await hit(Gw(), "$1", sender=FAMILY)
     await hit(Gw(), "$2", sender=OWNER)
-    assert [r["tools"] for r in seen.runs] == [("think", "calculator", "system_status"),
+    assert [r["tools"] for r in seen.runs] == [("think", "calculator", "today", "system_status"),
                                                ("think", "code")]
     # Theirs leaves the owner's MEMORY.md and USER.md out of the prompt; his keeps them.
     assert [r["private"] for r in seen.runs] == [True, False]
 
 
-# `today` is the owner's calendar, secret since D.130: a friend never gets it.
-@pytest.mark.parametrize("tool", ["code", "knowledge_search", "recent_commits", "docs", "today"])
+@pytest.mark.parametrize("tool", ["code", "knowledge_search", "recent_commits", "docs"])
 def test_a_trusted_tools_list_reaching_the_vault_or_code_counts_as_disabled(tmp_path, tool):
     write_config(tmp_path, f'enabled = true\ntrusted = ["{FAMILY}"]\ntrusted_tools = ["think", "{tool}"]')
     assert jarvis_live.settings() == jarvis_live.Settings()
@@ -542,19 +541,21 @@ async def test_trusted_hits_share_the_rate(seen, tmp_path):
 # ---- gateway ---------------------------------------------------------------
 
 
-async def test_a_continuation_passes_the_config_tools(tmp_path, monkeypatch):
+@pytest.mark.parametrize("meta, private", [({}, False), ({"private": True}, True)])
+async def test_a_continuation_passes_the_config_tools(tmp_path, monkeypatch, meta, private):
     write_config(tmp_path, 'enabled = true\ntools = ["think", "today"]')
     got = []
 
-    def frames(config, agent_id, content, tools=None, **kw):
-        got.append((agent_id, content, tuple(tools)))
+    def frames(config, agent_id, content, tools=None, private=False, **kw):
+        got.append((agent_id, content, tuple(tools), private))
         return "frames"
 
     monkeypatch.setattr(jarvis_turn, "frames", frames)
     gateway = Gateway(CONFIG)
-    gateway._talk_meta = {"local_only": True, "agent_id": "ag1"}
+    gateway._talk_meta = {"local_only": True, "agent_id": "ag1", **meta}
     assert gateway._reply_frames({"messages": [{"content": "go on"}]}) == "frames"
-    assert got == [("ag1", "go on", ("think", "today"))]
+    # A friend's talk is checked as private, so its agent cannot be unmarked under it.
+    assert got == [("ag1", "go on", ("think", "today"), private)]
 
 
 def deleting(monkeypatch, status=204):

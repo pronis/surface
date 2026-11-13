@@ -1,7 +1,7 @@
 """The summon key on Cinnamon (Linux Mint): the twin of `hypr.bind` for that desktop.
 
 The window is skip-taskbar, so once minimised only a key, the tray icon or the
-timer brings it back. KDE gets its key from a khotkeys entry and Hyprland from
+timer brings it back. KDE gets its key from `kde.bind` and Hyprland from
 `hypr.bind`; Cinnamon had none, so a Mint box waited out the timer. Cinnamon reads
 custom keys from GSettings: `org.cinnamon.desktop.keybindings custom-list` names
 each entry, and each entry is a relocatable `custom-keybinding` under

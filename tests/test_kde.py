@@ -1,0 +1,109 @@
+"""The KDE Plasma 6 keys, against a fake kglobalaccel.
+
+`window/kde.py` is a script-directory module, loaded by path like `test_cinnamon.py`
+loads `cinnamon.py`. What is graded is the `.desktop` file written and what
+kglobalaccel is asked: a dead khotkeys holder freed, anyone else's key refused.
+The GVariant text the fake prints is what `gdbus call` printed on Plasma 6.6.6.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import subprocess
+
+import pytest
+
+SPEC = importlib.util.spec_from_file_location(
+    "kde", pathlib.Path(__file__).resolve().parents[1] / "window" / "kde.py"
+)
+kde = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(kde)
+
+F10 = 0x01000039
+
+
+class FakeAccel:
+    """kglobalaccel as {key: [(component, action)]}, answering through `gdbus call`."""
+
+    def __init__(self, held=None):
+        self.held = {k: list(v) for k, v in (held or {}).items()}
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        if argv[0] != "gdbus":
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        method = argv[argv.index("--method") + 1].rsplit(".", 1)[1]
+        args = argv[argv.index("--method") + 2:]
+        self.calls.append((method, args))
+        out = "()"
+        if method == "getGlobalShortcutsByKey":
+            rows = ", ".join(
+                f"('{a}', 'x', '{c}', 'y', 'default', 'Default Context', [{args[0]}], @ai [])"
+                for c, a in self.held.get(int(args[0]), []))
+            out = f"([{rows}],)" if rows else "(@a(ssssssaiai) [],)"
+        elif method == "unregister":
+            for k, v in self.held.items():
+                self.held[k] = [h for h in v if h != (args[0], args[1])]
+            out = "(true,)"
+        elif method == "setForeignShortcutKeys":
+            component = eval(args[0])[0]  # noqa: S307 - the module's own repr of a list
+            self.held.setdefault(int(args[1].split("[")[2].split(",")[0]), []).append(
+                (component, "_launch"))
+        return subprocess.CompletedProcess(argv, 0, out + "\n", "")
+
+
+@pytest.mark.parametrize("key,want", [
+    ("F10", F10),
+    ("SUPER + F10", 0x10000000 | F10),
+    ("CTRL + SHIFT + h", 0x04000000 | 0x02000000 | ord("H")),
+])
+def test_qt_key(key, want):
+    assert kde.qt_key(key) == want
+
+
+@pytest.mark.parametrize("key", ["HYPER + F10", "F99", "Return", ""])
+def test_qt_key_refuses(key):
+    with pytest.raises(kde.KdeError):
+        kde.qt_key(key)
+
+
+def test_a_dead_khotkeys_entry_is_freed_and_the_key_bound(tmp_path):
+    fake = FakeAccel({F10: [("khotkeys", "{ba3d}")]})
+    kde.bind("F10", "/x/hai voice", "HAI voice toggle", "hai-voice-toggle.desktop",
+             run=fake, apps_dir=tmp_path)
+    assert fake.held[F10] == [("hai-voice-toggle.desktop", "_launch")]
+    assert ("unregister", ["khotkeys", "{ba3d}"]) in fake.calls
+    text = (tmp_path / "hai-voice-toggle.desktop").read_text()
+    assert 'Exec="/x/hai voice"\n' in text
+    assert "X-KDE-GlobalAccel-CommandShortcut=true" in text
+
+
+def test_an_existing_binding_asks_nothing_more(tmp_path):
+    fake = FakeAccel({F10: [("hai-voice-toggle.desktop", "_launch")]})
+    kde.bind("F10", "/x/t", "HAI", "hai-voice-toggle.desktop", run=fake, apps_dir=tmp_path)
+    assert [m for m, _ in fake.calls] == ["getGlobalShortcutsByKey"]
+
+
+def test_a_key_another_app_holds_is_refused_not_taken(tmp_path):
+    fake = FakeAccel({F10: [("org.kde.spectacle.desktop", "_launch")]})
+    with pytest.raises(kde.KdeError, match="spectacle"):
+        kde.bind("F10", "/x/t", "HAI", "hai-voice-toggle.desktop", run=fake, apps_dir=tmp_path)
+    assert fake.held[F10] == [("org.kde.spectacle.desktop", "_launch")]
+
+
+def test_a_bind_kglobalaccel_does_not_take_is_an_error(tmp_path):
+    class Deaf(FakeAccel):
+        def __call__(self, argv, **kwargs):
+            if "org.kde.KGlobalAccel.setForeignShortcutKeys" in argv:
+                return subprocess.CompletedProcess(argv, 0, "()\n", "")
+            return super().__call__(argv, **kwargs)
+
+    with pytest.raises(kde.KdeError, match="did not take"):
+        kde.bind("F10", "/x/t", "HAI", "hai-voice-toggle.desktop", run=Deaf(), apps_dir=tmp_path)
+
+
+def test_inactive_without_kglobalaccel(monkeypatch):
+    monkeypatch.setattr(kde.shutil, "which", lambda _: "/usr/bin/gdbus")
+    gone = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "ServiceUnknown")  # noqa: E731
+    assert kde.active(gone) is False

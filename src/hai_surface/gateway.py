@@ -62,6 +62,23 @@ logger = logging.getLogger(__name__)
 
 #: Bus events a running Talk turn's own stream already carries.
 TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
+#: Tools whose output is the owner's notes: one that ran marks its talk secret for good.
+SECRET_TOOLS = frozenset({"vault_read"})
+KEPT_HOME_NOTE = ("This talk read your notes, so it stays on this computer: the picked model "
+                  "would have sent them off it, and the local model answers instead.")
+
+
+async def _leaves_box(model: str) -> bool:
+    """Whether a turn under this pick is computed off the owner's machines: a cloud route,
+    a friend's model, or a tier that is not local. A tier no longer listed counts as leaving."""
+    if model.startswith((models.CLOUD_PREFIX, choices.SHARED)):
+        return True
+    if not model.startswith(choices.TIER):
+        return False
+    from hai_surface import coding  # coding -> terminal -> sources: a cycle at import time
+    name = model.removeprefix(choices.TIER)
+    listed = next((t for t in await asyncio.to_thread(coding.tiers) if t.get("name") == name), {})
+    return choices.tier_kind(listed) != "local"
 
 # An OpenAI-shaped client sends its token as a bearer; a body sends the header.
 CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
@@ -971,6 +988,14 @@ class Gateway:
                 request = {**request, "model": pick}
             elif self._chat_mode() == choices.COMPLETION:
                 request = {**request, "model": choices.LOCAL}
+        # A talk that read the owner's notes stays on this computer: a pick that would carry
+        # them off the box is dropped for the engine's own model (hai-os D.129).
+        kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
+            str(request.get("model") or ""))
+        if kept_home:
+            request = {k: v for k, v in request.items() if k != "model"}
+        request = {**request, "talk": self._talk_id,
+                   "talk_secret": bool(self._talk_meta.get("secret"))}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]
@@ -984,6 +1009,8 @@ class Gateway:
             ])
             # Saved now, not only once the reply ends: a restart mid-reply lost the question.
             chat_area._save_talk(self)
+        if kept_home:
+            await chat_area.note_talk(self, self._talk_id, KEPT_HOME_NOTE)
         started = False
         # Sentences reach the speaker as they complete, not once the whole
         # reply is written — fed to `_speak_turn` as a background task so a
@@ -1003,6 +1030,10 @@ class Gateway:
                     )
                     started = True
                 if chunk.get("event"):
+                    data = chunk.get("data") or {}
+                    if (chunk["event"] == "tool_call_end" and data.get("success")
+                            and data.get("tool") in SECRET_TOOLS):
+                        self._talk_meta["secret"] = True
                     await self.emit(self.translator.named(chunk["event"], chunk.get("data") or {}))
                 else:
                     await self.ingest_chat_chunk(chunk)

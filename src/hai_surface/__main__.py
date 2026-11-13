@@ -176,6 +176,10 @@ async def run(config: Config) -> None:
         await asyncio.gather(*(supervised(pump) for pump in pumps))
 
 
+#: How long the hotkey waits for the gateway to say it relayed the press.
+TOGGLE_ACK_S = 10
+
+
 async def voice_toggle(config: Config) -> None:
     """Tell the running gateway to toggle the microphone, then get out of the way."""
     from websockets.asyncio.client import connect
@@ -183,8 +187,14 @@ async def voice_toggle(config: Config) -> None:
     # voice.toggle is cockpit-only: with a multi-token store the gateway's own is refused.
     token = token_for(config.tokens, COCKPIT)
     url = f"ws://{config.host}:{config.port}"
-    async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+    async with connect(url, additional_headers={"x-hai-token": token}, max_size=None) as ws:
         await ws.send(json.dumps({"type": "voice.toggle"}))
+        # The gateway reads the toggle only after its greeting (~150 KB on a live
+        # box); hanging up before that loses it, so wait for its word that it relayed.
+        async with asyncio.timeout(TOGGLE_ACK_S):
+            async for raw in ws:
+                if json.loads(raw).get("name") in ("voice.toggle.relayed", "refused"):
+                    return
 
 
 def main() -> int:
@@ -201,6 +211,11 @@ def main() -> int:
     if "--voice-toggle" in sys.argv[1:]:
         try:
             asyncio.run(voice_toggle(config))
+        except TimeoutError:
+            # Before OSError, which TimeoutError subclasses: the gateway is there but busy.
+            print(f"hai-surface: the gateway never relayed the press within {TOGGLE_ACK_S}s",
+                  file=sys.stderr)
+            return 1
         except OSError as exc:
             # A hotkey pressed with no gateway running says so in one line; it is
             # run from a compositor binding, where a traceback goes nowhere.

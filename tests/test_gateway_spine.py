@@ -188,6 +188,33 @@ async def test_the_hotkey_presents_a_token_voice_toggle_accepts_with_many_tokens
                         break
 
 
+async def test_the_hotkey_reaches_the_page_behind_a_long_snapshot():
+    """The live box greets a connection with ~380 frames (~150 KB) before it reads one.
+
+    A hotkey that sends and closes straight away hung up while that greeting was
+    still going out: the send raised ConnectionClosed, the gateway dropped the
+    connection, and the toggle it had sent was never read (2026-11-13, F10 did nothing).
+    """
+    from hai_surface.__main__ import voice_toggle
+
+    gateway = cockpit_gateway()
+    feed = [{"type": AG.CUSTOM, "name": "activity", "value": {"pad": "x" * 400}}] * 400
+    resume = gateway._resume
+    gateway._resume = lambda principal: resume(principal) + feed
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}, max_size=None) as page:
+            await settled(page)
+            async with asyncio.timeout(5):
+                await voice_toggle(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=port))
+            async with asyncio.timeout(5):
+                while True:
+                    ev = json.loads(await page.recv())
+                    if ev.get("name") == "voice.toggle":
+                        break
+
+
 async def test_a_pump_that_raises_is_restarted_not_fatal(caplog):
     from hai_surface.__main__ import supervised
 

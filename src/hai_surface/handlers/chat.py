@@ -104,7 +104,7 @@ async def on_talk_switch(
                              lambda: switch_talk(gw, client, message))
 
 
-@handles("talk.delete", principal=COCKPIT_ONLY)
+@handles("talk.delete", principal=TALK)
 async def on_talk_delete(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:

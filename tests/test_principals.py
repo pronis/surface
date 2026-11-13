@@ -232,9 +232,10 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     from hai_surface.gateway import ANY_PRINCIPAL, TALK
 
     talk = {k for k, h in HANDLERS.items() if h.principal == TALK}
-    assert talk == {"approval", "chat", "chat.stop", "talk.list", "talk.new", "talk.open"}
+    assert talk == {"approval", "chat", "chat.stop", "talk.delete", "talk.list", "talk.new",
+                    "talk.open"}
     closed = sorted(dispatched_kinds() - ANY_PRINCIPAL - talk)
-    assert "held.answer" in closed and "talk.delete" in closed
+    assert "held.answer" in closed and "policy" in closed
 
     answered = []
 

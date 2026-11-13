@@ -2,17 +2,21 @@
 
 The cockpit and the phone's Talk page show a pending approval only to someone looking at them,
 and Android suspends a backgrounded app. So an approval still pending `WAIT_S` after it
-appeared, while the compositor says the desk is idle (`desk_idle`), runs the command named in
+appeared, while the desk has had no input for `away_after_s` (`desk_idle`), runs the command named in
 `$XDG_CONFIG_HOME/hai/away.toml`, once per approval id:
 
     approval_command = ["/path/to/notify-mail.sh"]
+    away_after_s = 600   # optional; AWAY_S when absent
+
+Away is ten minutes without input, not the desk clock's one: someone reading the cockpit or a
+page touches nothing for minutes, and a 60 s verdict mailed him while he sat there (2026-11-13).
 
 Its argv gets a subject and a body naming the tool and the agent, never the call's arguments.
 Absent or unreadable file, or no key: off, the default on every box; the file is read on every
 pass, so an edit takes effect within `POLL_S`. Which ids were sent is kept in a state file, so
 a gateway restart (git_sync restarts it on every commit) does not send one twice.
 
-Each pass also writes the desk's verdict to `$XDG_RUNTIME_DIR/hai/desk.json`
+Each pass also writes that away verdict to `$XDG_RUNTIME_DIR/hai/desk.json`
 (`{"idle": true|false|null, "at": <unix time>}`), so a process outside the gateway (the Claude
 Code notify hook) reads the same idle clock instead of keeping its own; a reader treats an `at`
 older than a minute as unknown, since the gateway may be down.
@@ -33,6 +37,7 @@ from hai_surface import desk_idle, statefile, terminal
 logger = logging.getLogger(__name__)
 
 WAIT_S = 60
+AWAY_S = 600
 POLL_S = 10.0
 RUN_TIMEOUT_S = 60
 
@@ -49,16 +54,30 @@ def desk_path() -> Path:
     return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "hai" / "desk.json"
 
 
-def command() -> list[str] | None:
-    """The owner's command as an argv list, or None for off."""
+def _config() -> dict:
     try:
-        raw = tomllib.loads(config_path().read_text(encoding="utf-8"))
+        return tomllib.loads(config_path().read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None
+        return {}
     except (OSError, ValueError) as exc:
         logger.warning("away.toml unreadable, approval mail stays off: %s", type(exc).__name__)
-        return None
-    argv = raw.get("approval_command")
+        return {}
+
+
+def away_after_s() -> float:
+    value = _config().get("away_after_s", AWAY_S)
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+    return float(value) if ok else AWAY_S
+
+
+def away(idle_for: float | None, after_s: float) -> bool | None:
+    """True once the desk has had no input for `after_s`; None while the clock is unknown."""
+    return None if idle_for is None else idle_for >= after_s
+
+
+def command() -> list[str] | None:
+    """The owner's command as an argv list, or None for off."""
+    argv = _config().get("approval_command")
     if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)):
         return None
     return [str(Path(argv[0]).expanduser()), *argv[1:]]
@@ -129,9 +148,8 @@ async def watch(gw) -> None:
     desk = desk_idle.shared(terminal._desktop_env)
     w = Watch()
     while True:
-        in_use = desk.in_use()
-        idle = None if in_use is None else not in_use
         now = time.time()
+        idle = away(desk.idle_for(now), away_after_s())
         publish(idle, now)
         argv = command()
         # Read on the loop, which is what writes the rows; only the command runs on a thread.

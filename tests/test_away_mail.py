@@ -84,3 +84,15 @@ def test_a_resolved_approval_runs_nothing_and_leaves_the_sent_list(env):
 def test_publish_writes_the_desk_verdict(env):
     away_mail.publish(True, 12.5)
     assert json.loads((env / "run" / "hai" / "desk.json").read_text()) == {"idle": True, "at": 12.5}
+
+
+def test_away_is_ten_minutes_without_input_not_the_desk_clock(env):
+    """2026-11-13: the 60 s desk clock mailed the owner while he read the cockpit."""
+    assert away_mail.away(None, away_mail.AWAY_S) is None
+    assert away_mail.away(0.0, away_mail.AWAY_S) is False
+    assert away_mail.away(120.0, away_mail.away_after_s()) is False  # a reader, not away
+    assert away_mail.away(600.0, away_mail.away_after_s()) is True
+    configure(env, 'approval_command = ["/bin/mailer"]\naway_after_s = 120\n')
+    assert away_mail.away_after_s() == 120.0
+    configure(env, 'away_after_s = "soon"\n')
+    assert away_mail.away_after_s() == away_mail.AWAY_S

@@ -79,9 +79,16 @@ class Desk:
         self._env_reader = env_reader  # called per connect: the desktop can start after us
         self.idle_s = idle_s
         self._state: bool | None = None  # True idle, False in use, None unknown
+        self._idle_since = 0.0  # wall time of the last input, valid while _state is True
 
     def in_use(self) -> bool | None:
         return None if self._state is None else not self._state
+
+    def idle_for(self, now: float) -> float | None:
+        """Seconds since the last input while idle, 0 while in use, None while unknown."""
+        if self._state is None:
+            return None
+        return max(0.0, now - self._idle_since) if self._state else 0.0
 
     def start(self) -> None:
         threading.Thread(target=self._loop, name="desk-idle", daemon=True).start()
@@ -143,6 +150,8 @@ class Desk:
                 # Said once per connection, so the journal shows the watch came back after a failure.
                 logger.info("desk idle: watching the compositor's idle clock (%s s)", self.idle_s)
             elif obj == _NOTE:
+                if op == 0:  # idled: the compositor waited idle_s since the last input
+                    self._idle_since = time.time() - self.idle_s
                 self._state = op == 0  # 0 idled, 1 resumed
 
 

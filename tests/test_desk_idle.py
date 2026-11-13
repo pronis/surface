@@ -1,6 +1,7 @@
 import socket
 import struct
 import threading
+import time
 
 from hai_surface import desk_idle
 
@@ -16,7 +17,7 @@ def test_the_compositor_idle_clock_drives_in_use(caplog):
     caplog.set_level("INFO", logger="hai_surface.desk_idle")
     ours, theirs = socket.socketpair()
     desk = desk_idle.Desk(dict, idle_s=60)
-    assert desk.in_use() is None
+    assert desk.in_use() is None and desk.idle_for(0.0) is None
     t = threading.Thread(target=desk.speak, args=(ours,), daemon=True)
     t.start()
     first = theirs.recv(4096)
@@ -39,12 +40,17 @@ def test_the_compositor_idle_clock_drives_in_use(caplog):
             break
         threading.Event().wait(0.01)
     assert desk.in_use() is False
+    now = time.time()
+    # idled comes idle_s after the last input, so the idle time already counts those 60 s
+    assert 59 <= desk.idle_for(now) <= 61
+    assert 659 <= desk.idle_for(now + 600) <= 661
     theirs.sendall(desk_idle._message(6, 1, b""))  # resumed
     for _ in range(100):
         if desk.in_use():
             break
         threading.Event().wait(0.01)
     assert desk.in_use() is True
+    assert desk.idle_for(time.time() + 3600) == 0.0
     theirs.close()
     t.join(2)
     ours.close()

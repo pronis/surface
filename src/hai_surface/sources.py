@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 RECONNECT_DELAY = 2.0
 #: Names a chat turn to the engine, for `/v1/chat/stop`.
 TURN_HEADER = "x-hai-turn"
+#: The cockpit talk a turn belongs to, and its saved mark that the talk read the owner's
+#: notes; the engine keys the talk's taint and its one-approval note reads on them
+#: (EvolveJarvis `security/talk_scope.py`).
+TALK_HEADER = "x-hai-talk"
+TALK_SECRET_HEADER = "x-hai-talk-secret"
 STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
@@ -953,7 +958,11 @@ async def chat_frames(
         headers["Authorization"] = f"Bearer {config.openjarvis_key}"
     if request.get("turn"):
         headers[TURN_HEADER] = request["turn"]
-    body = {k: v for k, v in request.items() if k not in ("type", "turn")}
+    if request.get("talk"):
+        headers[TALK_HEADER] = request["talk"]
+        if request.get("talk_secret"):
+            headers[TALK_SECRET_HEADER] = "1"
+    body = {k: v for k, v in request.items() if k not in ("type", "turn", "talk", "talk_secret")}
     body["stream"] = True
     # `model` is required by the engine's schema — without it every turn came
     # back 422 and the cockpit's compose box looked like it was sending nothing

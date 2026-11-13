@@ -1,0 +1,108 @@
+"""A talk that read the owner's notes: the engine is told which talk it is and that it read
+them, and a pick that would carry them off the box answers on this computer instead."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from hai_surface import coding, sources, talks
+from hai_surface import gateway as gateway_module
+from hai_surface.config import Config
+from hai_surface.gateway import KEPT_HOME_NOTE, Gateway
+
+CONFIG = Config(tokens={"cockpit": "cockpit-token"})
+ASKED = [{"role": "user", "content": "go on"}]
+
+
+def end(tool: str, success: bool = True) -> dict:
+    return {"event": "tool_call_end", "data": {"tool": tool, "success": success, "result": "x"}}
+
+
+class Chat:
+    """Stands in for `sources.chat_frames`: keeps each request, yields a scripted turn."""
+
+    def __init__(self, frames: list[dict] | None = None):
+        self.requests: list[dict] = []
+        self.frames = frames or []
+
+    async def __call__(self, request, **_):
+        self.requests.append(request)
+        for frame in self.frames:
+            yield frame
+        yield {"id": "c", "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}
+
+
+async def _engine_request(request: dict) -> httpx.Request:
+    seen: list[httpx.Request] = []
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              content=b"data: [DONE]\n\n")
+
+    async for _ in sources.chat_frames(CONFIG, request, transport=httpx.MockTransport(answer)):
+        pass
+    return seen[-1]
+
+
+@pytest.mark.parametrize("secret", [False, True])
+async def test_the_engine_is_told_the_talk_and_never_sees_it_in_the_body(secret):
+    sent = await _engine_request({"type": "chat", "model": "m", "messages": [],
+                                  "talk": "talk-a", "talk_secret": secret})
+    assert sent.headers["x-hai-talk"] == "talk-a"
+    assert sent.headers.get("x-hai-talk-secret") == ("1" if secret else None)
+    assert not {"talk", "talk_secret"} & set(json.loads(sent.content))
+
+
+async def test_a_note_read_marks_the_talk_secret_and_the_mark_is_saved():
+    chat = Chat([end("vault_find"), end("vault_read", success=False)])
+    gateway = Gateway(CONFIG, chat=chat)
+    await gateway.run_chat({"messages": ASKED})
+    assert chat.requests[-1]["talk"] == gateway._talk_id
+    assert chat.requests[-1]["talk_secret"] is False
+    assert "secret" not in gateway._talk_meta
+    chat.frames = [end("vault_read")]
+    await gateway.run_chat({"messages": ASKED})
+    assert gateway._talk_meta["secret"] is True
+    assert talks.load(gateway._talk_id)["secret"] is True
+    assert next(t for t in talks.listing()["talks"] if t["id"] == gateway._talk_id)["secret"]
+    await gateway.run_chat({"messages": ASKED})
+    assert chat.requests[-1]["talk_secret"] is True
+
+
+TIERS = [{"name": "opus", "runner": "claude"}, {"name": "home", "model": "hai-local"},
+         {"name": "gpt", "model": "openai/gpt-5"}]
+
+
+@pytest.mark.parametrize("pick", ["cloud:chat", "shared/friend/qwen", "tier:opus", "tier:gpt",
+                                  "tier:gone"])
+async def test_a_pick_that_leaves_the_box_answers_here_in_a_secret_talk(monkeypatch, pick):
+    monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    chat = Chat()
+    gateway = Gateway(CONFIG, chat=chat)
+    gateway._pick = pick
+    gateway._talk_meta = {"secret": True}
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1]
+    notes = [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
+    assert [m["content"] for m in notes] == [KEPT_HOME_NOTE]
+
+
+@pytest.mark.parametrize("pick,secret", [("cloud:chat", False), ("tier:opus", False),
+                                         ("tier:home", True), ("box/tiiny/qwen", True)])
+async def test_a_pick_stays_when_the_talk_is_clean_or_the_model_is_home(monkeypatch, pick, secret):
+    monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    chat = Chat()
+    gateway = Gateway(CONFIG, chat=chat)
+    gateway._pick = pick
+    gateway._talk_meta = {"secret": True} if secret else {}
+    await gateway.run_chat({"messages": ASKED})
+    assert chat.requests[-1]["model"] == pick
+    assert not [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
+
+
+def test_only_the_note_reader_marks_a_talk():
+    assert gateway_module.SECRET_TOOLS == {"vault_read"}

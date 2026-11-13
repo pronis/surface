@@ -302,6 +302,7 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
                        token_for(gw.config.tokens, SURFACE), text) else [])
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
                                             room=name, late=late,
+                                            quoted=await matrix_notify.quoted(room, event_id),
                                             tools=cfg.tools if own else cfg.trusted_tools,
                                             private=not own)
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"

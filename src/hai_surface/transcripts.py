@@ -602,6 +602,22 @@ def _find(agent: str, session_id: str) -> tuple[Path, Path]:
     return path, root
 
 
+def last_reply(session_id: str) -> dict | None:
+    """The newest assistant text of the session a tab reports, `{agent, text, at}`, of
+    whichever agent wrote it; None when no log has that id or the agent has said nothing yet.
+    Talk's `tab_messages` reads a tab's answer here, since a tab sends nothing back by itself."""
+    for agent in roots():
+        try:
+            path, _ = _find(agent, session_id)
+        except TranscriptError:
+            continue
+        if path.stat().st_size > FILE_CAP:
+            return None
+        said = [t for t in _turns(path)[0] if t["role"] == "assistant" and t["kind"] == "text"]
+        return {"agent": agent, "text": said[-1]["text"], "at": said[-1]["at"]} if said else None
+    return None
+
+
 def trash(agent: str, session_id: str) -> dict:
     """Move one session to the desktop Trash: its log and the folder of its subagents.
 

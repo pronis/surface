@@ -357,6 +357,44 @@ async def history(room: str, limit: int = 30) -> list[dict]:
     return out[-limit:]
 
 
+async def quoted(room: str, event_id: str) -> dict | None:
+    """The message the event `event_id` replies to, as `{text, who, from_me}` like `history`;
+    None when it quotes nothing or the quoted message cannot be read. Read with the owner's
+    token and opened on this box; the reply relation stays in the clear on an encrypted event."""
+    token = _read("matrix-owner-token")
+    if not token or not room:
+        return None
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    events = f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/event/"
+    try:
+        async with httpx.AsyncClient(timeout=10.0,
+                                     headers={"Authorization": f"Bearer {token}"}) as http:
+            got = await http.get(events + quote(event_id, safe=""))
+            rel = (got.json().get("content") or {}).get("m.relates_to") \
+                if got.status_code == 200 else None
+            target = ((rel or {}).get("m.in_reply_to") or {}).get("event_id") \
+                if isinstance(rel, dict) else None
+            if not isinstance(target, str) or not target:
+                return None
+            got = await http.get(events + quote(target, safe=""))
+            if got.status_code != 200:
+                return None
+            e = got.json()
+            opened = ((await decrypt([e]))[0] if e.get("type") == "m.room.encrypted"
+                      else plain_text(e.get("content") or {}))
+            text = " ".join((opened or {}).get("body", "").split())
+            if not text:
+                return None
+            who = await http.get(f"{base}{PREFIX}v3/account/whoami")
+            owner = who.json().get("user_id", "") if who.status_code == 200 else ""
+            sender = e.get("sender") or ""
+            name = await _state(http, base, {}, room, "m.room.member", sender,
+                                "displayname") or localpart(sender)
+    except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+        return None
+    return {"text": text, "who": name, **({"from_me": True} if owner and sender == owner else {})}
+
+
 def _edit(content: dict) -> bool:
     """An edit repeats a message as "* new text"; the message it edits is enough."""
     rel = content.get("m.relates_to")

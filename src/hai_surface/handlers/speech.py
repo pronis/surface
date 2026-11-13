@@ -74,6 +74,11 @@ async def voice_toggle(gw, sender: _Client) -> None:
     for client in gw._clients:
         if client is not sender:
             client.offer(toggle)
+    # The hotkey waits for this before hanging up: closing while the gateway was
+    # still sending its greeting dropped the toggle unread (2026-11-13).
+    sender.offer(gw.stamp(
+        event(AG.CUSTOM, gw.translator.session_id, name="voice.toggle.relayed", value={})
+    ))
 
 
 async def voice_chunk(

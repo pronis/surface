@@ -76,6 +76,7 @@ def test_a_corrupt_or_widening_file_counts_as_disabled(tmp_path, body):
 
 class Gw:
     config = CONFIG
+    _talk_id = "cockpit-talk"
 
     def __init__(self):
         self.notices = []
@@ -110,9 +111,11 @@ def seen(monkeypatch):
 
     async def run_hit(config, **kw):
         out.runs.append(kw)
-        talk_id = talks.new_id()
-        talks.save(talk_id, [{"role": "user", "content": kw["text"]},
-                             {"role": "assistant", "content": out.answer}], {"local_only": True})
+        talk_id = kw.get("talk_id") or talks.new_id()
+        earlier = talks.load(talk_id)["messages"] if kw.get("talk_id") else []
+        talks.save(talk_id, [*earlier, {"role": "user", "content": kw["text"]},
+                             {"role": "assistant", "content": out.answer}],
+                   {"local_only": True, "agent_id": "ag1"})
         return talk_id
 
     async def quoted(room, event_id):
@@ -133,14 +136,14 @@ def status_of(event_id):
         return db.execute("SELECT status FROM hits WHERE event_id = ?", (event_id,)).fetchone()[0]
 
 
-def store(event_id, text="@jarvis what did Bob say", ts=None):
+def store(event_id, text="@jarvis what did Bob say", ts=None, sender=""):
     ts = int(NOW * 1000) if ts is None else ts
-    assert jarvis_watch.record(event_id, "!r:box", ts, text)
+    assert jarvis_watch.record(event_id, "!r:box", ts, text, sender=sender)
     return ts, text
 
 
 async def hit(gw, event_id="$1", late=False, sender=OWNER, **kw):
-    ts, text = store(event_id, **kw)
+    ts, text = store(event_id, sender=sender, **kw)
     await jarvis_live.on_hit(gw, event_id, "!r:box", ts, text, late, sender)
 
 
@@ -238,6 +241,51 @@ async def test_a_reply_hands_the_quoted_message_to_the_turn(seen):
     seen.quote = None
     await hit(Gw(), "$2")
     assert seen.runs[1]["quoted"] is None
+
+
+async def test_a_reply_to_an_earlier_call_continues_its_talk_without_the_quote(seen):
+    await hit(Gw(), "$1")
+    first = seen.runs[0]
+    assert first["talk_id"] == ""
+    seen.quote = {"who": "me", "text": "@jarvis what did Bob say", "from_me": True, "id": "$1"}
+    await hit(Gw(), "$2")
+    talk_id = jarvis_watch.talk_of("$1", OWNER)
+    assert talk_id and (seen.runs[1]["talk_id"], seen.runs[1]["quoted"]) == (talk_id, None)
+    assert jarvis_watch.talk_of("$2", OWNER) == talk_id
+    assert len(talks.load(talk_id)["messages"]) == 4
+
+
+async def test_a_reply_to_a_posted_answer_continues_its_talk(posting, tmp_path):
+    write_config(tmp_path, "enabled = true\nreply = true")
+    posting.answer = "Bob said hi."
+    await hit(Gw(), "$1")
+    talk_id = jarvis_watch.talk_of("$x", OWNER)  # the posting fixture's event id for the answer
+    assert talk_id
+    posting.quote = {"who": "me", "text": "Jarvis: Bob said hi.", "from_me": True, "id": "$x"}
+    await hit(Gw(), "$2")
+    assert (posting.runs[1]["talk_id"], posting.runs[1]["quoted"]) == (talk_id, None)
+
+
+@pytest.mark.parametrize("case", ["other sender", "late", "open in the cockpit", "running",
+                                  "gone", "unknown event"])
+async def test_a_reply_that_cannot_continue_starts_fresh_with_the_quote(seen, tmp_path, case):
+    write_config(tmp_path, 'enabled = true\ntrusted = ["@family:box"]')
+    await hit(Gw(), "$1", sender="@family:box" if case == "other sender" else OWNER)
+    talk_id = jarvis_watch.talk_of("$1", "@family:box" if case == "other sender" else OWNER)
+    assert talk_id
+    seen.quote = {"who": "x", "text": "y", "id": "$nope" if case == "unknown event" else "$1"}
+    gw = Gw()
+    if case == "open in the cockpit":
+        gw._talk_id = talk_id
+    if case == "running":
+        jarvis_turn.RUNNING.add(talk_id)
+    if case == "gone":
+        talks._path(talk_id).unlink()
+    try:
+        await hit(gw, "$2", late=case == "late")
+    finally:
+        jarvis_turn.RUNNING.discard(talk_id)
+    assert (seen.runs[1]["talk_id"], seen.runs[1]["quoted"]) == ("", seen.quote)
 
 
 async def test_a_line_that_only_looks_like_the_hit_stays_in_the_context(seen):

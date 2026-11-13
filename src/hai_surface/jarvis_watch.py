@@ -117,9 +117,12 @@ def _connect() -> sqlite3.Connection:
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE IF NOT EXISTS hits(event_id TEXT PRIMARY KEY, room_id TEXT, "
                "ts INTEGER, seen_at INTEGER, text TEXT, status TEXT)")
-    # Who sent it picks the tools a resumed hit runs with; a store from before has none.
-    if "sender" not in {row[1] for row in db.execute("PRAGMA table_info(hits)")}:
-        db.execute("ALTER TABLE hits ADD COLUMN sender TEXT")
+    # Who sent it picks the tools a resumed hit runs with; the talk it ran in and the event id
+    # of the answer posted for it let a reply continue that talk. A store from before has none.
+    have = {row[1] for row in db.execute("PRAGMA table_info(hits)")}
+    for column in ("sender", "talk_id", "answer_id"):
+        if column not in have:
+            db.execute(f"ALTER TABLE hits ADD COLUMN {column} TEXT")
     return db
 
 
@@ -147,6 +150,25 @@ def unfinished(since_ms: int) -> list[tuple[str, str, int, int, str, str]]:
 def mark(event_id: str, status: str) -> None:
     with contextlib.closing(_connect()) as db, db:
         db.execute("UPDATE hits SET status = ? WHERE event_id = ?", (status, event_id))
+
+
+def link(event_id: str, talk_id: str, answer_id: str = "") -> None:
+    """The talk a hit ran in, and the event id of the answer posted into the chat ("" for none)."""
+    with contextlib.closing(_connect()) as db, db:
+        db.execute("UPDATE hits SET talk_id = ?, answer_id = ? WHERE event_id = ?",
+                   (talk_id, answer_id, event_id))
+
+
+def talk_of(event_id: str, sender: str) -> str:
+    """The talk of the hit `event_id` is, or whose posted answer it is, when `sender` sent that
+    hit too; "" otherwise. Someone else's talk is never handed over: it ran with their tools."""
+    if not event_id:
+        return ""
+    with contextlib.closing(_connect()) as db:
+        row = db.execute("SELECT talk_id FROM hits WHERE (event_id = ? OR answer_id = ?) "
+                         "AND sender = ? AND talk_id <> '' ORDER BY seen_at DESC LIMIT 1",
+                         (event_id, event_id, sender)).fetchone()
+    return row[0] if row else ""
 
 
 def count_since(ms: int, statuses: tuple[str, ...]) -> int:

@@ -240,12 +240,14 @@ def find_file(name: str, folders: Iterable[str], max_bytes: int) -> Path | None:
     return one if one.stat().st_size <= max_bytes else None
 
 
-async def post_reply(room: str, event_id: str, text: str, files: Sequence[Path] = ()) -> bool:
-    """The answer into `room` as the owner, each file first; False when any part did not go.
-    The txn ids are the hit's, so a retry of the same hit cannot post twice."""
+async def post_reply(room: str, event_id: str, text: str,
+                     files: Sequence[Path] = ()) -> str | None:
+    """The answer into `room` as the owner, each file first; the text's event id ("" with no
+    text), None when any part did not go. The txn ids are the hit's, so a retry of the same hit
+    cannot post twice."""
     token = _read("matrix-owner-token")
     if not token:
-        return False
+        return None
     base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
     txn = "jarvis-" + hashlib.sha256(event_id.encode()).hexdigest()[:24]
     send = f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}/send/m.room.message/"
@@ -259,19 +261,34 @@ async def post_reply(room: str, event_id: str, text: str, files: Sequence[Path] 
                                      params={"filename": file.name},
                                      headers={"Content-Type": mime})
                 if up.status_code != 200:
-                    return False
+                    return None
                 got = await http.put(f"{send}{txn}-f{i}", json={
                     "msgtype": "m.file", "body": file.name, "filename": file.name,
                     "url": up.json()["content_uri"], "info": {"mimetype": mime, "size": len(data)}})
                 if got.status_code != 200:
-                    return False
+                    return None
             if not text:
-                return True
+                return ""
             got = await http.put(f"{send}{txn}",
                                  json={"msgtype": "m.text", "body": f"Jarvis: {text}"})
-        return got.status_code == 200
-    except (httpx.HTTPError, OSError, KeyError, ValueError):
-        return False
+            return str(got.json().get("event_id") or "") if got.status_code == 200 else None
+    except (httpx.HTTPError, OSError, KeyError, ValueError, AttributeError):
+        return None
+
+
+def continued(gw, quoted: dict | None, sender: str, late: bool) -> str:
+    """The talk a reply continues: the quoted message is an earlier hit of the same sender, or
+    the answer posted for one. "" (a fresh talk) for a late hit, whose turn runs with no tools
+    the agent could match, for a talk running or open in the cockpit (two writers), or gone."""
+    if late or not quoted:
+        return ""
+    talk_id = jarvis_watch.talk_of(str(quoted.get("id") or ""), sender)
+    if not talk_id or talk_id in jarvis_turn.RUNNING or talk_id == gw._talk_id:
+        return ""
+    try:
+        return talk_id if talks.load(talk_id).get("agent_id") else ""
+    except (OSError, ValueError):
+        return ""
 
 
 # ---- one hit -------------------------------------------------------------
@@ -301,11 +318,15 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
         context = (await context_of(room, text, ts, cfg.context)
                    if cfg.context > 0 and await needs_context(
                        token_for(gw.config.tokens, SURFACE), text) else [])
+        quoted = await matrix_notify.quoted(room, event_id)
+        # A reply to an earlier call or its answer continues that talk, which already holds it.
+        same = continued(gw, quoted, sender, late)
         talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
-                                            room=name, late=late,
-                                            quoted=await matrix_notify.quoted(room, event_id),
+                                            room=name, late=late, quoted=None if same else quoted,
+                                            talk_id=same,
                                             tools=cfg.tools if own else cfg.trusted_tools,
                                             private=not own)
+        answer_id = ""
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
         status = "failed" if failed else "answered"
         if not failed and cfg.reply:
@@ -322,9 +343,12 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
             if missing:
                 body = f"{body}\n(not sent: {', '.join(missing)})".strip()
             files = [f for f in found if f is not None]
-            if (body or files) and not await post_reply(room, event_id, body, files):
+            sent = await post_reply(room, event_id, body, files) if body or files else ""
+            if sent is None:
                 talks.save(talk_id, [*messages, {"role": "note", "content": "@jarvis reply not sent"}])
                 status = "reply-failed"
+            answer_id = sent or ""
+        jarvis_watch.link(event_id, talk_id, answer_id)
         jarvis_watch.mark(event_id, status)
         # Never the text, the room or the reply: the notice can show on a screen others see.
         await gw._announce("@jarvis", {"failed": "Failed, see Talk",

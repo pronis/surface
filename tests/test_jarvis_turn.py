@@ -145,6 +145,22 @@ async def test_run_hit_leaves_a_local_only_talk_that_a_plain_save_keeps():
     assert (row["local_only"], row["source"]) == (True, source)
 
 
+async def test_a_continued_hit_appends_to_its_talk_and_reuses_its_agent():
+    engine = Engine()
+    talk_id = await jarvis_turn.run_hit(CONFIG, text="@jarvis hi", context=[], network="n",
+                                        room="r", late=False, transport=engine.transport)
+    engine.requests.clear()
+    again = await jarvis_turn.run_hit(CONFIG, text="@jarvis and then?", context=[], network="n",
+                                      room="r", late=False, talk_id=talk_id,
+                                      transport=engine.transport)
+    assert again == talk_id
+    assert [(r.method, r.url.path) for r in engine.requests] == [
+        ("GET", "/v1/managed-agents/ag1"), ("POST", "/v1/managed-agents/ag1/messages")]
+    assert json.loads(engine.posted_messages()[0].content)["content"] == "@jarvis and then?"
+    assert [m["content"] for m in talks.load(talk_id)["messages"]] == [
+        "@jarvis hi", "Hello owner", "@jarvis and then?", "Hello owner"]
+
+
 async def test_a_failed_hit_leaves_a_note_and_clears_running():
     def refuse(request):
         return httpx.Response(500, json={"detail": "boom"})

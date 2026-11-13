@@ -138,15 +138,23 @@ def _fold(chunks: list[dict]) -> dict:
 
 async def run_hit(config: Config, *, text: str, context: list[dict], network: str, room: str,
                   late: bool, tools: Iterable[str] = DEFAULT_TOOLS, private: bool = False,
-                  quoted: dict | None = None, transport: httpx.AsyncBaseTransport | None = None) -> str:
-    """One hit into a new `local_only` talk; its id."""
-    talk_id = talks.new_id()
+                  quoted: dict | None = None, talk_id: str = "",
+                  transport: httpx.AsyncBaseTransport | None = None) -> str:
+    """One hit into a new `local_only` talk, or appended to the existing `talk_id`, whose agent
+    already holds its earlier turns; the talk's id."""
+    agent_id, earlier = "", []
+    if talk_id:
+        old = talks.load(talk_id)  # raises: the caller checked it is there
+        agent_id, earlier = old["agent_id"], old["messages"]
+    else:
+        talk_id = talks.new_id()
     tools = () if late else tuple(tools)
     RUNNING.add(talk_id)
     try:
-        messages = [{"id": f"user-{talks.new_id()}", "role": "user", "content": text}]
+        messages = [*earlier, {"id": f"user-{talks.new_id()}", "role": "user", "content": text}]
         try:
-            agent_id = await ensure_agent(config, talk_id, tools, private, transport=transport)
+            agent_id = agent_id or await ensure_agent(config, talk_id, tools, private,
+                                                      transport=transport)
             talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
             got = [f async for f in frames(config, agent_id, prompt(text, context, quoted), tools,

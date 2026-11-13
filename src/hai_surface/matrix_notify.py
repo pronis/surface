@@ -358,7 +358,8 @@ async def history(room: str, limit: int = 30) -> list[dict]:
 
 
 async def quoted(room: str, event_id: str) -> dict | None:
-    """The message the event `event_id` replies to, as `{text, who, from_me}` like `history`;
+    """The message the event `event_id` replies to, as `{text, who, from_me}` like `history`
+    plus its event `id`;
     None when it quotes nothing or the quoted message cannot be read. Read with the owner's
     token and opened on this box; the reply relation stays in the clear on an encrypted event."""
     token = _read("matrix-owner-token")
@@ -392,7 +393,8 @@ async def quoted(room: str, event_id: str) -> dict | None:
                                 "displayname") or localpart(sender)
     except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return None
-    return {"text": text, "who": name, **({"from_me": True} if owner and sender == owner else {})}
+    return {"text": text, "who": name, "id": target,
+            **({"from_me": True} if owner and sender == owner else {})}
 
 
 def _edit(content: dict) -> bool:

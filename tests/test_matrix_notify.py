@@ -763,9 +763,10 @@ def replies(tmp_path, monkeypatch):
 
 async def test_quoted_reads_the_message_a_reply_quotes(replies, tmp_path, monkeypatch):
     fake_cli(tmp_path, monkeypatch, '[{"body": "see you\\n at 8", "msgtype": "m.text"}]')
-    assert await matrix_notify.quoted("!r:box", "$hit") == {"text": "see you at 8", "who": "Ana"}
+    assert await matrix_notify.quoted("!r:box", "$hit") == {"text": "see you at 8", "who": "Ana",
+                                                                "id": "$q"}
     assert await matrix_notify.quoted("!r:box", "$tomine") == {
-        "text": "Jarvis: opened the tab hai-claude-3", "who": "alex", "from_me": True}
+        "text": "Jarvis: opened the tab hai-claude-3", "who": "alex", "id": "$mine", "from_me": True}
 
 
 async def test_quoted_is_none_with_no_quote_or_nothing_readable(replies, tmp_path, monkeypatch):

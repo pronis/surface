@@ -372,7 +372,7 @@ async def test_a_question_is_saved_before_its_reply_ends():
         ("user", "what is the sync situation?")]
 
 
-async def test_delete_trashes_a_past_talk_and_refuses_the_one_on_screen(
+async def test_delete_trashes_a_past_talk_and_the_one_on_screen(
         gateway_url, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "old"}])
@@ -386,9 +386,19 @@ async def test_delete_trashes_a_past_talk_and_refuses_the_one_on_screen(
         assert json.loads((trash / "files" / "aaaaaaaaaaaa.json").read_text())["title"] == "old"
         assert (trash / "info" / "aaaaaaaaaaaa.json.trashinfo").exists()
 
-        await ws.send(json.dumps({"type": "talk.delete", "id": listed["current"]}))
-        refused = (await recv_until(ws, is_custom("talk.list")))["value"]
-        assert "cannot be deleted" in refused["error"]
+        # The talk on screen: a new empty one takes its place on every page, then it goes.
+        await ws.send(json.dumps({"type": "chat",
+                                  "messages": [{"role": "user", "content": "on screen"}]}))
+        await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END
+                         and ev["messageId"] != "" and "user" not in ev["messageId"])
+        shown = listed["current"]
+        await ws.send(json.dumps({"type": "talk.delete", "id": shown}))
+        snapshot, after = await switched(ws)
+        assert snapshot["messages"] == []
+        assert "error" not in after
+        assert after["current"] != shown
+        assert [t["id"] for t in after["talks"]] == [after["current"]]
+        assert (trash / "files" / f"{shown}.json").exists()
 
 
 @pytest.mark.parametrize("message", [{"type": "talk.list"}, {"type": "talk.new"},

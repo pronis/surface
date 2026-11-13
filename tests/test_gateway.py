@@ -1342,7 +1342,7 @@ GUARDED = (
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.down",
     "stack.refresh",
-    "subscription.limit", "talk.delete", "thinking.set", "transcript.delete",
+    "subscription.limit", "thinking.set", "transcript.delete",
     "transcript.save", "voice.set", "voice.stt", "work",
 )
 
@@ -1405,7 +1405,7 @@ def test_no_kind_is_cockpit_only_unpinned():
 
 
 # The owner's page and his phone (`TALK`): still closed to every agent's token.
-TALK_KINDS = ("approval", "chat", "chat.stop", "talk.list", "talk.new", "talk.open")
+TALK_KINDS = ("approval", "chat", "chat.stop", "talk.delete", "talk.list", "talk.new", "talk.open")
 
 
 def test_the_talk_kinds_are_pinned():

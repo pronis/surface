@@ -112,11 +112,12 @@ async def on_talk_delete(
 
 
 async def delete_talk(gw, client: _Client, message: dict) -> dict:
-    """Throw a past talk away. The one on screen is refused: it is still being
-    written, and a switch would have to come first. An @jarvis talk's agent is archived too."""
+    """Throw a talk away. The one on screen is first replaced by a new empty talk on
+    every page, the way talk.new does, so it is refused while a reply is still being
+    written into it. An @jarvis talk's agent is archived too."""
     talk_id = str(message.get("id") or "")
     if talk_id == gw._talk_id:
-        raise RuntimeError("the talk on screen cannot be deleted; open another one first")
+        await switch_talk(gw, client, {"type": "talk.new"})
     try:
         agent_id = (await asyncio.to_thread(talks.load, talk_id)).get("agent_id") or ""
     except (OSError, ValueError, AttributeError):
@@ -162,7 +163,7 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     # A talk whose @jarvis hit is still being written is read-only too: our save would race its.
     if gw.state.replying() or gw._turn is not None or talk_id in jarvis_turn.RUNNING:
         if not opening:
-            raise RuntimeError("a reply is still coming; start a new talk once it ends")
+            raise RuntimeError("a reply is still coming; try again once it ends")
         return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
     _save_talk(gw)
     gw._talk_id = talk_id

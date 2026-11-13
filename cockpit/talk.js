@@ -9,7 +9,8 @@
      -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count}]}
      -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
      -> {"type":"talk.open","id":...}  <- the same two
-     -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash
+     -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash; the one
+                                           on screen is first replaced as by talk.new
    During an answer talk.open changes nothing live: the reply is talk.list carrying
    {view:{id,messages}} for this page alone, drawn beside the live transcript, which goes on
    filling behind it. When the answer ends the page opens that talk for real, so Send
@@ -134,13 +135,14 @@ function drawList() {
     // and going back to it is only a matter of showing it again.
     if (talk.id === value.current) row.onclick = () => { if (model.viewing) { viewClosed(); drawList(); } };
     else if (talk.id !== onScreen) row.onclick = () => ask({ type: "talk.open", id: talk.id });
-    // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The
-    // talk on screen keeps no cross: it is still being written.
+    // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The talk on
+    // screen may go too (a new one takes its place); one only viewed during an answer,
+    // or an empty new one with no file, keeps no cross.
     const del = node("button", "session-del", "\u00d7");
     del.type = "button";
     del.setAttribute("aria-label", "Delete talk");
     del.title = "Move this talk to the Trash";
-    del.disabled = talk.id === value.current || talk.id === onScreen;
+    del.disabled = talk.id === value.current ? !talk.updated : talk.id === onScreen;
     del.onclick = () => {
       if (!del.classList.contains("armed")) {
         del.classList.add("armed");

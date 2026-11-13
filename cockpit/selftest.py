@@ -8220,7 +8220,7 @@ def main() -> int:
                         or current != ["false", "true"]:
                     return fail(f"New talk / a row click did not reach the gateway: "
                                 f"{asks}, current {current}")
-                # The cross: gone on the current row, a corner of the others taking no
+                # The cross: on every saved row, the current one too, a corner taking no
                 # width from the title, armed and the same width on the first click with
                 # nothing sent, talk.delete on the second.
                 rows_w = cdp.evaluate("[...document.querySelectorAll('#talk-list .session')]"
@@ -8243,7 +8243,7 @@ def main() -> int:
                     ".map(e => e.textContent)"), lambda v: v == ["why is the orb grey"], 5)
                 asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
                 bad = cdp.evaluate("getComputedStyle(document.body).getPropertyValue('--bad')")
-                if hidden != ["visible", "hidden"] or sent_early or not armed["armed"] \
+                if hidden != ["visible", "visible"] or sent_early or not armed["armed"] \
                         or armed["width"] != width or width > 24 or rows_w != [0, 0] \
                         or asks != [("talk.delete", "aaaaaaaaaaaa")] \
                         or left != ["why is the orb grey"]:

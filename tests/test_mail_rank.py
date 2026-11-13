@@ -254,3 +254,28 @@ def test_an_unreached_engine_account_keeps_its_picks(inbox, model, engine):
     engine["accounts"] = [{**account, "reached": False, "messages": []}]
     mail_rank.grade("tok", now=NOW)
     assert mail_rank.important()["keys"]
+
+
+def test_a_week_old_alert_ranks_under_last_nights_mail():
+    # Best-first alone kept week-old 9s and 10s above the night's 7s and 8s (2026-11-13).
+    picks = [{"score": 10, "date": "2026-11-04T08:00:00+00:00"},
+             {"score": 7, "date": "2026-11-11T06:00:00+00:00"},
+             {"score": 8, "date": "2026-11-10T20:00:00+00:00"}]
+    order = sorted(picks, key=lambda p: mail_rank._rank(p, NOW), reverse=True)
+    assert [p["score"] for p in order] == [8, 7, 10]
+
+
+def test_hai_os_own_notices_are_never_important_nor_asked(inbox, model, engine):
+    # Marked "direct", the model rated them 8-9 even with the note saying no (2026-11-13).
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(52, "Claude Code <notify@y.org>",
+                                              "Claude Code · hai-os — Claude is waiting for your input",
+                                              "Wed, 11 Nov 2026 07:30:00 +0100"),
+                                        _imap(50, "Bo <bo@y.org>", "Weekly digest",
+                                              "Tue, 10 Nov 2026 07:30:00 +0100")]}]
+    out = mail_rank.grade("tok", now=NOW)
+    assert out["unread"] == 2
+    assert "waiting for your input" not in model[0] and "1. Bo | Weekly digest" in model[0]
+    kept = json.loads(mail_rank.state_file().read_text())
+    assert sorted(kept["scores"].values()) == [0, 2]
+    assert not any("Claude Code" in p["subject"] for p in mail_rank.important()["picks"])

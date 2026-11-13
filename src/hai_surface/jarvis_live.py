@@ -53,8 +53,9 @@ from hai_surface.matrix_notify import PREFIX, _read, _state, localpart
 log = logging.getLogger("hai_surface.jarvis_live")
 
 HOUR_MS = 3600 * 1000
-#: Everything a trusted caller may be given: nothing that reads the owner's vault, memory or code.
-TRUSTED_TOOLS = ("think", "calculator", "today", "system_status")
+#: Everything a trusted caller may be given: nothing that reads the owner's vault, memory, code
+#: or calendar (`today` is secret, D.130).
+TRUSTED_TOOLS = ("think", "calculator", "system_status")
 #: How far back a hit a restart cut off is still run again when the watcher starts.
 RESUME_MS = 24 * HOUR_MS
 #: One hit's own message in `history()`: its text, and a timestamp within this many ms.

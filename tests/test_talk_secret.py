@@ -104,5 +104,5 @@ async def test_a_pick_stays_when_the_talk_is_clean_or_the_model_is_home(monkeypa
     assert not [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
 
 
-def test_only_the_note_reader_marks_a_talk():
-    assert gateway_module.SECRET_TOOLS == {"vault_read"}
+def test_only_the_note_and_day_readers_mark_a_talk():
+    assert gateway_module.SECRET_TOOLS == {"vault_read", "today"}

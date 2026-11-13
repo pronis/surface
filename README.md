@@ -97,14 +97,9 @@ Both answer **only the connection that recorded them**: a transcript is a draft 
 
 On Hyprland the always-on window makes that binding itself when it starts, so there is nothing to install: it asks the compositor to run `window/hai-voice-toggle` on the key, and asks again after every configuration reload, because a reload drops each binding that is not written in a config file. The key is `HAI_VOICE_KEY` (or `--voice-key`), `F10` unless set, in Hyprland's own spelling (`SUPER + F10`); set it empty and the window binds nothing.
 
-On KDE it is `window/hai-voice-toggle.desktop`, which carries the key in its own `X-KDE-Shortcuts` field:
+On KDE Plasma 6 the window makes it too, at every start: it writes `hai-voice-toggle.desktop` (and `hai-window-toggle.desktop` for the summon key) into `~/.local/share/applications`, runs `kbuildsycoca6`, and asks kglobalaccel to launch that file on the key (`window/kde.py`), which is what System Settings' "Add Command" does. Plasma 6 has no khotkeys daemon, so an old khotkeys entry still holds its key while running nothing; the window frees a key held by khotkeys and refuses one any other application holds, logging `could not bind` in the `hai-window` journal. The shortcuts show in System Settings → Shortcuts, but `HAI_VOICE_KEY` and `HAI_SUMMON_KEY` are where to change them, since the window writes them again on each start.
 
-```sh
-cp window/hai-voice-toggle.desktop ~/.local/share/applications/
-kbuildsycoca5   # kbuildsycoca6 on Plasma 6
-```
-
-Note what a _global_ F10 costs: the compositor takes that key from every other application, and in a GTK app F10 opens the menubar. Change it to `Meta+F10` (the KDE field) or `SUPER + F10` (`HAI_VOICE_KEY`) if that trade is the wrong way round.
+Note what a _global_ F10 costs: the compositor takes that key from every other application, and in a GTK app F10 opens the menubar. Change it to `SUPER + F10` (`HAI_VOICE_KEY`) if that trade is the wrong way round.
 
 **Modes.** The same sections, five pages of one layout document (`cockpit/LAYOUT.md`): _Home_ (the Morning page, below), _Setup_ (background jobs, gateway, model, run ledger, audit, gate), _Coding_ (terminal, activity, history, trust), _Research_ (research, memory, knowledge, vault) and _Cockpit_ (talk, approvals, calls and the rest of the live feed). The snapshot tiles that used to make up a _Board_ page ship on no page; any of them can be added back from edit mode. Keys `1`–`5` or the header strip switch; `⌘K`/`Ctrl-K` opens a palette of the modes and the surfaces, and picking a surface jumps to a mode that shows it. A section outside the current mode is `hidden`, never removed, so the socket keeps filling it. The choice persists in `localStorage` (`hai.mode`). A `?mode=<name>` query parameter overrides the stored choice for that one load and is then remembered like a click; an unknown name falls back to what's stored.
 

@@ -1,0 +1,136 @@
+"""The window's global keys on KDE Plasma 6: the twin of `hypr.bind` and `cinnamon.bind`.
+
+Plasma 6 dropped the khotkeys daemon, so a khotkeys entry still holds its key in
+kglobalaccel while nothing runs its command: F10 did nothing outside the window
+(2026-11-13). A command shortcut on Plasma 6 is a `.desktop` file in the user's
+applications directory plus a `_launch` action of a component named after that
+file, which kglobalaccel itself launches; this is what System Settings' "Add
+Command" writes. The binding goes through kglobalaccel's D-Bus API
+(`setForeignShortcutKeys`), which also persists it in `kglobalshortcutsrc`.
+
+stdlib only (the `gdbus` CLI ships with GLib), so the module is importable and
+testable without a session bus, like `cinnamon.py`.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+
+GDBUS = "gdbus"
+# Patched by the tests; the same seam as `cinnamon.DEFAULT_RUN`.
+DEFAULT_RUN = subprocess.run
+TIMEOUT_S = 3.0
+SERVICE = "org.kde.kglobalaccel"
+PATH = "/kglobalaccel"
+IFACE = "org.kde.KGlobalAccel"
+# A key khotkeys still holds is dead weight on Plasma 6, the one holder freed here.
+DEAD_COMPONENT = "khotkeys"
+# Qt's modifier bits and function-key base (qnamespace.h).
+MODIFIERS = {"SUPER": 0x10000000, "META": 0x10000000, "CTRL": 0x04000000,
+             "CONTROL": 0x04000000, "ALT": 0x08000000, "SHIFT": 0x02000000}
+KEY_F1 = 0x01000030
+
+
+class KdeError(RuntimeError):
+    """kglobalaccel refused, or the key is someone else's."""
+
+
+def _call(run, method: str, *args: str) -> str:
+    argv = [GDBUS, "call", "--session", "--dest", SERVICE, "--object-path", PATH,
+            "--method", f"{IFACE}.{method}", *args]
+    try:
+        done = run(argv, capture_output=True, text=True, timeout=TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise KdeError(f"kglobalaccel {method}: {exc}") from exc
+    if done.returncode != 0:
+        raise KdeError(f"kglobalaccel {method}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def active(run=None) -> bool:
+    """True where kglobalaccel answers on the session bus: Plasma's key daemon.
+    The bus, not `XDG_CURRENT_DESKTOP`, which a user unit may not inherit."""
+    if shutil.which(GDBUS) is None:
+        return False
+    try:
+        _call(run or DEFAULT_RUN, "allMainComponents")
+    except KdeError:
+        return False
+    return True
+
+
+def qt_key(key: str) -> int:
+    """`SUPER + F10` (Hyprland's form, as the keys are written) to Qt's int, Meta|F10."""
+    parts = [p.strip() for p in key.split("+") if p.strip()]
+    if not parts:
+        raise KdeError(f"no key in {key!r}")
+    *mods, last = parts
+    code = 0
+    for m in mods:
+        if m.upper() not in MODIFIERS:
+            raise KdeError(f"unknown modifier {m!r} in {key!r}")
+        code |= MODIFIERS[m.upper()]
+    if re.fullmatch(r"[Ff]([1-9]|[1-2][0-9]|3[0-5])", last):
+        return code | (KEY_F1 + int(last[1:]) - 1)
+    if len(last) == 1 and last.isascii() and last.isalnum():
+        return code | ord(last.upper())
+    raise KdeError(f"unsupported key {last!r} in {key!r}")
+
+
+def holders(qt: int, run=None) -> list[tuple[str, str]]:
+    """(component, action) of every shortcut on *qt*. gdbus prints GVariant text,
+    which is Python literal syntax once its type annotations (`@ai`) are dropped."""
+    out = _call(run or DEFAULT_RUN, "getGlobalShortcutsByKey", str(qt))
+    try:
+        (rows,) = ast.literal_eval(re.sub(r"@[a-z()]+ ", "", out))
+    except (ValueError, SyntaxError) as exc:
+        raise KdeError(f"unreadable kglobalaccel answer {out!r}") from exc
+    return [(row[2], row[0]) for row in rows]
+
+
+def _desktop_text(command: str, name: str) -> str:
+    # Exec quoting per the Desktop Entry spec: inside double quotes, escape "`$\.
+    quoted = re.sub(r'(["`$\\])', r"\\\1", command)
+    return ("[Desktop Entry]\nType=Application\n"
+            f"Name={name}\nExec=\"{quoted}\"\nNoDisplay=true\n"
+            "X-KDE-GlobalAccel-CommandShortcut=true\n")
+
+
+def _apps_dir() -> pathlib.Path:
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return pathlib.Path(data) / "applications"
+
+
+def bind(key: str, command: str, name: str, desktop_id: str, run=None,
+         apps_dir: pathlib.Path | None = None) -> None:
+    """Run *command* on *key* from anywhere: write `<desktop_id>` and bind its `_launch`.
+
+    A key held by anything but a dead khotkeys entry or this file is refused, never taken.
+    """
+    run = run or DEFAULT_RUN
+    qt = qt_key(key)
+    apps = apps_dir or _apps_dir()
+    path = apps / desktop_id
+    text = _desktop_text(command, name)
+    if not path.is_file() or path.read_text() != text:
+        apps.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text)
+        os.replace(tmp, path)
+        if shutil.which("kbuildsycoca6"):  # so KService finds the file to launch
+            run(["kbuildsycoca6"], capture_output=True, timeout=10)
+    for component, action in holders(qt, run):
+        if (component, action) == (desktop_id, "_launch"):
+            return
+        if component != DEAD_COMPONENT:
+            raise KdeError(f"{key} is already {component}'s {action!r}")
+        _call(run, "unregister", component, action)
+    action_id = str([desktop_id, "_launch", name, name])
+    _call(run, "setForeignShortcutKeys", action_id, f"[([{qt}, 0, 0, 0],)]")
+    if (desktop_id, "_launch") not in holders(qt, run):
+        raise KdeError(f"kglobalaccel did not take {key} for {desktop_id}")

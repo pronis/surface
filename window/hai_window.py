@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import cinnamon  # noqa: E402  (the path above has to be set first)
 import hypr  # noqa: E402
+import kde  # noqa: E402
 import tray  # noqa: E402
 from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read these off this module)
     ASK_TITLE,
@@ -160,12 +161,12 @@ def parse_args(argv=None):
     p.add_argument(
         "--voice-key",
         default=env("HAI_VOICE_KEY", "F10"),
-        help="bound in Hyprland to toggle the microphone from anywhere; empty binds nothing",
+        help="bound in Hyprland or KDE to toggle the microphone from anywhere; empty binds nothing",
     )
     p.add_argument(
         "--summon-key",
         default=env("HAI_SUMMON_KEY", "SUPER + F10"),
-        help="bound in Hyprland to hide the window or bring it back; empty binds nothing",
+        help="bound in Hyprland, KDE or Cinnamon to hide the window or bring it back; empty binds nothing",
     )
     p.add_argument(
         "--minimise-minutes",
@@ -432,8 +433,11 @@ def main(argv=None):
             return
         toggle = str(pathlib.Path(__file__).resolve().parent / "hai-voice-toggle")
         try:
-            hypr.bind(args.voice_key, toggle, "Toggle HAI voice")
-        except hypr.HyprError as exc:
+            if on_hyprland:
+                hypr.bind(args.voice_key, toggle, "Toggle HAI voice")
+            else:
+                kde.bind(args.voice_key, toggle, "HAI voice toggle", "hai-voice-toggle.desktop")
+        except (hypr.HyprError, kde.KdeError) as exc:
             print(f"hai-window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
 
     def bind_summon():
@@ -445,14 +449,18 @@ def main(argv=None):
         try:
             if on_hyprland:
                 hypr.bind(args.summon_key, toggle, "Hide or show HAI OS")
+            elif on_kde:
+                kde.bind(args.summon_key, toggle, "HAI window toggle", "hai-window-toggle.desktop")
             else:
                 cinnamon.bind(args.summon_key, toggle, "Hide or show HAI OS")
-        except (hypr.HyprError, cinnamon.CinnamonError) as exc:
+        except (hypr.HyprError, cinnamon.CinnamonError, kde.KdeError) as exc:
             print(f"hai-window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
             return
         pages.summon = args.summon_key
 
-    if on_hyprland:
+    # Plasma 6 has no khotkeys to run a hand-made entry, so the window binds there too.
+    on_kde = not on_hyprland and kde.active()
+    if on_hyprland or on_kde:
         bind_voice()
         bind_summon()
     elif cinnamon.active():

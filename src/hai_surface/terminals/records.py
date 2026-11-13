@@ -370,6 +370,14 @@ def check_launchers(table: dict[str, dict[str, Any]]) -> tuple[bool, str]:
         line for _, line in sorted(results, key=lambda r: r[0]))
 
 
+def tab_replies(tabs: list[dict[str, Any]], name: str = "") -> list[dict[str, Any]]:
+    """Each open tab (the `sessions` frame's rows) with its agent's newest reply, or only the
+    tab called `name`; [] when no tab has that name. `reply` is None before the agent spoke."""
+    return [{"name": t["name"], "title": t["title"], "task": t["task"], "state": t["state"],
+             "cwd": t["cwd"], "reply": transcripts.last_reply(t["session_id"])}
+            for t in tabs if not name or t["name"] == name]
+
+
 if __name__ == "__main__":
     # The engine's `code` tool lists its runners from here, loading the table the
     # gateway loads, so the rule stays in this file and nothing repeats it.
@@ -385,6 +393,13 @@ if __name__ == "__main__":
 
         print(json.dumps(serve._sessions_frame(load_table())["sessions"]))
         raise SystemExit(0)
+    if sys.argv[1:2] == ["--replies"] and len(sys.argv) <= 3:
+        # Talk's tab_messages: what each open tab's agent said last, or one tab's.
+        from hai_surface.terminals import serve
+
+        print(json.dumps(tab_replies(serve._sessions_frame(load_table())["sessions"],
+                                     "".join(sys.argv[2:]))))
+        raise SystemExit(0)
     if sys.argv[1:] == ["--places"]:
         # The `code` tool's folders for a tab: the ones the cockpit's folder row pins.
         from hai_surface.terminals import serve
@@ -393,7 +408,8 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if sys.argv[1:] != ["--launchers"]:
         raise SystemExit(
-            "usage: python -m hai_surface.terminals.records --launchers | --places | --check | --tabs")
+            "usage: python -m hai_surface.terminals.records"
+            " --launchers | --places | --check | --tabs | --replies [tab]")
     _table = load_table()
     print(json.dumps([{"key": k, "title": _table[k]["title"]}
                       for k in launchers_taking_prefill(_table)]))

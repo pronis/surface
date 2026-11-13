@@ -326,3 +326,20 @@ def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch)
     # A fresh tab of its own later takes the same name; the old record stays out.
     monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {"hai-cat-1": "/tmp"})
     assert terminal_records._records() == {}
+
+
+def test_tab_replies_gives_each_tab_its_newest_reply_or_only_the_named_one(monkeypatch):
+    said = {"s1": {"agent": "claude-code", "text": "done: 3 TODOs", "at": "t"}}
+    monkeypatch.setattr(terminal_records.transcripts, "last_reply", lambda sid: said.get(sid))
+    tabs = [{"name": "hai-claude-1", "key": "claude", "title": "Claude Code", "task": "✳ TODOs",
+             "state": "done", "cwd": "/x", "session_id": "s1", "since": "1", "shells": False},
+            {"name": "hai-omp-2", "key": "omp", "title": "omp", "task": "", "state": "working",
+             "cwd": "/y", "session_id": "", "since": "", "shells": False}]
+    got = terminal_records.tab_replies(tabs)
+    assert got == [
+        {"name": "hai-claude-1", "title": "Claude Code", "task": "✳ TODOs", "state": "done",
+         "cwd": "/x", "reply": said["s1"]},
+        {"name": "hai-omp-2", "title": "omp", "task": "", "state": "working", "cwd": "/y",
+         "reply": None}]
+    assert terminal_records.tab_replies(tabs, "hai-omp-2") == got[1:]
+    assert terminal_records.tab_replies(tabs, "hai-claude-9") == []

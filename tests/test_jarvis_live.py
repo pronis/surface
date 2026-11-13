@@ -36,6 +36,12 @@ def write_config(tmp_path, body: str) -> None:
 # ---- config ----------------------------------------------------------------
 
 
+def test_only_the_owner_can_read_the_tabs():
+    # A tab holds the owner's own work; a trusted caller's turn never reads it, not even by config.
+    assert "tab_messages" in jarvis_turn.DEFAULT_TOOLS
+    assert "tab_messages" not in jarvis_live.TRUSTED_TOOLS
+
+
 def test_a_missing_file_is_the_defaults_and_off():
     assert jarvis_live.settings() == jarvis_live.Settings(
         enabled=False, networks=(), context=10, rate=6, tools=jarvis_turn.DEFAULT_TOOLS,
@@ -109,7 +115,13 @@ def seen(monkeypatch):
                              {"role": "assistant", "content": out.answer}], {"local_only": True})
         return talk_id
 
+    async def quoted(room, event_id):
+        out.quoted_of = (room, event_id)
+        return out.quote
+
+    out.quote = None
     monkeypatch.setattr(jarvis_live, "room_info", room_info)
+    monkeypatch.setattr(jarvis_live.matrix_notify, "quoted", quoted)
     monkeypatch.setattr(jarvis_live.matrix_notify, "history", history)
     monkeypatch.setattr(jarvis_turn, "run_hit", run_hit)
     return out
@@ -216,6 +228,16 @@ async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_la
     assert [m["text"] for m in run["context"]] == ["two", "three"]
     assert seen.history_limit == 3
     assert status_of("$1") == "answered"
+
+
+async def test_a_reply_hands_the_quoted_message_to_the_turn(seen):
+    seen.quote = {"who": "me", "text": "Jarvis: opened hai-claude-3", "from_me": True}
+    await hit(Gw(), "$1")
+    assert seen.quoted_of == ("!r:box", "$1")
+    assert seen.runs[0]["quoted"] == seen.quote
+    seen.quote = None
+    await hit(Gw(), "$2")
+    assert seen.runs[1]["quoted"] is None
 
 
 async def test_a_line_that_only_looks_like_the_hit_stays_in_the_context(seen):

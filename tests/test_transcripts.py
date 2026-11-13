@@ -698,3 +698,25 @@ def test_a_box_s_own_old_list_joins_the_shared_one_once_and_is_kept(stores):
     # Once merged, an unsave sticks: the old file never brings the id back.
     assert transcripts.save("mine01", False) == {"saved": ["fromother", "both"]}
     assert transcripts.saved() == ["fromother", "both"]
+
+
+def test_last_reply_is_the_newest_assistant_text_of_either_agent(stores):
+    claude, omp = stores
+    claude_session(claude, "-home-someone-code", "abc-123")
+    assert transcripts.last_reply("abc-123") == {
+        "agent": "claude-code", "text": "here is the answer", "at": "2026-09-08T10:00:04Z"}
+    path = omp_session(omp, "proj", "2026-09-08T09-00-00_xyz")
+    with path.open("a") as f:
+        for text in ("first", "second"):
+            f.write(json.dumps({"type": "message", "timestamp": "2026-09-08T09:01:00Z", "message": {
+                "role": "assistant", "content": [{"type": "text", "text": text}]}}) + "\n")
+    assert transcripts.last_reply("2026-09-08T09-00-00_xyz")["text"] == "second"
+
+
+def test_last_reply_is_none_when_nothing_is_said_or_found(stores):
+    claude, omp = stores
+    omp_session(omp, "proj", "only-the-prompt")
+    assert transcripts.last_reply("only-the-prompt") is None
+    assert transcripts.last_reply("no-such-session") is None
+    assert transcripts.last_reply("../escape") is None
+    assert transcripts.last_reply("") is None

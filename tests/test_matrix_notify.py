@@ -723,3 +723,53 @@ async def test_a_failure_after_the_poll_loses_no_message_and_saves_no_watermark(
     task.cancel()
     assert said == ["$e20"] and saved == [10]
     assert matrix_notify.load_watermark() == 20
+
+
+@pytest.fixture
+def replies(tmp_path, monkeypatch):
+    """A fake server holding a hit that quotes `$q`, and one that quotes nothing."""
+    (tmp_path / "matrix-owner-token").write_text("tok")
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    events = {
+        # The relation stays in the clear on an encrypted event.
+        "$hit": {"type": "m.room.encrypted", "sender": ME,
+                 "content": {"m.relates_to": {"m.in_reply_to": {"event_id": "$q"}}}},
+        "$plain": {"type": "m.room.message", "sender": ME,
+                   "content": {"msgtype": "m.text", "body": "@jarvis hi"}},
+        "$q": {"type": "m.room.encrypted", "sender": "@signal_ana:box", "content": {}},
+        "$mine": {"type": "m.room.message", "sender": ME,
+                  "content": {"msgtype": "m.text", "body": "Jarvis: opened the tab hai-claude-3"}},
+        "$tomine": {"type": "m.room.message", "sender": ME,
+                    "content": {"msgtype": "m.text", "body": "@jarvis what did it say",
+                                "m.relates_to": {"m.in_reply_to": {"event_id": "$mine"}}}},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/whoami"):
+            return httpx.Response(200, json={"user_id": ME})
+        if "/event/" in path:
+            got = events.get(path.rsplit("/", 1)[1])
+            return httpx.Response(200, json=got) if got else httpx.Response(404, json={})
+        if "/state/m.room.member/" in path:
+            return httpx.Response(200, json={"displayname": "Ana"}) if path.endswith("ana:box") \
+                else httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+        return httpx.Response(404, json={"errcode": "M_NOT_FOUND"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+
+
+async def test_quoted_reads_the_message_a_reply_quotes(replies, tmp_path, monkeypatch):
+    fake_cli(tmp_path, monkeypatch, '[{"body": "see you\\n at 8", "msgtype": "m.text"}]')
+    assert await matrix_notify.quoted("!r:box", "$hit") == {"text": "see you at 8", "who": "Ana"}
+    assert await matrix_notify.quoted("!r:box", "$tomine") == {
+        "text": "Jarvis: opened the tab hai-claude-3", "who": "alex", "from_me": True}
+
+
+async def test_quoted_is_none_with_no_quote_or_nothing_readable(replies, tmp_path, monkeypatch):
+    assert await matrix_notify.quoted("!r:box", "$plain") is None
+    assert await matrix_notify.quoted("!r:box", "$gone") is None
+    fake_cli(tmp_path, monkeypatch, "[null]")  # the keys cannot open the quoted message
+    assert await matrix_notify.quoted("!r:box", "$hit") is None

@@ -45,6 +45,13 @@ TITLE = "HAI OS avatar"
 #: line clicks above and below have to land on opposite sides of.
 SIZE = (240, round(240 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
 ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
+
+
+def still_closed(g):
+    """The closed window, not the cockpit: the dock may have grown it for lines
+    the steps before left in it (link.js reportDock)."""
+    return g["WIDTH"] == SIZE[0] and (
+        SIZE[1] <= g["HEIGHT"] <= hai_window.dock_height(SIZE[1], hai_window.DOCK_MAX))
 MARGIN = 24
 # The window's token in this run, distinct enough that finding it in a URL means a leak.
 TOKEN = "selftest-token-4f1c9a"
@@ -793,8 +800,7 @@ def main():
               f"the stop square sent voice.hush: {gateway.answers[answered:]}")
         time.sleep(2)
         g = geometry(wid)
-        check((g["WIDTH"], g["HEIGHT"]) == SIZE,
-              f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+        check(still_closed(g), f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
 
         # The do not disturb bell mirrors the stop square in the ring's
         # bottom-left corner, over the orb too: its click is the page's, and
@@ -810,8 +816,7 @@ def main():
               f"the bell sent dnd.set on: {gateway.answers[answered:]}")
         time.sleep(2)
         g = geometry(wid)
-        check((g["WIDTH"], g["HEIGHT"]) == SIZE,
-              f"a click on the bell left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+        check(still_closed(g), f"a click on the bell left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
         if shutil.which("import"):
             run("import", "-window", "root", str(shots / "window-dnd.png"))
 

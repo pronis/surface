@@ -258,3 +258,23 @@ async def test_an_engine_error_streamed_as_text_is_a_failed_turn_not_an_answer()
                                         late=False, transport=httpx.MockTransport(answer))
     assert talks.load(talk_id)["messages"][-1] == {"role": "note",
                                                    "content": "@jarvis turn failed: engine error"}
+
+
+async def test_a_reply_cut_at_the_token_cap_is_kept_in_talk_and_never_posted():
+    # Live, 2026-11-13: Qwen thought aloud into the reply, hit the agent's 1024-token cap
+    # mid-sentence with no tool call made, and the 4.7k-character monologue went into Signal.
+    engine = Engine()
+    cut = ('data: {"id":"c","choices":[{"delta":{"content":"I need to understand what"}}]}\n\n'
+           'data: {"id":"c","choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n')
+    base = engine.__call__
+
+    def answer(request):
+        if request.url.path.endswith("/messages"):
+            return httpx.Response(200, text=cut, headers={"content-type": "text/event-stream"})
+        return base(request)
+    talk_id = await jarvis_turn.run_hit(CONFIG, text="@jarvis hi", context=[], network="n", room="r",
+                                        late=False, transport=httpx.MockTransport(answer))
+    messages = talks.load(talk_id)["messages"]
+    assert messages[-2]["role"] == "assistant"
+    assert messages[-2]["content"] == "I need to understand what"
+    assert messages[-1] == {"role": "note", "content": "@jarvis turn failed: reply cut at the token limit"}

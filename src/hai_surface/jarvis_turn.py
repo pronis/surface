@@ -138,8 +138,10 @@ def _fold(chunks: list[dict]) -> dict:
             if row:
                 row["result"] = _preview(data.get("result", ""))
         elif not frame.get("event"):
-            reply["content"] += str((((frame.get("choices") or [{}])[0]).get("delta") or {})
-                                    .get("content") or "")
+            choice = (frame.get("choices") or [{}])[0]
+            reply["content"] += str((choice.get("delta") or {}).get("content") or "")
+            if choice.get("finish_reason"):
+                reply["finish"] = choice["finish_reason"]
     return reply
 
 
@@ -172,10 +174,16 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
             # shortcut: the engine streams its own failure as reply text ("Error: <exc>",
             # agent_manager_routes), with no structured mark; until it sends one, a reply that is
             # only that is a failed turn, so it is never posted into a chat as the answer.
+            cut = reply.pop("finish", "") == "length"
             if not reply.get("tools") and reply["content"].startswith("Error: "):
                 messages.append({"role": "note", "content": "@jarvis turn failed: engine error"})
             else:
                 messages.append(reply)
+            # A reply the token cap cut is half a sentence (2026-11-13: a model's monologue went
+            # into Signal); Talk keeps it to read, the note keeps it out of the chat.
+            if cut:
+                messages.append({"role": "note",
+                                 "content": "@jarvis turn failed: reply cut at the token limit"})
         except Exception as exc:  # noqa: BLE001 - a failed hit leaves a note, never text in a log
             logger.warning("@jarvis turn failed: %s", type(exc).__name__)
             messages.append({"role": "note", "content": f"@jarvis turn failed: {type(exc).__name__}"})

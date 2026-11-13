@@ -57,10 +57,11 @@ html.mini #dock,html.mini #hush,html.mini #dnd,html.mini #toast{display:none}
 #doing.busy{color:#d9e1e8}
 #doing.busy::before{content:"";width:5px;height:5px;border-radius:50%;
   background:#00e5cc;box-shadow:0 0 6px rgba(0,229,204,.55)}
-/* Below the compose row, in the space the dock has left over: a reply or a
-   notice appears there without moving the row you type in, and with nothing to
-   say the dock ends at that row. */
-#say{flex:0 1 auto;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
+/* Below the compose row: a reply or a notice appears there without moving the
+   row you type in, and with nothing to say the dock ends at that row. Its own
+   height, never shrunk to the space left: the window grows to fit it
+   (`reportDock` in link.js), and only past `DOCK_MAX` is its last line clipped. */
+#say{flex:none;min-height:0;color:#d9e1e8;white-space:normal;overflow:hidden;
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 #say.notice{color:#f59e0b}
 /* The notice he has not seen yet, the most personal of them: it stays until

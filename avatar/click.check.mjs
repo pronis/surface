@@ -95,6 +95,28 @@ try {
     value: { steps: [{ ok: false, label: "tokens" }] } })`), "unfinished", "unfinished outranks stale");
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline and unfinished");
+
+  // The dock tells the window its height as the chat grows, and again when it
+  // shrinks: it was said only at load, so a long draft scrolled in a two-line
+  // box under a window that never grew (2026-11-13).
+  const lastDock = async (expr) => {
+    await value(`__posts.length = 0; ${expr}`);
+    for (let i = 0; i < 50; i++) {
+      const docks = await value("__posts.filter((m) => 'dock' in m).map((m) => m.dock)");
+      if (docks.length) return docks.at(-1);
+      await until(50);
+    }
+    assert.fail(`no dock height posted after ${expr}`);
+  };
+  const type = (text) => `(() => { const i = document.getElementById('compose-input');
+    i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`;
+  const empty = await lastDock("haiShown()");
+  const draft = await lastDock(type("a long sentence that wraps ".repeat(12)));
+  assert.ok(draft > empty + 40, `a long draft asks for more window: ${empty} -> ${draft}`);
+  assert.ok(await lastDock(type("")) < draft, "a sent draft gives the height back");
+  const reply = await lastDock("document.getElementById('say').textContent = 'a reply '.repeat(40)");
+  assert.ok(reply > empty + 40, `a long reply asks for more window: ${empty} -> ${reply}`);
+  console.log(`ok dock      the window is asked to grow with the chat: ${empty} -> ${draft}/${reply}`);
   page.close();
 } finally {
   // The profile is still being written until the browser has gone.

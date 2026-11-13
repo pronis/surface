@@ -514,8 +514,9 @@ DOCK_STRIP = 100
 #: The tallest the dock may make the closed window grow itself, for a card that
 #: does not fit the strip — an approval waiting on the owner. A ceiling rather
 #: than whatever the page asks for: the closed window sits over his desktop all
-#: day, and a page with a layout bug must not be able to cover it.
-DOCK_MAX = 340
+#: day, and a page with a layout bug must not be able to cover it. 400 holds a
+#: full draft (six lines) over a four-line reply at 180 dpi, which needs 381.
+DOCK_MAX = 400
 
 
 def dock_height(closed_height, wanted):

@@ -98,13 +98,18 @@ window.haiStale = (on) => { stale = !!on; showLink(); };
    the height it needs does not change just because the window resized. */
 function reportDock() {
   const dock = $("dock");
-  // `scrollHeight` rather than the box's own height: the dock clips its
-  // overflow, so its height is what it was given, never what it needs.
+  if (!dock) return;
+  // The lowest child's bottom, not the dock's box or its `scrollHeight`: the
+  // dock fills the window, so both are at least what it was given, and a window
+  // grown for a long draft never shrank back once it was sent.
+  let need = 0;
+  for (const el of dock.children) need = Math.max(need, el.offsetTop + el.offsetHeight);
+  need += parseFloat(getComputedStyle(dock).paddingBottom) || 0;
   // In device pixels, as every number sent to the window is: see `reportOrb`.
-  // Rounded down: `scrollHeight` is already a whole CSS pixel, and rounding its
-  // half up again asks a dock that fits for one more pixel of window.
+  // Rounded down: offsets are whole CSS pixels, and rounding a half up again
+  // asks a dock that fits for one more pixel of window.
   window.webkit?.messageHandlers?.hai?.postMessage(
-    { dock: Math.floor((dock?.scrollHeight || 0) * devicePixelRatio) });
+    { dock: Math.floor(need * devicePixelRatio) });
 }
 
 /* Approvals waiting on the owner, oldest first: the whole point of showing them
@@ -624,8 +629,12 @@ export function attachLink() {
     window.addEventListener("resize", reportOrb);
   }
   // A page loaded into a window that is already the wrong height for it — the
-  // window resets to the closed size on every collapse — says so once itself.
-  reportDock();
+  // window resets to the closed size on every collapse — says so once itself,
+  // and again whenever a line of the dock changes height: the draft growing a
+  // line, a reply landing, a running task's line appearing. The window grows
+  // as the chat does and shrinks back when it is sent.
+  const dockLines = new ResizeObserver(reportDock);
+  for (const el of $("dock")?.children || []) dockLines.observe(el);
   // The orb is a handle the window already knows about; the dock's own text is
   // one it does not, which is what makes the closed window draggable by all of
   // itself rather than by its top half.

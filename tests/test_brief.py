@@ -592,3 +592,74 @@ def test_the_surface_and_the_job_writing_the_cache_at_once_keep_both_parts(box):
         w.join()
     assert [w.exitcode for w in writers] == [0, 0]
     assert brief.cached("2026-10-07") == {"work": {"i": 299}, "dusk": {"i": 299}}
+
+
+def test_the_reflection_names_the_repositories_and_never_retells_each(box, monkeypatch):
+    # The page lists each repository's summary beside the reflection: it retold them one
+    # line each (2026-11-12).
+    repos = [_repo("proj", [f"change {i}" for i in range(5)]),
+             _repo("site", [f"page {i}" for i in range(3)])]
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
+    monkeypatch.setattr(brief, "chat", lambda token, system, user: (
+        "The whole day." if system.startswith(brief.WORK_ALL_SYSTEM) else
+        "One repository." if system.startswith(brief.WORK_SYSTEM) else
+        box.append({"system": system, "user": user}) or "A line."))
+    brief.work("tok", EVENING)
+    brief.read("tok", "dusk", now=EVENING)
+    [dusk] = box.of(brief.DUSK_SYSTEM)
+    work = dusk["user"].split('<data name="work">')[1].split("</data>")[0]
+    assert "proj (5 commits), site (3 commits)" in work
+    assert "The day's work: The whole day." in work
+    assert "One repository." not in work and "change 3" not in work
+    assert "never repository by repository" in dusk["system"]
+
+
+def test_the_evening_plan_is_the_objective_and_the_morning_only_offers(box, desk, tmp_path):
+    day.save_objective("Ship the invoice tool.", now=EVENING)
+    brief._store("2026-10-07", "dawn", "You could call the bank.")
+    brief.read("tok", "dusk", now=EVENING)
+    [dusk] = box.of(brief.DUSK_SYSTEM)
+    plan = dusk["user"].split('<data name="plan">')[1].split("</data>")[0]
+    assert plan.index("Ship the invoice tool.") < plan.index("You could call the bank.")
+    assert "options offered, not commitments" in plan
+    assert "not promises" in dusk["system"]
+
+
+def test_the_morning_mail_is_what_the_job_rated_important(box, monkeypatch):
+    unread = [{"date": "2026-10-07T07:00+02:00", "from": "News", "subject": "peas compromised",
+               "read": False}]
+    monkeypatch.setattr(brief.morning, "read",
+                        lambda: {"mail": {"accounts": [{"name": "work", "messages": unread}]}})
+    from hai_surface import mail_rank
+    monkeypatch.setattr(mail_rank, "important", lambda shown: shown is None and {"at": "x", "picks": [
+        {"date": "2026-10-07T06:00+02:00", "from": "Ana", "subject": "contract",
+         "account": "work"},
+        {"date": "2026-09-20T06:00+02:00", "from": "Kept", "subject": "deep pick",
+         "account": "work"}]})
+    brief.read("tok", "dawn", now=NOW)
+    # Already rated: no second judgement drops what the job kept.
+    assert box.of(brief.MAIL_SYSTEM) == []
+    [final] = box.of(brief.DAWN_SYSTEM)
+    mail = final["user"].split('<data name="mail">')[1].split("</data>")[0]
+    assert "Ana | contract (work)" in mail and "peas" not in final["user"]
+    assert "deep pick" not in mail  # the page keeps it; the morning is the night's
+
+
+def test_a_section_past_the_old_file_cap_still_reaches_the_morning(box, monkeypatch, tmp_path):
+    focus = tmp_path / "Focus.md"
+    focus.write_text("## Software\n- [ ] " + "x" * 9000 + "\n## Other\n- [ ] see the allergist\n")
+    monkeypatch.setenv(brief.FILES_ENV, str(focus))
+    brief.read("tok", "dawn", now=NOW)
+    software, other = (c["user"] for c in box.of(brief.TASKS_SYSTEM))
+    assert "see the allergist" in other
+    assert len(software) < brief.MAX_STAGE_CHARS + 200
+
+
+def test_the_morning_ranks_by_the_owners_why_as_written(box, monkeypatch, tmp_path):
+    why = tmp_path / "WHY.md"
+    why.write_text("**The work, in order:** income first, then the system.")
+    monkeypatch.setenv(brief.WHY_ENV, str(why))
+    brief.read("tok", "dawn", now=NOW)
+    [final] = box.of(brief.DAWN_SYSTEM)
+    assert '<data name="why">\n**The work, in order:** income first' in final["user"]
+    assert "ordered by 'why'" in final["system"] and "never quote" in final["system"]

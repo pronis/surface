@@ -3,7 +3,7 @@
 At dawn the model writes 3-6 sentences of direction for the day; at dusk, a
 short reflection on it. Each is a `stages.Pipeline` (`PIPELINES`): one short
 call per source, then one call over their notes. Dawn reads last night's
-journal and yesterday's work, the tasks due and the owner's own Markdown files
+journal and yesterday's work, the owner's `WHY.md` (`HAI_BRIEF_WHY`), the tasks due and the owner's own Markdown files
 (`HAI_BRIEF_FILES`, `os.pathsep`-separated, read at call time) and the unread
 mail; dusk reads the day's work summaries (`work`), where the time
 went (`day.read`) and the day's plan (the morning's text, the calendar, the
@@ -69,11 +69,16 @@ FILES_ENV = "HAI_BRIEF_FILES"
 #: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
 WEEKEND_ENV = "HAI_WEEKEND_DAYS"
 DEFAULT_WEEKEND = "6,7"
+#: The owner's statement of what the work is for and in what order (batman's `WHY.md`).
+WHY_ENV = "HAI_BRIEF_WHY"
+DEFAULT_WHY = "~/.claude/WHY.md"
 #: Headings of the listed files' sections the morning never reads, comma-separated.
 SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
 DEFAULT_SKIP = "Backlog"
 #: Each completion is llm.py's: `hai-local` unless the Morning picker names a tier.
-MAX_FILE_CHARS = 6000
+#: Read whole, then capped per section (`MAX_STAGE_CHARS`): a 6000-character cap on the
+#: file cut every section past it out of the morning (2026-11-13).
+MAX_FILE_CHARS = 60000
 MAX_OUT_TOKENS = 400
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
@@ -105,25 +110,34 @@ MAIL_SYSTEM = (
 )
 TIME_SYSTEM = (
     "From the computer's record of the owner's day, say in 2 short sentences where the "
-    "time went. A window title is only what was on screen: read no meaning into it."
+    "time went. A window title is only what was on screen: read no meaning into it. The "
+    "window 'HAI OS avatar' is the owner's cockpit, where his terminals and coding agents "
+    "run: time in it is that work, never time spent on an interface."
 )
 DAWN_SYSTEM = (
     "You write the owner a start-of-day note from the notes given: 3 to 6 short sentences "
     "addressed to 'you', each on its own line, an overview of what the day could hold. "
     "First what the owner wrote last night for today ('Last night you wrote that…'), then "
-    "the threads the day could carry: the owner's priorities, ordered as their own words say, "
-    "the tasks in 'due', mail that needs the owner, work left open. Say a task is due only "
+    "the threads the day could carry: the tasks in 'due', each mail in 'mail' or 'recent' "
+    "(none when neither names one: never make one up), work left open, and at most three tasks, ordered by 'why', the owner's own statement of what his "
+    "work is for. 'why' only orders: never quote or sum it up. Say each task as a plain "
+    "sentence in your own words; the task lists are the owner's shorthand, so never repeat "
+    "a line of 'priorities' or 'tasks' word for word. Say a task is due only "
     "when it is in 'due'. Never call one thing the "
     "most important or say where to start. Each sentence starts with a capital letter, "
     "ends with a full stop and keeps names as the notes write them. Offer, never "
     "order: 'you could', never 'you should', 'you must' or 'begin by'. Name an email only "
-    "by its sender and subject; never suggest checking an inbox. Use only the notes. "
+    "by its sender and subject, as a mail ('a mail from X about Y'), never its subject as a "
+    "fact; never suggest checking an inbox. Use only the notes. "
     "No lists, no markdown, no greeting."
 )
 DUSK_SYSTEM = (
     "You write the owner an end-of-day reflection from the notes given: 4 to 6 short "
-    "sentences addressed to 'you', each on its own line. Say what moved, by the names in "
-    "'work'; what did not, against 'plan'; and one pattern in 'time'. End with at most one "
+    "sentences addressed to 'you', each on its own line. Say in one sentence what the work "
+    "in 'work' was for, never repository by repository: the page lists each one beside this "
+    "text. Say what did not move only against the owner's objective, the calendar and the "
+    "tasks due in 'plan'; the morning's suggestions are options, not promises, so never list "
+    "the ones left aside. Then one pattern in 'time'. End with at most one "
     "thing tomorrow could hold, offered as 'you could', never an order: no 'should', "
     "'must' or 'begin by'. Each sentence starts with a capital letter and ends with a full "
     "stop. Name an email only by its sender and subject; never suggest checking an inbox. "
@@ -295,6 +309,16 @@ def _is_priority(heading: str) -> bool:
     return "priorit" in heading.lower()
 
 
+def _why(now: datetime) -> str:
+    """The owner's WHY.md as written: what the work is for, ranked. Focus point is a task
+    list; the morning read its Priority bullets as the ranking (2026-11-13)."""
+    path = Path(os.environ.get(WHY_ENV) or DEFAULT_WHY).expanduser()
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[:MAX_STAGE_CHARS]
+    except OSError:
+        return ""
+
+
 def _priorities(now: datetime) -> str:
     """The listed files' priority sections, as written: the owner's own ranking."""
     return "\n\n".join(body for f in load_files()[0]
@@ -311,7 +335,8 @@ def _tasks(now: datetime) -> dict[str, str]:
     said = [line for line in _priorities(now).splitlines()[1:]
             if line.strip() and not LIST_ITEM.match(line)]
     context = "What comes first for the owner:\n" + "\n".join(said) + "\n\n" if said else ""
-    return {f"{f['name']} {h}".strip(): f"{context}The section:\n{_not_later(body, now)}"
+    return {f"{f['name']} {h}".strip():
+            f"{context}The section:\n{_not_later(body, now)[:MAX_STAGE_CHARS]}"
             for f in load_files()[0] for h, body in _sections(f["text"])
             if not _is_priority(h) and h.lower() not in skip and LIST_ITEM.search(body)}
 
@@ -327,8 +352,33 @@ def _accounts() -> list[dict]:
         return []
 
 
+def _rated(now: datetime) -> dict | None:
+    """The job's important picks of the last day, or None before the job has run."""
+    from hai_surface import mail_rank  # it imports this module
+
+    rated = mail_rank.important(shown=None)  # the best ten are often weeks old
+    if not rated.get("at"):
+        return None
+    # The page keeps a pick two months; the morning names only the night's.
+    cut = now - timedelta(days=1)
+    return [m for m in rated["picks"]
+            if m.get("date") and datetime.fromisoformat(m["date"]) >= cut]
+
+
 def _mail(now: datetime) -> str:
-    """The unread mail of the last day, sender and subject only."""
+    """The night's mail the `morning-brief` job rated important, sender and subject, as it
+    is: the job already judged it against the owner's own criteria, and a second judgement
+    by the stage dropped what it had kept (2026-11-13)."""
+    picks = _rated(now) or []
+    return "\n".join(f"{m.get('from', '')} | {m.get('subject', '')} ({m.get('account', '')})"
+                     for m in picks)
+
+
+def _unread(now: datetime) -> str:
+    """Before the job has run, the last day's unread mail for the model to sift. Raw unread
+    with no rating put newsletters in the direction as if they were news (2026-11-12)."""
+    if _rated(now) is not None:
+        return ""
     cut = now - timedelta(days=1)
     rows = sorted(((m["date"], f"{m['from']} | {m['subject']} ({a.get('name', '')})")
                    for a in _accounts() for m in a["messages"]
@@ -360,10 +410,14 @@ def _today(now: datetime) -> dict:
 
 
 def _work(now: datetime) -> str:
-    """The day's commits by repository, each told by its summary (`work`)."""
+    """What the day's work was for: the repositories by name and count, and the day's
+    overall summary (`work`). The page's Work list shows each repository's own summary,
+    so given those the reflection retold them one line each (2026-11-12)."""
     today, resumes = _today(now), (work_cached(now) or {})
-    # Not the day's one-line overall: the final call sums up, and a copied
-    # overall crowded out the repositories (2026-10-09).
+    if today["commits"] and resumes.get("overall"):
+        names = ", ".join(f"{r['repo']} ({len(r['subjects'])} commits)"
+                          for r in today["commits"][:DUSK_REPOS])
+        return f"Repositories, listed on the page: {names}\nThe day's work: {resumes['overall']}"
     lines = []
     for r in today["commits"][:DUSK_REPOS]:
         c = r["changed"]
@@ -400,13 +454,20 @@ def _nothing_recorded(today: dict) -> bool:
 
 
 def _plan(now: datetime) -> str:
-    """What the day was meant to hold: the morning's direction, the calendar, the tasks due."""
+    """What the day was meant to hold: the owner's objective, the calendar, the tasks due,
+    and the morning's suggestions, labelled as options: read as the plan, every task they
+    offered came back as "you did not" (2026-11-12)."""
     try:
         dawn = (cached(f"{now:%Y-%m-%d}").get("dawn") or {}).get("text")
     except (OSError, ValueError):
         dawn = None
-    parts = [("This morning's direction", dawn), ("Calendar", _calendar(now)),
-             ("Tasks due", _due(now))]
+    try:
+        aim = day.objective(now)["text"]
+    except OSError:
+        aim = ""
+    parts = [("The owner's objective for the day", aim), ("Calendar", _calendar(now)),
+             ("Tasks due", _due(now)),
+             ("This morning's suggestions (options offered, not commitments)", dawn)]
     return "\n\n".join(f"{label}:\n{text}" for label, text in parts if text)
 
 
@@ -454,11 +515,13 @@ def _missed_jarvis(now: datetime) -> str:
 PIPELINES = {
     "dawn": stages.Pipeline(final=DAWN_SYSTEM, stages=(
         stages.Stage("yesterday", _yesterday, YESTERDAY_SYSTEM),
+        stages.Stage("why", _why),  # short and the owner's own ranking: as written
         # As written: the 4B model asked to find this section in the whole file mixed it up.
         stages.Stage("priorities", _priorities),
         stages.Stage("due", _due),  # already a short list of dated tasks
         stages.Stage("tasks", _tasks, TASKS_SYSTEM),
-        stages.Stage("mail", _mail, MAIL_SYSTEM),
+        stages.Stage("mail", _mail),  # already rated by the morning-brief job
+        stages.Stage("recent", _unread, MAIL_SYSTEM),
         # No calendar: the agenda shows it beside the note, and the model repeats it.
     )),
     "dusk": stages.Pipeline(final=DUSK_SYSTEM, stages=(

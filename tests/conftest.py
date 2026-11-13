@@ -75,6 +75,8 @@ def state_in_tmp(monkeypatch, tmp_path):
     """The agenda reads the calendars HAI OS keeps (calendars.py) from the state folder:
     never the owner's, and no test fetches the network for one."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    # The morning reads the owner's WHY.md from his home by default (brief.py).
+    monkeypatch.setenv("HAI_BRIEF_WHY", str(tmp_path / "no-why.md"))
 
 
 @pytest.fixture(autouse=True)

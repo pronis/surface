@@ -24,6 +24,8 @@ from . import agenda, brief, calendars, morning, prospects
 MAX_DAYS = 7
 #: One event's title or place: an invite can carry a paragraph there.
 MAX_FIELD = 120
+#: Each planning file as a chat reads it: the brief reads it whole, a chat answer stays short.
+FILE_CHARS = 6000
 
 
 def _line(text: object) -> str:
@@ -89,7 +91,7 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
         out += ["", "The morning's direction:", direction]
     files, missing = brief.load_files()
     for f in files:
-        out += ["", f"Planning file {f['name']}:", f["text"].strip()]
+        out += ["", f"Planning file {f['name']}:", f["text"][:FILE_CHARS].strip()]
     unread += [f"planning file {_line(n)}: could not be read" for n in missing]
     if unread:
         out += ["", "Not read (do not say these are empty):", *(f"- {u}" for u in unread)]

@@ -253,8 +253,9 @@ def _read_on_server(pick: dict, linked: list[dict], rows: int, unread_keys: set[
     return int(mark.get("uid") or 0) >= floor
 
 
-def important() -> dict:
-    """The page's Important list, best first: the job's picks still unread now. No model."""
+def important(shown: int | None = SHOWN) -> dict:
+    """The page's Important list, best first: the job's picks still unread now, `shown` at
+    most (None: all, for the morning note's night picks). No model."""
     try:
         kept = _load()
     except RankError as exc:
@@ -271,6 +272,6 @@ def important() -> dict:
         # `mark` lets the page mark the pick read on its server when it is opened.
         out.append({f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
                                            "urgent", "body", "score", "mark") if f in p})
-        if len(out) == SHOWN:
+        if len(out) == shown:
             break
     return {"keys": [key(p) for p in out], "picks": out, "at": kept.get("at")}

@@ -4,10 +4,19 @@
 # .venv ignored, tests under tests/. Grows with the repo.
 set -eu
 # Re-run at the lowest CPU and IO priority: a gate drives several cores of
-# headless browser, and the owner's window must never queue behind it.
-[ "${GATE_NICED:-}" ] || GATE_NICED=1 exec nice -n 19 ionice -c 2 -n 7 /bin/sh "$0" "$@"
+# headless browser, and the owner's window must never queue behind it. In a
+# systemd scope of its own when the box has a user session, so its cgroup's CPU
+# pressure is the gate's alone (gate-cpu.sh stall_us).
+if [ -z "${GATE_NICED:-}" ]; then
+  if systemd-run --user --scope --quiet true 2>/dev/null; then
+    GATE_NICED=1 GATE_SCOPE=1 exec systemd-run --user --scope --quiet \
+      nice -n 19 ionice -c 2 -n 7 /bin/sh "$0" "$@"
+  fi
+  GATE_NICED=1 exec nice -n 19 ionice -c 2 -n 7 /bin/sh "$0" "$@"
+fi
 unset DISPLAY WAYLAND_DISPLAY
 . "$(dirname "$0")/gpu-quiet.sh"
+. "$(dirname "$0")/gate-cpu.sh"
 cd "$(dirname "$0")"
 # A worktree whose .venv links to the live one would re-sync it onto this tree, and
 # hai-surface.service would then run (or fail on) the worktree's code (2026-09-28, 2026-11-12).
@@ -103,7 +112,7 @@ leg_key() {
     window) paths=$(git ls-tree --name-only HEAD | grep -vxE 'tests|integration') ;;
     *) return 1 ;;
   esac
-  for p in $paths .conductor-check gpu-quiet.sh pyproject.toml uv.lock; do
+  for p in $paths .conductor-check gpu-quiet.sh gate-cpu.sh pyproject.toml uv.lock; do
     echo "$p $(git rev-parse -q --verify "HEAD:$p" || echo none)"
   done | { cat; ls "$HOME/.cache/ms-playwright"; } | git hash-object --stdin
 }
@@ -124,7 +133,12 @@ for leg in $legs; do
   fi
 done
 legs=$torun
+if [ -n "$legs" ] && ! wait_for_cpu; then
+  echo "BUSY: $free of $n cores free for ${GATE_BUSY_WAIT}s, the legs want $GATE_MIN_FREE_CORES — too busy to judge, nothing was graded; rerun when the box is quieter"
+  exit 75
+fi
 echo "--- running at once:$legs${skipped:+ (unchanged since they passed:$skipped)}"
+t0=$(date +%s) s0=$(stall_us)
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
   if [ "$leg" = python ]; then set -- python_leg; else set -- leg_timeout "./$leg/check.sh"; fi
@@ -136,6 +150,10 @@ for leg in $legs; do
   ) >"$logs/$f.log" 2>&1 &
 done
 wait
+stalled=""
+s1=$(stall_us)
+[ -z "$s0" ] || [ -z "$s1" ] || stalled=$(stall_percent "$s0" "$s1" $(($(date +%s) - t0)))
+[ -z "$stalled" ] || echo "--- the legs waited for a core ${stalled}% of the time"
 failed=""
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
@@ -148,7 +166,18 @@ for leg in $legs; do
   if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi
 done
 for leg in $skipped; do ran="$ran ./$leg/check.sh(unchanged)"; done
-[ -z "$failed" ] || { echo "FAIL:$failed"; exit 1; }
+if [ -n "$failed" ]; then
+  # A browser leg that failed while its browsers were starved says nothing about the code; the
+  # python leg's tests do not race the clock, so its failure always counts.
+  case " $failed " in
+    *" python "*) ;;
+    *) if [ -n "$stalled" ] && starved "$stalled"; then
+         echo "BUSY:$failed failed while the gate waited for a core ${stalled}% of the time (over $(awk -v m="$GATE_MAX_STALL" 'BEGIN { print m * 100 }')% says nothing about the code) — too busy to judge; rerun when the box is quieter"
+         exit 75
+       fi ;;
+  esac
+  echo "FAIL:$failed"; exit 1
+fi
 
 # A task's sandbox bind-mounts /dev/null over denied dotfiles, so `git status`
 # inside one reports untracked entries the runner never sees. Drop char devices,

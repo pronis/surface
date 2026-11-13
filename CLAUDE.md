@@ -166,7 +166,7 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 - A test `Config` speaks by default, so an `await` added inside `Gateway.run_chat` lets `_speak_turn` spawn `hai-voice --speak` and hangs the next test; keep that path's tail free of yields.
 - `conftest.no_real_speaker` points `HAI_VOICE_SPEAK` at a missing program for every test, or a plain chat turn loads Kokoro from hai-voice's live venv; a test that listens sets its own fake speaker.
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
-- A cockpit check that fails differently on each run under load is a page timer stalled by the swiftshader screenshot: raise that check's `until` bound, never `app.js`'s timing.
+- A browser leg that fails differently on each run is the gate starved of CPU at nice 19: the gate closes `BUSY` (exit 75) for that (`gate-cpu.sh`); rerun on a quieter box, never raise a check's `until` bound or `app.js`'s timing for it.
 - Before blaming your change for a red leg while a peer's gate runs, run that leg on HEAD in a throwaway `git worktree` with its own venv (a shared `.venv` symlink breaks the service); same failure means load, not code.
 - A check's browser runs with `--mute-audio` and its window with `--mute` (which also skips `window/music.py`'s player); a new check that opens either does the same.
 - `./.conductor-check <leg>...` runs only the named legs and closes `PARTIAL OK`; only the no-argument run is the gate, and only its closing line is quoted.

@@ -67,25 +67,32 @@ def title_of(messages: list[dict]) -> str:
 _OWN = ("id", "title", "updated", "messages")
 
 
+def _said(messages: list[dict]) -> list[dict]:
+    return [m for m in messages if m.get("role") != "note"]
+
+
 def save(talk_id: str, messages: list[dict], meta: dict | None = None) -> None:
-    """Writes the talk whole, atomically. An empty talk is never written, and an
-    unchanged one keeps its `updated`: the list is ordered by it, and opening a
-    talk then leaving it is not using it. The metadata the file already holds
+    """Writes the talk whole, atomically. An empty talk is never written, and
+    `updated` moves only when a message is said in it: the list is ordered by it, and
+    opening, reading or a run's note is not using the talk. The metadata the file already holds
     stays (`meta` adds to it), so a save that knows nothing of it cannot drop `local_only`."""
     if not messages:
         return
     path = _path(talk_id)
     kept: dict = {}
+    updated = datetime.now().astimezone().isoformat()
     try:
         old = load(talk_id)
         kept = {k: v for k, v in old.items() if k not in _OWN}
         if old["messages"] == messages and not (meta and {**kept, **meta} != kept):
             return
+        if _said(old["messages"]) == _said(messages):
+            updated = old["updated"]  # a read mark or a run's note is not using the talk
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # new, or unreadable: written whole below
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {**kept, **(meta or {}), "id": talk_id, "title": title_of(messages),
-            "updated": datetime.now().astimezone().isoformat(), "messages": messages}
+            "updated": updated, "messages": messages}
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     temp.rename(path)

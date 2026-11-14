@@ -40,6 +40,26 @@ def test_a_shared_folder_takes_the_talks_saved_before_it(tmp_path, monkeypatch):
     assert list(local.iterdir()) == []
 
 
+def test_a_metadata_only_save_keeps_the_talk_where_it_was_listed():
+    """Live, 2026-11-14: opening an unread talk saved `unread: False` as updated now,
+    so the talk jumped to the top of the list."""
+    talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "older"}], {"unread": True})
+    talks.save("bbbbbbbbbbbb", [{"id": "u2", "role": "user", "content": "newer"}])
+    before = talks.listing()["talks"]
+    assert [t["id"] for t in before] == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
+    talks.save("aaaaaaaaaaaa", talks.load("aaaaaaaaaaaa")["messages"], {"unread": False})
+    after = talks.listing()["talks"]
+    assert [t["id"] for t in after] == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
+    assert after[1]["updated"] == before[1]["updated"]
+    assert after[1]["unread"] is False
+    talks.save("aaaaaaaaaaaa", [*talks.load("aaaaaaaaaaaa")["messages"],
+                                {"role": "note", "content": "research run ended"}])
+    assert talks.listing()["talks"][1]["updated"] == before[1]["updated"]
+    talks.save("aaaaaaaaaaaa", [*talks.load("aaaaaaaaaaaa")["messages"],
+                                {"id": "a1", "role": "assistant", "content": "a reply"}])
+    assert [t["id"] for t in talks.listing()["talks"]] == ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]
+
+
 def test_a_sync_conflict_copy_is_not_listed():
     talks.save("0123456789ab", [{"id": "u1", "role": "user", "content": "hi"}])
     original = talks.talks_dir() / "0123456789ab.json"

@@ -165,13 +165,15 @@ class Watch:
         self.minutes = DEFAULT_MINUTES
         self.quiet_since: float | None = None
         self.busy: list[str] = []
+        self.held_since: float | None = None  # when `busy` last changed, for "held for 2 h"
         self.ticks: dict[str, int] = {}  # pane to CPU ticks, `terminal.background_sessions`
 
     def arm(self, now: float, minutes: float) -> None:
         self.armed_at, self.minutes, self.quiet_since, self.busy = now, minutes, None, []
+        self.held_since = None
 
     def cancel(self) -> None:
-        self.armed_at, self.quiet_since, self.busy = None, None, []
+        self.armed_at, self.quiet_since, self.busy, self.held_since = None, None, [], None
 
     def tick(self, now: float, busy_now: list[str]) -> bool:
         """Record one reading; True once the box has been quiet for the armed minutes."""
@@ -204,7 +206,8 @@ def _save(watch: Watch) -> None:
         if watch.armed_at is None:
             ARMED_FILE.unlink(missing_ok=True)
         else:
-            statefile.write_json(ARMED_FILE, {"armed_at": watch.armed_at, "minutes": watch.minutes})
+            statefile.write_json(ARMED_FILE, {"armed_at": watch.armed_at, "minutes": watch.minutes,
+                                              "held": watch.busy, "held_since": watch.held_since})
     except OSError as exc:
         logger.warning("shutdown: could not record the armed state: %s", exc)
 
@@ -284,6 +287,15 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
         held = busy(listed, now, background)
         if desk.in_use():  # someone at the keyboard, mouse or a Moonlight stream
             held.append("desktop")
+        if held != watch.busy:
+            # Logged and saved on change only: `--now` and system_status read the file,
+            # so the owner and the local model can say what kept the box up.
+            if held:
+                logger.info("shutdown: held by %s", ", ".join(held))
+            else:
+                logger.info("shutdown: nothing holds it, powering off after %s quiet min", watch.minutes)
+            watch.busy, watch.held_since = held, now
+            _save(watch)
         if not watch.tick(now, held):
             continue
         logger.info("shutdown: every terminal quiet for %s min, powering off", watch.minutes)
@@ -300,3 +312,24 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
         proc = await asyncio.create_subprocess_exec(*POWEROFF)
         if await proc.wait() != 0:
             logger.warning("shutdown: %s exited %s", " ".join(POWEROFF), proc.returncode)
+
+
+def now_state(now: float | None = None) -> dict:
+    """The watch as `ARMED_FILE` last recorded it, for readers outside the gateway
+    (hai-os `machine/system/status.py`, which the local model's system_status calls)."""
+    now = time.time() if now is None else now
+    saved = statefile.read_json(ARMED_FILE)
+    out: dict = {"armed": saved is not None, "at": schedule()["at"]}
+    if saved is not None:
+        since = saved.get("held_since")
+        out |= {"minutes": saved.get("minutes"), "held": list(saved.get("held") or []),
+                "held_for_s": None if since is None else max(0.0, now - float(since))}
+    return out
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if sys.argv[1:] == ["--now"]:
+        print(json.dumps(now_state()))

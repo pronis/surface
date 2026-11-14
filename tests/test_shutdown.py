@@ -303,3 +303,33 @@ def test_a_restart_drops_an_arming_from_a_schedule_now_off(monkeypatch, tmp_path
     (tmp_path / "state" / "armed.json").write_text(json.dumps({"armed_at": time.time(), "minutes": 5}))
     shutdown.restore(watch)
     assert watch.armed_at is not None
+
+
+async def test_what_holds_the_poweroff_is_logged_and_readable_outside(monkeypatch, caplog):
+    """2026-11-13: the 20:00 shutdown waited 2.5 h on a tab parked on a permission
+    prompt, and nothing on disk or in the log said which. The holders are recorded on
+    every change, so `--now` (and the local model's system_status) can name them."""
+    rows = [[("hai-claude-1", "waiting", None)]]
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions", lambda: rows[0])
+    monkeypatch.setattr(shutdown.desk_idle.Desk, "in_use", lambda self: False)
+    monkeypatch.setattr(shutdown, "POWEROFF", ("true",))
+
+    async def off():
+        return []
+
+    monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
+    assert shutdown.now_state() == {"armed": False, "at": None}
+    watch = shutdown.Watch()
+    caplog.set_level(logging.INFO, logger=shutdown.__name__)
+    task = asyncio.create_task(shutdown.run(watch))
+    shutdown.arm(watch)
+    await asyncio.sleep(0.2)
+    state = shutdown.now_state()
+    assert state["armed"] and state["held"] == ["hai-claude-1"]
+    assert 0 <= state["held_for_s"] < 5
+    assert [r.getMessage() for r in caplog.records].count("shutdown: held by hai-claude-1") == 1
+    rows[0] = []
+    await asyncio.sleep(0.2)
+    task.cancel()
+    assert shutdown.now_state()["held"] == []
+    assert any("nothing holds it" in r.getMessage() for r in caplog.records)

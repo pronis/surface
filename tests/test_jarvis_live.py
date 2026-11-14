@@ -62,7 +62,6 @@ def test_a_file_sets_every_key(tmp_path):
     'enabled = true\ntrusted = "@family:box"',
     'enabled = true\nfiles = "~/Documents"',
     'enabled = true\nfile_max_mb = -1',
-    'enabled = true\nmax_tokens = 0',       # an answer with no room at all
     'enabled = true\ntrusted_tools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["think", "shell_exec"]',  # widened past what was vetted
     'enabled = true\ntools = ["web_search"]',
@@ -213,7 +212,7 @@ async def test_a_turn_older_than_an_hour_does_not_count_against_the_rate(seen, t
 
 
 async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_late(seen, tmp_path):
-    write_config(tmp_path, 'enabled = true\ncontext = 2\ntools = ["think"]\nmax_tokens = 3000')
+    write_config(tmp_path, 'enabled = true\ncontext = 2\ntools = ["think"]')
     text = "@jarvis  what did Bob\nsay"
     ts = int(NOW * 1000)
     seen.history = [
@@ -227,7 +226,6 @@ async def test_a_normal_hit_runs_with_config_tools_context_without_itself_and_la
     await jarvis_live.on_hit(gw, "$1", "!r:box", ts, text, True, OWNER)
     (run,) = seen.runs
     assert run["tools"] == ("think",)
-    assert run["max_tokens"] == 3000
     assert run["late"] is True
     assert (run["network"], run["room"], run["text"]) == ("whatsapp", "Family chat", text)
     assert [m["text"] for m in run["context"]] == ["two", "three"]

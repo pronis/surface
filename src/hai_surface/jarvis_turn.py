@@ -27,9 +27,6 @@ DEFAULT_TOOLS = ("think", "calculator", "knowledge_search", "docs", "today", "sy
                  "code", "tab_messages")
 #: Talks whose hit is still running: the gateway must not make one live, or its save races ours.
 RUNNING: set[str] = set()
-#: The answer's token cap (the engine's own default is 1024). Room for a tool call after a short
-#: preamble; a reply cut at it is kept in Talk with a note and never posted (`run_hit`).
-MAX_TOKENS = 2048
 
 SYSTEM_PROMPT = (
     "You answer the owner in his Talk panel. Text marked EXTERNAL is other people's chat "
@@ -52,7 +49,7 @@ def _url(config: Config, agent_id: str = "") -> str:
 
 
 async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str], private: bool = False,
-                       asker: str = "", max_tokens: int = MAX_TOKENS,
+                       asker: str = "",
                        *, transport: httpx.AsyncBaseTransport | None = None) -> str:
     """`private`: someone else's call; the engine leaves the owner's MEMORY.md and USER.md out,
     and asks the owner before a tool whose output is secret (his calendar) runs, naming `asker`
@@ -60,7 +57,6 @@ async def ensure_agent(config: Config, talk_id: str, tools: Iterable[str], priva
     body = {"name": f"jarvis-{talk_id}", "agent_type": "simple",
             "config": {"model": LOCAL_MODEL, "tools": list(tools), "mcp_tools": False,
                        "system_prompt": SYSTEM_PROMPT, "private": private,
-                       "max_tokens": max_tokens,
                        **({"asker": asker} if private else {})}}
     async with httpx.AsyncClient(timeout=30.0, transport=transport) as client:
         response = await client.post(_url(config), json=body, headers=_headers(config))
@@ -151,7 +147,7 @@ def _fold(chunks: list[dict]) -> dict:
 
 async def run_hit(config: Config, *, text: str, context: list[dict], network: str, room: str,
                   late: bool, tools: Iterable[str] = DEFAULT_TOOLS, private: bool = False,
-                  quoted: dict | None = None, talk_id: str = "", max_tokens: int = MAX_TOKENS,
+                  quoted: dict | None = None, talk_id: str = "",
                   transport: httpx.AsyncBaseTransport | None = None) -> str:
     """One hit into a new `local_only` talk, or appended to the existing `talk_id`, whose agent
     already holds its earlier turns; the talk's id."""
@@ -168,7 +164,7 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
         try:
             asker = f"{room} ({network})" if network else room
             agent_id = agent_id or await ensure_agent(config, talk_id, tools, private, asker,
-                                                      max_tokens, transport=transport)
+                                                      transport=transport)
             talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
                                            "private": private,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})

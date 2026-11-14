@@ -311,7 +311,7 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
 .model-pick:has(.model-select:disabled) { opacity: .55; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
-   a local model generating pulses, and another
+   a local model generating glows, and another
    process holding the card is amber. Hover text is the title (tip.js). */
 .gpu-dot {
   flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 50%;

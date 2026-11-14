@@ -902,11 +902,12 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose textarea:focus, .compose input[type="text"]:focus { outline: 0; border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
 .compose button { align-self: flex-end; }
-/* Talk's switches sit in its heading, after the name and before the rule: pills like a count,
+/* Talk's switches sit in its heading, on the right after the rule: pills like a count,
    in the heading's own size but not its engraved capitals. Pressed (teal) is on; agent is the
    mode with tools. The heading wraps them under the name in a narrow panel. */
 .panel[data-surface="talk"] > h2 { flex-wrap: wrap; row-gap: 4px; }
-.chat-switches { display: flex; flex-wrap: wrap; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: normal; }
+.chat-switches { display: flex; flex-wrap: wrap; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: normal;
+  order: 1; /* after the rule, on the right, and before the "?" (also order 1, appended later) */ }
 .chat-mode {
   font: inherit; font-size: var(--fs-1); line-height: 1.5; padding: 0 9px; border-radius: 999px;
   border: 1px solid var(--hair); background: var(--layer-2); color: var(--dim); white-space: nowrap; cursor: pointer;

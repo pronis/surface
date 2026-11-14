@@ -98,12 +98,16 @@ def test_thinking_is_not_replayed_to_a_page_that_has_it_in_the_snapshot():
     assert state.feed == []
 
 
-def test_a_tool_called_mid_reply_records_how_much_text_came_before_it():
+def test_a_tool_called_mid_reply_drops_the_narration_before_it():
+    """2026-11-14: a local model's step before a tool call read "[tool_call:system_status]
+    I need to check..." and once a whole retrieved docs excerpt; the answer is only the
+    text after the last tool call, as in the EvolveJarvis app."""
     state, translator = SurfaceState(), Translator(THREAD)
     open_reply(state)
     state.apply(event(AG.TEXT_MESSAGE_CONTENT, THREAD, messageId="chatcmpl-1", delta="Let me look. "))
     apply(state, translator.bus(thinking(8, "hm")) + translator.bus(START) + translator.bus(END))
     state.apply(event(AG.TEXT_MESSAGE_CONTENT, THREAD, messageId="chatcmpl-1", delta="Found it."))
     message = in_snapshot(state)[0]
-    assert message["content"] == "Let me look. Found it."
-    assert [(t["name"], t["at"]) for t in message["tools"]] == [("thinking", 13), ("research", 13)]
+    assert message["content"] == "Found it."
+    assert [(t["name"], t["at"]) for t in message["tools"]] == [("thinking", 0), ("research", 0)]
+    assert message["tools"][0]["result"] == "hm"  # the step's reasoning stays in its row

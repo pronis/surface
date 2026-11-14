@@ -15,6 +15,7 @@ import httpx
 
 from hai_surface import sources, talks
 from hai_surface.config import JARVIS, Config, token_for
+from hai_surface.state import drop_narration
 from hai_surface.translate import _preview
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,7 @@ def _fold(chunks: list[dict]) -> dict:
     for frame in chunks:
         data = frame.get("data") or {}
         if frame.get("event") == "tool_call_start":
+            drop_narration(reply)
             reply.setdefault("tools", []).append({
                 "id": f"call-{talks.new_id()}", "name": str(data.get("tool", "tool")),
                 "args": _preview(data.get("arguments", "")), "result": None,

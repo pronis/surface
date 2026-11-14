@@ -456,7 +456,8 @@ async def test_add_custom_over_the_socket_runs_the_exact_command_frozen(
     )
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
     frame = await conn.wait_for("launchers", nth=2)
-    assert {"key": "greeter", "title": "greeter", "custom": True, "prefill": False} in frame["launchers"]
+    assert {"key": "greeter", "title": "greeter", "custom": True, "prefill": False,
+            "installed": True, "install": None} in frame["launchers"]
 
     conn.push({"launch": "greeter", "cols": 80, "rows": 24})
     await conn.wait_for_text("hi there")
@@ -695,6 +696,17 @@ async def test_the_launchers_frame_says_which_launchers_take_a_prefill(tmp_path)
         "omp-cloud": True, "omp": True, "claude": True, "cat": False}
     bare = terminal_serve._launchers_frame(_omp_table(tmp_path, hook=False), tmp_path / "t.toml")
     assert [f["prefill"] for f in bare["launchers"]] == [False, False], "an omp without the hook"
+
+
+async def test_the_launchers_frame_greys_a_missing_program_and_names_its_companion(tmp_path):
+    table = _omp_table(tmp_path, hook=True)
+    table["claude"] = {**table["omp"], "argv": [str(tmp_path / "nowhere" / "claude")]}
+    table["omp"] = {**table["omp"], "argv": ["no-such-program-anywhere"]}
+    table["cat"] = {**table["omp"], "argv": ["/bin/cat"]}
+    frame = terminal_serve._launchers_frame(table, tmp_path / "t.toml")["launchers"]
+    assert {f["key"]: (f["installed"], f["install"]) for f in frame} == {
+        "omp-cloud": (True, None), "omp": (False, None), "claude": (False, "claude"),
+        "cat": (True, None)}
 
 
 async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,

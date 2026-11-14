@@ -8,7 +8,10 @@ run (or a `running` line, then a finished one under the same id):
 * coder — `background/coder.py`'s `record_run`, one line per agent run;
 * job — `background/runner.py`'s `run_job`, one pair per job run, shown as one
   row per job that its latest run replaces;
-* research — hai-research's `cli.cmd_ask`, one pair per question.
+* research — hai-research's `cli.cmd_ask`, one pair per question;
+* goal — `background/coder.py`'s `run_goal`, one pair per goal run (`goals.jsonl`, not
+  the coder lane's spend record), alive for the minutes between agent steps;
+* bridge — `bridges._install`, one pair per messaging-bridge install.
 
 This module is the one place that knows where those records live and turns each
 into the same row. The shape is restated in every writer rather than imported
@@ -25,9 +28,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+import sys
+import uuid
 from collections.abc import AsyncIterator, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+
+log = logging.getLogger("hai_surface.runs")
 
 STATE = Path.home() / ".local" / "state" / "hai"
 
@@ -45,7 +54,12 @@ SOURCES: dict[str, Path] = {
     "coder": STATE / "coder" / "runs.jsonl",
     "job": STATE / "jobs" / "runs.jsonl",
     "research": STATE / "research" / "runs.jsonl",
+    "goal": STATE / "coder" / "goals.jsonl",
+    "bridge": STATE / "bridges" / "runs.jsonl",
 }
+#: The cockpit's Talk turns, written by `gateway._chat_turn` for the sync job alone: the ledger
+#: already shows each turn off the engine's stream, so this record is not one of `SOURCES`.
+TALK_TURNS = STATE / "talk" / "turns.jsonl"
 #: What a fresh surface hands the ledger: the newest runs, not the whole history.
 LIMIT = 50
 POLL_INTERVAL = 5.0
@@ -69,15 +83,45 @@ def _lines(path: Path) -> list[dict]:
     return rows
 
 
+def _append(path: Path, row: dict) -> None:
+    """Best effort: a state directory that cannot be written never breaks the work it records."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+    except OSError:
+        log.warning("could not record a run in %s", path, exc_info=True)
+
+
+def start(path: Path, **fields: object) -> dict:
+    """Write a run's `running` line, done in this process (its pid and argv), and return it
+    for `finish`."""
+    row = {"id": uuid.uuid4().hex[:12], "at": datetime.now(UTC).isoformat(), "status": "running",
+           **fields, "pid": os.getpid(), "argv": sys.orig_argv}
+    _append(path, row)
+    return row
+
+
+def finish(path: Path, row: dict, status: str) -> None:
+    """Close the run `start` opened, with how it ended and how long it took."""
+    seconds = (datetime.now(UTC) - datetime.fromisoformat(row["at"])).total_seconds()
+    _append(path, {**row, "status": status, "seconds": round(seconds, 1)})
+
+
 def alive(pid: int, argv: object = None) -> bool:
     """Whether the run's process is still there: the pid is live and, when the
-    line recorded one, its `/proc` argv is the recorded argv, since a pid alone
+    line recorded one, its `/proc` argv is the recorded argv (a recorded
+    `<question>` matches any word), since a pid alone
     could have been reused by something else."""
     try:
         live = Path(f"/proc/{pid}/cmdline").read_bytes().decode().rstrip("\0").split("\0")
     except OSError:
         return False
-    return argv is None or live == argv
+    if argv is None:
+        return True
+    # `--no-save` research records "<question>" for the question it will not keep.
+    return isinstance(argv, list) and len(live) == len(argv) and all(
+        a == "<question>" or a == b for a, b in zip(argv, live, strict=True))
 
 
 def _status(raw: dict) -> str:
@@ -93,7 +137,7 @@ def _status(raw: dict) -> str:
 
 def _label(lane: str, raw: dict) -> str:
     what = {"coder": raw.get("tier"), "job": raw.get("job"),
-            "research": raw.get("question")}.get(lane)
+            "research": raw.get("question"), "goal": raw.get("goal"), "bridge": raw.get("net")}.get(lane)
     return f"{lane} · {what}" if what else lane
 
 

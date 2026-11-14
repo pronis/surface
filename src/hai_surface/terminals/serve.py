@@ -194,11 +194,14 @@ def _launchers_frame(table: dict[str, dict[str, Any]], default_path: Path) -> di
     `terminals.toml`, editable only by hand. In the table's order, which is
     the order of the buttons: the shipped entries as written, then the custom
     ones (`load_table`). `prefill` is whether a launch of it may carry an ask's
-    text, which is what the cockpit's default-agent menu offers."""
+    text, which is what the cockpit's default-agent menu offers. `installed` greys a
+    button whose program this box lacks, and `install` names the companion app that
+    brings it, which the cockpit offers on its click."""
     custom = set(_load_user_terms(_user_table_path(default_path)))
     return {"launchers": [
         {"key": k, "title": table[k]["title"], "custom": k in custom,
-         "prefill": records.takes_prefill(k, table[k])} for k in table
+         "prefill": records.takes_prefill(k, table[k]),
+         "installed": tmux.installed(table[k]), "install": tmux.companion(table[k])} for k in table
     ]}
 
 

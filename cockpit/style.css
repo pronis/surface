@@ -900,24 +900,28 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .compose textarea:focus, .compose input[type="text"]:focus { outline: 0; border-color: rgba(var(--teal), .5); box-shadow: 0 0 0 1px var(--edge); }
 .compose button { align-self: flex-end; }
-/* The agent / one-completion switch: pressed (teal) is agent, the mode with tools. */
-.compose .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
-.compose .chat-mode { white-space: nowrap; }
-/* The "hey jarvis" control is a select dressed as its neighbours; teal while it listens. */
-.compose select.chat-mode {
-  font: inherit; font-size: var(--fs-2); padding: 4px 8px; border-radius: var(--r-s); cursor: pointer;
-  border: 1px solid var(--hair); color: var(--ink); align-self: flex-end;
-  /* Its own small chevron instead of the native arrow, which is wider and differs per engine:
-     the bar keeps the switches and Talk/Send on one line in a half-width panel. */
-  appearance: none; padding-right: 17px;
-  background: var(--layer-3) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23889'/%3E%3C/svg%3E") no-repeat right 6px center;
+/* Talk's switches sit in its heading, after the name and before the rule: pills like a count,
+   in the heading's own size but not its engraved capitals. Pressed (teal) is on; agent is the
+   mode with tools. The heading wraps them under the name in a narrow panel. */
+.panel[data-surface="talk"] > h2 { flex-wrap: wrap; row-gap: 4px; }
+.chat-switches { display: flex; flex-wrap: wrap; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: normal; }
+.chat-mode {
+  font: inherit; font-size: var(--fs-1); line-height: 1.5; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--hair); background: var(--layer-2); color: var(--dim); white-space: nowrap; cursor: pointer;
 }
-.compose select.chat-mode[data-state="armed"], .compose select.chat-mode[data-state="awake"] { border-color: rgba(var(--teal), .6); }
+.chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
+.chat-mode:disabled { opacity: .55; cursor: default; }
+/* The "hey jarvis" control is a select dressed as its neighbours, with its own small chevron
+   (the native arrow differs per engine); teal while it listens. */
+select.chat-mode {
+  appearance: none; padding-right: 20px;
+  background: var(--layer-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23889'/%3E%3C/svg%3E") no-repeat right 8px center;
+}
+select.chat-mode[data-state="armed"], select.chat-mode[data-state="awake"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .compose .research-deep { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); }
-.compose .chat-mode:disabled { opacity: .55; cursor: default; }
 /* Talk's box is one framed control: the field, growing with what is typed (compose.js), over a
-   row with the two switches on the left and the actions on the right, so a narrow panel never
-   squeezes the field beside four buttons. */
+   row with Talk and Send on the right (the switches live in the heading), so a narrow panel
+   never squeezes the field beside the buttons. */
 .talk-thread .compose {
   flex-direction: column; gap: 0; margin: 0 10px 10px 0; padding: 0;
   border: 1px solid var(--hair); border-radius: var(--r); background: var(--layer-1);

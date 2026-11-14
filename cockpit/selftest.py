@@ -8533,6 +8533,21 @@ def main() -> int:
                 form = until(lambda js=form_js: cdp.evaluate(js), bool, 5)
                 if form != {"buttons": ["add", "cancel", "hide omp-cloud", "show omp-hai"], "plusHidden": True}:
                     return fail(f"the + form does not list the variants after its fields: {form}")
+                # The open form takes a second line of the row, flush left under the launchers.
+                lines = cdp.evaluate(
+                    "(() => { const bar = document.getElementById('terminal-launchers');"
+                    " const f = bar.querySelector('.term-add').getBoundingClientRect();"
+                    " const low = Math.max(...[...bar.querySelectorAll(':scope > button:not([hidden])')]"
+                    ".map(b => b.getBoundingClientRect().bottom));"
+                    " return {below: f.top >= low, left: Math.abs(f.left - bar.getBoundingClientRect().left) < 2,"
+                    " inside: f.right <= bar.getBoundingClientRect().right + 1}; })()")
+                if lines != {"below": True, "left": True, "inside": True}:
+                    return fail(f"the + form does not sit on its own line under the launchers: {lines}")
+                box = cdp.evaluate("(() => { const r = document.querySelector('.terminal-panel')"
+                                   ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                                   " height: Math.min(r.height, 160), scale: 1}; })()")
+                (Path(tempfile.gettempdir()) / "cockpit-plus-form.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
                              ".find(b => b.textContent === 'show omp-hai').click()")
                 row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-hai", False] in v, 5)

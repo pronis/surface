@@ -630,10 +630,30 @@
   const card = document.getElementById("terminal-runner-card");
   let lastLaunchers = [];
 
+  // The show/hide switch for one variant, in its agent's card and in the "+" form;
+  // `after` runs once the row is rebuilt, for a caller the rebuild took away.
+  function variantToggle(key, after) {
+    const t = mkEl("button", "", VARIANTS[key][1]);
+    const paint = () => {
+      const on = storedList(SHOWN_VARIANTS).includes(key);
+      t.textContent = `${on ? "hide" : "show"} ${key}`;
+      t.setAttribute("aria-pressed", String(on));
+    };
+    t.onclick = () => {
+      const now = storedList(SHOWN_VARIANTS);
+      window.haiStore.set(SHOWN_VARIANTS, JSON.stringify(
+        now.includes(key) ? now.filter((k) => k !== key) : [...now, key]));
+      paint();
+      buttons(lastLaunchers);
+      after?.();
+    };
+    paint();
+    return t;
+  }
+
   function runnerCard(base) {
     const own = lastLaunchers.find((l) => l.key === base);
     const variants = lastLaunchers.filter((l) => VARIANTS[l.key]?.[0] === base);
-    const shown = storedList(SHOWN_VARIANTS);
     const close = mkEl("button", "×", "Close", () => { card.hidden = true; }, "runner-card-close");
     const head = document.createElement("p");
     head.append(own?.installed === false
@@ -655,17 +675,9 @@
     }
     const rows = variants.map(({ key }) => {
       const row = document.createElement("p");
-      const on = shown.includes(key);
-      const toggle = mkEl("button", on ? `hide ${key}` : `show ${key}`, null, () => {
-        const now = storedList(SHOWN_VARIANTS).filter((k) => k !== key);
-        window.haiStore.set(SHOWN_VARIANTS, JSON.stringify(on ? now : [...now, key]));
-        buttons(lastLaunchers);
-        runnerCard(base);
-      });
-      toggle.setAttribute("aria-pressed", String(on));
       const name = document.createElement("strong");
       name.textContent = key;
-      row.append(toggle, " ", name, " — ", VARIANTS[key][1]);
+      row.append(variantToggle(key), " ", name, " — ", VARIANTS[key][1]);
       return row;
     });
     card.replaceChildren(close, head, ...rows);
@@ -762,7 +774,7 @@
     const close = () => {
       form.remove();
       addBtn.hidden = false;
-      claimKeyboard(false);
+      claimed();
     };
     cancel.onclick = close;
     // Escape belongs to whoever is typing, here as much as in a terminal: the
@@ -784,10 +796,17 @@
       sendCtl({ add_custom: { key: k, title: k, command: c } });
       close();
     };
-    form.append(key, command, ok, cancel);
+    // After the command, the variants the row starts without: each switch rebuilds the
+    // row, which drops this form, so it goes back in place of the new "+".
+    const toggles = lastLaunchers.filter((l) => VARIANTS[l.key]).map(({ key: v }) => variantToggle(v, () => {
+      addBtn = document.getElementById("terminal-add-custom");
+      addBtn.hidden = true;
+      bar.append(form);
+    }));
+    form.append(key, command, ok, cancel, ...toggles);
     addBtn.hidden = true;
     bar.append(form);
-    claimKeyboard(true);
+    claimed();
     key.focus();
   }
 

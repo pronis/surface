@@ -128,7 +128,7 @@
   let askKeys = [];
   window.askAgent = () => {
     const key = window.haiStore.get(ASK_AGENT);
-    return askKeys.includes(key) ? key : "claude";
+    return askKeys.includes(key) ? key : askKeys.includes("claude") ? "claude" : askKeys[0] || "claude";
   };
   const seenMap = () => { try { return JSON.parse(window.haiStore.get(SEEN)) || {}; } catch { return {}; } };
   // Once per load: a restore must never pull a tab out from under someone who
@@ -613,12 +613,87 @@
     return el;
   }
 
+  // The row starts with one button per agent, claude and omp; each variant below
+  // shows once the owner turns it on from its agent's card (`runnerCard`), which the
+  // agent's first click opens, and a shift-click opens again.
+  const VARIANTS = {
+    "claude-hai": ["claude", "Claude Code with only this project's setup: none of your own settings, " +
+      "plugins, MCP servers or CLAUDE.md, to see what an agent knows from the project alone. Same account, same cost."],
+    "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
+      "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
+    "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +
+      "Sign in once per computer: omp --profile cloud login openai-codex."],
+  };
+  const SHOWN_VARIANTS = "hai.terminal.variants";
+  const CARD_SEEN = "hai.terminal.runnerCardSeen";
+  const storedList = (k) => { try { return JSON.parse(window.haiStore.get(k)) || []; } catch { return []; } };
+  const card = document.getElementById("terminal-runner-card");
+  let lastLaunchers = [];
+
+  function runnerCard(base) {
+    const own = lastLaunchers.find((l) => l.key === base);
+    const variants = lastLaunchers.filter((l) => VARIANTS[l.key]?.[0] === base);
+    const shown = storedList(SHOWN_VARIANTS);
+    const close = mkEl("button", "×", "Close", () => { card.hidden = true; }, "runner-card-close");
+    const head = document.createElement("p");
+    head.append(own?.installed === false
+      ? `${base} is not installed on this computer.`
+      : `${base} also comes in ${variants.length} variant${variants.length === 1 ? "" : "s"}; turn one on to give it a button.`);
+    if (own?.installed === false && own.install) {
+      const offer = mkEl("button", `Install ${base}`,
+        `Download ${base} into ~/.local/bin in the companions tab, then click its button again`, null, "term-install");
+      offer.onclick = () => {
+        window.installCompanion?.(own.install);
+        // The frame said missing before the install; the next click launches, and a tab
+        // that still finds nothing offers the install again.
+        for (const l of lastLaunchers) if (l.install === own.install) delete l.installed;
+        buttons(lastLaunchers);
+        offer.disabled = true;
+        offer.textContent = "installing in the companions tab";
+      };
+      head.append(" ", offer);
+    }
+    const rows = variants.map(({ key }) => {
+      const row = document.createElement("p");
+      const on = shown.includes(key);
+      const toggle = mkEl("button", on ? `hide ${key}` : `show ${key}`, null, () => {
+        const now = storedList(SHOWN_VARIANTS).filter((k) => k !== key);
+        window.haiStore.set(SHOWN_VARIANTS, JSON.stringify(on ? now : [...now, key]));
+        buttons(lastLaunchers);
+        runnerCard(base);
+      });
+      toggle.setAttribute("aria-pressed", String(on));
+      const name = document.createElement("strong");
+      name.textContent = key;
+      row.append(toggle, " ", name, " — ", VARIANTS[key][1]);
+      return row;
+    });
+    card.replaceChildren(close, head, ...rows);
+    card.hidden = false;
+    const seen = storedList(CARD_SEEN);
+    if (!seen.includes(base)) window.haiStore.set(CARD_SEEN, JSON.stringify([...seen, base]));
+  }
+
   function buttons(launchers) {
-    askKeys = launchers.filter((l) => l.prefill).map((l) => l.key);
+    lastLaunchers = launchers;
+    // Only an agent this box has: a notice asked with a missing one opens a refused tab.
+    askKeys = launchers.filter((l) => l.prefill && l.installed !== false).map((l) => l.key);
     paintAsk();
     bar.replaceChildren();
-    for (const { key, title, custom } of launchers) {
-      const b = mkEl("button", key, title, () => launchNew(key));
+    const shown = storedList(SHOWN_VARIANTS);
+    const bases = new Set(Object.values(VARIANTS).map(([b]) => b));
+    for (const { key, title, custom, installed } of launchers) {
+      if (VARIANTS[key] && !shown.includes(key)) continue;
+      const base = VARIANTS[key]?.[0] || key;
+      const hasCard = bases.has(base);
+      const missing = installed === false;
+      const b = mkEl("button", key, missing ? `${title} — not installed here; click to install it` : title, (e) => {
+        // A missing program opens only the card: a launch would end at the same refusal.
+        if (hasCard && (missing || e.shiftKey || !storedList(CARD_SEEN).includes(base))) runnerCard(base);
+        if (!missing || !hasCard) launchNew(key);
+      });
+      if (missing) b.classList.add("missing");
+      if (hasCard && !missing) b.title += " (shift-click: its variants)";
       // Only a custom entry (terminal.py's user_terminals.toml) gets a
       // remove: a shipped one is edited by hand, never from this page.
       if (custom) {
@@ -977,7 +1052,7 @@
   // take an ask are offered, and a stored pick that is no longer one falls back.
   const askSelect = document.getElementById("terminal-ask-agent");
   function paintAsk() {
-    askSelect.replaceChildren(...askKeys.map((k) => new Option(k, k)));
+    askSelect.replaceChildren(...askKeys.map((k) => new Option(k === "claude" ? "Claude Code" : k, k)));
     askSelect.value = window.askAgent();
     askSelect.parentElement.hidden = askKeys.length < 2;
   }

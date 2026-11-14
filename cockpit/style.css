@@ -1411,6 +1411,23 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   color: var(--fg); border-color: var(--accent);
 }
 #terminal-add-custom { color: var(--dim); font-weight: 600; }
+/* A launcher whose program this box lacks: still clickable, its click offers the install. */
+.launchers button.missing { opacity: .45; border-style: dashed; }
+.launchers button.missing:hover, .launchers button.missing:focus-visible { opacity: 1; }
+.runner-card {
+  position: relative; margin-bottom: 8px; padding: 8px 28px 8px 10px; font-size: var(--fs-1);
+  color: var(--dim); background: var(--layer-1); border: 1px solid var(--hair); border-radius: 3px;
+}
+.runner-card p { margin: 0 0 6px; }
+.runner-card p:last-child { margin-bottom: 0; }
+.runner-card strong { color: var(--fg); }
+.runner-card button {
+  font: inherit; color: var(--dim); background: transparent; cursor: pointer;
+  border: 1px solid var(--hair); border-radius: 3px; padding: 1px 7px;
+}
+.runner-card button:hover, .runner-card button:focus-visible { color: var(--fg); border-color: var(--accent); }
+.runner-card button[aria-pressed="true"], .runner-card .term-install { color: var(--accent); border-color: var(--accent); }
+.runner-card-close { position: absolute; top: 6px; right: 6px; border: none !important; }
 /* Sits inside a launcher button, after its key text — quiet until hovered,
    the same "not routine" convention edit mode's own .edit-del already uses. */
 .custom-remove {
@@ -1501,7 +1518,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The fold sits beside the status, before the rule (order 0, unlike the ⛶ it borrows its look from). */
 #terminal-fold { order: 0; padding: 1px 3px; }
-.terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs { display: none; }
+.terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs,
+.terminal-panel.folded #terminal-runner-card { display: none; }
 .terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }

@@ -30,7 +30,7 @@ USER_BIN = (
 
 #: Launcher programs a hai-os companion app (machine/install/companions.py) installs,
 #: by the companion id that installs them; a tab missing one offers the install.
-COMPANION_PROGRAMS = {"omp"}
+COMPANION_PROGRAMS = {"omp", "claude"}
 
 # Our own tmux server, never the owner's interactive one: every session this
 # module creates lives behind this socket name, under this config, so a
@@ -124,6 +124,17 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     if spec["token_env"]:
         env[spec["token_env"]] = token
     return env
+
+
+def installed(spec: dict[str, Any]) -> bool:
+    """Whether the launcher's program is on the PATH its tab gets."""
+    return shutil.which(spec["argv"][0], path=_child_env(spec, "")["PATH"]) is not None
+
+
+def companion(spec: dict[str, Any]) -> str | None:
+    """The companion id that installs the launcher's program, if one does."""
+    name = Path(spec["argv"][0]).name
+    return name if name in COMPANION_PROGRAMS else None
 
 
 #: How the first session is started, and the reason terminals survive a restart
@@ -593,10 +604,9 @@ def _create_session(
     # empty window with no message (omp-hai on a second box, 2026-11-11).
     program = spec["argv"][0]
     if shutil.which(program, path=own["PATH"]) is None:
-        name = Path(program).name
         raise TerminalError(
             f"{program} is not installed on this computer (searched {own['PATH']})",
-            install=name if name in COMPANION_PROGRAMS else None,
+            install=companion(spec),
         )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
     result = _tmux(

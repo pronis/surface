@@ -1908,7 +1908,9 @@ class Handler(BaseHTTPRequestHandler):
         send_frame(self.connection, json.dumps(
             {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"},
                            {"key": "omp-cloud", "title": "omp-cloud", "prefill": True},
-                           {"key": "claude", "title": "claude", "prefill": True}]}
+                           {"key": "omp-hai", "title": "omp-hai", "prefill": True},
+                           {"key": "claude", "title": "claude", "prefill": True,
+                            "installed": False, "install": "claude"}]}
         ).encode(), mask=False)
         # The directory row, the same shape terminal.py sends: the page must
         # build its hops from this and from nothing it knows on its own.
@@ -8409,6 +8411,44 @@ def main() -> int:
                 asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
                 if asked != [{"type": "setup.companions", "ids": ["omp"], "add": True}]:
                     return fail(f"the Install button did not add omp to the ticked apps: {asked}")
+                # The row starts with one button per agent: omp-cloud waits for omp's card,
+                # and claude, missing here, is greyed yet still a button.
+                row_js = ("[...document.querySelectorAll('#terminal-launchers button')]"
+                          ".map(b => [b.firstChild.textContent, b.classList.contains('missing')])")
+                row = cdp.evaluate(row_js)
+                if row != [["omp", False], ["cat", False], ["claude", True], ["+", False]]:
+                    return fail(f"the launcher row is not one button per agent: {row}")
+                launches = len(TERMINAL_LAUNCH_MSGS)
+                del setup_companions_frames[:]
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
+                             ".find(b => b.firstChild.textContent === 'claude').click()")
+                claude_card = until(lambda: cdp.evaluate(
+                    "(() => { const c = document.getElementById('terminal-runner-card');"
+                    " const b = c.querySelector('.term-install'); if (c.hidden || !b) return null;"
+                    " const r = b.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {text: c.textContent, x, y, hit: document.elementFromPoint(x, y) === b}; })()"),
+                    lambda v: bool(v and v["hit"]), 5)
+                if not claude_card or "claude is not installed" not in claude_card["text"] \
+                        or len(TERMINAL_LAUNCH_MSGS) != launches:
+                    return fail(f"a missing claude's click did not offer the install alone: {claude_card}")
+                cdp.click(claude_card["x"], claude_card["y"])
+                asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
+                if asked != [{"type": "setup.companions", "ids": ["claude"], "add": True}]:
+                    return fail(f"the card's Install did not add claude to the ticked apps: {asked}")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
+                             ".find(b => b.firstChild.textContent === 'omp')"
+                             ".dispatchEvent(new MouseEvent('click', {shiftKey: true, bubbles: true}))")
+                omp_card = until(lambda: cdp.evaluate(
+                    "document.getElementById('terminal-runner-card').textContent"),
+                    lambda v: v and "omp-cloud" in v and "ChatGPT" in v, 5)
+                if not omp_card:
+                    return fail(f"a shift-click on omp did not explain omp-cloud: {omp_card}")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-runner-card button')]"
+                             ".find(b => b.textContent === 'show omp-cloud').click()")
+                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-cloud", False] in v, 5)
+                if not row or ["omp-cloud", False] not in row:
+                    return fail(f"turning omp-cloud on gave it no button: {row}")
+                cdp.evaluate("document.querySelector('.runner-card-close').click()")
                 # Back to the resumed tab: the refused omp tab has no session to save.
                 cdp.evaluate("window.__tabBeforeOmp.click()")
                 # Save, left of stop, marks the conversation in the shown tab; the
@@ -9277,7 +9317,8 @@ def main() -> int:
             if bare["title"] or bare["to"] or asked != []:
                 return fail(f"{value['summary']!r}'s double-click did something: {bare} {asked}")
         # A notice that leads nowhere (a background job's, like a held bridge update) asks
-        # Claude: new tab in the composition root, the notice typed in but not sent.
+        # the default agent: Claude Code, or (claude missing in this fake) the first installed
+        # one; new tab in the composition root, the notice typed in but not sent.
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
@@ -9292,15 +9333,16 @@ def main() -> int:
         cdp.evaluate(dblclick_row(row))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         ask = asked and asked[0]
-        if not ask or ask[0] != "claude" or ask[1].get("cd") != "@hai-os" \
+        if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@hai-os" \
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
                 or "background/" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
-        # to begin with: pick omp-cloud, double-click another ask row, and the launch the page
-        # sends names omp-cloud and carries the text; pick claude again and it names claude.
+        # to begin with, or the first installed one when claude is missing (as in this fake):
+        # pick omp-hai, double-click another ask row, and the launch the page sends names
+        # omp-hai and carries the text; pick omp-cloud and it names omp-cloud.
         cdp.evaluate("window.startTerminal = window.__realStart")
         ask_sel = until(lambda: cdp.evaluate(
             "(() => { const s = document.getElementById('terminal-ask-agent');"
@@ -9308,12 +9350,13 @@ def main() -> int:
             " options: [...s.options].map(o => o.value),"
             " value: s.value, stored: window.haiStore.get('hai.askAgent')}; })()"),
             lambda v: v["options"], 5)
-        if ask_sel["options"] != ["omp-cloud", "claude"] or ask_sel["hidden"] \
-                or ask_sel["label"] != "ask with" \
-                or ask_sel["value"] != "claude" or ask_sel["stored"] is not None:
-            return fail(f"the ask-agent menu is not the launchers that take an ask, on claude: "
+        if ask_sel["options"] != ["omp-cloud", "omp-hai"] or ask_sel["hidden"] \
+                or ask_sel["label"] != "debug tool" \
+                or ask_sel["value"] != "omp-cloud" or ask_sel["stored"] is not None:
+            return fail(f"the ask-agent menu is not the installed launchers that take an ask, "
+                        f"on the first with claude missing: "
                         f"{ask_sel}")
-        for n, (agent, want) in enumerate([("omp-cloud", "omp-cloud"), ("claude", "claude")]):
+        for n, (agent, want) in enumerate([("omp-hai", "omp-hai"), ("omp-cloud", "omp-cloud")]):
             cdp.evaluate(f"(() => {{ const s = document.getElementById('terminal-ask-agent');"
                          f" s.value = {json.dumps(agent)}; s.dispatchEvent(new Event('change')); }})()")
             mark = f"agent switch {n}"
@@ -9331,7 +9374,7 @@ def main() -> int:
             if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
                 return fail(f"with the ask agent on {agent} the double-click launched "
                             f"{launch} ({TERMINAL_LAUNCH_MSGS})")
-        if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "claude":
+        if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "omp-cloud":
             return fail("the ask-agent menu did not keep its pick in haiStore")
         cdp.evaluate("window.haiStore.remove('hai.askAgent')")
 

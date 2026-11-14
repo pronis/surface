@@ -906,7 +906,11 @@ button[disabled] { cursor: default; opacity: .5; }
 /* The "hey jarvis" control is a select dressed as its neighbours; teal while it listens. */
 .compose select.chat-mode {
   font: inherit; font-size: var(--fs-2); padding: 4px 8px; border-radius: var(--r-s); cursor: pointer;
-  border: 1px solid var(--hair); background: var(--layer-3); color: var(--ink); align-self: flex-end;
+  border: 1px solid var(--hair); color: var(--ink); align-self: flex-end;
+  /* Its own small chevron instead of the native arrow, which is wider and differs per engine:
+     the bar keeps the switches and Talk/Send on one line in a half-width panel. */
+  appearance: none; padding-right: 17px;
+  background: var(--layer-3) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23889'/%3E%3C/svg%3E") no-repeat right 6px center;
 }
 .compose select.chat-mode[data-state="armed"], .compose select.chat-mode[data-state="awake"] { border-color: rgba(var(--teal), .6); }
 .compose .research-deep { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); }

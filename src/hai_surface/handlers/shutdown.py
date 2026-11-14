@@ -36,6 +36,14 @@ async def on_stack_refresh(
     await gw.private(connection, "stack.refresh", stack.refresh)
 
 
+@handles("stack.check", principal=COCKPIT_ONLY)
+async def on_stack_check(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Read-only, polled by the header so the button warns before it cuts work off.
+    await gw.private(connection, "stack.check", stack.check)
+
+
 @handles("shutdown.arm", "shutdown.cancel", principal=COCKPIT_ONLY)
 async def on_shutdown_set(
     gw, connection: ServerConnection, client: _Client, message: dict

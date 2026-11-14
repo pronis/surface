@@ -109,12 +109,35 @@ $("head-refresh").onclick = () => {
 };
 // Called by the window each minute (hai_window.py tell_stale): this page is older
 // than the checkout, and the button is what loads the new one.
-window.haiStale = (on) => {
+// The button forces past work a timer's restart would wait for, so it says what it would cut
+// before it is pressed: the gateway's `stack.check` (git_sync's dry run) every few seconds.
+const CHECK_MS = 10000;
+let staleNow = false;
+let cuts = [];
+function titleRefresh() {
   const button = $("head-refresh");
-  button.classList.toggle("stale", !!on);
-  if (!button.disabled) button.title = on ? "Newer code on disk: restart what changed and reload"
+  if (button.disabled) return;
+  const base = staleNow ? "Newer code on disk: restart what changed and reload"
     : "Restart what changed and reload";
+  const label = cuts.length ? `${base}. Pressing it now cuts off: ${cuts.join("; ")}` : base;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+window.haiStale = (on) => {
+  staleNow = !!on;
+  $("head-refresh").classList.toggle("stale", staleNow);
+  titleRefresh();
 };
+export function stackChecked(v) {
+  cuts = v.error ? [] : v.cuts || [];
+  $("head-refresh").classList.toggle("cuts", cuts.length > 0);
+  titleRefresh();
+}
+const checkStack = () => {
+  if (document.visibilityState === "visible") sendQuiet({ type: "stack.check" });
+};
+setInterval(checkStack, CHECK_MS);
+document.addEventListener("visibilitychange", checkStack);
 export function stackRefreshed(v) {
   const button = $("head-refresh");
   if (v.error) {

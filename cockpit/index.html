@@ -236,7 +236,8 @@ try {
     </button>
     <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
          which units are stale and restarts those alone (stack.refresh), then the page
-         reloads, which is all a cockpit/ change needs. No dialog: nothing is lost. -->
+         reloads, which is all a cockpit/ change needs. No dialog: it forces past work in
+         flight, and turns amber (.cuts, header.js stackChecked) while it would cut some. -->
     <button type="button" id="head-refresh" class="head-btn"
             title="Restart what changed and reload" aria-label="Restart what changed and reload">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"

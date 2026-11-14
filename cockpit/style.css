@@ -189,6 +189,8 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn:hover { color: var(--ink); }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
 #head-refresh.stale { color: #15803d; border-color: rgba(21,128,61,.6); }
+/* Pressing it now would cut off work in flight (header.js stackChecked): amber wins over stale. */
+#head-refresh.cuts { color: var(--warn); border-color: rgba(var(--amber), .7); }
 .head-btn:hover, .head-btn:focus-visible { border-color: rgba(var(--teal), .5); }
 .head-btn:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
 .head-btn.music .glyph-pause, .head-btn.music .glyph-stop, .head-btn.music.playing .glyph-play { display: none; }

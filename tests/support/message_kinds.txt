@@ -76,6 +76,7 @@ shutdown
 shutdown.arm
 shutdown.cancel
 shutdown.schedule
+stack.check
 stack.down
 stack.refresh
 subscription.limit

@@ -53,6 +53,36 @@ SYNC_SCRIPT = "machine/sync/git_sync.py"
 SYNC_TIMEOUT_S = 60
 #: The dry run's line for a unit whose code changed after it started (`_restart_units`).
 WOULD_RESTART = re.compile(r"^([\w@.-]+): would restart — ")
+#: Its tail when work in that unit holds a timer's restart, which the forced button cuts.
+WOULD_CUT = re.compile(r"; would cut off: (.+)$")
+
+
+def _sync_argv() -> tuple[list[str], bool]:
+    """git_sync's argv, and whether it is a test's stand-in (`HAI_STACK_REFRESH_CLI`)."""
+    override = shlex.split(os.environ.get("HAI_STACK_REFRESH_CLI", ""))
+    base = Path(__file__).resolve().parent.parent.parent.parent
+    return override or [str(base / SYNC_PYTHON), str(base / SYNC_SCRIPT)], bool(override)
+
+
+def check() -> dict:
+    """What the button would do now: the units git_sync's dry run would restart, and the
+    work in them it would cut off, one `unit: reason` each (empty when nothing would)."""
+    argv, _ = _sync_argv()
+    try:
+        done = subprocess.run(  # noqa: S603
+            [*argv, "--restart-only", "--dry-run"], capture_output=True, text=True,
+            timeout=SYNC_TIMEOUT_S, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise StackError(f"git_sync's check did not run: {exc}") from exc
+    if done.returncode != 0:
+        raise StackError(f"git_sync's check failed: {done.stderr.strip()[-300:]}")
+    units, cuts = [], []
+    for line in done.stdout.splitlines():
+        if m := WOULD_RESTART.match(line):
+            units.append(m.group(1))
+            if cut := WOULD_CUT.search(line):
+                cuts += [f"{m.group(1)}: {reason}" for reason in cut.group(1).split("; ")]
+    return {"restarting": units, "cuts": cuts}
 
 
 def refresh() -> dict:
@@ -66,18 +96,8 @@ def refresh() -> dict:
     does not see them. The restart is forced (`--force`): the owner pressed the button, so
     work in flight that holds a tick's restart is cut, and git_sync's line names it.
     """
-    override = shlex.split(os.environ.get("HAI_STACK_REFRESH_CLI", ""))
-    base = Path(__file__).resolve().parent.parent.parent.parent
-    argv = override or [str(base / SYNC_PYTHON), str(base / SYNC_SCRIPT)]
-    try:
-        done = subprocess.run(  # noqa: S603
-            [*argv, "--restart-only", "--dry-run"], capture_output=True, text=True,
-            timeout=SYNC_TIMEOUT_S, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise StackError(f"git_sync's check did not run: {exc}") from exc
-    if done.returncode != 0:
-        raise StackError(f"git_sync's check failed: {done.stderr.strip()[-300:]}")
-    units = [m.group(1) for line in done.stdout.splitlines() if (m := WOULD_RESTART.match(line))]
+    argv, override = _sync_argv()
+    units = check()["restarting"]
     if not units:
         return {"restarting": []}
     if override:

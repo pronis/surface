@@ -871,7 +871,7 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
             if out.exists() and out.read_text():
                 break
             await asyncio.sleep(0.05)
-        assert json.loads(out.read_text()) == ["--restart-only"]
+        assert json.loads(out.read_text()) == ["--restart-only", "--force"]
 
 
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):

@@ -63,7 +63,8 @@ def refresh() -> dict:
     transient unit after a pause, since restarting `hai-surface` would kill a child
     of this process. The page reloads itself after the answer, which is all a
     change under `cockpit/` needs. Uncommitted edits are not seen, as git_sync
-    does not see them.
+    does not see them. The restart is forced (`--force`): the owner pressed the button, so
+    work in flight that holds a tick's restart is cut, and git_sync's line names it.
     """
     override = shlex.split(os.environ.get("HAI_STACK_REFRESH_CLI", ""))
     base = Path(__file__).resolve().parent.parent.parent.parent
@@ -80,10 +81,10 @@ def refresh() -> dict:
     if not units:
         return {"restarting": []}
     if override:
-        launch = [*argv, "--restart-only"]
+        launch = [*argv, "--restart-only", "--force"]
     elif shutil.which("systemd-run"):
         launch = ["systemd-run", "--user", "--collect", "--quiet", "--unit=hai-stack-refresh",
-                  "sh", "-c", f"sleep {PAUSE_S}; exec \"$@\" --restart-only", "sh", *argv]
+                  "sh", "-c", f"sleep {PAUSE_S}; exec \"$@\" --restart-only --force", "sh", *argv]
     else:
         raise StackError("systemd-run is missing: restart the units yourself")
     try:

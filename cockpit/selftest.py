@@ -366,6 +366,8 @@ shutdown_frames: list[dict] = []
 dnd_frames: list[dict] = []
 # Every {type:"stack.down"} the page sent: the header's "Shut down HAI OS" button.
 stack_frames: list[dict] = []
+# What the fake gateway answers `stack.check` with: the work a forced restart would cut.
+STACK_CUTS: list[str] = []
 SHUTDOWN_BUSY = "hai-claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -931,11 +933,15 @@ MORNING_HELD = threading.Event()
 #: Set once the setup leg's installer tab has finished: the re-check the page
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
+#: With SETUP_FINISHED: the companions step answered "none" while an app is absent.
+SETUP_NONE_TICKED = threading.Event()
 
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
 # leg reads to prove stopping the microphone sent the transcript as a turn
 # rather than leaving it in the compose box.
 chat_frames: list[dict] = []
+# Every {type:"chat.regenerate"} frame, for the regenerate leg.
+regen_frames: list[dict] = []
 #: What the fake gateway's /matrix socket says when Messages is off.
 MATRIX_OFF_REASON = "Messages is not set up on this box."
 #: What the fake /matrix socket answers `bridges.list` with: one connected, one that
@@ -1062,7 +1068,8 @@ def researching_frame(on: bool) -> bytes:
     return json.dumps(Translator("thread-selftest").flag("researching", on)[0]).encode()
 
 
-TALK_THREAD = """[...document.querySelectorAll('#transcript > *')].map(n =>
+# The answer buttons (compose.js) are controls, not thread: the regenerate leg grades them.
+TALK_THREAD = """[...document.querySelectorAll('#transcript > :not(.msg-actions)')].map(n =>
   n.classList.contains('msg-tool')
     ? {tool: n.querySelector('.msg-tool-name').textContent,
        args: n.querySelector('.msg-tool-args').textContent,
@@ -1324,6 +1331,9 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            if message.get("type") == "chat.regenerate":
+                regen_frames.append(message)
+                continue
             if message.get("type") == "chat.stop":
                 # Mirrors Gateway._close_stopped on the reply the reload left open.
                 for ev in [event(AG.CUSTOM, translator.session_id, name="talk.stopped",
@@ -1583,6 +1593,11 @@ class Handler(BaseHTTPRequestHandler):
                     reply = {"type": "CUSTOM", "name": "tailnet.read", "value": TAILNET_VIEW}
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "stack.check":
+                reply = {"type": "CUSTOM", "name": "stack.check",
+                         "value": {"restarting": ["hai-surface"], "cuts": list(STACK_CUTS)}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") in ("stack.down", "stack.refresh"):
                 stack_frames.append(message)
                 continue
@@ -1598,6 +1613,14 @@ class Handler(BaseHTTPRequestHandler):
                 if SETUP_FINISHED.is_set():
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
+                    if SETUP_NONE_TICKED.is_set():
+                        view["steps"] = [*view["steps"], {
+                            "id": "companions", "label": "companion apps", "ok": True,
+                            "missing": [], "detail": "none ticked", "blocking": False,
+                            "fix": None, "chosen": [],
+                            "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
+                                         "why": "the vault editor", "chosen": False,
+                                         "installed": False, "needs_sudo": False}]}]
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -7265,6 +7288,32 @@ def main() -> int:
         failed = stop_leg()
         if failed is not None:
             return failed
+        def regenerate_leg():
+            # Two finished exchanges: Copy under each answer, Regenerate only under the last,
+            # and pressing it asks the last question again with the context before it.
+            thread = [{"id": "rq1", "role": "user", "content": "first question"},
+                      {"id": "ra1", "role": "assistant", "content": "first answer"},
+                      {"id": "rq2", "role": "user", "content": "second question"},
+                      {"id": "ra2", "role": "assistant", "content": "second answer"}]
+            for ev in [*Translator("thread-selftest").flag("chat_turn", False),
+                       event(AG.MESSAGES_SNAPSHOT, "thread-selftest", messages=thread)]:
+                send_frame(PAGE_SOCKET[0], json.dumps(ev).encode(), mask=False)
+            rows = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#transcript > *')].map(n =>"
+                " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
+                lambda r: r.count("Copy") + r.count("CopyRegenerate") == 2, 5)
+            if rows != ["msg", "msg", "Copy", "msg", "msg", "CopyRegenerate"]:
+                return fail(f"the answer buttons are not Copy under each answer, Regenerate under the last: {rows}")
+            known = len(regen_frames)
+            cdp.evaluate("document.querySelector('#transcript .msg-regen').click()")
+            sent = until(lambda: regen_frames[known:], bool, 5)
+            said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
+            if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
+                return fail(f"Regenerate did not ask the last question again with its context: {said}")
+            print("ok regen     Copy under each answer, Regenerate under the last asks it again", flush=True)
+        failed = regenerate_leg()
+        if failed is not None:
+            return failed
         def talk_view_leg():
             def live(*frames):
                 for frame in frames:
@@ -8213,6 +8262,30 @@ def main() -> int:
                     return fail(f"a finished install run was not confirmed on the card: {card}")
                 print("ok setup     the installer's tab finishing re-checks and confirms",
                       flush=True)
+                # The companions tab ending with nothing ticked (an earlier "none") offers
+                # the picker again instead of a bare "finished", and its save sends the tick.
+                SETUP_FINISHED.set()
+                SETUP_NONE_TICKED.set()
+                del setup_companions_frames[:]
+                cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:terminal-done',"
+                             " {detail: {key: 'companions'}}))")
+                picker = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('setup');"
+                    " const t = s.querySelector('[data-companion=obsidian]');"
+                    " return {hidden: s.hidden, text: s.textContent, tick: !!t && t.checkVisibility()}; })()"),
+                    lambda v: v["tick"], 5)
+                SETUP_FINISHED.clear()
+                SETUP_NONE_TICKED.clear()
+                if not picker or picker["hidden"] or not picker["tick"] \
+                        or "companions.sh had nothing ticked" not in picker["text"]:
+                    return fail(f"the companions tab ending with nothing ticked offered no picker: {picker}")
+                cdp.evaluate("document.querySelector('#setup [data-companion=obsidian]').click();"
+                             "document.querySelector('#setup .setup-save').click()")
+                asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
+                if asked != [{"type": "setup.companions", "ids": ["obsidian"]}]:
+                    return fail(f"the reopened picker did not save the tick: {asked}")
+                print("ok setup     companions tab with nothing ticked reopens the picker",
+                      flush=True)
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
                       f"an image paste sent {pasted - pastes_before} paste_image "
                       f"frame(s), stop armed then ended {first_tab}, "
@@ -9119,6 +9192,21 @@ def main() -> int:
                      "document.getElementById('confirm-ok').click()")
         if until(lambda: stack_frames, lambda v: v, 5) != [{"type": "stack.down"}]:
             return fail(f"confirming shut down sent {stack_frames}")
+        # The restart button forces past work in flight, so it turns amber and names that work
+        # while the gateway's check says a press would cut some, and goes back once it would not.
+        refresh_look = ("(() => { const b = document.getElementById('head-refresh');"
+                        " return {cuts: b.classList.contains('cuts'),"
+                        " title: b.title || b.dataset.tip || ''}; })()")
+        STACK_CUTS[:] = ["hai-surface: a research run is live"]
+        cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        look = until(lambda: cdp.evaluate(refresh_look), lambda v: v["cuts"], 5)
+        if not look["cuts"] or "cuts off: hai-surface: a research run is live" not in look["title"]:
+            return fail(f"restart button did not warn what it would cut: {look}")
+        STACK_CUTS.clear()
+        cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        look = until(lambda: cdp.evaluate(refresh_look), lambda v: not v["cuts"], 5)
+        if look["cuts"] or "cuts off" in look["title"]:
+            return fail(f"restart button kept its warning with nothing to cut: {look}")
         # Restart what changed sends at once, with no dialog: nothing is lost by it.
         # The fake gateway never answers, so the page is not reloaded under the legs after.
         stack_frames.clear()

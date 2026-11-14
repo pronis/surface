@@ -32,6 +32,10 @@ export function renderSetup() {
   model.setupShort = short;
   // A box found on the USB link whose API key was never pasted: the card offers the field.
   const unkeyed = state && !state.error ? (state.boxes || []).filter((b) => !b.keyed) : [];
+  // The companions tab just ended: the picker is offered again even when the
+  // step is answered, or a box once answered "none" can never tick an app.
+  const companionsStep = state && !state.error ? (state.steps || []).find((s) => s.id === "companions") : null;
+  const pickCompanions = model.setupPickCompanions && companionsStep?.options?.some((o) => !o.installed);
   const signature = setupSignature(short, unkeyed);
   // The *Messages* answer just stored (setup.messages). Own is installed by
   // install.sh, which reads the stored answer: start it the way "Run setup"
@@ -54,14 +58,18 @@ export function renderSetup() {
   }
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
-    model.setupDone = short.length ? "install.sh finished — the steps above are still short"
-      : "install.sh finished — every step checks out";
+    const ran = model.setupRan || "install.sh";
+    model.setupDone = pickCompanions ? "companions.sh had nothing ticked: tick the apps to install, then Save and install"
+      : model.setupPickCompanions ? "companions.sh had nothing ticked, and every companion app is already installed"
+      : short.length ? `${ran} finished — the steps above are still short`
+      : `${ran} finished — every step checks out`;
+    if (!pickCompanions) model.setupPickCompanions = false;
   } else if (state?.applied && !short.length) {
     model.setupDone = `added ${state.applied.applied.join(", ")} · gateway ${state.applied.gateway} — every step checks out`;
     delete state.applied; // said once: a dismiss must not bring it back
   }
   const done = model.setupDone === "pending" ? null : model.setupDone;
-  if (!short.length && done) {
+  if (!short.length && done && !pickCompanions) {
     // Nothing left to fix: the card says so once, and goes when dismissed.
     el.setup.hidden = false;
     el.setup.className = "setup ok";
@@ -87,7 +95,8 @@ export function renderSetup() {
   // card exists for the box that is short, which is the box that needs it —
   // and stays gone for a short box the owner already dismissed, until the
   // steps that are short actually change (see model.setupDismissed above).
-  el.setup.hidden = (!short.length && !unkeyed.length) || signature === model.setupDismissed;
+  el.setup.hidden = (!short.length && !unkeyed.length && !pickCompanions)
+    || (!pickCompanions && signature === model.setupDismissed);
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
@@ -96,7 +105,7 @@ export function renderSetup() {
   const dismiss = node("button", "setup-dismiss", "×");
   dismiss.type = "button";
   dismiss.title = "Dismiss until the setup steps that are short change";
-  dismiss.onclick = () => { model.setupDismissed = signature; renderSetup(); };
+  dismiss.onclick = () => { model.setupDismissed = signature; model.setupPickCompanions = false; renderSetup(); };
   head.append(dismiss);
   el.setup.append(head);
   const chips = node("div", "setup-chips");
@@ -209,10 +218,12 @@ export function renderSetup() {
   // Companion apps: asked until answered once, then short only for a ticked
   // app that is not installed. Only absent apps are rows: one already on the
   // box has nothing to install, and offering it reads as a reinstall.
-  const companions = short.find((s) => s.id === "companions" && s.options?.length);
+  const companions = short.find((s) => s.id === "companions" && s.options?.length)
+    || (pickCompanions ? companionsStep : null);
   if (companions) {
     const picked = model.setupCompanions;
     if (!model.setupCompanionsSeeded) {
+      picked.clear();
       for (const id of companions.chosen || []) picked.add(id);
       model.setupCompanionsSeeded = true;
     }
@@ -239,6 +250,7 @@ export function renderSetup() {
     save.onclick = () => {
       if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
         save.disabled = true;
+        model.setupPickCompanions = false;
         model.setupNote = "saving…";
         noteLine.textContent = model.setupNote;
       }
@@ -299,5 +311,12 @@ export function renderSetup() {
 // owner should not have to press "check again" to learn whether it worked.
 document.addEventListener("hai:terminal-done", (e) => {
   if (e.detail.key !== "install" && e.detail.key !== "companions") return;
+  model.setupRan = e.detail.key === "companions" ? "companions.sh" : "install.sh";
+  // A run with nothing ticked did nothing: offer the picker instead of a bare "done".
+  const step = model.setup?.steps?.find((s) => s.id === "companions");
+  if (e.detail.key === "companions" && !step?.chosen?.length) {
+    model.setupPickCompanions = true;
+    model.setupCompanionsSeeded = false; // re-read the stored ticks into the picker
+  }
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });

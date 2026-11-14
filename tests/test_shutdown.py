@@ -54,6 +54,26 @@ def test_working_waiting_and_drawing_keep_the_box_up():
     assert shutdown.busy(listed, now) == ["hai-claude-1", "hai-claude-2", "hai-shell-1"]
 
 
+def test_a_waiting_tab_stops_holding_after_the_wait_limit(tmp_path):
+    now = 1000.0
+    listed = [("hai-claude-1", "waiting", None)]
+    waited: dict[str, float] = {}
+    assert shutdown.busy(listed, now, waited=waited, wait_limit_s=3600) == ["hai-claude-1"]
+    assert waited == {"hai-claude-1": now}
+    assert shutdown.busy(listed, now + 3599, waited=waited, wait_limit_s=3600) == ["hai-claude-1"]
+    assert shutdown.busy(listed, now + 3600, waited=waited, wait_limit_s=3600) == []
+    # Background work under that tab still holds: only the wait itself expires.
+    assert shutdown.busy(listed, now + 3600, ["hai-claude-1"], waited, 3600) == ["hai-claude-1"]
+    # Answered, then a new prompt: its hour starts again.
+    assert shutdown.busy([("hai-claude-1", "working", now + 3601)], now + 3601, waited=waited, wait_limit_s=3600)
+    assert waited == {}
+    assert shutdown.busy(listed, now + 3700, waited=waited, wait_limit_s=3600) == ["hai-claude-1"]
+    # The limit is a setting in local.env, 60 minutes unless set.
+    assert shutdown.idle_minutes(key=shutdown.WAIT_KEY, default=shutdown.DEFAULT_WAIT_MINUTES) == 60
+    (tmp_path / "local.env").write_text("HAI_SHUTDOWN_WAITING_MINUTES=90\n")
+    assert shutdown.idle_minutes(key=shutdown.WAIT_KEY, default=shutdown.DEFAULT_WAIT_MINUTES) == 90
+
+
 def test_background_work_keeps_a_done_terminal_up():
     now = 1000.0
     listed = [("hai-claude-1", "done", now - 600), ("hai-claude-2", "done", now - 600)]
@@ -235,7 +255,7 @@ def test_the_scheduled_time_goes_through_the_idle_holds_then_the_tiiny_then_powe
     monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
     monkeypatch.setattr(shutdown, "POWEROFF", ("sh", "-c", "echo poweroff"))
     watch = shutdown.Watch()
-    monkeypatch.setattr(shutdown, "idle_minutes", lambda *_: 0.0001)  # 6 ms of quiet
+    monkeypatch.setattr(shutdown, "idle_minutes", lambda *_, **__: 0.0001)  # 6 ms of quiet
     caplog.set_level(logging.INFO)
 
     async def go():
@@ -333,3 +353,30 @@ async def test_what_holds_the_poweroff_is_logged_and_readable_outside(monkeypatc
     task.cancel()
     assert shutdown.now_state()["held"] == []
     assert any("nothing holds it" in r.getMessage() for r in caplog.records)
+
+
+async def test_an_unanswered_prompt_holds_the_poweroff_only_for_the_wait_limit(tmp_path, monkeypatch, caplog):
+    """2026-11-13: a permission prompt nobody saw kept the 20:00 shutdown waiting until
+    22:29. The owner's call (2026-11-14): a waiting tab gives up after an hour, a setting."""
+    (tmp_path / "local.env").write_text("HAI_SHUTDOWN_WAITING_MINUTES=0.005\n")  # 0.3 s
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions", lambda: [("hai-claude-1", "waiting", None)])
+    monkeypatch.setattr(shutdown.desk_idle.Desk, "in_use", lambda self: False)
+
+    async def off():
+        return []
+
+    monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
+    caplog.set_level(logging.INFO, logger=shutdown.__name__)
+    watch = shutdown.Watch()
+    task = asyncio.create_task(shutdown.run(watch))
+    watch.arm(time.time(), 0.1 / 60)  # 0.1 s of quiet
+    await asyncio.sleep(0.15)
+    assert watch.busy == ["hai-claude-1"] and not (tmp_path / "poweroff").exists()
+    for _ in range(100):
+        if (tmp_path / "poweroff").exists():
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    assert (tmp_path / "poweroff").read_text() == "off\n"
+    assert any(r.getMessage() == "shutdown: hai-claude-1 waited 0.005 min on the owner and no longer holds it"
+               for r in caplog.records)

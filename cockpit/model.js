@@ -30,7 +30,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeSend: $("compose-send"), composeStopResearch: $("compose-stop-research"), researchStop: $("research-stop"),
-  composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), headMic: $("head-mic"), headEdit: $("head-edit"),
+  composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), composeWake: $("compose-wake"), headMic: $("head-mic"), headEdit: $("head-edit"),
   headTheme: $("head-theme"), modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   timeAt: $("time-at"), timeWake: $("time-wake"), timeNote: $("time-note"),

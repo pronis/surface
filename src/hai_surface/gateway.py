@@ -85,6 +85,9 @@ CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
+# The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
+# woken recording. hai-voice/web/wake.js offers the same seconds (QUIET_CHOICES).
+WAKE_QUIET_CHOICES = (0, 2, 3, 4, 6, 8)
 ChatRunner = Callable[..., AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
 
@@ -249,6 +252,9 @@ class Gateway:
         # "box" sends the microphone's utterance to the owner's box for its transcript;
         # "" (the default) keeps the local transcribers. Kept beside the speak switch.
         self._stt = self._saved_pick(key="stt")
+        # Seconds of quiet that end a recording "hey jarvis" started, as text ("4"); ""
+        # (the default, so on every box until someone picks) leaves the wake word off.
+        self._wake = self._saved_pick(key="wake")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
@@ -588,6 +594,18 @@ class Gateway:
             raise ValueError("voice.set takes on: true or false")
         self._voice = "" if on else "off"
         choices.write_pick("header", self._voice, key="voice")
+        return await models_area.model_menu(self)
+
+    async def set_wake(self, client: _Client, message: dict) -> dict:
+        """The compose box's "hey jarvis" control: off, or the seconds of quiet that end a
+        woken recording, answered with the menu. The page does the listening (D.135)."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch the wake word")
+        quiet = message.get("quiet_s")
+        if quiet not in WAKE_QUIET_CHOICES:
+            raise ValueError(f"wake.set takes quiet_s: one of {WAKE_QUIET_CHOICES}")
+        self._wake = str(quiet) if quiet else ""
+        choices.write_pick("header", self._wake, key="wake")
         return await models_area.model_menu(self)
 
     async def set_stt(self, client: _Client, message: dict) -> dict:

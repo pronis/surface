@@ -903,6 +903,12 @@ button[disabled] { cursor: default; opacity: .5; }
 /* The agent / one-completion switch: pressed (teal) is agent, the mode with tools. */
 .compose .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .compose .chat-mode { white-space: nowrap; }
+/* The "hey jarvis" control is a select dressed as its neighbours; teal while it listens. */
+.compose select.chat-mode {
+  font: inherit; font-size: var(--fs-2); padding: 4px 8px; border-radius: var(--r-s); cursor: pointer;
+  border: 1px solid var(--hair); background: var(--layer-3); color: var(--ink); align-self: flex-end;
+}
+.compose select.chat-mode[data-state="armed"], .compose select.chat-mode[data-state="awake"] { border-color: rgba(var(--teal), .6); }
 .compose .research-deep { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--dim); }
 .compose .chat-mode:disabled { opacity: .55; cursor: default; }
 /* Talk's box is one framed control: the field, growing with what is typed (compose.js), over a

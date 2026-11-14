@@ -23,4 +23,5 @@ With the setting on, saying "hey jarvis" presses that device's microphone button
 
 ## State
 
-- 2026-11-14: D.135 written, chunk 1 building.
+- 2026-11-14: D.135 written (hai-os 857e404), plan committed (330a5b1). Chunk 1: WebAssembly built from sherpa-onnx 7802295 (wasm 12.8 MB, data 5.3 MB), `wake.js`, `wake-worker.js`, `build.sh`, `check.py` written in `hai-voice/web/`, uncommitted, check running. Chunk 2: gateway `set_wake`, `wake.set`, menu `voice.wake` and a test done in the worktree `hai-os/.claude/worktrees/surface-wake` (branch `wake-word`), uncommitted; the page side not started.
+- 2026-11-14 later: chunk 1 done and pushed (hai-voice 891458a, 8d3215a, 87bd8be): `web/check.py` in headless Chrome, 3 of 4 voices woke once (bf_emma missed), release 0.5 to 0.7 s before last word + 4 s, 0 near-miss wakes; the check is `check.py`, not the `check.mjs` named above. Chunk 2 merged (d22ac1f, merge 66ebf62); the live page check on the running cockpit is next. Chunk 3 written by a Sonnet subagent on EvolveJarvis branch `wake-word` (d832801e, worktree `.claude/worktrees/ej-wake`): vitest 509 passed, build passes, headless chat page woke at 5.5 s and released at 11.8 s; to review and merge into `evolve`.

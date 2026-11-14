@@ -26,7 +26,9 @@
    messaging, seen, last_at}], people:[str], draft_enabled}
    Message text comes from strangers — textContent only, never innerHTML. */
 
-const $ = (id) => document.getElementById(id);
+import { copyText } from "./model.js";
+
+const $= (id) => document.getElementById(id);
 
 const node = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -71,32 +73,8 @@ function ask(message) {
   if (!send(message)) note("Not connected to the gateway — try again once the dot is green.");
 }
 
-/* The clipboard, inside the click that asked for it: the async API first, a
-   hidden textarea and execCommand where it is missing or refused. */
-function fallbackCopy(text) {
-  const area = node("textarea");
-  area.value = text;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  area.style.pointerEvents = "none";
-  document.body.append(area);
-  area.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { ok = false; }
-  area.remove();
-  return ok;
-}
-
 function copy(text) {
-  const failed = () => note("The reply could not be copied: select it under Handled and copy it by hand.");
-  try {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => { if (!fallbackCopy(text)) failed(); });
-      return;
-    }
-  } catch { /* fall through to the textarea */ }
-  if (!fallbackCopy(text)) failed();
+  copyText(text, () => note("The reply could not be copied: select it under Handled and copy it by hand."));
 }
 
 function openApp(thread) {

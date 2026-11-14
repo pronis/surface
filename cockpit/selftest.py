@@ -6154,7 +6154,7 @@ def main() -> int:
         # its step (state.py drop_narration): live, every row sits above the answer and the
         # history keeps the answer only. An older talk's snapshot still cuts on a row's `at`.
         cut = cdp.evaluate("""import('./compose.js').then((c) => {
-          const shape = (nodes) => nodes.map(n => n.classList.contains('msg-tool')
+          const shape = (nodes) => nodes.filter(n => !n.classList.contains('msg-actions')).map(n => n.classList.contains('msg-tool')
             ? 'tool:' + n.querySelector('.msg-tool-name').textContent
             : (getComputedStyle(n).display === 'none' ? 'hidden:' : 'text:') + n.textContent);
           const t = document.getElementById('transcript'), before = t.children.length;
@@ -7290,6 +7290,7 @@ def main() -> int:
         if failed is not None:
             return failed
         def regenerate_leg():
+            from hai_surface.agui import event as snapshot_event  # main() rebinds `event`
             # Two finished exchanges: Copy under each answer, Regenerate only under the last,
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},
@@ -7297,7 +7298,7 @@ def main() -> int:
                       {"id": "rq2", "role": "user", "content": "second question"},
                       {"id": "ra2", "role": "assistant", "content": "second answer"}]
             for ev in [*Translator("thread-selftest").flag("chat_turn", False),
-                       event(AG.MESSAGES_SNAPSHOT, "thread-selftest", messages=thread)]:
+                       snapshot_event(AG.MESSAGES_SNAPSHOT, "thread-selftest", messages=thread)]:
                 send_frame(PAGE_SOCKET[0], json.dumps(ev).encode(), mask=False)
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
@@ -8523,6 +8524,29 @@ def main() -> int:
                 if not row or ["omp-cloud", False] not in row:
                     return fail(f"turning omp-cloud on gave it no button: {row}")
                 cdp.evaluate("document.querySelector('.runner-card-close').click()")
+                # The "+" form switches the variants too, after the custom command's fields,
+                # and stays open across the row rebuild each switch causes.
+                form_js = ("(() => { const f = document.querySelector('#terminal-launchers .term-add');"
+                           " return f && {buttons: [...f.querySelectorAll('button')].map(b => b.textContent),"
+                           " plusHidden: document.getElementById('terminal-add-custom').hidden}; })()")
+                cdp.evaluate("document.getElementById('terminal-add-custom').click()")
+                form = until(lambda js=form_js: cdp.evaluate(js), bool, 5)
+                if form != {"buttons": ["add", "cancel", "hide omp-cloud", "show omp-hai"], "plusHidden": True}:
+                    return fail(f"the + form does not list the variants after its fields: {form}")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
+                             ".find(b => b.textContent === 'show omp-hai').click()")
+                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-hai", False] in v, 5)
+                form = cdp.evaluate(form_js)
+                if not row or ["omp-hai", False] not in row or not form \
+                        or "hide omp-hai" not in form["buttons"] or not form["plusHidden"]:
+                    return fail(f"the + form's show gave omp-hai no button or closed the form: {row} {form}")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
+                             ".find(b => b.textContent === 'hide omp-hai').click()")
+                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-hai", False] not in v, 5)
+                if ["omp-hai", False] in row:
+                    return fail(f"the + form's hide left omp-hai's button: {row}")
+                cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
+                             ".find(b => b.textContent === 'cancel').click()")
                 # Back to the resumed tab: the refused omp tab has no session to save.
                 cdp.evaluate("window.__tabBeforeOmp.click()")
                 # Save, left of stop, marks the conversation in the shown tab; the

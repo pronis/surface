@@ -106,6 +106,34 @@ export function node(tag, cls, txt) {
   return n;
 }
 
+/* The clipboard, inside the click that asked for it: the async API first, a
+   hidden textarea and execCommand where it is missing or refused. `failed` runs
+   when neither copied. */
+function fallbackCopy(text) {
+  const area = node("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  area.style.pointerEvents = "none";
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+
+export function copyText(text, failed) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => { if (!fallbackCopy(text)) failed(); });
+      return;
+    }
+  } catch { /* fall through to the textarea */ }
+  if (!fallbackCopy(text)) failed();
+}
+
 /** JSON Patch (RFC 6902) add/replace/remove — the subset STATE_DELTA carries. */
 export function applyPatch(target, patch) {
   for (const op of patch || []) {

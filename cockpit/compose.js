@@ -1,6 +1,6 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
-import { el, model, node } from "./model.js";
+import { copyText, el, model, node } from "./model.js";
 import { renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
 
@@ -35,6 +35,40 @@ export function saidSoFar(id) {
 export function talkReplyClosed(id) {
   if (openReply === msgNodes.get(id)) openReply = null;
   thoughtDone();
+  const bubble = msgNodes.get(id);
+  if (bubble?.classList.contains("msg-assistant")) answerActions(bubble, said.get(id) ?? "", el.transcript);
+}
+
+/** Under a finished answer: Copy, and on the live thread's last answer, Regenerate. The row is
+    beside the bubble, never in it: the history reads the bubble's text. */
+function answerActions(bubble, text, box) {
+  if (!text) return;
+  const row = node("div", "msg-actions");
+  const copied = node("button", "msg-action", "Copy");
+  copied.type = "button";
+  copied.title = "Copy this answer's text";
+  copied.onclick = () => {
+    copyText(text, () => { copied.textContent = "Not copied"; });
+    copied.textContent = "Copied";
+    setTimeout(() => { copied.textContent = "Copy"; }, 1500);
+  };
+  row.append(copied);
+  if (box === el.transcript) {
+    for (const old of box.querySelectorAll(".msg-regen")) old.remove();
+    const again = node("button", "msg-action msg-regen", "Regenerate");
+    again.type = "button";
+    again.title = "Ask the last question again; this answer is replaced";
+    again.onclick = regenerate;
+    row.append(again);
+  }
+  bubble.after(row);
+}
+
+function regenerate() {
+  if (model.state.chat_turn || model.viewing || !link.isOpen()) return;
+  const last = model.chatMessages.findLastIndex((m) => m.role === "user");
+  if (last < 0) return;
+  link.send({ type: "chat.regenerate", messages: model.chatMessages.slice(0, last + 1) });
 }
 
 /** The owner cut this turn: its bubble says so (style.css) and its running tools with it. */
@@ -181,6 +215,7 @@ export function drawThread(box, messages) {
       openId = m.id;
     }
     if (m.stopped) bubble.classList.add("stopped", "ended");
+    if (m.role === "assistant" && !m.open) answerActions(bubble, text, box);
   }
 }
 

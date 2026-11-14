@@ -892,6 +892,10 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-assistant > :first-child { margin-top: 0; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }
+/* Copy and Regenerate under a finished answer (compose.js): quiet until hovered. */
+.msg-actions { align-self: flex-start; display: flex; gap: 6px; margin-top: -6px; }
+.msg-action { padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); background: none; border-color: transparent; }
+.msg-action:hover { color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever
@@ -1462,6 +1466,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 }
 .term-add input::placeholder { color: var(--dim); }
 .term-add input:focus-visible { outline: none; border-color: var(--accent); }
+.term-add button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 /* The directory row reads as a location, not a second set of actions: the path
    itself is text, the hops beside it are quieter than a launcher. */
 .launchers.dirs { align-items: baseline; }

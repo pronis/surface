@@ -1454,7 +1454,7 @@ def test_no_kind_is_cockpit_only_unpinned():
 
 
 # The owner's page and his phone (`TALK`): still closed to every agent's token.
-TALK_KINDS = ("approval", "chat", "chat.stop", "talk.delete", "talk.list", "talk.new", "talk.open")
+TALK_KINDS = ("approval", "chat", "chat.regenerate", "chat.stop", "talk.delete", "talk.list", "talk.new", "talk.open")
 
 
 def test_the_talk_kinds_are_pinned():

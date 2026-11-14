@@ -49,6 +49,29 @@ async def on_chat(
         client.turn.add_done_callback(gw._brief_tasks.discard)
 
 
+@handles("chat.regenerate", principal=TALK)
+async def on_chat_regenerate(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """Ask the last question again: the thread goes back to before it, and the page's
+    `messages` (its context, ending on that question, as for `chat`) are asked again, so
+    the question is said once and the answer it had is gone."""
+    asked = [i for i, m in enumerate(gw.state.messages) if m.get("role") == "user"]
+    history = message.get("messages") or []
+    busy = gw.state.replying() or gw._turn is not None
+    if busy or not asked or not history or history[-1].get("role") != "user":
+        error = "a reply is still coming; ask once it ends" if busy else "nothing asked yet"
+        await connection.send(json.dumps(gw.stamp(event(
+            AG.CUSTOM, gw.translator.session_id, name="refused",
+            value={"type": "chat.regenerate", "error": error},
+        ))))
+        return
+    gw.state.replace_messages(gw.state.messages[:asked[-1]])
+    await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
+                         messages=list(gw.state.messages))])
+    await on_chat(gw, connection, client, {"type": "chat", "messages": history})
+
+
 @handles("chat.stop", principal=TALK)
 async def on_chat_stop(
     gw, connection: ServerConnection, client: _Client, message: dict

@@ -6,7 +6,9 @@ timer that lived there would die with it.
 
 A terminal is busy when its agent says it is `working`, when it is `waiting`
 on the owner (a permission prompt, a question: the owner would come back to
-that, not to a dark screen), when its agent has work left running after its
+that, not to a dark screen) for at most `HAI_SHUTDOWN_WAITING_MINUTES` (default 60)
+of the armed watch, after which the box powers off and the prompt waits for the
+morning, when its agent has work left running after its
 turn ended (`terminal.background_sessions`: a subagent between its start and
 stop hooks, or a background command under the agent while it spends CPU, since a
 server left under an agent would otherwise hold the box up for good; a subagent
@@ -17,8 +19,8 @@ restarts on every busy reading, and the box powers off once it has run for the
 armed number of minutes. Someone using the desktop holds it too: input within
 `desk_idle.IDLE_S` on the compositor's idle clock, a Moonlight stream's included.
 
-The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` in the composition root's
-`local.env`, re-read at every arm so an edit needs no restart. That one line is
+The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` and `HAI_SHUTDOWN_WAITING_MINUTES`
+in the composition root's `local.env`, re-read at every arm and every reading so an edit needs no restart. That one line is
 parsed out of the file rather than the file handed to the unit as an
 `EnvironmentFile`: the unit's environment is every terminal's, and the file
 also holds cloud keys.
@@ -51,6 +53,8 @@ logger = logging.getLogger(__name__)
 
 ENV_KEY = "HAI_SHUTDOWN_IDLE_MINUTES"
 DEFAULT_MINUTES = 5.0
+WAIT_KEY = "HAI_SHUTDOWN_WAITING_MINUTES"
+DEFAULT_WAIT_MINUTES = 60.0
 ENV_FILE = Path(__file__).resolve().parents[3] / "local.env"
 ARMED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown.json"
 SCHEDULE_FILE = Path.home() / ".config" / "hai" / "shutdown.json"
@@ -62,21 +66,21 @@ POLL_S = 5.0
 POWEROFF = ("systemctl", "poweroff")
 
 
-def idle_minutes(path: Path | None = None) -> float:
-    """`HAI_SHUTDOWN_IDLE_MINUTES` from `local.env`; the default when absent or not positive."""
+def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = DEFAULT_MINUTES) -> float:
+    """`key` (`HAI_SHUTDOWN_IDLE_MINUTES`) from `local.env`; the default when absent or not positive."""
     try:
         lines = (path or ENV_FILE).read_text(encoding="utf-8").splitlines()
     except OSError:
-        return DEFAULT_MINUTES
+        return default
     for line in lines:
-        key, _, value = line.strip().removeprefix("export ").partition("=")
-        if key.strip() == ENV_KEY:
+        name, _, value = line.strip().removeprefix("export ").partition("=")
+        if name.strip() == key:
             try:
                 minutes = float(value.strip().strip("'\""))
             except ValueError:
-                return DEFAULT_MINUTES
-            return minutes if minutes > 0 else DEFAULT_MINUTES
-    return DEFAULT_MINUTES
+                return default
+            return minutes if minutes > 0 else default
+    return default
 
 
 def schedule(path: Path | None = None) -> dict:
@@ -144,16 +148,30 @@ def wake_ready(path: Path | None = None) -> bool:
 
 
 def busy(
-    listed: Iterable[tuple[str, str, float | None]], now: float, background: Iterable[str] = ()
+    listed: Iterable[tuple[str, str, float | None]],
+    now: float,
+    background: Iterable[str] = (),
+    waited: dict[str, float] | None = None,
+    wait_limit_s: float | None = None,
 ) -> list[str]:
     """The sessions that keep the box up, from `terminal._listed_sessions()` rows
-    plus the `terminal.background_sessions` names."""
+    plus the `terminal.background_sessions` names. `waited` maps a waiting tab to
+    when it was first seen waiting and is kept up to date here; one that has waited
+    `wait_limit_s` stops holding, so an unanswered prompt cannot keep the box up all night."""
     out = list(background)
+    seen: dict[str, float] = {}
     for name, state, activity in listed:
         effective = terminal.effective_state(state, activity, now=now)
+        if effective == "waiting" and waited is not None:
+            seen[name] = waited.get(name, now)
+            if wait_limit_s is not None and now - seen[name] >= wait_limit_s:
+                continue
         drawing = activity is not None and now - activity <= terminal.ACTIVE_WITHIN_S
         if effective in ("working", "waiting") or (drawing and effective != "done"):
             out.append(name)
+    if waited is not None:
+        waited.clear()
+        waited.update(seen)
     return sorted(set(out))
 
 
@@ -167,13 +185,15 @@ class Watch:
         self.busy: list[str] = []
         self.held_since: float | None = None  # when `busy` last changed, for "held for 2 h"
         self.ticks: dict[str, int] = {}  # pane to CPU ticks, `terminal.background_sessions`
+        self.waited: dict[str, float] = {}  # tab to when this watch first saw it waiting
 
     def arm(self, now: float, minutes: float) -> None:
         self.armed_at, self.minutes, self.quiet_since, self.busy = now, minutes, None, []
-        self.held_since = None
+        self.held_since, self.waited = None, {}
 
     def cancel(self) -> None:
         self.armed_at, self.quiet_since, self.busy, self.held_since = None, None, [], None
+        self.waited = {}
 
     def tick(self, now: float, busy_now: list[str]) -> bool:
         """Record one reading; True once the box has been quiet for the armed minutes."""
@@ -284,12 +304,17 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
             continue
         listed = await asyncio.to_thread(terminal._listed_sessions)
         background = await asyncio.to_thread(terminal.background_sessions, now=now, seen=watch.ticks)
-        held = busy(listed, now, background)
+        wait_limit = idle_minutes(key=WAIT_KEY, default=DEFAULT_WAIT_MINUTES)
+        held = busy(listed, now, background, watch.waited, wait_limit * 60)
         if desk.in_use():  # someone at the keyboard, mouse or a Moonlight stream
             held.append("desktop")
         if held != watch.busy:
             # Logged and saved on change only: `--now` and system_status read the file,
             # so the owner and the local model can say what kept the box up.
+            gave_up = sorted(n for n, t in watch.waited.items() if now - t >= wait_limit * 60)
+            if gave_up:
+                logger.info("shutdown: %s waited %s min on the owner and no longer holds it",
+                            ", ".join(gave_up), wait_limit)
             if held:
                 logger.info("shutdown: held by %s", ", ".join(held))
             else:

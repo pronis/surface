@@ -52,6 +52,17 @@ def feed_cache() -> Path | None:
     return Path(runtime) / "hai-surface-feed.json" if runtime else None
 
 
+def drop_narration(reply: dict) -> None:
+    """The text a reply wrote before a tool call is the model narrating its step, not the
+    answer (EvolveJarvis f272c6db, 2026-11-12): a small model there echoed the retrieved
+    context it was handed ("[docs/surface.md, ...]", "[tool_call:system_status]") and,
+    kept in the history, taught itself to do it again. The answer is the text after the
+    last tool call; the tool rows stay, all before it."""
+    reply["content"] = ""
+    for row in reply.get("tools") or []:
+        row["at"] = 0
+
+
 class SurfaceState:
     def __init__(self) -> None:
         self.state: dict = {"avatar": {"mode": "idle"}, "impaired": {}, "activity": {}}
@@ -92,6 +103,7 @@ class SurfaceState:
             # reply is the turn that called them, and they stay on it in the talk file.
             reply = self._open_reply()
             if reply is not None:
+                drop_narration(reply)
                 # `at`: how much of the reply was written when the call began, so the
                 # page draws the text after it below the row, as it happened.
                 row = {"id": ev.get("toolCallId"), "name": ev.get("toolCallName"),

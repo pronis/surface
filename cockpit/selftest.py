@@ -6127,8 +6127,9 @@ def main() -> int:
                 or "extended" not in thread[-2].get("args", "") \
                 or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
             return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
-        # A tool called after the reply began cuts it: the text after the call is drawn under
-        # its row, live and from a snapshot (a row's `at`, state.py), and the history keeps it whole.
+        # A tool called after the reply began drops the text before it, the model narrating
+        # its step (state.py drop_narration): live, every row sits above the answer and the
+        # history keeps the answer only. An older talk's snapshot still cuts on a row's `at`.
         cut = cdp.evaluate("""import('./compose.js').then((c) => {
           const shape = (nodes) => nodes.map(n => n.classList.contains('msg-tool')
             ? 'tool:' + n.querySelector('.msg-tool-name').textContent
@@ -6138,7 +6139,7 @@ def main() -> int:
           c.appendBubble('cut-live', 'Let me look.'); c.toolCallStarted('cut-t1', 'today');
           c.toolCallDone('cut-t1', 'ok'); c.appendBubble('cut-live', ' Found it.');
           c.toolCallStarted('cut-t2', 'today'); c.toolCallDone('cut-t2', 'ok');
-          c.talkReplyClosed('cut-live'); c.msgNodes.get('cut-live').classList.add('ended');
+          c.appendBubble('cut-live', 'Done.'); c.talkReplyClosed('cut-live'); c.msgNodes.get('cut-live').classList.add('ended');
           const added = [...t.children].slice(before), live = shape(added);
           added.forEach(n => n.remove());
           const box = document.createElement('div'); t.append(box);
@@ -6147,10 +6148,10 @@ def main() -> int:
                     {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12}]}]);
           const snap = shape([...box.children]); box.remove();
           return {live, snap, said: c.saidSoFar('cut-live')}; })""")
-        if cut != {"live": ["text:Let me look.", "tool:today", "text:Found it.", "tool:today", "hidden:"],
+        if cut != {"live": ["tool:today", "tool:today", "text:Done."],
                    "snap": ["tool:thinking", "text:Let me look.", "tool:today", "text:Found it."],
-                   "said": "Let me look. Found it."}:
-            return fail(f"a tool called mid-reply does not cut the reply where it ran: {cut}")
+                   "said": "Done."}:
+            return fail(f"a tool called mid-reply keeps the narration before it: {cut}")
         # Text boxes wrap, so none may scroll sideways: at WebKit's fractional zooms a rounded
         # pixel drew a horizontal bar on the compose field.
         sideways = cdp.evaluate("""[...document.querySelectorAll('textarea')]

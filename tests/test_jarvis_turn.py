@@ -165,7 +165,8 @@ async def test_run_hit_leaves_a_local_only_talk_that_a_plain_save_keeps():
     assert (saved["local_only"], saved["agent_id"], saved["source"]) == (True, "ag1", source)
     user, reply = saved["messages"]
     assert (user["role"], user["content"]) == ("user", "@jarvis hi")
-    assert (reply["role"], reply["content"]) == ("assistant", "Hello owner")
+    # "Hello " came before the tool call: narration, not the answer (state.drop_narration).
+    assert (reply["role"], reply["content"]) == ("assistant", "owner")
     assert [(t["name"], t["result"]) for t in reply["tools"]] == [("today", "Thu")]
     talks.save(talk_id, [*saved["messages"], {"id": "u2", "role": "user", "content": "more"}])
     again = talks.load(talk_id)
@@ -187,7 +188,7 @@ async def test_a_continued_hit_appends_to_its_talk_and_reuses_its_agent():
         ("GET", "/v1/managed-agents/ag1"), ("POST", "/v1/managed-agents/ag1/messages")]
     assert json.loads(engine.posted_messages()[0].content)["content"] == "@jarvis and then?"
     assert [m["content"] for m in talks.load(talk_id)["messages"]] == [
-        "@jarvis hi", "Hello owner", "@jarvis and then?", "Hello owner"]
+        "@jarvis hi", "owner", "@jarvis and then?", "owner"]
 
 
 async def test_a_failed_hit_leaves_a_note_and_clears_running():
@@ -220,8 +221,8 @@ async def test_a_local_only_talk_never_reaches_chat_whatever_the_pick(monkeypatc
     assert called == []
     (post,) = engine.posted_messages()
     assert json.loads(post.content)["content"] == "go on"
-    assert gateway.state.messages[-1]["content"] == "Hello owner"
-    assert talks.load(gateway._talk_id)["messages"][-1]["content"] == "Hello owner"
+    assert gateway.state.messages[-1]["content"] == "owner"
+    assert talks.load(gateway._talk_id)["messages"][-1]["content"] == "owner"
 
 
 async def test_a_running_talk_is_not_made_the_live_one():

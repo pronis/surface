@@ -93,6 +93,12 @@ function placeRow(row) {
 export function toolCallStarted(id, name) {
   if (!openReply) return;
   thoughtDone();
+  // The text before a tool call is the model narrating its step, not the answer (state.py
+  // drop_narration): it leaves the bubble and the history, and the row goes above the answer.
+  if (said.get(openId)) {
+    said.set(openId, "");
+    fill(openReply, "");
+  }
   const row = toolRow(name, "", "running", "");
   placeRow(row);
   toolNodes.set(id, row);

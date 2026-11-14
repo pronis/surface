@@ -349,7 +349,26 @@ try {
   <!-- Laid out like Research: past talks on the left (talk.js), the live one
        on the right. -->
   <section class="panel chat" data-surface="talk">
-    <h2>Talk</h2>
+    <h2>Talk
+      <!-- How the chat runs, beside the panel's name so the box below keeps one line for Talk and Send. -->
+      <span class="chat-switches">
+        <button id="compose-mode" type="button" class="chat-mode" aria-pressed="true" data-mode="agent"
+                title="How the chat runs">agent</button>
+        <button id="compose-think" type="button" class="chat-mode" aria-pressed="false"
+                title="Let the local model think before it answers">think</button>
+        <button id="compose-voice" type="button" class="chat-mode" aria-pressed="true"
+                title="Read replies aloud">speak</button>
+        <select id="compose-wake" class="chat-mode" aria-label="Say hey jarvis to start the microphone"
+                title="Say &quot;hey jarvis&quot; to start the microphone; it sends after this many seconds of quiet">
+          <option value="0">hey jarvis: off</option>
+          <option value="2">hey jarvis: 2 s</option>
+          <option value="3">hey jarvis: 3 s</option>
+          <option value="4">hey jarvis: 4 s</option>
+          <option value="6">hey jarvis: 6 s</option>
+          <option value="8">hey jarvis: 8 s</option>
+        </select>
+        </span>
+    </h2>
     <div class="talk-body">
       <div class="talk-side">
         <button id="talk-new" type="button">New talk</button>
@@ -362,21 +381,6 @@ try {
         <form id="compose-form" class="compose">
           <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
           <div class="compose-bar">
-            <button id="compose-mode" type="button" class="chat-mode" aria-pressed="true" data-mode="agent"
-                    title="How the chat runs">agent</button>
-            <button id="compose-think" type="button" class="chat-mode" aria-pressed="false"
-                    title="Let the local model think before it answers">think</button>
-            <button id="compose-voice" type="button" class="chat-mode" aria-pressed="true"
-                    title="Read replies aloud">speak</button>
-            <select id="compose-wake" class="chat-mode" aria-label="Say hey jarvis to start the microphone"
-                    title="Say &quot;hey jarvis&quot; to start the microphone; it sends after this many seconds of quiet">
-              <option value="0">hey jarvis: off</option>
-              <option value="2">hey jarvis: 2 s</option>
-              <option value="3">hey jarvis: 3 s</option>
-              <option value="4">hey jarvis: 4 s</option>
-              <option value="6">hey jarvis: 6 s</option>
-              <option value="8">hey jarvis: 8 s</option>
-            </select>
             <span class="compose-actions">
               <button id="compose-mic" type="button" class="mic" title="Press to speak, press again (or F10) to send">Talk</button>
               <button id="compose-stop-research" type="button" hidden>Stop research</button>

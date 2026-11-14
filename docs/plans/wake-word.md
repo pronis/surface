@@ -11,7 +11,7 @@ With the setting on, saying "hey jarvis" presses that device's microphone button
 - `hai-voice/web/` holds the one copy: the sherpa-onnx keyword spotter built to WebAssembly with the gigaspeech 3.3M int8 model baked in (`sherpa-onnx-wasm-kws-main.{js,wasm,data}`, upstream `sherpa-onnx-kws.js`), a worker that runs it (`wake-worker.js`), and `wake.js`, the page-side module: opens the device's microphone while armed, feeds the worker, reports a wake, then measures quiet with an energy gate (three times the room's noise floor, measured while armed).
 - `hai-voice/web/build.sh` rebuilds the WebAssembly files from a pinned sherpa-onnx commit; `hai-voice/web/publish.sh` copies the web files into the guest app's `public/wake/`.
 - The cockpit serves them through `cockpit/wake`, a symlink to `../../hai-voice/web` (the cockpit server follows symlinks, as it does for `cockpit/avatar`).
-- Cockpit setting: one control in the compose bar, `hey jarvis: off | 2 s | 3 s | 4 s | 6 s | 8 s`, kept by the gateway as the box's pick `wake` (`choices.write_pick`, like `voice` and `stt`), absent means off. It arms only while the page is visible.
+- Cockpit setting: one control in the compose bar, `hey jarvis: off | 2 s | 3 s | 4 s | 6 s | 8 s`, in the Talk heading, kept by the gateway as the box's pick `wake` (`choices.write_pick`, like `voice` and `stt`), absent means off. It arms only while the page is visible.
 - Guest app setting: per device in `localStorage`, a switch and the same seconds in its settings, off by default.
 
 ## Chunks

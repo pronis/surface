@@ -137,6 +137,9 @@ const PHASE_KEY = "hai.phase";
 // box was last filled from or saved as. One pair per section the box edits.
 const draftKey = (section = boxSection) => `hai.${section}.draft`;
 const baseKey = (section = boxSection) => `hai.${section}.base`;
+// What today's box shows: the unsaved draft, else the text last saved or read. A load
+// that showed the draft alone sat empty after a save until day.read answered (~20 s).
+const boxText = () => stored(draftKey()) || stored(baseKey()) || "";
 // Which of the Mail panel's lists are switched on ("mail", "waiting" or "both")
 // survives a reload.
 const MAIL_TAB_KEY = "hai.mail-tab";
@@ -963,7 +966,7 @@ function applyPhase() {
     boxSection = sectionNow();
     journalConflict = false;
     $("journal-status").textContent = "";
-    if (!viewDate) $("journal-entry").value = stored(draftKey()) || stored(baseKey()) || "";
+    if (!viewDate) $("journal-entry").value = boxText();
   }
   showMailTab();
   $("day-list").hidden = !dusk;
@@ -1332,7 +1335,7 @@ function setView(date) {
   journalConflict = false;
   // Today's box is the draft in the page; an earlier day's is that day's note.
   boxSection = sectionNow();
-  $("journal-entry").value = date ? "" : (stored(draftKey()) || stored(baseKey()) || "");
+  $("journal-entry").value = date ? "" : boxText();
   renderNav();
   applyPhase();
   if (!date) restoreToday();
@@ -1401,7 +1404,7 @@ export function initMorning(sendFn) {
 
   const entry = $("journal-entry");
   boxSection = sectionNow();
-  entry.value = stored(draftKey()) || "";
+  entry.value = boxText();
   entry.oninput = () => {
     if (!viewDate) store(draftKey(), entry.value);
     journalConflict = false;

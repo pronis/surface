@@ -8074,11 +8074,21 @@ def main() -> int:
                 # The first answer fails, as it did when the reload landed while hai-context
                 # restarted: the page asks again rather than keep a lone fallback row.
                 shared_failures[0] = 1
+                # A saved entry leaves no draft, only the base: a reload showed the draft
+                # alone, an empty box until day.read answered, ~20 s live (2026-11-13).
+                cdp.evaluate("localStorage.setItem('hai.objective.base', 'kept objective');"
+                             " localStorage.setItem('hai.objective.draft', '')")
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),
                          lambda v: v is True, 20) is not True:
                     return fail("the cockpit never came back from a reload")
+                # Every document is pinned to the morning, whose objective no day.read refills.
+                box_back = until(lambda: cdp.evaluate(
+                    "document.getElementById('journal-entry').value"),
+                    lambda v: v == "kept objective", 10)
+                if box_back != "kept objective":
+                    return fail(f"a reload emptied the saved objective from its box: {box_back!r}")
                 back = until(
                     lambda: cdp.evaluate(
                         "(() => { const on ="

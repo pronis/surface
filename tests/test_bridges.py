@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import stat
+import sys
 
 import pytest
 
@@ -133,6 +135,39 @@ async def test_install_answers_at_once_while_the_cli_runs(world):
     assert world.argv().count(["enable", "whatsapp"]) == 1
     row = (await op("c" * 64, op="bridges.list"))["result"][0]
     assert "state" not in row and row["login"] is True
+
+
+def _rows() -> list[dict]:
+    return [json.loads(line) for line in bridges.RUNS.read_text().splitlines()]
+
+
+async def test_an_install_is_a_running_row_while_it_runs_and_closes_done_or_failed(world):
+    world.hold.write_text("")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await asyncio.sleep(0.3)
+    (live,) = _rows()
+    assert live["status"] == "running" and live["net"] == "whatsapp"
+    assert live["pid"] == os.getpid() and live["argv"] == sys.orig_argv
+    world.hold.unlink()
+    await settle()
+    last = _rows()[-1]
+    assert last["id"] == live["id"] and last["status"] == "done" and last["seconds"] >= 0
+
+    world.fail.write_text("")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await settle()
+    failed = _rows()[-1]
+    assert failed["status"] == "failed" and failed["id"] != live["id"]
+
+
+async def test_an_unwritable_run_record_never_breaks_the_install(world, tmp_path, monkeypatch):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setattr(bridges, "RUNS", blocker / "runs.jsonl")
+    await op("c" * 64, op="bridges.install", net="whatsapp")
+    await settle()
+    assert world.argv().count(["enable", "whatsapp"]) == 1
+    assert "whatsapp" not in bridges._FAILED
 
 
 async def test_a_second_install_while_one_runs_starts_nothing(world):

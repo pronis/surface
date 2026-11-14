@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
 import time
 from datetime import date
 from pathlib import Path
@@ -22,6 +24,7 @@ from hai_surface import (
     mail_rank,
     morning,
     research,
+    runs,
     sources,
     tailnet,
 )
@@ -189,6 +192,23 @@ async def test_a_tool_call_the_stream_and_the_bus_both_carry_is_one_row():
     reply = gateway.state.messages[-1]
     assert reply["content"] == "two unread"
     assert [row["name"] for row in reply.get("tools", [])] == ["mail"]
+
+
+async def test_a_talk_turn_is_a_running_row_while_it_runs():
+    # 2026-11-14: a restart between a turn's model calls cut its reply off; git_sync holds on this.
+    seen: list[dict] = []
+
+    async def turn(request, **_):
+        seen.extend(json.loads(line) for line in runs.TALK_TURNS.read_text().splitlines())
+        yield chunk("chatcmpl-abc", content="ok")
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=turn)
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "hey"}]})
+
+    assert [(r["status"], r["pid"], r["argv"]) for r in seen] == [("running", os.getpid(), sys.orig_argv)]
+    rows = [json.loads(line) for line in runs.TALK_TURNS.read_text().splitlines()]
+    assert [(r["id"], r["status"]) for r in rows] == [(seen[0]["id"], "running"), (seen[0]["id"], "done")]
 
 
 async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
@@ -874,6 +894,35 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
         assert json.loads(out.read_text()) == ["--restart-only", "--force"]
 
 
+async def test_stack_check_names_what_the_forced_button_would_cut(tmp_path, monkeypatch):
+    """`stack.check` reads git_sync's dry run, launches nothing, and lists each unit's
+    holders from the line's `would cut off` tail, so the header can warn before a press."""
+    import sys
+    out = tmp_path / "argv.json"
+    stub = tmp_path / "stub.py"
+    stub.write_text(
+        "import json, sys\n"
+        "if '--dry-run' in sys.argv:\n"
+        "    print('hai-surface: would restart — hai-surface changed since it started;'\n"
+        "          ' would cut off: a research run is live; an @jarvis turn is running')\n"
+        "    print('hai-window: would restart — hai-surface changed since it started')\n"
+        f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
+    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "stack.check"}))
+            value = json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
+    assert value == {"restarting": ["hai-surface", "hai-window"],
+                     "cuts": ["hai-surface: a research run is live",
+                              "hai-surface: an @jarvis turn is running"]}
+    assert not out.exists()
+
+
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
     # HAI OS's own notices come in here and are drawn by the avatar alone.
@@ -1340,7 +1389,7 @@ GUARDED = (
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
-    "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.down",
+    "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
     "transcript.save", "voice.set", "voice.stt", "wake.set", "work",

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import agent_spend, boxes, dnd, inbox, morning, talks
+from hai_surface import agent_spend, boxes, bridges, dnd, inbox, morning, runs, talks
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import table as terminal_table
@@ -27,6 +27,13 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")
+
+
+@pytest.fixture(autouse=True)
+def bridge_runs_in_tmp(monkeypatch, tmp_path):
+    """An install and a Talk turn write their run rows: never the owner's records."""
+    monkeypatch.setattr(bridges, "RUNS", tmp_path / "bridge-runs.jsonl")
+    monkeypatch.setattr(runs, "TALK_TURNS", tmp_path / "talk-turns.jsonl")
 
 
 @pytest.fixture(autouse=True)

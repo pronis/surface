@@ -28,6 +28,7 @@ from hai_surface import (
     jarvis_turn,
     matrix_tunnel,
     models,
+    runs,
     shutdown,
     sources,
     subscription,
@@ -949,11 +950,15 @@ class Gateway:
     async def _chat_turn(self, request: dict) -> None:
         self._turn, self._turn_id = asyncio.current_task(), uuid.uuid4().hex
         await self.emit(self.translator.flag("chat_turn", True))
+        # The sync job holds its restarts while this row is `running` (a restart cut the reply).
+        record, status = runs.start(runs.TALK_TURNS, turn=self._turn_id), "failed"
         try:
             await self.run_chat({**request, "turn": self._turn_id})
+            status = "done"
         except Exception:  # noqa: BLE001 - a task's exception is otherwise read by nobody
             logger.exception("chat turn failed")
         finally:
+            runs.finish(runs.TALK_TURNS, record, status)
             self._turn = None
             await self.emit(self.translator.flag("chat_turn", False))
 

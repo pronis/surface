@@ -170,3 +170,29 @@ def test_a_recurring_job_is_one_row_its_latest_run_replaces(tmp_path):
     assert [r["id"] for r in rows] == ["coder:s1", "job:stores"]
     assert rows[1]["at"] == "2026-09-28T10:04:00+00:00"
     assert rows[0]["label"] == "coder · haiku (via stores)"
+
+
+def test_a_no_save_research_run_with_its_question_masked_reads_as_running(tmp_path):
+    """hai-research records `<question>` in place of the question under `--no-save`, so
+    the live argv never equalled the recorded one and the run read `lost`."""
+    src = _sources(tmp_path)
+    masked = list(sys.orig_argv[:-1]) + ["<question>"]
+    _write(src["research"],
+           {"id": "masked", "at": "2026-09-28T11:00:00+00:00", "status": "running",
+            "pid": os.getpid(), "argv": masked},
+           {"id": "short", "at": "2026-09-28T11:01:00+00:00", "status": "running",
+            "pid": os.getpid(), "argv": masked + ["<question>"]})
+
+    by_id = {r["id"]: r["status"] for r in runs.read(src)}
+
+    assert by_id == {"research:masked": "running", "research:short": "lost"}
+
+
+def test_the_goal_and_bridge_lanes_are_read_and_labelled(tmp_path):
+    src = {lane: tmp_path / lane / "x.jsonl" for lane in ("goal", "bridge")}
+    _write(src["goal"], {"id": "g", "at": "2026-09-28T11:00:00+00:00", "status": "done", "goal": "fix it"})
+    _write(src["bridge"], {"id": "b", "at": "2026-09-28T11:01:00+00:00", "status": "done", "net": "whatsapp"})
+
+    assert {r["id"]: r["label"] for r in runs.read(src)} == {
+        "goal:g": "goal · fix it", "bridge:b": "bridge · whatsapp"}
+    assert {"goal", "bridge"} <= set(runs.SOURCES)

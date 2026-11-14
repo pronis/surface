@@ -26,6 +26,9 @@ which holds the owner's token):
   (`caps_logins: false`) gets the command only on the first open after an install, never
   from Sign in again.
 
+An install also keeps a `running` row in `RUNS` (closed `done` or `failed`), so the run ledger
+and the sync job see an install a restart would kill half done.
+
 `HAI_BRIDGES_CLI` replaces the command (default: hai-texting's own venv, beside this repo).
 """
 
@@ -37,16 +40,19 @@ import json
 import logging
 import re
 import secrets
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
 
-from hai_surface import setup
+from hai_surface import runs, setup
 
 log = logging.getLogger("hai_surface.bridges")
 
 DEFAULT_COMMAND = "../hai-texting/.venv/bin/python -m hai_texting.cli matrix bridges"
 NET = re.compile(r"[a-z][a-z0-9_]{0,30}")
+#: Read at call time, so a suite that redirects it never writes the owner's record.
+RUNS = Path.home() / ".local" / "state" / "hai" / "bridges" / "runs.jsonl"
 #: `enable` downloads a pinned binary on the first run.
 ENABLE_TIMEOUT_S = 180.0
 LIST_TIMEOUT_S = 20.0
@@ -119,6 +125,7 @@ async def _row(net: object, *, enabled: bool) -> dict:
 
 
 async def _install(net: str, flags: list[str], secret: bytes | None = None) -> None:
+    row = runs.start(RUNS, net=net)
     try:
         await _run(["enable", *flags, net], ENABLE_TIMEOUT_S, secret)
         _FRESH.add(net)
@@ -129,6 +136,7 @@ async def _install(net: str, flags: list[str], secret: bytes | None = None) -> N
         _FAILED[net] = "The install stopped unexpectedly."
     finally:
         _JOBS.pop(net, None)
+        runs.finish(RUNS, row, "failed" if net in _FAILED else "done")
     log.info("bridge install %s %s", net, "failed" if net in _FAILED else "done")
 
 

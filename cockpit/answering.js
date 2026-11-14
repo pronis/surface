@@ -4,6 +4,7 @@ import { feedModels, feedShared, mount as mountModelSelect } from "./model-selec
 import { el, model } from "./model.js";
 import { setThinking } from "./research.js";
 import { link, sendQuiet } from "./wire.js";
+import { setWake } from "./microphone.js";
 
 // -- which model answers ----------------------------------------------------
 
@@ -86,6 +87,16 @@ function renderVoice(voice) {
   btn.disabled = !voice.box;
   btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
     : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
+  if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
+  setWake(voice.wake || 0);
+}
+
+/* "hey jarvis": the gateway keeps the seconds as the box's pick, the page does the listening. */
+if (el.composeWake) {
+  el.composeWake.onchange = () => {
+    if (!link.isOpen()) return;
+    link.send({ type: "wake.set", quiet_s: Number(el.composeWake.value) });
+  };
 }
 
 if (el.composeVoice) {

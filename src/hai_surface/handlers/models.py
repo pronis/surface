@@ -94,6 +94,13 @@ async def on_voice_set(
     await gw.private_async(connection, "models.list", lambda: gw.set_voice(client, message))
 
 
+@handles("wake.set", principal=COCKPIT_ONLY)
+async def on_wake_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "models.list", lambda: gw.set_wake(client, message))
+
+
 @handles("brief.model", principal=COCKPIT_ONLY)
 async def on_brief_model(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -167,7 +174,9 @@ async def model_menu(gw) -> dict:
             # The saved box pick the header is not using while its box is down.
             "away": gw._pick if pick != gw._pick else "",
             # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
-            "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box"},
+            "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box",
+                      # seconds of quiet that end a "hey jarvis" recording; 0 is off
+                      "wake": int(gw._wake) if gw._wake.isdigit() else 0},
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {

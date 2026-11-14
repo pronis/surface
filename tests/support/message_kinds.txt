@@ -94,3 +94,4 @@ voice
 voice.hush
 voice.set
 voice.stt
+wake.set

@@ -18,6 +18,11 @@ import { link } from "./wire.js";
 // growing partial — and then the final transcript — appends after it rather
 // than after its own last partial, which would double it up.
 let voicePrefix = null;
+// The wake word's state (the "hey jarvis" section below), declared before the
+// microphone whose report reads it.
+let wake = null; // wake.js's instance, loaded the first time the control is on
+let wakeQuiet = 0; // seconds; 0 is off
+let woken = false; // the recording running now was started by the phrase
 
 const microphone = createMicrophone({
   send: (message) => link.send(message),
@@ -34,6 +39,11 @@ const microphone = createMicrophone({
     } else if (state === "sending") showSaid("Transcribing…");
     else if (state === "error") showSaid(detail, true);
     else showSaid("");
+    // Any end of a recording, by press, F10 or quiet, puts the wake word back to listening.
+    if (state !== "recording") {
+      woken = false;
+      wake?.release();
+    }
   },
 });
 
@@ -108,3 +118,55 @@ export function voiceSpeaking(value) {
     microphone.toggle();
   }
 }
+
+// -- "hey jarvis" -----------------------------------------------------------
+
+/* The wake word (hai-os D.135). With the compose box's control on, this page
+   listens for the phrase itself (hai-voice/web, served at ./wake/), presses
+   Talk when it hears it, and presses it again once the owner has been quiet
+   for the chosen seconds. A recording started by a press is never ended by
+   quiet. It listens only while the page is visible: a cockpit left in a
+   background tab must not hold the room's microphone. */
+
+function reportWake(state, detail) {
+  if (el.composeWake) el.composeWake.dataset.state = state;
+  if (state === "error") showSaid(detail, true);
+}
+
+async function syncWake() {
+  const want = () => wakeQuiet > 0 && document.visibilityState === "visible";
+  if (!want()) {
+    wake?.disarm();
+    return;
+  }
+  if (!wake) {
+    // Loaded on first use: 18 MB of spotter is not fetched by a box that never turns it on.
+    const { createWake } = await import("./wake/wake.js");
+    wake ??= createWake({
+      onWake: () => {
+        if (microphone.recording) return false;
+        microphone.toggle();
+        woken = true;
+        return true;
+      },
+      onQuiet: () => {
+        if (woken && microphone.recording) microphone.toggle();
+      },
+      report: reportWake,
+    });
+    if (!want()) return;
+  }
+  wake.setQuiet(wakeQuiet);
+  // "off" only: an error stays shown until the owner turns the control off and on again,
+  // rather than asking for the microphone again on every menu the gateway sends.
+  if (wake.state === "off") wake.arm();
+}
+
+export function setWake(seconds) {
+  const was = wakeQuiet;
+  wakeQuiet = seconds;
+  if (!seconds && was) wake?.disarm(); // off clears an error too
+  syncWake();
+}
+
+document.addEventListener("visibilitychange", syncWake);

@@ -458,3 +458,22 @@ def test_no_test_reaches_the_real_speaker():
     from hai_surface import voice
 
     assert "hai-voice" not in voice.speak_command()[0]
+
+
+async def test_the_wake_control_keeps_its_seconds_and_survives_a_restart(tmp_path, monkeypatch):
+    async def menu(gw):
+        return {"voice": {"wake": int(gw._wake or 0)}}
+    monkeypatch.setattr(models_area, "model_menu", menu)  # the menu's other reads are not under test
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    # off until someone picks: an always-listening microphone ships off on every box
+    assert gateway._wake == ""
+    assert (await gateway.set_wake(_Client(COCKPIT), {"quiet_s": 4}))["voice"]["wake"] == 4
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._wake == "4"
+    assert (await gateway.set_wake(_Client(COCKPIT), {"quiet_s": 0}))["voice"]["wake"] == 0
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._wake == ""
+
+    for wrong in (5, "4", True, None):
+        with pytest.raises(ValueError):
+            await gateway.set_wake(_Client(COCKPIT), {"quiet_s": wrong})
+    with pytest.raises(PermissionError):
+        await gateway.set_wake(_Client(), {"quiet_s": 4})

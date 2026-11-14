@@ -368,6 +368,15 @@ try {
                     title="Let the local model think before it answers">think</button>
             <button id="compose-voice" type="button" class="chat-mode" aria-pressed="true"
                     title="Read replies aloud">speak</button>
+            <select id="compose-wake" class="chat-mode" aria-label="Say hey jarvis to start the microphone"
+                    title="Say &quot;hey jarvis&quot; to start the microphone; it sends after this many seconds of quiet">
+              <option value="0">hey jarvis: off</option>
+              <option value="2">hey jarvis: 2 s</option>
+              <option value="3">hey jarvis: 3 s</option>
+              <option value="4">hey jarvis: 4 s</option>
+              <option value="6">hey jarvis: 6 s</option>
+              <option value="8">hey jarvis: 8 s</option>
+            </select>
             <span class="compose-actions">
               <button id="compose-mic" type="button" class="mic" title="Press to speak, press again (or F10) to send">Talk</button>
               <button id="compose-stop-research" type="button" hidden>Stop research</button>

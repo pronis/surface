@@ -1655,7 +1655,10 @@ export function journalSaved(value) {
     ? `Saved as ${value.note} in the Daily Journal.`
     : `Saved to ${value.note} in the Daily Journal.`;
   store(baseKey(journalSentSection), journalSent);
-  if (journalSentSection !== boxSection) store(draftKey(journalSentSection), "");
-  else if ($("journal-entry").value.trim() === journalSent) store(draftKey(), "");
+  if (journalSentSection !== boxSection) {
+    // The box turned to the other section while this save was out: a draft typed on
+    // past what was sent stays, for the box to show and save when it turns back.
+    if ((stored(draftKey(journalSentSection)) || "").trim() === journalSent) store(draftKey(journalSentSection), "");
+  } else if ($("journal-entry").value.trim() === journalSent) store(draftKey(), "");
   else saveJournal();  // typed on while this save was out
 }

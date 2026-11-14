@@ -6859,6 +6859,21 @@ def main() -> int:
         if JOURNAL_SAVES != [entry] or saved[1] != entry:
             return fail(f"the journal entry did not reach the gateway as typed, or left the box: "
                         f"{JOURNAL_SAVES} {saved}")
+        # Typed on while a save is out, then turned to the morning before its answer:
+        # the answer cleared the evening's whole draft, so the words after the sent
+        # text were gone when the box turned back.
+        tail = entry + "\nAnd a third."
+        cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
+                     f" t.value = {json.dumps(entry + ' more')}; t.dispatchEvent(new Event('blur'));"
+                     f" t.value = {json.dumps(tail)}; t.dispatchEvent(new Event('input'));"
+                     " document.getElementById('phase-flip').click(); })()")
+        until(lambda: len(JOURNAL_SAVES), lambda n: n >= 2, 5)
+        time.sleep(0.3)
+        cdp.evaluate("document.getElementById('phase-flip').click()")
+        turned = until(lambda: cdp.evaluate("document.getElementById('journal-entry').value"),
+                       lambda v: v == tail, 5)
+        if turned != tail:
+            return fail(f"turning the box over while a save was out lost what was typed after it: {turned!r}")
         # The memory review: the agenda's place shows today's facts, markup as
         # text, the suggestion preselected, and one click sends the ticked texts.
         memory = until(lambda: cdp.evaluate(

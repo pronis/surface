@@ -72,6 +72,14 @@ async def test_a_friends_agent_names_who_asks_for_the_owners_card():
     assert talks.load(talk_id)["private"] is True
 
 
+async def test_an_agent_gets_the_answer_token_cap_not_the_engines_1024():
+    # 2026-11-13: a deliberating reply ran out at the engine's 1024 before its `code` call.
+    engine = Engine()
+    await jarvis_turn.ensure_agent(CONFIG, "abc", ["code"], transport=engine.transport)
+    await jarvis_turn.ensure_agent(CONFIG, "abd", ["code"], max_tokens=3000, transport=engine.transport)
+    assert [json.loads(r.content)["config"]["max_tokens"] for r in engine.requests] == [2048, 3000]
+
+
 async def test_the_owners_agent_names_no_asker():
     engine = Engine()
     await jarvis_turn.ensure_agent(CONFIG, "abc", ["today"], False, "Ada", transport=engine.transport)

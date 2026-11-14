@@ -14,6 +14,7 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     tools    = [...]        # may narrow `jarvis_turn.DEFAULT_TOOLS`, never widen it
     trusted  = []           # Matrix ids (bridge ghosts) whose `@jarvis` calls run too, owner's choice
     trusted_tools = [...]   # their tools: may narrow `TRUSTED_TOOLS`, never widen it
+    max_tokens = 2048       # an answer's token cap; a reply cut at it is never posted
     reply    = false        # post the answer into the room of the call, as `Jarvis: <answer>`
     morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
@@ -79,6 +80,7 @@ class Settings:
     trusted_tools: tuple[str, ...] = TRUSTED_TOOLS
     files: tuple[str, ...] = ()
     file_max_mb: int = 25
+    max_tokens: int = jarvis_turn.MAX_TOKENS
 
 
 def path() -> Path:
@@ -106,7 +108,10 @@ def settings() -> Settings:
             trusted=tuple(_names(raw.get("trusted", []))),
             trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))),
             files=tuple(_names(raw.get("files", []))),
-            file_max_mb=_count(raw.get("file_max_mb", Settings.file_max_mb)))
+            file_max_mb=_count(raw.get("file_max_mb", Settings.file_max_mb)),
+            max_tokens=_count(raw.get("max_tokens", Settings.max_tokens)))
+        if out.max_tokens < 1:
+            raise ValueError("max_tokens")
         if not set(out.tools) <= set(jarvis_turn.DEFAULT_TOOLS):
             raise ValueError("tools")
         if not set(out.trusted_tools) <= set(TRUSTED_TOOLS):
@@ -325,7 +330,7 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
                                             room=name, late=late, quoted=None if same else quoted,
                                             talk_id=same,
                                             tools=cfg.tools if own else cfg.trusted_tools,
-                                            private=not own)
+                                            private=not own, max_tokens=cfg.max_tokens)
         answer_id = ""
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
         status = "failed" if failed else "answered"

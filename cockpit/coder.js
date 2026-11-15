@@ -1,11 +1,13 @@
-/* The coder panel: a goal typed here becomes a run of hai-os's coding lane
-   (`background/coder.py --goal`) — opus plans it, each task runs on the tier the
-   plan names, and what is kept lands on a branch of its own, `hai-coder/<run>`,
-   never in the checkout. This module owns the DOM inside `[data-surface="coder"]`.
+/* The coder launcher: the "coder" button in the terminal's launcher row opens a form
+   under the row, the way "+" opens its own, and a goal typed there becomes a run of
+   hai-os's coding lane (`background/coder.py --goal`) — opus plans it, each task runs
+   on the tier the plan names, and what is kept lands on a branch of its own,
+   `hai-coder/<run>`, never in the checkout. It opens no terminal tab. This module owns
+   that button (terminal.js puts it in the row it rebuilds) and `#coder-form`.
    The two menus pick, for one run, the tier that plans and the one tier every task
    runs on; left on "auto" the run is exactly the above.
 
-     -> {"type":"coding.list"}                          <- CUSTOM coding.list    {runs:[...], tiers:[...]}
+     -> {"type":"coding.list"}                          <- CUSTOM coding.list    {runs:[...], tiers:[...]} (only its arrival is read)
      -> {"type":"coding.run","goal","repo","check",
          "planner","coder"}                             <- CUSTOM coding.started {goal, repo, planner, coder} (broadcast)
                                                         <- CUSTOM coding.done    {goal, ok, branch, kept, tasks, cost_usd, ...}
@@ -28,24 +30,43 @@ const node = (tag, cls, text) => {
 
 let els = null;
 let send = null;
-let runs = [];
 let running = false;
+
+const IDLE_TITLE = "Give the coding lane a goal: it plans it, runs it and lands it on a branch of its own";
 
 function elements() {
   if (!els) {
     els = {
       form: $("coder-form"), goal: $("coder-goal"), repo: $("coder-repo"), check: $("coder-check"),
-      start: $("coder-start"), status: $("coder-status"), list: $("coder-runs"),
+      start: $("coder-start"), cancel: $("coder-cancel"), status: $("coder-status"),
       planner: $("coder-planner"), coder: $("coder-coder"),
+      // One button kept across terminal.js's rebuilds of the row, so its state survives them.
+      button: node("button", null, "coder"),
     };
+    els.button.type = "button";
+    els.button.id = "terminal-coder";
+    els.button.title = IDLE_TITLE;
+    els.button.setAttribute("aria-pressed", "false");
   }
   return els;
 }
 
-function setBusy(busy) {
+function setBusy(busy, goal = "") {
   running = busy;
   const e = elements();
   for (const input of [e.goal, e.repo, e.check, e.planner, e.coder, e.start]) input.disabled = busy;
+  e.button.textContent = busy ? "coder · running" : "coder";
+  e.button.title = busy ? `Running: ${goal || "a coding goal"}` : IDLE_TITLE;
+}
+
+function show(open) {
+  const e = elements();
+  e.form.hidden = !open;
+  e.button.setAttribute("aria-pressed", String(open));
+  if (open && !running) e.goal.focus();
+  // A focused field inside .term-add holds Escape (keyboard.js); closing frees it.
+  if (!open && e.form.contains(document.activeElement)) document.activeElement.blur();
+  window.haiKeyboard?.refresh();
 }
 
 function picks(run) {
@@ -60,24 +81,15 @@ function line(run) {
   return `${done} ${run.kept}/${run.tasks}${cost}${where}${picks(run)}`;
 }
 
-function renderList() {
-  const e = elements();
-  e.list.replaceChildren();
-  if (!runs.length) {
-    e.list.append(node("p", "empty", "No coding runs yet."));
-    return;
-  }
-  for (const run of runs) {
-    const row = node("div", `coder-run${run.ok ? "" : " coder-run-stopped"}`);
-    row.append(node("div", "coder-run-goal", run.goal || "(no goal)"), node("div", "coder-run-line", line(run)));
-    row.title = run.reason || run.repo || "";
-    e.list.append(row);
-  }
-}
-
 export function initCoder(sendMessage) {
   send = sendMessage;
   const e = elements();
+  e.button.onclick = () => show(e.form.hidden);
+  e.cancel.onclick = () => show(false);
+  e.form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") show(false); });
+  // terminal.js puts the button in each row it builds; a row built before this module ran gets it now.
+  window.haiCoderButton = e.button;
+  $("terminal-add-custom")?.before(e.button);
   // The lists come from the gateway's models.list, the same as the header's (model-select.js).
   mount(e.planner, "planner", { auto: "reasoning: auto", fallback: [] });
   mount(e.coder, "coder", { auto: "coding: auto", fallback: [] });
@@ -86,8 +98,8 @@ export function initCoder(sendMessage) {
     const goal = e.goal.value.trim();
     const repo = e.repo.value.trim();
     if (!goal || !repo || running) return;
-    setBusy(true);
-    e.status.textContent = "Planning…";
+    setBusy(true, goal);
+    e.status.textContent = "planning…";
     const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value) };
     if (!send(run)) {
       e.status.textContent = "The gateway is not connected.";
@@ -96,36 +108,38 @@ export function initCoder(sendMessage) {
   });
 }
 
-export function codingList(value) {
-  runs = (value && value.runs) || [];
-  renderList();
+// Past runs are the Run ledger's to list; this only notices a connection that came back mid-run.
+export function codingList() {
   if (running) {
     // Asked again on every socket open, so this mid-run means the connection came
-    // back; the run goes on in the gateway, and its result reaches this list.
+    // back; the run goes on in the gateway, and its end arrives as a notification.
     setBusy(false);
-    elements().status.textContent = "The connection dropped during that run. Its result will be listed here.";
+    elements().status.textContent = "the connection dropped during that run; its end arrives as a notification";
   }
 }
 
 export function codingStarted(value) {
   // Broadcast: a run started from another window locks this form too.
-  setBusy(true);
-  elements().status.textContent =
-    `Running: "${(value && value.goal) || ""}" in ${(value && value.repo) || "?"}${value ? picks(value) : ""}…`;
+  const goal = (value && value.goal) || "";
+  setBusy(true, `"${goal}" in ${(value && value.repo) || "?"}${value ? picks(value) : ""}`);
+  const e = elements();
+  e.status.textContent = "running";
+  e.goal.value = "";
+  show(false);
 }
 
 export function codingDone(value) {
   const e = elements();
-  if (value) {
-    runs.unshift(value);
-    renderList();
-  }
-  e.status.textContent = value ? line(value) : "";
-  e.goal.value = "";
   setBusy(false);
+  // Kept for the next open, and on the button's hover until the next run.
+  e.status.textContent = value ? line(value) : "";
+  if (value) e.button.title = `Last run: ${line(value)}. ${IDLE_TITLE}`;
 }
 
 export function codingError(value) {
-  elements().status.textContent = (value && value.error) || "The coding run failed.";
+  const e = elements();
   setBusy(false);
+  e.status.textContent = (value && value.error) || "The coding run failed.";
+  // A refusal (a repository outside ~/Documents/GitHub, a run already going) is read where it was typed.
+  show(true);
 }

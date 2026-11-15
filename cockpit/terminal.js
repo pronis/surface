@@ -749,6 +749,8 @@
       }
       bar.append(b);
     }
+    // The coding lane's launcher (coder.js): opens a goal form, never a tab. Absent until that module ran.
+    if (window.haiCoderButton) bar.append(window.haiCoderButton);
     const add = mkEl("button", "+", "Add a custom terminal — a fixed command, frozen once");
     add.id = "terminal-add-custom";
     add.onclick = () => addCustom(add);

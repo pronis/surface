@@ -497,42 +497,6 @@ try {
       </div>
     </div>
   </section>
-  <!-- hai-os's coding lane (background/coder.py --goal), spawned by the gateway
-       (coding.py): opus plans the goal, each task runs on the tier the plan
-       names, and what is kept lands on its own hai-coder/<run> branch, never in
-       the checkout. Only the cockpit's own token may start a run. The two
-       menus override that for one run: who plans, and the one model every task
-       runs on (no ladder then). Their entries are background/tiers.toml's, so
-       the local model is the one loaded and the cloud ones are those hai-context
-       lets an agent drive — not the header's escalation purposes. -->
-  <section class="panel" data-surface="coder">
-    <h2>Coder</h2>
-    <form id="coder-form" class="compose coder-form">
-      <textarea id="coder-goal" rows="3" maxlength="4000" placeholder="A coding goal…"></textarea>
-      <input id="coder-repo" type="text" value="~/.local/share/hai/root" autocomplete="off"
-             aria-label="Repository under ~/Documents/GitHub">
-      <input id="coder-check" type="text" placeholder="Check, e.g. python -m pytest -q" autocomplete="off"
-             aria-label="Command that must pass after every task">
-      <!-- The header's model picker, twice: its drawn chevron, its size, its themed list. -->
-      <div class="coder-models">
-        <span class="model-pick">
-          <select id="coder-planner" class="model-select" title="The model that plans the goal"
-                  aria-label="Reasoning model">
-            <option value="">reasoning: auto</option>
-          </select>
-        </span>
-        <span class="model-pick">
-          <select id="coder-coder" class="model-select" title="The model every task runs on"
-                  aria-label="Coding model">
-            <option value="">coding: auto</option>
-          </select>
-        </span>
-      </div>
-      <button id="coder-start" type="submit">Start</button>
-    </form>
-    <p id="coder-status" class="reader-note"></p>
-    <div id="coder-runs" class="history"><p class="empty">Looking for past runs…</p></div>
-  </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
        allowlist, announced by terminals.toml/user_terminals.toml on connect.
        The "+" types a command once and freezes it into the latter file
@@ -564,6 +528,37 @@ try {
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
+    <!-- The coder launcher's form (coder.js), opened by the "coder" button in the row above
+         the way "+" opens its own: a goal for hai-os's coding lane (background/coder.py
+         --goal, spawned by the gateway's coding.py), never a terminal. Opus plans it, each
+         task runs on the tier the plan names, and what is kept lands on its own
+         hai-coder/<run> branch. Only the cockpit's own token may start a run. The two menus
+         override that for one run: who plans, and the one model every task runs on (no
+         ladder then), from background/tiers.toml. -->
+    <form id="coder-form" class="launchers term-add coder-form" hidden>
+      <input id="coder-goal" type="text" maxlength="4000" placeholder="a coding goal" autocomplete="off"
+             aria-label="Coding goal">
+      <input id="coder-repo" type="text" value="~/.local/share/hai/root" autocomplete="off"
+             aria-label="Repository under ~/Documents/GitHub" title="Repository under ~/Documents/GitHub">
+      <input id="coder-check" type="text" placeholder="check, e.g. python -m pytest -q" autocomplete="off"
+             aria-label="Command that must pass after every task">
+      <!-- The header's model picker, twice: its drawn chevron, its size, its themed list. -->
+      <span class="model-pick">
+        <select id="coder-planner" class="model-select" title="The model that plans the goal"
+                aria-label="Reasoning model">
+          <option value="">reasoning: auto</option>
+        </select>
+      </span>
+      <span class="model-pick">
+        <select id="coder-coder" class="model-select" title="The model every task runs on"
+                aria-label="Coding model">
+          <option value="">coding: auto</option>
+        </select>
+      </span>
+      <button id="coder-start" type="submit">start</button>
+      <button id="coder-cancel" type="button">cancel</button>
+      <span id="coder-status" class="coder-status" role="status"></span>
+    </form>
     <!-- An agent's card (terminal.js runnerCard): its install offer when missing, and
          what each of its variants is, with the switch that gives that variant a button. -->
     <div id="terminal-runner-card" class="runner-card" hidden></div>

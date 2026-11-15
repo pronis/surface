@@ -1001,7 +1001,9 @@ class Gateway:
             return self._chat(request, agent=self._chat_mode() == choices.AGENT)
         if not self._talk_meta.get("agent_id"):
             raise RuntimeError("this @jarvis talk has no agent to answer it")
-        last = str((request.get("messages") or [{}])[-1].get("content", ""))
+        last = jarvis_turn.with_reports(
+            list(self.state.messages), str((request.get("messages") or [{}])[-1].get("content", "")),
+            chat_area.REPORT_PREFIX)
         return jarvis_turn.frames(self.config, self._talk_meta["agent_id"], last,
                                   jarvis_live.settings().tools,
                                   self._talk_meta.get("private") is True)

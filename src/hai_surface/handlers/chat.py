@@ -211,6 +211,11 @@ async def note_talk(gw, talk_id: str, text: str) -> None:
     _append_saved(talk_id, {"role": "note", "content": text})
 
 
+#: The id prefix of a lane run's report said into a talk (`say_in_talk`), so a reader can tell
+#: it from the model's own replies.
+REPORT_PREFIX = "code-"
+
+
 async def say_in_talk(gw, talk_id: str, message_id: str, text: str) -> None:
     """A whole assistant message added to a talk outside any turn (a coding run's result),
     so the next turn carries it to the model. A talk no longer live is marked unread."""

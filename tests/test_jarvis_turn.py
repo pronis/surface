@@ -225,6 +225,27 @@ async def test_a_local_only_talk_never_reaches_chat_whatever_the_pick(monkeypatc
     assert talks.load(gateway._talk_id)["messages"][-1]["content"] == "owner"
 
 
+async def test_a_run_report_said_after_the_answer_reaches_the_agents_next_turn(monkeypatch):
+    # The agent's history is the engine's, which a report said into the talk never reached:
+    # an @jarvis turn after a coding run ended did not know it had (2026-11-15).
+    engine = Engine()
+    engine.record = {"id": "ag1", "config": {"model": "any-local", "mcp_tools": False,
+                                             "tools": ["think"]}}
+    real = jarvis_turn.frames
+    monkeypatch.setattr(jarvis_turn, "frames",
+                        lambda *a, **k: real(*a, **k, transport=engine.transport))
+    gateway = Gateway(CONFIG)
+    gateway._talk_meta = {"local_only": True, "agent_id": "ag1"}
+    await gateway.run_chat({"messages": [{"role": "user", "content": "start it"}]})
+    await chat_area.say_in_talk(gateway, gateway._talk_id, "code-run1", "Coding run stopped.\n\nWHY: x")
+    await gateway.run_chat({"messages": [{"role": "user", "content": "what came of it?"}]})
+    await gateway.run_chat({"messages": [{"role": "user", "content": "and now?"}]})
+    first, second, third = (json.loads(p.content)["content"] for p in engine.posted_messages())
+    assert first == "start it" and third == "and now?"
+    assert second.startswith("Since your last answer") and "Coding run stopped." in second
+    assert second.endswith("The owner now says: what came of it?")
+
+
 async def test_a_running_talk_is_not_made_the_live_one():
     gateway = Gateway(CONFIG)
     talk_id = talks.new_id()

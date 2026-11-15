@@ -103,6 +103,25 @@ async def frames(config: Config, agent_id: str, content: str, tools: Iterable[st
                 yield frame
 
 
+def with_reports(messages: list[dict], content: str, prefix: str) -> str:
+    """`content` with the run reports said into the talk since the agent last answered.
+
+    The agent's history is the engine's own record of its turns, which a report added to the
+    talk afterwards (`say_in_talk`) never reaches: the next turn would not know the run ended
+    (2026-11-15). `messages` ends with the request itself."""
+    reports: list[str] = []
+    for m in reversed(messages[:-1]):
+        if m.get("role") != "assistant":
+            continue  # the owner's lines were sent to the agent already; notes are the page's
+        if not str(m.get("id") or "").startswith(prefix):
+            break
+        reports.append(str(m.get("content") or ""))
+    if not reports:
+        return content
+    return ("Since your last answer, these run reports were added to this talk:\n\n"
+            + "\n\n".join(reversed(reports)) + f"\n\nThe owner now says: {content}")
+
+
 def _line(m: dict) -> str:
     return ("OWNER (the owner's own line): " if m.get("from_me") else
             f"EXTERNAL {m.get('who') or 'someone'}: ") + str(m.get("text", ""))

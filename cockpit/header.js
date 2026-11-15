@@ -178,9 +178,11 @@ export function renderGpu(f = gpuFrame) {
   const other = (f.holders || []).some((h) => h.kind !== "model");
   el.gpuDot.dataset.state = f.card !== "active" ? "off"
     : f.busy ? "busy" : other ? "other" : "idle";
-  // A second green ring while a model runs on the owner's box (gateway box rows); any other
-  // state of the box is only in the hover (the owner, 2026-11-08: no more than that).
-  if ((f.box || []).some((b) => b.state === "running")) el.gpuDot.dataset.box = "running";
+  // A second ring for the owner's box (gateway box rows): teal while it serves a request, grey
+  // while a model is only loaded; any other state is only in the hover (the owner, 2026-11-14).
+  const rows = f.box || [];
+  if (rows.some((b) => b.busy)) el.gpuDot.dataset.box = "working";
+  else if (rows.some((b) => b.state === "running")) el.gpuDot.dataset.box = "loaded";
   else delete el.gpuDot.dataset.box;
   const text = gpuSummary(f);
   el.gpuDot.title = text;

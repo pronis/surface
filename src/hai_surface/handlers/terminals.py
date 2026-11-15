@@ -72,4 +72,4 @@ async def on_code_ended(
         return
     title, body = str(message.get("title") or ""), str(message.get("body") or "")
     text = f"{title}.\n\n{body}".strip()[:RUN_REPORT_CHARS]
-    await chat_area.say_in_talk(gw, talk, f"code-{run}", text)
+    await chat_area.say_in_talk(gw, talk, f"{chat_area.REPORT_PREFIX}{run}", text)

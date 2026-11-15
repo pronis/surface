@@ -534,6 +534,8 @@ MODELS_VIEW = {
     },
 }
 model_frames: list[dict] = []
+#: Jobs the page added through jobs.add, by id, as jobs.py's rows: the fake's only state.
+jobs_added: dict[str, dict] = {}
 JOBS_VIEW = {
     "gates": ["afk", "change", "battery", "signed-in", "soft-budget"],
     "jobs": [
@@ -556,6 +558,18 @@ JOBS_VIEW = {
          "description": "Weekly, finds events worth your time."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
+    # Run by systemd (jobs.py `timers`), the scheduler's own line, and one installed timer
+    # no job shows (`unlisted`): the check the panel carries.
+    "timers": [{"id": "git-sync", "timer": "hai-git-sync.timer", "description": "Syncs the checkouts.",
+                "known": True, "own": False,
+                "systemd": {"timer": "hai-git-sync.timer", "service": "hai-git-sync.service",
+                            "armed": True, "last": "2026-11-15T10:00:00+00:00",
+                            "next": "2099-01-01T00:00:00+00:00", "result": "exit-code",
+                            "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}}],
+    "unlisted": [{"timer": "site.timer", "description": "Deploy the site", "next": None}],
+    "scheduler": {"timer": "hai-scheduler.timer", "service": "hai-scheduler.service", "armed": True,
+                  "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
+                  "result": "success", "running": False},
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
               "wrap_timeout_s": 120.0, "max_coding_sessions": 2},
 }
@@ -1465,9 +1479,26 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("jobs", "jobs.save", "jobs.stop", "jobs.start"):
+            if message.get("type") in ("jobs", "jobs.save", "jobs.stop", "jobs.start",
+                                       "jobs.add", "jobs.remove"):
+                if message["type"] == "jobs.add":
+                    jobs_frames.append(message)
+                    job = message.get("job") or {}
+                    if job.get("command") or job.get("prompt"):
+                        jobs_added[job["id"]] = {
+                            "id": job["id"], "trigger": "idle", "enabled": True,
+                            "gates": job.get("gates", []), "min_interval": job.get("min_interval", ""),
+                            "start": job.get("start", ""), "priority": 0, "status": None,
+                            "at": None, "ran_at": None, "description": job.get("description", ""),
+                            "own": {"kind": "command" if job.get("command") else "prompt",
+                                    "command": job.get("command", ""), "prompt": job.get("prompt", ""),
+                                    "workdir": job.get("workdir", ""), "edits": bool(job.get("edits"))}}
+                if message["type"] == "jobs.remove":
+                    jobs_frames.append(message)
+                    jobs_added.pop(message.get("job"), None)
                 view = json.loads(json.dumps(JOBS_VIEW))
-                name = "jobs.read"
+                view["jobs"] += [json.loads(json.dumps(j)) for j in jobs_added.values()]
+                name = "jobs.saved" if message["type"] in ("jobs.add", "jobs.remove") else "jobs.read"
                 if message["type"] in ("jobs.stop", "jobs.start"):
                     jobs_frames.append(message)
                     name = "jobs.saved"
@@ -4179,6 +4210,7 @@ def main() -> int:
 
         # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
         # left of the model picker, moves with the state, and its aria-label is its hover text.
+        rings: dict[str, str] = {}
         for state, frame in (
                 ("off", {"card": "suspended", "since": None, "busy": False,
                          "holders": []}),
@@ -4186,12 +4218,12 @@ def main() -> int:
                           "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
                           "box": [{"name": "tiiny", "state": "running",
-                                   "text": "tiiny: Qwen3.6-35B-A3B running"}]}),
+                                   "text": "tiiny: Qwen3.6-35B-A3B loaded"}]}),
                 ("busy", {"card": "active", "since": time.time() - 90, "busy": True, "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
                           "asked": ["morning", "context"],
-                          "box": [{"name": "tiiny", "state": "idle",
-                                   "text": "tiiny: no model running"}]}),
+                          "box": [{"name": "tiiny", "state": "running", "busy": True,
+                                   "text": "tiiny: Qwen3.6-35B-A3B loaded, working"}]}),
                 ("other", {"card": "active", "since": time.time() - 3700, "busy": False,
                            "holders": [
                                {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}],
@@ -4203,7 +4235,8 @@ def main() -> int:
                 " r = d.getBoundingClientRect(),"
                 " p = document.querySelector('.model-pick').getBoundingClientRect();"
                 " return {state: d.dataset.state, label: d.getAttribute('aria-label'),"
-                " title: d.title, box: d.dataset.box || '', anim: getComputedStyle(d).animationName, right: r.right, left: p.left, w: r.width,"
+                " title: d.title, box: d.dataset.box || '', ring: getComputedStyle(d).outlineColor,"
+                " outline: getComputedStyle(d).outlineStyle, anim: getComputedStyle(d).animationName, right: r.right, left: p.left, w: r.width,"
                 " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === d};"
                 " })()")
             if not dot or dot["state"] != state or not dot["label"] or dot["w"] < 4 \
@@ -4212,12 +4245,16 @@ def main() -> int:
                 return fail(f"the GPU dot is wrong for {state}: {dot!r}")
             if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
                 return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
-            want = "running" if state == "idle" else ""  # the ring is a running box alone
+            # The ring: grey for a model loaded on the box, teal while it serves a request.
+            want = {"idle": "loaded", "busy": "working"}.get(state, "")
             if dot["anim"] != "none":
                 return fail(f"the GPU dot moves for {state} (the owner wants it still): {dot!r}")
             if dot["box"] != want or any(b["text"] not in dot["label"]
                                          for b in frame.get("box", [])):
                 return fail(f"the GPU dot does not show the box for {state}: {dot!r}")
+            if (dot["outline"] != "none") != bool(want):
+                return fail(f"the GPU dot's ring is drawn wrong for {state}: {dot!r}")
+            rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
             if state in ("off", "idle", "busy", "other"):
@@ -4227,6 +4264,8 @@ def main() -> int:
                 (Path(tempfile.gettempdir()) / f"gpu-dot-{state}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png",
                                               clip=head)["data"]))
+        if rings["idle"] == rings["busy"]:
+            return fail(f"a loaded box and a working box draw the same ring: {rings!r}")
         cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
@@ -5182,6 +5221,64 @@ def main() -> int:
         stopped = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.stop", 5)
         if stopped != {"type": "jobs.stop", "job": "observe"}:
             return fail(f"the second Stop click did not send jobs.stop: {stopped}")
+        # Timers systemd runs (git sync) are listed under the runner's jobs, with their last
+        # result and Run now; an installed timer no job shows is offered with Add (2026-11-15).
+        timer_rows = cdp.evaluate(
+            "[...document.querySelectorAll('#jobs-timers .job-timer')].map(r =>"
+            " [r.querySelector('b').textContent, r.querySelector('.job-status').textContent,"
+            " r.querySelector('.job-status').classList.contains('bad')])")
+        if not timer_rows or timer_rows[0][0] != "git-sync" or "last run failed (exit-code)" not in timer_rows[0][1] \
+                or "next in" not in timer_rows[0][1] or not timer_rows[0][2]:
+            return fail(f"the timer section did not show git-sync's failed run: {timer_rows}")
+        cdp.evaluate("[...document.querySelectorAll('#jobs-timers .job-timer button')]"
+                     ".find(b => b.textContent === 'Run now').click()")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("job") == "git-sync", 5)
+        if sent != {"type": "jobs.start", "job": "git-sync"}:
+            return fail(f"Run now on a timer job did not send jobs.start: {sent}")
+        cdp.evaluate("document.querySelector('#jobs-timers .job-unlisted button').click()")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.add", 5)
+        if sent != {"type": "jobs.add", "job": {"id": "site", "timer": "site.timer"}}:
+            return fail(f"Add on an unlisted timer did not send jobs.add: {sent}")
+        line = cdp.evaluate("document.querySelector('#jobs-head .job-scheduler').textContent")
+        if "runner passes every 5 minutes" not in (line or ""):
+            return fail(f"the runner's line is missing: {line!r}")
+        # Add a job: the form sends one jobs.add with what was typed and closes on the answer;
+        # the new row says what it runs, and its Remove takes two clicks.
+        cdp.evaluate("[...document.querySelectorAll('#jobs-head button')]"
+                     ".find(b => b.textContent === 'Add a job').click()")
+        cdp.evaluate("""(() => {
+          const f = document.querySelector('#jobs-add form');
+          const set = (el, v) => { el.value = v; el.dispatchEvent(new Event('input')); };
+          set(f.querySelector('#job-form-id'), 'deploy-site');
+          set(f.querySelector('textarea'), './deploy.sh');
+          set(f.querySelector('input[placeholder="every pass"]'), '1d');
+          [...f.querySelectorAll('.job-gates button')].find(b => b.textContent === 'afk').click();
+          f.requestSubmit();
+        })()""")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.add"
+                     and f["job"].get("id") == "deploy-site", 5)
+        want_job = {"id": "deploy-site", "description": "", "workdir": "", "start": "",
+                    "min_interval": "1d", "gates": ["afk"], "command": "./deploy.sh"}
+        if sent != {"type": "jobs.add", "job": want_job}:
+            return fail(f"the Add form did not send the typed job: {sent}")
+        own = until(lambda: cdp.evaluate(
+            "(() => { const r = [...document.querySelectorAll('#jobs-list .job')]"
+            ".find(r => r.querySelector('b').textContent === 'deploy-site');"
+            " return r && !document.querySelector('#jobs-add form')"
+            " ? r.querySelector('.job-own').textContent : null; })()"), lambda t: t is not None, 5)
+        if own != "runs./deploy.shin ~":
+            return fail(f"the added job's row or the closed form is wrong: {own!r}")
+        remove = ("[...[...document.querySelectorAll('#jobs-list .job')]"
+                  ".find(r => r.querySelector('b').textContent === 'deploy-site')"
+                  ".querySelectorAll('button')].find(b => /Remove|remove/.test(b.textContent))")
+        sent_before = len(jobs_frames)
+        armed_text = cdp.evaluate(f"(() => {{ const b = {remove}; b.click(); return {remove}.textContent; }})()")
+        if armed_text != "Click again to remove" or len(jobs_frames) != sent_before:
+            return fail(f"the first Remove click did not only arm: {armed_text!r}")
+        cdp.evaluate(f"{remove}.click()")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.remove", 5)
+        if sent != {"type": "jobs.remove", "job": "deploy-site"}:
+            return fail(f"the second Remove click did not send jobs.remove: {sent}")
         # A job steered by a config file says what it looks for, and its Edit
         # opens that file as source in the library's own editor.
         focus = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"

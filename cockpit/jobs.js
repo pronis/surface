@@ -20,6 +20,15 @@
         runs the job now, skipping its gates and floor; its `running` then appears
      -> {"type":"jobs.save","change":{dream:{afk_minutes?|max_coding_sessions?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
+     -> {"type":"jobs.add","job":{id, description?, command|prompt(+model, edits?)|timer, workdir?,
+         min_interval?, start?, gates?}, "replace"?:true}  <- CUSTOM jobs.saved (cockpit principal only)
+     -> {"type":"jobs.remove","job":id}                  <- CUSTOM jobs.saved (cockpit principal only)
+        a job added on this box carries `own` ({kind, command, prompt, workdir, edits}); others null
+        jobs.read's `timers` are run by systemd: [{id, timer, description, systemd:{last, next,
+        result, armed, running, since}|null, known, own}]; Run now and Stop act on the timer's service
+        `unlisted` ([{timer, description, next}] or null when systemd did not answer) are the
+        timers installed for this user that no job shows; Add sends jobs.add {id, timer}
+        `scheduler` is hai-scheduler.timer's own systemd row (the header line), or null
    Nothing paints ahead of the write: every control shows what the gateway
    read back off disk after saving. The runner reads both files on every pass,
    so a change lands on the next timer fire (at most five minutes).
@@ -64,8 +73,22 @@ function gateTip(g, on) {
 
 let send = null;
 let last = null;
-// The job whose Stop has been clicked once; the second click sends it.
+// The job whose Stop (or Remove: "rm:<id>") has been clicked once; the second click sends it.
 let armed = null;
+// The Add form: null when closed, {} for a new job, the row for an edit.
+let editing = null;
+// Set when the form sent its job: the next saved answer without an error closes it.
+let pending = false;
+
+function until(iso) {
+  const t = Date.parse(iso);
+  if (!iso || Number.isNaN(t)) return null;
+  const s = Math.max(0, (t - Date.now()) / 1000);
+  if (s < 90) return `in ${Math.round(s)}s`;
+  if (s < 5400) return `in ${Math.round(s / 60)}m`;
+  if (s < 129600) return `in ${Math.round(s / 3600)}h`;
+  return `in ${Math.round(s / 86400)}d`;
+}
 
 function ago(iso) {
   const t = Date.parse(iso);
@@ -145,6 +168,7 @@ function jobRow(job, gates, tiers, index, ids) {
   const end = node("span", "job-actions");
   if (job.running) end.append(runningNote(job));
   end.append(runNow(job));
+  if (job.own) end.append(editButton(job), removeButton(job.id));
   // The last pass shortens before Run now drops to a line of its own.
   const tail = node("span", "job-tail");
   tail.append(status, end);
@@ -152,7 +176,50 @@ function jobRow(job, gates, tiers, index, ids) {
   head.append(rest);
   row.append(head);
   if (job.config) row.append(focusLine(job.config));
+  if (job.own) row.append(ownLine(job));
   return row;
+}
+
+// What a job added on this box runs, on one shortened line; the hover has all of it.
+function ownLine(job) {
+  const { kind, command, prompt, workdir, edits } = job.own;
+  const line = node("div", "job-own");
+  const text = kind === "command" ? command : prompt;
+  const what = node("code", "job-own-text", text.replace(/\s+/g, " "));
+  what.title = text;
+  const where = kind === "command" ? `in ${workdir || "~"}`
+    : `${edits ? "may change files" : "reads only"} in ${workdir || "~"}`;
+  line.append(node("span", "job-floor", kind === "command" ? "runs" : "asks"), what,
+    node("span", "job-floor", where));
+  return line;
+}
+
+function editButton(job) {
+  const btn = node("button", "chip", "Edit");
+  btn.type = "button";
+  btn.title = "change what this job runs and when";
+  btn.onclick = () => openForm(job);
+  return btn;
+}
+
+// Two clicks, like Stop: the first arms it, the second removes the job from this machine.
+function removeButton(id) {
+  const key = "rm:" + id;
+  const btn = node("button", "chip" + (armed === key ? " bad" : ""),
+    armed === key ? "Click again to remove" : "Remove");
+  btn.type = "button";
+  btn.title = "take this job off this machine's list";
+  btn.onclick = () => {
+    if (armed !== key) {
+      armed = key;
+      render(last);
+      return;
+    }
+    armed = null;
+    $("jobs-note").textContent = "removing…";
+    send({ type: "jobs.remove", job: id });
+  };
+  return btn;
 }
 
 function pair(label, control, after) {
@@ -290,6 +357,8 @@ function render(view) {
   if (host.contains(document.activeElement) && document.activeElement.tagName === "INPUT"
       && document.activeElement.type !== "checkbox") return;
   host.replaceChildren();
+  $("jobs-head").replaceChildren(schedulerLine(view.scheduler));
+  renderTimers(view);
   if (!view.jobs?.length) {
     host.append(node("p", "empty", "No jobs in background/jobs.toml."));
     return;
@@ -304,6 +373,228 @@ function render(view) {
     if (i === firstDream) host.append(dreamBlock(view));
     host.append(jobRow(job, view.gates || [], view.tiers || [], i, ids));
   });
+}
+
+// systemd's own timers and the check for unlisted ones, below the runner's list.
+function renderTimers(view) {
+  const host = $("jobs-timers");
+  host.replaceChildren();
+  if (view.timers?.length) {
+    host.append(sectionHead("On their own timers",
+      "systemd runs these on a schedule of their own, not the runner: they wait for no gate and take no rank"));
+    for (const t of view.timers) host.append(timerRow(t));
+  }
+  if (view.unlisted?.length) {
+    host.append(sectionHead("Not in this list",
+      "timers installed for you on this machine that no job here shows: Add puts one on the list"));
+    for (const u of view.unlisted) host.append(unlistedRow(u));
+  } else if (view.unlisted === null) {
+    host.append(node("p", "job-floor", "systemd did not answer: timers cannot be shown or checked"));
+  }
+}
+
+function sectionHead(title, hint) {
+  const h = node("h3", "job-section", title);
+  h.title = hint;
+  return h;
+}
+
+// The runner's own timer: the line every job above waits on.
+function schedulerLine(s) {
+  const line = node("div", "job-scheduler");
+  if (!s) {
+    line.textContent = "the runner's timer did not answer";
+    return line;
+  }
+  const bits = [s.armed ? "runner passes every 5 minutes" : "runner stopped: no job below runs"];
+  if (ago(s.last)) bits.push(`last ${ago(s.last)}`);
+  if (s.armed && until(s.next)) bits.push(`next ${until(s.next)}`);
+  if (s.result && s.result !== "success") bits.push(`last pass: ${s.result}`);
+  line.textContent = bits.join(" · ");
+  line.title = `${s.timer}, driving ${s.service}`;
+  if (!s.armed || (s.result && s.result !== "success")) line.classList.add("bad");
+  const add = node("button", "chip", "Add a job");
+  add.type = "button";
+  add.title = "run a command or a prompt regularly, on this machine";
+  add.onclick = () => openForm({});
+  line.append(add);
+  return line;
+}
+
+function timerRow(t) {
+  const info = t.systemd;
+  const row = node("div", "job job-timer" + (info?.armed === false ? " off" : ""));
+  const head = node("div", "job-head");
+  const rest = node("span", "job-rest");
+  const name = node("span", "job-switch");
+  name.append(node("b", null, t.id));
+  if (t.description) name.title = t.description;
+  rest.append(name, node("span", "job-floor", t.timer));
+  const status = node("span", "job-status");
+  if (!info) {
+    status.textContent = t.known ? "no such timer on this machine" : "systemd did not answer";
+  } else {
+    const bits = [];
+    if (!info.armed) bits.push("timer stopped");
+    if (info.result && info.result !== "success") bits.push(`last run failed (${info.result})`);
+    bits.push(ago(info.ended || info.last) ? `ran ${ago(info.ended || info.last)}` : "never ran");
+    if (info.armed && until(info.next)) bits.push(`next ${until(info.next)}`);
+    status.textContent = bits.join(" · ");
+    if (info.result && info.result !== "success") status.classList.add("bad");
+  }
+  status.title = `${status.textContent}\nsystemd's ${t.timer}; its log: journalctl --user -u ${info?.service || t.timer}`;
+  const end = node("span", "job-actions");
+  if (info?.running) end.append(runningNote({ ...t, running: { since: info.since } }));
+  const run = runNow({ ...t, running: info?.running ? {} : null });
+  run.disabled = run.disabled || !info;
+  end.append(run);
+  if (t.own) end.append(removeButton(t.id));
+  const tail = node("span", "job-tail");
+  tail.append(status, end);
+  rest.append(tail);
+  head.append(rest);
+  row.append(head);
+  return row;
+}
+
+function unlistedRow(u) {
+  const row = node("div", "job job-unlisted");
+  const head = node("div", "job-head");
+  const rest = node("span", "job-rest");
+  const name = node("span", "job-switch");
+  name.append(node("b", null, u.timer));
+  rest.append(name, node("span", "job-status", u.description || ""));
+  const add = node("button", "chip", "Add");
+  add.type = "button";
+  add.title = "show this timer here, with its last run and Run now";
+  add.onclick = () => {
+    $("jobs-note").textContent = `adding ${u.timer}…`;
+    send({ type: "jobs.add", job: { id: u.timer.replace(/\.timer$/, "").toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "timer", timer: u.timer } });
+  };
+  const end = node("span", "job-actions");
+  end.append(add);
+  rest.append(end);
+  head.append(rest);
+  row.append(head);
+  return row;
+}
+
+// The Add form, outside the list so the minute's re-read never throws a half-typed job away.
+function openForm(job) {
+  editing = job;
+  drawForm();
+  $("job-form-id")?.focus();
+}
+
+function closeForm() {
+  editing = null;
+  drawForm();
+}
+
+function drawForm() {
+  const host = $("jobs-add");
+  host.replaceChildren();
+  if (!editing) return;
+  const own = editing.own || {};
+  const isEdit = Boolean(editing.id);
+  const form = node("form", "job-form");
+  form.append(node("h3", "job-section", isEdit ? `Change ${editing.id}` : "Add a job"));
+  const row = (label, control, hint) => {
+    const l = node("label", "job-form-row");
+    l.append(node("span", "job-floor", label), control);
+    if (hint) l.title = hint;
+    return l;
+  };
+  const id = node("input");
+  Object.assign(id, { id: "job-form-id", type: "text", required: true, maxLength: 40,
+    pattern: "[a-z0-9][a-z0-9-]*", placeholder: "deploy-site", value: editing.id || "",
+    disabled: isEdit });
+  const description = node("input");
+  Object.assign(description, { type: "text", maxLength: 400, value: editing.description || "",
+    placeholder: "what it does, for whoever reads this list" });
+  const kind = node("span", "job-gates");
+  const radios = {};
+  for (const [value, text] of [["command", "a command"], ["prompt", "a prompt"]]) {
+    const l = node("label", "job-form-kind");
+    const r = node("input");
+    Object.assign(r, { type: "radio", name: "job-kind", value, checked: (own.kind || "command") === value });
+    r.onchange = () => sync();
+    radios[value] = r;
+    l.append(r, node("span", null, text));
+    kind.append(l);
+  }
+  const text = node("textarea", "job-form-text");
+  text.rows = 3;
+  text.required = true;
+  text.value = own.kind === "prompt" ? own.prompt : own.command || "";
+  const model = node("select", "job-model");
+  for (const tier of last?.tiers || []) model.append(new Option(tier, tier, false, tier === editing.model));
+  const edits = node("input");
+  Object.assign(edits, { type: "checkbox", checked: Boolean(own.edits) });
+  const editsLabel = node("label", "job-form-kind");
+  editsLabel.append(edits, node("span", null, "may change files in its folder"));
+  const workdir = node("input");
+  Object.assign(workdir, { type: "text", value: own.workdir || "", placeholder: "~ (your home folder)",
+    className: "job-folder" });
+  const start = node("input");
+  Object.assign(start, { type: "text", value: editing.start || "", placeholder: "any time", size: 5 });
+  const floor = node("input");
+  Object.assign(floor, { type: "text", value: editing.min_interval || "", placeholder: "every pass", size: 6 });
+  const gates = node("span", "job-gates");
+  const picked = new Set(editing.gates || []);
+  for (const g of last?.gates || []) {
+    const chip = node("button", "chip" + (picked.has(g) ? " ok" : ""), g);
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", String(picked.has(g)));
+    chip.title = gateTip(g, picked.has(g));
+    chip.onclick = () => {
+      if (picked.has(g)) picked.delete(g); else picked.add(g);
+      chip.classList.toggle("ok", picked.has(g));
+      chip.setAttribute("aria-pressed", String(picked.has(g)));
+      chip.title = gateTip(g, picked.has(g));
+    };
+    gates.append(chip);
+  }
+  const modelRow = row("model", model, "the tier the prompt runs on (background/tiers.toml)");
+  const textRow = row("runs", text);
+  function sync() {
+    const prompt = radios.prompt.checked;
+    textRow.firstChild.textContent = prompt ? "asks" : "runs";
+    text.placeholder = prompt
+      ? "What the model should do each time, e.g. read Focus point.md and list what is overdue"
+      : "A shell command, e.g. ./deploy.sh (run by /bin/sh in the folder below)";
+    modelRow.hidden = !prompt;
+    editsLabel.hidden = !prompt;
+  }
+  sync();
+  const timing = node("span", "job-form-row");
+  timing.append(pair("from", start), pair("every", floor), gates);
+  const save = node("button", "chip ok", isEdit ? "Save" : "Add");
+  save.type = "submit";
+  const cancel = node("button", "chip", "Cancel");
+  cancel.type = "button";
+  cancel.onclick = closeForm;
+  const buttons = node("span", "job-form-row");
+  buttons.append(save, cancel, node("span", "job-floor",
+    "runs on this machine only; the runner offers it on its next pass"));
+  form.append(row("name", id, "lowercase letters, digits and dashes"), row("what it does", description),
+    row("it runs", kind), textRow, modelRow, editsLabel,
+    row("folder", workdir, "where it runs; your home folder when empty"), timing, buttons);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const prompt = radios.prompt.checked;
+    const job = { id: id.value.trim(), description: description.value.trim(),
+      workdir: workdir.value.trim(), start: start.value.trim(), min_interval: floor.value.trim(),
+      gates: [...picked] };
+    if (prompt) Object.assign(job, { prompt: text.value, model: model.value, edits: edits.checked });
+    else job.command = text.value;
+    if (isEdit) job.enabled = editing.enabled;
+    $("jobs-note").textContent = "saving…";
+    pending = true;
+    send({ type: "jobs.add", job, ...(isEdit ? { replace: true } : {}) });
+  };
+  host.append(form);
 }
 
 // One labelled block of dream.toml numbers; each commits on change.
@@ -349,12 +640,19 @@ export function jobsRead(value) {
   }
   last = value;
   // A run that ended since the click leaves nothing armed.
-  if (!value.jobs?.some((j) => j.id === armed && j.running)) armed = null;
+  if (typeof armed === "string" && !armed.startsWith("rm:")
+      && !value.jobs?.some((j) => j.id === armed && j.running)
+      && !value.timers?.some((t) => t.id === armed && t.systemd?.running)) armed = null;
   $("jobs-note").textContent = "";
   render(value);
 }
 
 export function jobsSaved(value) {
+  if (pending) {
+    // The answer to the form's send: kept open on a refusal, so the typed job is not lost.
+    pending = false;
+    if (!value.error) closeForm();
+  }
   if (value.error) {
     $("jobs-note").textContent = value.error;
     // The refused click left the control where the click put it; repaint

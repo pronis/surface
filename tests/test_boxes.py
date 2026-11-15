@@ -196,7 +196,7 @@ def test_summary_names_the_running_model(monkeypatch, tmp_path):
     _box_env(monkeypatch, tmp_path)
     rows = boxes.summary([_m("Qwen3.6-35B-A3B", available=True, loaded=True),
                           _m("other", available=True, loaded=False)])
-    assert rows == [{"name": "tiiny", "state": "running", "text": "tiiny: Qwen3.6-35B-A3B running"}]
+    assert rows == [{"name": "tiiny", "state": "running", "text": "tiiny: Qwen3.6-35B-A3B loaded"}]
 
 
 def test_summary_idle_when_nothing_runs(monkeypatch, tmp_path):
@@ -271,3 +271,51 @@ def test_power_off_with_nothing_plugged_in_asks_nothing(monkeypatch, tmp_path):
         raise AssertionError(f"asked {request.url}")
 
     assert asyncio.run(boxes.power_off_attached(transport=httpx.MockTransport(handle))) == []
+
+
+def _running(*counts):
+    return {"object": "list", "instances": {"running": [
+        {"model_id": f"m{i}", "status": "running", "active_request_count": c}
+        for i, c in enumerate(counts)]}}
+
+
+def test_working_names_a_plugged_in_box_serving_a_request_with_its_key(monkeypatch, tmp_path):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13"},
+                                     "tiiny-2": {"url": "http://172.18.0.2"}},
+             peers=["172.16.242.13"])
+    (tmp_path / "box-tiiny").write_text(KEY + "\n")
+    seen = []
+
+    def handle(request):
+        seen.append((request.url.host, request.url.path, request.headers["authorization"]))
+        return httpx.Response(200, json=_running(0, 1))
+
+    assert asyncio.run(boxes.working(transport=httpx.MockTransport(handle))) == {"tiiny"}
+    assert seen == [("172.16.242.13", "/api/v1/models/running", f"Bearer {KEY}")]
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(200, json=_running(0, 0)),  # models loaded, nothing in flight
+    httpx.Response(200, json={"instances": {"running": []}}),
+    httpx.Response(502, text="locked"),
+    httpx.Response(200, text="not json"),
+    httpx.Response(200, json=[]),
+])
+def test_working_reads_a_quiet_or_odd_box_as_not_working(monkeypatch, tmp_path, answer):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13"}},
+             peers=["172.16.242.13"])
+    (tmp_path / "box-tiiny").write_text(KEY)
+    got = asyncio.run(boxes.working(transport=httpx.MockTransport(lambda r: answer)))
+    assert got == set()
+
+
+def test_working_skips_a_box_with_no_key_or_not_answering(monkeypatch, tmp_path):
+    _plugged(monkeypatch, tmp_path, {"tiiny": {"url": "http://172.16.242.13"}},
+             peers=["172.16.242.13"])
+
+    def handle(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    assert asyncio.run(boxes.working(transport=httpx.MockTransport(handle))) == set()
+    (tmp_path / "box-tiiny").write_text(KEY)
+    assert asyncio.run(boxes.working(transport=httpx.MockTransport(handle))) == set()

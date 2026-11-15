@@ -5,6 +5,10 @@ html,body{margin:0;height:100%;background:transparent}
    so the compose row is on screen at any window height and a long reply clips
    instead of pushing it out of the window. */
 body{position:relative;display:flex;flex-direction:column}
+/* A press-and-drag on the orb selected it with the label under it, tinting it
+   teal, and a second drag pulled a ghost copy across the desktop. Replies stay
+   selectable so they can still be copied. */
+#face,#status{-webkit-user-select:none;user-select:none}
 /* 320x256: body.js draws in those coordinates, and 256 is the ring plus its
    glow and nothing else — the height this page gives the canvas is the height
    the face actually occupies, so the dock's first line starts right under it.

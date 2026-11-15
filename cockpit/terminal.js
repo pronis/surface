@@ -98,7 +98,7 @@
   const fold = (on) => {
     panel.classList.toggle("folded", on);
     foldBtn.setAttribute("aria-expanded", String(!on));
-    foldBtn.textContent = on ? "▸" : "▾";
+    foldBtn.textContent = on ? "▸ launchers" : "▾ launchers";
     foldBtn.title = `${on ? "Show" : "Hide"} the launchers and folders above the terminal`;
   };
   if (foldBtn && panel) {
@@ -111,6 +111,19 @@
       activeTab?.term?.focus();
     };
   }
+
+  // Types "resume" into every agent tab that is done or never reported (grey) with
+  // nothing running; the gateway re-reads the states and skips a tab whose Claude
+  // input box is not up and empty, a plain shell included.
+  const resumeBtn = document.getElementById("terminal-resume");
+  const idleTabs = () => openTabs.filter((t) => t.name && (t.state === "done" || !t.state) && !t.shells);
+  const paintResume = () => {
+    if (!resumeBtn) return;
+    const n = idleTabs().length;
+    resumeBtn.disabled = !n;
+    resumeBtn.textContent = n ? `resume idle (${n})` : "resume idle";
+  };
+  if (resumeBtn) resumeBtn.onclick = () => sendCtl({ resume_idle: true });
 
   // Every open tab, whether attached (has a socket and a live xterm) or only
   // listed (built from a `sessions` frame, not yet clicked). A tab keeps its
@@ -588,6 +601,7 @@
       ...openTabs.filter((t) => !t.name).map((t) => t.btn),
     ].filter(Boolean);
     if (order.some((btn, i) => tabbar.children[i] !== btn)) tabbar.replaceChildren(...order);
+    paintResume();
     if (!restored && !activeTab) {
       restored = true;
       if (wantedTab && window.openTerminal(wantedTab)) return;
@@ -823,8 +837,8 @@
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
-    // Favourite places and the folders agents ran in most, wherever they are: only the
-    // composition root gets them; named by their last part, the whole path on hover.
+    // Favourite places and the folders agents ran in most, wherever they are, at the
+    // composition root; anywhere else the root itself. Named by their last part, the whole path on hover.
     for (const path of listing.pins || []) {
       const label = /^\/home\/[^/]+$/.test(path) ? "~" : path.split("/").pop() || "/";
       hop(label, path, `${path.replace(/^\/home\/[^/]+/, "~")} — a favourite`, "used");
@@ -999,6 +1013,11 @@
       try { msg = JSON.parse(ev.data); } catch { return; }
       controlRetry = 500; // the gateway answered: the next drop starts the backoff over
       if (handleCommon(msg)) return;
+      if (msg.resumed) {
+        const skipped = msg.idle - msg.resumed.length;
+        say(`resumed ${msg.resumed.length}${skipped ? `, ${skipped} skipped (no empty Claude input box)` : ""}`);
+        return;
+      }
       // Only an add_custom/remove_custom refusal lands here unhandled — a
       // tab socket's own launch/attach errors are written into its xterm
       // instead (connectTab's own onmessage), never through this path.

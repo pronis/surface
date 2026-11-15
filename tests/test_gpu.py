@@ -220,11 +220,19 @@ def test_watch_keeps_the_last_caller_while_the_card_is_held(tmp_path, monkeypatc
 async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeypatch, tmp_path):
     import json
 
+    from hai_surface import boxes as gateway_boxes
     from hai_surface import sources
     from hai_surface.gateway import Gateway
     from tests.test_models import config
 
     calls = []
+
+    def _working(names):
+        async def working():
+            return set(names)
+        return working
+
+    monkeypatch.setattr(gateway_boxes, "working", _working(()))
 
     async def listed(cfg, *, boxes=False):
         calls.append(boxes)  # the boxes plugged in here alone: never a friend's, on a poll
@@ -243,9 +251,15 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     await gw._box_task
     await gw.gpu_once()
     assert gw._gpu_frame["box"] == [
-        {"name": "tiiny", "state": "running", "text": "tiiny: Qwen running"}]
+        {"name": "tiiny", "state": "running", "text": "tiiny: Qwen loaded"}]
     await gw.gpu_once()
     assert calls == [True]  # not asked again inside the interval
+    # Whether it is serving is asked every tick, unlike the list.
+    monkeypatch.setattr(gateway_boxes, "working", _working({"tiiny"}))
+    await gw.gpu_once()
+    assert gw._gpu_frame["box"] == [{"name": "tiiny", "state": "running", "busy": True,
+                                     "text": "tiiny: Qwen loaded, working"}]
+    assert calls == [True]
 
 
 def test_now_says_how_long_each_holder_has_kept_the_card(tmp_path):

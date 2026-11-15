@@ -833,7 +833,12 @@ class Gateway:
         frame = await asyncio.to_thread(self._gpu.read, time.time(), active)
         self._refresh_box()
         if self._box_rows:
-            frame = {**frame, "box": self._box_rows}
+            # Asked every tick, unlike the list: a request lasts seconds, the list poll 30 s.
+            busy = await boxes.working() if any(
+                r["state"] == "running" for r in self._box_rows) else set()
+            frame = {**frame, "box": [
+                {**r, "busy": True, "text": r["text"] + ", working"} if r["name"] in busy else r
+                for r in self._box_rows]}
         if frame == self._gpu_frame:
             return False
         self._gpu_frame = frame
@@ -996,7 +1001,9 @@ class Gateway:
             return self._chat(request, agent=self._chat_mode() == choices.AGENT)
         if not self._talk_meta.get("agent_id"):
             raise RuntimeError("this @jarvis talk has no agent to answer it")
-        last = str((request.get("messages") or [{}])[-1].get("content", ""))
+        last = jarvis_turn.with_reports(
+            list(self.state.messages), str((request.get("messages") or [{}])[-1].get("content", "")),
+            chat_area.REPORT_PREFIX)
         return jarvis_turn.frames(self.config, self._talk_meta["agent_id"], last,
                                   jarvis_live.settings().tools,
                                   self._talk_meta.get("private") is True)

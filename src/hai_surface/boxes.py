@@ -212,7 +212,7 @@ def summary(listed: list[dict] | None) -> list[dict]:
     """The header dot's view of each configured box, from hai-context's list (sources.shared_models).
 
     `[{"name", "state": "running" | "idle" | "down", "text"}]`: running names the loaded
-    chat model, idle is a box up with none loaded, down carries the list's own reason (`listed`
+    chat model (loaded, not necessarily serving: the gateway adds `busy` from `working`), idle is a box up with none loaded, down carries the list's own reason (`listed`
     None: hai-context itself did not answer). No box configured, no rows.
     """
     rows = []
@@ -224,7 +224,7 @@ def summary(listed: list[dict] | None) -> list[dict]:
                    if isinstance(m.get("hai_box"), dict) and m["hai_box"].get("box") == name
                    and m["hai_box"].get("loaded")]
         if running:
-            rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} running"})
+            rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} loaded"})
         elif up:
             rows.append({"name": name, "state": "idle", "text": f"{name}: no model running"})
         else:
@@ -251,6 +251,32 @@ def _attached() -> list[tuple[str, str]]:
         if host in peers:
             found.append((name, host))
     return found
+
+
+async def working(transport=None) -> set[str]:
+    """Names of the boxes plugged in here that are serving a request right now, from the box's
+    own count of requests in flight (any model: chat, image, speech). A box that does not answer
+    reads as not working. tiiny: `active_request_count` on each `/api/v1/models/running` instance,
+    seen on the box 2026-11-14. `transport` is a test's."""
+    targets = await asyncio.to_thread(_attached)
+    busy: set[str] = set()
+    if not targets:
+        return busy
+    async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(
+            TOTAL_S, connect=CONNECT_S), follow_redirects=False, trust_env=False) as client:
+        for name, ip in targets:
+            try:
+                key = key_path(name).read_text(encoding="utf-8").strip()
+                got = await client.get(f"http://{ip}/api/v1/models/running",
+                                       headers={"authorization": f"Bearer {key}"})
+                rows = (got.json().get("instances") or {}).get("running") if got.is_success else None
+            except (OSError, httpx.HTTPError, ValueError, AttributeError):
+                continue
+            if isinstance(rows, list) and any(
+                    isinstance(r, dict) and isinstance(r.get("active_request_count"), int)
+                    and r["active_request_count"] > 0 for r in rows):
+                busy.add(name)
+    return busy
 
 
 async def power_off_attached(transport=None) -> list[str]:

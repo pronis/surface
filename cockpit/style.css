@@ -321,8 +321,10 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* Generating is a steady glow, never motion (the owner, 2026-11-08). */
 .gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
 .gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
-/* A model running on the owner's box is a second green ring round the same dot. */
-.gpu-dot[data-box="running"] { margin: 0 5px; outline: 2px solid rgb(var(--teal)); outline-offset: 2px; }
+/* The owner's box is a second ring round the same dot: teal while it serves a request,
+   grey while a model is only loaded on it. */
+.gpu-dot[data-box] { margin: 0 5px; outline: 2px solid var(--dim); outline-offset: 2px; }
+.gpu-dot[data-box="working"] { outline-color: rgb(var(--teal)); }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
@@ -1541,10 +1543,13 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The fold sits beside the status, before the rule (order 0, unlike the ⛶ it borrows its look from). */
-#terminal-fold { order: 0; padding: 1px 3px; }
+#terminal-fold, #terminal-resume { order: 0; padding: 1px 5px; font-size: var(--fs-0); white-space: nowrap;
+  color: var(--accent); border-color: rgba(var(--teal), .45); text-transform: none; letter-spacing: 0; }
+#terminal-fold:hover, #terminal-resume:not(:disabled):hover { color: var(--accent); background: rgba(var(--teal), .1); }
+#terminal-resume:disabled { color: var(--dim); border-color: var(--hair); opacity: .6; cursor: default; }
 .terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs,
 .terminal-panel.folded #terminal-runner-card { display: none; }
-.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > #terminal-resume, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }
@@ -1931,3 +1936,28 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .head-times label.off .time-state { color: var(--warn, #e0a040); }
 .time-clear { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; padding: 0 6px; cursor: pointer; }
 .head-times label.off .time-clear { display: none; }
+/* Background panel: the runner's line, the timer and unlisted sections, jobs added here, the Add form. */
+.job-scheduler { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: var(--fs-1); padding: 2px 0 4px; }
+.job-scheduler.bad { color: var(--bad); }
+.job-scheduler .chip { margin-left: auto; cursor: pointer; }
+.job-section { margin: 8px 0 0; font-size: var(--fs-1); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+.job-own { display: flex; align-items: baseline; gap: 6px; padding-left: 52px; min-width: 0; }
+.job-own-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
+.job-unlisted .job-status { flex: 1; }
+/* A timer row's status is all it says (last run, next fire): it wraps rather than lose "next". */
+.job-timer .job-status { white-space: normal; }
+.jobs-add:empty { display: none; }
+.job-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; margin-bottom: 6px;
+  border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }
+.job-form .job-section { margin: 0; }
+.job-form-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.job-form-row > .job-floor:first-child { min-width: 7em; }
+.job-form-row[hidden], .job-form-kind[hidden] { display: none; }
+.job-form input[type="text"] { flex: 1; min-width: 8em; }
+.job-form input[size] { flex: 0 0 auto; min-width: 0; width: 5.2em; }
+.job-form-text { flex: 1; min-width: 12em; resize: vertical; font: inherit; }
+.job-form-kind { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.job-form .chip { cursor: pointer; }
+/* Two lists in one panel (the runner's, then systemd's timers): the panel body scrolls them
+   together, so neither shrinks to a scroller of its own under the other. */
+[data-surface="jobs"] .jobs { flex-shrink: 0; overflow: visible; }

@@ -199,6 +199,20 @@ async def on_jobs_start(
     await gw.private(connection, "jobs.saved", lambda: start_job(gw, client, message))
 
 
+@handles("jobs.add", principal=COCKPIT_ONLY)
+async def on_jobs_add(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "jobs.saved", lambda: add_job(gw, client, message))
+
+
+@handles("jobs.remove", principal=COCKPIT_ONLY)
+async def on_jobs_remove(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private(connection, "jobs.saved", lambda: remove_job(gw, client, message))
+
+
 def open_memory(gw, client: _Client, tier) -> dict:
     # Every coding agent's child holds the surface token: it has no business
     # throwing windows over the owner's desktop.
@@ -219,7 +233,7 @@ def save_library(
 def stop_job(gw, client: _Client, message: dict) -> dict:
     """End a background job's running child. The cockpit's principal only: an
     agent holding the surface token must not be able to kill the owner's jobs."""
-    jobs.stop(message.get("job"), gw.config.job_runs)
+    jobs.stop(message.get("job"), gw.config.job_runs, gw.config.jobs_toml)
     return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)
 
 
@@ -227,4 +241,18 @@ def start_job(gw, client: _Client, message: dict) -> dict:
     """Run a background job now. The cockpit's principal only, like `stop_job`:
     a job spends money and holds gigabytes, so an agent's token may not start one."""
     jobs.start(message.get("job"), gw.config.jobs_toml, gw.config.job_runs)
+    return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)
+
+
+def add_job(gw, client: _Client, message: dict) -> dict:
+    """Add or replace a job that runs on this machine. The cockpit's principal only: a
+    job runs a command or a prompt of its author's choosing, so an agent holding the
+    surface token adding one would be a way to make the box run anything, unattended."""
+    jobs.add(gw.config.jobs_toml, message.get("job"), replace=message.get("replace") is True)
+    return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)
+
+
+def remove_job(gw, client: _Client, message: dict) -> dict:
+    """Delete a job added on this machine; the cockpit's principal only, like `add_job`."""
+    jobs.remove(gw.config.jobs_toml, message.get("job"))
     return jobs.read(gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)

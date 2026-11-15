@@ -478,3 +478,176 @@ def test_a_count_out_of_range_or_a_job_without_one_is_refused(counted, change):
     with pytest.raises(JobsError):
         save(jobs, dream, change)
     assert not overlay(jobs).exists() or "HAI_MAIL_ROWS" not in overlay(jobs).read_text()
+
+
+# ---- jobs added on this box, timer jobs, the unlisted check (2026-11-15) ----
+
+from hai_surface import jobs as jobs_module  # noqa: E402
+from hai_surface.jobs import add, remove  # noqa: E402
+
+TIMERS = [
+    {"unit": "hai-git-sync.timer", "activates": "hai-git-sync.service",
+     "last": 1794736832230887, "next": 1794737734689204},
+    {"unit": "site.timer", "activates": "site.service", "last": 0, "next": 1794740400000000},
+    {"unit": "hai-scheduler.timer", "activates": "hai-scheduler.service",
+     "last": 1794737262385374, "next": 1794737562386943},
+    {"unit": "vendor.timer", "activates": "vendor.service", "last": 0, "next": 0},
+]
+
+
+def _fake_systemd(monkeypatch, user_units, calls=None):
+    """`systemctl --user` as this box answers: list-timers JSON, show blocks, start and stop."""
+    units = {
+        "hai-git-sync.timer": {"Description": "Sync the checkouts", "Unit": "hai-git-sync.service",
+                               "FragmentPath": f"{user_units}/hai-git-sync.timer", "ActiveState": "active"},
+        "site.timer": {"Description": "Deploy the site", "Unit": "site.service",
+                       "FragmentPath": f"{user_units}/site.timer", "ActiveState": "active"},
+        "hai-scheduler.timer": {"Description": "runner", "Unit": "hai-scheduler.service",
+                                "FragmentPath": f"{user_units}/hai-scheduler.timer", "ActiveState": "active"},
+        "vendor.timer": {"Description": "distribution's", "Unit": "vendor.service",
+                         "FragmentPath": "/usr/lib/systemd/user/vendor.timer", "ActiveState": "active"},
+        "hai-git-sync.service": {"Result": "exit-code", "ActiveState": "inactive",
+                                 "ExecMainStartTimestamp": "@1794736832", "ExecMainExitTimestamp": "@1794736840"},
+    }
+
+    def systemctl(*args):
+        if calls is not None:
+            calls.append(args)
+        if args[0] == "list-timers":
+            return json.dumps(TIMERS)
+        if args[0] == "show":
+            names = args[args.index("--") + 1:]
+            return "\n\n".join(
+                "\n".join([f"Id={n}", *(f"{k}={v}" for k, v in units.get(n, {}).items())])
+                if n in units else f"Id={n}\nLoadState=not-found" for n in names) + "\n"
+        return ""
+
+    monkeypatch.setattr(jobs_module, "_systemctl", systemctl)
+    monkeypatch.setattr(jobs_module, "USER_UNITS", Path(user_units))
+
+
+@pytest.fixture
+def timed(files, tmp_path, monkeypatch):
+    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "hai-git-sync.timer"\ntrigger = "timer"\n')
+    calls = []
+    _fake_systemd(monkeypatch, tmp_path / "units", calls)
+    return files, calls
+
+
+def test_a_timer_job_reads_its_fire_times_and_last_result_from_systemd(timed):
+    files, _ = timed
+    view = read(*files)
+    assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"], "a timer job is not ranked"
+    (sync,) = view["timers"]
+    info = sync["systemd"]
+    assert sync["id"] == "git-sync" and sync["own"] is False and info["armed"] is True
+    assert info["result"] == "exit-code" and info["service"] == "hai-git-sync.service"
+    assert info["last"].startswith("2026-11-15T10:00") and info["next"].startswith("2026-11-15T10:15")
+    assert view["scheduler"]["timer"] == "hai-scheduler.timer"
+
+
+def test_unlisted_names_the_owners_timers_no_job_shows_and_nothing_else(timed):
+    files, _ = timed
+    unlisted = read(*files)["unlisted"]
+    assert unlisted, "the fake lists timers"
+    assert [u["timer"] for u in unlisted] == ["site.timer"], (
+        "listed git-sync, the scheduler and the distribution's own timer are not jobs to add")
+
+
+def test_unlisted_is_unknown_when_systemd_does_not_answer(files):
+    view = read(*files)
+    assert view["unlisted"] is None and view["scheduler"] is None
+
+
+def test_a_listed_timer_is_added_with_its_systemd_description_and_then_listed(timed, tmp_path):
+    files, _ = timed
+    add(files[0], {"id": "site", "timer": "site.timer"})
+    view = read(*files)
+    assert view["unlisted"] == []
+    site = next(t for t in view["timers"] if t["id"] == "site")
+    assert site["own"] is True and site["description"] == "Deploy the site"
+    with pytest.raises(JobsError, match="not an installed timer"):
+        add(files[0], {"id": "other", "timer": "vendor.timer"})
+
+
+def test_run_now_and_stop_on_a_timer_job_act_on_its_service(timed):
+    files, calls = timed
+    start("git-sync", files[0])
+    jobs_module.stop("git-sync", None, files[0])
+    acts = [c for c in calls if c[0] in ("start", "stop")]
+    assert acts == [("start", "--no-block", "hai-git-sync.service"),
+                    ("stop", "--no-block", "hai-git-sync.service")]
+
+
+def test_a_timer_job_takes_no_panel_settings(timed):
+    files, _ = timed
+    with pytest.raises(JobsError, match="systemd timer"):
+        save(*files, {"job": "git-sync", "enabled": False})
+    save(*files, {"order": ["observe", "dream-tick"]})  # the order leaves timer jobs out
+
+
+def test_a_command_job_is_added_listed_edited_and_removed(files, tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    add(files[0], {"id": "deploy-site", "description": "Builds the site",
+                   "command": "./deploy.sh && echo \"done\"", "workdir": str(site),
+                   "min_interval": "1d", "start": "13:00", "gates": ["battery", "afk"]})
+    row = next(j for j in read(*files)["jobs"] if j["id"] == "deploy-site")
+    assert row["own"] == {"kind": "command", "command": './deploy.sh && echo "done"',
+                          "prompt": "", "workdir": str(site), "edits": False}
+    assert row["gates"] == ["afk", "battery"] and row["min_interval"] == "1d" and row["start"] == "13:00"
+    save(*files, {"order": ["deploy-site", "dream-tick", "observe"]})
+    add(files[0], {"id": "deploy-site", "command": "make"}, replace=True)
+    row = next(j for j in read(*files)["jobs"] if j["id"] == "deploy-site")
+    assert row["own"]["command"] == "make" and row["min_interval"] == "" and row["priority"] == 3, (
+        "an edit replaces the form's settings and keeps the panel's rank")
+    remove(files[0], "deploy-site")
+    assert [j["id"] for j in read(*files)["jobs"]] == ["dream-tick", "observe"]
+    assert "deploy-site" not in (tmp_path / "jobs.local.toml").read_text()
+
+
+def test_a_prompt_job_keeps_a_multiline_prompt_with_any_characters(files, tmp_path):
+    (tmp_path / "tiers.toml").write_text("[tiers.haiku]\nrunner = \"claude\"\nmodel = \"haiku\"\n")
+    prompt = 'Check "Focus point.md" ✅ 😀\n[jobs.evil]\ncommand = "rm -rf ~"\nThen tell me.'
+    add(files[0], {"id": "focus", "prompt": prompt, "model": "haiku", "edits": True})
+    view = read(*files)
+    assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe", "focus"], "no job smuggled in"
+    own = view["jobs"][2]["own"]
+    assert own["prompt"] == prompt and own["kind"] == "prompt" and own["edits"] is True
+
+
+@pytest.mark.parametrize("job, words", [
+    ({"id": "Bad Name", "command": "x"}, "lowercase"),
+    ({"id": "observe", "command": "x"}, "ships with HAI OS"),
+    ({"id": "a", "command": "x", "prompt": "y"}, "exactly one"),
+    ({"id": "a"}, "exactly one"),
+    ({"id": "a", "prompt": "y", "model": "nope"}, "runs on a model"),
+    ({"id": "a", "command": "x\x1b[2J"}, "plain text"),
+    ({"id": "a", "command": "x", "workdir": "relative/dir"}, "full path"),
+    ({"id": "a", "command": "x", "workdir": "/no/such/folder"}, "no folder"),
+    ({"id": "a", "command": "x", "min_interval": "daily"}, "every is"),
+    ({"id": "a", "command": "x", "start": "25:00"}, "from is"),
+    ({"id": "a", "command": "x", "gates": ["sometimes"]}, "gates are"),
+    ({"id": "a", "timer": "x.service"}, "ending in .timer"),
+])
+def test_a_job_the_form_cannot_take_writes_nothing(files, tmp_path, job, words):
+    with pytest.raises(JobsError, match=words):
+        add(files[0], job)
+    assert not (tmp_path / "jobs.local.toml").exists()
+
+
+def test_a_shipped_job_cannot_be_removed_and_a_new_name_cannot_be_edited(files):
+    with pytest.raises(JobsError, match="switch it off"):
+        remove(files[0], "observe")
+    with pytest.raises(JobsError, match="no job new"):
+        add(files[0], {"id": "new", "command": "x"}, replace=True)
+
+
+def test_the_command_line_adds_and_removes_a_job(files, tmp_path, capsys):
+    assert jobs_module.main(["--jobs-toml", files[0], "add", "nightly", "--command", "make",
+                             "--every", "1d", "--gate", "afk", "--off"]) == 0
+    row = next(j for j in read(*files)["jobs"] if j["id"] == "nightly")
+    assert row["enabled"] is False and row["gates"] == ["afk"]
+    assert jobs_module.main(["--jobs-toml", files[0], "add", "nightly", "--command", "x"]) == 1
+    assert "already a job" in capsys.readouterr().err
+    assert jobs_module.main(["--jobs-toml", files[0], "remove", "nightly"]) == 0

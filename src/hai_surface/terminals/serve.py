@@ -146,12 +146,13 @@ def _listing(here: Path) -> dict[str, Any]:
 
 def _pins(here: Path) -> list[str]:
     """What the composition root's row opens with, wherever each one is: the owner's
-    places (`favorites.places`), then the folders agents ran in most. Elsewhere none.
+    places (`favorites.places`), then the folders agents ran in most. Elsewhere only the
+    composition root itself, so the way back to it is one click from anywhere.
 
     A folder already one hop away, outside `BROWSE_ROOT` or gone is left out.
     """
     if here != HAI_OS_ROOT:
-        return []
+        return [] if HAI_OS_ROOT.parent == here or _inside(HAI_OS_ROOT) is None else [str(HAI_OS_ROOT)]
     pins: list[str] = []
     used = 0
     for place, mine in [*((p, True) for p in favorites.places()),
@@ -475,6 +476,16 @@ async def serve(
                 records._forget(name)
                 await connection.send(json.dumps({"stopped": name}))
                 await _broadcast_sessions(table)
+                continue
+
+            if msg.get("resume_idle") is True:
+                # Done (green) or never reported (grey, as after a restore), with no
+                # command of its own running: the tab row's reading, taken now. A plain
+                # shell is grey too, and submit_claude skips it: it has no Claude box.
+                idle = [s["name"] for s in _sessions_frame(table)["sessions"]
+                        if s["state"] in ("done", "") and not s["shells"]]
+                sent = [name for name in idle if await tmux.submit_claude(name, "resume")]
+                await connection.send(json.dumps({"resumed": sent, "idle": len(idle)}))
                 continue
 
             if "launch" in msg:

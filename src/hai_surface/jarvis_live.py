@@ -15,7 +15,6 @@ Owner config, `$XDG_CONFIG_HOME/hai/jarvis.toml`, read at call time:
     trusted  = []           # Matrix ids (bridge ghosts) whose `@jarvis` calls run too, owner's choice
     trusted_tools = [...]   # their tools: may narrow `TRUSTED_TOOLS`, never widen it
     reply    = false        # post the answer into the room of the call, as `Jarvis: <answer>`
-    morning_chats = false   # the Morning brief's Chats section (brief.py `chats`); off by default
 
 A trusted caller never reaches the owner's vault, memory, profile or code: their tools are at
 most `TRUSTED_TOOLS` (no `knowledge_search`, `docs`, `recent_commits` or `code`), and their turn's
@@ -75,7 +74,6 @@ class Settings:
     context: int = 10
     rate: int = 6
     tools: tuple[str, ...] = jarvis_turn.DEFAULT_TOOLS
-    morning_chats: bool = False
     reply: bool = False
     trusted: tuple[str, ...] = ()
     trusted_tools: tuple[str, ...] = TRUSTED_TOOLS
@@ -103,7 +101,6 @@ def settings() -> Settings:
             context=_count(raw.get("context", 10)),
             rate=_count(raw.get("rate", 6)),
             tools=tuple(_names(raw.get("tools", list(jarvis_turn.DEFAULT_TOOLS)))),
-            morning_chats=_typed(raw.get("morning_chats", False), bool),
             reply=_typed(raw.get("reply", False), bool),
             trusted=tuple(_names(raw.get("trusted", []))),
             trusted_tools=tuple(_names(raw.get("trusted_tools", list(Settings.trusted_tools)))),

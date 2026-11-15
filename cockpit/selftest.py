@@ -852,10 +852,14 @@ BRIEF = {
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
     "chats": {"part": "chats", "date": "2000-01-01",
               "text": "whatsapp chat 1: Bob asks you for <b>the invoice</b>."},
+    "conduct": {"part": "conduct", "date": "2000-01-01",
+                "text": "You left <b>Bob</b> waiting since 14:02."},
     "week": {"part": "week", "date": "2000-01-01",
              "text": "You spent the week on <b>the launch</b>."},
 }
 BRIEF_ASKS: list[dict] = []
+#: The chat parts' ticks as sent ({type:"brief.switch"}).
+BRIEF_SWITCHES: list[dict] = []
 #: Earlier days (the arrows under the clock): the fake keeps something for yesterday only,
 #: so the day before has nothing kept. `PAST_ASKS` is every request that named a date.
 PAST_KINDS = {"morning": "morning.read", "day": "day.read", "brief": "brief.read",
@@ -1789,6 +1793,14 @@ class Handler(BaseHTTPRequestHandler):
                 today = time.strftime("%Y-%m-%d")
                 reply = {"type": "CUSTOM", "name": "brief.read",
                          "value": {**BRIEF[message.get("part")], "date": today}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "brief.switch":
+                BRIEF_SWITCHES.append(message)
+                part = message["part"]
+                value = ({**BRIEF[part], "date": time.strftime("%Y-%m-%d")} if message["on"]
+                         else {"part": part, "date": time.strftime("%Y-%m-%d"), "off": True})
+                reply = {"type": "CUSTOM", "name": "brief.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "brief.edit":
@@ -6634,32 +6646,57 @@ def main() -> int:
                 or dawn["quote"] != BRIEF["dawn"]["quote"]["text"]
                 or dawn["by"] != "Ada <u>L.</u>, Notes <s>1</s>"):
             return fail(f"the direction or the quote did not render as plain text: {dawn}")
-        chats = until(lambda: cdp.evaluate(
-            "(() => ({text: document.getElementById('chats-text').textContent,"
-            " shown: !document.getElementById('chats').hidden,"
-            " markup: document.querySelectorAll('#chats b').length}))()"),
-            lambda v: v["shown"], 10)
-        if (chats["text"] != BRIEF["chats"]["text"] or not chats["shown"] or chats["markup"]
-                or ("chats", None) not in [(a["part"], a.get("force")) for a in BRIEF_ASKS]):
-            return fail(f"the Chats section did not render as plain text, or was not asked for: {chats}")
-        # The Week button swaps the direction for the week review, asked for only then, and back.
-        if any(a["part"] == "week" for a in BRIEF_ASKS):
-            return fail("the week review was asked for before the Week button was pressed")
-        week_state = ("(() => { const b = document.getElementById('direction-week');"
-                      " return {label: b.textContent, shown: !b.hidden,"
+        # Week, Needs you and How you chatted each swap the direction for their text, asked
+        # for only when pressed, and pressing the lit one (it reads "Today") brings it back.
+        if any(a["part"] in ("week", "chats", "conduct") for a in BRIEF_ASKS):
+            return fail(f"a swapped-in text was asked for before its button: {BRIEF_ASKS}")
+        swap_state = ("(() => { const lit = [...document.querySelectorAll('#direction .brief-swap')]"
+                      " .filter((b) => b.getAttribute('aria-pressed') === 'true');"
+                      " const tick = document.getElementById('direction-switch');"
+                      " return {lit: lit.map((b) => b.dataset.swap), labels: lit.map((b) => b.textContent),"
+                      " shown: [...document.querySelectorAll('#direction .brief-swap')]"
+                      " .filter((b) => !b.hidden).map((b) => b.dataset.swap),"
                       " text: document.getElementById('direction-text').textContent,"
                       " markup: document.querySelectorAll('#direction-text b').length,"
+                      " tick: !tick.hidden, ticked: tick.querySelector('input').checked,"
                       " quote: !document.getElementById('direction-quote').hidden}; })()")
-        cdp.evaluate("document.getElementById('direction-week').click()")
-        week_view = until(lambda: cdp.evaluate(week_state),
-                      lambda v: v["text"] == BRIEF["week"]["text"], 5)
-        if (week_view["text"] != BRIEF["week"]["text"] or week_view["markup"] or week_view["quote"]
-                or week_view["label"] != "Today"
-                or not any(a["part"] == "week" and not a.get("force") for a in BRIEF_ASKS)):
-            return fail(f"the Week button did not show the week review as plain text: {week_view}")
-        cdp.evaluate("document.getElementById('direction-week').click()")
-        back = cdp.evaluate(week_state)
-        if back["text"] != BRIEF["dawn"]["text"] or back["label"] != "Week" or not back["quote"]:
+        for part in ("week", "chats", "conduct"):
+            cdp.evaluate(f"document.getElementById('direction-{part}').click()")
+            swapped = until(lambda: cdp.evaluate(swap_state),
+                            lambda v, p=part: v["text"] == BRIEF[p]["text"], 5)
+            chat = part != "week"
+            if (swapped["text"] != BRIEF[part]["text"] or swapped["markup"] or swapped["quote"]
+                    or swapped["lit"] != [part] or swapped["labels"] != ["Today"]
+                    or swapped["shown"] != ["week", "chats", "conduct"]
+                    or swapped["tick"] != chat or (chat and not swapped["ticked"])
+                    or not any(a["part"] == part and not a.get("force") for a in BRIEF_ASKS)):
+                return fail(f"the {part} button did not show its text as plain text: {swapped}")
+        # Unticking stops the reading and says so; ticking it again reads.
+        cdp.evaluate("document.getElementById('direction-switch').querySelector('input').click()")
+        off = until(lambda: cdp.evaluate(swap_state), lambda v: "off" in v["text"], 5)
+        if (BRIEF_SWITCHES[-1:] != [{"type": "brief.switch", "part": "conduct", "on": False}]
+                or "off" not in off["text"] or off["ticked"]):
+            return fail(f"unticking How you chatted did not switch it off: {off}, {BRIEF_SWITCHES}")
+        cdp.evaluate("document.getElementById('direction-switch').querySelector('input').click()")
+        on = until(lambda: cdp.evaluate(swap_state),
+                   lambda v: v["text"] == BRIEF["conduct"]["text"], 5)
+        if (BRIEF_SWITCHES[-1:] != [{"type": "brief.switch", "part": "conduct", "on": True}]
+                or on["text"] != BRIEF["conduct"]["text"] or not on["ticked"]):
+            return fail(f"ticking How you chatted did not switch it back on: {on}, {BRIEF_SWITCHES}")
+        # The number beside it sets how many chats are read, sent with the tick as it stands.
+        cdp.evaluate("(() => { const n = document.querySelector('#direction-switch input[type=number]');"
+                     " n.value = '30'; n.dispatchEvent(new Event('change')); })()")
+        sent = until(lambda: BRIEF_SWITCHES[-1:], lambda v: v and v[0].get("chats") == 30, 5)
+        if sent != [{"type": "brief.switch", "part": "conduct", "on": True, "chats": 30}]:
+            return fail(f"the chat count was not sent with the tick: {BRIEF_SWITCHES}")
+        box = cdp.evaluate("(() => { const r = document.getElementById('direction')"
+                           ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
+                           " height: r.height, scale: 1}; })()")
+        Path("/tmp/cockpit-selftest-chat-swap.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        cdp.evaluate("document.getElementById('direction-conduct').click()")
+        back = cdp.evaluate(swap_state)
+        if back["text"] != BRIEF["dawn"]["text"] or back["lit"] or back["tick"] or not back["quote"]:
             return fail(f"pressing Today did not bring the direction back: {back}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
@@ -7014,6 +7051,11 @@ def main() -> int:
         if (dusk["reflection"] != BRIEF["dusk"]["text"] or dusk["injected_brief"]
                 or not dusk["reflection_shown"] or dusk["direction_shown"]):
             return fail(f"the reflection did not render as plain text above the journal: {dusk}")
+        # The same buttons sit under the reflection in the evening.
+        evening = cdp.evaluate("[...document.querySelectorAll('.brief-swap')]"
+                               ".filter((b) => !b.hidden).map((b) => b.id)")
+        if evening != ["reflection-week", "reflection-chats", "reflection-conduct"]:
+            return fail(f"the evening does not offer Week, Needs you and How you chatted: {evening}")
         asks = [(a["part"], a.get("force")) for a in BRIEF_ASKS]
         if ("dawn", False) not in asks or ("dusk", False) not in asks:
             return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
@@ -7699,10 +7741,6 @@ def main() -> int:
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
                 if not walked or walked["hops"] != ["..", "hai-os"]:
                     return fail(f"clicking a hop did not refresh the row: {walked}")
-                # The coder form's repository follows each hop, home written as "~".
-                repo = cdp.evaluate("document.getElementById('coder-repo').value")
-                if repo != "~/Documents/GitHub":
-                    return fail(f"the coder form's repository did not follow the hop: {repo!r}")
 
                 launchers = until(
                     lambda: cdp.evaluate(

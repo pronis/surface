@@ -167,6 +167,18 @@ async def on_brief(
                                 message.get("date"))))
 
 
+@handles("brief.switch", principal=COCKPIT_ONLY)
+async def on_brief_switch(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # A chat part's tick on the Morning page (brief.switch); answered as the part, read
+    # again, so ticking it on starts the reading and ticking it off shows it off.
+    gw._background(gw.private(
+        connection, "brief.read",
+        lambda: switch_brief(gw, client, message.get("part"), message.get("on"),
+                             message.get("chats"))))
+
+
 @handles("brief.edit", principal=COCKPIT_ONLY)
 async def on_brief_edit(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -283,6 +295,14 @@ def read_brief(gw, client, part, force, when=None):
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))
     return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True)
+
+
+def switch_brief(gw, client, part, on, count=None):
+    # Reads the owner's chats once on: the cockpit alone.
+    if not isinstance(on, bool):
+        raise ValueError("brief.switch needs on: true or false")
+    brief.switch(part, on, count)
+    return brief.read(token_for(gw.config.tokens, SURFACE), part)
 
 
 def edit_brief(gw, client, part, text):

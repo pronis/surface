@@ -1,6 +1,7 @@
 approval
 brief.edit
 brief.model
+brief.switch
 calendars.add
 calendars.remove
 cap

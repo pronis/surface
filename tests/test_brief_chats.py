@@ -1,4 +1,5 @@
-"""The Morning brief's `chats` part: yesterday's private chats, read by a local model only."""
+"""The Morning brief's chat parts, read by a local model only: `chats` (yesterday's chats,
+what needs the owner) and `conduct` (how he chatted today)."""
 
 from __future__ import annotations
 
@@ -34,16 +35,18 @@ class Seams:
         }
 
 
-def switch(tmp_path, text):
-    (tmp_path / "config" / "hai").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "config" / "hai" / "jarvis.toml").write_text(text)
+def switch(tmp_path, settings):
+    """The Morning settings file as the page's ticks leave it."""
+    path = tmp_path / "state" / "hai" / "brief" / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings))
 
 
 @pytest.fixture
 def seams(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    switch(tmp_path, "morning_chats = true\n")
+    switch(tmp_path, {"chats": "on", "conduct": "on"})
     ACTIVE.clear()
     monkeypatch.setattr(day, "journal_dir", lambda: tmp_path / "journal")
     monkeypatch.setattr(llm, "pick", lambda settings=False: "")
@@ -78,10 +81,12 @@ def hit(event_id, ts_hours, text, status, late_s=0):
                    (event_id, ROOM_A, ts, ts + late_s * 1000, text, status))
 
 
-@pytest.mark.parametrize("text", ["", "enabled = true\n", "morning_chats = false\n",
-                                  "morning_chats = 'yes'\n", "not toml ["])
-def test_the_chats_part_is_off_unless_the_owner_turned_it_on(seams, tmp_path, monkeypatch, text):
-    switch(tmp_path, text)
+@pytest.mark.parametrize("part", brief.CHAT_PARTS)
+@pytest.mark.parametrize("settings", [{}, {"model": ""}, {"chats": "", "conduct": ""},
+                                      {"chats": "yes", "conduct": True}])
+def test_a_chat_part_is_off_unless_the_owner_ticked_it(seams, tmp_path, monkeypatch, part, settings):
+    assert brief.CHAT_PARTS == ("chats", "conduct")  # the population
+    switch(tmp_path, settings)
     thread("whatsapp", ROOM_A, at(10))
 
     def boom(*a, **k):
@@ -89,9 +94,20 @@ def test_the_chats_part_is_off_unless_the_owner_turned_it_on(seams, tmp_path, mo
 
     monkeypatch.setattr(matrix_notify, "active_rooms", boom)
     monkeypatch.setattr(jarvis_watch, "missed_between", boom)
-    out = brief.read("tok", "chats", now=NOW)
+    out = brief.read("tok", part, now=NOW)
     assert out.get("off") is True and "text" not in out and "error" not in out
     assert seams.chat_calls == [] and seams.history_rooms == []
+
+
+def test_one_tick_switches_only_its_own_part(seams, tmp_path):
+    switch(tmp_path, {"conduct": "on"})
+    assert brief.read("tok", "chats", now=NOW).get("off") is True
+    brief.switch("chats", True)
+    assert brief.switched_on("chats") and brief.switched_on("conduct")
+    brief.switch("conduct", False)
+    assert not brief.switched_on("conduct")
+    with pytest.raises(ValueError):
+        brief.switch("dawn", True)
 
 
 CLOUD = ["tier:cloud-opus", "tier:unknown", "shared/friend/model", "claude:opus"]
@@ -202,8 +218,8 @@ def test_chats_never_reach_the_journal_note_or_read_it(seams, monkeypatch, tmp_p
 def test_the_cache_holding_chat_text_is_private(seams, tmp_path):
     thread("whatsapp", ROOM_A, at(10))
     folder = brief.state_dir()
-    folder.mkdir(parents=True, mode=0o775)  # a folder left open by an older version
-    folder.chmod(0o775)
+    folder.mkdir(parents=True, exist_ok=True)  # the ticks live there too
+    folder.chmod(0o775)  # a folder left open by an older version
     brief.read("tok", "chats", now=NOW)
     kept = folder / f"{NOW:%Y-%m-%d}.json"
     assert json.loads(kept.read_text())["chats"]["text"]
@@ -230,3 +246,87 @@ def test_every_part_has_a_pipeline_and_chats_is_one():
 def test_the_owner_cannot_rewrite_the_chats(seams):
     with pytest.raises(ValueError):
         brief.edit("chats", "my own words", now=NOW)
+
+
+EVENING = NOW.replace(hour=21)
+TODAY = day.midnight(EVENING)
+
+
+def today(hours: float) -> float:
+    return (TODAY + timedelta(hours=hours)).timestamp()
+
+
+def test_how_he_chatted_reads_todays_chats_stamped_and_counts_them_in_code(seams):
+    seams.told[ROOM_A] = [{"at": today(-2), "text": "YESTERDAY'S LINE", "who": "Bob"},
+                          {"at": today(9), "text": "can you call?", "who": "Bob"},
+                          {"at": today(9.5), "text": "no", "who": "Bob", "from_me": True},
+                          {"at": today(10), "text": "ok then", "who": "Bob"}]
+    seams.told[ROOM_B] = [{"at": today(12), "text": "lunch?", "who": "Carol"},
+                          {"at": today(12.25), "text": "sure, I'll book it", "who": "Carol",
+                           "from_me": True}]
+    thread("whatsapp", ROOM_A, today(10))
+    thread("signal", ROOM_B, today(12.25))
+    thread("whatsapp", "!yesterday:box", today(-1))  # quiet today: not read
+    out = brief.read("tok", "conduct", now=EVENING)
+    assert out["part"] == "conduct" and out["date"] == f"{EVENING:%Y-%m-%d}"
+    assert out["text"] == "one line" and "note" not in out
+    per_room = [c for c in seams.chat_calls if c["system"].startswith(brief.CONDUCT_SYSTEM)]
+    assert len(per_room) == 2 and all(c["local_only"] for c in seams.chat_calls)
+    assert "12:00 Carol: lunch?" in per_room[0]["user"]
+    assert "12:15 the owner: sure, I'll book it" in per_room[0]["user"]
+    assert "09:30 the owner: no" in per_room[1]["user"]
+    assert not any("YESTERDAY'S LINE" in c["user"] for c in seams.chat_calls)
+    final = seams.chat_calls[-1]
+    assert final["system"].startswith(brief.CONDUCT_FINAL)
+    assert ("whatsapp chat 2 with Bob: 2 messages from them, 1 from the owner; Bob's last "
+            "message at 10:00 has no answer from the owner") in final["user"]
+    assert "signal chat 1 with Carol: 1 messages from them, 1 from the owner\n" in final["user"] + "\n"
+    assert "has no answer" not in final["user"].split("signal chat 1 with Carol")[1].split("\n")[0]
+    kept = json.loads((brief.state_dir() / f"{EVENING:%Y-%m-%d}.json").read_text())
+    assert set(kept) == {"conduct"} and "lunch" not in json.dumps(kept)
+
+
+def test_how_he_chatted_after_midnight_is_the_evening_before(seams):
+    late = (NOW + timedelta(days=1)).replace(hour=1)
+    assert brief.read("tok", "conduct", now=late)["date"] == f"{NOW:%Y-%m-%d}"
+
+
+def test_chat_texts_are_forgotten_after_a_week_and_the_rest_stays(seams):
+    def day_file(days_ago, entry):
+        date = f"{NOW - timedelta(days=days_ago):%Y-%m-%d}"
+        for key, value in entry.items():
+            brief._put(date, key, value)
+        return brief.state_dir() / f"{date}.json"
+
+    old = day_file(8, {"dawn": {"text": "d"}, "chats": {"text": "c"}, "conduct": {"text": "k"}})
+    edge = day_file(7, {"conduct": {"text": "k"}})
+    fresh = day_file(1, {"chats": {"text": "c"}})
+    plain = day_file(30, {"dusk": {"text": "e"}})
+    assert brief.forget_old_chats(NOW) == 1
+    assert json.loads(old.read_text()) == {"dawn": {"text": "d"}}
+    assert set(json.loads(edge.read_text())) == {"conduct"}  # seven days old: still kept
+    assert set(json.loads(fresh.read_text())) == {"chats"}
+    assert json.loads(plain.read_text()) == {"dusk": {"text": "e"}}
+    brief.read("tok", "chats", now=NOW + timedelta(days=1))  # every chat read prunes
+    assert json.loads(edge.read_text()) == {}
+
+
+def test_the_chat_parts_cannot_be_edited():
+    for part in brief.CHAT_PARTS:
+        with pytest.raises(ValueError):
+            brief.edit(part, "mine")
+
+
+def test_the_owner_sets_how_many_chats_are_read(seams, tmp_path):
+    thread("whatsapp", ROOM_A, at(11))
+    thread("signal", ROOM_B, at(14))
+    brief.switch("chats", True, 1)
+    assert brief.chat_count() == 1
+    assert brief.read("tok", "chats", now=NOW)["chats"] == 1  # the page shows it
+    assert seams.history_rooms == [ROOM_B]  # only the newest
+    for bad in (0, brief.CHATS_MAX + 1, "3", True, 2.5):
+        with pytest.raises(ValueError):
+            brief.switch("chats", True, bad)
+    assert brief.chat_count() == 1  # a refused count leaves the kept one
+    switch(tmp_path, {"chats": "on", "chat_count": "nonsense"})
+    assert brief.chat_count() == brief.CHATS_ROOMS

@@ -671,6 +671,14 @@
     // past the floor, and layout.py refuses a document like that outright, so
     // the whole save would be lost rather than this one page.
     currentPage.rows = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
+    // Rows alone land only the deepest column flush; a shorter column left a
+    // strip of empty window under it. Every panel with nothing beneath it in
+    // its own columns grows down to the floor.
+    const items = currentPage.items;
+    for (const it of items) {
+      const below = items.some((o) => o !== it && o.y >= it.y + it.h && o.x < it.x + it.w && it.x < o.x + o.w);
+      if (!below) it.h = currentPage.rows - it.y;
+    }
     enteredRows.set(currentPage, currentPage.rows);
     window.HaiLayout.showPage(currentPage.id);
     persistNow();

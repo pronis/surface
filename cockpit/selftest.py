@@ -6150,6 +6150,14 @@ def main() -> int:
         if fitted != board_deep:
             return fail(f"the Board fitted to {fitted} rows, not the {board_deep} its "
                         f"deepest panel needs — panels below that are past the floor")
+        # Every column lands on the floor, not just the deepest one: a panel
+        # with nothing beneath it in its own columns grows down to the last row.
+        short = cdp.evaluate(
+            "(() => { const its = window.HaiLayout.pages.find(p => p.id === 'board').items;"
+            " return its.filter(a => !its.some(o => o !== a && o.y >= a.y + a.h"
+            " && o.x < a.x + a.w && a.x < o.x + o.w)).map(a => [a.surface, a.y + a.h]); })()")
+        if not short or any(bottom != fitted for _, bottom in short):
+            return fail(f"Fit left a column short of the floor at row {fitted}: {short}")
 
         def _saved_board_rows(frames):
             doc = frames[-1]["layout"] if frames else None

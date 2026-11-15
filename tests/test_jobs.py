@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import shutil
 import signal
+import subprocess
 import time
 from pathlib import Path
 
@@ -584,6 +586,71 @@ def test_a_timer_job_takes_no_panel_settings(timed):
     with pytest.raises(JobsError, match="systemd timer"):
         save(*files, {"job": "git-sync", "enabled": False})
     save(*files, {"order": ["observe", "dream-tick"]})  # the order leaves timer jobs out
+
+
+@pytest.fixture
+def settable(timed):
+    """git-sync as jobs.toml ships it: a timer whose on/off and period the panel sets."""
+    files, calls = timed
+    Path(files[0]).write_text(Path(files[0]).read_text() + 'every = "15m"\n')
+    return files, calls
+
+
+def _dropin(tmp_path) -> Path:
+    return tmp_path / "units" / "hai-git-sync.timer.d" / jobs_module.PANEL_DROPIN
+
+
+def test_a_settable_timer_is_switched_off_by_a_dropin_install_sh_cannot_undo(settable, tmp_path):
+    files, calls = settable
+    view = save(*files, {"job": "git-sync", "enabled": False})
+    (sync,) = view["timers"]
+    assert sync["enabled"] is False and sync["every"] == "15m"
+    assert "enabled = false" in overlay(files[0]).read_text()
+    # A false condition: systemd skips every start of the timer, `enable --now` included.
+    assert f"ConditionPathExists={jobs_module.OFF_CONDITION}" in _dropin(tmp_path).read_text()
+    assert ("daemon-reload",) in calls and ("stop", "hai-git-sync.timer") in calls
+    calls.clear()
+    view = save(*files, {"job": "git-sync", "enabled": True})
+    assert view["timers"][0]["enabled"] is True
+    assert not _dropin(tmp_path).exists() and not _dropin(tmp_path).parent.exists()
+    assert "enabled" not in overlay(files[0]).read_text()
+    acts = [c for c in calls if c[0] not in ("list-timers", "show")]
+    assert acts == [("daemon-reload",), ("enable", "hai-git-sync.timer"), ("restart", "hai-git-sync.timer")]
+
+
+def test_a_settable_timers_period_overrides_its_oncalendar(settable, tmp_path):
+    files, _ = settable
+    view = save(*files, {"job": "git-sync", "every": "30m"})
+    assert view["timers"][0]["every"] == "30m"
+    text = _dropin(tmp_path).read_text()
+    assert "OnCalendar=\nOnCalendar=*:0/30\n" in text and "Condition" not in text
+    save(*files, {"job": "git-sync", "every": "15m"})  # the shipped period: no override left
+    assert not _dropin(tmp_path).exists() and "every" not in overlay(files[0]).read_text()
+
+
+@pytest.mark.parametrize("change", [
+    {"job": "git-sync", "every": "7m"},
+    {"job": "git-sync", "every": ""},
+    {"job": "git-sync", "enabled": "no"},
+    {"job": "git-sync", "gates": ["afk"]},
+    {"job": "git-sync", "start": "13:00"},
+])
+def test_a_settable_timer_refuses_anything_else_and_writes_nothing(settable, tmp_path, change):
+    files, calls = settable
+    with pytest.raises(JobsError):
+        save(*files, change)
+    assert not overlay(files[0]).exists() and not _dropin(tmp_path).exists()
+    assert not [c for c in calls if c[0] in ("daemon-reload", "stop", "restart")]
+
+
+def test_every_period_the_panel_offers_is_a_calendar_systemd_reads():
+    assert jobs_module.TIMER_EVERY, "the panel offers periods"
+    for every, calendar in jobs_module.TIMER_EVERY.items():
+        assert jobs_module._INTERVAL.fullmatch(every)
+        if shutil.which("systemd-analyze"):
+            done = subprocess.run(["systemd-analyze", "calendar", calendar],
+                                  capture_output=True, text=True, check=False)
+            assert done.returncode == 0, (every, calendar, done.stderr)
 
 
 def test_a_command_job_is_added_listed_edited_and_removed(files, tmp_path):

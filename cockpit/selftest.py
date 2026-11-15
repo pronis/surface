@@ -561,11 +561,12 @@ JOBS_VIEW = {
     # Run by systemd (jobs.py `timers`), the scheduler's own line, and one installed timer
     # no job shows (`unlisted`): the check the panel carries.
     "timers": [{"id": "git-sync", "timer": "hai-git-sync.timer", "description": "Syncs the checkouts.",
-                "known": True, "own": False,
+                "known": True, "own": False, "enabled": True, "every": "15m",
                 "systemd": {"timer": "hai-git-sync.timer", "service": "hai-git-sync.service",
                             "armed": True, "last": "2026-11-15T10:00:00+00:00",
                             "next": "2099-01-01T00:00:00+00:00", "result": "exit-code",
                             "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}}],
+    "timer_every": ["5m", "15m", "30m", "1h"],
     "unlisted": [{"timer": "site.timer", "description": "Deploy the site", "next": None}],
     "scheduler": {"timer": "hai-scheduler.timer", "service": "hai-scheduler.service", "armed": True,
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
@@ -1522,6 +1523,9 @@ class Handler(BaseHTTPRequestHandler):
                             job["start"] = change["start"]
                         if "model" in change:
                             job["model"] = change["model"]
+                    for timer in view["timers"]:
+                        if timer["id"] == change.get("job"):
+                            timer.update({k: change[k] for k in ("enabled", "every") if k in change})
                     # jobs.py answers in running order, so the page must take the
                     # order it is given rather than the one it drew before.
                     view["jobs"].sort(key=lambda job: -job["priority"])
@@ -5235,6 +5239,23 @@ def main() -> int:
         sent = until(lambda: jobs_frames[-1], lambda f: f.get("job") == "git-sync", 5)
         if sent != {"type": "jobs.start", "job": "git-sync"}:
             return fail(f"Run now on a timer job did not send jobs.start: {sent}")
+        # git sync's own switch and period (2026-11-15): each leaves as one jobs.save, and the
+        # answer redraws the row from what the gateway read back.
+        cdp.evaluate("(() => { const s = document.querySelector('#jobs-timers .job-timer select');"
+                     " s.value = '30m'; s.dispatchEvent(new Event('change')); })()")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.save", 5)
+        if sent != {"type": "jobs.save", "change": {"job": "git-sync", "every": "30m"}}:
+            return fail(f"git sync's period did not leave as jobs.save: {sent}")
+        cdp.evaluate("document.querySelector('#jobs-timers .job-timer input[type=checkbox]').click()")
+        sent = until(lambda: jobs_frames[-1], lambda f: f.get("change", {}).get("enabled") is False, 5)
+        if sent != {"type": "jobs.save", "change": {"job": "git-sync", "enabled": False}}:
+            return fail(f"git sync's switch did not leave as jobs.save: {sent}")
+        off = until(lambda: cdp.evaluate(
+            "(() => { const r = document.querySelector('#jobs-timers .job-timer');"
+            " return [r.classList.contains('off'), r.querySelector('.job-status').textContent]; })()"),
+            lambda v: v and v[0], 5)
+        if not off or not off[0] or not off[1].startswith("off"):
+            return fail(f"git sync switched off did not draw as off: {off}")
         cdp.evaluate("document.querySelector('#jobs-timers .job-unlisted button').click()")
         sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.add", 5)
         if sent != {"type": "jobs.add", "job": {"id": "site", "timer": "site.timer"}}:

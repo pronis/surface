@@ -25,7 +25,8 @@
      -> {"type":"jobs.remove","job":id}                  <- CUSTOM jobs.saved (cockpit principal only)
         a job added on this box carries `own` ({kind, command, prompt, workdir, edits}); others null
         jobs.read's `timers` are run by systemd: [{id, timer, description, systemd:{last, next,
-        result, armed, running, since}|null, known, own}]; Run now and Stop act on the timer's service
+        result, armed, running, since}|null, known, own, enabled, every}]; Run now and Stop act on the timer's service
+        a timer with `every` set (git sync) takes jobs.save {job, enabled?|every?}, every out of `timer_every`
         `unlisted` ([{timer, description, next}] or null when systemd did not answer) are the
         timers installed for this user that no job shows; Add sends jobs.add {id, timer}
         `scheduler` is hai-scheduler.timer's own systemd row (the header line), or null
@@ -382,7 +383,7 @@ function renderTimers(view) {
   if (view.timers?.length) {
     host.append(sectionHead("On their own timers",
       "systemd runs these on a schedule of their own, not the runner: they wait for no gate and take no rank"));
-    for (const t of view.timers) host.append(timerRow(t));
+    for (const t of view.timers) host.append(timerRow(t, view.timer_every || []));
   }
   if (view.unlisted?.length) {
     host.append(sectionHead("Not in this list",
@@ -421,24 +422,46 @@ function schedulerLine(s) {
   return line;
 }
 
-function timerRow(t) {
+function timerRow(t, periods) {
   const info = t.systemd;
-  const row = node("div", "job job-timer" + (info?.armed === false ? " off" : ""));
+  // `every` is set only for a timer HAI OS lets the panel switch and re-time (git sync).
+  const settable = t.every != null;
+  const row = node("div", "job job-timer" + ((settable ? !t.enabled : info?.armed === false) ? " off" : ""));
   const head = node("div", "job-head");
   const rest = node("span", "job-rest");
-  const name = node("span", "job-switch");
+  const name = node(settable ? "label" : "span", "job-switch");
+  if (settable) {
+    const box = node("input");
+    box.type = "checkbox";
+    box.checked = t.enabled;
+    box.onchange = () => save({ job: t.id, enabled: box.checked });
+    name.append(box);
+  }
   name.append(node("b", null, t.id));
   if (t.description) name.title = t.description;
   rest.append(name, node("span", "job-floor", t.timer));
+  if (settable) {
+    const pick = node("select");
+    pick.title = "how often systemd fires this timer";
+    for (const p of periods) {
+      const opt = node("option", null, p);
+      opt.value = p;
+      opt.selected = p === t.every;
+      pick.append(opt);
+    }
+    pick.onchange = () => save({ job: t.id, every: pick.value });
+    rest.append(pair("every", pick));
+  }
   const status = node("span", "job-status");
   if (!info) {
     status.textContent = t.known ? "no such timer on this machine" : "systemd did not answer";
   } else {
     const bits = [];
-    if (!info.armed) bits.push("timer stopped");
+    if (settable && !t.enabled) bits.push("off");
+    else if (!info.armed) bits.push("timer stopped");
     if (info.result && info.result !== "success") bits.push(`last run failed (${info.result})`);
     bits.push(ago(info.ended || info.last) ? `ran ${ago(info.ended || info.last)}` : "never ran");
-    if (info.armed && until(info.next)) bits.push(`next ${until(info.next)}`);
+    if (info.armed && (!settable || t.enabled) && until(info.next)) bits.push(`next ${until(info.next)}`);
     status.textContent = bits.join(" · ");
     if (info.result && info.result !== "success") status.classList.add("bad");
   }

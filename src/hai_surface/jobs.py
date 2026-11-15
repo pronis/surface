@@ -32,6 +32,7 @@ under `~/.config/systemd/user` that no job shows, so nothing runs unseen.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -99,6 +100,16 @@ SCHEDULER_TIMER = "hai-scheduler.timer"
 #: Where a timer the owner or HAI OS installed lives; the distribution's own
 #: (/usr/lib, /etc) are not this box's jobs.
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"
+#: The drop-in a settable timer's panel settings are written to, in `<timer>.d/` under USER_UNITS.
+PANEL_DROPIN = "50-hai-panel.conf"
+#: A path that never exists: as a timer's condition, systemd skips every start of it, so
+#: install.sh's and haictl's `enable --now` leave a timer the owner switched off alone.
+OFF_CONDITION = "/hai-panel-switched-this-timer-off"
+#: The periods the panel offers a timer whose `every` the manifest names, as the
+#: `OnCalendar=` each becomes; only ones that divide an hour or a day, so a period
+#: lands on the same marks every day.
+TIMER_EVERY = {"5m": "*:0/5", "10m": "*:0/10", "15m": "*:0/15", "30m": "*:0/30", "1h": "hourly",
+               "2h": "0/2:00", "3h": "0/3:00", "6h": "0/6:00", "12h": "0/12:00", "1d": "daily"}
 
 
 #: `runner.py`'s run record (`JOB_RUNS`): the `running` line carries the child's pid and argv.
@@ -255,6 +266,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
         "jobs": rows,
         # Run by systemd on their own timers, in manifest order: no rank, no gates.
         "timers": timers,
+        # The periods a settable timer's picker offers, shortest first.
+        "timer_every": list(TIMER_EVERY),
         # Installed timers no job names (None: systemd did not answer, so nothing is known).
         "unlisted": _unlisted(named, systemd),
         "scheduler": (systemd or {}).get(SCHEDULER_TIMER),
@@ -282,7 +295,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
         if not isinstance(job, str) or job not in manifest:
             raise JobsError(f"no job {job!r} in {jobs_path.name}")
         if isinstance(manifest[job].get("timer"), str):
-            raise JobsError(f"{job} runs on its systemd timer: change it with systemctl --user")
+            return _save_timer(jobs_toml, dream_toml, job, change, runs)
         table = f"jobs.{job}"
         if "enabled" in change:
             if not isinstance(change["enabled"], bool):
@@ -383,6 +396,67 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     for key, value in knob_edits:
         dreamfile.write(dream_toml, "operator.gates", key, value)
     return read(jobs_toml, dream_toml, runs)
+
+
+def _save_timer(jobs_toml: str, dream_toml: str, job: str, change: dict,
+                runs: str | Path | None) -> dict:
+    """On/off and the period of a timer job whose shipped entry names `every` (git sync).
+
+    The setting lands in `jobs.local.toml` like any job's, and takes effect as a systemd
+    drop-in beside the timer (`PANEL_DROPIN`): off is a condition that is never met, so
+    an `enable --now` from install.sh or haictl starts nothing; a period other than the
+    shipped one replaces the timer's `OnCalendar=`. Other timers are the owner's own
+    units, switched with `systemctl --user`.
+    """
+    jobs_path = Path(jobs_toml).expanduser()
+    shipped = _tracked(jobs_path).get(job) or {}
+    if not isinstance(shipped.get("every"), str):
+        raise JobsError(f"{job} runs on its own systemd timer: change it with systemctl --user")
+    if set(change) - {"job", "enabled", "every"} or not set(change) - {"job"}:
+        raise JobsError(f"{job} runs on its own timer: only on or off and how often are set here")
+    todo: list[tuple[str, str, object]] = []
+    if "enabled" in change:
+        if not isinstance(change["enabled"], bool):
+            raise JobsError("enabled is true or false")
+        # On is the shipped state, so it clears the key rather than writing it.
+        todo.append((f"jobs.{job}", "enabled", None if change["enabled"] else False))
+    if "every" in change:
+        if change["every"] not in TIMER_EVERY:
+            raise JobsError(f"every is one of {', '.join(TIMER_EVERY)}")
+        todo.append((f"jobs.{job}", "every", None if change["every"] == shipped["every"] else change["every"]))
+    dreamfile.write_many(jobs_path, todo)
+    spec = _manifest(jobs_path)[job]
+    every = spec.get("every")
+    _apply_timer(spec["timer"], spec.get("enabled", True) is not False,
+                 TIMER_EVERY.get(every) if every != shipped["every"] else None)
+    return read(jobs_toml, dream_toml, runs)
+
+
+def _apply_timer(timer: str, on: bool, calendar: str | None) -> None:
+    """Write (or remove) the panel's drop-in for `timer`, then have systemd act on it."""
+    folder = USER_UNITS / f"{timer}.d"
+    path = folder / PANEL_DROPIN
+    lines = []
+    if not on:
+        lines += ["[Unit]", f"ConditionPathExists={OFF_CONDITION}"]
+    if calendar:
+        lines += ["[Timer]", "OnCalendar=", f"OnCalendar={calendar}"]
+    if lines:
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("# Written by the cockpit's Background panel from jobs.local.toml; set it there.\n"
+                       + "\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    else:
+        path.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            folder.rmdir()  # only when empty: another drop-in there is not the panel's
+    _systemctl("daemon-reload")
+    if on:
+        _systemctl("enable", timer)
+        _systemctl("restart", timer)  # recomputes the next fire from the new period
+    else:
+        _systemctl("stop", timer)
 
 
 def _tiers(jobs_path: Path) -> list[str]:
@@ -672,6 +746,10 @@ def _timer_row(job_id: str, spec: dict, systemd: dict | None, *, own: bool) -> d
         "systemd": found,
         "known": systemd is not None,
         "own": own,
+        # Set only for a timer the panel may switch and re-time (`every` in the shipped
+        # entry, git sync): its on/off and period as this box's overlay has them.
+        "enabled": spec.get("enabled", True) is not False if isinstance(spec.get("every"), str) else None,
+        "every": spec["every"] if isinstance(spec.get("every"), str) else None,
     }
 
 

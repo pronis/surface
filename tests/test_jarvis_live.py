@@ -689,3 +689,24 @@ async def test_networks_picks_among_the_bridges_in_the_room(homeserver):
     homeserver.members = {"@me:box": {}, "@signalbot:box": {}, "@whatsapp_1:box": {}}
     assert (await jarvis_live.room_info("!r:box", ("signal",)))[0] == "signal"
     assert await jarvis_live.room_info("!r:box", ("slack",)) is None
+
+
+async def test_a_hit_a_restart_cut_off_continues_its_own_talk(seen):
+    # 2026-11-15: a cut-off hit was rerun from scratch, redoing 20 tool calls whose results its
+    # agent still held; it now asks that agent for the answer.
+    ts, text = store("$1", sender=OWNER)
+    talk_id = talks.new_id()
+    talks.save(talk_id, [{"role": "user", "content": text}], {"local_only": True, "agent_id": "ag1"})
+    jarvis_watch.link("$1", talk_id)
+    await jarvis_live.on_hit(Gw(), "$1", "!r:box", ts, text, False, OWNER)
+    (run,) = seen.runs
+    assert (run["talk_id"], run["text"], run["context"]) == (talk_id, jarvis_live.RESUME_ASK, [])
+    assert status_of("$1") == "answered"
+
+
+async def test_a_fresh_hit_links_its_talk_before_the_turn_runs(seen):
+    await hit(Gw(), "$1")
+    (run,) = seen.runs
+    assert run["talk_id"] == "" and run["text"] != jarvis_live.RESUME_ASK
+    run["on_talk"]("t-early")
+    assert jarvis_watch.talk_of("$1", OWNER) == "t-early"

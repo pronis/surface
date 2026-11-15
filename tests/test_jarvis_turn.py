@@ -300,3 +300,17 @@ async def test_a_reply_cut_at_the_token_cap_is_kept_in_talk_and_never_posted():
     assert messages[-2]["role"] == "assistant"
     assert messages[-2]["content"] == "I need to understand what"
     assert messages[-1] == {"role": "note", "content": "@jarvis turn failed: reply cut at the token limit"}
+
+
+async def test_the_talk_is_named_before_the_turn_is_posted():
+    engine = Engine()
+    named = []
+
+    def on_talk(talk_id):
+        named.append((talk_id, len(engine.posted_messages())))
+
+    talk_id = await jarvis_turn.run_hit(CONFIG, text="@jarvis hi", context=[], network="whatsapp",
+                                        room="!r:x", late=False, on_talk=on_talk,
+                                        transport=engine.transport)
+    assert named == [(talk_id, 0)]
+    assert len(engine.posted_messages()) == 1

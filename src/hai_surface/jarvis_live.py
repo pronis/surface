@@ -61,6 +61,8 @@ RESUME_MS = 24 * HOUR_MS
 #: One hit's own message in `history()`: its text, and a timestamp within this many ms.
 SAME_MS = 2000
 #: Statuses of a hit whose turn was started: what the hourly rate counts.
+RESUME_ASK = ("Your answer to the request above never reached the chat: the turn was cut off. "
+              "Answer it now from what you already found; call a tool only for what is missing.")
 STARTED = ("running", "answered", "failed", "reply-failed")
 #: Hit tasks, held so the loop does not drop them mid-turn (a turn may wait on an approval).
 TASKS: set[asyncio.Task] = set()
@@ -319,13 +321,18 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
                    if cfg.context > 0 and await needs_context(
                        token_for(gw.config.tokens, SURFACE), text) else [])
         quoted = await matrix_notify.quoted(room, event_id)
+        # A hit a restart cut off continues its own talk: the agent kept what it gathered, so it
+        # is asked for the answer, never to start over (2026-11-15: a rerun redid 20 tool calls).
+        cut_off = continued(gw, {"id": event_id}, sender, late)
         # A reply to an earlier call or its answer continues that talk, which already holds it.
-        same = continued(gw, quoted, sender, late)
-        talk_id = await jarvis_turn.run_hit(gw.config, text=text, context=context, network=network,
+        same = cut_off or continued(gw, quoted, sender, late)
+        talk_id = await jarvis_turn.run_hit(gw.config, text=RESUME_ASK if cut_off else text,
+                                            context=[] if cut_off else context, network=network,
                                             room=name, late=late, quoted=None if same else quoted,
                                             talk_id=same,
                                             tools=cfg.tools if own else cfg.trusted_tools,
-                                            private=not own)
+                                            private=not own,
+                                            on_talk=lambda t: jarvis_watch.link(event_id, t))
         answer_id = ""
         failed = talks.load(talk_id)["messages"][-1].get("role") == "note"
         status = "failed" if failed else "answered"

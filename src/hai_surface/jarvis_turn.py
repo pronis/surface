@@ -9,7 +9,7 @@ into the chat, from `jarvis_live`. Plan: `docs/plans/jarvis-mentions.md`.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 
 import httpx
 
@@ -169,6 +169,7 @@ def _fold(chunks: list[dict]) -> dict:
 async def run_hit(config: Config, *, text: str, context: list[dict], network: str, room: str,
                   late: bool, tools: Iterable[str] = DEFAULT_TOOLS, private: bool = False,
                   quoted: dict | None = None, talk_id: str = "",
+                  on_talk: Callable[[str], None] | None = None,
                   transport: httpx.AsyncBaseTransport | None = None) -> str:
     """One hit into a new `local_only` talk, or appended to the existing `talk_id`, whose agent
     already holds its earlier turns; the talk's id."""
@@ -189,6 +190,8 @@ async def run_hit(config: Config, *, text: str, context: list[dict], network: st
             talks.save(talk_id, messages, {"local_only": True, "agent_id": agent_id, "unread": True,
                                            "private": private,
                                            "source": {"kind": "jarvis", "network": network, "room": room}})
+            if on_talk:  # stored before the turn runs, so a restart mid-turn can continue it
+                on_talk(talk_id)
             got = [f async for f in frames(config, agent_id, prompt(text, context, quoted), tools,
                                            private, transport=transport)]
             reply = _fold(got)

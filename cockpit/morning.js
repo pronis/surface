@@ -205,6 +205,10 @@ const JOURNAL_ANSWER_MS = 10000;
 const briefs = { dawn: null, dusk: null };
 // The chats part (brief.py): never kept in localStorage, since it is the owner's private chats.
 let chats = null;
+// The week review (week.py): the last finished work week, shown in the direction's place
+// while `showWeek` is on.
+let week = null;
+let showWeek = false;
 // The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`
 // is every earlier day opened this load: an answer for one of them that lands after the
 // page is back on today is dropped.
@@ -1103,13 +1107,35 @@ function renderPast() {
   $("reflection").classList.toggle("quiet", !kept(dusk));
   $("direction").hidden = !kept(dawn);
   $("direction-text").textContent = kept(dawn) ? dawn.text : "";
-  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model"]) $(id).hidden = true;
+  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-week"]) $(id).hidden = true;
+  $("direction-quote").hidden = true;
+}
+
+function askWeek(force = false) {
+  if (!send || (!force && week && (week === "pending" || !week.error))) return;
+  if (!send({ type: "brief", part: "week", force })) return;
+  week = "pending";
+}
+
+function renderWeek() {
+  const waiting = !week || week === "pending";
+  $("direction").hidden = false;
+  $("direction-text").textContent = waiting ? "Looking back at the week…"
+    : week.error ? `The week review could not be written: ${week.error}.` : week.text;
+  $("direction-text").parentElement.classList.toggle("quiet", waiting || !!week.error);
+  for (const id of ["direction-edit", "direction-model"]) $(id).hidden = true;
+  $("direction-again").hidden = waiting;
   $("direction-quote").hidden = true;
 }
 
 function renderGenerated() {
   if (viewDate) return renderPast();
   const dusk = phase() === "dusk";
+  const weekButton = $("direction-week");
+  weekButton.hidden = dusk;
+  weekButton.textContent = showWeek ? "Today" : "Week";
+  weekButton.title = showWeek ? "Back to today's direction" : "A look back at the last work week";
+  if (showWeek && !dusk) return renderWeek();
   const part = dusk ? "dusk" : "dawn";
   const value = briefs[part];
   const pending = value === "pending";
@@ -1389,7 +1415,12 @@ export function initMorning(sendFn) {
       onpick: (pick) => send({ type: "brief.model", model: pick }),
     });
   }
-  $("direction-again").onclick = () => askBrief(true);
+  $("direction-again").onclick = () => (showWeek ? askWeek(true) : askBrief(true));
+  $("direction-week").onclick = () => {
+    showWeek = !showWeek;
+    if (showWeek) askWeek();
+    renderGenerated();
+  };
   $("reflection-again").onclick = () => askBrief(true);
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
@@ -1518,6 +1549,12 @@ export function mailRanked(value) {
 }
 
 export function briefRead(value) {
+  // Its date is the week's Monday, never the day on screen.
+  if (value.part === "week") {
+    week = value;
+    renderGenerated();
+    return;
+  }
   if (!onScreen(value)) return;
   if (value.part === "chats") {
     chats = value;
@@ -1542,6 +1579,8 @@ export function briefRead(value) {
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
   if (chats === "pending") chats = null;
+  if (week === "pending") week = null;
+  if (showWeek) askWeek();
   // The work answer may have been lost with the old socket: the day's reply asks again.
   workAskedFor = -1;
   if (phase() === "dusk") askDay();

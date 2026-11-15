@@ -852,6 +852,8 @@ BRIEF = {
              "text": "The gate moved; <img src=x onerror=alert(1)> the mail did not."},
     "chats": {"part": "chats", "date": "2000-01-01",
               "text": "whatsapp chat 1: Bob asks you for <b>the invoice</b>."},
+    "week": {"part": "week", "date": "2000-01-01",
+             "text": "You spent the week on <b>the launch</b>."},
 }
 BRIEF_ASKS: list[dict] = []
 #: Earlier days (the arrows under the clock): the fake keeps something for yesterday only,
@@ -6640,6 +6642,25 @@ def main() -> int:
         if (chats["text"] != BRIEF["chats"]["text"] or not chats["shown"] or chats["markup"]
                 or ("chats", None) not in [(a["part"], a.get("force")) for a in BRIEF_ASKS]):
             return fail(f"the Chats section did not render as plain text, or was not asked for: {chats}")
+        # The Week button swaps the direction for the week review, asked for only then, and back.
+        if any(a["part"] == "week" for a in BRIEF_ASKS):
+            return fail("the week review was asked for before the Week button was pressed")
+        week_state = ("(() => { const b = document.getElementById('direction-week');"
+                      " return {label: b.textContent, shown: !b.hidden,"
+                      " text: document.getElementById('direction-text').textContent,"
+                      " markup: document.querySelectorAll('#direction-text b').length,"
+                      " quote: !document.getElementById('direction-quote').hidden}; })()")
+        cdp.evaluate("document.getElementById('direction-week').click()")
+        shown = until(lambda: cdp.evaluate(week_state),
+                      lambda v: v["text"] == BRIEF["week"]["text"], 5)
+        if (shown["text"] != BRIEF["week"]["text"] or shown["markup"] or shown["quote"]
+                or shown["label"] != "Today"
+                or not any(a["part"] == "week" and not a.get("force") for a in BRIEF_ASKS)):
+            return fail(f"the Week button did not show the week review as plain text: {shown}")
+        cdp.evaluate("document.getElementById('direction-week').click()")
+        back = cdp.evaluate(week_state)
+        if back["text"] != BRIEF["dawn"]["text"] or back["label"] != "Week" or not back["quote"]:
+            return fail(f"pressing Today did not bring the direction back: {back}")
         if not dawn["hello"].endswith(", Ada.") or "three.example" not in dawn["note"]:
             return fail(f"no greeting by name, or no note for the account kept online: {dawn}")
         if "ada@four.example refused the login" not in dawn["note"]:

@@ -1,0 +1,89 @@
+"""The Morning page's week review: the last finished work week, read from its journal notes."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import pytest
+
+from hai_surface import brief, day, week
+
+SUNDAY = datetime(2026, 11, 15, 20, 0).astimezone()
+WEDNESDAY = datetime(2026, 11, 18, 9, 0).astimezone()
+
+
+@pytest.fixture
+def seams(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv(brief.WEEKEND_ENV, raising=False)
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    monkeypatch.setattr(day, "journal_dir", lambda: journal)
+    calls: list[dict] = []
+
+    def chat(token, system, user, local_only=False):
+        calls.append({"system": system, "user": user})
+        if system.startswith(week.DAY_SYSTEM):
+            return "A day of work."
+        return "You spent the week on the launch. You could rest now."
+
+    monkeypatch.setattr(brief, "chat", chat)
+    return journal, calls
+
+
+def test_the_week_is_the_last_one_over():
+    assert week.monday(SUNDAY) == date(2026, 11, 9)
+    assert week.monday(datetime(2026, 11, 14, 9, 0).astimezone()) == date(2026, 11, 9)
+    # On a workday the current week is not over: the one before.
+    assert week.monday(WEDNESDAY) == date(2026, 11, 9)
+    assert week.monday(datetime(2026, 11, 16, 9, 0).astimezone()) == date(2026, 11, 9)
+    assert [d.day for d in week.workdays(date(2026, 11, 9))] == [9, 10, 11, 12, 13]
+
+
+def test_reads_each_note_whole_and_names_the_missing_days(seams):
+    journal, calls = seams
+    for d in (9, 11, 13):
+        (journal / f"2026-11-{d:02d}.md").write_text(
+            f"---\ntags: [journal]\n---\nWrote on the {d}th.\n\n## Reflection #llmwritten\n"
+            f"The day {d} went well.\n", encoding="utf-8")
+    # A weekend note is not part of the work week.
+    (journal / "2026-11-14.md").write_text("SATURDAY TEXT\n", encoding="utf-8")
+
+    out = week.read("token", now=SUNDAY)
+
+    assert out["text"] == "You spent the week on the launch.\nYou could rest now."
+    assert out["date"] == "2026-11-09"
+    assert out["missing"] == ["Tuesday 10 November", "Thursday 12 November"]
+    days = [c for c in calls if c["system"].startswith(week.DAY_SYSTEM)]
+    assert len(days) == 3
+    assert "Wrote on the 9th." in days[0]["user"] and "The day 9 went well." in days[0]["user"]
+    assert all("tags:" not in c["user"] and "SATURDAY" not in c["user"] for c in calls)
+    final = calls[-1]
+    assert final["system"].startswith(week.WEEK_SYSTEM)
+    assert "No note was written on Tuesday 10 November, Thursday 12 November." in final["system"]
+
+    # Kept: a second ask, from the job or the page, asks the model nothing.
+    assert week.read("token", now=SUNDAY) == {
+        "part": "week", "date": "2026-11-09", "text": out["text"], "cached": True}
+    assert len(calls) == 4
+
+
+def test_a_week_without_notes_is_an_error_and_never_kept(seams):
+    _, calls = seams
+    out = week.read("token", now=SUNDAY)
+    assert out["error"] == "no journal note was found for that week"
+    assert not calls
+    assert brief.cached("week-2026-11-09") == {}
+
+
+def test_a_model_failure_is_one_line_and_never_kept(seams, monkeypatch):
+    journal, _ = seams
+    (journal / "2026-11-10.md").write_text("Tuesday.\n", encoding="utf-8")
+
+    def fail(token, system, user, local_only=False):
+        raise TimeoutError
+
+    monkeypatch.setattr(brief, "chat", fail)
+    out = week.read("token", now=SUNDAY)
+    assert out["error"] == "the model did not answer (TimeoutError)"
+    assert "week" not in brief.cached("week-2026-11-09")

@@ -68,7 +68,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -355,6 +355,56 @@ async def history(room: str, limit: int = 30) -> list[dict]:
     except (httpx.HTTPError, ValueError, AttributeError):
         return []
     return out[-limit:]
+
+
+#: Each joined room's newest message only: the server's latest event and its time, no state.
+ACTIVE_FILTER = json.dumps({
+    "presence": {"types": []}, "account_data": {"types": []},
+    "room": {"state": {"types": []}, "ephemeral": {"types": []}, "account_data": {"types": []},
+             "timeline": {"limit": 1, "types": list(KINDS[:2])}}})
+
+
+def bridged_network(members: Collection[str]) -> str:
+    """The network a portal room bridges, from its ghosts' localparts (`whatsapp_…`), or ""
+    for a room with none: a Matrix-only room, or a bridge bot's own room (`whatsappbot`)."""
+    # shortcut: any `_` localpart reads as a ghost, as jarvis_live's `networks` default does;
+    # a Matrix-native friend named so would count, upgrade to the bridges' own prefixes then.
+    nets = {localpart(u).split("_", 1)[0] for u in members if "_" in localpart(u)}
+    return min(nets) if len(nets) == 1 else ""
+
+
+async def active_rooms(since: float) -> list[tuple[str, str]]:
+    """(network, room) of every bridged chat whose newest message is at or after `since`
+    (epoch seconds), newest first. One filtered sync reads every joined room's last event
+    (its time is readable without decrypting it), then only those rooms' members are asked.
+    [] when the server does not answer."""
+    token = _read("matrix-owner-token")
+    if not token:
+        return []
+    base = (os.environ.get("HAI_MATRIX_URL") or "http://127.0.0.1:18707").rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=60.0,
+                                     headers={"Authorization": f"Bearer {token}"}) as http:
+            got = await http.get(f"{base}{PREFIX}v3/sync",
+                                 params={"filter": ACTIVE_FILTER, "timeout": 0})
+            if got.status_code != 200:
+                return []
+            last = {}
+            for room, joined in (got.json().get("rooms") or {}).get("join", {}).items():
+                events = (joined.get("timeline") or {}).get("events") or []
+                ts = max((e.get("origin_server_ts") or 0 for e in events), default=0) / 1000
+                if ts >= since:
+                    last[room] = ts
+            out = []
+            for room in sorted(last, key=lambda r: last[r], reverse=True):
+                got = await http.get(f"{base}{PREFIX}v3/rooms/{quote(room, safe='')}"
+                                     "/joined_members")
+                members = (got.json().get("joined") or {}) if got.status_code == 200 else {}
+                if network := bridged_network(members):
+                    out.append((network, room))
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return []
+    return out
 
 
 async def quoted(room: str, event_id: str) -> dict | None:

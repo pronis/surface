@@ -55,7 +55,6 @@ from pathlib import Path
 from hai_surface import (
     agenda,
     day,
-    inbox,
     jarvis_live,
     jarvis_watch,
     llm,
@@ -479,23 +478,23 @@ HIT_CHARS = 200
 
 
 def _chats(now: datetime) -> dict[str, str]:
-    """Each room with an incoming message since yesterday's midnight, as {label: its lines
-    since then}. The label is the network and an index: a name reaches only the model.
-    `history` is async and this runs on a worker thread (`gw.private`) or the job's main
-    thread, never inside a loop, so `asyncio.run` is allowed."""
+    """Each bridged chat with an incoming message since yesterday's midnight, newest first,
+    as {label: its lines since then}. The label is the network and an index: a name reaches
+    only the model. The rooms come from Matrix itself (`active_rooms`), not the Inbox, which
+    holds only the chats a notification card was made for. `history` is async and this runs
+    on a worker thread (`gw.private`) or the job's main thread, never inside a loop, so
+    `asyncio.run` is allowed."""
     start = day.midnight(now - timedelta(days=1)).timestamp()
     out: dict[str, str] = {}
-    seen: set[str] = set()
-    for network, path in inbox.Inbox().rooms_since(start):
-        room = matrix_notify.room_of(path)
-        if not room or room in seen or len(seen) >= CHATS_ROOMS:
+    for network, room in asyncio.run(matrix_notify.active_rooms(start)):
+        if len(out) >= CHATS_ROOMS:
+            break
+        told = [m for m in asyncio.run(matrix_notify.history(room, CHATS_MESSAGES))
+                if m["at"] >= start]
+        if all(m.get("from_me") for m in told):  # only the owner spoke: not read
             continue
-        seen.add(room)
-        lines = [f"{'the owner' if m.get('from_me') else m['who']}: {m['text']}"
-                 for m in asyncio.run(matrix_notify.history(room, CHATS_MESSAGES))
-                 if m["at"] >= start]
-        if lines:
-            out[f"{network} chat {len(seen)}"] = "\n".join(lines)[-MAX_STAGE_CHARS:]
+        lines = [f"{'the owner' if m.get('from_me') else m['who']}: {m['text']}" for m in told]
+        out[f"{network} chat {len(out) + 1}"] = "\n".join(lines)[-MAX_STAGE_CHARS:]
     return out
 
 

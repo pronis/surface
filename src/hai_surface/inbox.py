@@ -801,14 +801,6 @@ class Inbox:
                 "SELECT id, cinny, last_at FROM threads WHERE state = 'waiting' "
                 "AND cinny IS NOT NULL AND cinny != ''")]
 
-    def rooms_since(self, since: float) -> list[tuple[str, str]]:
-        """(network, Messages route) of each thread with a route that got an incoming
-        message at or after `since`, whatever its state, oldest first."""
-        with self._db() as db:
-            return [(r["app"], r["cinny"]) for r in db.execute(
-                "SELECT app, cinny FROM threads WHERE last_at >= ? "
-                "AND cinny IS NOT NULL AND cinny != '' ORDER BY last_at", (since,))]
-
     def replied_elsewhere(self, thread_id: int, last_at: float, text: str | None = None) -> bool:
         """Close a thread the owner answered in another app, with what he answered (`text`)
         as its reply. Only a thread still waiting and still at the `last_at` the caller

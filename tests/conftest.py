@@ -48,6 +48,18 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_real_systemd(monkeypatch):
+    """The Background panel reads the user's timers and Run now starts a timer's service:
+    never the owner's systemd. Unanswered by default; a test that wants timers fakes them."""
+    from hai_surface import jobs
+
+    def refuse(*args):
+        raise jobs.JobsError("systemd is not reachable in the suite")
+
+    monkeypatch.setattr(jobs, "_systemctl", refuse)
+
+
+@pytest.fixture(autouse=True)
 def no_real_desktop_idle(monkeypatch):
     """`shutdown.run` asks the live compositor whether someone is at the desk: never the
     real one, whose typing owner would hold every test's poweroff. Unknown, as on a box

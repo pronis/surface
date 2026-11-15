@@ -822,6 +822,40 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
             "--manifest", str(jobs_toml), "--run", "work-summary"]
 
 
+async def test_only_the_cockpit_adds_or_removes_a_job(tmp_path):
+    """A job added runs whatever its author typed: the agent's token is refused and
+    nothing is written; the cockpit's lands in jobs.local.toml and comes back in the view."""
+    jobs_toml = tmp_path / "jobs.toml"
+    jobs_toml.write_text('[jobs.work-summary]\nrepo = "x"\nentrypoint = "o.py"\ntrigger = "idle"\n')
+    (tmp_path / "dream.toml").write_text('[operator.gates]\ndial = "observer"\n')
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
+                             dream_toml=str(tmp_path / "dream.toml"),
+                             job_runs=str(tmp_path / "runs.jsonl")))
+    local = tmp_path / "jobs.local.toml"
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+
+        async def ask(token, message):
+            async with connect(f"ws://127.0.0.1:{port}",
+                               additional_headers={"x-hai-token": token}) as ws:
+                await read_until(ws, AG.MESSAGES_SNAPSHOT)
+                await ws.send(json.dumps(message))
+                return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
+
+        add = {"type": "jobs.add", "job": {"id": "deploy", "command": "echo hi", "min_interval": "1d"}}
+        assert "may not send" in (await ask("surface-secret", add))["error"]
+        assert not local.exists()
+        view = await ask(TOKEN, add)
+        assert [j["id"] for j in view["jobs"]] == ["work-summary", "deploy"]
+        assert view["jobs"][1]["own"]["command"] == "echo hi"
+        remove = {"type": "jobs.remove", "job": "deploy"}
+        assert "may not send" in (await ask("surface-secret", remove))["error"]
+        assert "deploy" in local.read_text()
+        view = await ask(TOKEN, remove)
+        assert [j["id"] for j in view["jobs"]] == ["work-summary"]
+
+
 async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
     """`stack.down` launches `haictl down` (a stand-in here, never the real one); the
     agent's token is refused and nothing is launched."""
@@ -1384,7 +1418,7 @@ GUARDED = (
     "brief", "brief.edit", "brief.model", "cap", "chat.mode", "compact.set", "day", "dial",
     "dnd.set",
     "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
-    "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.start", "jobs.stop",
+    "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
     "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",

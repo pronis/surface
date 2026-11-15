@@ -15,9 +15,19 @@ the job as `HAI_JOB_MODEL`), the folder a job that names one reads (`folder`
 in the manifest names the `[jobs.<id>.env]` variable, set only to a directory
 that exists), the count a job that names one reads (`count`, likewise, set only
 to a whole number in `COUNT_RANGE`), and the dream tick's own numbers.
-`repo`, `entrypoint` and the rest of `env` are deliberately not on it: whoever
-can set those chooses what the scheduler executes. `cost_ceiling_usd` and `dial` belong to
-the trust panel (`dial.py`), not to this one.
+`repo`, `entrypoint` and the rest of `env` are deliberately not on `save`: whoever
+can set those chooses what the scheduler executes. `cost_ceiling_usd` and `dial`
+belong to the trust panel (`dial.py`), not to this one.
+
+A job added on this box
+(`add`: a shell command, a prompt for a model, or a systemd timer to show) is that
+choice made on purpose, so `add` and `remove` are reached only through the
+cockpit's own principal and this module's command line, never an agent's token.
+
+Timer jobs (`timer = "<unit>.timer"`) are run by systemd, not the runner: `read`
+asks systemd for their last and next fire and last result, `start` and `stop`
+act on the service the timer drives, and `unlisted` names every timer installed
+under `~/.config/systemd/user` that no job shows, so nothing runs unseen.
 """
 
 from __future__ import annotations
@@ -29,8 +39,10 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import dreamfile, library
@@ -75,6 +87,20 @@ TIERS_FILE = "tiers.toml"
 JobsError = dreamfile.DreamFileError
 
 
+#: What a job only this box's overlay names runs. Must match `background/trust.py`'s
+#: `OWN_JOB_KEYS`, restated for the reason `GATES` is.
+OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})
+#: A job name the panel or the command line may give a new job.
+_JOB_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_TIMER = re.compile(r"[A-Za-z0-9@_.:\\-]{1,120}\.timer")
+COMMAND_MAX, PROMPT_MAX, DESCRIPTION_MAX = 4000, 20000, 400
+#: The scheduler's own timer: the panel's header line, never a row or "unlisted".
+SCHEDULER_TIMER = "hai-scheduler.timer"
+#: Where a timer the owner or HAI OS installed lives; the distribution's own
+#: (/usr/lib, /etc) are not this box's jobs.
+USER_UNITS = Path.home() / ".config" / "systemd" / "user"
+
+
 #: `runner.py`'s run record (`JOB_RUNS`): the `running` line carries the child's pid and argv.
 JOB_RUNS = Path.home() / ".local" / "state" / "hai" / "jobs" / "runs.jsonl"
 
@@ -109,10 +135,15 @@ def running(runs: str | Path | None = None) -> dict[str, dict]:
     return alive
 
 
-def stop(job_id: object, runs: str | Path | None = None) -> None:
+def stop(job_id: object, runs: str | Path | None = None, jobs_toml: str | None = None) -> None:
     """End a job's running child, and its own children, with SIGTERM. The runner sees the exit
     and records the run as failed; its next pass offers the job again by its own
-    gates and cadence floor, so a stop is not a disable."""
+    gates and cadence floor, so a stop is not a disable. A timer job's service is stopped
+    through systemd instead, which starts it again at the timer's next fire."""
+    spec = _timer_spec(job_id, jobs_toml)
+    if spec is not None:
+        _systemctl("stop", "--no-block", _service_of(spec["timer"]))
+        return
     now = running(runs).get(job_id) if isinstance(job_id, str) else None
     if now is None:
         raise JobsError(f"{job_id} is not running")
@@ -137,6 +168,11 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     manifest = Path(jobs_toml).expanduser()
     if not isinstance(job_id, str) or job_id not in _manifest(manifest):
         raise JobsError(f"no job {job_id!r} in {manifest.name}")
+    spec = _timer_spec(job_id, jobs_toml)
+    if spec is not None:
+        # systemd runs it as it does on the timer; --no-block, or a sync holds the socket's thread.
+        _systemctl("start", "--no-block", _service_of(spec["timer"]))
+        return
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
     base = manifest.parent.parent
@@ -176,9 +212,15 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
         status = {}
     if not isinstance(status, dict):
         status = {}
-    rows = []
+    rows, timers = [], []
     live = running(runs)
+    tracked = _tracked(jobs_path)
+    named = [spec["timer"] for spec in manifest.values() if isinstance(spec.get("timer"), str)]
+    systemd = _systemd_timers([*named, SCHEDULER_TIMER])
     for job_id, spec in manifest.items():
+        if isinstance(spec.get("timer"), str):
+            timers.append(_timer_row(job_id, spec, systemd, own=job_id not in tracked))
+            continue
         seen = status.get(job_id) if isinstance(status.get(job_id), dict) else {}
         rows.append({
             "id": job_id,
@@ -202,6 +244,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             "running": live.get(job_id),
             # The file this job is steered by, if the library carries one.
             "config": library.job_config(job_id),
+            # Set for a job added on this box: what it runs, which the panel can edit or remove.
+            "own": _own_view(spec) if job_id not in tracked else None,
         })
     # Stable, matching runner.load_jobs: manifest order decides between equals.
     rows.sort(key=lambda row: -row["priority"])
@@ -209,6 +253,11 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
         "gates": list(GATES),
         "tiers": _tiers(jobs_path),
         "jobs": rows,
+        # Run by systemd on their own timers, in manifest order: no rank, no gates.
+        "timers": timers,
+        # Installed timers no job names (None: systemd did not answer, so nothing is known).
+        "unlisted": _unlisted(named, systemd),
+        "scheduler": (systemd or {}).get(SCHEDULER_TIMER),
         "dream": {"dial": gates.get("dial"), **{k: gates.get(k) for k in DREAM_KNOBS}},
     }
 
@@ -232,6 +281,8 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
         manifest = _manifest(jobs_path)
         if not isinstance(job, str) or job not in manifest:
             raise JobsError(f"no job {job!r} in {jobs_path.name}")
+        if isinstance(manifest[job].get("timer"), str):
+            raise JobsError(f"{job} runs on its systemd timer: change it with systemctl --user")
         table = f"jobs.{job}"
         if "enabled" in change:
             if not isinstance(change["enabled"], bool):
@@ -303,11 +354,11 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
         # the whole order lands in one write, so a reader never sees half of it.
-        manifest = _manifest(jobs_path)
+        ranked = [j for j, spec in _manifest(jobs_path).items() if not isinstance(spec.get("timer"), str)]
         order = change["order"]
-        if (not isinstance(order, list) or sorted(order, key=str) != sorted(manifest)
-                or len(manifest) > PRIORITY_RANGE[1]):
-            raise JobsError("order lists every job in the manifest once")
+        if (not isinstance(order, list) or sorted(order, key=str) != sorted(ranked)
+                or len(ranked) > PRIORITY_RANGE[1]):
+            raise JobsError("order lists every job the runner starts, once")
         top = len(order)
         todo.extend((f"jobs.{job}", "priority", top - i) for i, job in enumerate(order))
 
@@ -361,10 +412,16 @@ def _text(path: Path) -> str:
 def _manifest(path: Path) -> dict:
     """`[jobs]` with this machine's overlay merged over it, as `runner.load_jobs`
     reads it. An overlay entry for a job the tracked file no longer has is
-    dropped: it would be a job with no repo or entrypoint."""
-    tracked = tomllib.loads(_text(path)).get("jobs") or {}  # unreadable: JobsError
+    dropped (it would be a job with no repo or entrypoint), unless it is a job
+    added on this box, which carries what it runs."""
+    tracked = _tracked(path)
     merged = dreamfile.load(path).get("jobs") or {}
-    return {job_id: spec for job_id, spec in merged.items() if job_id in tracked}
+    return {job_id: spec for job_id, spec in merged.items()
+            if job_id in tracked or (isinstance(spec, dict) and set(spec) & OWN_JOB_KEYS)}
+
+
+def _tracked(path: Path) -> dict:
+    return tomllib.loads(_text(path)).get("jobs") or {}  # unreadable: JobsError
 
 
 def _folder(spec: dict) -> str | None:
@@ -389,5 +446,315 @@ def _priority(raw: object) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
 
 
-__all__ = ["COUNT_RANGE", "DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "read", "running", "save",
-           "set_key", "start", "stop"]
+def add(jobs_toml: str, job: object, replace: bool = False) -> None:
+    """Add a job to this box's overlay, or with `replace` rewrite one added here before.
+
+    `job` is `{"id", "description"?, and one of "command" | "prompt" (+ "model",
+    "edits"?) | "timer", then "workdir"?, "min_interval"?, "start"?, "gates"?,
+    "enabled"?}`. Everything is checked before the file is touched; a job the
+    tracked manifest ships can be switched and tuned with `save` but never
+    replaced or removed. A timer must be one `unlisted` names right now.
+    """
+    if not isinstance(job, dict):
+        raise JobsError("a job is an object")
+    jobs_path = Path(jobs_toml).expanduser()
+    job_id = job.get("id")
+    if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
+        raise JobsError("a job's name is lowercase letters, digits and dashes, up to 40, such as deploy-site")
+    manifest, tracked = _manifest(jobs_path), _tracked(jobs_path)
+    if job_id in tracked:
+        raise JobsError(f"{job_id} ships with HAI OS: pick another name")
+    if job_id in manifest and not replace:
+        raise JobsError(f"there is already a job named {job_id}")
+    if replace and job_id not in manifest:
+        raise JobsError(f"no job {job_id} added on this machine to change")
+    kinds = [k for k in ("command", "prompt", "timer") if job.get(k) not in (None, "")]
+    if len(kinds) != 1:
+        raise JobsError("a job runs exactly one of: a command, a prompt, a timer")
+    kind = kinds[0]
+    spec: dict[str, object] = {}
+    description = job.get("description") or ""
+    if not isinstance(description, str) or len(description) > DESCRIPTION_MAX or not _plain(description):
+        raise JobsError(f"the description is plain text up to {DESCRIPTION_MAX} characters")
+    if description:
+        spec["description"] = description
+    if kind == "timer":
+        timer = job["timer"]
+        if not isinstance(timer, str) or not _TIMER.fullmatch(timer):
+            raise JobsError("a timer is a systemd unit name ending in .timer")
+        named = [s["timer"] for s in manifest.values() if isinstance(s.get("timer"), str)]
+        unlisted = _unlisted(named, _systemd_timers([timer]))
+        if unlisted is None:
+            raise JobsError("systemd did not answer: cannot check the timer")
+        found = next((u for u in unlisted if u["timer"] == timer), None)
+        if found is None:
+            raise JobsError(f"{timer} is not an installed timer missing from this list")
+        spec.update(timer=timer, trigger="timer")
+        if not description and found["description"]:
+            spec["description"] = found["description"]
+    else:
+        text = job[kind]
+        limit = COMMAND_MAX if kind == "command" else PROMPT_MAX
+        if not isinstance(text, str) or not text.strip() or len(text) > limit or not _plain(text):
+            raise JobsError(f"the {kind} is plain text up to {limit} characters")
+        spec[kind] = text.strip()
+        spec["trigger"] = "idle"
+        if kind == "prompt":
+            tier = job.get("model")
+            if not isinstance(tier, str) or not (tier in _tiers(jobs_path) or _BOX_MODEL.fullmatch(tier)):
+                raise JobsError(f"a prompt job runs on a model: a tier out of {TIERS_FILE} or one on your box")
+            spec["model"] = tier
+            if job.get("edits") is True:
+                spec["edits"] = True
+        workdir = job.get("workdir") or ""
+        if workdir:
+            if not isinstance(workdir, str) or not workdir.isprintable() or not Path(workdir).expanduser().is_absolute():
+                raise JobsError("the folder is a full path, such as ~/Documents/GitHub/site")
+            if not Path(workdir).expanduser().is_dir():
+                raise JobsError(f"no folder at {workdir} on this machine")
+            spec["workdir"] = workdir
+        floor = job.get("min_interval") or ""
+        if floor:
+            if not isinstance(floor, str) or not _INTERVAL.fullmatch(floor):
+                raise JobsError("every is one whole number and a unit: 30m, 12h, 1d")
+            spec["min_interval"] = floor
+        at = job.get("start") or ""
+        if at:
+            if not isinstance(at, str) or not _START.fullmatch(at):
+                raise JobsError("from is a local time of day as HH:MM, e.g. 13:00")
+            spec["start"] = at
+        gates = job.get("gates") or []
+        if not isinstance(gates, list) or any(g not in GATES for g in gates):
+            raise JobsError(f"gates are a list drawn from {GATES}")
+        spec["gates"] = [g for g in GATES if g in gates]
+        if "enabled" in job:
+            if not isinstance(job["enabled"], bool):
+                raise JobsError("enabled is true or false")
+            spec["enabled"] = job["enabled"]
+    if replace:
+        # A rank set in the panel survives an edit; everything else is the form's.
+        kept = manifest[job_id].get("priority")
+        if isinstance(kept, int) and not isinstance(kept, bool):
+            spec["priority"] = kept
+        dreamfile.drop_table(jobs_path, f"jobs.{job_id}")
+    dreamfile.write_many(jobs_path, [(f"jobs.{job_id}", key, value) for key, value in spec.items()])
+
+
+def remove(jobs_toml: str, job_id: object) -> None:
+    """Delete a job added on this box, whole. A shipped job is switched off instead."""
+    jobs_path = Path(jobs_toml).expanduser()
+    if not isinstance(job_id, str) or job_id not in _manifest(jobs_path):
+        raise JobsError(f"no job {job_id!r}")
+    if job_id in _tracked(jobs_path):
+        raise JobsError(f"{job_id} ships with HAI OS: switch it off instead")
+    dreamfile.drop_table(jobs_path, f"jobs.{job_id}")
+
+
+def _plain(text: str) -> bool:
+    """Printable text with line breaks and tabs: no other control character, which a
+    TOML string, a notice or a terminal would each read differently."""
+    return all(ch in "\n\t" or ch.isprintable() for ch in text)
+
+
+def _own_view(spec: dict) -> dict:
+    """What the panel's form needs to edit a job added on this box."""
+    return {
+        "kind": "command" if isinstance(spec.get("command"), str) else "prompt",
+        "command": spec.get("command") if isinstance(spec.get("command"), str) else "",
+        "prompt": spec.get("prompt") if isinstance(spec.get("prompt"), str) else "",
+        "workdir": spec.get("workdir") if isinstance(spec.get("workdir"), str) else "",
+        "edits": spec.get("edits") is True,
+    }
+
+
+def _timer_spec(job_id: object, jobs_toml: str | None) -> dict | None:
+    if jobs_toml is None or not isinstance(job_id, str):
+        return None
+    spec = _manifest(Path(jobs_toml).expanduser()).get(job_id)
+    return spec if isinstance(spec, dict) and isinstance(spec.get("timer"), str) else None
+
+
+def _service_of(timer: str) -> str:
+    """The service a timer drives: its `Unit=`, else the same name (systemd's own default)."""
+    unit = _show([timer], ("Unit",)).get(timer, {}).get("Unit") if _TIMER.fullmatch(timer) else None
+    if not unit:
+        raise JobsError(f"systemd does not know {timer}")
+    return unit
+
+
+def _systemctl(*args: str) -> str:
+    """`systemctl --user`, the one seam the suite replaces. A failure is a JobsError."""
+    try:
+        done = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True,  # noqa: S603, S607
+                              timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise JobsError(f"systemctl did not answer: {exc}") from exc
+    if done.returncode:
+        raise JobsError(f"systemctl {args[0]} failed: {done.stderr.strip() or done.returncode}")
+    return done.stdout
+
+
+_SHOW = ("Id", "LoadState", "Description", "FragmentPath", "UnitFileState", "ActiveState", "Unit",
+         "Result", "ExecMainStartTimestamp", "ExecMainExitTimestamp", "ExecMainStatus")
+
+
+def _show(units: list[str], props: tuple[str, ...] = _SHOW) -> dict[str, dict[str, str]]:
+    """`systemctl show` of several units at once, as {unit: {property: value}}; times as `@<unix>`."""
+    if not units:
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    text = _systemctl("show", "--timestamp=unix", "-p", ",".join(("Id", *props)), "--", *units)
+    for block, unit in zip(text.split("\n\n"), units, strict=False):
+        fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        out[unit] = fields
+    return out
+
+
+def _systemd_timers(also: list[str]) -> dict[str, dict] | None:
+    """Every user timer systemd lists plus `also`, each with its fire times, where its
+    unit file lives and how its service last ended. None when systemd cannot be asked
+    (a box without it, the sandbox): the panel then says so rather than guessing."""
+    try:
+        listed = json.loads(_systemctl("list-timers", "--all", "--output=json") or "[]")
+        names = sorted({row["unit"] for row in listed if isinstance(row, dict) and "unit" in row} | set(also))
+        timers = _show(names)
+        services = _show(sorted({t.get("Unit") for t in timers.values() if t.get("Unit")}))
+    except (JobsError, ValueError, TypeError):
+        return None
+    times = {row.get("unit"): row for row in listed if isinstance(row, dict)}
+    out = {}
+    for name, unit in timers.items():
+        if unit.get("LoadState") == "not-found" or not unit.get("Id"):
+            continue
+        service = services.get(unit.get("Unit") or "", {})
+        row = times.get(name, {})
+        out[name] = {
+            "timer": name,
+            "service": unit.get("Unit") or "",
+            "description": unit.get("Description") or "",
+            "path": unit.get("FragmentPath") or "",
+            # "active" while the timer is armed; "inactive" when stopped or never enabled.
+            "armed": unit.get("ActiveState") == "active",
+            "last": _usec(row.get("last")),
+            "next": _usec(row.get("next")),
+            # How the service's last run ended: "success", "exit-code", "timeout", ...
+            "result": service.get("Result") or "",
+            "running": service.get("ActiveState") in ("active", "activating", "reloading"),
+            "since": _unix(service.get("ExecMainStartTimestamp")),
+            "ended": _unix(service.get("ExecMainExitTimestamp")),
+        }
+    return out
+
+
+def _usec(raw: object) -> str | None:
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return _iso(raw / 1e6)
+    return None
+
+
+def _unix(raw: str | None) -> str | None:
+    if raw and raw.startswith("@") and raw[1:].isdigit() and int(raw[1:]):
+        return _iso(int(raw[1:]))
+    return None
+
+
+def _iso(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, UTC).isoformat()
+
+
+def _timer_row(job_id: str, spec: dict, systemd: dict | None, *, own: bool) -> dict:
+    found = (systemd or {}).get(spec["timer"])
+    return {
+        "id": job_id,
+        "timer": spec["timer"],
+        "description": spec["description"] if isinstance(spec.get("description"), str) else "",
+        # None: systemd was not asked or does not know the timer on this box.
+        "systemd": found,
+        "known": systemd is not None,
+        "own": own,
+    }
+
+
+def _unlisted(named: list[str], systemd: dict | None) -> list[dict] | None:
+    """Timers installed for this user (unit file under `~/.config/systemd/user`, a link
+    into a checkout included) that no job shows, the scheduler's own excepted."""
+    if systemd is None:
+        return None
+    home = str(USER_UNITS) + "/"
+    return [{"timer": name, "description": info["description"], "next": info["next"]}
+            for name, info in sorted(systemd.items())
+            if name not in named and name != SCHEDULER_TIMER and info["path"].startswith(home)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The command line: the panel's Add, for a terminal or an agent working for the owner."""
+    import argparse
+
+    from .config import DEFAULT_JOBS_TOML
+
+    parser = argparse.ArgumentParser(prog="python -m hai_surface.jobs",
+                                     description="Add, remove or list this machine's background jobs.")
+    parser.add_argument("--jobs-toml", default=os.environ.get("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    for verb in ("add", "edit"):
+        one = verbs.add_parser(verb, help=f"{verb} a job that runs on this machine only")
+        one.add_argument("id", help="the job's name: lowercase letters, digits, dashes")
+        what = one.add_mutually_exclusive_group(required=True)
+        what.add_argument("--command", help="a shell command (run by /bin/sh -c)")
+        what.add_argument("--prompt", help="a prompt for a model; needs --model")
+        what.add_argument("--timer", help="an installed systemd timer to show (see `unlisted`)")
+        one.add_argument("--model", help="the tier a prompt runs on (background/tiers.toml)")
+        one.add_argument("--edits", action="store_true", help="a prompt job may change files in its folder")
+        one.add_argument("--folder", dest="workdir", help="where it runs; the home folder when left out")
+        one.add_argument("--every", dest="min_interval", help="at most once per: 30m, 12h, 1d")
+        one.add_argument("--from", dest="start", help="not before this local time: 13:00")
+        one.add_argument("--gate", dest="gates", action="append", choices=GATES, default=[],
+                         help="wait for this gate (repeatable)")
+        one.add_argument("--description", help="what it does, shown on the panel")
+        one.add_argument("--off", action="store_true", help="add it switched off")
+    rm = verbs.add_parser("remove", help="remove a job added on this machine")
+    rm.add_argument("id")
+    verbs.add_parser("list", help="every job, as the panel reads it")
+    verbs.add_parser("unlisted", help="installed timers no job shows")
+    args = parser.parse_args(argv)
+    try:
+        if args.verb in ("add", "edit"):
+            job = {k: v for k, v in vars(args).items()
+                   if k in ("id", "command", "prompt", "timer", "model", "workdir", "min_interval",
+                            "start", "gates", "description") and v not in (None, "")}
+            if args.edits:
+                job["edits"] = True
+            if args.off:
+                job["enabled"] = False
+            add(args.jobs_toml, job, replace=args.verb == "edit")
+            print(f"{args.id}: saved to {dreamfile.local_of(args.jobs_toml)}")
+        elif args.verb == "remove":
+            remove(args.jobs_toml, args.id)
+            print(f"{args.id}: removed")
+        else:
+            dream = str(Path(args.jobs_toml).expanduser().with_name("dream.toml"))
+            view = read(args.jobs_toml, dream)
+            if args.verb == "unlisted":
+                if view["unlisted"] is None:
+                    print("systemd did not answer", file=sys.stderr)
+                    return 1
+                for row in view["unlisted"]:
+                    print(f"{row['timer']}\t{row['description']}")
+            else:
+                for row in view["jobs"]:
+                    print(f"{row['id']}\t{'on' if row['enabled'] else 'off'}\t{row['status'] or '-'}")
+                for row in view["timers"]:
+                    info = row["systemd"] or {}
+                    print(f"{row['id']}\ttimer {row['timer']}\t{info.get('result') or '-'}")
+    except JobsError as err:
+        print(err, file=sys.stderr)
+        return 1
+    return 0
+
+
+__all__ = ["COUNT_RANGE", "DREAM_KNOBS", "GATES", "PRIORITY_RANGE", "JobsError", "add", "read", "remove",
+           "running", "save", "set_key", "start", "stop"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

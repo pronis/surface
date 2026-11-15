@@ -90,6 +90,32 @@ def write_many(dream_toml: str | Path, edits: list[tuple[str, str, object]]) -> 
             statefile.write_text(target, text)
 
 
+def drop_table(dream_toml: str | Path, table: str) -> None:
+    """Remove `[table]` and every `[table.<sub>]` from the local overlay, in one
+    atomic write: a job added on this box is gone whole, its `env` with it."""
+    target = local_of(dream_toml)
+    with statefile.locked(target):
+        try:
+            before = target.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        own = re.compile(rf"^\[{re.escape(table)}(?:\.[^\]]+)?\][ \t]*$")
+        kept, dropping = [], False
+        for line in before.splitlines(keepends=True):
+            if line.startswith("["):
+                dropping = bool(own.match(line.rstrip("\n")))
+            if not dropping:
+                kept.append(line)
+        text = re.sub(r"\n{3,}", "\n\n", "".join(kept))
+        node = tomllib.loads(text)
+        for part in table.split("."):
+            node = node.get(part) if isinstance(node, dict) else None
+        if node is not None:
+            raise DreamFileError(f"[{table}] could not be removed in place")
+        if text != before:
+            statefile.write_text(target, text)
+
+
 def set_key(text: str, table: str, key: str, value: object) -> str:
     """Set (or with None, remove) one `key = value` line inside `[table]`.
 
@@ -127,5 +153,6 @@ def set_key(text: str, table: str, key: str, value: object) -> str:
 def _toml(value: object) -> str:
     # Every value reaching here passed its caller's validation: a bool, a
     # number, a dial name, an interval string, a list of gate names or a
-    # printable folder path. JSON's spelling of each is TOML's, its escapes too.
-    return json.dumps(value)
+    # printable folder path. JSON's spelling of each is TOML's, its escapes too,
+    # except an escaped surrogate pair, which TOML refuses: non-ASCII stays as it is.
+    return json.dumps(value, ensure_ascii=False)

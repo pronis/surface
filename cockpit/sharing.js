@@ -3,7 +3,7 @@
    (src/hai_surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute
-     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | remove_guest
+     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | remove_guest
                                | priority | background_yield | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
@@ -133,6 +133,20 @@ function capLine(login, cap) {
   return line;
 }
 
+// A friend may pick any chat model on a lent box; off is the default and removes the key.
+function pickLine(login, on) {
+  const line = node("div", "trust-line sharing-pick");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = on === true;
+  box.setAttribute("aria-label", `${login} may pick any model on a box`);
+  box.onchange = () => set({ guest: login, pick_models: box.checked });
+  const label = node("label", null);
+  label.append(box, " May pick any model on a box");
+  line.append(label);
+  return line;
+}
+
 function renderGuests(state) {
   const box = $("sharing-guests");
   box.replaceChildren();
@@ -146,7 +160,8 @@ function renderGuests(state) {
     const row = node("div", "sharing-guest");
     row.dataset.login = login;
     const who = node("div", "sharing-who");
-    who.append(node("code", null, login), capLine(login, guest.daily_tokens));
+    who.append(node("code", null, login), capLine(login, guest.daily_tokens),
+      pickLine(login, guest.pick_models));
     const reach = tailnetLine(guest.tailnet, state.reach?.port);
     if (reach) who.append(node("span", "trust-line sharing-tailnet", reach));
     const used = node("div", "trust-line sharing-used");

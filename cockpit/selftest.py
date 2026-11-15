@@ -1615,6 +1615,8 @@ class Handler(BaseHTTPRequestHandler):
                             SHARING_VIEW["guests"][message["add_guest"]] = {
                                 "daily_tokens": message["daily_tokens"], "today": _USED,
                                 "last_30_days": _USED}
+                        if "pick_models" in message:
+                            SHARING_VIEW["guests"][message["guest"]]["pick_models"] = message["pick_models"]
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
                         if "add_remote" in message:
                             SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]

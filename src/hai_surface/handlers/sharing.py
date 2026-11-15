@@ -149,6 +149,8 @@ def normalized(raw: dict) -> dict:
             # An explicit null is no daily cap, as hai-context reads it; anything else malformed is absent.
             if cap is None or _whole(cap):
                 kept[str(login)] = {"daily_tokens": cap}
+                if entry.get("pick_models") is True:
+                    kept[str(login)]["pick_models"] = True
     listed, lent = raw.get("models"), raw.get("boxes")
     return {
         "on": raw.get("on") is True,
@@ -181,7 +183,8 @@ def _cap(message: dict) -> int | None:
 
 def apply(raw: dict, message: dict) -> dict:
     """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `models`, `boxes`, `add_guest`
-    (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `remove_guest` or any of `LIMITS`.
+    (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `guest` + `pick_models` (true
+    lets that friend pick any model on a lent box; false removes the key), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
     out = dict(raw)
@@ -226,9 +229,17 @@ def apply(raw: dict, message: dict) -> dict:
         entry = guests.get(login)
         guests[login] = {**(entry if isinstance(entry, dict) else {}),
                          "daily_tokens": _cap(message)}
+    if "pick_models" in message:
+        login = str(message.get("guest") or "").strip().lower()
+        if not isinstance(message["pick_models"], bool):
+            raise ValueError("pick_models is true or false")
+        if not isinstance(guests.get(login), dict):
+            raise ValueError("pick_models is set on a friend already listed")
+        entry = {k: v for k, v in guests[login].items() if k != "pick_models"}
+        guests[login] = {**entry, "pick_models": True} if message["pick_models"] else entry
     if "remove_guest" in message:
         guests.pop(str(message["remove_guest"] or "").strip().lower(), None)
-    if "add_guest" in message or "remove_guest" in message:
+    if "add_guest" in message or "remove_guest" in message or "pick_models" in message:
         out["guests"] = guests
     return out
 

@@ -785,3 +785,34 @@ async def test_the_view_carries_the_queue_and_says_so_when_hai_context_is_down(f
     monkeypatch.setattr(sources, "guest_queue", down)
     seen = await sharing.view(Gateway(config()))
     assert seen["queue"] is None and "queue unavailable" in seen["queue_error"]
+
+
+def test_a_friend_may_pick_models_only_when_switched_on_and_every_other_key_stays(file):
+    file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 5, "note": "kept"}}}))
+
+    shown = sharing.change({"guest": "Bo@Example.Test", "pick_models": True})
+    assert json.loads(file.read_text())["guests"]["bo@example.test"] == {
+        "daily_tokens": 5, "note": "kept", "pick_models": True}
+    assert shown["guests"]["bo@example.test"] == {"daily_tokens": 5, "pick_models": True}
+
+    # Saving the daily limit keeps the switch.
+    sharing.change({"add_guest": "bo@example.test", "daily_tokens": 900})
+    assert json.loads(file.read_text())["guests"]["bo@example.test"] == {
+        "daily_tokens": 900, "note": "kept", "pick_models": True}
+
+    shown = sharing.change({"guest": "bo@example.test", "pick_models": False})
+    assert json.loads(file.read_text())["guests"]["bo@example.test"] == {
+        "daily_tokens": 900, "note": "kept"}
+    assert "pick_models" not in shown["guests"]["bo@example.test"]
+
+
+@pytest.mark.parametrize("message", [
+    {"guest": "nobody@example.test", "pick_models": True},
+    {"guest": "bo@example.test", "pick_models": "yes"},
+])
+def test_pick_models_is_refused_for_an_unlisted_friend_or_a_non_boolean(file, message):
+    file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 5}}}))
+    before = file.read_text()
+    with pytest.raises(ValueError):
+        sharing.change(message)
+    assert file.read_text() == before

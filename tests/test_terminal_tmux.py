@@ -627,3 +627,41 @@ def test_prefill_is_capped_and_stripped_of_control_characters():
     out = terminal_tmux.clean_prefill("a\x1b[201~b\x07\tc\n\n d " + "x" * 9000)
     assert out.startswith("a [201~b c d xx") and len(out) == terminal_tmux.PREFILL_MAX
     assert "\n" not in out
+
+
+def test_the_box_is_empty_only_with_nothing_typed_a_dim_suggestion_included(monkeypatch):
+    """`submit_claude` types only into an empty box: a half-typed draft is the owner's, a
+    dim prompt suggestion (`ESC[2m`, as `capture-pane -e` shows it) is Claude's own."""
+    rule = "\x1b[38;5;244m─────\x1b[39m"
+    screens = {
+        f"{rule}\n\x1b[39m❯ \n{rule}": True,
+        f"{rule}\n\x1b[39m❯ \x1b[2mgo ahead, fix it\x1b[22m\n{rule}": True,
+        f"{rule}\n\x1b[39m❯ half a thought\n{rule}": False,
+        f"{rule}\n\x1b[39m❯ typed \x1b[2msuggested\n{rule}": False,
+        "  Trust this folder?\n❯ 1. Yes, proceed\n  2. No": False,
+        "": False,
+    }
+    for screen, empty in screens.items():
+        monkeypatch.setattr(terminal_tmux, "_tmux",
+                            lambda *a, _s=screen, **k: subprocess.CompletedProcess(a, 0, _s, ""))
+        assert terminal_tmux._box_empty("hai-claude-1") is empty, screen
+
+
+async def test_submit_types_then_presses_enter_and_skips_a_box_with_a_draft(monkeypatch):
+    calls = []
+    box = {"text": "─\n❯ \n─\n"}
+
+    def fake(*args, stdin=None, **_):
+        calls.append(args)
+        out = box["text"] if args[0] == "capture-pane" else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(terminal_tmux, "_tmux", fake)
+    assert await terminal_tmux.submit_claude("hai-claude-1", "resume")
+    assert [c[0] for c in calls][-2:] == ["paste-buffer", "send-keys"]
+    assert calls[-1] == ("send-keys", "-t", "=hai-claude-1:", "Enter")
+
+    calls.clear()
+    box["text"] = "─\n❯ my draft\n─\n"
+    assert not await terminal_tmux.submit_claude("hai-claude-1", "resume")
+    assert all(c[0] == "capture-pane" for c in calls)

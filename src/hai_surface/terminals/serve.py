@@ -478,6 +478,16 @@ async def serve(
                 await _broadcast_sessions(table)
                 continue
 
+            if msg.get("resume_idle") is True:
+                # Done (green) or never reported (grey, as after a restore), with no
+                # command of its own running: the tab row's reading, taken now. A plain
+                # shell is grey too, and submit_claude skips it: it has no Claude box.
+                idle = [s["name"] for s in _sessions_frame(table)["sessions"]
+                        if s["state"] in ("done", "") and not s["shells"]]
+                sent = [name for name in idle if await tmux.submit_claude(name, "resume")]
+                await connection.send(json.dumps({"resumed": sent, "idle": len(idle)}))
+                continue
+
             if "launch" in msg:
                 if attached is not None:
                     await connection.send(json.dumps({"error": "this socket is already attached"}))

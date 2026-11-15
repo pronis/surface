@@ -525,6 +525,39 @@ async def prefill_claude(name: str, text: str, timeout: float = 60.0, poll: floa
     return pasted.returncode == 0
 
 
+_SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _box_empty(name: str) -> bool:
+    """Claude's input box holds nothing the owner typed. Read with colours, because the
+    prompt suggestion Claude writes into an empty box after a turn is dim (`ESC[2m`) and
+    reads exactly like typed text in a plain capture."""
+    shown = _tmux("capture-pane", "-p", "-e", "-t", f"={name}:")
+    if shown.returncode != 0:
+        return False
+    lines = shown.stdout.splitlines()
+    plain = [_SGR.sub("", line).rstrip(" \t") for line in lines]
+    for i in range(1, len(plain) - 1):
+        if (_INPUT_READY.match(plain[i]) and plain[i - 1].startswith(_RULE)
+                and plain[i + 1].startswith(_RULE)):
+            typed = lines[i].split("❯", 1)[1].split("\x1b[2m", 1)[0]
+            return not _SGR.sub("", typed).strip(" \t ")
+    return False
+
+
+async def submit_claude(name: str, text: str) -> bool:
+    """Type `text` into Claude's input box in session `name` and send it, only if the
+    box is up and empty right now; a dialog or half-typed text leaves the session alone."""
+    if not await asyncio.to_thread(_box_empty, name):
+        return False
+    if not await prefill_claude(name, text, timeout=0):
+        return False
+    # Enter in the same breath as the paste can land before Claude has taken the paste in.
+    await asyncio.sleep(0.3)
+    sent = await asyncio.to_thread(_tmux, "send-keys", "-t", f"={name}:", "Enter")
+    return sent.returncode == 0
+
+
 def _next_name(key: str, live: dict[str, str]) -> str:
     """`hai-<key>-<n>`, `<n>` the smallest positive integer not already in use
     for this key, so a launcher's sessions stay numbered from 1 even after an

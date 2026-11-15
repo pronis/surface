@@ -720,3 +720,31 @@ async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsa
     # a root outside the browse root still falls back to it, as any other path does
     monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", tmp_path.parent)
     assert terminal_serve._resolve(terminal_serve.HAI_OS_CD) == tmp_path
+
+
+async def test_resume_idle_types_into_done_sessions_with_nothing_running(table, monkeypatch):
+    """Done or never reported ("", grey) without `shells` is idle; working, waiting and a
+    done agent still running a background command are never typed into."""
+    sessions = [
+        {"name": "hai-claude-1", "state": "done", "shells": False},
+        {"name": "hai-claude-2", "state": "done", "shells": True},
+        {"name": "hai-claude-3", "state": "working", "shells": False},
+        {"name": "hai-claude-4", "state": "waiting", "shells": False},
+        {"name": "hai-bash-1", "state": "", "shells": False},
+        {"name": "hai-claude-5", "state": "done", "shells": False},
+    ]
+    monkeypatch.setattr(terminal_serve, "_sessions_frame", lambda _t: {"sessions": sessions})
+    typed = []
+
+    async def fake_submit(name, text):
+        typed.append((name, text))
+        return name != "hai-claude-5"  # its box holds a draft
+
+    monkeypatch.setattr(terminal_serve.tmux, "submit_claude", fake_submit)
+    conn = FakeConnection({"resume_idle": True})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    reply = await conn.wait_for("resumed")
+    conn.hang_up()
+    await served
+    assert typed == [("hai-claude-1", "resume"), ("hai-bash-1", "resume"), ("hai-claude-5", "resume")]
+    assert reply == {"resumed": ["hai-claude-1", "hai-bash-1"], "idle": 3}

@@ -544,7 +544,11 @@ try {
            away so the screen gets their height (terminal.js fold). -->
       <button type="button" id="terminal-fold" class="term-max" aria-expanded="true"
               aria-controls="terminal-launchers terminal-dirs"
-              title="Hide the launchers and folders above the terminal">▾</button>
+              title="Hide the launchers and folders above the terminal">▾ launchers</button>
+      <!-- Beside the fold: types "resume" into every agent tab sitting done with nothing
+           running (the green dot without a ring; serve.py resume_idle decides which). -->
+      <button type="button" id="terminal-resume" class="term-max" disabled
+              title="Send &quot;resume&quot; to every agent tab that is done and idle">resume idle</button>
       <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
            takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here"><span></span></span>

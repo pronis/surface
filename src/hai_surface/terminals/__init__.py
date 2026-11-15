@@ -56,6 +56,8 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"add_custom": {"key","title","command"}}   freeze one fixed
               command into the custom table, once; refused if the key exists
           {"remove_custom": "<key>"}   drop one custom entry, never a shipped one
+          {"resume_idle": true}   type "resume" + Enter into every session that is
+              `done` or "" without `shells`, only where Claude's input box is up and empty
     down  {"launchers": [{"key", "title", "custom"}, ...]}   on connect, from
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...], "used": {...}, "pins": [<abs>...]}
@@ -73,6 +75,7 @@ Wire protocol, several live terminals, one socket attached to at most one:
           {"output": "<text>"}   history replay, then the live stream
           {"exit": <int|null>, "session": "<name>"}   ended without a `stop`
           {"stopped": "<name>"}
+          {"resumed": [<name>...], "idle": n}   the sessions typed into, of n idle
           {"error": "...", "allowed": [...]}   allowed only on a bad key
 
 A tmux session outlives its socket but not a reboot, so what was open is also

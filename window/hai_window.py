@@ -566,6 +566,8 @@ def main(argv=None):
             name_project("")  # the orb shows no terminal
             ui["orb"] = wstate.orb_edge()
             stale = head_moved(checkout_head(), loaded_at["orb"])
+            if wstate.small():  # at this screen's dpi, not the one the window started on
+                args.size = mini_size(css_scale())
             placement.resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:

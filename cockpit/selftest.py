@@ -8524,14 +8524,14 @@ def main() -> int:
                 if not row or ["omp-cloud", False] not in row:
                     return fail(f"turning omp-cloud on gave it no button: {row}")
                 cdp.evaluate("document.querySelector('.runner-card-close').click()")
-                # The "+" form switches the variants too, after the custom command's fields,
+                # The "+" form switches the variants too, ahead of the custom command's fields,
                 # and stays open across the row rebuild each switch causes.
                 form_js = ("(() => { const f = document.querySelector('#terminal-launchers .term-add');"
                            " return f && {buttons: [...f.querySelectorAll('button')].map(b => b.textContent),"
                            " plusHidden: document.getElementById('terminal-add-custom').hidden}; })()")
                 cdp.evaluate("document.getElementById('terminal-add-custom').click()")
                 form = until(lambda js=form_js: cdp.evaluate(js), bool, 5)
-                if form != {"buttons": ["add", "cancel", "hide omp-cloud", "show omp-hai"], "plusHidden": True}:
+                if form != {"buttons": ["hide omp-cloud", "show omp-hai", "add", "cancel"], "plusHidden": True}:
                     return fail(f"the + form does not list the variants after its fields: {form}")
                 # The open form takes a second line of the row, flush left under the launchers.
                 lines = cdp.evaluate(

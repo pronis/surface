@@ -796,14 +796,14 @@
       sendCtl({ add_custom: { key: k, title: k, command: c } });
       close();
     };
-    // After the command, the variants the row starts without: each switch rebuilds the
+    // First the variants the row starts without, then the command: each switch rebuilds the
     // row, which drops this form, so it goes back in place of the new "+".
     const toggles = lastLaunchers.filter((l) => VARIANTS[l.key]).map(({ key: v }) => variantToggle(v, () => {
       addBtn = document.getElementById("terminal-add-custom");
       addBtn.hidden = true;
       bar.append(form);
     }));
-    form.append(key, command, ok, cancel, ...toggles);
+    form.append(...toggles, key, command, ok, cancel);
     addBtn.hidden = true;
     bar.append(form);
     claimed();

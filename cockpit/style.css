@@ -1467,6 +1467,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-add input::placeholder { color: var(--dim); }
 .term-add input:focus-visible { outline: none; border-color: var(--accent); }
 .term-add button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+/* The variant switches come first; a gap sets the custom command apart from them. */
+.term-add button + input { margin-left: 18px; }
 /* The directory row reads as a location, not a second set of actions: the path
    itself is text, the hops beside it are quieter than a launcher. */
 .launchers.dirs { align-items: baseline; }

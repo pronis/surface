@@ -344,7 +344,11 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
                 body = f"{body}\n(not sent: {', '.join(missing)})".strip()
             files = [f for f in found if f is not None]
             sent = await post_reply(room, event_id, body, files) if body or files else ""
-            if sent is None:
+            if not body and not files:  # an empty turn is not an answer: say so, never "answered"
+                talks.save(talk_id, [*messages, {"role": "note",
+                                                 "content": "@jarvis wrote no answer, nothing was sent"}])
+                status = "failed"
+            elif sent is None:
                 talks.save(talk_id, [*messages, {"role": "note", "content": "@jarvis reply not sent"}])
                 status = "reply-failed"
             answer_id = sent or ""

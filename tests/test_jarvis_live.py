@@ -356,11 +356,18 @@ async def test_no_reply_is_posted_when_the_switch_is_off(posting, tmp_path):
     assert posting.sent == []
 
 
-async def test_an_empty_answer_posts_nothing(posting, tmp_path):
+async def test_an_empty_answer_posts_nothing_and_says_so(posting, tmp_path):
+    # 2026-11-15: a turn ended with 0 characters; the hit read "answered" and the chat
+    # got nothing, with no sign of it anywhere.
     write_config(tmp_path, "enabled = true\nreply = true")
     posting.answer = "  "
-    await hit(Gw())
+    gw = Gw()
+    await hit(gw, "$1")
     assert posting.sent == []
+    assert status_of("$1") == "failed"
+    (talk,) = [talks.load(r["id"]) for r in talks.listing()["talks"]]
+    assert talk["messages"][-1] == {"role": "note", "content": "@jarvis wrote no answer, nothing was sent"}
+    assert gw.notices[-1][1] == "Failed, see Talk"
 
 
 async def test_a_failed_send_leaves_a_note_and_the_status(posting, tmp_path):

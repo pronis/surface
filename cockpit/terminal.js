@@ -836,6 +836,7 @@
     dirbar.replaceChildren();
     here.firstElementChild.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
     here.title = listing.cwd;
+    window.haiCoderFollow?.(listing.cwd);
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");

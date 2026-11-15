@@ -7699,6 +7699,10 @@ def main() -> int:
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
                 if not walked or walked["hops"] != ["..", "hai-os"]:
                     return fail(f"clicking a hop did not refresh the row: {walked}")
+                # The coder form's repository follows each hop, home written as "~".
+                repo = cdp.evaluate("document.getElementById('coder-repo').value")
+                if repo != "~/Documents/GitHub":
+                    return fail(f"the coder form's repository did not follow the hop: {repo!r}")
 
                 launchers = until(
                     lambda: cdp.evaluate(

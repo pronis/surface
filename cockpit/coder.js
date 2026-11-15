@@ -62,14 +62,22 @@ function setBusy(busy, goal = "") {
 function show(open) {
   const e = elements();
   e.form.hidden = !open;
-  // The run targets the folder the terminal is in (terminal.js keeps it on #terminal-here).
-  const here = $("terminal-here")?.title;
-  if (open && here && !running) e.repo.value = here;
+  // A hidden field cannot scroll, so the path's end is brought into view on opening.
+  if (open) e.repo.scrollLeft = e.repo.scrollWidth;
   e.button.setAttribute("aria-pressed", String(open));
   if (open && !running) e.goal.focus();
   // A focused field inside .term-add holds Escape (keyboard.js); closing frees it.
   if (!open && e.form.contains(document.activeElement)) document.activeElement.blur();
   window.haiKeyboard?.refresh();
+}
+
+// The run targets the folder the terminal is in: terminal.js calls this on every cd,
+// with "~" for home so the end of the path, the part that names the repository, shows.
+function follow(path) {
+  const e = elements();
+  if (running || !path) return;
+  e.repo.value = path.replace(/^\/home\/[^/]+/, "~");
+  e.repo.scrollLeft = e.repo.scrollWidth;
 }
 
 function picks(run) {
@@ -92,6 +100,8 @@ export function initCoder(sendMessage) {
   e.form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") show(false); });
   // terminal.js puts the button in each row it builds; a row built before this module ran gets it now.
   window.haiCoderButton = e.button;
+  window.haiCoderFollow = follow;
+  follow($("terminal-here")?.title);
   $("terminal-add-custom")?.before(e.button);
   // The lists come from the gateway's models.list, the same as the header's (model-select.js).
   mount(e.planner, "planner", { auto: "reasoning: auto", fallback: [] });

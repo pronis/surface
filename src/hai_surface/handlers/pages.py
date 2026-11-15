@@ -21,6 +21,7 @@ from hai_surface import (
     prospects_panel,
     sources,
     tailnet,
+    week,
 )
 from hai_surface.config import SURFACE, token_for
 from hai_surface.handlers import COCKPIT_ONLY, handles
@@ -275,6 +276,9 @@ def review_proposals(gw, client, message):
 
 def read_brief(gw, client, part, force, when=None):
     # The model reads the owner's private files and mail: the cockpit alone.
+    if part == "week":
+        # The last finished work week, read from its journal notes (week.py).
+        return week.read(token_for(gw.config.tokens, SURFACE), force is True)
     if past := day.parse_date(when):
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))

@@ -1,0 +1,108 @@
+"""The Morning page's week review: the last finished work week, read from its journal notes.
+
+Each workday's note (every ISO weekday not in `HAI_WEEKEND_DAYS`) is read whole, minus its
+front matter: what the owner wrote, the morning direction, the day's facts and the evening
+reflection. One short model call per day boils a note down, then one call writes the week
+(`stages.Pipeline`), on the model the Morning picker names, through `brief.chat`, like the
+dawn text that already reads the same notes.
+
+The week is the current one on a weekend day and the one before on a workday, so it is
+always a week that is over. Its text is kept in the brief cache under
+`week-<its Monday>`, so the `week-review` job writes it once and the page only reads it;
+a failure is returned, never kept.
+"""
+
+from __future__ import annotations
+
+import threading
+from datetime import date, datetime, timedelta
+
+from hai_surface import brief, day, stages
+
+#: A long day's note is cut here: five of them still fit a small model's context once boiled down.
+MAX_NOTE_CHARS = 12000
+
+DAY_SYSTEM = (
+    "From one day of the owner's journal, say in 2 to 4 short sentences what the day held: "
+    "what the owner worked on, what moved, what was left open, and how the owner said the "
+    "day felt, in the owner's own words where the note has them. Use only the note."
+)
+WEEK_SYSTEM = (
+    "You write the owner a look back at the work week from the notes given, one per day: "
+    "5 to 8 short sentences addressed to 'you', each on its own line. Say what the week was "
+    "about, what moved and what kept coming back unfinished, then one pattern across the "
+    "days (energy, focus, where the time went). End with at most one thing the next week "
+    "could hold, offered as 'you could', never an order: no 'should', 'must' or 'begin by'. "
+    "Each sentence starts with a capital letter and ends with a full stop. Use only the "
+    "notes, praise nothing by default, and never invent a day the notes do not hold. "
+    "No lists, no markdown."
+)
+
+_lock = threading.Lock()
+
+
+def monday(now: datetime) -> date:
+    """The Monday of the last work week that is over."""
+    start = now.date() - timedelta(days=now.weekday())
+    return start if now.isoweekday() in brief.weekend_days() else start - timedelta(days=7)
+
+
+def workdays(start: date) -> list[date]:
+    off = brief.weekend_days()
+    return [d for d in (start + timedelta(days=i) for i in range(7)) if d.isoweekday() not in off]
+
+
+def _label(d: date) -> str:
+    return f"{brief.DAYS[d.weekday()]} {d.day} {brief.MONTHS[d.month - 1]}"
+
+
+def notes(start: date) -> dict[str, str]:
+    """{day label: the note's text} for each workday that has a note."""
+    folder = day.journal_dir()
+    found = {}
+    for d in workdays(start):
+        path = folder / f"{d:%Y-%m-%d}.md" if folder else None
+        try:
+            text = path.read_text(encoding="utf-8") if path and path.is_file() else ""
+        except OSError:
+            text = ""
+        text = day.FRONT_MATTER.sub("", text).strip()
+        if text:
+            found[_label(d)] = text[:MAX_NOTE_CHARS]
+    return found
+
+
+def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
+    """{part: "week", date: its Monday, text, cached} or {..., error}; `missing` names the
+    workdays without a note."""
+    now = (now or datetime.now()).astimezone()
+    start = monday(now)
+    key = f"week-{start:%Y-%m-%d}"
+    out: dict = {"part": "week", "date": f"{start:%Y-%m-%d}"}
+    with _lock:
+        hit = None if force else (brief.cached(key).get("week") or {}).get("text")
+        if hit:
+            return {**out, "text": hit, "cached": True}
+        days = notes(start)
+        out["missing"] = [_label(d) for d in workdays(start) if _label(d) not in days]
+        if not days:
+            return {**out, "error": "no journal note was found for that week"}
+        before = brief.cached(key).get("week.stages") or {}
+        kept = {name: dict(note) for name, note in before.items()}
+        final = WEEK_SYSTEM + (f" No note was written on {', '.join(out['missing'])}."
+                               if out["missing"] else "")
+        pipeline = stages.Pipeline(final=final, stages=(
+            stages.Stage("day", lambda _: days, DAY_SYSTEM, label="day"),))
+        try:
+            text, kept = stages.run(pipeline, now,
+                                    lambda system, user: brief.chat(token, system, user), kept)
+            text = brief.SENTENCE_END.sub("\n", brief._clean(text, "\n"))
+        except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt
+            return {**out, "error": f"the model did not answer ({type(exc).__name__})"}
+        finally:
+            if kept != before:
+                brief._put(key, "week.stages", kept)
+        if not text:
+            return {**out, "error": "the model returned no text"}
+        brief._store(key, "week", text)
+    return {**out, "text": text, "cached": False}

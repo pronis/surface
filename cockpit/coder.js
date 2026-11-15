@@ -62,6 +62,9 @@ function setBusy(busy, goal = "") {
 function show(open) {
   const e = elements();
   e.form.hidden = !open;
+  // The run targets the folder the terminal is in (terminal.js keeps it on #terminal-here).
+  const here = $("terminal-here")?.title;
+  if (open && here && !running) e.repo.value = here;
   e.button.setAttribute("aria-pressed", String(open));
   if (open && !running) e.goal.focus();
   // A focused field inside .term-add holds Escape (keyboard.js); closing frees it.

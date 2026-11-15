@@ -28,10 +28,11 @@
     setTimeout(() => {
       pending = false;
       // Edit mode's inline fields (edit.js inlineEdit) and the brief's edit
-      // box (morning.js) are the third: Escape there puts the old words back.
+      // box (morning.js) are the third: Escape there puts the old words back,
+      // and in the terminal's "+" form (terminal.js addCustom) it cancels the form.
       const held = Boolean(document.querySelector("dialog[open]"))
         || Boolean(document.getElementById(TERMINAL)?.contains(document.activeElement))
-        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit"));
+        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit, .term-add"));
       window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: held ? "claim" : "free" });
     }, 0);
   };

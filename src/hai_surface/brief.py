@@ -22,6 +22,7 @@ per day; a part the day's journal note already holds (the other box wrote it)
 is taken from there instead. Each stage's note is kept beside it, so asking
 again re-runs only the stages whose material changed and the final call; a
 failure is returned, never cached, and never costs the page more than one line.
+The `chats` part keeps no stage notes: only its final text is written.
 
 The `chats` part is the owner's private chats of yesterday (`_chats`), with the `@jarvis`
 messages that went unanswered live: it is read only when the Morning picker names a local
@@ -203,7 +204,7 @@ def _store(date: str, part: str, text: str) -> None:
 
 def _put(date: str, key: str, value: dict) -> None:
     folder = state_dir()
-    # Chat summaries are kept here: the owner's alone.
+    # The chats' final text is kept here: the owner's alone.
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     folder.chmod(0o700)
     # The surface and the work-summary job both write the day's file: one at a time.
@@ -629,7 +630,9 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         if part == "dusk" and _nothing_recorded(_today(now)):
             # Not stored: a later ask, once the day holds something, writes the reflection.
             return {**out, "text": NOTHING_RECORDED, "cached": False}
-        before = cached(date).get(f"{part}.stages") or {}
+        # Chats keep only the final text: a room's note is the model's reading of one
+        # conversation, so it lives in memory for the run and is never written.
+        before = {} if part == "chats" else cached(date).get(f"{part}.stages") or {}
         kept = {name: dict(note) for name, note in before.items()}
         try:
             pipeline = PIPELINES[part]
@@ -648,7 +651,7 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
             return {**out, "error": f"the local model did not answer ({type(exc).__name__})"}
         finally:
             # The notes that landed are kept, so a retry asks only for the rest.
-            if kept != before:
+            if kept != before and part != "chats":
                 _put(date, f"{part}.stages", kept)
         if not text:
             if part == "chats":  # no chat was active: a section with nothing in it

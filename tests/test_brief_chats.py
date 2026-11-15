@@ -192,7 +192,7 @@ def test_chats_never_reach_the_journal_note_or_read_it(seams, monkeypatch, tmp_p
     assert again["cached"] is True and again["text"] == out["text"]
     n = len(seams.chat_calls)
     brief.read("tok", "chats", force=True, now=NOW)
-    assert len(seams.chat_calls) == n + 1  # a forced read re-asks only the final call
+    assert len(seams.chat_calls) == n + 2  # no room note is kept: the room and the final again
 
 
 def test_the_cache_holding_chat_text_is_private(seams, tmp_path):
@@ -205,6 +205,17 @@ def test_the_cache_holding_chat_text_is_private(seams, tmp_path):
     assert json.loads(kept.read_text())["chats"]["text"]
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+
+
+def test_only_the_result_is_kept_never_a_room_note(seams):
+    thread("WhatsApp", "Bob", ROOM_A, at(10))
+    thread("Signal", "Carol", ROOM_B, at(14))
+    out = brief.read("tok", "chats", now=NOW)
+    assert out["text"] == "one line"
+    assert len(seams.chat_calls) == 3  # two rooms read, then the final: the notes existed
+    kept = (brief.state_dir() / f"{NOW:%Y-%m-%d}.json").read_text()
+    assert set(json.loads(kept)) == {"chats"}
+    assert "invoice" not in kept and "dinner" not in kept
 
 
 def test_every_part_has_a_pipeline_and_chats_is_one():

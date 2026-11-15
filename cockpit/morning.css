@@ -114,6 +114,11 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 }
 .brief-week:hover, .brief-week:focus-visible { color: var(--accent); }
 .brief-week[hidden] { display: none; }
+.brief-week[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.brief-switch { display: block; margin-top: 4px; font-size: var(--fs-1); color: var(--dim); }
+.brief-switch[hidden] { display: none; }
+.brief-switch label { cursor: pointer; }
+.brief-switch input[type="number"] { width: 3.5em; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .brief-edit {
   display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--hair);
   border-radius: var(--r-s); background: var(--layer-2); color: var(--ink); font: 300 var(--fs-3)/1.5 var(--sans);

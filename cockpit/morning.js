@@ -63,8 +63,10 @@
    Fact text is untrusted: textContent only.
 
    The local model writes one short text per part per day (src/hai_surface/brief.py):
-     -> {"type":"brief", part:"dawn"|"dusk"|"chats", force?}
-     <- CUSTOM brief.read {part, date, text?, error?, quote?:{text, author, work}}
+     -> {"type":"brief", part:"dawn"|"dusk"|"chats"|"conduct"|"week", force?}
+     <- CUSTOM brief.read {part, date, text?, error?, off?, quote?:{text, author, work}}
+   The two chat parts are off until ticked; the tick answers as the part read again:
+     -> {"type":"brief.switch", part:"chats"|"conduct", on:bool}
    The owner may rewrite either text; it replaces the model's for the day, so
    the journal note's reflection is theirs:
      -> {"type":"brief.edit", part, text}
@@ -203,12 +205,18 @@ const JOURNAL_IDLE_MS = 1500;
 const JOURNAL_ANSWER_MS = 10000;
 // The latest brief.read per part; a part not yet answered is "pending".
 const briefs = { dawn: null, dusk: null };
-// The chats part (brief.py): never kept in localStorage, since it is the owner's private chats.
-let chats = null;
-// The week review (week.py): the last finished work week, shown in the direction's place
-// while `showWeek` is on.
-let week = null;
-let showWeek = false;
+// The texts a button shows in the main text's place, morning or evening: the week review
+// (week.py), what in the chats needs the owner (`chats`) and how he chatted today
+// (`conduct`, brief.py). Asked for only when their button is pressed, and never kept in
+// localStorage: two of them are the owner's private chats. `swap` is the one on screen.
+const extras = { week: null, chats: null, conduct: null };
+let swap = null;
+const SWAPS = {
+  week: { label: "Week", title: "A look back at the last work week", waiting: "Looking back at the week…", what: "The week review" },
+  chats: { label: "Needs you", title: "What in yesterday's chats needs you, read by the model on your computers", waiting: "Reading yesterday's chats…", what: "Needs you", none: "No chat since yesterday to read." },
+  conduct: { label: "How you chatted", title: "How you wrote to people today, read by the model on your computers", waiting: "Reading today's chats…", what: "How you chatted", none: "No chat today to read." },
+};
+const CHAT_PARTS = ["chats", "conduct"];
 // The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`
 // is every earlier day opened this load: an answer for one of them that lands after the
 // page is back on today is dropped.
@@ -1066,18 +1074,6 @@ export function memoryRead(value, archived = false) {
 function askBrief(force = false) {
   // A past day has no phase of its own: whatever was kept for either part.
   for (const part of viewDate ? ["dusk", "dawn"] : [phase()]) askPart(part, force && !viewDate);
-  if (send && !viewDate && phase() === "dawn" && !chats && ask("brief", { part: "chats" })) {
-    chats = "pending";
-    renderChats();
-  }
-}
-
-// A section of its own under the direction: the text, the one-line refusal, or nothing.
-function renderChats() {
-  const text = chats === "pending" ? "Reading yesterday's chats…" : chats ? chats.error || chats.text || "" : "";
-  $("chats-text").textContent = text;
-  $("chats").hidden = !text || viewDate !== null;
-  $("chats").classList.toggle("quiet", chats === "pending" || !!(chats && chats.error));
 }
 
 function askPart(part, force) {
@@ -1107,39 +1103,65 @@ function renderPast() {
   $("reflection").classList.toggle("quiet", !kept(dusk));
   $("direction").hidden = !kept(dawn);
   $("direction-text").textContent = kept(dawn) ? dawn.text : "";
-  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-week"]) $(id).hidden = true;
+  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-switch", "reflection-switch"]) $(id).hidden = true;
+  for (const b of document.querySelectorAll(".brief-swap")) b.hidden = true;
   $("direction-quote").hidden = true;
 }
 
-function askWeek(force = false) {
-  if (!send || (!force && week && (week === "pending" || !week.error))) return;
-  if (!send({ type: "brief", part: "week", force })) return;
-  week = "pending";
+function askExtra(part, force = false) {
+  const have = extras[part];
+  if (!send || (!force && have && (have === "pending" || !have.error))) return;
+  if (!send({ type: "brief", part, force })) return;
+  extras[part] = "pending";
 }
 
-function renderWeek() {
-  const waiting = !week || week === "pending";
-  $("direction").hidden = false;
-  $("direction-text").textContent = waiting ? "Looking back at the week…"
-    : week.error ? `The week review could not be written: ${week.error}.` : week.text;
-  $("direction-text").parentElement.classList.toggle("quiet", waiting || !!week.error);
-  for (const id of ["direction-edit", "direction-model"]) $(id).hidden = true;
-  $("direction-again").hidden = waiting;
+function switchChats(part, on, chats) {
+  if (!send || !send({ type: "brief.switch", part, on, ...(chats ? { chats } : {}) })) return;
+  extras[part] = on ? "pending" : { part, off: true };
+  renderGenerated();
+}
+
+// A swapped-in text in the main text's place (`label` is "direction" or "reflection").
+function renderSwap(label) {
+  const value = extras[swap];
+  const kind = SWAPS[swap];
+  const waiting = !value || value === "pending";
+  const off = !waiting && !!value.off;
+  $(label).hidden = false;
+  $(`${label}-text`).textContent = waiting ? kind.waiting
+    : off ? "Reading your chats for this is off. Tick the box to let the model on your computers read them."
+      : value.error ? `${kind.what} could not be written: ${value.error}.`
+        : value.text || kind.none || "";
+  $(`${label}-text`).parentElement.classList.toggle("quiet", waiting || off || !!value.error || !value.text);
+  for (const id of [`${label}-edit`, `${label}-model`]) $(id).hidden = true;
+  $(`${label}-again`).hidden = waiting || off;
+  const chat = CHAT_PARTS.includes(swap);
+  $(`${label}-switch`).hidden = !chat;
+  if (chat) {
+    $(`${label}-switch`).querySelector("input[type=checkbox]").checked = !off;
+    const count = $(`${label}-switch`).querySelector("input[type=number]");
+    if (!waiting && value.chats && document.activeElement !== count) count.value = value.chats;
+  }
   $("direction-quote").hidden = true;
 }
 
 function renderGenerated() {
   if (viewDate) return renderPast();
   const dusk = phase() === "dusk";
-  const weekButton = $("direction-week");
-  weekButton.hidden = dusk;
-  weekButton.textContent = showWeek ? "Today" : "Week";
-  weekButton.title = showWeek ? "Back to today's direction" : "A look back at the last work week";
-  if (showWeek && !dusk) return renderWeek();
+  const label = dusk ? "reflection" : "direction";
+  for (const b of document.querySelectorAll(".brief-swap")) {
+    const lit = b.dataset.swap === swap;
+    // Only the paragraph on screen carries the buttons; the other one's stay hidden.
+    b.hidden = !b.id.startsWith(label);
+    b.textContent = lit ? "Today" : SWAPS[b.dataset.swap].label;
+    b.title = lit ? `Back to today's ${dusk ? "reflection" : "direction"}` : SWAPS[b.dataset.swap].title;
+    b.setAttribute("aria-pressed", String(lit));
+  }
+  if (swap) return renderSwap(label);
+  for (const id of ["direction-switch", "reflection-switch"]) $(id).hidden = true;
   const part = dusk ? "dusk" : "dawn";
   const value = briefs[part];
   const pending = value === "pending";
-  const label = dusk ? "reflection" : "direction";
   const text = !value ? "" : pending ? (dusk ? "Thinking about the day…" : "Thinking about today…")
     : value.error ? `The ${dusk ? "evening reflection" : "morning direction"} could not be written: ${value.error}.`
       : value.text;
@@ -1349,8 +1371,7 @@ function setView(date) {
   last = lastDay = lastWork = null;
   workAskedFor = -1;
   briefs.dawn = briefs.dusk = null;
-  chats = null;
-  renderChats();
+  swap = null;
   openRepos.clear();
   memoryToday = [];
   $("day-list").replaceChildren();
@@ -1415,13 +1436,24 @@ export function initMorning(sendFn) {
       onpick: (pick) => send({ type: "brief.model", model: pick }),
     });
   }
-  $("direction-again").onclick = () => (showWeek ? askWeek(true) : askBrief(true));
-  $("direction-week").onclick = () => {
-    showWeek = !showWeek;
-    if (showWeek) askWeek();
-    renderGenerated();
-  };
-  $("reflection-again").onclick = () => askBrief(true);
+  $("direction-again").onclick = () => (swap ? askExtra(swap, true) : askBrief(true));
+  $("reflection-again").onclick = () => (swap ? askExtra(swap, true) : askBrief(true));
+  for (const b of document.querySelectorAll(".brief-swap")) {
+    b.onclick = () => {
+      swap = swap === b.dataset.swap ? null : b.dataset.swap;
+      if (swap) askExtra(swap);
+      renderGenerated();
+    };
+  }
+  for (const id of ["direction-switch", "reflection-switch"]) {
+    const [tick, count] = $(id).querySelectorAll("input");
+    tick.onchange = () => switchChats(swap, tick.checked);
+    // A new count reads again at once when ticked; unticked, it is only kept.
+    count.onchange = () => {
+      const n = Number(count.value);
+      if (Number.isInteger(n) && n >= 1 && n <= 50) switchChats(swap, tick.checked, n);
+    };
+  }
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
   $("day-prev").onclick = () => shiftDay(-1);
@@ -1549,18 +1581,14 @@ export function mailRanked(value) {
 }
 
 export function briefRead(value) {
-  // Its date is the week's Monday, never the day on screen.
-  if (value.part === "week") {
-    week = value;
+  // The week's date is its Monday, and how he chatted after midnight is the evening
+  // before: never the day on screen.
+  if (value.part in extras) {
+    extras[value.part] = value;
     renderGenerated();
     return;
   }
   if (!onScreen(value)) return;
-  if (value.part === "chats") {
-    chats = value;
-    renderChats();
-    return;
-  }
   // A refused edit is the only answer without a part: its text goes back.
   if (value.error && !value.part && edited) {
     console.warn("morning: the edit was not kept:", value.error);
@@ -1578,9 +1606,8 @@ export function briefRead(value) {
 // up, and the 5 min timer left a reopened page empty until then.
 export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
-  if (chats === "pending") chats = null;
-  if (week === "pending") week = null;
-  if (showWeek) askWeek();
+  for (const part of Object.keys(extras)) if (extras[part] === "pending") extras[part] = null;
+  if (swap) askExtra(swap);
   // The work answer may have been lost with the old socket: the day's reply asks again.
   workAskedFor = -1;
   if (phase() === "dusk") askDay();

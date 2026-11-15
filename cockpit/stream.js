@@ -33,7 +33,7 @@ function ahead(a, b) {
    Its colour is the kind's, and a notice's is its importance (style.css);
    the word stays on hover and for a screen reader. */
 const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", run: "▸", step: "›",
-  tool: "◇", say: "❝", sense: "◉", panel: "▣", page: "▤" };
+  tool: "◇", say: "❝", panel: "▣", page: "▤" };
 const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
 /* A notice's mark says what sent it: a messenger (translate.is_message), a
    mail client (translate.is_mail), a cockpit terminal, or anything else. Drawn
@@ -53,7 +53,7 @@ const DASHBOARD_MAIL = svg("M2 9.5l2-6h8l2 6v3.5H2z M2 9.5h3.5l1 1.5h3l1-1.5H14"
    mail (a mail client's notices and the dashboard's own new mail, translate.is_mail),
    notices (every other notice but a terminal's), and the agents' rows (the engine's runs, steps, tool calls and
    replies, approvals, and a notice from a cockpit terminal). The five never
-   overlap; a row in none of them (an error, a security alert, a sense, a panel)
+   overlap; a row in none of them (an error, a security alert, a panel)
    always shows. style.css hides an off kind by #stream[data-hide~=kind]; the
    count follows. Each page's Activity keeps its own toggles, by page id; the
    old app-wide choice is the default of a page never set. */

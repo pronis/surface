@@ -685,7 +685,6 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
 .kind-notice[data-rank="3"] > .tag { color: var(--bad); }
 .kind-notice[data-rank="3"] > .label { font-weight: 600; }
 .kind-notice[data-rank="0"] > .label, .kind-notice[data-rank="0"] > .preview { opacity: .6; }
-.kind-sense .tag { color: var(--accent); }
 .stream > .row > .tag > svg { display: block; margin: auto; }
 /* The heading's toggles (stream.js FILTERS): the rows of a kind switched off go. */
 #stream[data-hide~="work"] > .row[data-notice="work"],

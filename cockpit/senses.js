@@ -1,7 +1,6 @@
 /* The senses feed: what the channels' triage decided, as a table. */
 
 import { el, MAX_SENSES, model, node } from "./model.js";
-import { pushRow } from "./stream.js";
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
@@ -21,8 +20,8 @@ export function renderSenses() {
   }
 }
 
-export function senseMessage(value, ev) {
-  pushRow("sense", value.source || value.channel || "channel", value.reason ?? value.text ?? value.body ?? value, ev.timestamp);
+export function senseMessage(value) {
+  // Only in this table: the owner keeps senses out of the Activity stream.
   model.senses.unshift({
     source: value.source, kind: value.kind, urgency: value.urgency,
     decision: value.decision, reason: value.reason,

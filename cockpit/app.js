@@ -346,7 +346,7 @@ function custom(ev) {
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
-    senseMessage(value, ev);
+    senseMessage(value);
   } else if (ev.name === "dial.saved") {
     dialSaved(value);
   } else if (ev.name === "subscription.saved") {

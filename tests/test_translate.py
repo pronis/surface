@@ -178,30 +178,26 @@ def test_security_events_are_custom_plus_an_impaired_delta():
         ]
 
 
-def test_channel_messages_are_custom_sense_messages():
+def test_channel_messages_never_reach_the_cockpit():
     t = Translator()
-    out = t.bus(bus("channel_message_received", agent=AGENT, text="hello"))
-    assert only(out, AG.CUSTOM)["name"] == "sense.message"
+    assert t.bus(bus("channel_message_received", agent=AGENT, text="hello")) == []
 
 
-def test_senses_ingest_contract_reaches_the_cockpit_untouched():
-    """Spec 2's ingest contract (source/kind/payload/urgency/sender) plus the
-    core's triage decision/reason ride the bus as channel_message_received and
-    leave here unmodified — the surface consumes the wire contract, not the
-    senses adapter's own code."""
+def test_sense_triage_decision_is_a_senses_row():
+    """hai-senses' sense_triage_decided, as its channel publishes it, becomes the
+    Senses table's row: score is the urgency, action the decision."""
     t = Translator()
     out = t.bus(bus(
-        "channel_message_received",
-        source="dbus-notify", kind="toast", payload={"title": "battery low"},
-        urgency=0.72, sender="system", decision="react",
-        reason="battery below 15% while a run is in flight",
+        "sense_triage_decided",
+        channel="senses", message_id="7", source="dbus-notify", kind="notification",
+        taint="EXTERNAL", action="react", score=0.72, threshold=0.5,
+        reason="battery below 15%", spike=False,
     ))
     custom = only(out, AG.CUSTOM)
     assert custom["name"] == "sense.message"
     assert custom["value"] == {
-        "source": "dbus-notify", "kind": "toast", "payload": {"title": "battery low"},
-        "urgency": 0.72, "sender": "system", "decision": "react",
-        "reason": "battery below 15% while a run is in flight",
+        "source": "dbus-notify", "kind": "notification", "urgency": 0.72,
+        "decision": "react", "reason": "battery below 15%",
     }
 
 

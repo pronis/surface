@@ -252,10 +252,14 @@ class Translator:
             return self._mode(self._rest(), thread)
         if name in _IMPAIRED_EVENTS:
             return self._impaired(name, thread, data)
-        if name in ("channel_message_received", "channel_message_sent"):
-            # Tainted content: the surface renders it, and nothing it sends back
-            # may embed it as an instruction.
-            return [event(AG.CUSTOM, thread, name="sense.message", value=dict(data))]
+        if name == "sense_triage_decided":
+            # hai-senses' decision, not the message: the engine keeps channel text
+            # off its socket, and the Senses table shows only these fields.
+            return [event(AG.CUSTOM, thread, name="sense.message", value={
+                "source": data.get("source"), "kind": data.get("kind"),
+                "urgency": data.get("score"), "decision": data.get("action"),
+                "reason": data.get("reason"),
+            })]
         if name in ("approval_requested", "approval_resolved"):
             return self._approval(name, thread, data)
         if name == "chat_reasoning":

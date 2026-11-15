@@ -88,12 +88,11 @@ FRAMES = [
                             "payload": {"agent": "scribe", "tool": "mail.send",
                                         "arguments": "to: mail.alex@example.org",
                                         "preview": "To Ana:\nsee you at noon"}}),
-    # Spec 2's ingest contract, already triaged by the core: source/kind/payload/
-    # urgency/sender plus the fixed table's decision and one-sentence reason.
-    ("channel_message_received", {"source": "dbus-notify", "kind": "toast",
-                                  "payload": {"title": "battery low"}, "urgency": 0.72,
-                                  "sender": "system", "decision": "react",
-                                  "reason": "battery below 15% while a run is in flight"}),
+    # hai-senses' triage decision as its channel publishes it: the Senses row.
+    ("sense_triage_decided", {"channel": "senses", "source": "dbus-notify", "kind": "toast",
+                              "taint": "EXTERNAL", "action": "react", "score": 0.72,
+                              "threshold": 0.5, "spike": False,
+                              "reason": "battery below 15% while a run is in flight"}),
     # Spec 1's a2ui.panel channel, first fed a research-note shape: R3 (research
     # operator) is not built yet, so this stands in for its formatter, built to
     # the note shape Spec 5 already commits to — cited claims, unverifiable ones

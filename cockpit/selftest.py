@@ -4179,6 +4179,7 @@ def main() -> int:
 
         # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
         # left of the model picker, moves with the state, and its aria-label is its hover text.
+        rings: dict[str, str] = {}
         for state, frame in (
                 ("off", {"card": "suspended", "since": None, "busy": False,
                          "holders": []}),
@@ -4186,12 +4187,12 @@ def main() -> int:
                           "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
                           "box": [{"name": "tiiny", "state": "running",
-                                   "text": "tiiny: Qwen3.6-35B-A3B running"}]}),
+                                   "text": "tiiny: Qwen3.6-35B-A3B loaded"}]}),
                 ("busy", {"card": "active", "since": time.time() - 90, "busy": True, "holders": [
                               {"pid": 7, "name": "llama-server (local model)", "kind": "model"}],
                           "asked": ["morning", "context"],
-                          "box": [{"name": "tiiny", "state": "idle",
-                                   "text": "tiiny: no model running"}]}),
+                          "box": [{"name": "tiiny", "state": "running", "busy": True,
+                                   "text": "tiiny: Qwen3.6-35B-A3B loaded, working"}]}),
                 ("other", {"card": "active", "since": time.time() - 3700, "busy": False,
                            "holders": [
                                {"pid": 9, "name": "chrome-headless-shell", "kind": "other"}],
@@ -4203,7 +4204,8 @@ def main() -> int:
                 " r = d.getBoundingClientRect(),"
                 " p = document.querySelector('.model-pick').getBoundingClientRect();"
                 " return {state: d.dataset.state, label: d.getAttribute('aria-label'),"
-                " title: d.title, box: d.dataset.box || '', anim: getComputedStyle(d).animationName, right: r.right, left: p.left, w: r.width,"
+                " title: d.title, box: d.dataset.box || '', ring: getComputedStyle(d).outlineColor,"
+                " outline: getComputedStyle(d).outlineStyle, anim: getComputedStyle(d).animationName, right: r.right, left: p.left, w: r.width,"
                 " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === d};"
                 " })()")
             if not dot or dot["state"] != state or not dot["label"] or dot["w"] < 4 \
@@ -4212,12 +4214,16 @@ def main() -> int:
                 return fail(f"the GPU dot is wrong for {state}: {dot!r}")
             if frame["holders"] and frame["holders"][0]["name"] not in dot["label"]:
                 return fail(f"the GPU dot does not name its holder for {state}: {dot!r}")
-            want = "running" if state == "idle" else ""  # the ring is a running box alone
+            # The ring: grey for a model loaded on the box, teal while it serves a request.
+            want = {"idle": "loaded", "busy": "working"}.get(state, "")
             if dot["anim"] != "none":
                 return fail(f"the GPU dot moves for {state} (the owner wants it still): {dot!r}")
             if dot["box"] != want or any(b["text"] not in dot["label"]
                                          for b in frame.get("box", [])):
                 return fail(f"the GPU dot does not show the box for {state}: {dot!r}")
+            if (dot["outline"] != "none") != bool(want):
+                return fail(f"the GPU dot's ring is drawn wrong for {state}: {dot!r}")
+            rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
             if state in ("off", "idle", "busy", "other"):
@@ -4227,6 +4233,8 @@ def main() -> int:
                 (Path(tempfile.gettempdir()) / f"gpu-dot-{state}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png",
                                               clip=head)["data"]))
+        if rings["idle"] == rings["busy"]:
+            return fail(f"a loaded box and a working box draw the same ring: {rings!r}")
         cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
 
         edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)

@@ -321,8 +321,10 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* Generating is a steady glow, never motion (the owner, 2026-11-08). */
 .gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
 .gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
-/* A model running on the owner's box is a second green ring round the same dot. */
-.gpu-dot[data-box="running"] { margin: 0 5px; outline: 2px solid rgb(var(--teal)); outline-offset: 2px; }
+/* The owner's box is a second ring round the same dot: teal while it serves a request,
+   grey while a model is only loaded on it. */
+.gpu-dot[data-box] { margin: 0 5px; outline: 2px solid var(--dim); outline-offset: 2px; }
+.gpu-dot[data-box="working"] { outline-color: rgb(var(--teal)); }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */

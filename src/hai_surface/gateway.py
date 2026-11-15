@@ -833,7 +833,12 @@ class Gateway:
         frame = await asyncio.to_thread(self._gpu.read, time.time(), active)
         self._refresh_box()
         if self._box_rows:
-            frame = {**frame, "box": self._box_rows}
+            # Asked every tick, unlike the list: a request lasts seconds, the list poll 30 s.
+            busy = await boxes.working() if any(
+                r["state"] == "running" for r in self._box_rows) else set()
+            frame = {**frame, "box": [
+                {**r, "busy": True, "text": r["text"] + ", working"} if r["name"] in busy else r
+                for r in self._box_rows]}
         if frame == self._gpu_frame:
             return False
         self._gpu_frame = frame

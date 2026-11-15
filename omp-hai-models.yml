@@ -25,6 +25,11 @@ providers:
         name: any loaded local model through hai-context
         contextWindow: 32768
         maxTokens: 4096
+      # hai-context's name for "the first model a friend lends": a bench-only tier (D.141).
+      - id: any-shared
+        name: a model a friend lends, through hai-context
+        contextWindow: 32768
+        maxTokens: 4096
 
       # The cloud coding tiers of `background/tiers.toml`. They are named here under the
       # `hai` provider, not OpenRouter's: hai-context recognises these two slugs and

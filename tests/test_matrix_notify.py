@@ -774,3 +774,42 @@ async def test_quoted_is_none_with_no_quote_or_nothing_readable(replies, tmp_pat
     assert await matrix_notify.quoted("!r:box", "$gone") is None
     fake_cli(tmp_path, monkeypatch, "[null]")  # the keys cannot open the quoted message
     assert await matrix_notify.quoted("!r:box", "$hit") is None
+
+
+def test_a_bridged_network_is_its_ghosts_prefix_and_only_one():
+    assert matrix_notify.bridged_network(["@me:box", "@whatsapp_32470:box"]) == "whatsapp"
+    assert matrix_notify.bridged_network(["@me:box", "@whatsappbot:box"]) == ""  # the bot's room
+    assert matrix_notify.bridged_network(["@me:box", "@friend:box"]) == ""  # Matrix-only
+    assert matrix_notify.bridged_network(["@whatsapp_1:box", "@signal_2:box"]) == ""
+
+
+async def test_active_rooms_are_the_bridged_chats_since_newest_first(tmp_path, monkeypatch):
+    (tmp_path / "matrix-owner-token").write_text("tok")
+    monkeypatch.setenv("HAI_MATRIX_CREDENTIALS", str(tmp_path))
+    since = 1_000_000.0
+
+    def last(ts):
+        return {"timeline": {"events": [{"type": "m.room.encrypted", "origin_server_ts": ts}]}}
+
+    rooms = {"!old:box": last(since * 1000 - 1), "!wa:box": last(since * 1000 + 5),
+             "!sig:box": last(since * 1000 + 9), "!bot:box": last(since * 1000 + 7),
+             "!empty:box": {"timeline": {"events": []}}}
+    members = {"!old:box": ["@whatsapp_9:box"], "!wa:box": ["@me:box", "@whatsapp_1:box"],
+               "!sig:box": ["@me:box", "@signal_2:box"], "!bot:box": ["@me:box", "@whatsappbot:box"]}
+    asked = []
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/sync"):
+            assert json.loads(request.url.params["filter"])["room"]["timeline"]["limit"] == 1
+            return httpx.Response(200, json={"rooms": {"join": rooms}})
+        room = path.split("/rooms/")[1].split("/")[0].replace("%21", "!").replace("%3A", ":")
+        asked.append(room)
+        return httpx.Response(200, json={"joined": {u: {} for u in members[room]}})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    got = await matrix_notify.active_rooms(since)
+    assert got == [("signal", "!sig:box"), ("whatsapp", "!wa:box")]
+    assert "!old:box" not in asked and "!empty:box" not in asked  # only active rooms' members

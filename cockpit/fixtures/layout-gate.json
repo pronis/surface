@@ -266,13 +266,6 @@
           "h": 5
         },
         {
-          "surface": "coder",
-          "x": 8,
-          "y": 6,
-          "w": 4,
-          "h": 5
-        },
-        {
           "surface": "sharing",
           "x": 0,
           "y": 11,
@@ -481,7 +474,6 @@
     "senses": "What came in from the outside (mail, files, events) and how it was triaged.",
     "panels": "Small cards the AI adds to show you something.",
     "research": "Ask a question; a researcher reads the web and leaves a page for you to review.",
-    "coder": "Give a goal; the coding lane plans it, runs it and lands it on its own branch.",
     "terminal": "Agent terminals: one tab per running session, started from the allowed launchers.",
     "history": "Past coding sessions; click one to read its transcript; the caret beside a session folds out the subagents it spawned.",
     "ledger": "Every agent run, with how long it took, its tokens and what it cost.",

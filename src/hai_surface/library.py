@@ -154,7 +154,7 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
           "docs/surface.md", DOCUMENTATION, _DOCS, panels=("panels", "page")),
     Entry("coding-lane", "The coding lane", "Plan, execute on a local model, judge, record",
-          "docs/coding-lane.md", DOCUMENTATION, _DOCS, panels=("coder",)),
+          "docs/coding-lane.md", DOCUMENTATION, _DOCS),
     Entry("run-ledger", "The run ledger", "What ran, whether it finished, and what it cost",
           "docs/run-ledger.md", DOCUMENTATION, _DOCS, panels=("ledger",)),
     Entry("terminal", "The terminal", "Launchers, tabs that outlive restarts, own commands",

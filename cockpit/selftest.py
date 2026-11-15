@@ -5160,6 +5160,15 @@ def main() -> int:
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         model_frames.clear()
+        # The Coder's menus live in the form the launcher row's "coder" button opens.
+        opened = cdp.evaluate("(() => { document.getElementById('terminal-coder').click();"
+                              " return !document.getElementById('coder-form').hidden; })()")
+        if not opened:
+            return fail("the launcher row's coder button did not open the coder form")
+        # Graded by eye like the pickers above: the form on its line under the launcher row.
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'terminal'}}))")
+        until(lambda: cdp.evaluate("document.getElementById('coder-form').getClientRects().length"), bool, 5)
+        grab("coder", ".terminal-panel")
         pick_in("#coder-planner", "tier:opus")
         pick_in("#coder-coder", "tier:sonnet")
         cdp.evaluate("(() => { document.getElementById('coder-goal').value = 'g';"
@@ -8644,11 +8653,13 @@ def main() -> int:
                 if asked != [{"type": "setup.companions", "ids": ["omp"], "add": True}]:
                     return fail(f"the Install button did not add omp to the ticked apps: {asked}")
                 # The row starts with one button per agent: omp-cloud waits for omp's card,
-                # and claude, missing here, is greyed yet still a button.
+                # claude, missing here, is greyed yet still a button, and the coding lane's
+                # launcher (coder.js) sits last before "+".
                 row_js = ("[...document.querySelectorAll('#terminal-launchers button')]"
                           ".map(b => [b.firstChild.textContent, b.classList.contains('missing')])")
                 row = cdp.evaluate(row_js)
-                if row != [["omp", False], ["cat", False], ["claude", True], ["+", False]]:
+                if row != [["omp", False], ["cat", False], ["claude", True], ["coder", False],
+                           ["+", False]]:
                     return fail(f"the launcher row is not one button per agent: {row}")
                 launches = len(TERMINAL_LAUNCH_MSGS)
                 del setup_companions_frames[:]

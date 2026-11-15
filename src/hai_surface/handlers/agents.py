@@ -339,7 +339,8 @@ async def _research_frame(gw, connection: ServerConnection, name: str, value: di
         ))
 
 
-CODER_OPENS = {"surface": "coder"}
+#: A run's notice opens the Run ledger, which lists every coding run (the launcher keeps no list).
+CODER_OPENS = {"surface": "ledger"}
 
 
 def _landed(question: str, result: dict) -> str:

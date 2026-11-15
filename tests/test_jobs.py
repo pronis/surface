@@ -718,3 +718,48 @@ def test_the_command_line_adds_and_removes_a_job(files, tmp_path, capsys):
     assert jobs_module.main(["--jobs-toml", files[0], "add", "nightly", "--command", "x"]) == 1
     assert "already a job" in capsys.readouterr().err
     assert jobs_module.main(["--jobs-toml", files[0], "remove", "nightly"]) == 0
+
+
+# ---- the crontab, which no job can name (2026-11-15) ----
+
+CRONTAB = """# m h dom mon dow command
+MAILTO=me@example.invalid
+PATH = /usr/bin:/bin
+
+*/10 * * * * /home/me/bin/backup.sh --quiet  # nightly-ish
+@reboot sleep 60 && ~/bin/start-thing
+0 3 * * 1-5 cd /srv && make  report
+"""
+
+
+def test_every_crontab_line_is_listed_with_its_schedule_and_command(files, monkeypatch):
+    monkeypatch.setattr(jobs_module, "_crontab", lambda: CRONTAB)
+    cron = read(*files)["cron"]
+    assert cron == [
+        {"schedule": "*/10 * * * *", "command": "/home/me/bin/backup.sh --quiet  # nightly-ish"},
+        {"schedule": "@reboot", "command": "sleep 60 && ~/bin/start-thing"},
+        {"schedule": "0 3 * * 1-5", "command": "cd /srv && make  report"},
+    ], "comments, blank lines and variable settings are not jobs"
+
+
+def test_no_crontab_is_empty_and_an_unreadable_one_is_unknown(files, monkeypatch):
+    assert read(*files)["cron"] == []
+    monkeypatch.setattr(jobs_module, "_crontab", lambda: None)
+    assert read(*files)["cron"] is None
+
+
+#: Bound at collection, before conftest's autouse fake replaces it.
+_REAL_CRONTAB = jobs_module._crontab
+
+
+@pytest.mark.parametrize(("script", "expected"), [
+    ('echo "0 * * * * true"', "0 * * * * true\n"),
+    ('echo "no crontab for me" >&2; exit 1', ""),  # cronie's and Debian's answer
+    ('echo "crontab: cannot open" >&2; exit 1', None),
+])
+def test_crontab_reads_the_users_table_and_tells_none_from_unreadable(tmp_path, monkeypatch, script, expected):
+    fake = tmp_path / "crontab"
+    fake.write_text(f"#!/bin/sh\n{script}\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert _REAL_CRONTAB() == expected

@@ -57,6 +57,8 @@ def no_real_systemd(monkeypatch):
         raise jobs.JobsError("systemd is not reachable in the suite")
 
     monkeypatch.setattr(jobs, "_systemctl", refuse)
+    # Nor the owner's crontab: none by default; a test that wants lines fakes them.
+    monkeypatch.setattr(jobs, "_crontab", lambda: "")
 
 
 @pytest.fixture(autouse=True)

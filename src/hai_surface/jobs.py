@@ -270,6 +270,9 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
         "timer_every": list(TIMER_EVERY),
         # Installed timers no job names (None: systemd did not answer, so nothing is known).
         "unlisted": _unlisted(named, systemd),
+        # This user's crontab lines, which no job can name: each runs outside the panel
+        # ([] for no crontab, None when it could not be read).
+        "cron": _cron(),
         "scheduler": (systemd or {}).get(SCHEDULER_TIMER),
         "dream": {"dial": gates.get("dial"), **{k: gates.get(k) for k in DREAM_KNOBS}},
     }
@@ -764,6 +767,46 @@ def _unlisted(named: list[str], systemd: dict | None) -> list[dict] | None:
             if name not in named and name != SCHEDULER_TIMER and info["path"].startswith(home)]
 
 
+def _crontab() -> str | None:
+    """`crontab -l`, the seam the suite replaces: its text, "" for a user with no crontab
+    or a box without cron, None when it did not answer."""
+    if not shutil.which("crontab"):
+        return ""
+    try:
+        done = subprocess.run(["crontab", "-l"], capture_output=True, text=True,  # noqa: S603, S607
+                              timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode == 0:
+        return done.stdout
+    # cronie and Debian's cron both say "no crontab for <user>" and exit 1.
+    return "" if "no crontab" in done.stderr else None
+
+
+def _cron() -> list[dict] | None:
+    """Each scheduled line of this user's crontab as `{schedule, command}`; comments,
+    blank lines and variable settings (`MAILTO=...`) are not jobs."""
+    text = _crontab()
+    if text is None:
+        return None
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("@"):
+            parts = line.split(None, 1)
+            fields = 1
+        else:
+            parts = line.split(None, 5)
+            fields = 5
+            if re.match(r"[A-Za-z_][A-Za-z0-9_]*\s*=", line):
+                continue
+        if len(parts) == fields + 1:
+            out.append({"schedule": " ".join(parts[:fields]), "command": parts[fields]})
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     """The command line: the panel's Add, for a terminal or an agent working for the owner."""
     import argparse
@@ -793,7 +836,7 @@ def main(argv: list[str] | None = None) -> int:
     rm = verbs.add_parser("remove", help="remove a job added on this machine")
     rm.add_argument("id")
     verbs.add_parser("list", help="every job, as the panel reads it")
-    verbs.add_parser("unlisted", help="installed timers no job shows")
+    verbs.add_parser("unlisted", help="installed timers no job shows, and crontab lines")
     args = parser.parse_args(argv)
     try:
         if args.verb in ("add", "edit"):
@@ -818,6 +861,11 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 for row in view["unlisted"]:
                     print(f"{row['timer']}\t{row['description']}")
+                if view["cron"] is None:
+                    print("crontab -l did not answer", file=sys.stderr)
+                    return 1
+                for row in view["cron"]:
+                    print(f"cron {row['schedule']}\t{row['command']}")
             else:
                 for row in view["jobs"]:
                     print(f"{row['id']}\t{'on' if row['enabled'] else 'off'}\t{row['status'] or '-'}")

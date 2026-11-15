@@ -568,6 +568,7 @@ JOBS_VIEW = {
                             "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}}],
     "timer_every": ["5m", "15m", "30m", "1h"],
     "unlisted": [{"timer": "site.timer", "description": "Deploy the site", "next": None}],
+    "cron": [{"schedule": "0 3 * * *", "command": "~/bin/backup.sh --quiet"}],
     "scheduler": {"timer": "hai-scheduler.timer", "service": "hai-scheduler.service", "armed": True,
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
                   "result": "success", "running": False},
@@ -5260,6 +5261,14 @@ def main() -> int:
         sent = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.add", 5)
         if sent != {"type": "jobs.add", "job": {"id": "site", "timer": "site.timer"}}:
             return fail(f"Add on an unlisted timer did not send jobs.add: {sent}")
+        # A crontab line is listed with its schedule; its Add opens the form holding its command.
+        cdp.evaluate("document.querySelector('#jobs-timers .job-cron button').click()")
+        prefilled = until(lambda: cdp.evaluate(
+            "document.querySelector('#jobs-add textarea')?.value"), lambda v: v, 5)
+        if prefilled != "~/bin/backup.sh --quiet":
+            return fail(f"Add on a crontab line did not open the form with its command: {prefilled!r}")
+        cdp.evaluate("[...document.querySelectorAll('#jobs-add button')]"
+                     ".find(b => /cancel/i.test(b.textContent))?.click()")
         line = cdp.evaluate("document.querySelector('#jobs-head .job-scheduler').textContent")
         if "runner passes every 5 minutes" not in (line or ""):
             return fail(f"the runner's line is missing: {line!r}")

@@ -29,6 +29,7 @@
         a timer with `every` set (git sync) takes jobs.save {job, enabled?|every?}, every out of `timer_every`
         `unlisted` ([{timer, description, next}] or null when systemd did not answer) are the
         timers installed for this user that no job shows; Add sends jobs.add {id, timer}
+        `cron` ([{schedule, command}] or null when unreadable) is the user's crontab; its Add opens the form
         `scheduler` is hai-scheduler.timer's own systemd row (the header line), or null
    Nothing paints ahead of the write: every control shows what the gateway
    read back off disk after saving. The runner reads both files on every pass,
@@ -385,13 +386,41 @@ function renderTimers(view) {
       "systemd runs these on a schedule of their own, not the runner: they wait for no gate and take no rank"));
     for (const t of view.timers) host.append(timerRow(t, view.timer_every || []));
   }
-  if (view.unlisted?.length) {
+  if (view.unlisted?.length || view.cron?.length) {
     host.append(sectionHead("Not in this list",
-      "timers installed for you on this machine that no job here shows: Add puts one on the list"));
-    for (const u of view.unlisted) host.append(unlistedRow(u));
-  } else if (view.unlisted === null) {
+      "timers installed for you on this machine that no job here shows, and the lines of your crontab: Add puts one on the list"));
+    for (const u of view.unlisted || []) host.append(unlistedRow(u));
+    for (const c of view.cron || []) host.append(cronRow(c));
+  }
+  if (view.unlisted === null) {
     host.append(node("p", "job-floor", "systemd did not answer: timers cannot be shown or checked"));
   }
+  if (view.cron === null) {
+    host.append(node("p", "job-floor", "your crontab could not be read: its lines cannot be checked"));
+  }
+}
+
+// A crontab line runs outside the panel; Add opens the form with its command, and the
+// line itself stays in the crontab until the owner deletes it there (crontab -e).
+function cronRow(c) {
+  const row = node("div", "job job-unlisted job-cron");
+  const head = node("div", "job-head");
+  const rest = node("span", "job-rest");
+  const name = node("span", "job-switch");
+  name.append(node("b", null, "crontab"), node("span", "job-floor", c.schedule));
+  const what = node("code", "job-own-text job-status", c.command);
+  what.title = c.command;
+  rest.append(name, what);
+  const add = node("button", "chip", "Add");
+  add.type = "button";
+  add.title = "add this command as a job here; then delete its line with crontab -e, or it runs twice";
+  add.onclick = () => openForm({ own: { kind: "command", command: c.command } });
+  const end = node("span", "job-actions");
+  end.append(add);
+  rest.append(end);
+  head.append(rest);
+  row.append(head);
+  return row;
 }
 
 function sectionHead(title, hint) {

@@ -3,7 +3,7 @@
    (src/hai_surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute
-     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens | remove_guest
+     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | remove_guest
                                | priority | background_yield | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
@@ -99,6 +99,40 @@ function set(message) {
 
 const tailnetLine = (verdict, port) => (TAILNET_LINE[verdict] || "").replace("{port}", port);
 
+// A guest's daily cap, edited in place: a number saves on change, "no cap" saves null.
+function capLine(login, cap) {
+  const line = node("div", "trust-line sharing-cap");
+  const box = document.createElement("input");
+  box.type = "number";
+  box.min = "1";
+  box.step = "1";
+  box.inputMode = "numeric";
+  box.placeholder = "tokens";
+  box.setAttribute("aria-label", `daily token cap for ${login}`);
+  const free = document.createElement("input");
+  free.type = "checkbox";
+  free.checked = cap == null;
+  box.value = cap == null ? "" : String(cap);
+  box.disabled = free.checked;
+  const save = () => {
+    const n = Number(box.value);
+    if (!box.value || !Number.isInteger(n) || n < 1) return say("a daily cap is a whole number of tokens");
+    set({ add_guest: login, daily_tokens: n });
+  };
+  box.onchange = save;
+  free.onchange = () => {
+    box.disabled = free.checked;
+    if (free.checked) return set({ add_guest: login, daily_tokens: null });
+    if (box.value) return save();
+    box.focus();
+    say(`type ${login}'s daily cap`);
+  };
+  const none = node("label", null);
+  none.append(free, " no cap");
+  line.append("cap ", box, " tokens a day ", none);
+  return line;
+}
+
 function renderGuests(state) {
   const box = $("sharing-guests");
   box.replaceChildren();
@@ -112,7 +146,7 @@ function renderGuests(state) {
     const row = node("div", "sharing-guest");
     row.dataset.login = login;
     const who = node("div", "sharing-who");
-    who.append(node("code", null, login), node("span", "trust-line", `cap ${tokens(guest.daily_tokens)} tokens a day`));
+    who.append(node("code", null, login), capLine(login, guest.daily_tokens));
     const reach = tailnetLine(guest.tailnet, state.reach?.port);
     if (reach) who.append(node("span", "trust-line sharing-tailnet", reach));
     const used = node("div", "trust-line sharing-used");
@@ -208,7 +242,8 @@ export function sharingState(value) {
   $("sharing-other").textContent = value.models.filter((m) => m !== value.loaded).length
     ? `also on the list: ${value.models.filter((m) => m !== value.loaded).join(", ")}` : "";
   renderBoxes(value);
-  renderGuests(value);
+  // The minute's re-ask must not wipe a cap the owner is typing.
+  if (!document.activeElement?.matches?.("#sharing-guests input[type=number]")) renderGuests(value);
   for (const [key, [id, shown]] of Object.entries(LIMIT_INPUTS)) {
     // The minute's re-ask must not overwrite a number the owner is typing.
     if (document.activeElement !== $(id)) $(id).value = shown(value[key]);

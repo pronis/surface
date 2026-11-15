@@ -143,8 +143,11 @@ def normalized(raw: dict) -> dict:
     kept = {}
     if isinstance(guests, dict):
         for login, entry in guests.items():
-            cap = entry.get("daily_tokens") if isinstance(entry, dict) else None
-            if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+            if not isinstance(entry, dict) or "daily_tokens" not in entry:
+                continue
+            cap = entry["daily_tokens"]
+            # An explicit null is no daily cap, as hai-context reads it; anything else malformed is absent.
+            if cap is None or _whole(cap):
                 kept[str(login)] = {"daily_tokens": cap}
     listed, lent = raw.get("models"), raw.get("boxes")
     return {
@@ -165,15 +168,20 @@ def _whole(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-def _cap(value) -> int:
+def _cap(message: dict) -> int | None:
+    """The daily cap a message sets; an explicit null is no cap, a missing one is refused."""
+    value = message.get("daily_tokens", False)
+    if value is None:
+        return None
     if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= MAX_DAILY_TOKENS:
-        raise ValueError(f"a daily cap is a whole number of tokens from 1 to {MAX_DAILY_TOKENS}")
+        raise ValueError(f"a daily cap is a whole number of tokens from 1 to {MAX_DAILY_TOKENS}, "
+                         "or null for none")
     return value
 
 
 def apply(raw: dict, message: dict) -> dict:
     """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `models`, `boxes`, `add_guest`
-    (`login` + `daily_tokens`, which also changes a cap), `remove_guest` or any of `LIMITS`.
+    (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
     out = dict(raw)
@@ -217,7 +225,7 @@ def apply(raw: dict, message: dict) -> dict:
             raise ValueError("a guest is a Tailscale login, such as name@example.com")
         entry = guests.get(login)
         guests[login] = {**(entry if isinstance(entry, dict) else {}),
-                         "daily_tokens": _cap(message.get("daily_tokens"))}
+                         "daily_tokens": _cap(message)}
     if "remove_guest" in message:
         guests.pop(str(message["remove_guest"] or "").strip().lower(), None)
     if "add_guest" in message or "remove_guest" in message:

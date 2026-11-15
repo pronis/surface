@@ -1892,6 +1892,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .sharing-guest { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .sharing-who { display: flex; flex-direction: column; flex: 1; min-width: 12em; }
 .sharing-who code { color: var(--ink); }
+.sharing-cap input[type=number] { width: 9em; }
 .sharing-used { display: flex; flex-direction: column; }
 .sharing-limits label { display: flex; flex-direction: column; flex: 1; min-width: 9em; }
 /* A label that wraps to more lines must not stretch its neighbours' inputs: each sits at the row's foot. */

@@ -91,17 +91,22 @@ def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
     sharing.change({"on": True})
     sharing.change({"add_guest": " Bo@Example.Test ", "daily_tokens": 900})
     sharing.change({"add_guest": "cy@example.test", "daily_tokens": 50})
+    sharing.change({"add_guest": "dee@example.test", "daily_tokens": 50})
+    shown = sharing.change({"add_guest": "dee@example.test", "daily_tokens": None})
     sharing.change({"policy": "stop", "models": ["Tiny-Model-1B"]})
 
     saved = json.loads(file.read_text())
     assert saved["future"] == {"a": 1}
     assert saved["guests"]["bo@example.test"] == {"daily_tokens": 900, "note": "kept"}
     assert saved["guests"]["cy@example.test"] == {"daily_tokens": 50}
+    # Unlimited is an explicit null, set on a listed guest without removing them.
+    assert saved["guests"]["dee@example.test"] == {"daily_tokens": None}
+    assert shown["guests"]["dee@example.test"] == {"daily_tokens": None}
     assert (saved["on"], saved["policy"], saved["models"]) == (True, "stop", ["Tiny-Model-1B"])
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
 
     sharing.change({"remove_guest": "BO@example.test"})
-    assert list(json.loads(file.read_text())["guests"]) == ["cy@example.test"]
+    assert list(json.loads(file.read_text())["guests"]) == ["cy@example.test", "dee@example.test"]
 
 
 @pytest.mark.parametrize("message", [

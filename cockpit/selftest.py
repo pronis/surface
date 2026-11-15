@@ -4935,12 +4935,12 @@ def main() -> int:
         if not scrolled:
             return fail("Setup did not scroll down to the Sharing panel")
         guests_js = ("[...document.querySelectorAll('#sharing-guests .sharing-guest')].map(r =>"
-                     " [r.dataset.login, r.textContent])")
+                     " [r.dataset.login, r.textContent, r.querySelector('.sharing-cap input').value])")
         rows = until(lambda: cdp.evaluate(guests_js), bool, 5)
         if [r[0] for r in rows] != ["ada@example.test", "bo@example.test"] \
                 or "today 1,000 tokens, 4 requests, 3 searches" not in rows[0][1] \
                 or "30 days 1,000 tokens, 40 requests" not in rows[0][1] \
-                or "cap 800 tokens a day" not in rows[1][1] \
+                or rows[1][2] != "800" or "tokens a day" not in rows[1][1] \
                 or "tailnet: admitted on 18710" not in rows[0][1] \
                 or "tailnet: not admitted on 18710 — add a grant in the Tailscale admin console" \
                 not in rows[1][1]:
@@ -4951,6 +4951,26 @@ def main() -> int:
         if "egress record" not in cdp.evaluate(
                 "document.getElementById('trust-sharing').title"):
             return fail("the Trust panel does not say friends' boxes are in the egress record")
+        # A listed guest's cap is edited in place, and "no cap" sends null: no remove and re-add.
+        sharing_frames.clear()
+        cdp.evaluate("""(() => { const box = document.querySelector(
+            '#sharing-guests [data-login="bo@example.test"] .sharing-cap input[type=number]');
+          box.value = '1200'; box.dispatchEvent(new Event('change')); })()""")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "add_guest": "bo@example.test",
+                               "daily_tokens": 1200}]:
+            return fail(f"editing a guest's cap sent {sharing_frames}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-cap input[type=checkbox]').click()")
+        until(lambda: sharing_frames, bool, 5)
+        unlimited = until(lambda: cdp.evaluate(
+            "(() => { const i = document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+            " .sharing-cap input[type=number]'); return [i.disabled, i.value]; })()"),
+            lambda v: v == [True, ""], 5)
+        if sharing_frames != [{"type": "sharing.set", "add_guest": "bo@example.test",
+                               "daily_tokens": None}] or unlimited != [True, ""]:
+            return fail(f"no cap sent {sharing_frames}; the cap box reads {unlimited}")
         sharing_frames.clear()
         cdp.evaluate("document.querySelector('#sharing-policy [data-policy=stop]').click()")
         until(lambda: sharing_frames, bool, 5)
@@ -4970,7 +4990,7 @@ def main() -> int:
         added = until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 3, 5)
         sharing_frames.clear()
         cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"cy@example.test\"]"
-                     " button').click()")
+                     " .gate-remove').click()")
         until(lambda: sharing_frames, bool, 5)
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):

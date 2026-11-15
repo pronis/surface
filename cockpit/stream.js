@@ -282,6 +282,8 @@ function openRow(li) {
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
+    // An @jarvis answer's notice: the talk it was written into (jarvis_live.on_hit).
+    if (opens.talk) sendQuiet({ type: "talk.open", id: opens.talk });
     // The reply itself, not the end of the chat: it may be several turns back.
     if (li.dataset.kind === "say") msgNodes.get(li._msg)?.scrollIntoView({ block: "nearest" });
   }

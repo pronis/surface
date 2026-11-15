@@ -364,7 +364,8 @@ async def on_hit(gw, event_id: str, room: str, ts: int, text: str, late: bool,
         # Never the text, the room or the reply: the notice can show on a screen others see.
         await gw._announce("@jarvis", {"failed": "Failed, see Talk",
                                        "reply-failed": "Reply not sent, see Talk"}.get(
-                                           status, "Answered in Talk"))
+                                           status, "Answered in Talk"),
+                           opens={"surface": "talk", "talk": talk_id})
     except Exception as exc:  # noqa: BLE001 - one hit never takes the watcher down
         log.warning("@jarvis hit failed: %s", type(exc).__name__)
         jarvis_watch.mark(event_id, "failed")

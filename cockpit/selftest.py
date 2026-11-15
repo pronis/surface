@@ -9554,6 +9554,30 @@ def main() -> int:
                 return fail(f"a double-clicked {surface} row did not open {surface}: {landed}")
         if not until(lambda: research_reads, bool, 5) or research_reads[-1].get("slug") != "sky":
             return fail(f"a research notice's double-click did not read its page: {research_reads}")
+        # An @jarvis answer's notice leads to the talk it was written into, not only to Talk.
+        del TALK_ASKS[:]
+        away = cdp.evaluate("""(() => {
+          const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
+          return p.id; })()""")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "HAI OS", "summary": "@jarvis", "body": "Answered in Talk",
+                       "importance": 1, "open": {"surface": "talk", "talk": "jjjjjjjjjjjj"}}}
+        ).encode(), mask=False)
+        jarvis_row = """(() => {
+          const li = [...document.querySelectorAll('#stream .kind-notice')]
+            .find(r => r._open?.talk === 'jjjjjjjjjjjj');
+          if (!li) return null;
+          for (const j of document.querySelectorAll('.jump')) j.classList.remove('jump');
+          li.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          return { mode: document.body.dataset.mode,
+                   jumped: document.querySelector('.jump')?.dataset.surface || null }; })()"""
+        landed = until(lambda: cdp.evaluate(jarvis_row), bool, 5)
+        asked = until(lambda: [(m["type"], m.get("id")) for m in TALK_ASKS], bool, 5)
+        if not landed or landed["mode"] == away or landed["jumped"] != "talk" \
+                or asked != [("talk.open", "jjjjjjjjjjjj")]:
+            return fail(f"an @jarvis notice's double-click did not open its talk: {landed} {asked}")
         # An app that takes the click (Thunderbird, 2026-10-28) cannot raise its own
         # window without an activation token: the window is asked to (kwin.py).
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"

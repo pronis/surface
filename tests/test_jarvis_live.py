@@ -80,9 +80,11 @@ class Gw:
 
     def __init__(self):
         self.notices = []
+        self.opens = []
 
     async def _announce(self, summary, body, **kw):
         self.notices.append((summary, body))
+        self.opens.append(kw.get("opens"))
 
 
 @pytest.fixture
@@ -303,6 +305,13 @@ async def test_the_notice_names_neither_the_text_nor_the_room(seen):
     await hit(gw, text="@jarvis tell the secret plan")
     assert gw.notices == [("@jarvis", "Answered in Talk")]
     assert "secret" not in repr(gw.notices) and "Family" not in repr(gw.notices)
+
+
+async def test_the_notice_opens_the_talk_it_answered_in(seen):
+    gw = Gw()
+    await hit(gw)
+    talk_id = jarvis_watch.talk_of("$1", OWNER)
+    assert talk_id and gw.opens == [{"surface": "talk", "talk": talk_id}]
 
 
 async def test_a_failed_turn_is_marked_failed(seen, monkeypatch):

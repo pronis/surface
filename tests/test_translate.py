@@ -256,8 +256,9 @@ def test_notification_keeps_the_process_chain_it_came_from():
 
 def test_notification_keeps_the_panel_it_opens_and_nothing_else():
     out = Translator().bus(bus("notification", agent=AGENT, summary="Research finished",
-                               open={"surface": "research", "slug": "sky", "x": "y"}))
-    assert only(out, AG.CUSTOM)["value"]["open"] == {"surface": "research", "slug": "sky"}
+                               open={"surface": "research", "slug": "sky", "talk": "t1", "x": "y"}))
+    assert only(out, AG.CUSTOM)["value"]["open"] == {"surface": "research", "slug": "sky",
+                                                     "talk": "t1"}
     for bad in ("research", {"slug": "sky"}, {"surface": 3}):
         out = Translator().bus(bus("notification", agent=AGENT, summary="x", open=bad))
         assert "open" not in only(out, AG.CUSTOM)["value"]

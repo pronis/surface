@@ -804,8 +804,8 @@
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
-    // Favourite places and the folders agents ran in most, wherever they are: only the
-    // composition root gets them; named by their last part, the whole path on hover.
+    // Favourite places and the folders agents ran in most, wherever they are, at the
+    // composition root; anywhere else the root itself. Named by their last part, the whole path on hover.
     for (const path of listing.pins || []) {
       const label = /^\/home\/[^/]+$/.test(path) ? "~" : path.split("/").pop() || "/";
       hop(label, path, `${path.replace(/^\/home\/[^/]+/, "~")} — a favourite`, "used");

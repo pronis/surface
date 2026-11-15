@@ -1936,6 +1936,8 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-own { display: flex; align-items: baseline; gap: 6px; padding-left: 52px; min-width: 0; }
 .job-own-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
 .job-unlisted .job-status { flex: 1; }
+/* A timer row's status is all it says (last run, next fire): it wraps rather than lose "next". */
+.job-timer .job-status { white-space: normal; }
 .jobs-add:empty { display: none; }
 .job-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; margin-bottom: 6px;
   border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }

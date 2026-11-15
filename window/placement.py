@@ -27,6 +27,7 @@ from shared import (
     coalesced,
     comfortable_zoom,
     dock_height,
+    fitted_size,
     mini_size,
     read_window_zoom,
     step_zoom,
@@ -283,7 +284,7 @@ class Placement:
         def flush():
             self.state_save["timer"] = None
             try:
-                write_window_size(size)
+                write_window_size(size, scale=self.css_scale())
             except OSError as exc:
                 print(f"hai-window: could not save the window size: {exc}", file=sys.stderr)
             return False
@@ -300,6 +301,7 @@ class Placement:
             self.ui["size"] = (event.width, event.height)
             # The next open grows to what was dragged, not to the startup size.
             self.args.dashboard_size = self.ui["size"]
+            self.args.dashboard_scale = self.css_scale()
             self.persist_size_soon(self.ui["size"])
             self.zoom(event.width)
         # The cards are anchored to the orb, not to the screen: dragging the
@@ -374,7 +376,12 @@ class Placement:
             monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
             self.zoom(monitor.get_geometry().width)
         else:
-            self.zoom(self.args.dashboard_size[0])
+            self.zoom(self.dashboard_target()[0])
+
+    def dashboard_target(self):
+        """The size the cockpit opens at on this screen: `fitted_size` of the dragged one."""
+        return fitted_size(self.args.dashboard_size, self.args.dashboard_scale,
+                           self.css_scale(), self.workarea_x11()[2:])
 
     def set_full(self, on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""
@@ -387,7 +394,7 @@ class Placement:
             self.unpin()  # the screen's size is past the pinned maximum
             self.win.fullscreen()
         else:
-            self.zoom(self.args.dashboard_size[0])
+            self.zoom(self.dashboard_target()[0])
             self.win.unfullscreen()
             self.pin(self.ui["size"])
 

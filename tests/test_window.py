@@ -282,6 +282,28 @@ def test_a_saved_size_reads_back_what_was_written(tmp_path):
     assert hai_window.read_window_size(path=str(path)) == (1400, 900)
 
 
+def test_a_size_dragged_on_the_laptop_fits_the_tv(tmp_path):
+    # 2026-11-15: dragged at 2880x1661 on the 1.875 panel, the cockpit opened past a
+    # 1920x1080 TV at 1.35 (XWayland window pixels are device pixels).
+    path = tmp_path / "window.json"
+    hai_window.write_window_size((2880, 1661), path=str(path), scale=1.875)
+    saved = hai_window.read_window_size(path=str(path))
+    scale = hai_window.read_window_scale(path=str(path))
+
+    assert scale == 1.875
+    assert hai_window.fitted_size(saved, scale, 1.125, (1920, 1080)) == (1728, 997)
+    assert hai_window.fitted_size(saved, scale, 1.35, (1920, 1036)) == (1920, 1036)
+    assert hai_window.fitted_size(saved, scale, 1.875, (2880, 1800)) == (2880, 1661)
+
+
+def test_a_size_saved_without_its_scale_is_taken_as_it_stands(tmp_path):
+    path = tmp_path / "window.json"
+    path.write_text('{"width": 1400, "height": 900, "scale": true}', encoding="utf-8")
+
+    assert hai_window.read_window_scale(path=str(path)) is None
+    assert hai_window.fitted_size((1400, 900), None, 1.35, (1920, 1080)) == (1400, 900)
+
+
 def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
     # The ordinary case on a box where the grip has never been dragged: this
     # must not stop the window opening, so it comes back as None rather than

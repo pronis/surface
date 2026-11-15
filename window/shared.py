@@ -436,10 +436,31 @@ def _write_state(data, path):
     tmp.replace(target)
 
 
-def write_window_size(size, path=WINDOW_STATE_FILE):
-    """Persist `size` = (width, height), keeping every other saved key."""
+def write_window_size(size, path=WINDOW_STATE_FILE, scale=None):
+    """Persist `size` = (width, height), keeping every other saved key, with the
+    `css_scale` it was dragged at so another screen can rescale it (`fitted_size`)."""
     width, height = size
-    _write_state({**_read_state(path), "width": int(width), "height": int(height)}, path)
+    state = {**_read_state(path), "width": int(width), "height": int(height)}
+    if scale is not None:
+        state["scale"] = float(scale)
+    _write_state(state, path)
+
+
+def read_window_scale(path=WINDOW_STATE_FILE):
+    """The `css_scale` the saved size was dragged at, or None for a file written before
+    it was kept (or a size not worth trusting): that size is then taken as it stands."""
+    scale = _read_state(path).get("scale")
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale <= 0:
+        return None
+    return float(scale)
+
+
+def fitted_size(size, saved_scale, scale, area):
+    """The cockpit's `size`, dragged at `saved_scale`, in this screen's window pixels at
+    `scale`, and never past `area` = (width, height): window pixels are device pixels
+    under XWayland, so 2880x1661 dragged on a 1.875 panel overflowed a 1920x1080 TV."""
+    k = scale / saved_scale if saved_scale else 1.0
+    return min(round(size[0] * k), area[0]), min(round(size[1] * k), area[1])
 
 
 def read_window_zoom(path=WINDOW_STATE_FILE):

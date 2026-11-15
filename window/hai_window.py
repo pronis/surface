@@ -107,7 +107,9 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     own_scope,
     parse_size,
     read_token,
+    fitted_size,
     read_window_options,
+    read_window_scale,
     read_window_size,
     token_script,
     top_right,
@@ -251,6 +253,8 @@ def feed_watchdog(glib, env=os.environ):
 
 def main(argv=None):
     args = parse_args(argv)
+    # Only the saved size carries the dpi it was dragged at; a `--dashboard-size` or env one is taken as given.
+    args.dashboard_scale = read_window_scale() if args.dashboard_size == read_window_size() else None
 
     backend = gdk_backend(os.environ)
     if backend:  # before gi opens the display
@@ -548,7 +552,7 @@ def main(argv=None):
             # page would turn the dashboard's top strip into a drag handle.
             ui["orb"] = None
             fresh = pages.cockpit_stale()
-            placement.resize_to(args.dashboard_size, SWAP_BLANK_MS if fresh else REVEAL_MS)
+            placement.resize_to(placement.dashboard_target(), SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
             if fresh:
                 pages.load_cockpit(terminal, route)
@@ -892,7 +896,7 @@ def main(argv=None):
     placement.holder = holder
     placement.cockpit_view = cockpit_view
     placement.css_scale = css_scale
-    placement.zoom(args.dashboard_size[0])
+    placement.zoom(placement.dashboard_target()[0])
     placement.shown = shown
     placement.tell_pages = pages.tell_pages
     placement.set_rules = pages.set_rules

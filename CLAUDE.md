@@ -5,7 +5,7 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 ## Compositor and window
 
 - Desktop-facing code detects the compositor, never the distro: `HYPRLAND_INSTANCE_SIGNATURE` for the Hyprland/Omarchy path, `/usr/share/omarchy` only for Omarchy-specific policy (`window/hypr.py`).
-- A Wayland session that is not Hyprland (KDE) runs the window through XWayland (`hai_window.gdk_backend`); there every window size, `window.json` included, is in device pixels and the page's `devicePixelRatio` is `Xft.dpi`/96.
+- A Wayland session that is not Hyprland (KDE) runs the window through XWayland (`hai_window.gdk_backend`); there every window size, `window.json` included (it keeps the `css_scale` its size was dragged at, `fitted_size` rescales it per screen), is in device pixels and the page's `devicePixelRatio` is `Xft.dpi`/96.
 - A length the page posts to the window (`orb`, `dock`) is CSS pixels times `devicePixelRatio`; the window divides it by `get_scale_factor()`. `window/selftest.py` runs at `Xft.dpi` 144 so the two units differ.
 - Hyprland 0.56+ takes commands as Lua over `hyprctl repl` (which prints the return value; `eval` prints `ok`); `hyprctl keyword windowrule` is rejected outright there.
 - Rules go through `hl.window_rule{...}`, never `set_prop`, which accepts any `prop` name and silently does nothing; a rule carrying one unrecognised field is dropped whole, so set one field per rule.

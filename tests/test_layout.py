@@ -114,6 +114,15 @@ def test_a_long_page_keeps_its_far_panel(store):
     assert written["pages"][0]["items"][-1]["y"] == 90
 
 
+def test_a_fitted_page_keeps_a_panel_below_its_rows(store):
+    """rows sizes the cells, never a floor: a panel put below the window scrolls."""
+    document = fits()
+    document["pages"][0]["items"][0].update(y=11, h=6)
+    written = layout.write(document)
+    assert written["pages"][0]["rows"] == 12
+    assert written["pages"][0]["items"][0]["y"] + written["pages"][0]["items"][0]["h"] == 17
+
+
 def test_write_is_atomic(store):
     layout.write(fits())
     assert not list(store.parent.glob("*.tmp"))
@@ -142,7 +151,6 @@ def broken(mutate) -> dict:
     (lambda d: d["pages"][0]["items"][0].update(surface="../secret"), "a surface that is a path"),
     (lambda d: d["pages"][0]["items"][1].update(surface="talk"), "one surface placed twice"),
     (lambda d: d["pages"][0]["items"][0].update(x=11, w=6), "a panel off the right edge"),
-    (lambda d: d["pages"][0]["items"][0].update(y=11, h=6), "a panel past a fitting page's rows"),
     (lambda d: d["pages"][0]["items"][0].update(w=0), "a panel with no width"),
     (lambda d: d["pages"][0]["items"][0].update(x=1.5), "a fractional coordinate"),
     (lambda d: d["pages"][0]["items"][0].update(x="0"), "a coordinate as a string"),

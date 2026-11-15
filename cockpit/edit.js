@@ -65,23 +65,11 @@
       if (el.dataset.subtitle) item.subtitle = el.dataset.subtitle;
       items.push(item);
     }
+    // A fitted page's rows is left alone: it sizes the cells to the window, so
+    // growing it to cover a panel put below squeezed the whole page instead of
+    // letting that panel scroll into view. Only Fit (makeFit) changes it.
     page.items = items;
-    // A fitted page's rows is layout.py's own ceiling on its items (never a
-    // JS-only visual), so growing past what Fit last squeezed to has to grow
-    // this too, or the save it triggers is refused server-side. Never below
-    // what the page had when this edit session first touched it: a delete
-    // must not re-squeeze every panel still on the page. Measured from that
-    // floor, not from the last sync: a panel dragged into the tail and back
-    // left rows grown, and the page squeezed into the top of the window.
-    if (page.rows) {
-      if (!enteredRows.has(page)) enteredRows.set(page, page.rows);
-      page.rows = Math.max(enteredRows.get(page), items.reduce((n, it) => Math.max(n, it.y + it.h), 0));
-    }
   }
-
-  // Each fitted page's rows as this edit session found it (syncItems' floor);
-  // emptied on entering, and Fit sets it to what the owner fitted to.
-  const enteredRows = new Map();
 
   function currentId() {
     return currentPage ? currentPage.id : null;
@@ -92,7 +80,6 @@
   function enterEdit() {
     const g = window.HaiLayout.setEditing(true);
     if (!g) return; // no page placed yet, so nothing to edit
-    enteredRows.clear();
     // A new grid every time, so its listeners are wired every time. Persisting
     // here, not just on exit, is what makes a crash or a closed tab mid-drag
     // lose at most the last debounce window rather than the whole edit; the
@@ -316,8 +303,8 @@
     if (e.target.closest(".grid-stack-item")) { hideAdd(); return; }
     const g = G();
     const { x, y } = g.getCellFromPixel({ left: e.clientX, top: e.clientY }, true);
-    // No floor on y: a fitted page's rows grows to whatever gets placed on it
-    // (syncItems), so there is nowhere below the grid a panel cannot go.
+    // No floor on y: a panel below a fitted page's rows extends the page and
+    // main scrolls to it, so there is nowhere below the grid a panel cannot go.
     if (x < 0 || x >= COLUMNS || y < 0
       || !g.isAreaEmpty(x, y, 1, 1) || !availableSurfaces().length) {
       hideAdd();
@@ -668,8 +655,7 @@
     // A long page's panels sit wherever its length allowed, which on the
     // Board is dozens of rows down. Fitting it to the window means fitting to
     // what is on it — a flat 12 would leave every panel below row 12 hanging
-    // past the floor, and layout.py refuses a document like that outright, so
-    // the whole save would be lost rather than this one page.
+    // below the window, which is the opposite of fitting it.
     currentPage.rows = currentPage.items.reduce((n, it) => Math.max(n, it.y + it.h), 1);
     // Rows alone land only the deepest column flush; a shorter column left a
     // strip of empty window under it. Every panel with nothing beneath it in
@@ -679,7 +665,6 @@
       const below = items.some((o) => o !== it && o.y >= it.y + it.h && o.x < it.x + it.w && it.x < o.x + o.w);
       if (!below) it.h = currentPage.rows - it.y;
     }
-    enteredRows.set(currentPage, currentPage.rows);
     window.HaiLayout.showPage(currentPage.id);
     persistNow();
   }

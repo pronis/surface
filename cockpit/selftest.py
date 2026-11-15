@@ -3273,24 +3273,27 @@ def main() -> int:
         if not editing["gs"] or editing["off"] != []:
             return fail("entering edit mode did not hand Research to GridStack in place: "
                         f"{editing}")
-        # A panel stretched into edit mode's tail and back, the way the owner
-        # resizes while scrolled down, grows a fitted page's rows for as long
-        # as it is there; left grown, a fitted page was squeezed into the top of the
-        # window after edit mode closed (rows 16, deepest panel at 11).
+        # A panel stretched below a fitted page's rows, the way the owner puts
+        # one under the others to scroll down to it, leaves rows and the cell
+        # height alone: growing rows to cover it squeezed every panel on the
+        # page into the window instead (the Coding page, rows 12 to 17).
         excursion = cdp.evaluate("""(() => {
           const page = window.HaiLayout.pages.find((p) => p.id === "research");
           const it = page.items.find((i) => i.y + i.h === page.rows);
           const el = document.querySelector(`[data-surface="${it.surface}"]`);
           const g = document.getElementById("grid").gridstack, before = page.rows;
+          const cell = g.getCellHeight();
           g.update(el, {h: it.h + 5});
-          const grown = page.rows;
+          const grown = {rows: page.rows, cell: g.getCellHeight(),
+                         deep: Math.max(...page.items.map((i) => i.y + i.h))};
           g.update(el, {h: it.h});
-          return {before, grown, after: page.rows};
+          return {before, cell, grown, after: page.rows};
         })()""")
         rows_before = excursion["before"]
-        if excursion["grown"] != rows_before + 5 or excursion["after"] != rows_before:
-            return fail(f"a panel stretched into the tail and back left Research's rows changed: "
-                        f"{excursion}")
+        grown = excursion["grown"]
+        if (grown["deep"] != rows_before + 5 or grown["rows"] != rows_before
+                or grown["cell"] != excursion["cell"] or excursion["after"] != rows_before):
+            return fail(f"a panel stretched below Research's rows squeezed the page: {excursion}")
         # The stretch animated #grid's height; leaving mid-animation reads the
         # panels 3px off where they come to rest.
         until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)

@@ -154,7 +154,7 @@ def _page(page: object, seen: set[str]) -> dict:
     if not isinstance(items, list):
         raise LayoutError(f"page {page_id}: items is a list")
     placed: set[str] = set()
-    checked = [_item(item, page_id, rows, placed) for item in items]
+    checked = [_item(item, page_id, placed) for item in items]
     # Two panels on the same cell would paint one on top of the other with no
     # way to reach the one underneath, which is a layout nobody can edit their
     # way out of from inside the page that is covering the controls.
@@ -179,7 +179,7 @@ def _page(page: object, seen: set[str]) -> dict:
     return out
 
 
-def _item(item: object, page_id: str, rows: int, placed: set[str]) -> dict:
+def _item(item: object, page_id: str, placed: set[str]) -> dict:
     if not isinstance(item, dict):
         raise LayoutError(f"page {page_id}: an item is an object")
     surface = item.get("surface")
@@ -198,10 +198,6 @@ def _item(item: object, page_id: str, rows: int, placed: set[str]) -> dict:
         raise LayoutError(f"page {page_id}/{surface}: a panel is at least one cell")
     if box["x"] + box["w"] > COLUMNS:
         raise LayoutError(f"page {page_id}/{surface}: runs off the right of the grid")
-    # Only a page that fits the window has a floor to fall through; a long page
-    # is as tall as whatever was put on it.
-    if rows and box["y"] + box["h"] > rows:
-        raise LayoutError(f"page {page_id}/{surface}: runs past the page's {rows} rows")
     # A text box's own words (cockpit/LAYOUT.md): optional on every item, since
     # only the `h2.band` surfaces render them, and short — a heading and one
     # sentence, not a place to store a document.

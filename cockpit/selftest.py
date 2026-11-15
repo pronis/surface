@@ -6651,12 +6651,12 @@ def main() -> int:
                       " markup: document.querySelectorAll('#direction-text b').length,"
                       " quote: !document.getElementById('direction-quote').hidden}; })()")
         cdp.evaluate("document.getElementById('direction-week').click()")
-        shown = until(lambda: cdp.evaluate(week_state),
+        week_view = until(lambda: cdp.evaluate(week_state),
                       lambda v: v["text"] == BRIEF["week"]["text"], 5)
-        if (shown["text"] != BRIEF["week"]["text"] or shown["markup"] or shown["quote"]
-                or shown["label"] != "Today"
+        if (week_view["text"] != BRIEF["week"]["text"] or week_view["markup"] or week_view["quote"]
+                or week_view["label"] != "Today"
                 or not any(a["part"] == "week" and not a.get("force") for a in BRIEF_ASKS)):
-            return fail(f"the Week button did not show the week review as plain text: {shown}")
+            return fail(f"the Week button did not show the week review as plain text: {week_view}")
         cdp.evaluate("document.getElementById('direction-week').click()")
         back = cdp.evaluate(week_state)
         if back["text"] != BRIEF["dawn"]["text"] or back["label"] != "Week" or not back["quote"]:

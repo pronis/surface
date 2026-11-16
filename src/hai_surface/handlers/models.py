@@ -12,6 +12,7 @@ from websockets.asyncio.server import ServerConnection
 from hai_surface import boxes, choices, coding, models, sources, thinking
 from hai_surface.config import COCKPIT
 from hai_surface.handlers import COCKPIT_ONLY, handles
+from hai_surface.handlers import chat as chat_area
 from hai_surface.handlers import sharing as sharing_area
 
 if TYPE_CHECKING:
@@ -101,6 +102,26 @@ async def on_wake_set(
     await gw.private_async(connection, "models.list", lambda: gw.set_wake(client, message))
 
 
+@handles("fresh.set", principal=COCKPIT_ONLY)
+async def on_fresh_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "models.list", lambda: set_fresh(gw, client, message))
+
+
+async def set_fresh(gw, client: _Client, message: dict) -> dict:
+    """The Talk heading's "new talk after" control, answered with the menu like the
+    other switches there. Kept as text beside them, so it survives a restart."""
+    if client.principal != COCKPIT:
+        raise PermissionError(f"principal {client.principal!r} may not set the new-talk time")
+    minutes = message.get("minutes")
+    if type(minutes) is not int or minutes not in chat_area.FRESH_CHOICES:
+        raise ValueError(f"fresh.set takes minutes: one of {chat_area.FRESH_CHOICES}")
+    gw._fresh = str(minutes)
+    choices.write_pick("header", gw._fresh, key="fresh")
+    return await model_menu(gw)
+
+
 @handles("brief.model", principal=COCKPIT_ONLY)
 async def on_brief_model(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -177,6 +198,8 @@ async def model_menu(gw) -> dict:
             "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box",
                       # seconds of quiet that end a "hey jarvis" recording; 0 is off
                       "wake": int(gw._wake) if gw._wake.isdigit() else 0},
+            # minutes of quiet before the live talk gives way to a new one; 0 is off
+            "talk": {"fresh": chat_area.fresh_minutes(gw)},
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {

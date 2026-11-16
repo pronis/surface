@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
@@ -13,6 +14,7 @@ from websockets.asyncio.server import ServerConnection
 from hai_surface import jarvis_turn, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
+from hai_surface.config import COCKPIT, PHONE
 from hai_surface.handlers import ANY, COCKPIT_ONLY, TALK, handles
 
 if TYPE_CHECKING:
@@ -195,6 +197,7 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     if saved.get("unread"):  # opened: read. The file is cleared before the live meta can write it back.
         await asyncio.to_thread(talks.save, talk_id, messages, {"unread": False})
     gw.state.replace_messages(messages)
+    gw._talk_at = time.monotonic()  # a talk just opened gets its whole quiet time
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                            messages=list(gw.state.messages))])
     return gw.talk_listing(client)
@@ -225,6 +228,7 @@ async def say_in_talk(gw, talk_id: str, message_id: str, text: str) -> None:
         await gw.emit([event(AG.TEXT_MESSAGE_START, thread, messageId=message_id, role="assistant"),
                        event(AG.TEXT_MESSAGE_CONTENT, thread, messageId=message_id, delta=text),
                        event(AG.TEXT_MESSAGE_END, thread, messageId=message_id)])
+        gw._talk_at = time.monotonic()
         _save_talk(gw)
         return
     _append_saved(talk_id, {"id": message_id, "role": "assistant", "content": text}, {"unread": True})
@@ -275,3 +279,46 @@ async def resolve_approval(gw, message: dict) -> None:
                 value={"id": str(action_id), "decision": decision, "reason": str(exc)},
             )
         ])
+
+
+#: The Talk heading's "new talk after" choices, in minutes; 0 is off.
+FRESH_CHOICES = (0, 5, 10, 30, 60)
+#: Until the owner picks, a talk quiet this long gives way to a new one.
+FRESH_DEFAULT_MIN = 10
+#: How often the watch looks; a switch can come this much after the quiet time.
+FRESH_TICK_S = 15
+
+
+def fresh_minutes(gw) -> int:
+    return int(gw._fresh) if gw._fresh.isdigit() else FRESH_DEFAULT_MIN
+
+
+async def fresh_once(gw, now: float | None = None) -> bool:
+    """Start a new talk once the live one has had nothing said in it for the owner's
+    minutes, so the next question reaches the model without the old conversation. The
+    old one stays listed. Never during an answer, and never over an empty talk."""
+    minutes = fresh_minutes(gw)
+    if not minutes or not gw.state.messages:
+        return False
+    if gw.state.replying() or gw._turn is not None:
+        return False
+    if (time.monotonic() if now is None else now) - gw._talk_at < minutes * 60:
+        return False
+    listing = await switch_talk(gw, _Owner(), {"type": "talk.new"})
+    # A page's own talk.new answers that page alone; here no page asked, so all hear.
+    frame = gw.stamp(event(AG.CUSTOM, gw.translator.session_id, name="talk.list", value=listing))
+    for client in list(gw._clients):
+        if client.principal in (COCKPIT, PHONE):
+            client.offer(frame)
+    return True
+
+
+class _Owner:
+    """The gateway acting for the owner, for `switch_talk`'s listing."""
+    principal = COCKPIT
+
+
+async def watch_fresh(gw) -> None:
+    while True:
+        await asyncio.sleep(FRESH_TICK_S)
+        await fresh_once(gw)

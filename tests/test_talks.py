@@ -431,3 +431,95 @@ async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, 
         await ws.send(json.dumps(message))
         answer = await recv_until(ws, is_custom("refused"))
     assert "may not send" in answer["value"]["error"]
+
+
+def _quiet_gateway(said=True):
+    from hai_surface.gateway import _Client
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
+    if said:
+        gateway.state.replace_messages([{"id": "u1", "role": "user", "content": "old question"},
+                                        {"id": "a1", "role": "assistant", "content": "old answer"}])
+    pages = {p: _Client(p) for p in ("cockpit", "phone", "omp")}
+    gateway._clients.update(pages.values())
+    return gateway, pages
+
+
+async def test_a_quiet_talk_gives_way_to_a_new_one_on_every_page():
+    from hai_surface.handlers import chat as chat_area
+    gateway, pages = _quiet_gateway()
+    old = gateway._talk_id
+    start = gateway._talk_at
+    # The default, before any pick, is ten minutes of nothing said.
+    assert gateway._fresh == "" and chat_area.fresh_minutes(gateway) == 10
+    assert not await chat_area.fresh_once(gateway, now=start + 9 * 60)
+    assert gateway._talk_id == old
+
+    assert await chat_area.fresh_once(gateway, now=start + 10 * 60)
+    assert gateway._talk_id != old and gateway.state.messages == []
+    # The old talk is kept and listed under the new one.
+    assert [m["content"] for m in talks.load(old)["messages"]] == ["old question", "old answer"]
+    sent = {p: [c.queue.get_nowait() for _ in range(c.queue.qsize())] for p, c in pages.items()}
+    listed = [f["value"] for f in sent["cockpit"] if f.get("name") == "talk.list"]
+    assert len(listed) == 1
+    assert listed[0]["current"] == gateway._talk_id
+    assert [t["id"] for t in listed[0]["talks"]] == [gateway._talk_id, old]
+    assert any(f.get("name") == "talk.list" for f in sent["phone"])
+    # A coding agent's socket never reads the owner's talks.
+    assert not any(f.get("name") == "talk.list" for f in sent["omp"])
+    # The new talk is empty: nothing more to put away, however long it waits.
+    assert not await chat_area.fresh_once(gateway, now=start + 99 * 60)
+
+
+async def test_a_quiet_talk_stays_during_an_answer_when_off_or_after_a_turn():
+    from hai_surface.handlers import chat as chat_area
+    gateway, _ = _quiet_gateway()
+    old, start = gateway._talk_id, gateway._talk_at
+    gateway._turn = object()  # an answer on its way, maybe still before its first word
+    assert not await chat_area.fresh_once(gateway, now=start + 60 * 60)
+    gateway._turn = None
+    gateway._fresh = "0"
+    assert not await chat_area.fresh_once(gateway, now=start + 600 * 60)
+    gateway._fresh = "30"
+    assert not await chat_area.fresh_once(gateway, now=start + 29 * 60)
+    assert gateway._talk_id == old
+    assert await chat_area.fresh_once(gateway, now=start + 30 * 60)
+
+
+async def test_a_turn_ending_or_a_talk_opened_restarts_the_quiet_time():
+    from hai_surface.handlers import chat as chat_area
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
+                      chat=chat_source([chunk("chatcmpl-q"), chunk("chatcmpl-q", content="hi"),
+                                        chunk("chatcmpl-q", finish="stop")]))
+    gateway._talk_at = 0.0
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "hello"}]})
+    assert gateway._talk_at > 0.0
+    assert not await chat_area.fresh_once(gateway)
+
+    first = gateway._talk_id
+    await chat_area.switch_talk(gateway, chat_area._Owner(), {"type": "talk.new"})
+    gateway._talk_at = 0.0
+    await chat_area.switch_talk(gateway, chat_area._Owner(), {"type": "talk.open", "id": first})
+    assert gateway._talk_at > 0.0
+    assert not await chat_area.fresh_once(gateway)
+    assert gateway._talk_id == first
+
+
+async def test_the_new_talk_time_is_kept_and_checked(monkeypatch):
+    from hai_surface.gateway import _Client
+    from hai_surface.handlers import chat as chat_area
+    from hai_surface.handlers import models as models_area
+
+    async def menu(gw):
+        return {"talk": {"fresh": chat_area.fresh_minutes(gw)}}
+    monkeypatch.setattr(models_area, "model_menu", menu)  # the menu's other reads are not under test
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}))
+    assert (await models_area.set_fresh(gateway, _Client("cockpit"), {"minutes": 0}))["talk"]["fresh"] == 0
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._fresh == "0"
+    assert (await models_area.set_fresh(gateway, _Client("cockpit"), {"minutes": 30}))["talk"]["fresh"] == 30
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._fresh == "30"
+    for wrong in (7, "10", True, None, 10.0):
+        with pytest.raises(ValueError):
+            await models_area.set_fresh(gateway, _Client("cockpit"), {"minutes": wrong})
+    for principal in ("phone", "omp", None):
+        with pytest.raises(PermissionError):
+            await models_area.set_fresh(gateway, _Client(principal), {"minutes": 10})

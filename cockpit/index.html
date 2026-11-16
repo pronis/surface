@@ -373,6 +373,16 @@ try {
     <div class="talk-body">
       <div class="talk-side">
         <button id="talk-new" type="button">New talk</button>
+        <!-- Under the button whose press it repeats: the heading clips its last switches
+             in a narrow panel. The gateway does the switch (chat.py fresh_once). -->
+        <select id="talk-fresh" class="chat-mode" aria-label="Start a new talk after this long with nothing said"
+                title="Start a new talk on its own once this one has had nothing said in it for this long; the old one stays in the list">
+          <option value="0">auto: off</option>
+          <option value="5">auto: 5m</option>
+          <option value="10" selected>auto: 10m</option>
+          <option value="30">auto: 30m</option>
+          <option value="60">auto: 1h</option>
+        </select>
         <p id="talk-status" class="reader-note"></p>
         <div id="talk-list" class="history"><p class="empty">Looking for past talks…</p></div>
       </div>

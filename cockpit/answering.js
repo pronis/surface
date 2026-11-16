@@ -27,6 +27,7 @@ function renderModels() {
   renderChatMode(value.chat);
   renderThinking(value);
   renderVoice(value.voice);
+  renderFresh(value.talk);
 }
 
 /* The compose box's switch: how the header's model runs the chat. The gateway holds the
@@ -89,6 +90,19 @@ function renderVoice(voice) {
     : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
   if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
   setWake(voice.wake || 0);
+}
+
+/* "new talk after": the gateway keeps the minutes and starts the new talk itself (chat.py
+   fresh_once), so every page and the phone follow it. */
+function renderFresh(talk) {
+  if (el.talkFresh && talk) el.talkFresh.value = String(talk.fresh);
+}
+
+if (el.talkFresh) {
+  el.talkFresh.onchange = () => {
+    if (!link.isOpen()) return;
+    link.send({ type: "fresh.set", minutes: Number(el.talkFresh.value) });
+  };
 }
 
 /* "hey jarvis": the gateway keeps the seconds as the box's pick, the page does the listening. */

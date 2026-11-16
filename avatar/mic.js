@@ -57,13 +57,17 @@ export function base64Of(int16) {
 export function createMicrophone({ send, report }) {
   let open = null;
 
-  async function start() {
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (err) {
-      report("error", `No microphone: ${err.message}`);
-      return;
+  /** `borrowed`: a stream already open (the wake word's), recorded on as it is and
+      left running at the stop, since its owner still needs it. */
+  async function start(borrowed = null) {
+    let stream = borrowed;
+    if (!stream) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        report("error", `No microphone: ${err.message}`);
+        return;
+      }
     }
     const ctx = new AudioContext({ sampleRate: RECORD_RATE });
     const source = ctx.createMediaStreamSource(stream);
@@ -84,20 +88,20 @@ export function createMicrophone({ send, report }) {
     };
     source.connect(tap);
     tap.connect(ctx.destination);
-    open = { stream, ctx, tap, source, heard: () => heardAnything };
+    open = { stream, borrowed: !!borrowed, ctx, tap, source, heard: () => heardAnything };
     report("recording");
   }
 
   function stop() {
     if (!open) return;
-    const { stream, ctx, tap, source, heard } = open;
+    const { stream, borrowed, ctx, tap, source, heard } = open;
     open = null;
     tap.onaudioprocess = null;
     source.disconnect();
     tap.disconnect();
     // Every track stopped, always: the browser's recording indicator staying
     // lit after the button says it is off is the one failure that matters here.
-    for (const track of stream.getTracks()) track.stop();
+    if (!borrowed) for (const track of stream.getTracks()) track.stop();
     ctx.close();
     if (!heard()) { report("idle"); return; }
     const ok = send({ type: "voice", end: true });
@@ -107,6 +111,7 @@ export function createMicrophone({ send, report }) {
 
   return {
     toggle: () => (open ? stop() : start()),
+    start: (borrowed) => (open ? undefined : start(borrowed)),
     stop,
     get recording() { return open !== null; },
   };

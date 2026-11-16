@@ -145,7 +145,9 @@ async function syncWake() {
     wake ??= createWake({
       onWake: () => {
         if (microphone.recording) return false;
-        microphone.toggle();
+        // On the spotter's own open stream: a second getUserMedia here was the pause
+        // between the phrase and "Listening…", and the words said in it were lost.
+        microphone.start(wake.stream);
         woken = true;
         return true;
       },

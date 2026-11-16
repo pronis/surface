@@ -49,6 +49,8 @@ import re
 import socket
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -222,6 +224,18 @@ def cached(date: str) -> dict:
 
 def _store(date: str, part: str, text: str) -> None:
     _put(date, part, {"text": text, "at": datetime.now().astimezone().isoformat()})
+
+
+@contextmanager
+def _generating(part: str) -> Iterator[None]:
+    """One writer of a part across processes: the page (hai-surface) and the jobs
+    (`scripts/morning_brief.py`, `scripts/chat_review.py`) each run the pipeline, and
+    `_lock` only holds within one process. The second waits, then reads the first's text."""
+    folder = state_dir()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(folder / f".{part}.generating", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def _put(date: str, key: str, value: dict) -> None:
@@ -726,7 +740,7 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         if hit:
             return {**out, "text": hit, "cached": True}
     # One generation at a time: a second ask for the same part waits, then hits the cache.
-    with _lock:
+    with _lock, _generating(part):
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
             return {**out, "text": hit, "cached": True}

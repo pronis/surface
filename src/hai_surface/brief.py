@@ -96,6 +96,8 @@ CHAT_KEEP_DAYS = 7
 SWITCH_ON = "on"
 #: The page shows the evening until this hour (morning.js `phase`).
 DUSK_UNTIL_HOUR = 4
+#: From this hour How you chatted is today's; before it, yesterday's (morning.js DUSK_HOUR).
+CONDUCT_FROM_HOUR = 17
 # The owner's rewrite of a part: room for a long paragraph, not a document.
 MAX_EDIT_CHARS = 4000
 
@@ -720,8 +722,12 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
     now = (now or datetime.now()).astimezone()
-    if part in ("dusk", "conduct"):  # how he chatted is the evening's, like the reflection
+    if part == "dusk":
         now = _evening(now)
+    elif part == "conduct" and now.hour < CONDUCT_FROM_HOUR:
+        # Before the evening the page shows last evening's review: read now, it was stored
+        # as tonight's and the 21:00 job kept it (2026-11-16).
+        now = day.midnight(now) - timedelta(seconds=1)
     date = f"{now:%Y-%m-%d}"
     out: dict = {"part": part, "date": date}
     if part == "dawn":

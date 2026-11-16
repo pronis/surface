@@ -653,6 +653,11 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
    :where keeps this at zero weight, so a control that is meant to shrink
    (.term-here, #terminal-status) says so with its own rule. */
 :where(h2) > * { flex-shrink: 0; }
+/* Past sessions' details toggle sits past the rule, at the heading's right end;
+   it opens the per-agent lines and is gone while there are none (snapshot.js). */
+#history-details { order: 1; }
+.panel:not(.details-open) #board-sessions,
+.panel:has(#board-sessions[hidden]) #history-details { display: none; }
 h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .count {
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 7px; color: var(--dim);

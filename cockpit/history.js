@@ -144,6 +144,20 @@ el.historyOrder.onclick = () => {
   askHistory();
 };
 
+// The per-agent store lines (snapshot.js) are reference, not the list: closed
+// until asked for, and the choice kept for this viewer.
+const DETAILS = "hai.history.details";
+const showDetails = (open) => {
+  el.historyDetails.setAttribute("aria-expanded", String(open));
+  el.historyDetails.closest(".panel").classList.toggle("details-open", open);
+};
+try { showDetails(localStorage.getItem(DETAILS) === "1"); } catch { showDetails(false); }
+el.historyDetails.onclick = () => {
+  const open = el.historyDetails.getAttribute("aria-expanded") !== "true";
+  showDetails(open);
+  try { localStorage.setItem(DETAILS, open ? "1" : "0"); } catch { /* private mode: this load only */ }
+};
+
 export const sinceEpoch = (seconds) => {
   const mins = Math.round((Date.now() - seconds * 1000) / 60000);
   if (!Number.isFinite(mins)) return "";

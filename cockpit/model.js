@@ -27,7 +27,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
-  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"),
+  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"), historyDetails: $("history-details"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeSend: $("compose-send"), composeStopResearch: $("compose-stop-research"), researchStop: $("research-stop"),
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), composeWake: $("compose-wake"), talkFresh: $("talk-fresh"), headMic: $("head-mic"), headEdit: $("head-edit"),

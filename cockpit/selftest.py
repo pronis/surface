@@ -10028,6 +10028,20 @@ def main() -> int:
         for key, want in want_moved.items():
             if not moved or not moved[key] or want not in moved[key]:
                 return fail(f"the {key} line did not move onto its panel: {moved}")
+        # The per-agent lines are closed until the heading's "details" opens
+        # them (owner, 2026-11-16): a real click, then the line is drawn.
+        drawn_js = """(() => {
+          const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect();
+                                 return r && r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; };
+          return { lines: box('#board-sessions'), button: box('#history-details') };
+        })()"""
+        drawn = cdp.evaluate(drawn_js)
+        if drawn["lines"] or not drawn["button"]:
+            return fail(f"Past sessions' per-agent lines are open before 'details' is pressed: {drawn}")
+        cdp.click(*drawn["button"])
+        drawn = until(lambda: cdp.evaluate(drawn_js), lambda v: v["lines"], 5)
+        if not drawn or not drawn["lines"]:
+            return fail(f"pressing 'details' did not open the per-agent lines: {drawn}")
         if moved["gone"] or moved["day"] != "Time spent":
             return fail(f"a folded panel is still on the page, or day kept its old title: {moved}")
         if "gate-said-line" in moved["gateway"] or "waiting for you" in moved["agents"]:

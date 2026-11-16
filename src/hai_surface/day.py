@@ -35,6 +35,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import threading
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -122,8 +123,7 @@ def read(now: datetime | None = None) -> dict:
         "runs": agent_runs(start, end),
         "browsing": browsing(start, end),
         "journal": {"on": folder is not None, "written": bool(note and note.is_file()),
-                    "text": journal_text(note.read_text(encoding="utf-8"))
-                    if note and note.is_file() else ""},
+                    "text": _load(note)[1] if note and note.is_file() else ""},
     }
 
 
@@ -468,7 +468,7 @@ def save(text: str, base: str = "", now: datetime | None = None,
     section returned as `conflict`, so the page can show it and ask again."""
     text, now, note = _entry(text, now)
     if note.is_file():
-        front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+        front, owner, sections, stamps = _load(note)
         if owner != (base or "").strip():
             return {"note": note.name, "conflict": owner}
         new = {} if THE_DAY in sections else _machine(now, reflection, work)
@@ -476,12 +476,14 @@ def save(text: str, base: str = "", now: datetime | None = None,
         stamps = _restamp(stamps, {JOURNAL: owner, **sections}, {JOURNAL: text, **new},
                           now.date())
         _write_atomic(note, compose(front, text, sections | new, stamps))
+        _load(note)  # records the saved text as this box's to keep
         return {"note": note.name, "created": False}
     machine = _machine(now, reflection, work)
     # Exclusive create: two saves racing can never both write a fresh note.
     with note.open("x", encoding="utf-8") as f:
         f.write(compose(_front(now, note.parent), text, machine,
                         _restamp({}, {}, {JOURNAL: text, **machine}, now.date())))
+    _load(note)
     return {"note": note.name, "created": True}
 
 
@@ -491,14 +493,16 @@ def save_objective(text: str, base: str = "", now: datetime | None = None) -> di
     text, now, note = _entry(text, now)
     new = {OBJECTIVE: text}
     if note.is_file():
-        front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+        front, owner, sections, stamps = _load(note)
         if sections.get(OBJECTIVE, "") != (base or "").strip():
             return {"note": note.name, "conflict": sections.get(OBJECTIVE, "")}
         _write_atomic(note, compose(front, owner, sections | new,
                                     _restamp(stamps, sections, new, now.date())))
+        _load(note)  # records the saved text as this box's to keep
         return {"note": note.name, "created": False}
     with note.open("x", encoding="utf-8") as f:
         f.write(compose(_front(now, note.parent), "", new, _restamp({}, {}, new, now.date())))
+    _load(note)
     return {"note": note.name, "created": True}
 
 
@@ -506,8 +510,7 @@ def objective(now: datetime | None = None) -> dict:
     """The day's objective as the note holds it, for the morning's box."""
     folder = journal_dir()
     note = folder / f"{midnight(now):%Y-%m-%d}.md" if folder else None
-    text = split(note.read_text(encoding="utf-8"))[2].get(OBJECTIVE, "") \
-        if note and note.is_file() else ""
+    text = _load(note)[2].get(OBJECTIVE, "") if note and note.is_file() else ""
     return {"on": folder is not None, "text": text}
 
 
@@ -534,9 +537,58 @@ def _machine(now: datetime, reflection: str | None, work: dict | None) -> dict[s
 
 def _write_atomic(note: Path, text: str) -> None:
     # Temp file then rename: Obsidian or Syncthing never reads a half-written note.
-    tmp = note.with_name(f".{note.name}.tmp")
+    # One temp file per thread: the page's reads can heal the same note at once.
+    tmp = note.with_name(f".{note.name}.{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(note)
+
+
+def _load(note: Path) -> tuple[str, str, dict[str, str], dict[str, str]]:
+    """The note split, with the owner's objective and journal put back where a
+    sync emptied them, and the note rewritten when one was.
+
+    Every box running the surface writes the day's note into its copy of the
+    vault, and Obsidian Sync can carry one box's copy over another's whole: a box
+    that started the note afresh dropped the objective typed on the other at 10:16
+    (2026-11-16). So each box keeps, outside the vault, the last non-empty text it
+    has seen of both sections, with their times; a section that comes back empty
+    gets it again. A different non-empty text is an edit made elsewhere: it wins
+    and becomes what is kept."""
+    front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+    kept_file = _kept_file(note)
+    try:
+        kept = json.loads(kept_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        kept = {}
+    seen = {OBJECTIVE: [sections.get(OBJECTIVE, ""), stamps.get(OBJECTIVE)],
+            JOURNAL: [owner, stamps.get(JOURNAL)]}
+    # shortcut: a section emptied on purpose in Obsidian comes back too (the page
+    # refuses an empty save); a tombstone is the upgrade if that ever bites.
+    lost = [h for h, (text, _) in seen.items() if not text and kept.get(h, ["", None])[0]]
+    for heading in lost:
+        text, at = seen[heading] = kept[heading]
+        if heading == OBJECTIVE:
+            sections = {OBJECTIVE: text, **sections}
+        else:
+            owner = text
+        if at:
+            stamps = stamps | {heading: at}
+    now_kept = {h: v for h, v in seen.items() if v[0]}
+    if now_kept != kept:
+        kept_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = kept_file.with_name(f".{kept_file.name}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(now_kept, ensure_ascii=False), encoding="utf-8")
+        tmp.chmod(0o600)
+        tmp.replace(kept_file)
+    if lost:
+        _write_atomic(note, compose(front, owner, sections, stamps))
+    return front, owner, sections, stamps
+
+
+def _kept_file(note: Path) -> Path:
+    # This box's own state, never the vault, which is what the sync overwrites.
+    base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser()
+    return base / "hai" / "journal" / f"{note.stem}.json"
 
 
 def _front(now: datetime, folder: Path) -> str:
@@ -585,10 +637,11 @@ def _set_section(new: dict[str, str], now: datetime | None, start: bool = False)
         try:
             with note.open("x", encoding="utf-8") as f:
                 f.write(compose(_front(now, folder), "", new, _restamp({}, {}, new, now.date())))
+            _load(note)
             return note.name
         except FileExistsError:  # a journal save won the race: add to its note
             pass
-    front, owner, sections, stamps = split(note.read_text(encoding="utf-8"))
+    front, owner, sections, stamps = _load(note)
     stamps = _restamp(stamps, sections, new, now.date())
     typed = datetime.fromtimestamp(note.stat().st_mtime).astimezone()
     if owner and JOURNAL not in stamps and typed.date() == now.date():

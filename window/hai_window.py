@@ -942,6 +942,7 @@ def main(argv=None):
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
+    messages.watch_dnd()
     if hai_base:
         messages.make_cinny(hai_base, True)
     if other_base and other_base != hai_base and has_other_account(args.other_file):

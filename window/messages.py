@@ -9,10 +9,16 @@ hook attribute `main()` assigns before the first view is made.
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 
-from gi.repository import Gdk, GLib, WebKit2
+from gi.repository import Gdk, Gio, GLib, WebKit2
 from shared import loopback_base
+
+# The gateway's do-not-disturb switch (`src/hai_surface/dnd.py` writes it). The window
+# reads the file itself: the cockpit page that shows the switch is not loaded while the
+# window is an orb, and Cinny must stay silent then too.
+DND_FILE = os.path.expanduser(os.environ.get("HAI_DND_FILE") or "~/.local/state/hai/dnd.json")
 
 # A Messages view whose page could not load is retried after this many seconds,
 # doubling up to the cap: the window can start before hai-cinny does (a boot, an
@@ -157,7 +163,7 @@ class Messages:
         if not hai:
             v.connect("permission-request", self.on_cinny_permission)
             v.connect("show-notification", self.on_cinny_notification)
-        v.set_is_muted(self.args.mute)
+        v.set_is_muted(self.args.mute or self.cinny.get("quiet", False))
         # Not Cinny's console: matrix-js-sdk logs every sync request at debug, ~3k journal
         # lines an hour (measured 2026-10-21). Its load failures and crashes still print below.
         v.get_settings().set_property("enable-write-console-messages-to-stdout", False)
@@ -175,6 +181,27 @@ class Messages:
             self.cinny["hai"] = self.cinny["view"] = v
         v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
         return v
+
+    def watch_dnd(self):
+        """Do not disturb mutes every Cinny view. Cinny's new-message sound is an <audio>
+        in its own page (its web notifications are silent), so the gateway's quiet flag
+        never reached it: it chimed over a film with do not disturb on (2026-11-16)."""
+        self.dnd_monitor = Gio.File.new_for_path(DND_FILE).monitor_file(
+            Gio.FileMonitorFlags.NONE, None)
+        self.dnd_monitor.connect("changed", lambda *_: self.apply_dnd())
+        self.apply_dnd()
+
+    def apply_dnd(self):
+        try:
+            with open(DND_FILE, encoding="utf-8") as fh:
+                on = json.load(fh).get("on") is True
+        except FileNotFoundError:
+            on = False
+        except (OSError, ValueError, AttributeError):
+            on = True  # half-written or corrupt: silence, as dnd.read never reads it as off
+        self.cinny["quiet"] = on
+        for v in self.cinny["views"].values():
+            v.set_is_muted(self.args.mute or on)
 
     def on_cinny_permission(self, _view, request):
         """The other account's Cinny may notify; it gets nothing else."""

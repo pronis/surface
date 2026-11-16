@@ -32,6 +32,7 @@ from hai_surface.config import COCKPIT, Config, ConfigError, token_for
 from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from hai_surface.dbus_notify import dbus_notifications
 from hai_surface.gateway import Gateway
+from hai_surface.handlers import chat as chat_area
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.runs import poll_runs
 from hai_surface.sessionlog import SessionLog
@@ -140,6 +141,9 @@ async def run(config: Config) -> None:
     async def watch_mail() -> None:
         await mailwatch.watch(gateway)
 
+    async def watch_fresh() -> None:
+        await chat_area.watch_fresh(gateway)
+
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
         # desktop; daemon / monitor are its halves alone; off ignores the bus,
@@ -167,7 +171,7 @@ async def run(config: Config) -> None:
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_matrix, watch_inbox,
-                 gateway.watch_gpu, watch_reminders, watch_mail, watch_away]
+                 gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         # Off unless the owner's jarvis.toml says so at startup: a change needs a restart.

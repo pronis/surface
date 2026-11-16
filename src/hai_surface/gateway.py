@@ -256,11 +256,16 @@ class Gateway:
         # Seconds of quiet that end a recording "hey jarvis" started, as text ("4"); ""
         # (the default, so on every box until someone picks) leaves the wake word off.
         self._wake = self._saved_pick(key="wake")
+        # Minutes of quiet after which the live talk gives way to a new one, as text;
+        # "" until the owner picks (chat_area.FRESH_DEFAULT_MIN), "0" off.
+        self._fresh = self._saved_pick(key="fresh")
         # The Talk panel's live thread, saved under this id after every turn
         # (talks.py); a restart starts a fresh talk, the last one stays listed.
         self._talk_id = talks.new_id()
         # The live talk's file metadata (`local_only`, `agent_id`, `source`), kept across saves.
         self._talk_meta: dict = {}
+        # When something was last said in the live talk, or it was opened (monotonic).
+        self._talk_at = time.monotonic()
         # The Inbox (inbox.py): the owner's chosen conversations, kept until handled.
         # One drafting task at a time, since the local model serves one slot;
         # `_inbox_more` is a kick that landed while it was finishing.
@@ -964,6 +969,7 @@ class Gateway:
             logger.exception("chat turn failed")
         finally:
             runs.finish(runs.TALK_TURNS, record, status)
+            self._talk_at = time.monotonic()
             self._turn = None
             await self.emit(self.translator.flag("chat_turn", False))
 

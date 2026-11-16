@@ -96,5 +96,6 @@ voice
 voice.hush
 voice.set
 voice.stt
+fresh.set
 wake.set
 chat.regenerate

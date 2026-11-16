@@ -35,3 +35,4 @@ Two chunks, disjoint files, run in parallel in the main hai-surface checkout (co
 - Drop the pending-approvals count from `managed` (`approvals` has the cards).
 - Each removal reaches: `index.html`, `snapshot.js`, `layout-default.json` (items and `descriptions`), `fixtures/layout-gate.json`, `library.py` `panels`, the panel's `docs/*.md` page, `selftest.py`, tests. The owner's stored layout places none of the removed panels (checked 2026-11-16).
 - Done-check: full gate OK; a screenshot of trust, history and senses with the moved lines.
+- Chunk C landed as hai-surface `a556011` and hai-os `640cf54`; the full gate passed after it. The plan is complete.

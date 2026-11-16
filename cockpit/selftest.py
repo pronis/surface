@@ -4440,6 +4440,45 @@ def main() -> int:
         if missed:
             return fail(missed)
 
+        # The owner's pages are panels wall to wall, each with a long list of its
+        # own: in edit mode the wheel over one must move the page, or the empty
+        # rows below cannot be reached. And the grip shows on the panel under the
+        # pointer even while GridStack's own hover is held by another panel whose
+        # mouseout never came (2026-11-16: only a clicked panel could be resized).
+        talk = cdp.evaluate("""(() => {
+          const t = document.querySelector('[data-surface=talk]');
+          const b = [...t.querySelectorAll('*')].find(e => /auto|scroll/.test(getComputedStyle(e).overflowY));
+          if (!b) return null;
+          const d = document.createElement('div');
+          d.id = 'wheel-filler'; d.style.cssText = 'height:5000px;min-height:5000px;flex:none';
+          b.append(d); window.__talkScroller = b; document.querySelector('main').scrollTop = 0;
+          const r = t.getBoundingClientRect();
+          return {x: r.x + r.width / 2, y: r.y + r.height / 2, overflows: b.scrollHeight > b.clientHeight};
+        })()""")
+        if not talk or not talk["overflows"]:
+            return fail(f"talk has no scroller to fill for the edit-mode wheel check: {talk}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=talk["x"], y=talk["y"],
+                 deltaX=0, deltaY=300)
+        wheeled = until(lambda: cdp.evaluate(
+            "[document.querySelector('main').scrollTop, window.__talkScroller.scrollTop]"),
+            lambda v: v[0] > 0, 3)
+        if not wheeled or wheeled[0] <= 0 or wheeled[1] != 0:
+            return fail(f"the wheel over a panel in edit mode did not scroll the page "
+                        f"(main, panel scrollTop): {wheeled}")
+        cdp.evaluate("document.querySelector('main').scrollTop = 0; null")
+        cdp.evaluate("document.querySelector('[data-surface=ledger]')"
+                     ".dispatchEvent(new MouseEvent('mouseover', {bubbles: true})); null")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=talk["x"], y=talk["y"])
+        grip = until(lambda: cdp.evaluate(
+            "getComputedStyle(document.querySelector('[data-surface=talk] > .ui-resizable-handle'))"
+            ".display"), lambda v: v == "block", 3)
+        if grip != "block":
+            return fail(f"the panel under the pointer shows no resize grip in edit mode: {grip!r}")
+        cdp.evaluate("document.getElementById('wheel-filler').remove();"
+                     " document.querySelector('[data-surface=ledger]')"
+                     ".dispatchEvent(new MouseEvent('mouseout', {bubbles: true})); null")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
+
         # Phase 4: deleting a panel must leave every other one exactly where
         # it was (float:true) — the owner's hard requirement, checked against
         # every other item's own gs-x/gs-y rather than trusted by eye.

@@ -1656,6 +1656,10 @@ body[data-edit] .grid-stack-item {
 }
 body[data-edit] .grid-stack-item:hover { outline-color: var(--accent); }
 body[data-edit] .grid-stack-item:active { cursor: grabbing; }
+/* The resize grip shows on the panel under the pointer. GridStack's own
+   hover tracking holds one panel until a mouseout it can miss, and every
+   other panel then hid its grip until that one was clicked again. */
+body[data-edit] .grid-stack-item:hover > .ui-resizable-handle { display: block; }
 /* Controls sit on the frame they act on, not in a toolbar elsewhere: one "x"
    per panel, top-right, over the outline above. Hidden outside edit mode
    rather than built and torn down on every toggle (edit.js's own comment on

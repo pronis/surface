@@ -246,6 +246,33 @@ def test_the_morning_objective_opens_the_note_and_every_later_write_keeps_it(qui
     assert day.journal_text(note.read_text()) == "Slept well."
 
 
+def test_owner_text_a_sync_dropped_comes_back_on_the_next_read_or_write(quiet_day):
+    """2026-11-16: the other box started the day's note afresh and Obsidian Sync
+    carried its copy over this one, so the objective typed here at 10:16 was gone."""
+    note = quiet_day / "2026-10-07.md"
+    day.save_objective("Ship the objective box.", now=NOW)
+    day.save("Slept well.", now=NOW)
+    # What the other box's morning wrote, synced over this box's note.
+    note.write_text("---\ndescription: x\n---\n\n## Journal\n\n"
+                    "## Morning #llmwritten · 13:34\n\nFrom the other box.\n")
+    assert day.objective(NOW)["text"] == "Ship the objective box."
+    text = note.read_text()
+    assert text == ("---\ndescription: x\n---\n\n## Objective · 21:30\n\nShip the objective box.\n\n"
+                    "## Journal · 21:30\n\nSlept well.\n\n"
+                    "## Morning #llmwritten · 13:34\n\nFrom the other box.\n")
+    # The other box creating the note before this box's is synced in gets it too.
+    note.unlink()
+    day.set_morning("Fresh.", now=NOW)
+    assert day.objective(NOW)["text"] == "Ship the objective box."
+    assert day.journal_text(note.read_text()) == "Slept well."
+    # An edit made elsewhere is the owner's newer text: it is kept, and then kept again.
+    note.write_text(note.read_text().replace("Ship the objective box.", "Edited on the phone."))
+    assert day.objective(NOW)["text"] == "Edited on the phone."
+    note.write_text("## Journal\n")
+    assert day.objective(NOW)["text"] == "Edited on the phone."
+    assert day.read(NOW)["journal"]["text"] == "Slept well."
+
+
 def test_an_objective_typed_below_the_journal_in_obsidian_moves_first(quiet_day):
     note = quiet_day / "2026-10-07.md"
     quiet_day.mkdir()

@@ -70,6 +70,15 @@ EXPUNGED_FLAG = 0x0008
 BULK_HEADERS = ("list-id", "list-unsubscribe", "list-post")
 ROBOT = re.compile(r"\b(?:no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounces?)\b",
                    re.I)
+#: A sending service's trace: its `Return-Path` bounce address or its `Message-ID` domain. With
+#: `Feedback-ID` (set by bulk senders for Gmail's feedback loop) it marked 55 of the 192 messages
+#: the headers above left "direct" in the owner's inboxes, every one a platform, none a person
+#: (2026-11-16). Only the services' own sending domains: a person at Stripe writes from stripe.com.
+SENDING_SERVICE = re.compile(
+    r"[@.](?:amazonses\.com|sendgrid\.net|mailgun\.(?:org|net|info)|mandrillapp\.com|mcsv\.net"
+    r"|rsgsv\.net|mcdlv\.net|sparkpostmail\.com|mtasv\.net|mailjet\.com|sendinblue\.com|brevo\.com"
+    r"|exacttarget\.com|hubspotemail\.net|hs-?mail\.com|mktomail\.com|klaviyomail\.com"
+    r"|customeriomail\.com|intercom-mail\.com)\b|[<\s]bounces?[-+.@]", re.I)
 #: Words in a subject that ask for an answer soon; English and French, the owner's.
 URGENT_WORDS = re.compile(
     r"\b(?:urgent|asap|deadline|overdue|final notice|action required|security alert|"
@@ -511,6 +520,9 @@ def personal(headers) -> int:
         if str(headers.get("auto-submitted", "no")).strip().lower() != "no":
             return 0
         if ROBOT.search(str(headers.get("from", ""))):
+            return 0
+        if headers.get("feedback-id") or SENDING_SERVICE.search(
+                f" {headers.get('return-path', '')} {headers.get('message-id', '')}"):
             return 0
         count = sum(len(headers[h].addresses) for h in ("to", "cc") if headers[h])
     except (ValueError, TypeError, IndexError, AttributeError):

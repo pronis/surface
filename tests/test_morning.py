@@ -146,6 +146,13 @@ def test_personal_is_read_off_the_headers():
     assert score("Precedence: bulk") == 0
     assert score("Auto-Submitted: auto-generated") == 0
     assert morning._message(b"From - x\nFrom: CI <no-reply@example.com>\n\nb\n")["personal"] == 0
+    # A sending service's trace (2026-11-16): ExampleOrg's registration mails read "direct".
+    assert score("Feedback-ID: 1:campaign:esp") == 0
+    assert score("Return-Path: <bounces+123-abc=me@em.sendgrid.net>") == 0
+    assert score("Message-ID: <0102018f.abc@email.amazonses.com>") == 0
+    # A person: their own Return-Path, a webmail Message-ID, an employer that sells mail tools.
+    assert score("Return-Path: <ana@example.com>\nMessage-ID: <CAx1@mail.gmail.com>") == 2
+    assert score("Return-Path: <ana@stripe.com>\nMessage-ID: <x@stripe.com>") == 2
 
 
 def test_urgent_is_the_senders_flag_or_a_hasty_subject():

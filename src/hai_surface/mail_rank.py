@@ -21,7 +21,8 @@ Mail that keeps coming in the same shape (a monthly receipt, a weekly meeting re
 demoted in code: the job remembers each message's `shape` (sender and subject, numbers and
 dates taken out) across runs, from every message it lists, read or not, and a message (not a reply or a forward) whose
 shape it has seen `RECURRING` times before loses `RECUR_PENALTY` points of the model's score;
-so does a confirmation of something the owner did (`CONFIRMATION`: a registration, a booking).
+so does a confirmation of something the owner did (`CONFIRMATION`: a registration, a booking)
+and any mail the headers call automatic (`morning.personal` 0).
 
 How deep the job reads is the Jobs panel's count (`HAI_MAIL_ROWS`: the newest unread messages
 of each inbox, `ROWS` when unset): a one-off run over a few hundred finds what the daily run
@@ -189,13 +190,15 @@ _REPLY = re.compile(r"^\s*(?:re|fwd?|tr|aw|wg)\s*:", re.IGNORECASE)
 
 
 def routine(m: dict, shapes: dict) -> bool:
-    """Whether a message loses `RECUR_PENALTY`: recurring in its shape, or a confirmation;
-    never a reply or a forward, which a person sent."""
+    """Whether a message loses `RECUR_PENALTY`: automatic by its headers (`morning.personal`
+    0: a list, a robot, a sending service), recurring in its shape, or a confirmation; never a
+    reply or a forward, which a person sent."""
     subject = str(m.get("subject", ""))
     if _REPLY.match(subject):
         return False
     keys = (shapes.get(shape(m)) or {}).get("keys") or []
-    return len([k for k in keys if k != key(m)]) >= RECURRING or bool(CONFIRMATION.search(subject))
+    return (m.get("personal") == 0 or len([k for k in keys if k != key(m)]) >= RECURRING
+            or bool(CONFIRMATION.search(subject)))
 
 
 def line(n: int, m: dict) -> str:
@@ -266,7 +269,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
     `{graded, important, unread}`; raises `RankError` when every batch failed."""
     now = now or datetime.now(UTC)
     notes = criteria()
-    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}"
+    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk"
                              .encode()).hexdigest()[:16]
     kept = _load()
     shapes = kept.get("shapes") or {}  # outlives a new version: it is what arrived, not a grade

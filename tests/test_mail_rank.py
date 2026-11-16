@@ -341,3 +341,14 @@ def test_a_registration_confirmation_is_not_important(inbox, model, engine):
                                               "Tue, 10 Nov 2026 07:30:00 +0100")]}]
     mail_rank.grade("tok", now=NOW)
     assert mail_rank.important()["picks"] == []
+
+
+def test_automatic_mail_by_its_headers_is_not_important(inbox, model, engine):
+    sent = {**_imap(50, "Supabase <x@supabase.com>", "Your project is paused",
+                    "Tue, 10 Nov 2026 07:30:00 +0100")}
+    sent["headers"]["feedback-id"] = "1:supabase:esp"
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(52, "Al <al@y.org>", "Hello", "Wed, 11 Nov 2026 07:30:00 +0100"),
+                                        sent]}]
+    mail_rank.grade("tok", now=NOW)
+    assert mail_rank.important()["picks"] == []

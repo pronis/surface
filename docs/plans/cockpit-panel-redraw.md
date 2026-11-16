@@ -18,3 +18,8 @@ Two chunks, disjoint files, run in parallel in the main hai-surface checkout (co
 - The manual coder panel was removed on 2026-11-15 (`1c1a995`); confirm nothing still offers it.
 - Duplicates: list panels that do the same job as another one, with the evidence. Deleting a panel is the owner's call, so the list is reported, not acted on.
 - Done-check: a browser check opens the picker and asserts the headings, the order and that an unplaced panel sits in the last group; seen failing before the change.
+
+## State (2026-11-16)
+
+- Chunk A landed as `967c7ac`, Chunk B as `406c7fa`; the full gate passed after both (`OK: ruff pytest ...`).
+- Open, the owner's call: which duplicate panels to remove or merge. The audit found `operator` the same as `jobs`; `budget` largely inside `trust`; `day` and `dawn` both titled "Today"; partial overlaps in `managed`/`approvals`, `sessions`/`history`, `ingest`/`senses`, and the "Last said" list in both `gateway` and `thread`. Nothing was removed.

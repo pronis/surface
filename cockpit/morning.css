@@ -224,6 +224,18 @@ body[data-phase="dusk"] .dawn {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mail-acct { flex: none; font-size: var(--fs-0); color: var(--dim); opacity: .7; }
+/* Important grouped by person: the sender once, then a short line per mail under it. */
+#mail-list .mail-section { display: flex; align-items: baseline; gap: 8px; margin-right: 21px; }
+.mail-group-toggle {
+  margin-left: auto; padding: 0 6px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: none; color: var(--dim); font-size: var(--fs-0); cursor: pointer;
+}
+.mail-group-toggle::before { content: attr(data-label); }
+.mail-group-toggle[aria-pressed="true"] { color: var(--ink); border-color: rgba(var(--amber), .55); }
+.mail-person { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 0; margin-right: 21px; }
+.mail-count { flex: none; font-size: var(--fs-1); color: var(--dim); }
+.mail-row.in-group { padding: 3px 8px 3px 18px; }
+.mail-row.in-group .mail-subject { color: var(--ink); }
 /* Suggested events (prospects.py): apart from the calendar, each with its answer.
    Neither list scrolls on its own: the panel body scrolls the day and the suggestions as one. */
 .agenda #agenda-list { flex: none; overflow: visible; }

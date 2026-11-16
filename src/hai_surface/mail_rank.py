@@ -50,7 +50,8 @@ ROWS_ENV = "HAI_MAIL_ROWS"
 BATCH = 12
 #: A score at or above this is Important.
 BAR = 7
-#: Important messages the page shows, best first.
+#: Important messages `important()` returns by default; the page asks for all and caps them itself
+#: (`IMPORTANT_ROWS` in cockpit/morning.js: ten mails, or grouped by person, ten senders).
 SHOWN = 10
 #: Picks kept between runs, so a deep one-off run outlives the shallow daily ones.
 KEEP = 40
@@ -354,7 +355,7 @@ def _read_on_server(pick: dict, linked: list[dict], rows: int, unread_keys: set[
 
 def important(shown: int | None = SHOWN) -> dict:
     """The page's Important list, best and newest first (`_rank`): the job's picks still unread now, `shown` at
-    most (None: all, for the morning note's night picks). No model."""
+    most (None: all, for the morning note's night picks and the page, which caps them itself). No model."""
     try:
         kept = _load()
     except RankError as exc:

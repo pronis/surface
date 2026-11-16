@@ -324,7 +324,8 @@ def read_work(gw, client, when=None):
 
 def rank_mail(gw, client):
     # Mail is the owner's and strangers' text: the cockpit alone.
-    return mail_rank.important()
+    # Every pick: the page shows ten mails, or grouped by person, ten senders.
+    return mail_rank.important(shown=None)
 
 
 def save_journal(gw, client, text, base="", section=None, date=None):

@@ -1234,7 +1234,7 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
 async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     """The ranking holds the owner's inbox: no coding agent may read it."""
     asked = []
-    monkeypatch.setattr(mail_rank, "important", lambda *args: asked.append(args) or {"keys": []})
+    monkeypatch.setattr(mail_rank, "important", lambda **kw: asked.append(kw) or {"keys": []})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1247,7 +1247,8 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     assert answer["name"] == ("mail.ranked" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"keys": []}
-        assert asked == [()]
+        # Every pick: the page caps them, at ten mails or ten senders grouped.
+        assert asked == [{"shown": None}]
     else:
         assert "may not send" in answer["value"]["error"]
         assert asked == []

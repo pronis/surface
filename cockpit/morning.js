@@ -148,6 +148,11 @@ const MAIL_TAB_KEY = "hai.mail-tab";
 const DUSK_HOUR = 17;
 const REFRESH_MS = 5 * 60 * 1000;
 const MAIL_ROWS = 14;
+// Important lists this many mails; grouped by person, this many people with all their
+// picks, so four mails from one sender leave room for more senders.
+const IMPORTANT_ROWS = 10;
+// Whether Important is grouped by sender ("1") survives a reload.
+const MAIL_GROUP_KEY = "hai.mail-group";
 // Commits listed per repository in the evening; the rest are counted.
 const DAY_COMMITS = 6;
 const BARS = 128;
@@ -161,6 +166,7 @@ let last = null;
 // mail.ranked's keys and rows: the unread mail the morning job rated Important.
 let important = [];
 let importantRows = [];
+let grouped = stored(MAIL_GROUP_KEY) === "1";
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
 let speaking = false; // the box is talking: the music button is a stop square
@@ -679,36 +685,63 @@ function renderMail(mail) {
     .slice(0, MAIL_ROWS);
   const cut = overnightCutoff();
   const key = (m) => `${m.date}|${m.from}|${m.subject}`;
+  const top = shownImportant();
   // A pick older than the newest rows (a deep run found it) is shown all the same.
   const listed = new Set(rows.map(key));
-  rows.push(...importantRows.filter((p) => !listed.has(key(p))));
+  const picked = new Set(top);
+  rows.push(...importantRows.filter((p) => !listed.has(key(p)) && picked.has(key(p))));
   // The job's picks first, in its order, unless opened since; then, within "since last night" and
   // "earlier", unread before read, then by personal (a person writing to you 2, a
   // group thread 1, a list or robot 0) plus one if urgent: an urgent letter, then a
   // letter or an urgent thread.
-  const rank = (m) => { const i = m.read ? -1 : important.indexOf(key(m)); return i < 0 ? Infinity : i; };
+  // Grouped, a sender's picks sit together at the place of their best one.
+  const firstOf = new Map();
+  top.forEach((k, i) => { if (!firstOf.has(sender(k))) firstOf.set(sender(k), i); });
+  const rank = (m) => {
+    const i = m.read ? -1 : top.indexOf(key(m));
+    return i < 0 ? Infinity : grouped ? firstOf.get(sender(key(m))) * (top.length + 1) + i : i;
+  };
   const fresh = (m) => (m.date && new Date(m.date) >= cut ? 0 : 1);
   const weight = (m) => (m.personal ?? 1) + (m.urgent ? 1 : 0);
   rows.sort((x, y) => (rank(x) === rank(y) ? 0 : rank(x) - rank(y))
     || fresh(x) - fresh(y) || Number(!!x.read) - Number(!!y.read) || weight(y) - weight(x));
   const items = [];
   let section = null;
+  let person = null;
   rows.forEach((m, i) => {
     const isNew = m.date && new Date(m.date) >= cut;
     const label = rank(m) < Infinity ? "Important" : isNew ? "Since last night" : "Earlier";
     if (label !== section) {
       section = label;
-      items.push(node("li", "mail-section", label));
+      const head = node("li", "mail-section", label);
+      if (label === "Important") head.append(groupToggle());
+      items.push(head);
     }
-    const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}`);
+    const inGroup = grouped && label === "Important";
+    if (inGroup && sender(key(m)) !== person) {
+      person = sender(key(m));
+      const count = top.filter((k) => sender(k) === person).length;
+      const who = node("li", "mail-person");
+      who.append(node("b", "mail-from", m.from || "(no sender)"),
+        node("span", "mail-count", count > 1 ? `${count} mails` : ""));
+      items.push(who);
+    }
+    const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}${inGroup ? " in-group" : ""}`);
     li.style.setProperty("--i", String(i));
-    const top = node("div", "mail-top");
-    top.append(node("b", "mail-from", m.from || "(no sender)"), node("time", "mail-when", when(m.date)));
     const acct = node("span", "mail-acct", domain(m.account));
     acct.title = m.account;
-    const bottom = node("div", "mail-bottom");
-    bottom.append(node("span", "mail-subject", m.subject || "(no subject)"), acct);
-    li.append(top, bottom);
+    if (inGroup) {
+      // The sender is the group's heading: each mail is its subject, when and inbox.
+      const line = node("div", "mail-top");
+      line.append(node("span", "mail-subject", m.subject || "(no subject)"), node("time", "mail-when", when(m.date)), acct);
+      li.append(line);
+    } else {
+      const top = node("div", "mail-top");
+      top.append(node("b", "mail-from", m.from || "(no sender)"), node("time", "mail-when", when(m.date)));
+      const bottom = node("div", "mail-bottom");
+      bottom.append(node("span", "mail-subject", m.subject || "(no subject)"), acct);
+      li.append(top, bottom);
+    }
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.onclick = () => openMail(m, li);
@@ -743,6 +776,38 @@ function renderMail(mail) {
         + "account's Synchronization & Storage."
       : "",
   ].filter(Boolean).join(" ");
+}
+
+// A pick's sender, read off its key (`date|from|subject`; a date holds no "|").
+const sender = (k) => k.slice(k.indexOf("|") + 1).split("|")[0];
+
+// The Important keys on screen, best first: IMPORTANT_ROWS mails, or grouped,
+// every pick of the first IMPORTANT_ROWS senders.
+function shownImportant() {
+  if (!grouped) return important.slice(0, IMPORTANT_ROWS);
+  const people = new Set();
+  return important.filter((k) => {
+    if (!people.has(sender(k)) && people.size >= IMPORTANT_ROWS) return false;
+    people.add(sender(k));
+    return true;
+  });
+}
+
+// The Important heading's switch between one row per mail and mails grouped by sender.
+// Its words are drawn from `data-label` by CSS, so the heading's text stays "Important".
+function groupToggle() {
+  const b = node("button", "mail-group-toggle");
+  b.type = "button";
+  b.dataset.label = grouped ? "by person" : "by mail";
+  b.setAttribute("aria-label", grouped ? "Grouped by person: show one row per mail" : "One row per mail: group by person");
+  b.setAttribute("aria-pressed", String(grouped));
+  b.title = grouped ? "Show one row per mail" : "Group the important mail by person";
+  b.onclick = () => {
+    grouped = !grouped;
+    store(MAIL_GROUP_KEY, grouped ? "1" : "0");
+    if (last) renderMail(last.mail);
+  };
+  return b;
 }
 
 /* "Waiting on you": the Inbox's threads nobody has answered yet, one line each

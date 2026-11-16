@@ -6675,6 +6675,37 @@ def main() -> int:
             lambda v: isinstance(v, list) and "Deep Pick" in v, 5)
         if not isinstance(deep, list) or deep[:3] != ["Important", "Deep Pick", "Since last night"]:
             return fail(f"a pick below the newest rows was not listed alone under Important: {deep}")
+        # Important grouped by person (the heading's toggle): every pick of the first ten
+        # senders, each sender once over its mails; ungrouped, ten mails. Three from one
+        # sender among thirteen senders leave room for twelve mails, not ten.
+        grouped = until(lambda: cdp.evaluate(
+            "import('./morning.js').then(async (m) => { const k = (p) => `${p.date}|${p.from}|${p.subject}`;"
+            " const pick = (from, n) => ({date: `2026-09-0${n}T08:00:00+00:00`, from,"
+            "  subject: `about ${n}`, account: 'me@example.com', body: 'x'});"
+            " const picks = [pick('Jo', 1), pick('Di', 2), pick('Jo', 3), pick('Jo', 4),"
+            "  ...[...Array(11)].map((_, i) => pick(`P${i}`, 5))];"
+            " m.mailRanked({keys: picks.map(k), picks});"
+            " const read = () => ({sections: [...document.querySelectorAll('#mail-list .mail-section')]"
+            "   .map((e) => e.textContent),"
+            "  people: [...document.querySelectorAll('#mail-list .mail-person .mail-from')].map((e) => e.textContent),"
+            "  grouped: document.querySelectorAll('#mail-list .mail-row.in-group').length,"
+            "  rows: document.querySelectorAll('#mail-list .mail-row').length});"
+            " const flat = read();"
+            " const t = document.querySelector('#mail-list .mail-group-toggle'); if (!t) return {flat};"
+            " const r = t.getBoundingClientRect();"
+            " const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;"
+            " t.click(); const on = read();"
+            " document.querySelector('#mail-list .mail-group-toggle').click(); const off = read();"
+            " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
+            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit}; })"),
+            lambda v: isinstance(v, dict) and "on" in v, 5)
+        if not isinstance(grouped, dict) or not grouped.get("hit"):
+            return fail(f"the Important heading's group toggle is missing or covered: {grouped}")
+        on, flat, off = grouped["on"], grouped["flat"], grouped["off"]
+        if on["people"][:2] != ["Jo", "Di"] or len(on["people"]) != 10 or on["grouped"] != 12:
+            return fail(f"grouped by person, Important did not list ten senders and their twelve picks: {on}")
+        if on["sections"][:1] != ["Important"] or flat["people"] or flat != off:
+            return fail(f"the toggle changed the heading's text or did not switch back: {grouped}")
         if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
             return fail(f"the ring does not fill its stage, the stage holds a void, the block"
                         f" is off centre, or the handles or the quote overlap: {dawn['fit']}")

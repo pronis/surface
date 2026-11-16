@@ -293,6 +293,13 @@ def test_how_he_chatted_after_midnight_is_the_evening_before(seams):
     assert brief.read("tok", "conduct", now=late)["date"] == f"{NOW:%Y-%m-%d}"
 
 
+def test_how_he_chatted_in_the_morning_is_last_evenings_and_tonight_stays_unwritten(seams):
+    out = brief.read("tok", "conduct", now=NOW)  # 08:00
+    assert out["date"] == f"{NOW - timedelta(days=1):%Y-%m-%d}"
+    assert not (brief.state_dir() / f"{NOW:%Y-%m-%d}.json").exists()
+    assert brief.read("tok", "conduct", now=NOW.replace(hour=17))["date"] == f"{NOW:%Y-%m-%d}"
+
+
 def test_chat_texts_are_forgotten_after_a_week_and_the_rest_stays(seams):
     def day_file(days_ago, entry):
         date = f"{NOW - timedelta(days=days_ago):%Y-%m-%d}"

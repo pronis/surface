@@ -214,7 +214,7 @@ let swap = null;
 const SWAPS = {
   week: { label: "Week", title: "A look back at the last work week", waiting: "Looking back at the week…", what: "The week review" },
   chats: { label: "Needs you", title: "What in yesterday's chats needs you, read by the model on your computers", waiting: "Reading yesterday's chats…", what: "Needs you", none: "No chat since yesterday to read." },
-  conduct: { label: "How you chatted", title: "How you wrote to people today, read by the model on your computers", waiting: "Reading today's chats…", what: "How you chatted", none: "No chat today to read." },
+  conduct: { label: "How you chatted", title: "How you wrote to people, read by the model on your computers: yesterday's before 17:00, today's after", waiting: "Reading the day's chats…", what: "How you chatted", none: "No chat that day to read." },
 };
 const CHAT_PARTS = ["chats", "conduct"];
 // The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`

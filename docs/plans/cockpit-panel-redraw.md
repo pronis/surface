@@ -23,3 +23,15 @@ Two chunks, disjoint files, run in parallel in the main hai-surface checkout (co
 
 - Chunk A landed as `967c7ac`, Chunk B as `406c7fa`; the full gate passed after both (`OK: ruff pytest ...`).
 - Open, the owner's call: which duplicate panels to remove or merge. The audit found `operator` the same as `jobs`; `budget` largely inside `trust`; `day` and `dawn` both titled "Today"; partial overlaps in `managed`/`approvals`, `sessions`/`history`, `ingest`/`senses`, and the "Last said" list in both `gateway` and `thread`. Nothing was removed.
+
+## Chunk C: act on the duplicate audit (owner agreed 2026-11-16, same subagent as B)
+
+- Remove `operator` (the jobs panel already shows each job's last run, switch and gates).
+- Move `budget`'s local/cloud token split into `trust`, then remove `budget`.
+- Retitle `day` to "Time spent".
+- Drop the "Last said" list from `gateway` (`thread` keeps it).
+- Fold `sessions` into a header line on `history`, then remove `sessions`.
+- Merge `ingest` into `senses` as a counts line above the table, then remove `ingest`.
+- Drop the pending-approvals count from `managed` (`approvals` has the cards).
+- Each removal reaches: `index.html`, `snapshot.js`, `layout-default.json` (items and `descriptions`), `fixtures/layout-gate.json`, `library.py` `panels`, the panel's `docs/*.md` page, `selftest.py`, tests. The owner's stored layout places none of the removed panels (checked 2026-11-16).
+- Done-check: full gate OK; a screenshot of trust, history and senses with the moved lines.

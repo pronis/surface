@@ -422,7 +422,9 @@ try {
     <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
   </section>
   <section class="panel" data-surface="senses" data-category="Memory and input">
-    <h2>Senses <span id="senses-count" class="count">0</span></h2>
+    <h2>Senses <span id="senses-count" class="count">0</span>
+      <button type="button" id="senses-drops" class="count stream-sort" aria-pressed="false" hidden
+              title="Show or hide the events the lane dropped"></button></h2>
     <!-- The whole queue counted, from the snapshot (snapshot.js); the table is each decision. -->
     <div id="board-senses" class="snap-line" hidden></div>
     <table class="senses">

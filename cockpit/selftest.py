@@ -93,6 +93,15 @@ FRAMES = [
                               "taint": "EXTERNAL", "action": "react", "score": 0.72,
                               "threshold": 0.5, "spike": False,
                               "reason": "battery below 15% while a run is in flight"}),
+    # A drop (hidden until asked) and a repeat of the react (folded into its row).
+    ("sense_triage_decided", {"channel": "senses", "source": "activitywatch", "kind": "window",
+                              "taint": "TRUSTED", "action": "drop", "score": 0.05,
+                              "threshold": 0.3, "spike": False,
+                              "reason": "activitywatch/window scored 0.05, under 0.30"}),
+    ("sense_triage_decided", {"channel": "senses", "source": "dbus-notify", "kind": "toast",
+                              "taint": "EXTERNAL", "action": "react", "score": 0.72,
+                              "threshold": 0.5, "spike": False,
+                              "reason": "battery below 15% while a run is in flight"}),
     # Spec 1's a2ui.panel channel, first fed a research-note shape: R3 (research
     # operator) is not built yet, so this stands in for its formatter, built to
     # the note shape Spec 5 already commits to — cited claims, unverifiable ones
@@ -2415,6 +2424,7 @@ SUMMARY = """(() => {
     approvalMessages: [...document.querySelectorAll('.approval .message')].map(m => m.textContent),
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
       [...tr.children].map(td => td.textContent)),
+    sensesDrops: document.getElementById('senses-drops').textContent,
     panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
       headings: [...p.querySelectorAll('.a2ui-heading')].map(h => h.textContent),
       claims: [...p.querySelectorAll('.a2ui-claim')].map(c => ({
@@ -3276,6 +3286,14 @@ def main() -> int:
         problems = check_render(before) + check_page_valid(before) + cdp.errors
         if problems:
             return fail("; ".join(problems), before)
+        # The drops button shows the hidden drop row, and a second press hides it again.
+        drops = cdp.evaluate("""(() => { const b = document.getElementById('senses-drops');
+          const rows = () => [...document.querySelectorAll('#senses-body tr')].map(
+            tr => tr.children[3].textContent);
+          b.click(); const shown = [rows(), b.textContent];
+          b.click(); return [shown, [rows(), b.textContent]]; })()""")
+        if drops != [[["react ×2", "drop"], "hide drops"], [["react ×2"], "1 dropped"]]:
+            return fail(f"senses drops toggle wrong: {drops}")
         unplaced = cdp.evaluate("window.__preLayoutVisible")
         if unplaced is None or unplaced:
             return fail(f"panels painted before the layout placed them: {unplaced}")
@@ -10172,7 +10190,7 @@ def main() -> int:
         print(f"ok compose   sent, streamed reply rendered: {chatted['transcript'][1]['text']!r}")
         print(f"ok approvals 2 pending, Approve clicked -> POST {posted[0]}, 1 left")
         print(f"ok notices   {notice_line}")
-        print(f"ok senses    {len(before['senses'])} row, source/kind/urgency/decision/reason")
+        print(f"ok senses    {len(before['senses'])} row, drop hidden behind its button, repeat folded ×2")
         print(f"ok panels    {len(before['panels'])} a2ui.panel, research-note shape, "
               f"UNVERIFIED claim flagged")
         print(f"ok page      valid page rendered + round-tripped unchanged, then rewritten "
@@ -10266,9 +10284,11 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"errored run not marked in the ledger: {s['ledger']}")
     if s["totals"] != ["18,422", "$0.0143"]:
         bad.append(f"ledger totals wrong: {s['totals']}")
-    if s["senses"] != [["dbus-notify", "toast", "0.72", "react",
+    if s["senses"] != [["dbus-notify", "toast", "0.72", "react ×2",
                         "battery below 15% while a run is in flight"]]:
-        bad.append(f"senses feed wrong: {s['senses']}")
+        bad.append(f"senses feed wrong (drop hidden, repeat folded): {s['senses']}")
+    if s["sensesDrops"] != "1 dropped":
+        bad.append(f"senses drops button wrong: {s['sensesDrops']!r}")
     if not s["panels"]:
         bad.append("no a2ui panel rendered")
     else:

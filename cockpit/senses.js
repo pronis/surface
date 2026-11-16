@@ -4,27 +4,45 @@ import { el, MAX_SENSES, model, node } from "./model.js";
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
+// Drops are most of the feed and need nothing from the owner: hidden until asked.
+let showDrops = false;
+
 export function renderSenses() {
   el.senses.replaceChildren();
-  el.sensesCount.textContent = model.senses.length;
-  for (const row of model.senses) {
+  const dropped = model.senses.filter((r) => r.decision === "drop");
+  const rows = showDrops ? model.senses : model.senses.filter((r) => r.decision !== "drop");
+  el.sensesCount.textContent = rows.length;
+  el.sensesDrops.hidden = dropped.length === 0;
+  el.sensesDrops.setAttribute("aria-pressed", String(showDrops));
+  el.sensesDrops.textContent = showDrops ? "hide drops"
+    : `${dropped.reduce((n, r) => n + r.n, 0)} dropped`;
+  for (const row of rows) {
     const tr = node("tr", "decision-" + (row.decision || "unknown"));
+    tr.title = `${row.n} time${row.n === 1 ? "" : "s"}, last at ${row.at}`;
     tr.append(
       node("td", null, row.source ?? "—"),
       node("td", null, row.kind ?? "—"),
       node("td", null, typeof row.urgency === "number" ? row.urgency.toFixed(2) : "—"),
-      node("td", "decision", row.decision ?? "—"),
+      node("td", "decision", (row.decision ?? "—") + (row.n > 1 ? ` ×${row.n}` : "")),
       node("td", "reason", row.reason ?? ""),
     );
     el.senses.append(tr);
   }
 }
 
+el.sensesDrops.addEventListener("click", () => { showDrops = !showDrops; renderSenses(); });
+
 export function senseMessage(value) {
   // Only in this table: the owner keeps senses out of the Activity stream.
+  // A repeat of the same source, kind and decision folds into its row, which
+  // moves to the top with the latest score and reason.
+  const key = (r) => `${r.source}\u0000${r.kind}\u0000${r.decision}`;
+  const i = model.senses.findIndex((r) => key(r) === key(value));
+  const n = i < 0 ? 1 : model.senses.splice(i, 1)[0].n + 1;
   model.senses.unshift({
     source: value.source, kind: value.kind, urgency: value.urgency,
-    decision: value.decision, reason: value.reason,
+    decision: value.decision, reason: value.reason, n,
+    at: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
   });
   model.senses.length = Math.min(model.senses.length, MAX_SENSES);
   renderSenses();

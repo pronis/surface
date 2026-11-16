@@ -23,6 +23,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   approvalNotices: $("approval-notices"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
   avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
+  sensesDrops: $("senses-drops"),
   panels: $("panels"), panelsCount: $("panels-count"),
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),

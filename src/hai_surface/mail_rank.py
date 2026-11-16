@@ -20,7 +20,8 @@ grades everything again on the next run.
 Mail that keeps coming in the same shape (a monthly receipt, a weekly meeting reminder) is
 demoted in code: the job remembers each message's `shape` (sender and subject, numbers and
 dates taken out) across runs, from every message it lists, read or not, and a message (not a reply or a forward) whose
-shape it has seen `RECURRING` times before loses `RECUR_PENALTY` points of the model's score.
+shape it has seen `RECURRING` times before loses `RECUR_PENALTY` points of the model's score;
+so does a confirmation of something the owner did (`CONFIRMATION`: a registration, a booking).
 
 How deep the job reads is the Jobs panel's count (`HAI_MAIL_ROWS`: the newest unread messages
 of each inbox, `ROWS` when unset): a one-off run over a few hundred finds what the daily run
@@ -171,15 +172,30 @@ def _remember(shapes: dict, messages: list[dict], now: datetime) -> dict:
             if now - datetime.fromisoformat(e["seen"]) < timedelta(days=SHAPE_DAYS)}
 
 
+#: A confirmation of something the owner just did tells them nothing new; it takes the same
+#: demotion as recurring mail. ExampleOrg's "Registration confirmed for ..." rated 8-9 as direct,
+#: the note's "automatic mail is never important" line notwithstanding (2026-11-16).
+# shortcut: English, French and Dutch phrasings only; add one when a confirmation tops the page.
+CONFIRMATION = re.compile(
+    r"\b(?:registration|booking|reservation|order|subscription|signup|sign-up|rsvp|attendance)"
+    r"\s+(?:is\s+)?confirm|\bconfirm(?:ation|ed)?\b.{0,20}\b(?:registration|booking|reservation|order"
+    r"|subscription|signup|rsvp|attendance)|\byou'?re (?:in|registered|going)\b|\byour ticket"
+    r"|\binscription\s+(?:est\s+)?confirm|\bconfirmation\b.{0,25}\b(?:inscription|r[ée]servation"
+    r"|commande)|\br[ée]servation\s+confirm|\bcommande\s+confirm|\bbevestiging\b|\bbevestigd\b",
+    re.IGNORECASE)
+
 #: A reply or a forward is a conversation going on, never a recurring mail.
 _REPLY = re.compile(r"^\s*(?:re|fwd?|tr|aw|wg)\s*:", re.IGNORECASE)
 
 
-def recurring(m: dict, shapes: dict) -> bool:
-    if _REPLY.match(str(m.get("subject", ""))):
+def routine(m: dict, shapes: dict) -> bool:
+    """Whether a message loses `RECUR_PENALTY`: recurring in its shape, or a confirmation;
+    never a reply or a forward, which a person sent."""
+    subject = str(m.get("subject", ""))
+    if _REPLY.match(subject):
         return False
     keys = (shapes.get(shape(m)) or {}).get("keys") or []
-    return len([k for k in keys if k != key(m)]) >= RECURRING
+    return len([k for k in keys if k != key(m)]) >= RECURRING or bool(CONFIRMATION.search(subject))
 
 
 def line(n: int, m: dict) -> str:
@@ -250,7 +266,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
     `{graded, important, unread}`; raises `RankError` when every batch failed."""
     now = now or datetime.now(UTC)
     notes = criteria()
-    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}"
+    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}"
                              .encode()).hexdigest()[:16]
     kept = _load()
     shapes = kept.get("shapes") or {}  # outlives a new version: it is what arrived, not a grade
@@ -289,7 +305,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
         graded += len(got)
         for i, points in got.items():
             m = batch[i]
-            if recurring(m, shapes):
+            if routine(m, shapes):
                 points = max(0, points - RECUR_PENALTY)
             scores[key(m)] = points
             if points >= BAR:

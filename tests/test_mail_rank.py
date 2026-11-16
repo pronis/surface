@@ -314,6 +314,30 @@ def test_mail_seen_twice_before_in_the_same_shape_is_not_important(inbox, model,
 def test_a_thread_of_replies_is_a_conversation_not_recurring_mail():
     thread = [{"from": "Jo", "subject": "Re: Contract", "date": f"2026-11-0{d}"} for d in (1, 2, 3)]
     shapes = mail_rank._remember({}, thread, NOW)
-    assert not mail_rank.recurring(thread[2], shapes)
+    assert not mail_rank.routine(thread[2], shapes)
     bills = [{"from": "Undo", "subject": f"Facture {n}", "date": f"2026-0{n}-01"} for n in (7, 8, 9)]
-    assert mail_rank.recurring(bills[2], mail_rank._remember({}, bills, NOW))
+    assert mail_rank.routine(bills[2], mail_rank._remember({}, bills, NOW))
+    sent = {"from": "Jo", "subject": "Fwd: Confirmation of Registration – Closing Event", "date": "x"}
+    assert not mail_rank.routine(sent, {})
+
+
+@pytest.mark.parametrize("subject, routine", [
+    ("Registration confirmed for ExampleOrg demonstration in front of ExampleCo", True),
+    ("Confirmation de votre inscription", True),
+    ("Your booking is confirmed", True),
+    ("You're registered: Brussels AI meetup", True),
+    ("Bevestiging van je reservatie", True),
+    ("Can you confirm the contract by Friday?", False),
+    ("Clé du propriétaire", False),
+])
+def test_a_confirmation_subject_is_told_from_a_question(subject, routine):
+    assert bool(mail_rank.CONFIRMATION.search(subject)) is routine
+
+
+def test_a_registration_confirmation_is_not_important(inbox, model, engine):
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(52, "Al <al@y.org>", "Hello", "Wed, 11 Nov 2026 07:30:00 +0100"),
+                                        _imap(50, "ExampleOrg <p@y.org>", "Registration confirmed for the march",
+                                              "Tue, 10 Nov 2026 07:30:00 +0100")]}]
+    mail_rank.grade("tok", now=NOW)
+    assert mail_rank.important()["picks"] == []

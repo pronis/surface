@@ -418,3 +418,15 @@ def test_the_blueprint_points_only_at_pages_the_library_has():
     docs_dir = Path(__file__).parents[2] / "docs"
     missing = sorted(p for p in entries.values() if not (docs_dir / p).is_file())
     assert missing == [], f"blueprint doc paths that are not files: {missing}"
+
+
+def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):
+    why = tmp_path / "WHY.md"
+    monkeypatch.setenv("HAI_BRIEF_WHY", str(why))
+    assert "why" not in entries(library.index(), library.INSTRUCTIONS), "absent: left out"
+    why.write_text("# Why\n\nMoney first.\n", encoding="utf-8")
+    assert "why" in entries(library.index(), library.INSTRUCTIONS)
+    assert library.read("why")["text"] == "# Why\n\nMoney first.\n"
+    saved = library.write("why", "# Why\n\nHealth first.\n")
+    assert why.read_text() == "# Why\n\nHealth first.\n"
+    assert saved["commit"] is None and saved["not_committed"] == ""

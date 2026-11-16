@@ -214,8 +214,18 @@ def _uri(vault: Path, relative: str) -> str:
     return f"obsidian://open?vault={quote(vault.name)}&file={quote(relative)}"
 
 
+#: The owner's statement of what the work is for and in what order (batman's `WHY.md`),
+#: read by the morning direction and the week review, opened from the links row.
+WHY_ENV = "HAI_BRIEF_WHY"
+DEFAULT_WHY = "~/.claude/WHY.md"
+
+
+def why_path() -> Path:
+    return Path(os.environ.get(WHY_ENV) or DEFAULT_WHY).expanduser()
+
+
 def links() -> list[dict]:
-    """The row under the clock: Sources, Focus point, then the owner's own; the drawer's
+    """The row under the clock: Sources, WHY.md, Focus point, then the owner's own; the drawer's
     tabs have their own buttons beside the clock."""
     vault = notes.root()
     out = []
@@ -231,6 +241,9 @@ def links() -> list[dict]:
         # The notes steering the jobs open in the cockpit's library, where they save.
         if (where / "Profile").is_dir():
             out.append({"label": "Sources", "library": "instructions"})
+    if why_path().is_file():
+        # Opens in the cockpit's library, where it saves (library.py `why`).
+        out.append({"label": "WHY.md", "doc": "why"})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):

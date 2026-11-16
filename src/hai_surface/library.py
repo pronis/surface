@@ -99,6 +99,9 @@ MANIFEST: tuple[Entry, ...] = (
           "machine/alignment/proposals/SOUL.md", INSTRUCTIONS, _SELF, soul.MAX_CHARS),
     Entry("user", "USER.md", "Who the box is working for",
           "machine/alignment/proposals/USER.md", INSTRUCTIONS, _SELF, USER_MAX_CHARS),
+    # Outside the composition root (batman's file): `path_of` asks `prospects.why_path()`.
+    Entry("why", "WHY.md", "What the work is for, in order — the morning and the week read it",
+          "", INSTRUCTIONS, _SELF),
     # Outside the composition root: `path_of` asks `facts.path()` for it.
     Entry("facts", "Remembered facts", "What the agent remembers — recalled into every prompt",
           "", INSTRUCTIONS, _SELF, kind="text"),
@@ -244,6 +247,8 @@ def root() -> Path:
 def path_of(entry: Entry) -> Path:
     if entry.prospect:
         return prospects.folder() / entry.relative
+    if entry.id == "why":
+        return prospects.why_path()
     return facts.path() if entry.id == "facts" else root() / entry.relative
 
 
@@ -394,8 +399,8 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
     result = read(entry.id)
     if entry.max_chars:
         result["personas"] = soul.compose()  # lands in ~/.openjarvis, outside any repo
-    if entry.prospect:
-        # The vault is the owner's, synced by Obsidian rather than git.
+    if entry.prospect or entry.id == "why":
+        # The vault is the owner's, synced by Obsidian rather than git; WHY.md is in no repo.
         return {**result, "commit": None, "not_committed": ""}
     return {**result, **commit_saved([target], entry.title)}
 

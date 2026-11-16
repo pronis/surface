@@ -4,7 +4,8 @@ Each workday's note (every ISO weekday not in `HAI_WEEKEND_DAYS`) is read whole,
 front matter: what the owner wrote, the morning direction, the day's facts and the evening
 reflection. One short model call per day boils a note down, then one call writes the week
 (`stages.Pipeline`), on the model the Morning picker names, through `brief.chat`, like the
-dawn text that already reads the same notes. The week is told as its threads, never as
+dawn text that already reads the same notes. The owner's `WHY.md` is passed as written, so
+the week is measured against what the work is for. The week is told as its threads, never as
 a walk through the days: an answer naming two weekdays or more is asked for once more.
 
 The week is the current one on a weekend day and the one before on a workday, so it is
@@ -19,7 +20,7 @@ import re
 import threading
 from datetime import date, datetime, timedelta
 
-from hai_surface import brief, day, stages
+from hai_surface import brief, day, prospects, stages
 
 #: A long day's note is cut here: five of them still fit a small model's context once boiled down.
 MAX_NOTE_CHARS = 12000
@@ -30,12 +31,14 @@ DAY_SYSTEM = (
     "day felt, in the owner's own words where the note has them. Use only the note."
 )
 WEEK_SYSTEM = (
-    "You write the owner a look back at the work week from the notes given, one per day: "
+    "You write the owner a look back at the work week from the notes given, one per day, "
+    "and the owner's WHY when given: what the work is for and in what order. "
     "5 to 8 short sentences addressed to 'you', each on its own line. Read the week as one "
     "span, never day by day: no sentence is about a single day, and no weekday or date is "
     "named. Group what the notes share into the week's few threads: what the week was "
     "about, what moved across it and what kept coming back unfinished, then one pattern "
-    "across the days (energy, focus, where the time went). A number is a total for the "
+    "across the days (energy, focus, where the time went), measured against the WHY's "
+    "order when it is given: whether the time went where the WHY ranks first. A number is a total for the "
     "week or left out, never one day's figure. End with at most one thing the next week "
     "could hold, offered as 'you could', never an order: no 'should', 'must' or 'begin by'. "
     "Each sentence starts with a capital letter and ends with a full stop. Use only the "
@@ -83,6 +86,13 @@ def notes(start: date) -> dict[str, str]:
     return found
 
 
+def _why() -> str:
+    try:
+        return prospects.why_path().read_text(encoding="utf-8", errors="replace")[:MAX_NOTE_CHARS]
+    except OSError:
+        return ""
+
+
 def is_recap(text: str) -> bool:
     return len(set(_WEEKDAY.findall(text))) >= RECAP_DAYS
 
@@ -107,16 +117,18 @@ def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
         final = WEEK_SYSTEM + (f" No note was written on {', '.join(out['missing'])}."
                                if out["missing"] else "")
         stage = stages.Stage("day", lambda _: days, DAY_SYSTEM, label="day")
+        # Short and the owner's own ranking: passed as written, like the morning's.
+        why = stages.Stage("why", lambda _: _why())
 
         def ask(system: str, user: str) -> str:
             return brief.chat(token, system, user)
 
         try:
-            text, kept = stages.run(stages.Pipeline(final=final, stages=(stage,)), now, ask, kept)
+            text, kept = stages.run(stages.Pipeline(final=final, stages=(why, stage)), now, ask, kept)
             if is_recap(text):
                 # The day notes are kept, so only the final call runs again.
                 text, kept = stages.run(stages.Pipeline(final=final + RECAP_RETRY,
-                                                        stages=(stage,)), now, ask, kept)
+                                                        stages=(why, stage)), now, ask, kept)
             text = brief.SENTENCE_END.sub("\n", brief._clean(text, "\n"))
         except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt
             return {**out, "error": f"the model did not answer ({type(exc).__name__})"}

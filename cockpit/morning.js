@@ -955,9 +955,21 @@ function libraryLink(l) {
 
 // A link naming a drawer tab opens the prospecting drawer there (prospects.js).
 
+// A link naming a library file (`doc`) opens that file in the reader, where it saves (library.js).
+function docLink(l) {
+  const a = node("a", "dawn-link", l.label);
+  a.href = "#";
+  a.onclick = (e) => {
+    e.preventDefault();
+    document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: l.doc, title: l.label } }));
+  };
+  return a;
+}
+
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
+  nav.replaceChildren(...(links || []).map((l) => l.doc ? docLink(l)
+    : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
   nav.hidden = !nav.childElementCount;
 }
 

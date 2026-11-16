@@ -40,12 +40,15 @@ def test_the_week_is_the_last_one_over():
     assert [d.day for d in week.workdays(date(2026, 11, 9))] == [9, 10, 11, 12, 13]
 
 
-def test_reads_each_note_whole_and_names_the_missing_days(seams):
+def test_reads_each_note_whole_and_names_the_missing_days(seams, monkeypatch):
     journal, calls = seams
     for d in (9, 11, 13):
         (journal / f"2026-11-{d:02d}.md").write_text(
             f"---\ntags: [journal]\n---\nWrote on the {d}th.\n\n## Reflection #llmwritten\n"
             f"The day {d} went well.\n", encoding="utf-8")
+    why = journal.parent / "WHY.md"
+    why.write_text("Money first.\n", encoding="utf-8")
+    monkeypatch.setenv("HAI_BRIEF_WHY", str(why))
     # A weekend note is not part of the work week.
     (journal / "2026-11-14.md").write_text("SATURDAY TEXT\n", encoding="utf-8")
 
@@ -60,6 +63,7 @@ def test_reads_each_note_whole_and_names_the_missing_days(seams):
     assert all("tags:" not in c["user"] and "SATURDAY" not in c["user"] for c in calls)
     final = calls[-1]
     assert final["system"].startswith(week.WEEK_SYSTEM)
+    assert '<data name="why">\nMoney first.\n</data>' in final["user"], "WHY.md as written"
     assert "No note was written on Tuesday 10 November, Thursday 12 November." in final["system"]
 
     # Kept: a second ask, from the job or the page, asks the model nothing.

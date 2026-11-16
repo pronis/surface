@@ -64,6 +64,7 @@ from hai_surface import (
     llm,
     matrix_notify,
     morning,
+    prospects,
     stages,
 )
 
@@ -73,9 +74,7 @@ FILES_ENV = "HAI_BRIEF_FILES"
 #: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
 WEEKEND_ENV = "HAI_WEEKEND_DAYS"
 DEFAULT_WEEKEND = "6,7"
-#: The owner's statement of what the work is for and in what order (batman's `WHY.md`).
-WHY_ENV = "HAI_BRIEF_WHY"
-DEFAULT_WHY = "~/.claude/WHY.md"
+WHY_ENV = prospects.WHY_ENV
 #: Headings of the listed files' sections the morning never reads, comma-separated.
 SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
 DEFAULT_SKIP = "Backlog"
@@ -405,9 +404,8 @@ def _is_priority(heading: str) -> bool:
 def _why(now: datetime) -> str:
     """The owner's WHY.md as written: what the work is for, ranked. Focus point is a task
     list; the morning read its Priority bullets as the ranking (2026-11-13)."""
-    path = Path(os.environ.get(WHY_ENV) or DEFAULT_WHY).expanduser()
     try:
-        return path.read_text(encoding="utf-8", errors="replace")[:MAX_STAGE_CHARS]
+        return prospects.why_path().read_text(encoding="utf-8", errors="replace")[:MAX_STAGE_CHARS]
     except OSError:
         return ""
 

@@ -99,6 +99,13 @@ def speaking_gateway(tmp_path, monkeypatch, **config) -> tuple[Gateway, Path]:
     return gateway, log
 
 
+async def drop_prewarmed(gateway: Gateway) -> None:
+    """Close the synthesizer a turn started with `say()` stubbed out: nothing adopted
+    it, and a child left waiting on its stdin holds the event loop open at teardown."""
+    await speech_area._voice_out(gateway)
+    await speech_area._drop_speaker(gateway)
+
+
 def watcher(gateway: Gateway) -> _Client:
     """An attached body, so what the room is told can be read back."""
     client = _Client()
@@ -134,6 +141,45 @@ async def test_a_finished_reply_is_said_out_loud(tmp_path, monkeypatch):
     spoken = await until(lambda: said(log))
     # The whole reply, assembled from its chunks — not one line per token.
     assert spoken == [{"text": "hi there"}]
+    await speech_area._drop_speaker(gateway)
+
+
+async def test_the_synthesizer_loads_while_the_model_is_still_thinking(tmp_path, monkeypatch):
+    """Started when the chat starts, not on the reply's first sentence, so Kokoro's
+    load overlaps the model's wait instead of adding to it."""
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    thinking = asyncio.Event()
+
+    async def slow_model(request: dict, **_):
+        yield chunk("chatcmpl-abc")
+        await thinking.wait()
+        yield chunk("chatcmpl-abc", content="hi there")
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway._chat = slow_model
+    turn = asyncio.create_task(gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]}))
+    task = await until(lambda: gateway._speaker_task)
+    await until(task.done)
+    assert said(log) == []
+
+    thinking.set()
+    await turn
+    assert await until(lambda: said(log)) == [{"text": "hi there"}]
+    assert gateway._speaker is task.result()
+    await speech_area._drop_speaker(gateway)
+
+
+async def test_a_spoken_question_starts_the_synthesizer_before_any_reply(tmp_path, monkeypatch):
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    monkeypatch.setenv("HAI_VOICE_STREAM", shlex.join(SILENT_STREAM))
+    recorder = _Client()
+    await speech_area.voice_chunk(gateway, connection=None, client=recorder,
+                                  message={"type": "voice", "rate": 16000,
+                                           "chunk": base64.b64encode(tone()).decode()})
+
+    assert gateway._speaker_task is not None
+    assert await speech_area._voice_out(gateway) is gateway._speaker_task.result()
+    await speech_area._stop_voice(gateway, recorder)
     await speech_area._drop_speaker(gateway)
 
 
@@ -381,6 +427,7 @@ async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, m
     waiters[1].set_result(False)
     waiters[2].set_result(False)
     await asyncio.wait_for(task, 2.0)
+    await drop_prewarmed(gateway)
 
 
 async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
@@ -415,6 +462,7 @@ async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monk
 
     await asyncio.wait_for(task, 2.0)
     assert calls == ["First. ", "Second. "]
+    await drop_prewarmed(gateway)
 
 
 # -- _SentenceSplitter -------------------------------------------------------

@@ -97,6 +97,8 @@ async def voice_chunk(
         # transcript, because a reply that keeps going until the sentence
         # interrupting it has been decoded is not an interruption.
         await hush(gw)
+        # A spoken question is a chat starting: the voice loads while the owner talks.
+        prewarm(gw)
         utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
         utt.live = await _take_live(gw)
         if utt.live is not None:
@@ -307,6 +309,17 @@ async def hush(gw) -> None:
         await _drop_speaker(gw)
 
 
+def prewarm(gw) -> None:
+    """Start loading the synthesizer now, when a chat starts, so the reply's first
+    sentence does not wait seconds for Kokoro to load. `_voice_out` adopts the task."""
+    if (not gw.config.speak or gw._voice == "off"
+            or gw._speaker is not None or gw._speaker_task is not None):
+        return
+    gw._speaker_task = asyncio.create_task(voice.Speaker.start())
+    # Read here so a start no reply awaits is not logged as never retrieved; `_voice_out` still sees it.
+    gw._speaker_task.add_done_callback(lambda task: task.cancelled() or task.exception())
+
+
 async def _voice_out(gw) -> voice.Speaker | None:
     """The speaking process, started once and shared by every later reply."""
     if gw._speaker is not None:
@@ -367,6 +380,7 @@ async def _speak_turn(
     the thing worth avoiding here, or the orb would strobe between every
     sentence.
     """
+    prewarm(gw)
     started = False
     interrupted = False
     in_flight: deque[asyncio.Future[bool]] = deque()

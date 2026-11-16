@@ -3,8 +3,10 @@ what needs the owner) and `conduct` (how he chatted today)."""
 
 from __future__ import annotations
 
+import fcntl
 import json
 import stat
+import threading
 from datetime import datetime, timedelta
 
 import pytest
@@ -330,3 +332,22 @@ def test_the_owner_sets_how_many_chats_are_read(seams, tmp_path):
     assert brief.chat_count() == 1  # a refused count leaves the kept one
     switch(tmp_path, {"chats": "on", "chat_count": "nonsense"})
     assert brief.chat_count() == brief.CHATS_ROOMS
+
+
+def test_a_reading_another_process_is_writing_waits_and_takes_its_text(seams):
+    # The page pressed Needs you while the morning-brief job read the same chats: both ran
+    # the whole pipeline on the model (2026-11-16, every request twice in the ledger).
+    thread("whatsapp", ROOM_A, at(11))
+    out: list[dict] = []
+    held = brief.state_dir() / ".chats.generating"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    with open(held, "w") as other:  # stands in for the job's process
+        fcntl.flock(other, fcntl.LOCK_EX)
+        reader = threading.Thread(target=lambda: out.append(brief.read("tok", "chats", now=NOW)))
+        reader.start()
+        reader.join(0.5)
+        assert reader.is_alive()  # waiting, not reading the chats a second time
+        brief._store(f"{NOW:%Y-%m-%d}", "chats", "the job's text")
+    reader.join(5)
+    assert out[0]["text"] == "the job's text" and out[0]["cached"] is True
+    assert seams.chat_calls == [] and seams.history_rooms == []

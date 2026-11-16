@@ -108,7 +108,7 @@ def test_a_failure_is_one_plain_line_and_is_not_cached(box, monkeypatch, tmp_pat
     assert out["error"] == "the local model did not answer (ConnectionError)"
     assert "private plans" not in json.dumps(out) and "text" not in out
     assert out["quote"]
-    assert not brief.state_dir().exists()
+    assert not list(brief.state_dir().glob("*.json"))  # nothing cached, only the lock file
     monkeypatch.setattr(brief, "chat", lambda *a: "  \n ")
     assert brief.read("tok", "dawn", now=NOW)["error"] == "the local model returned no text"
 

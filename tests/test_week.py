@@ -87,3 +87,30 @@ def test_a_model_failure_is_one_line_and_never_kept(seams, monkeypatch):
     out = week.read("token", now=SUNDAY)
     assert out["error"] == "the model did not answer (TimeoutError)"
     assert "week" not in brief.cached("week-2026-11-09")
+
+
+def test_a_day_by_day_answer_is_asked_once_more_as_the_week(seams, monkeypatch):
+    journal, _ = seams
+    for d in (9, 10):
+        (journal / f"2026-11-{d:02d}.md").write_text(f"Day {d}.\n", encoding="utf-8")
+    calls: list[str] = []
+
+    def chat(token, system, user, local_only=False):
+        calls.append(system)
+        if system.startswith(week.DAY_SYSTEM):
+            return "A day of work."
+        if week.RECAP_RETRY in system:
+            return "The week went to the launch. You could rest now."
+        return "On Monday you built it. On Tuesday you shipped it."
+
+    monkeypatch.setattr(brief, "chat", chat)
+    out = week.read("token", now=SUNDAY)
+
+    assert out["text"] == "The week went to the launch.\nYou could rest now."
+    # Two day notes, the recap, the retry: the day notes are not asked again.
+    assert len(calls) == 4 and sum(c.startswith(week.DAY_SYSTEM) for c in calls) == 2
+
+
+def test_one_weekday_named_is_not_a_recap():
+    assert not week.is_recap("You kept Friday for review. You could do it again.")
+    assert week.is_recap("Mondays went to mail, Thursday to the cockpit.")

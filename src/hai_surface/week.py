@@ -4,7 +4,8 @@ Each workday's note (every ISO weekday not in `HAI_WEEKEND_DAYS`) is read whole,
 front matter: what the owner wrote, the morning direction, the day's facts and the evening
 reflection. One short model call per day boils a note down, then one call writes the week
 (`stages.Pipeline`), on the model the Morning picker names, through `brief.chat`, like the
-dawn text that already reads the same notes.
+dawn text that already reads the same notes. The week is told as its threads, never as
+a walk through the days: an answer naming two weekdays or more is asked for once more.
 
 The week is the current one on a weekend day and the one before on a workday, so it is
 always a week that is over. Its text is kept in the brief cache under
@@ -14,6 +15,7 @@ a failure is returned, never kept.
 
 from __future__ import annotations
 
+import re
 import threading
 from datetime import date, datetime, timedelta
 
@@ -29,14 +31,23 @@ DAY_SYSTEM = (
 )
 WEEK_SYSTEM = (
     "You write the owner a look back at the work week from the notes given, one per day: "
-    "5 to 8 short sentences addressed to 'you', each on its own line. Say what the week was "
-    "about, what moved and what kept coming back unfinished, then one pattern across the "
-    "days (energy, focus, where the time went). End with at most one thing the next week "
+    "5 to 8 short sentences addressed to 'you', each on its own line. Read the week as one "
+    "span, never day by day: no sentence is about a single day, and no weekday or date is "
+    "named. Group what the notes share into the week's few threads: what the week was "
+    "about, what moved across it and what kept coming back unfinished, then one pattern "
+    "across the days (energy, focus, where the time went). A number is a total for the "
+    "week or left out, never one day's figure. End with at most one thing the next week "
     "could hold, offered as 'you could', never an order: no 'should', 'must' or 'begin by'. "
     "Each sentence starts with a capital letter and ends with a full stop. Use only the "
-    "notes, praise nothing by default, and never invent a day the notes do not hold. "
+    "notes, praise nothing by default, and never invent what the notes do not hold. "
     "No lists, no markdown."
 )
+#: Said again when the first answer still walked through the days.
+RECAP_RETRY = (" Your last answer walked through the week day by day. Write it again as "
+               "the week's threads, naming no weekday.")
+#: Naming this many weekdays is a day-by-day recap, not a look at the week.
+RECAP_DAYS = 2
+_WEEKDAY = re.compile(r"\b(?:" + "|".join(brief.DAYS) + r")s?\b")
 
 _lock = threading.Lock()
 
@@ -72,6 +83,10 @@ def notes(start: date) -> dict[str, str]:
     return found
 
 
+def is_recap(text: str) -> bool:
+    return len(set(_WEEKDAY.findall(text))) >= RECAP_DAYS
+
+
 def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
     """{part: "week", date: its Monday, text, cached} or {..., error}; `missing` names the
     workdays without a note."""
@@ -91,11 +106,17 @@ def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
         kept = {name: dict(note) for name, note in before.items()}
         final = WEEK_SYSTEM + (f" No note was written on {', '.join(out['missing'])}."
                                if out["missing"] else "")
-        pipeline = stages.Pipeline(final=final, stages=(
-            stages.Stage("day", lambda _: days, DAY_SYSTEM, label="day"),))
+        stage = stages.Stage("day", lambda _: days, DAY_SYSTEM, label="day")
+
+        def ask(system: str, user: str) -> str:
+            return brief.chat(token, system, user)
+
         try:
-            text, kept = stages.run(pipeline, now,
-                                    lambda system, user: brief.chat(token, system, user), kept)
+            text, kept = stages.run(stages.Pipeline(final=final, stages=(stage,)), now, ask, kept)
+            if is_recap(text):
+                # The day notes are kept, so only the final call runs again.
+                text, kept = stages.run(stages.Pipeline(final=final + RECAP_RETRY,
+                                                        stages=(stage,)), now, ask, kept)
             text = brief.SENTENCE_END.sub("\n", brief._clean(text, "\n"))
         except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt
             return {**out, "error": f"the model did not answer ({type(exc).__name__})"}

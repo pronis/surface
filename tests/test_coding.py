@@ -1,4 +1,4 @@
-"""The coder panel: a goal becomes a `coder.py --goal` run, started by the cockpit alone."""
+"""The coder launcher: a goal becomes a `coder.py --goal` run, started by the cockpit alone."""
 
 from __future__ import annotations
 

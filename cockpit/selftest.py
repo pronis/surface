@@ -1016,6 +1016,13 @@ _cockpit_items = next(p for p in TEST_LAYOUT["pages"] if p["id"] == "cockpit")["
 _talk = next(i for i in _cockpit_items if i["surface"] == "talk")
 _activity = next(i for i in _cockpit_items if i["surface"] == "activity")
 _talk["x"], _activity["x"] = _activity["x"], _talk["x"]
+# The fixture places every panel somewhere; the add picker's last group is the
+# panels on no page, so one is taken off the Board (no leg reads it there) to
+# give that group a member.
+UNPLACED = "managed"
+_board_items = next(p for p in TEST_LAYOUT["pages"] if p["id"] == "board")["items"]
+_board_items.remove(next(i for i in _board_items if i["surface"] == UNPLACED))
+assert not any(i["surface"] == UNPLACED for p in TEST_LAYOUT["pages"] for i in p["items"])
 # A layout arranged before text boxes existed: its bands carry no words at all.
 # Stripping them here is the owner's own stored file, and what the board must
 # still read is the shipped document's words rather than five boxes saying
@@ -2995,8 +3002,30 @@ BAND_PEN = f"""(() => {{
 PICKER_ITEMS = """(() => {
   const p = document.getElementById('edit-picker');
   if (p.hidden) return null;
-  return [...p.children].map((li) => li.textContent);
+  return [...p.children].filter((li) => !li.matches('.picker-group')).map((li) => li.textContent);
 })()"""
+#: The picker as the owner reads it: each heading with the entries under it, in
+#: order, an entry as [label, the category its dim suffix names]. Entries above
+#: the first heading go under null.
+PICKER_GROUPS = """(() => {
+  const p = document.getElementById('edit-picker');
+  if (p.hidden) return null;
+  const groups = [[null, []]];
+  for (const li of p.children) {
+    if (li.matches('.picker-group')) groups.push([li.textContent, []]);
+    else groups[groups.length - 1][1].push([li.textContent, li.dataset.category || null]);
+  }
+  return groups[0][1].length ? groups : groups.slice(1);
+})()"""
+#: Each grid panel's picker label against the category its section declares,
+#: read with edit.js's own label rule (the heading's first text node).
+PANEL_CATEGORIES = """(() => Object.fromEntries([...document.querySelectorAll('#grid > [data-category]')]
+  .map((el) => {
+    const h2 = el.querySelector('h2');
+    const t = [...(h2.querySelector(':scope > .h2-title') || h2).childNodes]
+      .find((n) => n.nodeType === Node.TEXT_NODE);
+    return [t ? t.textContent.trim() : el.dataset.surface, el.dataset.category];
+  })))()"""
 # The picker overflows past its own max-height once enough surfaces are
 # unplaced (every board tile, on a fresh cockpit page, is): a raw rect on an
 # entry scrolled out of that clip would click whatever real content sits at
@@ -3005,7 +3034,7 @@ PICKER_ITEMS = """(() => {
 PICK_ENTRY = """((label) => {
   const p = document.getElementById('edit-picker');
   if (p.hidden) return null;
-  const li = [...p.children].find((li) => li.textContent === label);
+  const li = [...p.children].find((li) => !li.matches('.picker-group') && li.textContent === label);
   if (!li) return null;
   li.scrollIntoView({block: 'nearest'});
   const r = li.getBoundingClientRect();
@@ -4423,6 +4452,37 @@ def main() -> int:
         labels = until(lambda: cdp.evaluate(PICKER_ITEMS), lambda v: v, 5)
         if not labels or "Past sessions" not in labels:
             return fail(f"history is not offered back in the picker: {labels}")
+        # Grouped under category headings in edit.js's order, the panels on no
+        # page last (still naming their category), and the Text box after them.
+        groups = cdp.evaluate(PICKER_GROUPS)
+        heads = [g[0] for g in groups]
+        want_heads = ["Your day", "Ask hai", "Coding agents", "Trust and spend",
+                      "Memory and input", "Background", "System", "Not on any page"]
+        if heads != want_heads:
+            return fail(f"the picker's headings are not the categories in order: {heads}")
+        by_head = dict(groups)
+        if ["Past sessions", None] not in by_head["Coding agents"]:
+            return fail(f"history is not under Coding agents: {groups}")
+        if by_head["Not on any page"][:-1] != [["Managed agents", "Trust and spend"]]:
+            return fail(f"the panel on no page is not alone in the last group, with its category: {groups}")
+        if by_head["Not on any page"][-1] != ["Text box", None]:
+            return fail(f"the Text box is not the picker's last entry: {groups}")
+        category = cdp.evaluate(PANEL_CATEGORIES)
+        misplaced = [(h, e[0]) for h, entries in groups if h != "Not on any page"
+                     for e in entries if category.get(e[0]) != h or e[1] is not None]
+        if misplaced:
+            return fail(f"entries listed under another category than their own: {misplaced}")
+        # Headings, dim suffix and the scrollbar gutter are graded by eye.
+        shot.with_name("cockpit-picker.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        foot = cdp.evaluate("(() => { const p = document.getElementById('edit-picker');"
+                            " p.scrollTop = p.scrollHeight; const r = p.getBoundingClientRect();"
+                            " return [r.top, r.bottom, innerHeight]; })()")
+        shot.with_name("cockpit-picker-end.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.getElementById('edit-picker').scrollTop = 0")
+        if foot[0] < 0 or foot[1] > foot[2]:
+            return fail(f"the picker runs off the window (top, bottom, window height): {foot}")
         # The "+" is a toggle: a second click on the cell that opened the list
         # is how the owner puts it away without picking anything.
         cdp.click(add_btn["x"], add_btn["y"])

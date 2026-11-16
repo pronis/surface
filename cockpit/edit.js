@@ -326,6 +326,13 @@
     hoverCell = null;
   }
 
+  // The picker's headings, in the order it lists them. A panel's category is
+  // its section's data-category in index.html, written next to its markup; a
+  // category missing here sorts last (tests/test_layout.py fails on one).
+  const CATEGORIES = ["Your day", "Ask hai", "Coding agents", "Trust and spend",
+    "Memory and input", "Background", "System"];
+  const UNPLACED_HEADING = "Not on any page";
+
   // Every surface not already placed on this page, by the same heading-text
   // convention modes.js's own palette already uses for the same job. Text
   // boxes are one entry, not one per box: they are all the same empty heading
@@ -345,7 +352,7 @@
         // the label is the first actual text node, never an injected control.
         const textNode = [...(h2.querySelector(":scope > .h2-title") || h2).childNodes].find((n) => n.nodeType === Node.TEXT_NODE);
         const label = textNode ? textNode.textContent.trim() : "";
-        return { surface: el.dataset.surface, label: label || el.dataset.surface };
+        return { surface: el.dataset.surface, label: label || el.dataset.surface, category: el.dataset.category || "" };
       })
       .concat({ surface: null, label: TEXT_BOX_LABEL });
   }
@@ -431,10 +438,41 @@
     return true;
   }
 
+  // The flat list grouped so it scans: one heading per category, then the
+  // panels placed on no page at all — the ones the owner is not using, which
+  // he reaches for least — then the Text box. A heading is an <li> too, so
+  // the list stays one scroller; it carries no handlers and is not an option.
+  function pickerRows() {
+    const onAPage = new Set(window.HaiLayout.pages.flatMap((p) => p.items.map((it) => it.surface)));
+    const all = availableSurfaces();
+    const text = all.filter((s) => !s.surface);
+    const panels = all.filter((s) => s.surface);
+    const rank = (c) => { const i = CATEGORIES.indexOf(c); return i < 0 ? CATEGORIES.length : i; };
+    const used = panels.filter((s) => onAPage.has(s.surface));
+    const heads = [...new Set(used.map((s) => s.category))].sort((a, b) => rank(a) - rank(b));
+    const rows = [];
+    for (const head of heads) {
+      rows.push({ heading: head || "Other" }, ...used.filter((s) => s.category === head));
+    }
+    const unused = panels.filter((s) => !onAPage.has(s.surface))
+      .sort((a, b) => rank(a.category) - rank(b.category));
+    if (unused.length) rows.push({ heading: UNPLACED_HEADING }, ...unused.map((s) => ({ ...s, tagged: true })));
+    return rows.concat(text);
+  }
+
   function openPicker(cell) {
     closePicker();
-    picker.replaceChildren(...availableSurfaces().map((s) => {
+    picker.replaceChildren(...pickerRows().map((s) => {
+      if (s.heading) {
+        const head = mkEl("li", { className: "picker-group", text: s.heading });
+        head.setAttribute("role", "presentation");
+        return head;
+      }
       const li = mkEl("li", { text: s.label, title: s.surface ? window.HaiLayout.description(s.surface) : "" });
+      // Out of its own group, an unused panel still says what kind it is; the
+      // suffix is CSS (::after), so the entry's text stays the panel's name.
+      if (s.tagged && s.category) li.dataset.category = s.category;
+      if (!s.surface) li.className = "picker-new";
       // Hovering a name shows the panel itself, on the grid, at the size and
       // place it would take — the panel's own live content, not a labelled
       // rectangle, because what a name means is exactly what is hard to
@@ -460,6 +498,10 @@
     // edge there is nowhere to stand, and the list stays where it was.
     const room = parseFloat(addBtn.style.left) - picker.offsetWidth - 6;
     if (room >= 0) picker.style.left = `${room}px`;
+    // Opened from a low cell, the grouped list ran past the window's bottom:
+    // lift it until its foot is on screen, never above the grid's top.
+    const over = picker.getBoundingClientRect().bottom - window.innerHeight + 6;
+    if (over > 0) picker.style.top = `${Math.max(0, picker.offsetTop - over)}px`;
     document.addEventListener("click", onOutsideClick);
   }
 

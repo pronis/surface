@@ -1801,10 +1801,12 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
   background: rgba(var(--teal), .08); color: var(--accent);
   font-size: var(--fs-5); line-height: 1; cursor: pointer;
 }
-/* The picker: every surface not already on this page, by heading text. */
+/* The picker: every surface not already on this page, by heading text, under
+   category headings (edit.js pickerRows). The right padding keeps every entry
+   clear of WebKitGTK's 21px overlay scrollbar, which takes the clicks under it. */
 #edit-picker {
-  position: absolute; z-index: 4; list-style: none; margin: 0; padding: 4px;
-  min-width: 160px; max-height: 240px; overflow: auto;
+  position: absolute; z-index: 4; list-style: none; margin: 0; padding: 4px 25px 4px 4px;
+  min-width: 180px; max-height: min(420px, 60vh); overflow: auto;
   border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
   background: var(--panel); box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
 }
@@ -1812,6 +1814,15 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
   padding: 5px 8px; border-radius: 3px; font-size: var(--fs-2); color: var(--ink); cursor: pointer;
 }
 #edit-picker li:hover { background: var(--layer-3); }
+#edit-picker li.picker-group {
+  padding: 8px 8px 2px; font-size: var(--fs-1); color: var(--dim);
+  text-transform: uppercase; letter-spacing: var(--track); cursor: default;
+}
+#edit-picker li.picker-group:first-child { padding-top: 2px; }
+#edit-picker li.picker-group:hover { background: none; }
+/* A panel on no page names its category, dimmed, after its own name. */
+#edit-picker li[data-category]::after { content: " · " attr(data-category); color: var(--dim); }
+#edit-picker li.picker-new { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; }
 /* Hovering a name in the picker puts the panel itself on the grid to be
    looked at (edit.js). It reads as provisional — dimmed, dashed, and inert to
    the pointer, so the picker underneath it keeps every click. */

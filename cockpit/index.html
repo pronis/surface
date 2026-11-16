@@ -349,7 +349,7 @@ try {
        face and the link light only, so a conversation lives in one place. -->
   <!-- Laid out like Research: past talks on the left (talk.js), the live one
        on the right. -->
-  <section class="panel chat" data-surface="talk">
+  <section class="panel chat" data-surface="talk" data-category="Ask hai">
     <h2>Talk
       <!-- How the chat runs, beside the panel's name so the box below keeps one line for Talk and Send. -->
       <span class="chat-switches">
@@ -392,7 +392,7 @@ try {
       </div>
     </div>
   </section>
-  <section class="panel" data-surface="activity">
+  <section class="panel" data-surface="activity" data-category="Coding agents">
     <h2>Activity <span id="stream-count" class="count">0</span>
       <button type="button" id="stream-read" class="count stream-sort"
               title="Mark every notification read" aria-label="Mark every notification read"></button>
@@ -403,22 +403,22 @@ try {
   </section>
   <!-- A whole custom dashboard page the AI authors, rewritten wholesale
        (PAGE_FORMAT.md) — distinct from the Panels feed's append-only cards. -->
-  <section class="panel" data-surface="page">
+  <section class="panel" data-surface="page" data-category="Ask hai">
     <h2>Page</h2>
     <div id="page" class="a2ui-page-body"><p class="empty">No page yet.</p></div>
   </section>
-  <section class="panel" data-surface="approvals">
+  <section class="panel" data-surface="approvals" data-category="Trust and spend">
     <h2>Approvals <span id="approvals-count" class="count">0</span></h2>
     <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
   </section>
-  <section class="panel" data-surface="senses">
+  <section class="panel" data-surface="senses" data-category="Memory and input">
     <h2>Senses <span id="senses-count" class="count">0</span></h2>
     <table class="senses">
       <thead><tr><th>src</th><th>kind</th><th>urgency</th><th>decision</th><th>reason</th></tr></thead>
       <tbody id="senses-body"></tbody>
     </table>
   </section>
-  <section class="panel" data-surface="panels">
+  <section class="panel" data-surface="panels" data-category="Ask hai">
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
   </section>
@@ -426,7 +426,7 @@ try {
        question in, a page in the review directory back. The rendered panel is
        never a vault note: it is a proposal sitting where the owner still has
        to read it, same a2ui catalog every other panel here renders through. -->
-  <section class="panel" data-surface="research">
+  <section class="panel" data-surface="research" data-category="Ask hai">
     <h2>Research</h2>
     <form id="research-form" class="compose">
       <input id="research-question" type="text" maxlength="500"
@@ -455,7 +455,7 @@ try {
   <!-- What the prospecting jobs looked at, and the lists that steer them
        (prospects.js, prospects_panel.py): the source list and the reserved
        categories, every event scored, every news item graded. -->
-  <section class="panel" data-surface="prospects">
+  <section class="panel" data-surface="prospects" data-category="Background">
     <h2>Prospects</h2>
     <div class="prospects">
       <div id="prospects-tabs" class="reader-tabs" role="tablist">
@@ -502,7 +502,7 @@ try {
        The "+" types a command once and freezes it into the latter file
        (terminal.py's add_custom_terminal); there is still no field on this
        page that sends a command line straight into a launch. -->
-  <section class="panel terminal-panel" data-surface="terminal">
+  <section class="panel terminal-panel" data-surface="terminal" data-category="Coding agents">
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
       <!-- Right of the status, before the rule: folds the launcher and folder rows
            away so the screen gets their height (terminal.js fold). -->
@@ -579,11 +579,11 @@ try {
   <!-- Past coding sessions, read over the socket rather than out of the
        snapshot: a transcript is the whole working day and the snapshot file is
        served without a token. Clicking one opens the reader. -->
-  <section class="panel" data-surface="history">
+  <section class="panel" data-surface="history" data-category="Coding agents">
     <h2>Past sessions <button type="button" id="history-count" class="count" title="Show the newest 100">0</button> <button type="button" id="history-order" class="count" title="Ordered by when each was last used; click to order by when it started">by use</button></h2>
     <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
   </section>
-  <section class="panel" data-surface="ledger">
+  <section class="panel" data-surface="ledger" data-category="Trust and spend">
     <h2>Run ledger</h2>
     <table class="ledger">
       <thead><tr><th>run</th><th>agent</th><th>status</th><th>dur</th><th>tokens</th><th>cost</th></tr></thead>
@@ -594,7 +594,7 @@ try {
   <!-- The dial, the day's spend against its cap, the token line and the cloud
        ledger, all read off state.budget: the gateway polls hai-context, the
        page fetches nothing itself. -->
-  <section class="panel trust-panel" data-surface="trust">
+  <section class="panel trust-panel" data-surface="trust" data-category="Trust and spend">
     <!-- The day counted rides in the heading: it qualifies every figure in the
          panel, and the side column has no row to spare for a line that says
          one date. -->
@@ -638,7 +638,7 @@ try {
   <!-- Lending the loaded model to friends (sharing.js, handlers/sharing.py): the switch, who
        may use it and how much, and what each used. hai-context's guest door reads the file this
        panel writes on every request. -->
-  <section class="panel" data-surface="sharing">
+  <section class="panel" data-surface="sharing" data-category="Trust and spend">
     <h2>Sharing <span id="sharing-count" class="count">off</span></h2>
     <div class="sharing">
       <label class="trust-line"><input id="sharing-on" type="checkbox"> share my model with the friends listed below</label>
@@ -686,7 +686,7 @@ try {
   <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls
        are judged against and the rules remembered for it, both held by the
        engine. Only the cockpit's own token may change them. -->
-  <section class="panel" data-surface="gate">
+  <section class="panel" data-surface="gate" data-category="Trust and spend">
     <h2>Agent gate <span id="gate-count" class="count">0</span></h2>
     <div class="gate">
       <div class="trust-line">omp-hai runs unasked up to the <em id="gate-context">autonomous</em> bar</div>
@@ -704,7 +704,7 @@ try {
   </section>
   <!-- hai-os's background jobs (jobs.js): on/off, gates and cadence per job,
        and the dream tick's numbers — edited in place through the gateway. -->
-  <section class="panel" data-surface="jobs">
+  <section class="panel" data-surface="jobs" data-category="Background">
     <h2>Background</h2>
     <p id="jobs-note" class="reader-note"></p>
     <div id="jobs-head"></div>
@@ -715,7 +715,7 @@ try {
   <!-- The Inbox (inbox.js, src/hai_surface/inbox.py): notifications from the
        apps and people the owner picked, each with a reply the local model
        drafted. Approving copies the reply and opens the app; nothing is sent. -->
-  <section id="inbox" class="panel inbox" data-surface="inbox">
+  <section id="inbox" class="panel inbox" data-surface="inbox" data-category="Your day">
     <h2>Inbox <span id="inbox-count" class="count">0</span></h2>
     <p id="inbox-note" class="reader-note"></p>
     <details id="inbox-prefs" class="inbox-prefs">
@@ -730,7 +730,7 @@ try {
     </details>
   </section>
   <!-- R8: past sessions, logged by the gateway, scrubbed here rather than lived through again. -->
-  <section class="panel" data-surface="replay">
+  <section class="panel" data-surface="replay" data-category="Coding agents">
     <h2>Replay</h2>
     <div class="replay">
       <div class="replay-controls">
@@ -756,86 +756,86 @@ try {
        page itself. Any other text box is not in this file at all: layout.js
        builds one for each `text-…` surface a page places. -->
   <h2 class="band" data-surface="band-running"></h2>
-  <section class="panel board-panel hero" data-surface="system">
+  <section class="panel board-panel hero" data-surface="system" data-category="System">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>
     <div id="board-system"></div>
   </section>
-  <section class="panel board-panel" data-surface="day">
+  <section class="panel board-panel" data-surface="day" data-category="Your day">
     <h2>Today</h2>
     <div id="board-activity"></div>
   </section>
-  <section class="panel board-panel" data-surface="composition">
+  <section class="panel board-panel" data-surface="composition" data-category="System">
     <h2>Composition</h2>
     <div id="board-components"></div>
   </section>
 
   <h2 class="band" data-surface="band-incoming"></h2>
-  <section class="panel board-panel" data-surface="ingest">
+  <section class="panel board-panel" data-surface="ingest" data-category="Memory and input">
     <h2>Senses queue</h2>
     <div id="board-senses"></div>
   </section>
-  <section class="panel board-panel" data-surface="gateway">
+  <section class="panel board-panel" data-surface="gateway" data-category="System">
     <h2>Gateway runs</h2>
     <div id="board-surface"></div>
   </section>
 
   <h2 class="band" data-surface="band-thinking"></h2>
-  <section class="panel board-panel" data-surface="model">
+  <section class="panel board-panel" data-surface="model" data-category="System">
     <h2>Local model</h2>
     <div id="board-model"></div>
   </section>
 
-  <section class="panel board-panel" data-surface="calls">
+  <section class="panel board-panel" data-surface="calls" data-category="Trust and spend">
     <h2>Model calls</h2>
     <div id="board-traces"></div>
   </section>
-  <section class="panel board-panel" data-surface="budget">
+  <section class="panel board-panel" data-surface="budget" data-category="Trust and spend">
     <h2>Budget</h2>
     <div id="board-context"></div>
   </section>
-  <section class="panel board-panel" data-surface="thread">
+  <section class="panel board-panel" data-surface="thread" data-category="System">
     <h2>Engine thread</h2>
     <div id="board-conversation"></div>
   </section>
 
   <h2 class="band" data-surface="band-remembering"></h2>
-  <section class="panel board-panel" data-surface="memory">
+  <section class="panel board-panel" data-surface="memory" data-category="Memory and input">
     <h2>Memory</h2>
     <div id="board-memory"></div>
   </section>
-  <section class="panel board-panel" data-surface="knowledge">
+  <section class="panel board-panel" data-surface="knowledge" data-category="Memory and input">
     <h2>Knowledge</h2>
     <div id="board-knowledge"></div>
   </section>
-  <section class="panel board-panel" data-surface="vault">
+  <section class="panel board-panel" data-surface="vault" data-category="Memory and input">
     <h2>Vault</h2>
     <div id="board-vault"></div>
   </section>
 
   <h2 class="band" data-surface="band-acting"></h2>
-  <section class="panel board-panel" data-surface="operator">
+  <section class="panel board-panel" data-surface="operator" data-category="Background">
     <h2>Background jobs</h2>
     <div id="board-operator"></div>
   </section>
-  <section class="panel board-panel" data-surface="managed">
+  <section class="panel board-panel" data-surface="managed" data-category="Trust and spend">
     <h2>Managed agents</h2>
     <div id="board-agents"></div>
   </section>
-  <section class="panel board-panel" data-surface="sessions">
+  <section class="panel board-panel" data-surface="sessions" data-category="Coding agents">
     <h2>Agent sessions</h2>
     <div id="board-sessions"></div>
   </section>
-  <section class="panel board-panel" data-surface="trail">
+  <section class="panel board-panel" data-surface="trail" data-category="Coding agents">
     <h2>Work log</h2>
     <div id="board-work"></div>
   </section>
-  <section class="panel board-panel" data-surface="audit">
+  <section class="panel board-panel" data-surface="audit" data-category="System">
     <h2>Audit</h2>
     <div id="board-security"></div>
   </section>
   <!-- The Morning page (morning.js): the clock inside a ring that draws the
        music, the greeting, one line about the night's mail. -->
-  <section id="dawn" class="panel dawn" data-surface="dawn">
+  <section id="dawn" class="panel dawn" data-surface="dawn" data-category="Your day">
     <h2>Today</h2>
     <div class="dawn-stage">
       <canvas id="dawn-ring" aria-hidden="true"></canvas>
@@ -934,7 +934,7 @@ try {
   </section>
   <!-- What arrived: the accounts connected to the engine, read live, then
        Thunderbird's offline store for the rest (morning.py). -->
-  <section class="panel mail" data-surface="mail">
+  <section class="panel mail" data-surface="mail" data-category="Your day">
     <h2>Mail <span id="mail-synced" class="mail-synced"></span><button id="mail-plus" type="button" class="cal-plus" title="Inboxes: add one by its address and app password" aria-expanded="false" aria-controls="mail-add">+</button></h2>
     <!-- The Inbox's threads still waiting on the owner (morning.read's `inbox`,
          kept fresh by inbox.js); a row opens that thread in the Inbox panel.
@@ -960,7 +960,7 @@ try {
   </section>
   <!-- Today's calendar off Thunderbird's cache and the tasks whose date has
        come (agenda.py); it rides in the same morning.read as the mail. -->
-  <section class="panel mail agenda" data-surface="agenda">
+  <section class="panel mail agenda" data-surface="agenda" data-category="Your day">
     <h2>Agenda <button id="cal-plus" type="button" class="cal-plus" title="Calendars: add one by its iCal address, or remove one" aria-expanded="false" aria-controls="cal-manage">+</button>
       <!-- The terminal's toggle (style.css .term-max), so the memory review reads up close. -->
       <button type="button" id="agenda-max" class="term-max" aria-pressed="false"

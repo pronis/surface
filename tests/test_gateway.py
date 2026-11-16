@@ -1042,6 +1042,38 @@ async def test_a_notify_names_the_terminal_its_sender_runs_in(running, monkeypat
     assert seen[-1]["value"]["terminal"] == "hai-claude-9"
 
 
+async def test_a_notify_its_sender_calls_done_is_seen(monkeypatch):
+    # The Claude Code question hook names its notice by session; the owner answering
+    # in the terminal dims the row as a click would. Another agent token's `done`
+    # for the same ref clears nothing.
+    monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "claude-code": "cc-secret",
+                                     "evals": "evals-secret"}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as watcher:
+            await read_until(watcher, AG.STATE_SNAPSHOT)
+
+            async def send(token: str, frame: dict) -> None:
+                async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+                    await read_until(ws, AG.STATE_SNAPSHOT)
+                    await ws.send(json.dumps(frame))
+
+            await send("cc-secret", {"type": "notify", "summary": "Claude Code is asking you",
+                                     "body": "Which one?", "ref": "question-s1"})
+            asked = (await read_until(watcher, AG.CUSTOM))[-1]
+            assert asked["name"] == "notification"
+            await send("evals-secret", {"type": "notify.done", "ref": "question-s1"})
+            await send("evals-secret", {"type": "notify", "summary": "marker", "body": ""})
+            after = (await read_until(watcher, AG.CUSTOM))[-1]
+            assert after["name"] == "notification", "another token's done cleared the notice"
+            await send("cc-secret", {"type": "notify.done", "ref": "question-s1"})
+            seen = (await read_until(watcher, AG.CUSTOM))[-1]
+    assert seen["name"] == "notification.seen"
+    assert seen["value"] == {"key": asked["timestamp"]}
+    assert gateway._notice_refs == {}
+
+
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, allowed):
     """Every coding agent's child holds the surface token: the inbox is not theirs."""
@@ -1480,8 +1512,8 @@ async def test_an_open_kind_is_accepted_from_another_token(kind, monkeypatch):
     assert len(calls) == 1 and sent == []
 
 
-def test_the_open_kinds_are_the_three_an_agent_may_send():
-    assert set(_kinds_ruled(ANY)) == {"resync", "notify", "research.run"}
+def test_the_open_kinds_are_the_four_an_agent_may_send():
+    assert set(_kinds_ruled(ANY)) == {"resync", "notify", "notify.done", "research.run"}
 
 
 def test_no_kind_is_cockpit_only_unpinned():

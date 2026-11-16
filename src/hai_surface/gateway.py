@@ -147,6 +147,8 @@ class _Client:
 
 
 
+#: Notices still linked to a sender's `ref` (`notify.done`): past this the oldest is forgotten.
+NOTICE_REFS_MAX = 200
 #: Largest websocket frame accepted: the paste limit plus base64 and JSON framing.
 MAX_FRAME_BYTES = 16 * 2**20
 
@@ -192,6 +194,9 @@ class Gateway:
         # feed brought back. The dot is not rebuilt: it counts what is unread now.
         self._notices_path = notices_path()
         self._matrix_notices: dict[str, float] = inbox_area._load_notices(self)
+        # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
+        # sender says it is done (`notify.done`). In memory: a restart drops the links.
+        self._notice_refs: dict[tuple[str, str], float] = {}
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -921,7 +926,7 @@ class Gateway:
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
         terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
-        key: str = "", mail: bool = False,
+        key: str = "", mail: bool = False, ref: tuple[str, str] | None = None,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
@@ -929,7 +934,8 @@ class Gateway:
         `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
         the cockpit panel its Activity row's double-click leads to. `key` is a job's
         notice key (machine/notify.py), which names the job to the Claude a row with
-        nowhere to lead opens. `mail` marks new mail in the dashboard's own accounts."""
+        nowhere to lead opens. `mail` marks new mail in the dashboard's own accounts.
+        `ref` is a sender's (principal, name) for it, which its `notify.done` marks seen."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
         if key:
             data["key"] = key
@@ -941,7 +947,17 @@ class Gateway:
             data["open"] = opens
         if mail:
             data["mail"] = True
-        await self.ingest_bus({"type": "notification", "data": data})
+        if not ref:
+            await self.ingest_bus({"type": "notification", "data": data})
+            return
+        # Linked before the Inbox takes it, which can be slow: a `done` sent in that
+        # time must still find the row.
+        events = await self.emit(self.translator.bus({"type": "notification", "data": data}))
+        if events:
+            self._notice_refs[ref] = events[0]["timestamp"]
+            while len(self._notice_refs) > NOTICE_REFS_MAX:
+                del self._notice_refs[next(iter(self._notice_refs))]  # oldest first
+        await inbox_area._inbox_take(self, data)
 
     def answer_held(self, client: _Client, message: dict) -> dict:
         """Answer a Claude Code held-message dialog by typing into its pane.

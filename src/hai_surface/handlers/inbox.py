@@ -113,7 +113,27 @@ async def on_notify(
         terminal=sent_from,
         quiet=message.get("quiet") is True,
         key=_capped(message.get("key"), NOTIFY_APP_MAX),
+        ref=_ref(client, message),
     )
+
+
+def _ref(client: _Client, message: dict) -> tuple[str, str] | None:
+    ref = message.get("ref")
+    return (str(client.principal), ref[:NOTIFY_APP_MAX]) if isinstance(ref, str) and ref else None
+
+
+@handles("notify.done", principal=ANY)
+async def on_notify_done(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Its sender says the notice is answered (a Claude Code question, in the terminal):
+    # the row dims as if clicked. Keyed by principal, so one agent token never clears
+    # what another put on the owner's screen.
+    ref = _ref(client, message)
+    key = gw._notice_refs.pop(ref, None) if ref else None
+    if key is not None:
+        await gw.emit([event(AG.CUSTOM, gw.translator.session_id,
+                             name="notification.seen", value={"key": key})])
 
 
 async def set_matrix_unread(gw, count: int) -> None:

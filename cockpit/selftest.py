@@ -4614,8 +4614,11 @@ def main() -> int:
             return fail(f"the jobs panel still shows a priority number: {shown}")
         # Moving observe up sends the whole new order, and the answer's order is
         # what the list redraws in. (dream-tick was switched off just above, which
-        # does not move it.)
+        # does not move it.) The rows the move leaves alone stay the same nodes:
+        # rebuilding the whole panel on every save read as the page redrawing.
         cdp.evaluate("""(() => {
+          for (const n of document.querySelectorAll('#jobs-list > *, #jobs-timers > *, #jobs-head > *'))
+            n.dataset.before = '1';
           const row = [...document.querySelectorAll('#jobs-list .job')]
             .find(r => r.querySelector('b').textContent === 'observe');
           row.querySelector('.job-move button').click();
@@ -4628,6 +4631,13 @@ def main() -> int:
             lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
                                  ".map(b => b.textContent)"),
             lambda ids: ids == ["observe", "dream-tick", "prospect-event"], 5)
+        kept = cdp.evaluate("""[...document.querySelectorAll(
+            '#jobs-list > *, #jobs-timers > *, #jobs-head > *')].map(n =>
+          (n.querySelector('b, h3, h4')?.textContent || n.className) + ':' + (n.dataset.before || ''))""")
+        want_kept = {"General:1", "observe:", "dream-tick:", "prospect-event:1"}
+        if not kept or not want_kept <= set(kept) or any(k.endswith(":") for k in kept
+                                                         if k not in want_kept):
+            return fail(f"moving one job rebuilt rows it did not change: {kept}")
         edge = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map("
                             "r => [...r.querySelectorAll('.job-move button')]"
                             ".map(b => b.disabled))")

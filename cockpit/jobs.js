@@ -233,24 +233,29 @@ function pair(label, control, after) {
 
 // The list is the priority, top first. Nothing moves here: the arrow sends the
 // whole order with this row swapped one place (with Shift, sent to the top or
-// the bottom), and the answer redraws the list.
+// the bottom), and the answer moves the rows.
 function moveButtons(index, ids) {
+  const id = ids[index];
   const box = node("span", "job-move");
   for (const [text, by, word] of [["▲", -1, "earlier"], ["▼", 1, "later"]]) {
     const btn = node("button", "chip", text);
     btn.type = "button";
     btn.title = `run before ${word === "earlier" ? "the job above" : "the job below"} when several are due`
       + ` (Shift: ${word === "earlier" ? "first" : "last"})`;
-    btn.setAttribute("aria-label", `move ${ids[index]} ${word}`);
+    btn.setAttribute("aria-label", `move ${id} ${word}`);
     btn.disabled = index + by < 0 || index + by >= ids.length;
     btn.onclick = (event) => {
-      const order = [...ids];
+      // Read at click time: an unchanged row keeps its node (reconcile) while
+      // the rows around it move, so the order it was drawn with can be stale.
+      const order = last.jobs.map((j) => j.id);
+      const at = order.indexOf(id);
+      if (at < 0 || at + by < 0 || at + by >= order.length) return;
       if (event.shiftKey) {
-        order.splice(index, 1);
-        if (by < 0) order.unshift(ids[index]);
-        else order.push(ids[index]);
+        order.splice(at, 1);
+        if (by < 0) order.unshift(id);
+        else order.push(id);
       } else {
-        [order[index], order[index + by]] = [order[index + by], order[index]];
+        [order[at], order[at + by]] = [order[at + by], order[at]];
       }
       save({ order });
     };
@@ -352,52 +357,89 @@ function focusLine(config) {
   return line;
 }
 
-function render(view) {
+// What a freshly built row shows, as a string: its markup plus the values of
+// its fields, which are properties and so missing from outerHTML.
+const shown = new WeakMap();
+function look(el) {
+  return el.outerHTML + "\u0001" + [...el.querySelectorAll("input, select, textarea")]
+    .map((f) => (f.type === "checkbox" ? f.checked : f.value)).join("\u0000");
+}
+
+// Puts `fresh` into `host` in order, keeping every node already there whose
+// freshly built twin shows the same thing: a save that changed one row (or
+// moved two) touches only those, so the rest keep their place, their hover
+// and the panel its scroll. `rebuild` replaces every node, for a refused
+// save whose control still shows the owner's click rather than the file.
+function reconcile(host, fresh, rebuild) {
+  const focused = document.activeElement;
+  const spare = new Map();
+  for (const el of host.children) {
+    const key = shown.get(el);
+    if (key == null) continue;
+    if (!spare.has(key)) spare.set(key, []);
+    spare.get(key).push(el);
+  }
+  const want = fresh.map((el) => {
+    const key = look(el);
+    const kept = !rebuild && spare.get(key)?.shift();
+    if (kept) return kept;
+    shown.set(el, key);
+    return el;
+  });
+  want.forEach((el, i) => {
+    if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
+  });
+  while (host.children.length > want.length) host.lastElementChild.remove();
+  // Moving a node drops its focus: an arrow pressed twice in a row keeps it.
+  if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+}
+
+function render(view, rebuild = false) {
   const host = $("jobs-list");
   // A re-render while the owner is typing into a field would throw the
   // half-typed value away; the next answer after the field commits repaints.
   if (host.contains(document.activeElement) && document.activeElement.tagName === "INPUT"
       && document.activeElement.type !== "checkbox") return;
-  host.replaceChildren();
-  $("jobs-head").replaceChildren(schedulerLine(view.scheduler));
-  renderTimers(view);
+  reconcile($("jobs-head"), [schedulerLine(view.scheduler)], rebuild);
+  renderTimers(view, rebuild);
   if (!view.jobs?.length) {
-    host.append(node("p", "empty", "No jobs in background/jobs.toml."));
+    reconcile(host, [node("p", "empty", "No jobs in background/jobs.toml.")], rebuild);
     return;
   }
-  host.append(knobBlock(view, "job-general", "General", GENERAL,
-    "set here, not per job: they hold every job that names the gate"));
+  const rows = [knobBlock(view, "job-general", "General", GENERAL,
+    "set here, not per job: they hold every job that names the gate")];
   const ids = view.jobs.map((j) => j.id);
   // The dream numbers sit right above the first dream job, wherever the
   // owner's order puts it, so the settings are beside what they steer.
   const firstDream = ids.findIndex((id) => id.startsWith("dream-"));
   view.jobs.forEach((job, i) => {
-    if (i === firstDream) host.append(dreamBlock(view));
-    host.append(jobRow(job, view.gates || [], view.tiers || [], i, ids));
+    if (i === firstDream) rows.push(dreamBlock(view));
+    rows.push(jobRow(job, view.gates || [], view.tiers || [], i, ids));
   });
+  reconcile(host, rows, rebuild);
 }
 
 // systemd's own timers and the check for unlisted ones, below the runner's list.
-function renderTimers(view) {
-  const host = $("jobs-timers");
-  host.replaceChildren();
+function renderTimers(view, rebuild) {
+  const rows = [];
   if (view.timers?.length) {
-    host.append(sectionHead("On their own timers",
+    rows.push(sectionHead("On their own timers",
       "systemd runs these on a schedule of their own, not the runner: they wait for no gate and take no rank"));
-    for (const t of view.timers) host.append(timerRow(t, view.timer_every || []));
+    for (const t of view.timers) rows.push(timerRow(t, view.timer_every || []));
   }
   if (view.unlisted?.length || view.cron?.length) {
-    host.append(sectionHead("Not in this list",
+    rows.push(sectionHead("Not in this list",
       "timers installed for you on this machine that no job here shows, and the lines of your crontab: Add puts one on the list"));
-    for (const u of view.unlisted || []) host.append(unlistedRow(u));
-    for (const c of view.cron || []) host.append(cronRow(c));
+    for (const u of view.unlisted || []) rows.push(unlistedRow(u));
+    for (const c of view.cron || []) rows.push(cronRow(c));
   }
   if (view.unlisted === null) {
-    host.append(node("p", "job-floor", "systemd did not answer: timers cannot be shown or checked"));
+    rows.push(node("p", "job-floor", "systemd did not answer: timers cannot be shown or checked"));
   }
   if (view.cron === null) {
-    host.append(node("p", "job-floor", "your crontab could not be read: its lines cannot be checked"));
+    rows.push(node("p", "job-floor", "your crontab could not be read: its lines cannot be checked"));
   }
+  reconcile($("jobs-timers"), rows, rebuild);
 }
 
 // A crontab line runs outside the panel; Add opens the form with its command, and the
@@ -709,7 +751,7 @@ export function jobsSaved(value) {
     $("jobs-note").textContent = value.error;
     // The refused click left the control where the click put it; repaint
     // from the last read so it shows the file again.
-    if (last) render(last);
+    if (last) render(last, true);
     return;
   }
   jobsRead(value);

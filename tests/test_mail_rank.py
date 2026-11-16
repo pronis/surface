@@ -113,7 +113,7 @@ def test_a_mail_read_after_its_rating_leaves_the_page_without_a_run(inbox, model
     mail_rank.grade("tok", now=NOW)
     assert mail_rank.important()["keys"]
     inbox(boss="1")
-    assert mail_rank.important() == {"keys": [], "picks": [], "at": NOW.isoformat()}
+    assert mail_rank.important() == {"keys": [], "picks": [], "near": [], "at": NOW.isoformat()}
 
 
 def test_a_rated_mail_is_never_asked_again_until_the_criteria_change(inbox, model):
@@ -142,7 +142,7 @@ def test_every_batch_failing_fails_the_run_and_keeps_nothing(inbox, monkeypatch)
     monkeypatch.setattr(mail_rank.brief, "chat", down)
     with pytest.raises(mail_rank.RankError, match="no batch could be graded"):
         mail_rank.grade("tok", now=NOW)
-    assert mail_rank.important() == {"keys": [], "picks": [], "at": None}
+    assert mail_rank.important() == {"keys": [], "picks": [], "near": [], "at": None}
 
 
 @pytest.mark.parametrize("answer, scores", [
@@ -171,7 +171,7 @@ def test_a_corrupt_file_is_named_not_read_as_empty(inbox, model):
 
 
 def test_the_page_before_any_run_shows_nothing_important(inbox):
-    assert mail_rank.important() == {"keys": [], "picks": [], "at": None}
+    assert mail_rank.important() == {"keys": [], "picks": [], "near": [], "at": None}
 
 
 def test_the_jobs_row_opens_the_note_the_rating_reads(inbox, model):
@@ -352,3 +352,19 @@ def test_automatic_mail_by_its_headers_is_not_important(inbox, model, engine):
                                         sent]}]
     mail_rank.grade("tok", now=NOW)
     assert mail_rank.important()["picks"] == []
+
+
+@pytest.mark.parametrize(("points", "near"), [(5, True), (6, True), (4, False)])
+def test_mail_just_under_the_bar_is_kept_apart_to_fill_the_grouped_list(inbox, monkeypatch, points, near):
+    # Newest unread first: 1 is the newsletter, 2 the contract.
+    monkeypatch.setattr(mail_rank.brief, "chat", lambda token, system, user: f"1: {points}\n2: 9")
+    assert mail_rank.grade("tok", now=NOW)["important"] == 1  # the near one is not Important
+    shown = mail_rank.important(shown=None)
+    assert [k.split("|")[1] for k in shown["keys"]] == ["Bo"]
+    assert [p["from"] for p in shown["near"]] == (["News"] if near else [])
+    if near:
+        assert shown["near"][0]["score"] == points and shown["near"][0]["subject"] == "Top stories"
+        inbox(news="1")  # read since: it leaves the near list as a pick leaves Important
+        assert mail_rank.important(shown=None)["near"] == []
+    # The morning note's night picks read `keys` and `picks`: never the near mail.
+    assert all(p["score"] >= mail_rank.BAR for p in shown["picks"])

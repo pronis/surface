@@ -166,6 +166,8 @@ let last = null;
 // mail.ranked's keys and rows: the unread mail the morning job rated Important.
 let important = [];
 let importantRows = [];
+// mail.ranked's near rows: unread mail rated just under the bar, which fills Important grouped by person.
+let nearRows = [];
 let grouped = stored(MAIL_GROUP_KEY) === "1";
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
@@ -689,7 +691,9 @@ function renderMail(mail) {
   // A pick older than the newest rows (a deep run found it) is shown all the same.
   const listed = new Set(rows.map(key));
   const picked = new Set(top);
-  rows.push(...importantRows.filter((p) => !listed.has(key(p)) && picked.has(key(p))));
+  const extra = grouped ? [...importantRows, ...nearRows] : importantRows;
+  rows.push(...extra.filter((p) => !listed.has(key(p)) && picked.has(key(p))));
+  const near = new Set(nearRows.map(key));
   // The job's picks first, in its order, unless opened since; then, within "since last night" and
   // "earlier", unread before read, then by personal (a person writing to you 2, a
   // group thread 1, a list or robot 0) plus one if urgent: an urgent letter, then a
@@ -726,7 +730,8 @@ function renderMail(mail) {
         node("span", "mail-count", count > 1 ? `${count} mails` : ""));
       items.push(who);
     }
-    const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}${inGroup ? " in-group" : ""}`);
+    const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}`
+      + `${inGroup ? " in-group" : ""}${inGroup && near.has(key(m)) ? " near" : ""}`);
     li.style.setProperty("--i", String(i));
     const acct = node("span", "mail-acct", domain(m.account));
     acct.title = m.account;
@@ -778,15 +783,19 @@ function renderMail(mail) {
   ].filter(Boolean).join(" ");
 }
 
+// A pick's key, as mail.ranked's keys are built (mail_rank.key).
+const pickKey = (m) => `${m.date}|${m.from}|${m.subject}`;
+
 // A pick's sender, read off its key (`date|from|subject`; a date holds no "|").
 const sender = (k) => k.slice(k.indexOf("|") + 1).split("|")[0];
 
-// The Important keys on screen, best first: IMPORTANT_ROWS mails, or grouped,
-// every pick of the first IMPORTANT_ROWS senders.
+// The Important keys on screen, best first: IMPORTANT_ROWS mails, or grouped, every pick
+// of the first IMPORTANT_ROWS senders, then near mail filling the senders left free (a
+// near mail from a sender already listed joins them).
 function shownImportant() {
   if (!grouped) return important.slice(0, IMPORTANT_ROWS);
   const people = new Set();
-  return important.filter((k) => {
+  return [...important, ...nearRows.map(pickKey)].filter((k) => {
     if (!people.has(sender(k)) && people.size >= IMPORTANT_ROWS) return false;
     people.add(sender(k));
     return true;
@@ -1654,6 +1663,7 @@ export function mailRanked(value) {
   if (value.error) console.warn("morning: mail not ranked:", value.error);
   important = value.keys || [];
   importantRows = value.picks || [];
+  nearRows = value.near || [];
   if (last) renderMail(last.mail);
 }
 

@@ -50,6 +50,10 @@ ROWS_ENV = "HAI_MAIL_ROWS"
 BATCH = 12
 #: A score at or above this is Important.
 BAR = 7
+#: Unread mail rated this or more, under `BAR`, is kept apart (`near`): grouped by person, the
+#: page fills the senders Important leaves free with it, so three senders do not leave seven
+#: empty places (2026-11-16, the owner's report).
+NEAR = 5
 #: Important messages `important()` returns by default; the page asks for all and caps them itself
 #: (`IMPORTANT_ROWS` in cockpit/morning.js: ten mails, or grouped by person, ten senders).
 SHOWN = 10
@@ -312,25 +316,27 @@ def grade(token: str, now: datetime | None = None) -> dict:
             if routine(m, shapes):
                 points = max(0, points - RECUR_PENALTY)
             scores[key(m)] = points
-            if points >= BAR:
-                picks[key(m)] = {"key": key(m), "score": points, "body": str(m.get("body", ""))[:BODY_CHARS],
-                                 **{f: m.get(f) for f in ("date", "from", "subject", "account",
-                                                          "personal", "urgent", "id", "summary",
-                                                          "mark")}}
     if todo and len(failures) == -(-len(todo) // BATCH):
         raise RankError(f"no batch could be graded ({failures[0]})")
+    # From the scores, so mail graded before `NEAR` existed is kept without asking the model again.
+    for m in unread:
+        if scores.get(key(m), -1) >= NEAR and key(m) not in picks:
+            picks[key(m)] = {"key": key(m), "score": scores[key(m)], "body": str(m.get("body", ""))[:BODY_CHARS],
+                             **{f: m.get(f) for f in ("date", "from", "subject", "account",
+                                                      "personal", "urgent", "id", "summary", "mark")}}
     unread_keys = {key(m) for m in unread}
     read_keys = {key(m) for m in listed} - unread_keys
     gone = {p["key"] for p in picks.values() if _read_on_server(p, linked, rows, unread_keys)}
     # A pick read since is gone; one deeper than this run reads stays until it is read or old.
     kept_picks = [p for k, p in picks.items()
                   if k not in read_keys and k not in gone and _recent(p, now)]
-    kept_picks.sort(key=lambda p: _rank(p, now), reverse=True)
+    # Important first, so near mail never pushes a deep pick past `KEEP`.
+    kept_picks.sort(key=lambda p: (p["score"] >= BAR, _rank(p, now)), reverse=True)
     kept_picks = kept_picks[:KEEP]
     _write({"version": version, "at": now.isoformat(),
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
             "picks": kept_picks, "shapes": shapes})
-    return {"graded": graded, "important": len(kept_picks), "unread": len(unread),
+    return {"graded": graded, "important": sum(p["score"] >= BAR for p in kept_picks), "unread": len(unread),
             "failed": len(failures),
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
 
@@ -355,12 +361,14 @@ def _read_on_server(pick: dict, linked: list[dict], rows: int, unread_keys: set[
 
 def important(shown: int | None = SHOWN) -> dict:
     """The page's Important list, best and newest first (`_rank`): the job's picks still unread now, `shown` at
-    most (None: all, for the morning note's night picks and the page, which caps them itself). No model."""
+    most (None: all, for the morning note's night picks and the page, which caps them itself), and apart
+    from them, `near`: the unread mail rated `NEAR` or more but under `BAR`, which the page uses only to
+    fill Important grouped by person. No model."""
     try:
         kept = _load()
     except RankError as exc:
-        return {"keys": [], "picks": [], "error": str(exc)}
-    out, flags = [], {}
+        return {"keys": [], "picks": [], "near": [], "error": str(exc)}
+    out, near, flags = [], [], {}
     for p in kept.get("picks") or []:
         summary, mark = p.get("summary"), p.get("mark")
         if summary and summary not in flags:
@@ -370,8 +378,10 @@ def important(shown: int | None = SHOWN) -> dict:
         if mark and sources.engine_read(mark["account"], mark["uidvalidity"], mark["uid"]):
             continue
         # `mark` lets the page mark the pick read on its server when it is opened.
-        out.append({f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
-                                           "urgent", "body", "score", "mark") if f in p})
-        if len(out) == shown:
-            break
-    return {"keys": [key(p) for p in out], "picks": out, "at": kept.get("at")}
+        row = {f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
+                                     "urgent", "body", "score", "mark") if f in p}
+        if p.get("score", 0) < BAR:
+            near.append(row)
+        elif len(out) != shown:
+            out.append(row)
+    return {"keys": [key(p) for p in out], "picks": out, "near": near, "at": kept.get("at")}

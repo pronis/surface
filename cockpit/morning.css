@@ -236,6 +236,8 @@ body[data-phase="dusk"] .dawn {
 .mail-count { flex: none; font-size: var(--fs-1); color: var(--dim); }
 .mail-row.in-group { padding: 3px 8px 3px 18px; }
 .mail-row.in-group .mail-subject { color: var(--ink); }
+/* Rated just under the bar: it fills the room grouping leaves, a step quieter. */
+.mail-row.in-group.near .mail-subject { color: var(--dim); }
 /* Suggested events (prospects.py): apart from the calendar, each with its answer.
    Neither list scrolls on its own: the panel body scrolls the day and the suggestions as one. */
 .agenda #agenda-list { flex: none; overflow: visible; }

@@ -6710,15 +6710,23 @@ def main() -> int:
             "   .map((e) => e.textContent),"
             "  people: [...document.querySelectorAll('#mail-list .mail-person .mail-from')].map((e) => e.textContent),"
             "  grouped: document.querySelectorAll('#mail-list .mail-row.in-group').length,"
-            "  rows: document.querySelectorAll('#mail-list .mail-row').length});"
+            "  rows: document.querySelectorAll('#mail-list .mail-row').length,"
+            "  near: document.querySelectorAll('#mail-list .mail-row.in-group.near').length,"
+            "  subjects: [...document.querySelectorAll('#mail-list .mail-subject')].map((e) => e.textContent)});"
             " const flat = read();"
             " const t = document.querySelector('#mail-list .mail-group-toggle'); if (!t) return {flat};"
             " const r = t.getBoundingClientRect();"
             " const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;"
             " t.click(); const on = read();"
             " document.querySelector('#mail-list .mail-group-toggle').click(); const off = read();"
+            # Two picks from two senders: grouped, mail rated just under the bar fills the room,
+            # a new sender as their own person, one from Jo under Jo; flat, it never shows.
+            " m.mailRanked({keys: [k(picks[0]), k(picks[1])], picks: picks.slice(0, 2),"
+            "  near: [pick('Ne', 6), pick('Jo', 7)]}); const flatNear = read();"
+            " document.querySelector('#mail-list .mail-group-toggle').click(); const filled = read();"
+            " document.querySelector('#mail-list .mail-group-toggle').click();"
             " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
-            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit}; })"),
+            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit, flatNear, filled}; })"),
             lambda v: isinstance(v, dict) and "on" in v, 5)
         if not isinstance(grouped, dict) or not grouped.get("hit"):
             return fail(f"the Important heading's group toggle is missing or covered: {grouped}")
@@ -6727,6 +6735,11 @@ def main() -> int:
             return fail(f"grouped by person, Important did not list ten senders and their twelve picks: {on}")
         if on["sections"][:1] != ["Important"] or flat["people"] or flat != off:
             return fail(f"the toggle changed the heading's text or did not switch back: {grouped}")
+        filled, flat_near = grouped["filled"], grouped["flatNear"]
+        if filled["people"] != ["Jo", "Di", "Ne"] or filled["grouped"] != 4 or filled["near"] != 2:
+            return fail(f"grouped, mail just under the bar did not fill the free senders: {filled}")
+        if {"about 6", "about 7"} & set(flat_near["subjects"]) or flat_near["near"]:
+            return fail(f"one row per mail, mail under the bar was listed as Important: {flat_near}")
         if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
             return fail(f"the ring does not fill its stage, the stage holds a void, the block"
                         f" is off centre, or the handles or the quote overlap: {dawn['fit']}")

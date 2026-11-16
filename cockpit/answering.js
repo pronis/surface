@@ -95,13 +95,13 @@ function renderVoice(voice) {
 /* "new talk after": the gateway keeps the minutes and starts the new talk itself (chat.py
    fresh_once), so every page and the phone follow it. */
 function renderFresh(talk) {
-  if (el.composeFresh && talk) el.composeFresh.value = String(talk.fresh);
+  if (el.talkFresh && talk) el.talkFresh.value = String(talk.fresh);
 }
 
-if (el.composeFresh) {
-  el.composeFresh.onchange = () => {
+if (el.talkFresh) {
+  el.talkFresh.onchange = () => {
     if (!link.isOpen()) return;
-    link.send({ type: "fresh.set", minutes: Number(el.composeFresh.value) });
+    link.send({ type: "fresh.set", minutes: Number(el.talkFresh.value) });
   };
 }
 

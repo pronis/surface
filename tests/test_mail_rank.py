@@ -203,7 +203,7 @@ def test_engine_accounts_are_rated_and_replace_the_same_thunderbird_inbox(inbox,
                                         _imap(50, "Bo <bo@y.org>", "Weekly digest",
                                               "Tue, 10 Nov 2026 07:30:00 +0100")]}]
     out = mail_rank.grade("tok", now=NOW)
-    assert engine["asked"] == [mail_rank.ROWS], "the engine was not asked for the unread"
+    assert engine["asked"][0] == mail_rank.ROWS, "the engine was not asked for the unread"
     assert out["unread"] == 2
     assert "Invoice overdue" in model[0] and "Contract to sign today" not in model[0]
     pick = mail_rank.important()["picks"][0]
@@ -279,3 +279,41 @@ def test_hai_os_own_notices_are_never_important_nor_asked(inbox, model, engine):
     kept = json.loads(mail_rank.state_file().read_text())
     assert sorted(kept["scores"].values()) == [0, 2]
     assert not any("Claude Code" in p["subject"] for p in mail_rank.important()["picks"])
+
+
+@pytest.mark.parametrize("a, b, same", [
+    (("no-reply@shop.example", "Votre facture Shop 106934"), ("no-reply@shop.example", "Votre facture Shop 107210"), True),
+    (("Sam", "Weekly ExampleOrg Belgium meeting. Monday, November 2 at 18:00"),
+     ("Sam", "Weekly ExampleOrg Belgium meeting. Monday, December 7 at 18:00"), True),
+    (("Anthropic", "Your receipt #2769-4840-1251"), ("Other", "Your receipt #2769-4840-1251"), False),
+    (("the mentor", "Clé the owner"), ("the mentor", "Contrat the owner"), False),
+])
+def test_a_shape_drops_numbers_and_dates_not_sender_or_words(a, b, same):
+    one, two = ({"from": f, "subject": s} for f, s in (a, b))
+    assert (mail_rank.shape(one) == mail_rank.shape(two)) is same
+
+
+def test_mail_seen_twice_before_in_the_same_shape_is_not_important(inbox, model, engine):
+    # A monthly receipt the model rated 9 as money topped the page every month (2026-11-16).
+    def receipt(uid, n, date, read=False):
+        return {**_imap(uid, "Anthropic <billing@y.org>", f"Your receipt #{n}", date), "read": read}
+    account = {"connector": "imap", "account": "me@example.com", "reached": True}
+    engine["accounts"] = [{**account, "messages": [
+        _imap(60, "Al <al@y.org>", "Hello", "Wed, 11 Nov 2026 07:30:00 +0100"),
+        receipt(59, "3333", "Tue, 10 Nov 2026 07:30:00 +0100"),
+        receipt(40, "2222", "Sat, 10 Oct 2026 07:30:00 +0100", read=True),
+        receipt(20, "1111", "Thu, 10 Sep 2026 07:30:00 +0100", read=True)]}]
+    mail_rank.grade("tok", now=NOW)
+    kept = json.loads(mail_rank.state_file().read_text())
+    # The model answered 2 and 9; the receipt's 9 lost RECUR_PENALTY.
+    assert sorted(kept["scores"].values()) == [2, 9 - mail_rank.RECUR_PENALTY]
+    assert mail_rank.important()["picks"] == []
+    assert len(kept["shapes"][mail_rank.shape({"from": "Anthropic", "subject": "Your receipt #1"})]["keys"]) == 3
+
+
+def test_a_thread_of_replies_is_a_conversation_not_recurring_mail():
+    thread = [{"from": "Jo", "subject": "Re: Contract", "date": f"2026-11-0{d}"} for d in (1, 2, 3)]
+    shapes = mail_rank._remember({}, thread, NOW)
+    assert not mail_rank.recurring(thread[2], shapes)
+    bills = [{"from": "Undo", "subject": f"Facture {n}", "date": f"2026-0{n}-01"} for n in (7, 8, 9)]
+    assert mail_rank.recurring(bills[2], mail_rank._remember({}, bills, NOW))

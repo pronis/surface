@@ -1172,6 +1172,7 @@ class Handler(BaseHTTPRequestHandler):
         "/vendor/gridstack-all.js": "vendor/gridstack-all.js",
         "/vendor/gridstack.min.css": "vendor/gridstack.min.css",
         "/data/doctor.json": "fixtures/doctor-last.json",
+        "/data/snapshot-gate.json": "fixtures/snapshot-gate.json",
         "/fixtures/gate-mono.ttf": "fixtures/DejaVuSansMono.ttf",
         "/a2ui-catalog.json": "a2ui-catalog.json",
         # The avatar body is embedded from the sibling avatar/ dir (BODY-PLAN.md),
@@ -9999,6 +10000,42 @@ def main() -> int:
         if fresh[:1] != ["Important"]:
             return fail(f"the fresh answer did not replace the painted morning: {fresh}")
 
+        # The duplicate panels folded away (2026-11-16): what they alone showed
+        # is a line on the panel that kept the job, drawn from the snapshot,
+        # and what another panel already shows is gone. The fixture is the
+        # producer's shape (hai-os background/observe.py); every other leg runs
+        # with no snapshot, where those lines are left out.
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                 "&token=selftest&mode=cockpit&snapshot=data/snapshot-gate.json")
+        moved_js = """(() => {
+          const t = (sel) => { const el = document.querySelector(sel); return el && !el.hidden ? el.textContent : null; };
+          return {
+            split: t('[data-surface="trust"] #trust-split'),
+            stores: t('[data-surface="history"] #board-sessions'),
+            senses: t('[data-surface="senses"] #board-senses'),
+            gateway: t('#board-surface'), agents: t('#board-agents'),
+            day: document.querySelector('[data-surface="day"] h2')?.textContent.trim(),
+            gone: ['operator', 'budget', 'sessions', 'ingest']
+              .filter((s) => document.querySelector(`[data-surface="${s}"]`)),
+          };
+        })()"""
+        moved = until(lambda: cdp.evaluate(moved_js), lambda v: v and v["split"] and v["gateway"], 10)
+        want_moved = {
+            "split": "local 900 tokens in 12 calls · cloud 1,200 tokens in 3 calls today",
+            "stores": "claude-code 14 sessions · 3 projects · 2.5 MB",
+            "senses": "12 events in, 2 waiting · source desktop 8, vault 4 · kind window 8, note 4 · trust trusted 12",
+        }
+        for key, want in want_moved.items():
+            if not moved or not moved[key] or want not in moved[key]:
+                return fail(f"the {key} line did not move onto its panel: {moved}")
+        if moved["gone"] or moved["day"] != "Time spent":
+            return fail(f"a folded panel is still on the page, or day kept its old title: {moved}")
+        if "gate-said-line" in moved["gateway"] or "waiting for you" in moved["agents"]:
+            return fail(f"gateway still says Last said, or managed still counts approvals: {moved}")
+        dismiss_setup(cdp)  # its card floats over senses, the panel this shot is for
+        moved_shot = shot.with_name("cockpit-moved-lines.png")
+        moved_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
         print(f"ok activity  {len(before['rows'])} rows, tool line capped, a click opens it whole")
         print(f"ok layout    asked for first, rendered the stored document (talk/activity "
@@ -10030,6 +10067,8 @@ def main() -> int:
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
         print("ok painted   a reload paints the last mail and direction first")
+        print(f"ok folded    budget, sessions and ingest lines on trust, history and senses "
+              f"({moved_shot})")
         print("ok palette   Ctrl-K opened it, 'morn' + Enter switched, key 6 came back")
         print(f"ok follow    ?terminal={live[0]} and openTerminal({live[-1]!r}) each brought "
               f"coding forward on that tab, from research")

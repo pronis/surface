@@ -39,6 +39,16 @@
     render(host, section);
   }
 
+  // A line this file adds to a panel the socket draws (trust, history, senses):
+  // that panel is whole without the snapshot, so with no section the line is
+  // left out rather than saying why.
+  function aside(id, section, text) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = section && !section.error ? text(section) : "";
+    el.hidden = !el.textContent;
+  }
+
   const rows = (host, items, cells) => {
     const table = node("table", "board");
     for (const item of items) {
@@ -162,21 +172,16 @@
       }
       rows(host, a.agents, (x) => [["k", x.name], ["v", ""], ["d", x.id]]);
       rows(host, Object.entries(a.counts), ([t, n]) => [["k", t], ["v", n ?? "—"], ["d", ""]]);
-      host.append(node("p", "lede", a.approvals_pending === null
-        ? "No approvals queue on this box."
-        : `${a.approvals_pending} actions waiting for you to approve them`));
     });
 
-    fill("board-sessions", snap.sessions, (host, s) => {
-      rows(host, s.stores, (x) => [
-        ["k", x.agent],
-        ["v", `${x.sessions} sessions`],
-        ["d", `${x.projects} projects · ${x.megabytes} MB · last ${ago(x.last)} ago`],
-      ]);
-    });
+    // History lists the sessions; this says how much each agent has kept.
+    aside("board-sessions", snap.sessions, (s) => s.stores.map((x) =>
+      `${x.agent} ${x.sessions} session${x.sessions === 1 ? "" : "s"} · `
+      + `${x.projects} project${x.projects === 1 ? "" : "s"} · ${x.megabytes} MB`
+      + (x.last ? ` · last ${ago(x.last)} ago` : "")).join("\n"));
 
-    // Both machines, on the two tiles that answer a question about the owner
-    // rather than about a box: his day and his spend are the sum of every box
+    // Both machines, where a figure answers a question about the owner rather
+    // than about a box: his day and his spend are the sum of every box
     // he worked on, and a machine that has not reported today is named as
     // stale rather than added in (observe.py's `boxes`).
     const acrossBoxes = (host, pick) => {
@@ -239,10 +244,6 @@
         ["v", `${r.beyond_poll} of ${r.events}`],
         ["d", r.minutes === null ? "" : `beyond the poll, over ${r.minutes}m`],
       ]);
-      if (s.messages?.length) {
-        host.append(node("h3", null, "Last said"));
-        rows(host, s.messages, (m) => [["k", m.role], ["d", m.text], ["v", ""]]);
-      }
     });
 
     // -- trail: what was built, and what the engine caught ------------------
@@ -252,22 +253,13 @@
 
     // -- coming in: the ingest queue, counted and never opened --------------
     // Source, kind and taint only. A payload is a path into the private vault,
-    // so the payload is the content; observe.py never reads that column.
-    fill("board-senses", snap.senses, (host, s) => {
-      if (s.events === 0) {
-        hint(host, "Nothing has been noticed yet. The senses lane watches the desktop and the vault and files what it sees here.",
-             "systemctl --user start hai-senses.service");
-        return;
-      }
-      host.append(node("p", "lede", s.pending === 0
-        ? `${s.events} events in, all handled · newest ${ago(s.newest)} ago`
-        : `${s.pending} of ${s.events} still waiting · newest ${ago(s.newest)} ago`));
-      rows(host, s.by_source, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
-      host.append(node("h3", null, "By kind"));
-      rows(host, s.by_kind, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
-      host.append(node("h3", null, "Trust"));
-      rows(host, s.by_taint, (x) => [["k", x.name], ["v", x.events], ["d", ""]]);
-    });
+    // so the payload is the content; observe.py never reads that column. The
+    // senses table under this line is each decision; the line is the whole queue.
+    const tally = (xs) => xs.map((x) => `${x.name} ${x.events}`).join(", ");
+    aside("board-senses", snap.senses, (s) => s.events === 0 ? "" : [
+      s.pending === 0 ? `${s.events} events in, all handled` : `${s.events} events in, ${s.pending} waiting`,
+      `source ${tally(s.by_source)}`, `kind ${tally(s.by_kind)}`, `trust ${tally(s.by_taint)}`,
+    ].join(" · "));
 
     // -- thinking: what would answer, before anything asks it ---------------
     // First tile of the band on purpose: every number below it is a cost of
@@ -311,22 +303,13 @@
       ]);
     });
 
-    // Both ways a token leaves: the local engine and whatever went to a cloud
-    // upstream. The ceiling is the dial's, and the dial is whichever one the
-    // running gateway last published — not a second copy of either.
-    fill("board-context", snap.context, (host, c) => {
-      acrossBoxes(host, (x) => `${x.tokens_spent} tokens · $${x.cloud_cost_usd}`);
-      const share = c.daily_tokens ? Math.round((c.tokens_spent / c.daily_tokens) * 100) : 0;
-      host.append(node("p", "lede", c.daily_tokens
-        ? `${c.tokens_spent} of ${c.daily_tokens} tokens today (${share}%) — ${c.mode}`
-        : `${c.tokens_spent} tokens today, no daily limit — ${c.mode}`));
-      rows(host, [
-        ["dial", c.dial, c.dial_from_gateway
-          ? "as the gateway last set it"
-          : "the default; the gateway has not set one"],
-        ["local", `${c.local_tokens}`, `${c.local_calls} calls on this machine`],
-        ["cloud", `${c.cloud_tokens}`, `${c.cloud_calls} calls out · $${c.cloud_cost_usd}`],
-      ], ([k, v, d]) => [["k", k], ["v", v], ["d", d]]);
+    // The trust panel counts the day's tokens from the gateway; only the
+    // snapshot knows where they ran.
+    aside("trust-split", snap.context, (c) => {
+      const both = snap.boxes?.hosts.length > 1
+        ? ` · both machines ${snap.boxes.totals.tokens_spent.toLocaleString("en-US")} tokens` : "";
+      return `local ${c.local_tokens.toLocaleString("en-US")} tokens in ${c.local_calls} calls · `
+        + `cloud ${c.cloud_tokens.toLocaleString("en-US")} tokens in ${c.cloud_calls} calls today${both}`;
     });
 
     // Only channels a person types on are quoted. An ingest channel's
@@ -346,22 +329,6 @@
         hint(host, "Nothing yet on a channel a person types on — every turn so far came from ingest.",
              'env LLAMACPP_API_KEY="$(cat ~/.config/hai/token)" EvolveJarvis/.venv/bin/jarvis ask "hello"');
       }
-    });
-
-    // -- acting: the operator, which on this box has never run --------------
-    fill("board-operator", snap.operator, (host, o) => {
-      host.append(node("p", "lede", o.ever_run
-        ? `${o.jobs.length} jobs on the scheduler`
-        : `${o.jobs.length} jobs defined, none has ever run`));
-      if (!o.ever_run) {
-        hint(host, "The background lane is what makes the box act on its own — including the tick that writes this page.",
-             "systemctl --user start hai-scheduler.timer");
-      }
-      rows(host, o.jobs, (j) => [
-        ["k", j.job],
-        ["v", j.last ? `${ago(j.last)} ago` : "never"],
-        ["d", `${j.enabled === false ? "off · " : ""}${j.status || j.trigger} · gates: ${j.gates}`],
-      ]);
     });
 
     fill("board-security", snap.security, (host, s) => {
@@ -386,9 +353,9 @@
       const stamp = $("board-stamp");
       if (stamp) stamp.textContent = `no snapshot (${err.message})`;
       // Every tile says why, rather than sitting empty and looking like "nothing here".
-      for (const id of ["system", "components", "memory", "knowledge", "agents", "sessions",
-                        "activity", "vault", "work", "security", "senses",
-                        "traces", "context", "conversation", "operator", "model"]) {
+      for (const id of ["system", "components", "memory", "knowledge", "agents",
+                        "activity", "vault", "work", "security",
+                        "traces", "conversation", "model"]) {
         fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in hai-os." }, () => {});
       }
     }

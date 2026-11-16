@@ -423,6 +423,8 @@ try {
   </section>
   <section class="panel" data-surface="senses" data-category="Memory and input">
     <h2>Senses <span id="senses-count" class="count">0</span></h2>
+    <!-- The whole queue counted, from the snapshot (snapshot.js); the table is each decision. -->
+    <div id="board-senses" class="snap-line" hidden></div>
     <table class="senses">
       <thead><tr><th>src</th><th>kind</th><th>urgency</th><th>decision</th><th>reason</th></tr></thead>
       <tbody id="senses-body"></tbody>
@@ -591,6 +593,8 @@ try {
        served without a token. Clicking one opens the reader. -->
   <section class="panel" data-surface="history" data-category="Coding agents">
     <h2>Past sessions <button type="button" id="history-count" class="count" title="Show the newest 100">0</button> <button type="button" id="history-order" class="count" title="Ordered by when each was last used; click to order by when it started">by use</button></h2>
+    <!-- Each agent's store, counted from the snapshot (snapshot.js). -->
+    <div id="board-sessions" class="snap-line" hidden></div>
     <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
   </section>
   <section class="panel" data-surface="ledger" data-category="Trust and spend">
@@ -632,6 +636,8 @@ try {
       <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
       <div class="trust-line"><em id="trust-spend">—</em> <span id="trust-mode"></span></div>
       <div class="trust-line"><em id="trust-tokens">—</em></div>
+      <!-- Today's tokens split by where they ran, from the snapshot (snapshot.js). -->
+      <div id="trust-split" class="trust-line" hidden></div>
       <div id="trust-cloud" class="trust-line">no budget yet</div>
       <div id="trust-runs" class="trust-line"></div>
       <div id="trust-agents" class="trust-line"></div>
@@ -771,7 +777,7 @@ try {
     <div id="board-system"></div>
   </section>
   <section class="panel board-panel" data-surface="day" data-category="Your day">
-    <h2>Today</h2>
+    <h2>Time spent</h2>
     <div id="board-activity"></div>
   </section>
   <section class="panel board-panel" data-surface="composition" data-category="System">
@@ -780,10 +786,6 @@ try {
   </section>
 
   <h2 class="band" data-surface="band-incoming"></h2>
-  <section class="panel board-panel" data-surface="ingest" data-category="Memory and input">
-    <h2>Senses queue</h2>
-    <div id="board-senses"></div>
-  </section>
   <section class="panel board-panel" data-surface="gateway" data-category="System">
     <h2>Gateway runs</h2>
     <div id="board-surface"></div>
@@ -798,10 +800,6 @@ try {
   <section class="panel board-panel" data-surface="calls" data-category="Trust and spend">
     <h2>Model calls</h2>
     <div id="board-traces"></div>
-  </section>
-  <section class="panel board-panel" data-surface="budget" data-category="Trust and spend">
-    <h2>Budget</h2>
-    <div id="board-context"></div>
   </section>
   <section class="panel board-panel" data-surface="thread" data-category="System">
     <h2>Engine thread</h2>
@@ -823,17 +821,9 @@ try {
   </section>
 
   <h2 class="band" data-surface="band-acting"></h2>
-  <section class="panel board-panel" data-surface="operator" data-category="Background">
-    <h2>Background jobs</h2>
-    <div id="board-operator"></div>
-  </section>
   <section class="panel board-panel" data-surface="managed" data-category="Trust and spend">
     <h2>Managed agents</h2>
     <div id="board-agents"></div>
-  </section>
-  <section class="panel board-panel" data-surface="sessions" data-category="Coding agents">
-    <h2>Agent sessions</h2>
-    <div id="board-sessions"></div>
   </section>
   <section class="panel board-panel" data-surface="trail" data-category="Coding agents">
     <h2>Work log</h2>

@@ -1360,6 +1360,8 @@ select.chat-mode[data-state="armed"], select.chat-mode[data-state="awake"] { bor
   text-transform: uppercase; color: var(--dim); font-weight: 600;
 }
 .board-panel .lede { margin: 0 0 6px; color: var(--dim); }
+/* A counts line snapshot.js adds above a socket-fed panel's own rows (history, senses). */
+.snap-line { margin: 0 0 6px; color: var(--dim); font-size: var(--fs-1); white-space: pre-line; }
 .board-panel .err { color: var(--warn, #f59e0b); }
 /* Auto layout, not fixed columns: the same three-cell row carries a date and a
    commit subject in one tile and a `system:hai-surface` provenance key in the

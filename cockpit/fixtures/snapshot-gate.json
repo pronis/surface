@@ -1,0 +1,19 @@
+{
+  "taken_at": "2026-09-07T09:00:00+00:00",
+  "context": {"day": "2026-09-07", "tokens_spent": 2100, "local_calls": 12, "local_tokens": 900,
+              "cloud_calls": 3, "cloud_tokens": 1200, "cloud_cost_usd": 0.31, "dial": "assistant",
+              "dial_from_gateway": true, "daily_tokens": 150000,
+              "caps_usd": {"per_task_usd": 0.25, "per_day_usd": 2.0, "per_month_usd": 20.0},
+              "daily_usd": 2.0, "mode": "normal"},
+  "sessions": {"stores": [
+      {"agent": "claude-code", "projects": 3, "sessions": 14, "megabytes": 2.5, "last": "2026-09-07T08:00:00+00:00"},
+      {"agent": "oh-my-pi", "projects": 1, "sessions": 2, "megabytes": 0.4, "last": null}],
+    "recent": []},
+  "senses": {"events": 12, "acked": 10, "pending": 2, "newest": "2026-09-07T08:30:00+00:00",
+             "by_source": [{"name": "desktop", "events": 8}, {"name": "vault", "events": 4}],
+             "by_kind": [{"name": "window", "events": 8}, {"name": "note", "events": 4}],
+             "by_taint": [{"name": "trusted", "events": 12}]},
+  "surface": {"runs": [{"at": "2026-09-07T08:00:00+00:00", "events": 40, "beyond_poll": 6, "minutes": 30}],
+              "messages": [{"role": "user", "text": "gate-said-line"}]},
+  "agents": {"agents": [{"name": "scribe", "id": "a1"}], "counts": {"tasks": 2}, "approvals_pending": 4}
+}

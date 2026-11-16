@@ -71,11 +71,10 @@ body {
      header and main paint to the edge otherwise. */
   border-radius: 10px; overflow: hidden;
   /* The bench: one cold light from the top-left over the HUD grid, so the glass
-     panels have something to be in front of. */
-  background:
-    radial-gradient(120% 70% at 18% -10%, rgba(var(--teal), .09), transparent 60%),
-    radial-gradient(80% 60% at 100% 100%, rgba(var(--violet), .06), transparent 60%),
-    var(--bg);
+     panels have something to be in front of. Baked (bench.py), not two live
+     radial-gradients: WebKitGTK repainted those under a translucent panel on
+     every frame it scrolled. */
+  background: url("bench.png") 0 0 / 100% 100% no-repeat, var(--bg);
 }
 
 /* Header: the bezel. A teal hairline under it, brighter where the title sits. */

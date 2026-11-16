@@ -193,6 +193,40 @@ def test_each_active_room_is_one_call_and_the_final_reads_the_notes(seams):
         assert ROOM_A not in call["user"].split("\n")[0] and "Bob" not in call["user"].split("\n")[0]
 
 
+def test_a_chat_that_needs_nothing_gets_no_line_and_whose_turn_is_stated(seams, monkeypatch):
+    # 2026-11-16: every chat had a line, nothing-to-do ones and mixed-up turns included.
+    thread("whatsapp", ROOM_A, at(11))
+    thread("signal", ROOM_B, at(14))
+    seams.told[ROOM_A] = [{"at": at(10), "text": "see you friday", "who": "Bob"},
+                          {"at": at(11), "text": "great, are you bringing wine?", "who": "Bob",
+                           "from_me": True}]
+    seams.told[ROOM_B] = [{"at": at(14), "text": "can you send it?", "who": "Carol"}]
+    calls = []
+
+    def chat(token, system, user, local_only=False):
+        calls.append(user)
+        if system.startswith(brief.CHATS_SYSTEM):
+            return "NOTHING" if "Bob" in user else "Carol asks him to send it."
+        return "one line"
+
+    monkeypatch.setattr(brief, "chat", chat)
+    assert brief.read("tok", "chats", now=NOW)["text"] == "one line"
+    assert "Wrote last: the owner, so the next message is theirs." in calls[1]  # newest first
+    assert "Wrote last: Carol; the owner has not answered since." in calls[0]
+    assert "Carol asks him to send it." in calls[-1] and "NOTHING" not in calls[-1]
+    assert "chats:whatsapp chat" not in calls[-1]  # the chat with nothing to do is left out
+
+
+@pytest.mark.parametrize(("note", "empty"), [
+    ("NOTHING", True), ("Nothing.", True), ("Nothing needs the owner here.", True),
+    ("nothing needs him", True),
+    ("Nothing urgent, but Bob asks for the invoice.", False),
+    ("Nothing else; does he come friday?", False),
+    ("Bob asks for the invoice.", False), ("", False)])
+def test_a_note_saying_nothing_needs_him_is_recognised(note, empty):
+    assert brief._nothing(note) is empty
+
+
 def test_no_active_chat_is_an_empty_section_and_no_call(seams):
     out = brief.read("tok", "chats", now=NOW)
     assert out["text"] == "" and "error" not in out
@@ -280,9 +314,11 @@ def test_how_he_chatted_reads_todays_chats_stamped_and_counts_them_in_code(seams
     assert not any("YESTERDAY'S LINE" in c["user"] for c in seams.chat_calls)
     final = seams.chat_calls[-1]
     assert final["system"].startswith(brief.CONDUCT_FINAL)
-    assert ("whatsapp chat 2 with Bob: 2 messages from them, 1 from the owner; Bob's last "
+    assert ("whatsapp chat 2 with Bob: 2 messages from them, 1 from the owner; the owner "
+            "answered 1 times, typically after 30 min, the longest after 30 min; Bob's last "
             "message at 10:00 has no answer from the owner") in final["user"]
-    assert "signal chat 1 with Carol: 1 messages from them, 1 from the owner\n" in final["user"] + "\n"
+    assert ("signal chat 1 with Carol: 1 messages from them, 1 from the owner; the owner "
+            "answered 1 times, typically after 15 min, the longest after 15 min\n") in final["user"] + "\n"
     assert "has no answer" not in final["user"].split("signal chat 1 with Carol")[1].split("\n")[0]
     kept = json.loads((brief.state_dir() / f"{EVENING:%Y-%m-%d}.json").read_text())
     assert set(kept) == {"conduct"} and "lunch" not in json.dumps(kept)

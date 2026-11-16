@@ -46,6 +46,9 @@ class Stage:
     #: every part keeps their calls' openings alike, which llama-server reuses rather
     #: than reads again; the final call still names each note by its part.
     label: str | None = None
+    #: Whether a part's note says there is nothing to report, so it is left out of the
+    #: final call: a small model asked for an empty answer writes a sentence instead.
+    empty: Callable[[str], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,7 @@ def run(pipeline: Pipeline, now: datetime, ask: Callable[[str, str], str],
                 text = (ask(stage.system + DATA_RULE, data(stage.label or name, material)).strip()
                         if stage.system else material)
                 note = kept[name] = {"of": of, "text": text}
-            if note["text"]:
+            if note["text"] and not (stage.empty and stage.empty(note["text"])):
                 blocks.append(data(name, note["text"]))
     if not blocks:
         return "", kept

@@ -3428,6 +3428,25 @@ def main() -> int:
                 or not any(n["label"].startswith("new mail in the dashboard, to me@example.org")
                            for n in marks["notice"])):
             return fail(f"the activity marks do not tell kind and importance apart: {marks}")
+        # A notice's icon only names its sender on hover: clicking it neither
+        # reads the notice (which moved or hid it) nor opens it (owner's report).
+        icon = ("(() => { const r = [...document.querySelectorAll('#stream .kind-notice:not(.seen)')]"
+                ".find((r) => r.querySelector('.label').textContent === 'app3');"
+                " const b = r.querySelector('.tag').getBoundingClientRect();"
+                " return {x: b.x + b.width / 2, y: b.y + b.height / 2,"
+                " tag: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)"
+                "?.closest('.tag') === r.querySelector('.tag')}; })()")
+        spot = cdp.evaluate(icon)
+        if not spot or not spot["tag"]:
+            return fail(f"app3's notice icon is not clickable: {spot}")
+        cdp.click(spot["x"], spot["y"])
+        time.sleep(0.5)
+        after = cdp.evaluate("(() => { const r = [...document.querySelectorAll('#stream .kind-notice')]"
+                             ".find((r) => r.querySelector('.label').textContent === 'app3');"
+                             " return r && {seen: r.classList.contains('seen'),"
+                             " open: r.classList.contains('open')}; })()")
+        if after != {"seen": False, "open": False}:
+            return fail(f"clicking a notice's icon did something: {after}")
         # The toggles beside the sort, one per kind and each on its own: with
         # the others off only that kind stays, plus the rows no toggle owns
         # (an error, a sense); the count follows what shows.

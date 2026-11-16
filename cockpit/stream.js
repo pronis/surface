@@ -223,7 +223,8 @@ export function setPreview(li, v) {
 // somewhere (below), and its second click toggles nothing.
 el.stream.addEventListener("click", (e) => {
   const li = e.target.closest(".row");
-  if (!li || e.detail > 1 || String(getSelection())) return;
+  // The icon only names its sender on hover: a click on it reads nothing and opens nothing.
+  if (!li || e.target.closest(".tag") || e.detail > 1 || String(getSelection())) return;
   // A notice clicked is read.
   if (li.classList.contains("kind-notice") && !li.classList.contains("seen")) readNotice(li);
   // One row open at a time: opening this one closes the last.
@@ -242,7 +243,7 @@ const KIND_OPENS = { say: "talk", panel: "panels", page: "page", approval: "appr
 // A double-click opens where the row came from, as a click on its popup card does.
 el.stream.addEventListener("dblclick", (e) => {
   const li = e.target.closest(".row");
-  if (!li) return;
+  if (!li || e.target.closest(".tag")) return;
   getSelection().removeAllRanges(); // the word a double-click selects is not a copy
   openRow(li);
 });

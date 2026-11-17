@@ -207,6 +207,10 @@ let journalSentDate = null;
 const sectionNow = () => (phase() === "dawn" ? "objective" : "journal");
 // Set once inbox.js has announced a thread list: fresher than morning.read's `inbox`.
 let inboxLive = false;
+let lastInbox = null;
+// Whether a page holds the Inbox panel, as last drawn: a layout change that places or drops it redraws.
+let inboxPlaced = false;
+const holdsInbox = () => (window.HaiLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
 // The Mail panel's lists switched on: each a toggle, at least one on. Stacked
 // unconditionally, a long waiting list squeezed the mail to nothing; both on,
 // they share the height and each scrolls.
@@ -848,11 +852,14 @@ function groupToggle() {
    carries them as `inbox`; inbox.js re-announces them on every change (hai:inbox)
    so the list never waits for this page's own refresh. A click opens the
    thread in the Inbox panel, on whichever page holds it. Strangers' text:
-   textContent only. Nothing waiting draws nothing. */
+   textContent only. Nothing waiting draws nothing, and neither does a layout
+   with no Inbox panel: its rows would open nothing. */
 function renderWaiting(inbox) {
+  lastInbox = inbox;
   const list = $("waiting-list");
   const threads = inbox?.threads || [];
-  const waiting = inbox?.waiting > 0 && threads.length;
+  inboxPlaced = holdsInbox();
+  const waiting = inboxPlaced && inbox?.waiting > 0 && threads.length;
   $("mail-tabs").querySelector('[data-tab="waiting"]').textContent =
     waiting ? `Waiting on you · ${inbox.waiting}` : "Waiting on you";
   if (!waiting) { list.replaceChildren(); showMailTab(); return; }
@@ -1545,6 +1552,7 @@ export function initMorning(sendFn) {
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
   document.addEventListener("hai:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
+  document.addEventListener("hai:layout", () => { if (holdsInbox() !== inboxPlaced) renderWaiting(lastInbox); });
   for (const b of $("mail-tabs").children) {
     b.onclick = () => toggleMailTab(b.dataset.tab);
   }

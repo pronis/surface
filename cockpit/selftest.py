@@ -5773,6 +5773,20 @@ def main() -> int:
         if reopened["cards"] != ["Grace", "Book club"] \
                 or inbox_frames[-1] != {"type": "inbox.reopen", "id": 7}:
             return fail(f"Reopen did not put the thread back with the waiting ones: {reopened}")
+        # A layout with no Inbox panel draws no Waiting on you: its rows would open nothing.
+        waiting_js = ("[document.getElementById('mail-tabs').hidden,"
+                      " document.getElementById('waiting-list').childElementCount]")
+        relayout_js = ("document.dispatchEvent(new CustomEvent('hai:layout',"
+                       " {detail: {pages: window.HaiLayout.pages}}))")
+        cdp.evaluate("window._keptPages = window.HaiLayout.pages;"
+                     " window.HaiLayout.pages = window._keptPages.map((p) =>"
+                     " ({...p, items: p.items.filter((i) => i.surface !== 'inbox')}));" + relayout_js)
+        dropped = until(lambda: cdp.evaluate(waiting_js), lambda v: v[0], 5)
+        cdp.evaluate("window.HaiLayout.pages = window._keptPages;" + relayout_js)
+        back = until(lambda: cdp.evaluate(waiting_js), lambda v: not v[0] and v[1] > 0, 5)
+        if dropped != [True, 0] or back[0] or back[1] < 1:
+            return fail(f"Waiting on you did not follow the Inbox panel in and out of the layout "
+                        f"(tabs hidden, rows): without {dropped}, with {back}")
         cdp.evaluate("document.getElementById('inbox-prefs').open = true;"
                      " document.getElementById('inbox-handled').open = true;"
                      " document.querySelector('[data-surface=\"inbox\"]').scrollIntoView()")
@@ -5785,7 +5799,8 @@ def main() -> int:
                      " document.querySelector('main').scrollTop = 0")
         print("ok inbox     2 waiting cards + 1 handled, prefs saved, edit sent as inbox.draft, "
               "approve copied it, sent inbox.done replied and opened Signal, a push re-asked, "
-              f"a Waiting on you row landed on its card, Reopen put it back ({inbox_shot})",
+              f"a Waiting on you row landed on its card, Reopen put it back, "
+              f"no Inbox panel hides Waiting on you ({inbox_shot})",
               flush=True)
         # A panel the library names (`panels` in library.py) carries a button on
         # its heading that opens that document in the same reader.

@@ -37,23 +37,7 @@
           "h": 12
         }
       ],
-      "description": "Where the day starts: the clock and greeting, the night's mail with what waits on you in the Inbox, and today's agenda. Scroll down, or press Sites under the greeting, for the sites the prospecting jobs read and what they found."
-    },
-    {
-      "id": "inbox",
-      "title": "Inbox",
-      "rows": 12,
-      "cellHeight": 38,
-      "items": [
-        {
-          "surface": "inbox",
-          "x": 0,
-          "y": 0,
-          "w": 12,
-          "h": 12
-        }
-      ],
-      "description": "The conversations waiting on you, side by side, each with a reply the local model drafted for you to edit, copy and send yourself."
+      "description": "Where the day starts: the clock and greeting, the night's mail, and today's agenda. Scroll down, or press Sites under the greeting, for the sites the prospecting jobs read and what they found."
     },
     {
       "id": "setup",

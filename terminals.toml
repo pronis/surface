@@ -115,6 +115,8 @@ argv = [
   # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
   # owner's, before this box's own llama-server (hai-context, D.120).
   "--model", "hai/any-local",
+  # Thinking starts off (omp's own start is `high`); the tab's thinking selector turns it on.
+  "--thinking=off",
   # ~9.7k tokens of a 32k window went to omp's startup prompt; these cut it to
   # ~5.7k (measured 2026-10-20), dropping task, eval, todo, find and web tools.
   "--no-skills", "--no-lsp", "--no-rules",

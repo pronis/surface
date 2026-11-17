@@ -159,6 +159,9 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # omp-hai's small model reads the memoryfield but may not write it until the
     # owner says so: the project's hai-memory server inherits this list.
     assert table["omp-hai"]["env"]["HAI_MEMORY_TOOLS"] == "memory_search,memory_read"
+    # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
+    # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
+    assert "--thinking=off" in table["omp-hai"]["argv"]
     # claude-hai is the owner's binary under this composition's configuration alone:
     # its own settings file, project setting sources only, and no MCP server but the
     # one this repo declares. Losing any of the three silently makes it a second copy

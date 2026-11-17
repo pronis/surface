@@ -20,11 +20,17 @@ providers:
         maxTokens: 4096
       # hai-context's own name for "whichever local model is loaded": the model a model box
       # runs (the Tiiny), on this box or another of the owner's, else `hai-local`. The window
-      # is hai-local's, the smaller of the two.
+      # is hai-local's, the smaller of the two. `qwen-chat-template` sends omp's thinking
+      # level as `chat_template_kwargs.enable_thinking`, the one field llama.cpp reads, so
+      # the selector works (`reasoning: true`, or omp sends no thinking field at all); omp starts at
+      # `high`, so every launcher passes `--thinking=off`.
       - id: any-local
         name: any loaded local model through hai-context
         contextWindow: 32768
         maxTokens: 4096
+        reasoning: true
+        compat:
+          thinkingFormat: qwen-chat-template
       # hai-context's name for "the first model a friend lends": a bench-only tier (D.141).
       - id: any-shared
         name: a model a friend lends, through hai-context

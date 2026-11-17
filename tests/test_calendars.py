@@ -277,7 +277,14 @@ def test_an_address_on_this_box_or_its_network_is_never_fetched(monkeypatch):
     assert calendars.listing() == []
 
 
-GOOGLE = "\r\n".join([
+def test_a_host_that_does_not_resolve_reads_as_offline_not_refused(monkeypatch):
+    monkeypatch.setattr(calendars, "_addresses", lambda host: [])
+    with pytest.raises(calendars.CalendarError) as caught:
+        calendars._download("https://calendar.example/a.ics")
+    assert str(caught.value) == "the calendar's host did not resolve: is this box online?"
+
+
+GOOGLE ="\r\n".join([
     "BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:owner@example.com",
     "BEGIN:VEVENT", "UID:g1", "DTSTART:20261008T100000", "DTEND:20261008T110000",
     "SUMMARY:Review",

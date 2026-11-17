@@ -191,7 +191,10 @@ def require_public(url: str) -> None:
     host = _host(url)
     found = _addresses(host) if host else []
     # A scoped IPv6 literal (fe80::1%eth0) is link-local; ip_address rejects the scope.
-    if not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+    if not found:
+        # A box just booted or offline resolves nothing; that is not a refusal.
+        raise CalendarError("the calendar's host did not resolve: is this box online?")
+    if not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
         raise CalendarError("a calendar must be a public internet address")
 
 

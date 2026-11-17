@@ -256,8 +256,8 @@ class Translator:
             # hai-senses' decision, not the message: the engine keeps channel text
             # off its socket, and the Senses table shows only these fields.
             return [event(AG.CUSTOM, thread, name="sense.message", value={
-                "source": data.get("source"), "kind": data.get("kind"),
-                "urgency": data.get("score"), "decision": data.get("action"),
+                "source": data.get("source"), "subject": data.get("subject"),
+                "kind": data.get("kind"), "urgency": data.get("score"), "decision": data.get("action"),
                 "reason": data.get("reason"),
             })]
         if name in ("approval_requested", "approval_resolved"):

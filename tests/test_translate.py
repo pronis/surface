@@ -190,14 +190,14 @@ def test_sense_triage_decision_is_a_senses_row():
     out = t.bus(bus(
         "sense_triage_decided",
         channel="senses", message_id="7", source="dbus-notify", kind="notification",
-        taint="EXTERNAL", action="react", score=0.72, threshold=0.5,
+        taint="EXTERNAL", subject="Signal", action="react", score=0.72, threshold=0.5,
         reason="battery below 15%", spike=False,
     ))
     custom = only(out, AG.CUSTOM)
     assert custom["name"] == "sense.message"
     assert custom["value"] == {
-        "source": "dbus-notify", "kind": "notification", "urgency": 0.72,
-        "decision": "react", "reason": "battery below 15%",
+        "source": "dbus-notify", "subject": "Signal", "kind": "notification",
+        "urgency": 0.72, "decision": "react", "reason": "battery below 15%",
     }
 
 

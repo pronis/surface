@@ -668,7 +668,7 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
    the text from its first word on one line, using whatever width is left and
    ending in "…" at the panel's edge. A click opens the whole text (below).
    The bottom padding keeps the last row clear of the panel's rounded corner. */
-.stream { list-style: none; margin: 0; padding: 0 0 24px; overflow: auto; }
+.stream { list-style: none; margin: 0; padding: 0 0 24px; overflow: auto; overflow-anchor: none; }
 .row {
   display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); column-gap: 6px; row-gap: 2px;
   align-items: baseline; padding: 4px 4px; border-bottom: 1px solid var(--hair);

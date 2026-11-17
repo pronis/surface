@@ -2366,6 +2366,31 @@ TERMINAL_NOTICE = """(() => {
 })()"""
 
 # Whether each approval row from a terminal is marked seen (empty: none yet).
+STREAM_ANCHOR = """(async () => {
+  const m = await import('./stream.js');
+  const s = document.getElementById('stream');
+  const made = [];
+  const push = (label) => made.push(m.pushRow('tool', label, 'x', Date.now(), null, 1));
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  for (let i = 0; i < 40; i++) push('filler' + i);
+  await frames();
+  const out = {h: s.scrollHeight, c: s.clientHeight};
+  if (s.scrollHeight < s.clientHeight + 300) out.err = 'the stream does not scroll';
+  else {
+    s.scrollTop = 200;
+    await frames();
+    const box = s.getBoundingClientRect().top;
+    const first = [...s.children].find((r) => r.getBoundingClientRect().bottom > box);
+    const before = first.getBoundingClientRect().top;
+    for (let i = 0; i < 5; i++) push('late' + i);
+    await new Promise((r) => setTimeout(r));
+    out.moved = first.getBoundingClientRect().top - before;
+    out.top = s.scrollTop;
+  }
+  for (const li of made) li.remove();
+  s.scrollTop = 0;
+  return out;
+})()"""
 TERMINAL_APPROVALS = """[...document.querySelectorAll('#stream .kind-approval')]
   .filter(r => r._terminal).map(r => r.classList.contains('seen'))"""
 
@@ -3626,6 +3651,12 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(order), lambda v: v == newest, 5)
         if back != newest:
             return fail(f"sorting back to newest did not restore the order: {back} != {newest}")
+        # Scrolled down, a new row at the top leaves the row being read where
+        # it was: WebKitGTK has no scroll anchoring, so the list jumped a row
+        # per event under the owner's wheel (stream.js keeps the place itself).
+        held = cdp.evaluate(STREAM_ANCHOR)
+        if not held or held.get("err") or abs(held["moved"]) > 1 or held["top"] <= 200:
+            return fail(f"a new row moved the Activity list under the reader: {held}")
         # A notice clicked is read: app1's row dims and the gateway is told, by
         # key only, so the app that sent it is not clicked too.
         cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
@@ -6898,6 +6929,19 @@ def main() -> int:
                              " delete document.body.dataset.edit; return n; })()")
         if draws:
             return fail(f"the ring drew {draws} times in 1s in edit mode, wanted 0")
+        # And a scroll, anywhere on the page: each of its frames repaints the
+        # scroller on the CPU, and the ring's frames queued ahead of the wheel's.
+        draws = cdp.evaluate("""new Promise((done) => {
+          const main = document.querySelector('main'); let n = 0;
+          main.dispatchEvent(new Event('scroll'));
+          window.__ringDraws = 0;
+          const t = setInterval(() => {
+            main.dispatchEvent(new Event('scroll'));
+            if (++n === 20) { clearInterval(t); done(window.__ringDraws); }
+          }, 50);
+        })""")
+        if draws:
+            return fail(f"the ring drew {draws} times in 1s of scrolling, wanted 0")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \

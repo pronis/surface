@@ -148,6 +148,26 @@ document.addEventListener("hai:layout", (e) => {
 });
 filterStream();
 
+/* WebKitGTK has no scroll anchoring: a row put in above what the owner was
+   reading pushed the list down under the wheel, a jump per event. The first
+   row in view is kept where it was across every change to the list; at the
+   top the list stays at the top, so new rows still show. style.css turns
+   Chrome's own anchoring off on .stream, so both engines run this one. */
+let anchor = null;
+el.stream.addEventListener("scroll", () => {
+  anchor = null;
+  if (el.stream.scrollTop <= 0) return;
+  const box = el.stream.getBoundingClientRect().top;
+  for (const row of el.stream.children) {
+    const r = row.getBoundingClientRect();
+    if (r.bottom > box) { anchor = { row, at: r.top - box }; return; }
+  }
+}, { passive: true });
+new MutationObserver(() => {
+  if (!anchor?.row.isConnected || el.stream.scrollTop <= 0) return;
+  el.stream.scrollTop += anchor.row.getBoundingClientRect().top - el.stream.getBoundingClientRect().top - anchor.at;
+}).observe(el.stream, { childList: true });
+
 export function pushRow(kind, label, preview, ts, key, rank) {
   const li = node("li", "row kind-" + kind);
   li._rank = rank ?? (ACT_ON.has(kind) ? 3 : 1);

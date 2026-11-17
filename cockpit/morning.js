@@ -559,9 +559,17 @@ const typing = () => document.activeElement?.matches(
   "textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=submit])",
 ) ?? false;
 
+// A scroll freezes it as well, the page's or any panel's: without compositing each
+// scrolled frame repaints the scroller on the CPU, and the ring's frames queued ahead
+// of the wheel's, so Home scrolled unevenly.
+const SCROLL_HOLD_MS = 250;
+let scrolledAt = -Infinity;
+document.addEventListener("scroll", () => { scrolledAt = performance.now(); }, { capture: true, passive: true });
+
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !ring.shown || document.hidden || typing() || document.body.dataset.edit) return;
+  if (!ring.ctx || !ring.shown || document.hidden || typing() || document.body.dataset.edit
+      || now - scrolledAt < SCROLL_HOLD_MS) return;
   const sweeping = bootAt && now - bootAt < 1400;
   if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
   drawnAt = now;

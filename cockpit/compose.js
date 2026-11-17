@@ -124,18 +124,21 @@ function placeRow(row) {
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
+/** True when it cut narration out of the open reply, so the dock's line drops it too. */
 export function toolCallStarted(id, name) {
-  if (!openReply) return;
+  if (!openReply) return false;
   thoughtDone();
   // The text before a tool call is the model narrating its step, not the answer (state.py
   // drop_narration): it leaves the bubble and the history, and the row goes above the answer.
-  if (said.get(openId)) {
+  const narrated = Boolean(said.get(openId));
+  if (narrated) {
     said.set(openId, "");
     fill(openReply, "");
   }
   const row = toolRow(name, "", "running", "");
   placeRow(row);
   toolNodes.set(id, row);
+  return narrated;
 }
 
 /** One model call's reasoning: `id` is its exchange, a new one closes the last. */

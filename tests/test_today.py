@@ -24,7 +24,7 @@ def test_a_box_with_no_source_says_so_and_does_not_claim_an_empty_day(monkeypatc
         assert gap in text, gap
 
 
-def test_events_tasks_direction_and_planning_files_are_all_in_the_answer(monkeypatch, tmp_path):
+def test_events_tasks_and_direction_are_in_the_answer_but_not_the_planning_files(monkeypatch, tmp_path):
     _env(monkeypatch, tmp_path)
     profile = tmp_path / "tb"
     profile.mkdir()
@@ -46,9 +46,9 @@ def test_events_tasks_direction_and_planning_files_are_all_in_the_answer(monkeyp
     assert "- 10:30-11:00 Dentist" in text
     assert "renew passport (due 2026-10-01, overdue)" in text and "later" not in text
     assert "The morning's direction:\nStart with the passport." in text
-    assert "Planning file WHY.md:" in text
-    assert len(text) < 6000 + 1500  # a file is cut as the brief cuts it
-    assert "planning file gone.md: could not be read" in text
+    # A greeting that called `today` re-read ~7k characters of task list on a box model.
+    assert "Be present." not in text and "WHY.md" not in text and "gone.md" not in text
+    assert len(text) < 1000
     assert "Review" not in text  # tomorrow's, not asked for
 
     week = today.render(2, DAY, profile=profile)

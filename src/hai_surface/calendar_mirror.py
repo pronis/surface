@@ -398,8 +398,10 @@ def _copy(source: str, into: dict, names: dict[str, dict], past: int, now: datet
     try:
         base = _target(client, str(into["server"]), str(into["calendar"])).rstrip("/") + "/"
         for name, ics in wanted.items():
-            # Google sets DTSTAMP to the feed's generation time, so it says nothing changed.
-            digest = hashlib.sha256(re.sub(r"^DTSTAMP:[^\r\n]*\r\n", "", ics, flags=re.M)
+            # Google sets DTSTAMP to the feed's generation time and Luma bumps SEQUENCE on
+            # every fetch, so neither says anything changed.
+            digest = hashlib.sha256(re.sub(r"^(?:DTSTAMP|SEQUENCE)[:;][^\r\n]*\r\n", "", ics,
+                                           flags=re.M)
                                     .encode("utf-8")).hexdigest()
             have = names.get(name, {})
             if have.get("hash") == digest:

@@ -235,6 +235,18 @@ def test_a_new_dtstamp_alone_writes_nothing(world):
     assert world.fake.writes() == []
 
 
+def test_a_new_sequence_alone_writes_nothing(world):
+    # Luma's feed bumps every event's SEQUENCE (and DTSTAMP) on each fetch (2026-11-17).
+    stamped = "DTSTAMP:20261101T080000Z"
+    world.text = FULL.replace(stamped, stamped + "\r\nSEQUENCE:1794915000")
+    world.run()
+    world.fake.log.clear()
+    world.text = FULL.replace(stamped, "DTSTAMP:20261102T113000Z\r\nSEQUENCE:1794915900")
+    assert "SEQUENCE:1794915900" in world.text
+    assert world.run() == "put 0, unchanged 4, deleted 0, skipped declined 1, pending 1"
+    assert world.fake.writes() == []
+
+
 def test_removed_event_deletes_exactly_its_resource_and_never_a_foreign_one(world):
     mine = world.fake.collection + "mine.ics"
     world.fake.seed("mine.ics")

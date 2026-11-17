@@ -710,7 +710,7 @@ MORNING_VIEW = {
         "accepted": [{"id": "a1", "title": "Royal Palace", "url": "https://palace.example/",
                       "date": "2026-10-30", "status": "accepted"}]},
     "links": [{"label": "Sources", "library": "instructions"},
-              {"label": "Focus point", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
+              {"label": "Tasks", "href": "obsidian://open?vault=v&file=Focus%20point.md"}],
     # morning.py's `inbox`: the Inbox's waiting threads, as "Waiting on you" lists them.
     "inbox": {"waiting": 2, "threads": [
         {"id": 7, "app": "Signal", "who": "Grace", "since": _NOW - 3600,
@@ -7240,7 +7240,7 @@ def main() -> int:
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Sources", "Sites", "Focus point"]):
+                or suggest["links"] != ["Sources", "Sites", "Tasks"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(

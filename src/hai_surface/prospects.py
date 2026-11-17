@@ -9,7 +9,7 @@ while the job merges new finds is never lost.
 
 The links are the owner's ways out of the page: the vault's `Prospects` view (the
 clippings the prospecting jobs write), Sources (the notes steering the jobs, which
-open in the cockpit's library: `library.py`), Focus point (`HAI_TASKS_FILE`) and any he
+open in the cockpit's library: `library.py`), Tasks (the note `HAI_TASKS_FILE` names) and any he
 adds in `HAI_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
 `https` and `obsidian` links pass: the variable is his, but a link the page draws
 is one click from running whatever its scheme opens.
@@ -225,7 +225,7 @@ def why_path() -> Path:
 
 
 def links() -> list[dict]:
-    """The row under the clock: Sources, WHY.md, Focus point, then the owner's own; the drawer's
+    """The row under the clock: Sources, WHY.md, Tasks, then the owner's own; the drawer's
     tabs have their own buttons beside the clock."""
     vault = notes.root()
     out = []
@@ -248,7 +248,8 @@ def links() -> list[dict]:
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):
         rel = tasks.resolve().relative_to(vault.resolve()).as_posix()
-        out.append({"label": tasks.stem, "href": _uri(vault, rel)})
+        # Named for what it holds, whatever the note itself is called.
+        out.append({"label": "Tasks", "href": _uri(vault, rel)})
     for pair in os.environ.get(LINKS_ENV, "").split(";"):
         label, _, href = pair.partition("|")
         if label.strip() and SAFE_LINK.match(href.strip()):

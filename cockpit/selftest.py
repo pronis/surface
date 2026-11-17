@@ -3899,7 +3899,7 @@ def main() -> int:
         framed = until(
             lambda: cdp.evaluate(
                 "(() => { const f = document.querySelector('#reader-body iframe');"
-                " return f ? {sandbox: f.getAttribute('sandbox'), drawn:"
+                " return f ? {sandbox: f.getAttribute('sandbox'), allow: f.getAttribute('allow'), drawn:"
                 " f.srcdoc.includes('The whole box'), md:"
                 " !!document.querySelector('#reader-body .md-h')} : null; })()"),
             lambda v: bool(v), 5)
@@ -3909,6 +3909,8 @@ def main() -> int:
             return fail("an HTML page was run through the Markdown renderer as well")
         if framed.get("sandbox") != "allow-scripts":
             return fail(f"the page's frame was not sandboxed away from the cockpit: {framed}")
+        if framed.get("allow") != "fullscreen":
+            return fail(f"the page's own full-screen button is refused in its frame: {framed}")
         # A page fills the window; the index it came from is the overlay again.
         reader_box = ("(() => { const r = document.getElementById('reader')"
                       ".getBoundingClientRect(); return {w: r.width, h: r.height,"
@@ -3916,6 +3918,12 @@ def main() -> int:
         page_box = cdp.evaluate(reader_box)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
             return fail(f"an HTML page did not open full window: {page_box}")
+        # Its chrome is one slim row (back, Edit, name, Close), so the page starts near the top.
+        chrome = cdp.evaluate("(() => ({top: document.querySelector('#reader-body iframe')"
+                              ".getBoundingClientRect().top, nav: !!document.querySelector("
+                              "'#reader .reader-head > .reader-nav .reader-back')}))()")
+        if not chrome["nav"] or chrome["top"] > 48:
+            return fail(f"a page's chrome took more than one slim row above it: {chrome}")
         # A page's own link to a library entry opens it; a message from anywhere
         # but the frame does not (the frame's origin is opaque, so this is the
         # only check the cockpit can make).

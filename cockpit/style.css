@@ -1088,6 +1088,17 @@ select.chat-mode[data-state="armed"], select.chat-mode[data-state="awake"] { bor
   width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0;
   border: 0; border-radius: 0;
 }
+/* A page filling the window keeps one slim row of chrome: back, Edit, its name,
+   Close. The file's path is left off; the page says what it is. */
+.reader.full[open] { display: flex; flex-direction: column; }
+.reader.full .reader-head { align-items: center; padding: 5px 12px; }
+.reader.full .reader-heading { flex: 1; min-width: 0; }
+.reader.full .reader-head h2 { font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader.full .reader-sub { display: none; }
+.reader.full .reader-bar { margin: 0; }
+.reader.full .reader-body { flex: 1; min-height: 0; height: auto; }
+.reader.full .reader-body:has(> .reader-frame) { padding: 0; overflow: hidden; }
+.reader.full .reader-frame { height: 100%; border-radius: 0; }
 .reader::backdrop { background: rgba(var(--teal), .08); backdrop-filter: blur(2px); }
 .reader-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;

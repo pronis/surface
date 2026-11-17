@@ -50,6 +50,7 @@ export function openReader(title, sub, href) {
   d.open.hidden = !href;
   if (href) d.open.href = href;
   d.body.replaceChildren();
+  d.root.querySelector(".reader-head > .reader-nav")?.remove();
   // Only a page fills the window (renderDocPage); anything opened after it is
   // back to the overlay.
   d.root.classList.remove("full");
@@ -371,6 +372,8 @@ export function renderDocPage(host, text) {
   const frame = node("iframe", "reader-frame");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("referrerpolicy", "no-referrer");
+  // A page's own full-screen button (the blueprint's plate) is refused without it.
+  frame.setAttribute("allow", "fullscreen");
   frame.srcdoc = text;
   host.replaceChildren(frame);
   // A page was laid out for a screen, not for an overlay's box.
@@ -424,16 +427,25 @@ export function renderLibrary(host, data, onPick, tabId) {
 }
 
 /** A way back to the index from a file, put above whatever was rendered,
-    and an Edit beside it when the file is shown rendered rather than as source. */
+    and an Edit beside it when the file is shown rendered rather than as source.
+    A page filling the window gets them in the heading row instead, so the page
+    keeps the height a row of its own would take. */
 export function readerBack(host, onBack, onEdit) {
   const back = node("button", "reader-back", "‹ All files");
   back.type = "button";
   back.onclick = onBack;
-  if (!onEdit) return host.prepend(back);
-  const edit = node("button", "reader-back", "Edit");
-  edit.type = "button";
-  edit.onclick = onEdit;
+  const head = host.closest("dialog.full")?.querySelector(".reader-head");
+  if (!onEdit && !head) return host.prepend(back);
   const bar = node("div", "reader-bar");
-  bar.append(back, edit);
-  host.prepend(bar);
+  bar.append(back);
+  if (onEdit) {
+    const edit = node("button", "reader-back", "Edit");
+    edit.type = "button";
+    edit.onclick = onEdit;
+    bar.append(edit);
+  }
+  if (!head) return host.prepend(bar);
+  bar.classList.add("reader-nav");
+  head.querySelector(".reader-nav")?.remove(); // Edit on a page renders again in place
+  head.prepend(bar);
 }

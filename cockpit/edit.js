@@ -112,10 +112,11 @@
   // In edit mode the wheel moves the page, never a panel's own list or terminal:
   // a fitted page is panels wall to wall, so every wheel landed in one of them and
   // the empty rows below (EDIT_SPARE_ROWS) could not be scrolled to. Ctrl+wheel
-  // stays the zoom.
+  // stays the zoom. The open picker scrolls its own list: it is edit mode's own
+  // control, not a panel.
   const main = document.querySelector("main");
   main.addEventListener("wheel", (e) => {
-    if (!body.dataset.edit || e.ctrlKey) return;
+    if (!body.dataset.edit || e.ctrlKey || e.target.closest("#edit-picker")) return;
     e.preventDefault();
     e.stopPropagation();
     const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? main.clientHeight : 1;

@@ -4571,6 +4571,24 @@ def main() -> int:
         cdp.evaluate("document.getElementById('edit-picker').scrollTop = 0")
         if foot[0] < 0 or foot[1] > foot[2]:
             return fail(f"the picker runs off the window (top, bottom, window height): {foot}")
+        # Edit mode's wheel moves the page, but over the open picker it scrolls the
+        # picker's own list (2026-11-17: the page moved under the owner's pointer).
+        over = cdp.evaluate("(() => { const p = document.getElementById('edit-picker');"
+                            " document.querySelector('main').scrollTop = 0;"
+                            " const r = p.getBoundingClientRect();"
+                            " return {x: r.x + r.width / 2, y: r.y + r.height / 2,"
+                            " overflows: p.scrollHeight > p.clientHeight}; })()")
+        if not over["overflows"]:
+            return fail(f"the picker does not overflow, so its wheel cannot be graded: {over}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=over["x"], y=over["y"],
+                 deltaX=0, deltaY=120)
+        wheeled = until(lambda: cdp.evaluate(
+            "[document.getElementById('edit-picker').scrollTop,"
+            " document.querySelector('main').scrollTop]"), lambda v: v[0] > 0, 3)
+        if wheeled[0] <= 0 or wheeled[1] != 0:
+            return fail(f"the wheel over the picker did not scroll the picker alone "
+                        f"(picker, main scrollTop): {wheeled}")
+        cdp.evaluate("document.getElementById('edit-picker').scrollTop = 0")
         # The "+" is a toggle: a second click on the cell that opened the list
         # is how the owner puts it away without picking anything.
         cdp.click(add_btn["x"], add_btn["y"])

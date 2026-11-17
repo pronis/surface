@@ -122,7 +122,7 @@ The `layout-default.json` entry is optional: a surface that exists in `index.htm
 
 The pencil at the right of the header (`#head-edit`) toggles `body[data-edit]` on and off; `cockpit/edit.js` reacts to that attribute rather than the click itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open, in which case Escape closes that first.
 
-While editing, the mouse wheel scrolls the page itself wherever the pointer is, never a panel's own list or terminal, so the empty rows below the panels can always be reached; and a panel's resize grip shows whenever the pointer is over it.
+While editing, the mouse wheel scrolls the page itself wherever the pointer is, never a panel's own list or terminal (the open "+" picker still scrolls its own list), so the empty rows below the panels can always be reached; and a panel's resize grip shows whenever the pointer is over it.
 
 Entering edit mode starts GridStack on the current page with its drag and resize turned on, decorates every panel — on or off the current page — with a small "×" in its corner, and decorates the page strip with a "×" on each page button and a "+" to add another.
 

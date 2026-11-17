@@ -1056,10 +1056,27 @@ function docLink(l) {
   return a;
 }
 
+// The Prospects panel sits below on this page: Sites scrolls to it, on its Sources tab.
+function sitesLink() {
+  const a = node("a", "dawn-link", "Sites");
+  a.href = "#";
+  a.title = "The sites and feeds the prospecting jobs read, and what they found, below";
+  a.onclick = (e) => {
+    e.preventDefault();
+    document.querySelector('#prospects-tabs [data-tab="sources"]')?.click();
+    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: "prospects" } }));
+  };
+  return a;
+}
+
 function renderLinks(links) {
   const nav = $("dawn-links");
-  nav.replaceChildren(...(links || []).map((l) => l.doc ? docLink(l)
-    : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link")));
+  const row = (links || []).map((l) => l.doc ? docLink(l)
+    : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link"));
+  // Beside Sources (the notes steering the jobs) when that link is there, else first.
+  const at = (links || []).findIndex((l) => l.library === "instructions") + 1;
+  row.splice(at, 0, sitesLink());
+  nav.replaceChildren(...row);
   nav.hidden = !nav.childElementCount;
 }
 

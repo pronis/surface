@@ -275,6 +275,19 @@ el.composeForm.onsubmit = (e) => {
   if (model.viewing) return;
   const text = el.composeInput.value.trim();
   if (!text || !link.isOpen()) return;
+  if (researchMode()) {
+    // The Research panel's own form runs it, so its busy guard, length check and deep box apply.
+    if (document.getElementById("research-ask").disabled) {
+      noteAdded("A research run is already going: one runs at a time. Stop it or wait, then send again.");
+      return;
+    }
+    document.getElementById("research-question").value = text;
+    document.getElementById("research-form").requestSubmit();
+    noteAdded(`Researching "${text}". The page will open in the Research panel below when it is written.`);
+    el.composeInput.value = "";
+    fitInput();
+    return;
+  }
   // Not pushed here: the gateway's echo of this turn is folded in on its TEXT_MESSAGE_END,
   // the same way a turn typed on the avatar page reaches this history.
   link.send({ type: "chat", messages: [...model.chatMessages, { role: "user", content: text }] });
@@ -291,6 +304,29 @@ export function fitInput() {
   box.style.overflowY = box.scrollHeight > 161 ? "auto" : "hidden";
 }
 el.composeInput.addEventListener("input", fitInput);
+
+/* Talk's research switch. deep and think stand in for the Research panel's two
+   checkboxes, which stay the only state: a press clicks the box, so its own handler
+   (think's thinking.set) runs. shortcut: the stand-ins re-read the boxes only on a
+   press, so a think change from another window shows on the next press. */
+const researchBtn = document.getElementById("compose-research");
+const proxies = [["compose-deep", "research-deep"], ["compose-rthink", "research-think"]]
+  .map(([b, box]) => [document.getElementById(b), document.getElementById(box)]);
+const chatOnly = [el.composeMode, el.composeThink];
+const researchMode = () => researchBtn?.getAttribute("aria-pressed") === "true";
+function showResearchMode() {
+  const on = researchMode();
+  for (const [b, box] of proxies) { b.hidden = !on; b.setAttribute("aria-pressed", String(box.checked)); }
+  for (const b of chatOnly) if (b) b.hidden = on;
+  el.composeInput.placeholder = on ? "Ask a research question…" : "Message hai…";
+}
+if (researchBtn) {
+  researchBtn.onclick = () => {
+    researchBtn.setAttribute("aria-pressed", String(!researchMode()));
+    showResearchMode();
+  };
+  for (const [b, box] of proxies) b.onclick = () => { box.click(); showResearchMode(); };
+}
 
 for (const button of [el.composeStopResearch, el.researchStop]) {
   button.onclick = () => link.send({ type: "research.stop" });

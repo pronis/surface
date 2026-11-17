@@ -5,7 +5,7 @@
     {
       "id": "morning",
       "title": "Home",
-      "rows": 12,
+      "rows": 17,
       "cellHeight": 38,
       "items": [
         {
@@ -13,24 +13,31 @@
           "x": 0,
           "y": 0,
           "w": 7,
-          "h": 12
+          "h": 17
         },
         {
           "surface": "mail",
           "x": 7,
           "y": 0,
           "w": 5,
-          "h": 7
+          "h": 11
         },
         {
           "surface": "agenda",
           "x": 7,
-          "y": 7,
+          "y": 11,
           "w": 5,
-          "h": 5
+          "h": 6
+        },
+        {
+          "surface": "prospects",
+          "x": 0,
+          "y": 17,
+          "w": 12,
+          "h": 12
         }
       ],
-      "description": "Where the day starts: the clock and greeting, the night's mail with what waits on you in the Inbox, and today's agenda."
+      "description": "Where the day starts: the clock and greeting, the night's mail with what waits on you in the Inbox, and today's agenda. Scroll down, or press Sites under the greeting, for the sites the prospecting jobs read and what they found."
     },
     {
       "id": "inbox",
@@ -51,74 +58,46 @@
     {
       "id": "setup",
       "title": "Setup",
-      "rows": 0,
-      "cellHeight": 60,
+      "rows": 15,
+      "cellHeight": 48,
       "items": [
         {
           "surface": "jobs",
           "x": 0,
           "y": 0,
-          "w": 5,
-          "h": 6
+          "w": 6,
+          "h": 15
         },
         {
-          "surface": "gateway",
-          "x": 5,
+          "surface": "sharing",
+          "x": 6,
           "y": 0,
-          "w": 4,
-          "h": 2
-        },
-        {
-          "surface": "model",
-          "x": 9,
-          "y": 0,
-          "w": 3,
-          "h": 4
+          "w": 6,
+          "h": 9
         },
         {
           "surface": "ledger",
-          "x": 5,
-          "y": 2,
-          "w": 4,
-          "h": 4
+          "x": 6,
+          "y": 9,
+          "w": 3,
+          "h": 6
         },
         {
-          "surface": "thread",
+          "surface": "gate",
           "x": 9,
-          "y": 4,
+          "y": 9,
           "w": 3,
           "h": 3
         },
         {
-          "surface": "audit",
-          "x": 0,
-          "y": 6,
-          "w": 4,
-          "h": 5
-        },
-        {
-          "surface": "gate",
-          "x": 4,
-          "y": 6,
-          "w": 5,
-          "h": 5
-        },
-        {
-          "surface": "composition",
+          "surface": "knowledge",
           "x": 9,
-          "y": 7,
+          "y": 12,
           "w": 3,
-          "h": 4
-        },
-        {
-          "surface": "sharing",
-          "x": 0,
-          "y": 11,
-          "w": 12,
-          "h": 9
+          "h": 3
         }
       ],
-      "description": "The machinery behind the agents: background jobs, approvals, the senses, the gateway, the audit trail and the coding lane."
+      "description": "The machinery behind the agents: background jobs, sharing, the spend ledger, the gate and the knowledge store."
     },
     {
       "id": "coding",
@@ -158,50 +137,6 @@
       "description": "The agents' terminals, one tab each, with what they did, what it cost and how far they are trusted."
     },
     {
-      "id": "research",
-      "title": "Research",
-      "rows": 12,
-      "cellHeight": 62,
-      "items": [
-        {
-          "surface": "research",
-          "x": 0,
-          "y": 0,
-          "w": 8,
-          "h": 12
-        },
-        {
-          "surface": "memory",
-          "x": 8,
-          "y": 0,
-          "w": 4,
-          "h": 3
-        },
-        {
-          "surface": "knowledge",
-          "x": 8,
-          "y": 3,
-          "w": 4,
-          "h": 3
-        },
-        {
-          "surface": "vault",
-          "x": 8,
-          "y": 6,
-          "w": 4,
-          "h": 3
-        },
-        {
-          "surface": "model",
-          "x": 8,
-          "y": 9,
-          "w": 4,
-          "h": 3
-        }
-      ],
-      "description": "Questions handed to a researcher, the pages they leave for you, and what the box already knows."
-    },
-    {
       "id": "cockpit",
       "title": "Cockpit",
       "rows": 12,
@@ -211,76 +146,39 @@
           "surface": "talk",
           "x": 0,
           "y": 0,
-          "w": 6,
+          "w": 9,
           "h": 12
-        },
-        {
-          "surface": "replay",
-          "x": 6,
-          "y": 0,
-          "w": 3,
-          "h": 3
         },
         {
           "surface": "approvals",
           "x": 9,
           "y": 0,
           "w": 3,
-          "h": 3
-        },
-        {
-          "surface": "calls",
-          "x": 6,
-          "y": 3,
-          "w": 3,
-          "h": 3
-        },
-        {
-          "surface": "trail",
-          "x": 6,
-          "y": 6,
-          "w": 3,
-          "h": 2
-        },
-        {
-          "surface": "activity",
-          "x": 9,
-          "y": 6,
-          "w": 3,
-          "h": 4
-        },
-        {
-          "surface": "ledger",
-          "x": 6,
-          "y": 8,
-          "w": 3,
-          "h": 4
-        },
-        {
-          "surface": "senses",
-          "x": 9,
-          "y": 10,
-          "w": 3,
-          "h": 2
-        }
-      ],
-      "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
-    },
-    {
-      "id": "prospects",
-      "title": "Prospects",
-      "rows": 12,
-      "cellHeight": 62,
-      "items": [
-        {
-          "surface": "prospects",
-          "x": 0,
-          "y": 0,
-          "w": 12,
           "h": 12
+        },
+        {
+          "surface": "research",
+          "x": 0,
+          "y": 12,
+          "w": 8,
+          "h": 12
+        },
+        {
+          "surface": "vault",
+          "x": 8,
+          "y": 12,
+          "w": 4,
+          "h": 6
+        },
+        {
+          "surface": "memory",
+          "x": 8,
+          "y": 18,
+          "w": 4,
+          "h": 6
         }
       ],
-      "description": "What the prospecting jobs looked at and kept: the sources and reserved categories that steer them, every event scored, every news item graded."
+      "description": "Talking to hai and the approvals its tools wait on. Scroll down for the research pages, the vault and the memory writes waiting for you."
     }
   ],
   "descriptions": {

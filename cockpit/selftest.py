@@ -4992,6 +4992,39 @@ def main() -> int:
             if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
                 return fail(f"pressing speak to {want}: {state}, {model_frames}")
 
+        # Talk's research switch: on, the chat-only switches give way to deep and think,
+        # which press the Research panel's own boxes, and Send hands the text to its form.
+        rmode = ("(() => { const q = (s) => document.querySelector(s);"
+                 " return [q('#compose-research').getAttribute('aria-pressed'),"
+                 " q('#compose-mode').hidden, q('#compose-think').hidden,"
+                 " q('#compose-deep').hidden, q('#compose-rthink').hidden,"
+                 " q('#compose-input').placeholder]; })()")
+        cdp.evaluate("document.querySelector('#compose-research').click()")
+        state = until(lambda: cdp.evaluate(rmode), lambda v: v and v[0] == "true", 5)
+        if state != ["true", True, True, False, False, "Ask a research question…"]:
+            return fail(f"turning Talk's research switch on: {state}")
+        cdp.evaluate("document.querySelector('#compose-deep').click()")
+        deep = cdp.evaluate("[document.querySelector('#research-deep').checked,"
+                            " document.querySelector('#compose-deep').getAttribute('aria-pressed')]")
+        if deep != [True, "true"]:
+            return fail(f"Talk's deep did not tick the Research panel's box: {deep}")
+        cdp.evaluate("document.querySelector('#compose-deep').click()")
+        cdp.evaluate("(() => { const i = document.querySelector('#compose-input');"
+                     " i.value = 'what is a gate'; document.querySelector('#compose-form').requestSubmit(); })()")
+        ran = until(lambda: list(page_frames[-1]), lambda f: "research.run" in f, 5)
+        if "research.run" not in ran or "chat" in ran[-3:]:
+            return fail(f"Send in research mode did not start a research run: {ran[-5:]}")
+        noted = cdp.evaluate("[...document.querySelectorAll('#transcript .msg-note')].map((n) => n.textContent).pop()")
+        if not noted or "what is a gate" not in noted:
+            return fail(f"Send in research mode wrote no note in the talk: {noted}")
+        # The fake gateway never answers a run: its error frees the form for the legs after.
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "research.error",
+                                               "value": {"error": "selftest"}}).encode(), mask=False)
+        cdp.evaluate("document.querySelector('#compose-research').click()")
+        state = until(lambda: cdp.evaluate(rmode), lambda v: v and v[0] == "false", 5)
+        if state != ["false", False, False, True, True, "Message hai…"]:
+            return fail(f"turning Talk's research switch off: {state}")
+
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"
                          f" s.value = '{value}';"
@@ -7185,7 +7218,7 @@ def main() -> int:
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Sources", "Focus point"]):
+                or suggest["links"] != ["Sources", "Sites", "Focus point"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -7203,6 +7236,17 @@ def main() -> int:
         cdp.evaluate(CLOSE_READER)
         if not sources["open"] or sources["tab"] != "Instructions":
             return fail(f"Sources did not open the library on Instructions: {sources}")
+        # Sites, beside it, goes to the Prospects panel on its Sources tab, then back.
+        cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
+                     " [...document.querySelectorAll('#dawn-links a')]"
+                     ".find((a) => a.textContent === 'Sites').click()")
+        sites = until(lambda: cdp.evaluate(
+            "[document.body.dataset.mode, !document.getElementById('prospects-sources').hidden,"
+            " document.querySelector('[data-surface=\"prospects\"]').checkVisibility()]"),
+            lambda v: v[1] and v[2], 5)
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'dawn'}}))")
+        if not sites[1] or not sites[2]:
+            return fail(f"Sites did not show the Prospects panel on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:

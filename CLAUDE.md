@@ -57,6 +57,7 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 - A notification opens a loaded cockpit through `window.openTerminal(name)`; `?terminal=` is only on the first load. Closing to the orb blurs the cockpit's focused element, so a terminal left focused never keeps Escape on return.
 - WebKit keeps painting the old document while the window resizes under it: hide the view across a page swap and show it on `LoadEvent.FINISHED` (the cockpit: on its `{placed}` post from `layout.js`, since it finishes loading as an empty grid), under a timeout that shows it anyway.
 - WebKitGTK's overlay scrollbar is a 21px strip over a scroller's right edge that ignores `scrollbar-width` and takes every click under it: a control inside a scrolling panel sits at least 21px in from its border.
+- WebKitGTK has no scroll anchoring (`overflow-anchor`): a list that inserts rows above the reader keeps its place in code and sets `overflow-anchor: none`, so headless Chrome's gate runs the same path (`cockpit/stream.js`).
 - A cockpit panel never scrolls as a whole: its heading stays put and only what is under it scrolls, so the scrollbar starts below the heading's `?` (`layout.js` wraps it in `.panel-body`; `selftest.py` `corner_trouble` fails a panel that overflows).
 - `confirm()`, `alert()` and `prompt()` block WebKitGTK's renderer main thread in the cockpit window, freezing the page; an undecorated always-on-top window may never show the modal at all, so arm a button in two clicks or take the text in an inline form instead.
 

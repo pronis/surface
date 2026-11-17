@@ -6596,9 +6596,10 @@ def main() -> int:
             : (getComputedStyle(n).display === 'none' ? 'hidden:' : 'text:') + n.textContent);
           const t = document.getElementById('transcript'), before = t.children.length;
           c.addBubble('cut-live', 'assistant', ''); c.talkReplyOpened('cut-live');
-          c.appendBubble('cut-live', 'Let me look.'); c.toolCallStarted('cut-t1', 'today');
-          c.toolCallDone('cut-t1', 'ok'); c.appendBubble('cut-live', ' Found it.');
-          c.toolCallStarted('cut-t2', 'today'); c.toolCallDone('cut-t2', 'ok');
+          c.appendBubble('cut-live', 'Let me look.'); const cuts = [c.toolCallStarted('cut-t1', 'today')];
+          c.toolCallDone('cut-t1', 'ok'); cuts.push(c.toolCallStarted('cut-t0', 'today'));
+          c.toolCallDone('cut-t0', 'ok'); c.appendBubble('cut-live', ' Found it.');
+          cuts.push(c.toolCallStarted('cut-t2', 'today')); c.toolCallDone('cut-t2', 'ok');
           c.appendBubble('cut-live', 'Done.'); c.talkReplyClosed('cut-live'); c.msgNodes.get('cut-live').classList.add('ended');
           const added = [...t.children].slice(before), live = shape(added);
           added.forEach(n => n.remove());
@@ -6607,10 +6608,11 @@ def main() -> int:
             tools: [{id: 'a', name: 'thinking', kind: 'thinking', args: '', result: 'hm', at: 0},
                     {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12}]}]);
           const snap = shape([...box.children]); box.remove();
-          return {live, snap, said: c.saidSoFar('cut-live')}; })""")
-        if cut != {"live": ["tool:today", "tool:today", "text:Done."],
+          return {live, snap, said: c.saidSoFar('cut-live'), cuts}; })""")
+        # `cuts`: app.js clears the dock's line only on a call that cut narration out.
+        if cut != {"live": ["tool:today", "tool:today", "tool:today", "text:Done."],
                    "snap": ["tool:thinking", "text:Let me look.", "tool:today", "text:Found it."],
-                   "said": "Done."}:
+                   "said": "Done.", "cuts": [True, False, True]}:
             return fail(f"a tool called mid-reply keeps the narration before it: {cut}")
         # Text boxes wrap, so none may scroll sideways: at WebKit's fractional zooms a rounded
         # pixel drew a horizontal bar on the compose field.

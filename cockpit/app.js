@@ -259,7 +259,8 @@ function handle(ev) {
       startDoing("tool:" + ev.toolCallId, ev.toolCallName + "()");
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
       // A replayed tool is in the MESSAGES_SNAPSHOT that precedes it already.
-      if (!ev.replay) toolCallStarted(ev.toolCallId, ev.toolCallName);
+      // The dock showed the narration as it streamed; nothing else replaces it until the answer.
+      if (!ev.replay && toolCallStarted(ev.toolCallId, ev.toolCallName)) showSaid("");
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);

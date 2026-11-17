@@ -257,6 +257,11 @@ function handle(ev) {
     case "TOOL_CALL_START":
       doing.push({ key: `tool:${ev.toolCallId}`, label: ev.toolCallName || "a tool" });
       showDoing();
+      // The reply's text so far narrated this step, not the answer (state.py drop_narration):
+      // off the line and out of the history the next turn sends.
+      for (const [id, role] of roles) {
+        if (role === "assistant" && said.get(id)) { said.set(id, ""); showSaid(""); }
+      }
       break;
     case "TOOL_CALL_END":
     case "TOOL_CALL_RESULT":

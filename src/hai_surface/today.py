@@ -4,8 +4,9 @@ The engine runs on another venv and cannot import `agenda`, so its tool runs thi
 (`scripts/today.py`) here and repeats what it prints. It says the same things as the
 Morning page's Today panel: the calendar's events (Thunderbird's, the calendars HAI OS
 keeps, accepted suggestions), the tasks dated today or earlier, and the morning's
-direction when the day's brief is already cached (it never asks the model), then the
-owner's planning files (`HAI_BRIEF_FILES`, as the brief reads them, cut the same).
+direction when the day's brief is already cached (it never asks the model). The owner's
+planning files (`HAI_BRIEF_FILES`) stay out: the direction is the brief's reading of them,
+and pasted whole they made a greeting re-read the entire task list on a box model.
 
 A source that could not be read is named under "Not read", never left to look like an
 empty day. Calendar text is strangers' text (invites): titles and places are cut to one
@@ -24,8 +25,6 @@ from . import agenda, brief, calendars, morning, prospects
 MAX_DAYS = 7
 #: One event's title or place: an invite can carry a paragraph there.
 MAX_FIELD = 120
-#: Each planning file as a chat reads it: the brief reads it whole, a chat answer stays short.
-FILE_CHARS = 6000
 
 
 def _line(text: object) -> str:
@@ -89,10 +88,6 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
         unread.append("the morning's direction: the brief cache could not be read")
     if direction:
         out += ["", "The morning's direction:", direction]
-    files, missing = brief.load_files()
-    for f in files:
-        out += ["", f"Planning file {f['name']}:", f["text"][:FILE_CHARS].strip()]
-    unread += [f"planning file {_line(n)}: could not be read" for n in missing]
     if unread:
         out += ["", "Not read (do not say these are empty):", *(f"- {u}" for u in unread)]
     return "\n".join(out)

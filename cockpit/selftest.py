@@ -7088,6 +7088,7 @@ def main() -> int:
             "  rows: [...document.querySelectorAll('#cal-list .cal-row')]"
             "   .map((r) => r.textContent),"
             "  dels: [...document.querySelectorAll('#cal-list .cal-del')].map(hit),"
+            "  hint: q('#cal-list .cal-hint')?.textContent || null,"
             "  status: q('#cal-status').textContent}; })()")
         opened = until(lambda: cdp.evaluate(cal_js), lambda c: c["plus"], 5)
         if not opened["plus"] or opened["form"]:
@@ -7116,7 +7117,8 @@ def main() -> int:
         if (listed["rows"] != ["Work×calendar.example · fetched "
                                + listed["rows"][0].rsplit("fetched ", 1)[1],
                                "Broken×calendar.example · not fetched yetthe server answered 404"]
-                or not all(listed["dels"]) or not listed["inside"]):
+                or not all(listed["dels"]) or not listed["inside"]
+                or "Add its calendar" not in (listed["hint"] or "")):
             return fail(f"the calendar rows are wrong, covered or cross the panel edge: {listed}")
         form_shot = shot.with_name("cockpit-agenda-calendars-form.png")
         cdp.evaluate("document.getElementById('cal-manage').scrollTop = 0")
@@ -7189,6 +7191,8 @@ def main() -> int:
         if not choice or choice["options"] != want_options or choice["value"] != "" \
                 or not choice["hit"] or not choice["right"]:
             return fail(f"the iCal row's Copy into is missing, wrong or covered: {choice}")
+        if cdp.evaluate("document.querySelector('#cal-list .cal-hint')") is not None:
+            return fail("the Copy into hint stays once an account's calendar is added")
         cdp.evaluate(
             "(() => { const s = document.querySelector('#cal-list .cal-copy select');"
             " s.selectedIndex = 2; s.dispatchEvent(new Event('change')); })()")

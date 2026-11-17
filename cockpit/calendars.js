@@ -153,7 +153,8 @@ export function renderCalendars(list, mail) {
   lastList = list || [];
   if (mail) lastMail = mail;
   renderOffers();
-  const rows = (list || []).map((c) => {
+  const dav = lastList.some((d) => d.kind === "caldav");
+  const rows = lastList.map((c) => {
     const li = node("li", "cal-row");
     li.dataset.id = c.id;
     const top = node("div", "cal-top");
@@ -163,10 +164,14 @@ export function renderCalendars(list, mail) {
     del.onclick = () => remove(c, del);
     top.append(node("b", "cal-name", c.name), del);
     li.append(top, node("div", "cal-meta", `${c.kind === "caldav" ? c.account : c.host} · ${fetchedText(c.fetched)}`));
-    if (c.kind === "ical" && (list || []).some((d) => d.kind === "caldav")) li.append(copyChoice(c, list));
+    if (c.kind === "ical" && dav) li.append(copyChoice(c, list));
     if (c.error) li.append(node("div", "cal-error", c.error));
     return li;
   });
+  // Without a target the Copy into choice would be an empty select, so say what it needs.
+  if (!dav && lastList.some((c) => c.kind === "ical")) {
+    rows.push(node("li", "cal-hint", "Nothing to copy into yet. To copy a calendar into your main one, connect that mailbox with the Mail panel's +, then press Add its calendar here; each calendar above then gets a Copy into choice."));
+  }
   $("cal-list").replaceChildren(...rows);
 }
 

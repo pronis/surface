@@ -314,6 +314,11 @@ h2 .cal-plus { order: 1; width: 20px; height: 20px; font-size: var(--fs-1); lett
 .cal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cal-name { color: var(--ink); font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .cal-meta, .cal-error { overflow-wrap: anywhere; line-height: 1.4; }
+.cal-copy { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; }
+.cal-copy select {
+  min-width: 0; flex: 1; padding: 3px 6px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-2); color: var(--ink); font: 400 var(--fs-1) var(--sans);
+}
 
 /* -- the wake sequence (morning.js wake) -------------------------------------
    Classes on body for four seconds; the global reduced-motion rule in

@@ -7,7 +7,10 @@ each fetch keeps the raw body as `calendars/<id>.ics` beside it. An entry is one
 kinds: `url` (an iCal address), or `caldav` (`{server, account}`, no password stored: the
 login is the engine's IMAP one, read at fetch time by `calendar_mirror.imap_login`). A CalDAV
 fetch joins every calendar collection of the account into that one `.ics`, leaving out the
-`hai-mirror-` resources the calendar-mirror job wrote (Home shows their source itself).
+`hai-mirror-` resources the calendar-mirror job wrote (Home shows their source itself), and
+records the collections' names (`collections`), the targets an iCal calendar can be copied into.
+An iCal entry may carry `copy_into` (`{account, server, calendar}`, set by `copy`): the
+calendar-mirror job copies it into that calendar of a CalDAV account added here.
 
 An address can carry a secret token (Google's "secret address in iCal format"), so it
 never leaves this module: not to the page (`listing()` has the host only), not into a
@@ -146,6 +149,11 @@ def listing() -> list[dict]:
                "fetched": c.get("fetched"), "error": c.get("error")}
         if dav:
             row["account"] = str(dav.get("account", ""))
+            row["collections"] = [str(n) for n in c.get("collections") or [] if isinstance(n, str)]
+        else:
+            into = c.get("copy_into") if isinstance(c.get("copy_into"), dict) else None
+            row["copy_into"] = ({"account": str(into.get("account", "")),
+                                 "calendar": str(into.get("calendar", ""))} if into else None)
         out.append(row)
     return out
 
@@ -242,6 +250,43 @@ def _append(fields: dict, transport=None) -> list[dict]:
     return listing()
 
 
+def copy(principal: str, cal_id: object, account: object, calendar: object) -> list[dict]:
+    """Cockpit only: copy an iCal calendar into a calendar of a CalDAV account added here, or
+    stop copying it (no account). The calendar-mirror job does the copy, and on its next run
+    deletes the copies a stopped or changed pairing left behind."""
+    if principal != "cockpit":
+        raise PermissionError(f"principal {principal!r} may not change the calendars")
+    if not isinstance(cal_id, str) or not ID.match(cal_id):
+        raise CalendarError("a calendar is named by its id")
+    who = account.strip().lower() if isinstance(account, str) else ""
+    name = calendar.strip().lower() if isinstance(calendar, str) else ""
+
+    def pair(found: list[dict]) -> None:
+        source = next((c for c in found if c.get("id") == cal_id), None)
+        if source is None:
+            raise CalendarError("no such calendar")
+        if not source.get("url"):
+            # Its events already sit in that account; a copy would show twice.
+            raise CalendarError("only an iCal calendar can be copied")
+        if not who:
+            source.pop("copy_into", None)
+            return
+        dav = next((c["caldav"] for c in found if isinstance(c.get("caldav"), dict)
+                    and str(c["caldav"].get("account", "")).lower() == who), None)
+        if dav is None:
+            raise CalendarError("that account's calendar is not added here")
+        owner = next((c for c in found if c.get("caldav") is dav), {})
+        listed = [n for n in owner.get("collections") or [] if isinstance(n, str)]
+        target = next((n for n in listed if n.lower() == name), None)
+        if target is None:
+            raise CalendarError("that account has no calendar of this name")
+        source["copy_into"] = {"account": str(dav.get("account")), "server": str(dav.get("server")),
+                               "calendar": target}
+
+    _edit(pair)
+    return listing()
+
+
 def remove(principal: str, cal_id: object) -> list[dict]:
     if principal != "cockpit":
         raise PermissionError(f"principal {principal!r} may not change the calendars")
@@ -279,9 +324,10 @@ def _download(url: str) -> bytes:
     return body
 
 
-def _download_caldav(server: str, account: str, transport=None) -> bytes:
+def _download_caldav(server: str, account: str, transport=None) -> tuple[bytes, list[str]]:
     """Every calendar collection of the account as one body of joined VCALENDARs, minus the
-    calendar-mirror job's copies. A `CalDAVError` text is method + status, safe to store."""
+    calendar-mirror job's copies, and the collections' names. A `CalDAVError` text is
+    method + status, safe to store."""
     from . import caldav, calendar_mirror  # lazily: calendar_mirror imports this module
 
     require_public(server)
@@ -292,12 +338,14 @@ def _download_caldav(server: str, account: str, transport=None) -> bytes:
     now = datetime.now(UTC)
     client = caldav.Client(user, password, transport)
     parts: list[str] = []
+    names: list[str] = []
     _fetching.on = True
     try:
         home = client.discover(server)
         for cal in client.list_calendars(home):
             if not cal["is_calendar"]:
                 continue
+            names.append(cal["name"])
             for href, _, ics in client.report(urljoin(home, cal["href"]),
                                               now - timedelta(days=CALDAV_PAST_DAYS),
                                               now + timedelta(days=CALDAV_AHEAD_DAYS)):
@@ -311,7 +359,7 @@ def _download_caldav(server: str, account: str, transport=None) -> bytes:
     body = "\r\n".join(parts).encode("utf-8")
     if len(body) > MAX_BYTES:
         raise CalendarError("the calendars are over 5 MB")
-    return body
+    return body, names
 
 
 def fetch(cal_id: str, transport=None) -> None:
@@ -321,10 +369,13 @@ def fetch(cal_id: str, transport=None) -> None:
     url = str(entry.get("url", ""))
     if not url and not dav:
         return
-    error, body = None, b""
+    error, body, names = None, b"", None
     try:
-        body = (_download_caldav(str(dav.get("server", "")), str(dav.get("account", "")), transport)
-                if dav else _download(url))
+        if dav:
+            body, names = _download_caldav(str(dav.get("server", "")), str(dav.get("account", "")),
+                                           transport)
+        else:
+            body = _download(url)
     except CalendarError as exc:
         error = str(exc)
     now = time.time()
@@ -342,6 +393,8 @@ def fetch(cal_id: str, transport=None) -> None:
             if c.get("id") == cal_id:
                 listed.append(c)
                 c["attempted"], c["error"] = now, error
+                if names is not None:
+                    c["collections"] = names
                 if body:
                     c["fetched"] = datetime.fromtimestamp(now, UTC).isoformat(timespec="seconds")
 

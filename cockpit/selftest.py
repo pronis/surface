@@ -1701,20 +1701,27 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "mail.seen":
                 MAIL_SEEN.append(message)
                 continue
-            if message.get("type") in ("calendars.add", "calendars.remove"):
+            if message.get("type") in ("calendars.add", "calendars.remove", "calendars.copy"):
                 CALENDAR_ASKS.append(message)
                 kept = MORNING_VIEW["today"]["calendars"]
                 if message["type"] == "calendars.add" and message.get("account"):
                     kept.append({"id": f"dav0{len(CALENDAR_ASKS):04d}", "name": message["name"],
                                  "host": "caldav.example", "kind": "caldav",
                                  "account": message["account"],
+                                 "collections": ["Personal", "Events"],
                                  "fetched": "2026-10-14T08:05:00+00:00", "error": None})
                 elif message["type"] == "calendars.add":
                     bad = "broken" in message["address"]
                     kept.append({"id": f"c0ffee{len(CALENDAR_ASKS):02d}", "name": message["name"],
-                                 "host": "calendar.example", "kind": "ical",
+                                 "host": "calendar.example", "kind": "ical", "copy_into": None,
                                  "fetched": None if bad else "2026-10-14T08:05:00+00:00",
                                  "error": "the server answered 404" if bad else None})
+                elif message["type"] == "calendars.copy":
+                    for c in kept:
+                        if c["id"] == message["id"]:
+                            c["copy_into"] = ({"account": message["account"],
+                                               "calendar": message["calendar"]}
+                                              if message["account"] else None)
                 else:
                     kept[:] = [c for c in kept if c["id"] != message["id"]]
                 reply = {"type": "CUSTOM", "name": "calendars.list", "value": {"calendars": kept}}
@@ -7111,6 +7118,40 @@ def main() -> int:
                         f"{CALENDAR_ASKS[-1]} {dav}")
         if cdp.evaluate(offer_js) != []:
             return fail("an added mailbox is still offered")
+        # With an account's calendar added, an iCal row offers "Copy into" its calendars; a
+        # pick sends the pairing and the redrawn row keeps it chosen (calendar_mirror.py copies).
+        cdp.evaluate(
+            "(() => { if (document.getElementById('cal-manage').hidden)"
+            " document.getElementById('cal-plus').click();"
+            " const f = document.getElementById('cal-form').elements;"
+            " f.name.value = 'Luma'; f.address.value = 'https://calendar.example/luma.ics';"
+            " document.querySelector('.cal-go').click(); })()")
+        copy_js = ("(() => { const s = document.querySelector('#cal-list .cal-copy select');"
+                   " if (!s) return null; s.scrollIntoView({block: 'center', behavior: 'instant'});"
+                   " const r = s.getBoundingClientRect();"
+                   " return {id: s.closest('.cal-row').dataset.id, value: s.value, options: [...s.options].map((o) => o.textContent),"
+                   "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === s,"
+                   "  right: r.right <= document.querySelector('[data-surface=\"agenda\"]')"
+                   "   .getBoundingClientRect().right - 21}; })()")
+        choice = until(lambda: cdp.evaluate(copy_js), lambda c: c is not None and c["hit"], 5)
+        want_options = ["not copied", "ada@gmx.example.net · Personal", "ada@gmx.example.net · Events"]
+        if not choice or choice["options"] != want_options or choice["value"] != "" \
+                or not choice["hit"] or not choice["right"]:
+            return fail(f"the iCal row's Copy into is missing, wrong or covered: {choice}")
+        cdp.evaluate(
+            "(() => { const s = document.querySelector('#cal-list .cal-copy select');"
+            " s.selectedIndex = 2; s.dispatchEvent(new Event('change')); })()")
+        picked = until(lambda: cdp.evaluate(copy_js), lambda c: c and c["value"] != "", 5)
+        want_copy = {"type": "calendars.copy", "id": choice["id"],
+                     "account": "ada@gmx.example.net", "calendar": "Events"}
+        if CALENDAR_ASKS[-1] != want_copy or not choice["id"] \
+                or picked["value"] != json.dumps(["ada@gmx.example.net", "Events"],
+                                                 separators=(",", ":")):
+            return fail(f"Copy into did not send the pairing or keep it chosen: "
+                        f"{CALENDAR_ASKS[-1]} {picked}")
+        copy_shot = shot.with_name("cockpit-agenda-calendars-copy.png")
+        copy_shot.write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
         # The mail form shows the calendar box only for such an address.
         cal_box = cdp.evaluate(
             "(() => { const f = document.getElementById('mail-add-form').elements;"
@@ -7120,7 +7161,8 @@ def main() -> int:
             " f.email.value = ''; f.email.dispatchEvent(new Event('input')); return out; })()")
         if cal_box != [True, False]:
             return fail(f"the mail form's calendar box shows for the wrong addresses: {cal_box}")
-        print(f"ok calendars add, list and remove; shots {agenda_shot} {form_shot}", flush=True)
+        print(f"ok calendars add, list, copy into and remove; shots {agenda_shot} {form_shot} "
+              f"{copy_shot}", flush=True)
         # Suggested events sit under the agenda as text, a bad link drawn without
         # its href; ✓ is the thing under its own centre and sends the answer.
         suggest = until(lambda: cdp.evaluate(

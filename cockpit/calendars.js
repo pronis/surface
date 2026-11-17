@@ -3,11 +3,14 @@
    an iCal address) above the list of them; each row removes in two clicks.
 
    Wire shape:
-     <- morning.read's today.calendars: [{id, name, host, kind, account?, fetched, error}]
-        (a CalDAV row names its account, an iCal row its host)
+     <- morning.read's today.calendars: [{id, name, host, kind, account?, collections?,
+        copy_into?, fetched, error}] (a CalDAV row names its account and its calendars'
+        names, an iCal row its host and its pairing {account, calendar} or null)
      -> {"type":"calendars.add", name, address}   -> {"type":"calendars.remove", id}
      -> {"type":"calendars.add", name, account}  (a connected mailbox's CalDAV calendar;
         the server resolves the provider's host, and no password is sent or kept)
+     -> {"type":"calendars.copy", id, account, calendar}  (an iCal row's "Copy into"; an empty
+        account stops it; the calendar-mirror job copies, src/hai_surface/calendar_mirror.py)
      <- CUSTOM calendars.list {calendars:[...]} | {error}
 
    The address can carry a secret token, so the page never gets it back: only the host.
@@ -118,6 +121,34 @@ function renderOffers() {
   $("cal-offers").replaceChildren(...rows);
 }
 
+/** An iCal row's "Copy into" choice: not copied, or a calendar of an account added here. */
+function copyChoice(c, list) {
+  const label = node("label", "cal-copy", "Copy into ");
+  const pick = node("select");
+  pick.append(new Option("not copied", ""));
+  for (const dav of list.filter((d) => d.kind === "caldav")) {
+    for (const name of dav.collections || []) {
+      pick.append(new Option(`${dav.account} · ${name}`, JSON.stringify([dav.account, name])));
+    }
+  }
+  const into = c.copy_into;
+  if (into) {
+    const value = JSON.stringify([into.account, into.calendar]);
+    // A pairing whose account's list is not read yet still shows as chosen.
+    if (![...pick.options].some((o) => o.value === value)) {
+      pick.append(new Option(`${into.account} · ${into.calendar}`, value));
+    }
+    pick.value = value;
+  }
+  pick.onchange = () => {
+    const [account, calendar] = pick.value ? JSON.parse(pick.value) : ["", ""];
+    setStatus(send({ type: "calendars.copy", id: c.id, account, calendar })
+      ? "Saving…" : "Not connected to hai-surface.");
+  };
+  label.append(pick);
+  return label;
+}
+
 export function renderCalendars(list, mail) {
   lastList = list || [];
   if (mail) lastMail = mail;
@@ -132,6 +163,7 @@ export function renderCalendars(list, mail) {
     del.onclick = () => remove(c, del);
     top.append(node("b", "cal-name", c.name), del);
     li.append(top, node("div", "cal-meta", `${c.kind === "caldav" ? c.account : c.host} · ${fetchedText(c.fetched)}`));
+    if (c.kind === "ical" && (list || []).some((d) => d.kind === "caldav")) li.append(copyChoice(c, list));
     if (c.error) li.append(node("div", "cal-error", c.error));
     return li;
   });

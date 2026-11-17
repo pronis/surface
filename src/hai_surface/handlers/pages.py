@@ -41,7 +41,7 @@ async def on_morning(
         connection, "morning.read", lambda: read_morning(gw, client, message.get("date"))))
 
 
-@handles("calendars.add", "calendars.remove")
+@handles("calendars.add", "calendars.remove", "calendars.copy")
 async def on_calendars_change(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
@@ -51,6 +51,9 @@ async def on_calendars_change(
     def change() -> list[dict]:
         if kind == "calendars.remove":
             return calendars.remove(client.principal, message.get("id"))
+        if kind == "calendars.copy":
+            return calendars.copy(client.principal, message.get("id"), message.get("account"),
+                                  message.get("calendar"))
         if message.get("server") or message.get("account"):
             return calendars.add_caldav(client.principal, message.get("name"),
                                         message.get("server"), message.get("account"))

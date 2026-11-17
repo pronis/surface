@@ -5,13 +5,19 @@ not mark the invitations the owner has not answered anyway. The source is fetche
 `calendars.fetch` (one fetcher, one place the address lives); the target is written over
 CalDAV with the login of an engine IMAP account (one password for mail and calendar).
 
-Setup is environment variables in the box's `jobs.local.toml` (`[jobs.calendar-mirror.env]`),
-all values a person knows: `HAI_CALENDAR_MIRROR_SOURCE` (the calendar's name as Home shows it,
-or its id), `_ACCOUNT` (the mail address connected on Home), `_SERVER` (the CalDAV address, as
-typed into a phone, e.g. `https://caldav.example.com`), optionally `_CALENDAR` (the target's
-display name, default the source's name; created when absent) and `_OWNER` (the address the
-invitations are sent to, when the feed's `X-WR-CALNAME` is not an email). None of the first
-three set means the job does nothing. The target is found each run by RFC 6764 discovery.
+Setup is on Home: an iCal calendar's **Copy into** choice stores a pairing on its entry
+(`copy_into` in `calendars.json`, `calendars.copy`), naming a calendar of a CalDAV account added
+there. Every pairing is copied each run; one with no pairing copies nothing. A pairing stopped,
+changed or whose source was removed has its copies deleted on the next run (the state file keeps
+each pairing's account, server and calendar for that). The target is found each run by RFC 6764
+discovery, by display name.
+
+The setup before that was environment variables in the box's `jobs.local.toml`
+(`[jobs.calendar-mirror.env]`): `HAI_CALENDAR_MIRROR_SOURCE` (name or id on Home), `_ACCOUNT`,
+`_SERVER`, optionally `_CALENDAR` (default the source's name; created when absent) and `_OWNER`
+(the invitee address, when the feed's `X-WR-CALNAME` is not an email). The first run of this
+version writes them onto the source's entry and moves the old flat state under that pairing with
+its etags, so the copies already made are not written again; after that they are ignored.
 
 The copy carries time, title, place, description and recurrence and no `ORGANIZER` or
 `ATTENDEE`: a CalDAV server doing RFC 6638 scheduling (GMX has an Outbox) may email an
@@ -99,12 +105,15 @@ def _source_id(wanted: str) -> tuple[str, str]:
     return hits[0]["id"], str(hits[0]["name"])
 
 
-def _target(client: caldav.Client, server: str, name: str) -> str:
-    """The collection URL named `name` on the server's calendar home, created when absent."""
+def _target(client: caldav.Client, server: str, name: str, create: bool = True) -> str | None:
+    """The collection URL named `name` on the server's calendar home, created when absent
+    (else None)."""
     home = client.discover(server)
     for cal in client.list_calendars(home):
         if cal["is_calendar"] and cal["name"].lower() == name.lower():
             return urljoin(home, cal["href"])
+    if not create:
+        return None
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") \
         or hashlib.sha1(name.encode("utf-8")).hexdigest()[:8]
     url = home.rstrip("/") + f"/hai-{slug}/"
@@ -349,49 +358,142 @@ def _delete(client: caldav.Client, url: str, etag: str | None) -> None:
         client.delete(url, current)
 
 
-def run(transport: httpx.BaseTransport | None = None, now: datetime | None = None) -> str | None:
-    """One pass; the summary line, or None when the job is not set up."""
-    pair = _setup()
-    if pair is None:
+def _migrate_env() -> str | None:
+    """The env setup written once onto its source's entry; that source's id, or None unset."""
+    got = _setup()
+    if got is None:
         return None
-    try:
-        past = int(os.environ.get(PAST_ENV) or DEFAULT_PAST_DAYS)
-    except ValueError:
-        raise MirrorError(f"{PAST_ENV} is not a number") from None
-    source, source_name = _source_id(pair["SOURCE"])
-    user, password = imap_login(pair["ACCOUNT"])
+    source, name = _source_id(got["SOURCE"])
+    into = {"account": got["ACCOUNT"], "server": got["SERVER"],
+            "calendar": got["CALENDAR"] or name, **({"owner": got["OWNER"]} if got["OWNER"] else {})}
+
+    def write(found: list[dict]) -> None:
+        for c in found:
+            if c.get("id") == source and not isinstance(c.get("copy_into"), dict):
+                c["copy_into"] = into
+
+    calendars._edit(write)
+    return source
+
+
+def _key(source: str, into: dict) -> str:
+    return f"{source} {str(into.get('account', '')).lower()} {str(into.get('calendar', '')).lower()}"
+
+
+def _copy(source: str, into: dict, names: dict[str, dict], past: int, now: datetime,
+          transport: httpx.BaseTransport | None) -> str:
+    """One pairing's pass; `names` (its state) is updated in place as each write lands."""
+    for field in ("account", "server", "calendar"):
+        if not str(into.get(field) or "").strip():
+            raise MirrorError(f"the pairing has no {field}")
+    user, password = imap_login(str(into["account"]))
     calendars.fetch(source)
     try:
         text = calendars._body(source).read_text(encoding="utf-8", errors="replace")
     except OSError:
         raise MirrorError("the source calendar has no stored file") from None
-    state = _load_state()
-    wanted, counts = build(text, pair["OWNER"] or pair["ACCOUNT"],
-                           now or datetime.now(), past)
+    wanted, counts = build(text, str(into.get("owner") or into["account"]), now, past)
     put = unchanged = deleted = 0
     client = caldav.Client(user, password, transport)
     try:
-        base = _target(client, pair["SERVER"], pair["CALENDAR"] or source_name).rstrip("/") + "/"
+        base = _target(client, str(into["server"]), str(into["calendar"])).rstrip("/") + "/"
         for name, ics in wanted.items():
             # Google sets DTSTAMP to the feed's generation time, so it says nothing changed.
             digest = hashlib.sha256(re.sub(r"^DTSTAMP:[^\r\n]*\r\n", "", ics, flags=re.M)
                                     .encode("utf-8")).hexdigest()
-            have = state.get(name, {})
+            have = names.get(name, {})
             if have.get("hash") == digest:
                 unchanged += 1
                 continue
             etag = _put(client, base + name, ics, have.get("etag"))
-            state[name] = {"etag": etag, "hash": digest}
+            names[name] = {"etag": etag, "hash": digest}
             put += 1
-        for name in [n for n in state if n.startswith(PREFIX) and n not in wanted]:
-            _delete(client, base + name, state[name].get("etag"))
-            del state[name]
+        for name in [n for n in names if n.startswith(PREFIX) and n not in wanted]:
+            _delete(client, base + name, names[name].get("etag"))
+            del names[name]
             deleted += 1
     finally:
         client.close()
-        _save_state(state)
     return (f"put {put}, unchanged {unchanged}, deleted {deleted}, "
             f"skipped declined {counts['declined']}, pending {counts['pending']}")
+
+
+def _clear(pair: dict, transport: httpx.BaseTransport | None) -> int:
+    """Delete a stopped pairing's copies; `pair["names"]` shrinks as each delete lands."""
+    names = pair.setdefault("names", {})
+    user, password = imap_login(str(pair.get("account", "")))
+    client = caldav.Client(user, password, transport)
+    deleted = 0
+    try:
+        base = _target(client, str(pair.get("server", "")), str(pair.get("calendar", "")),
+                       create=False)
+        for name in [n for n in names if n.startswith(PREFIX)]:
+            if base:
+                _delete(client, base.rstrip("/") + "/" + name, names[name].get("etag"))
+                deleted += 1
+            del names[name]
+    finally:
+        client.close()
+    return deleted
+
+
+def run(transport: httpx.BaseTransport | None = None, now: datetime | None = None) -> str | None:
+    """One pass over every pairing; the summary line, or None when nothing is or was paired."""
+    try:
+        past = int(os.environ.get(PAST_ENV) or DEFAULT_PAST_DAYS)
+    except ValueError:
+        raise MirrorError(f"{PAST_ENV} is not a number") from None
+    raw = _load_state()
+    legacy: dict | None = None
+    legacy_source: str | None = None
+    if raw.get("version") == 2:
+        pairs = raw.get("pairs") if isinstance(raw.get("pairs"), dict) else {}
+    else:
+        legacy_source = _migrate_env()
+        legacy = {k: v for k, v in raw.items() if k.startswith(PREFIX)}
+        pairs = {}
+    paired = [(str(c["id"]), str(c.get("name", "")), c["copy_into"]) for c in calendars._load()
+              if c.get("id") and isinstance(c.get("copy_into"), dict)]
+    if legacy and legacy_source is None and len(paired) == 1:
+        legacy_source = paired[0][0]
+    if legacy and legacy_source is None:
+        raise MirrorError("the old state names no pairing: set HAI_CALENDAR_MIRROR_SOURCE once")
+    if not paired and not pairs:
+        return None
+    now = now or datetime.now()
+    lines: list[str] = []
+    failed: list[str] = []
+    keep = set()
+
+    def save() -> None:
+        _save_state({"version": 2, "pairs": pairs})
+
+    for source, label, into in paired:
+        key = _key(source, into)
+        keep.add(key)
+        pair = pairs.setdefault(key, {"names": {}})
+        if legacy and source == legacy_source and not pair["names"]:
+            pair["names"], legacy = legacy, None
+        pair.update({k: str(into.get(k, "")) for k in ("account", "server", "calendar")})
+        try:
+            lines.append(f"{label}: " + _copy(source, into, pair["names"], past, now, transport))
+        except (MirrorError, caldav.CalDAVError, calendars.CalendarError) as exc:
+            failed.append(f"{label}: {exc}")
+        finally:
+            save()
+    for key in [k for k in pairs if k not in keep]:
+        pair = pairs[key]
+        try:
+            n = _clear(pair, transport)
+            lines.append(f"stopped copying into {pair.get('calendar', '')}: deleted {n}")
+            del pairs[key]
+        except (MirrorError, caldav.CalDAVError) as exc:
+            failed.append(f"stopped copy into {pair.get('calendar', '')}: {exc}")
+        finally:
+            save()
+    if failed:
+        raise MirrorError("; ".join(lines + failed))
+    return "; ".join(lines)
 
 
 def main() -> int:
@@ -402,7 +504,7 @@ def main() -> int:
     except (MirrorError, caldav.CalDAVError, calendars.CalendarError) as exc:
         print(f"calendar-mirror: {exc}", file=sys.stderr)
         return 1
-    unset = "not set up (HAI_CALENDAR_MIRROR_SOURCE, _ACCOUNT, _SERVER unset)"
+    unset = "nothing to copy (no calendar on Home has Copy into set)"
     print(f"calendar-mirror: {line or unset}")
     return 0
 

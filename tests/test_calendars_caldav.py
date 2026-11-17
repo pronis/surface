@@ -74,7 +74,7 @@ def test_no_password_is_stored_or_listed():
                  json.dumps(calendars.listing())):
         assert PASSWORD not in text
     assert set(calendars.listing()[0]) == {"id", "name", "host", "kind", "fetched", "error",
-                                           "account"}
+                                           "account", "collections"}
     assert calendars.listing()[0]["host"] == "caldav.example"
     assert "url" not in json.loads(calendars._file().read_text())[0]
 
@@ -188,7 +188,8 @@ def test_a_second_calendar_for_the_same_account_is_refused(tmp_path):
 async def test_the_socket_adds_a_mailbox_calendar_by_account_alone(monkeypatch):
     from tests import test_gateway
     from tests.test_calendars import ask_over_the_socket
-    monkeypatch.setattr(calendars, "_download_caldav", lambda server, account, transport=None: b"")
+    monkeypatch.setattr(calendars, "_download_caldav",
+                        lambda server, account, transport=None: (b"", []))
     ask = {"type": "calendars.add", "name": GMX, "account": GMX}
     answer = await ask_over_the_socket(ask, token=test_gateway.TOKEN)
     assert answer["name"] == "calendars.list"
@@ -196,3 +197,51 @@ async def test_the_socket_adds_a_mailbox_calendar_by_account_alone(monkeypatch):
     assert (row["kind"], row["account"], row["host"]) == ("caldav", GMX, "caldav.gmx.com")
     again = await ask_over_the_socket(ask, token=test_gateway.TOKEN)
     assert "already added" in json.dumps(again)
+
+
+def _ical_and_gmx(monkeypatch) -> tuple[str, str]:
+    """An iCal calendar and a CalDAV account added on Home: (ical id, caldav id)."""
+    calendars.add_caldav("cockpit", "GMX", SERVER, ACCOUNT, transport=server().transport)
+    monkeypatch.setattr(calendars, "_download", lambda url: ics("Talk", "t").encode())
+    calendars.add("cockpit", "Luma", "https://luma.example/feed.ics")
+    rows = {c["kind"]: c["id"] for c in calendars.listing()}
+    return rows["ical"], rows["caldav"]
+
+
+def test_a_caldav_fetch_records_the_accounts_calendar_names(monkeypatch):
+    _ical_and_gmx(monkeypatch)
+    [dav] = [c for c in calendars.listing() if c["kind"] == "caldav"]
+    assert dav["collections"] == ["Work", "Mirrored"]
+
+
+def test_copy_into_stores_the_pairing_and_clears_it(monkeypatch):
+    ical, _ = _ical_and_gmx(monkeypatch)
+    listed = calendars.copy("cockpit", ical, ACCOUNT.upper(), "work")
+    [row] = [c for c in listed if c["id"] == ical]
+    assert row["copy_into"] == {"account": ACCOUNT, "calendar": "Work"}
+    stored = next(c for c in json.loads(calendars._file().read_text()) if c["id"] == ical)
+    assert stored["copy_into"] == {"account": ACCOUNT, "server": SERVER, "calendar": "Work"}
+    listed = calendars.copy("cockpit", ical, "", "")
+    assert next(c for c in listed if c["id"] == ical)["copy_into"] is None
+
+
+@pytest.mark.parametrize(("who", "account", "calendar", "why"), [
+    ("omp", ACCOUNT, "Work", PermissionError),
+    ("cockpit", "nobody@example.com", "Work", "not added here"),
+    ("cockpit", ACCOUNT, "Nope", "no calendar of this name"),
+])
+def test_copy_into_refuses(monkeypatch, who, account, calendar, why):
+    ical, _ = _ical_and_gmx(monkeypatch)
+    if why is PermissionError:
+        with pytest.raises(PermissionError):
+            calendars.copy(who, ical, account, calendar)
+    else:
+        with pytest.raises(calendars.CalendarError, match=why):
+            calendars.copy(who, ical, account, calendar)
+    assert all(c.get("copy_into") is None for c in calendars.listing() if c["kind"] == "ical")
+
+
+def test_a_caldav_calendar_is_never_copied(monkeypatch):
+    _, dav = _ical_and_gmx(monkeypatch)
+    with pytest.raises(calendars.CalendarError, match="only an iCal"):
+        calendars.copy("cockpit", dav, ACCOUNT, "Work")

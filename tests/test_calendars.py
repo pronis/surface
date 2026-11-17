@@ -89,7 +89,7 @@ def test_the_list_never_carries_the_address(monkeypatch):
     assert len(listed) == 1 and listed[0]["host"] == "calendar.example"
     for seen in (listed, calendars.listing(), agenda.read(None, date(2026, 10, 8))):
         assert TOKEN_IN_URL not in json.dumps(seen)
-    assert set(listed[0]) == {"id", "name", "host", "kind", "fetched", "error"}
+    assert set(listed[0]) == {"id", "name", "host", "kind", "fetched", "error", "copy_into"}
     # The state file is the one place the address lives, and only the owner reads it.
     assert TOKEN_IN_URL in calendars._file().read_text()
     assert stat.S_IMODE(calendars._file().stat().st_mode) == 0o600

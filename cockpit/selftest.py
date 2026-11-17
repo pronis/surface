@@ -6777,6 +6777,10 @@ def main() -> int:
             " const r = t.getBoundingClientRect();"
             " const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;"
             " t.click(); const on = read();"
+            # A sender's name folds their mails shut and opens them again.
+            " const jo = () => document.querySelector('#mail-list .mail-person');"
+            " jo().click(); const shut = {...read(), expanded: jo().getAttribute('aria-expanded')};"
+            " jo().click(); const open = {...read(), expanded: jo().getAttribute('aria-expanded')};"
             " document.querySelector('#mail-list .mail-group-toggle').click(); const off = read();"
             # Two picks from two senders: grouped, mail rated just under the bar fills the room,
             # a new sender as their own person, one from Jo under Jo; flat, it never shows.
@@ -6785,13 +6789,18 @@ def main() -> int:
             " document.querySelector('#mail-list .mail-group-toggle').click(); const filled = read();"
             " document.querySelector('#mail-list .mail-group-toggle').click();"
             " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
-            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit, flatNear, filled}; })"),
+            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit, flatNear, filled, shut, open}; })"),
             lambda v: isinstance(v, dict) and "on" in v, 5)
         if not isinstance(grouped, dict) or not grouped.get("hit"):
             return fail(f"the Important heading's group toggle is missing or covered: {grouped}")
         on, flat, off = grouped["on"], grouped["flat"], grouped["off"]
         if on["people"][:2] != ["Jo", "Di"] or len(on["people"]) != 10 or on["grouped"] != 12:
             return fail(f"grouped by person, Important did not list ten senders and their twelve picks: {on}")
+        shut, opened = grouped["shut"], grouped["open"]
+        if shut["people"] != on["people"] or shut["grouped"] != 9 or shut["expanded"] != "false":
+            return fail(f"clicking a sender did not fold their three mails under the name: {shut}")
+        if opened["grouped"] != 12 or opened["expanded"] != "true":
+            return fail(f"clicking a folded sender did not open their mails again: {opened}")
         if on["sections"][:1] != ["Important"] or flat["people"] or flat != off:
             return fail(f"the toggle changed the heading's text or did not switch back: {grouped}")
         filled, flat_near = grouped["filled"], grouped["flatNear"]
@@ -6841,6 +6850,16 @@ def main() -> int:
                 or dawn["quote"] != BRIEF["dawn"]["quote"]["text"]
                 or dawn["by"] != "Ada <u>L.</u>, Notes <s>1</s>"):
             return fail(f"the direction or the quote did not render as plain text: {dawn}")
+        # A long brief scrolls inside its eight-line cap instead of growing the page.
+        capped = cdp.evaluate("(() => { const e = document.getElementById('direction-text');"
+                              " const was = e.textContent; e.textContent = 'A line of the brief.\\n'.repeat(40);"
+                              " const lh = parseFloat(getComputedStyle(e).lineHeight);"
+                              " const v = {h: e.clientHeight, full: e.scrollHeight, lh,"
+                              "  scrolls: getComputedStyle(e).overflowY};"
+                              " e.textContent = was; return v; })()")
+        if not (capped["scrolls"] == "auto" and capped["full"] > capped["h"]
+                and capped["h"] <= 8 * capped["lh"] + 1):
+            return fail(f"a long brief was not capped at eight lines with a scrollbar: {capped}")
         # Week, Needs you and How you chatted each swap the direction for their text, asked
         # for only when pressed, and pressing the lit one (it reads "Today") brings it back.
         if any(a["part"] in ("week", "chats", "conduct") for a in BRIEF_ASKS):

@@ -153,6 +153,8 @@ const MAIL_ROWS = 14;
 const IMPORTANT_ROWS = 10;
 // Whether Important is grouped by sender ("1") survives a reload.
 const MAIL_GROUP_KEY = "hai.mail-group";
+// The senders folded shut under Important grouped by person, a JSON list, survives a reload.
+const MAIL_FOLD_KEY = "hai.mail-folded";
 // Commits listed per repository in the evening; the rest are counted.
 const DAY_COMMITS = 6;
 const BARS = 128;
@@ -169,6 +171,7 @@ let importantRows = [];
 // mail.ranked's near rows: unread mail rated just under the bar, which fills Important grouped by person.
 let nearRows = [];
 let grouped = stored(MAIL_GROUP_KEY) === "1";
+const folded = new Set((() => { try { return JSON.parse(stored(MAIL_FOLD_KEY)) || []; } catch { return []; } })());
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
 let speaking = false; // the box is talking: the music button is a stop square
@@ -728,8 +731,21 @@ function renderMail(mail) {
       const who = node("li", "mail-person");
       who.append(node("b", "mail-from", m.from || "(no sender)"),
         node("span", "mail-count", count > 1 ? `${count} mails` : ""));
+      const name = person;
+      who.tabIndex = 0;
+      who.setAttribute("role", "button");
+      who.setAttribute("aria-expanded", String(!folded.has(name)));
+      who.title = folded.has(name) ? "Show these mails" : "Fold these mails away";
+      const fold = () => {
+        if (!folded.delete(name)) folded.add(name);
+        store(MAIL_FOLD_KEY, JSON.stringify([...folded]));
+        if (last) renderMail(last.mail);
+      };
+      who.onclick = fold;
+      who.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fold(); } };
       items.push(who);
     }
+    if (inGroup && folded.has(person)) return;
     const li = node("li", `mail-row${isNew ? " new" : ""}${m.read ? " read" : ""}`
       + `${inGroup ? " in-group" : ""}${inGroup && near.has(key(m)) ? " near" : ""}`);
     li.style.setProperty("--i", String(i));

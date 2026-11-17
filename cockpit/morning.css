@@ -96,6 +96,10 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 .brief-text { margin: 0; color: var(--ink); opacity: .86; font: 300 var(--fs-3)/1.5 var(--sans); }
 /* The model writes one element per line (brief.py); the buttons after the span stay inline. */
 .brief-text > span { white-space: pre-line; }
+/* A long brief scrolls inside eight lines instead of pushing the page to shrink; the buttons sit under it. */
+.brief-text > span:first-child {
+  display: block; max-height: 12em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
 .brief.quiet .brief-text { color: var(--dim); font-style: italic; }
 .brief-again {
   display: inline-block; margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--dim);
@@ -232,7 +236,11 @@ body[data-phase="dusk"] .dawn {
 }
 .mail-group-toggle::before { content: attr(data-label); }
 .mail-group-toggle[aria-pressed="true"] { color: var(--ink); border-color: rgba(var(--amber), .55); }
-.mail-person { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 0; margin-right: 21px; }
+.mail-person { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 0; margin-right: 21px; cursor: pointer; }
+/* Click a sender to fold their mails under the name; the caret says which way. */
+.mail-person::before { content: "▾"; flex: none; width: 1ch; color: var(--dim); }
+.mail-person[aria-expanded="false"]::before { content: "▸"; }
+.mail-person:hover .mail-from, .mail-person:focus-visible .mail-from { color: var(--accent); }
 .mail-count { flex: none; font-size: var(--fs-1); color: var(--dim); }
 .mail-row.in-group { padding: 3px 8px 3px 18px; }
 .mail-row.in-group .mail-subject { color: var(--ink); }

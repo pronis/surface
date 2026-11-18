@@ -166,6 +166,13 @@ try {
            move with the notice's length, so it can be clicked again and again. -->
       <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
               aria-label="Mark the orange notice read">×</button>
+      <!-- Which playlist plays: Auto follows the page (morning.js trackFor). -->
+      <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
+        <option value="">Auto</option>
+        <option value="morning">Lofi</option>
+        <option value="coding">Synth</option>
+        <option value="research">Space</option>
+      </select>
       <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
       <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
     </span>

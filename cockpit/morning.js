@@ -290,7 +290,13 @@ function flipPhase() {
   applyPhase();
 }
 // The Morning page plays the evening's track once the day is over.
-const trackFor = (mode) => (mode === "morning" && phase() === "dusk" ? "evening" : mode);
+// A playlist picked on the deck (#deck-genre) wins over the page's until set back to Auto.
+const GENRE_KEY = "hai.genre";
+const trackFor = (mode) => {
+  const picked = stored(GENRE_KEY);
+  if (picked && TRACKS[picked]) return picked;
+  return mode === "morning" && phase() === "dusk" ? "evening" : mode;
+};
 const visible = (el) => !!el && (el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null);
 
 // -- music -----------------------------------------------------------------
@@ -1562,6 +1568,12 @@ export function initMorning(sendFn) {
   slider.oninput = () => {
     store(VOLUME_KEY, slider.value);
     if (playing) fade(Number(slider.value), 0.08);
+  };
+  const genre = $("deck-genre");
+  genre.value = TRACKS[stored(GENRE_KEY)] ? stored(GENRE_KEY) : "";
+  genre.onchange = () => {
+    if (genre.value) store(GENRE_KEY, genre.value); else unstore(GENRE_KEY);
+    follow(document.body.dataset.mode);
   };
   $("head-music").onclick = () =>
     (speaking ? send({ type: "voice.hush" }) : playing ? pause() : play());

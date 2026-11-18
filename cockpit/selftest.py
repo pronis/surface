@@ -4215,6 +4215,20 @@ def main() -> int:
         if not quiet or not re.match(r"(Play|Pause) the music", quiet["label"]):
             return fail(f"the music button did not come back after the voice: {quiet}")
 
+        # The deck's genre menu picks the playlist on any page, and Auto gives it back.
+        pick_genre = ("(v => { const s = document.getElementById('deck-genre'); s.value = v;"
+                      " s.dispatchEvent(new Event('change'));"
+                      " return {title: document.getElementById('deck-title').textContent,"
+                      "  kept: localStorage.getItem('hai.genre')}; })(%s)")
+        synth = cdp.evaluate(pick_genre % json.dumps("coding"))
+        space = cdp.evaluate(pick_genre % json.dumps("research"))
+        auto = cdp.evaluate(pick_genre % json.dumps(""))
+        synth_titles = {"Hypnotic Synth Arpeggios", "Beauty Flow", "Hypnothis"}
+        space_titles = {"Space Ambient", "Space 1990", "Dreams Become Real", "Numinous Shine"}
+        if (synth["title"] not in synth_titles or synth["kept"] != "coding"
+                or space["title"] not in space_titles or auto["kept"] is not None):
+            return fail(f"the genre menu did not switch the music: {synth} {space} {auto}")
+
         # Shut down after last activity: the first click only asks, and the
         # question is read in full, orange, under the controls; the second arms,
         # a third cancels. The question was once cut off beside the button.

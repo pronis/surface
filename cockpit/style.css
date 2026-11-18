@@ -226,7 +226,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    36px in from the strip's edge: the chat button hangs 38px left of the face at
    this height (28px past the strip's end), and 8px in put the slider over it. */
 .head-deck { position: absolute; top: calc(100% + 6px); right: 36px; display: flex; align-items: center; gap: 8px; }
-.deck-track { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
+.deck-track { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
 /* Reads the orange line's notice (stream.js); there only while the line shows one. */
@@ -237,6 +237,13 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 }
 header:has(.dock-say.notice) .deck-read { display: flex; }
 .deck-read:hover { background: rgba(var(--amber), .15); }
+.deck-genre {
+  appearance: none; -webkit-appearance: none; height: 18px; padding: 0 6px;
+  border: 1px solid var(--edge); border-radius: var(--r-s); background: transparent;
+  color: var(--dim); font: inherit; font-size: var(--fs-1); cursor: pointer;
+}
+.deck-genre:hover, .deck-genre:focus-visible { color: var(--ink); outline: 0; border-color: var(--accent); }
+.deck-genre option { background: var(--layer-2); color: var(--ink); }
 .deck-volume { width: 72px; height: 12px; margin: 0; accent-color: rgb(var(--teal)); }
 /* The browser held the music back until a click: the button says so. */
 .head-controls:has(.head-deck.ask) .head-btn.music { animation: ask 1.6s ease-in-out infinite; }

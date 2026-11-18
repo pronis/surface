@@ -3280,8 +3280,9 @@ def main() -> int:
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # A check plays the morning music; it must never reach the speakers.
          "--mute-audio",
-         "--ozone-platform=headless", "--enable-unsafe-swiftshader",
-         "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
+         # Skia's software raster, not GL emulated by swiftshader: the page draws no WebGL,
+         # and swiftshader cost ~3 s a frame at load 20, more than half the leg (2026-11-18).
+         "--ozone-platform=headless", "--disable-gpu", "--hide-scrollbars",
          # A headless profile has no getUserMedia permission prompt to answer
          # and no real microphone either; these two make the mic leg exercise
          # avatar/mic.js's real capture path against a synthesized device
@@ -6176,8 +6177,7 @@ def main() -> int:
                 lambda v: v and v["open"] and not v["others"], 3)
             step = int(tight or 0)
             fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
-            # The header and its open fold only: a whole-window shot under swiftshader cost ~3 s
-            # at each of these 24 widths, graded by eye alone.
+            # The header and its open fold, graded by eye: the checks above read layout, not pixels.
             head = cdp.evaluate(
                 "(() => { const b = [document.querySelector('header'),"
                 " document.getElementById('head-more-menu')].filter(e => e && e.checkVisibility())"

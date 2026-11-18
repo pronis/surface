@@ -328,8 +328,8 @@ def main() -> int:
         [cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # A check plays the morning music; it must never reach the speakers.
          "--mute-audio",
-         "--ozone-platform=headless", "--enable-unsafe-swiftshader",
-         "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
+         # Software raster: the pages draw no WebGL, and swiftshader halved the cockpit leg's speed.
+         "--ozone-platform=headless", "--disable-gpu", "--hide-scrollbars",
          "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={DEBUG_PORT}",
          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],

@@ -10480,7 +10480,8 @@ def check_render(s: dict) -> list[str]:
     if "live" not in s["link"]:
         bad.append(f"socket is {s['link']!r}")
     # The journal box is filled from the note before the slow reads, from the first connect.
-    if READ_ORDER[:2] != ["journal.read", "morning"]:
+    # Empty under integration/selftest.py, whose real gateway records nothing here.
+    if READ_ORDER and READ_ORDER[:2] != ["journal.read", "morning"]:
         bad.append(f"the page did not ask for its journal note first: {READ_ORDER[:4]}")
     if "bad" not in s["stripClass"]:
         bad.append("impaired strip is not raised")

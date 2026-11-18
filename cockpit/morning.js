@@ -123,6 +123,7 @@ const TRACKS = {
     { src: "music/hypnothis.mp3", title: "Hypnothis", artist: MACLEOD },
   ],
   research: SPACE,
+  cockpit: SPACE,
   evening: SPACE,
 };
 // A page starts its playlist anywhere in it, so the same track never always opens.

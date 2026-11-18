@@ -130,6 +130,15 @@ async def on_day(
         connection, "day.read", lambda: read_day(gw, client, message.get("date"))))
 
 
+@handles("journal.read", principal=COCKPIT_ONLY)
+async def on_journal_read(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Today's objective and journal alone, read again when the Morning page comes
+    # on screen: an edit made in Obsidian shows without the whole day's read.
+    await gw.private(connection, "journal.read", lambda: read_journal(gw, client))
+
+
 @handles("memory.review", principal=COCKPIT_ONLY)
 async def on_memory_review(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -257,6 +266,11 @@ def answer_prospect(gw, client, event_id, status):
 def read_day(gw, client, when=None):
     past = day.parse_date(when)
     return day.read(day.noon(past) if past else None)
+
+
+def read_journal(gw, client):
+    return {"date": f"{day.midnight():%Y-%m-%d}", "journal": day.journal(),
+            "objective": day.objective()}
 
 
 def review_memory(gw, client, when=None):

@@ -486,3 +486,50 @@ def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, mo
     saved = library.write("why", "# Why\n\nHealth first.\n")
     assert why.read_text() == "# Why\n\nHealth first.\n"
     assert saved["commit"] is None and saved["not_committed"] == ""
+
+
+def _track(box: Path, *files: str) -> None:
+    subprocess.run(["git", "-C", str(box), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(box), "add", *files], check=True)
+
+
+def test_a_link_opens_a_tracked_doc_the_list_does_not_name_read_only(box):
+    (box / "docs" / "windows.md").write_text("# HAI OS and Windows\n")
+    _track(box, "docs/windows.md")
+
+    out = library.read("docs/windows.md")
+
+    assert out["text"] == "# HAI OS and Windows\n"
+    assert out["rel"] == "docs/windows.md"
+    assert out["editable"] is False, "an unlisted file has no save path"
+    with pytest.raises(LibraryError):
+        library.write("docs/windows.md", "# changed\n")
+
+
+def test_a_link_to_a_listed_doc_opens_its_entry(box):
+    _track(box, "docs/terminal.md")
+
+    out = library.read("docs/terminal.md")
+
+    assert out["id"] == "terminal" and out["editable"] is True
+    assert library.read("terminal")["rel"] == "docs/terminal.md"
+
+
+@pytest.mark.parametrize("asked", [
+    "docs/untracked.md",            # on disk, never committed
+    "docs/private.md",              # gitignored: one person's file
+    "../outside.md",
+    "docs/../../outside.md",
+    "docs/script.js",
+    "/etc/hostname",
+])
+def test_a_link_reaches_only_tracked_docs_under_the_root(box, asked):
+    (box / "docs" / "untracked.md").write_text("# not committed\n")
+    (box / "docs" / "script.js").write_text("x")
+    (box.parent / "outside.md").write_text("# outside\n")
+    (box / "docs" / "private.md").write_text("# mine\n")
+    (box / ".gitignore").write_text("private.md\n")
+    _track(box, ".gitignore", "docs/script.js")
+
+    with pytest.raises(LibraryError):
+        library.read(asked)

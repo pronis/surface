@@ -111,9 +111,12 @@ function approvalOutcome(id, what, outcome, ts, resolved) {
 
 export function approvalRequested(value, ev) {
   const id = approvalId(value);
-  model.approvals.set(id, value);
   if (value.terminal) approvalTerminal.set(id, value.terminal);
-  renderApprovals();
+  // A replayed request the gateway knows was answered gets its row, never a card.
+  if (!ev.settled) {
+    model.approvals.set(id, value);
+    renderApprovals();
+  }
   const asked = fromTerminal(pushRow("approval", approvalWhat(value, id),
           (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp,
           "approval:" + id),

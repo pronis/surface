@@ -120,6 +120,12 @@ def reply_text(chunk: dict) -> str:
     return str((choices[0].get("delta") or {}).get("content") or "")
 
 
+def _approval_id(ev: dict) -> str:
+    """The id an approval event names, read in the order `approvalId` reads it (cockpit/approvals.js)."""
+    value = ev.get("value") or {}
+    return str(value.get("approval_id") or value.get("id") or value.get("action_id") or "")
+
+
 
 
 
@@ -349,7 +355,15 @@ class Gateway:
             self.log.append(self.translator.session_id, ev)
         # Marked, because a body reacts to these as well as drawing them: a
         # replayed run must not fire the cue or the toast its live twin did.
-        return events + [{**self._view(ev, principal), "replay": True} for ev in self.state.feed]
+        # A page draws each frame as it lands, so a request answered later in this same
+        # feed would flash a live card until its resolution arrives: it is marked settled.
+        answered = {_approval_id(ev) for ev in self.state.feed if ev.get("name") == "approval.resolved"}
+        return events + [
+            {**self._view(ev, principal), "replay": True,
+             **({"settled": True} if ev.get("name") == "approval.requested"
+                and _approval_id(ev) in answered else {})}
+            for ev in self.state.feed
+        ]
 
     def owner(self, principal: str | None) -> bool:
         """The owner's page: the cockpit, or anyone on a box still on the one shared

@@ -219,7 +219,9 @@ async def _research_during_a_turn(monkeypatch, outcome, *, where=None, switch=Fa
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
         async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
-                connect(url, additional_headers={"x-hai-token": "engine-secret"}) as tool:
+                connect(url, additional_headers={"x-hai-token": "engine-secret"},
+                        # never read: a full queue stops it reading the close, a 10 s wait
+                        max_queue=None) as tool:
             await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
             await page.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "look"}]}))
             await recv_until(page, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
@@ -305,7 +307,9 @@ async def _code_run_during_a_turn(*, switch=False, started=True, jarvis=False):
             port = next(iter(server.sockets)).getsockname()[1]
             url = f"ws://127.0.0.1:{port}"
             async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
-                    connect(url, additional_headers={"x-hai-token": "engine-secret"}) as tool:
+                    connect(url, additional_headers={"x-hai-token": "engine-secret"},
+                        # never read: a full queue stops it reading the close, a 10 s wait
+                        max_queue=None) as tool:
                 await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
                 await page.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "fix it"}]}))
                 await recv_until(page, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)

@@ -151,3 +151,35 @@ def test_one_vanished_file_does_not_stop_the_scan(tmp_path):
     spend = agent_spend.AgentSpend(tmp_path)
     spend._files = lambda: [dead, good]
     assert spend.totals()["spent_today_usd"] == 25.0
+
+
+def test_a_restart_resumes_from_the_saved_state(tmp_path, monkeypatch):
+    """The shared instance saves its offsets and totals: a new process reads only
+    what was appended since, never every transcript again."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "proj").mkdir()
+    session = tmp_path / "proj" / "a.jsonl"
+    now = datetime.now().astimezone()
+    session.write_text(_turn("claude-opus-5", now, "req_1") + "\n")
+    assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
+    with session.open("a") as handle:
+        handle.write(_turn("claude-opus-5", now, "req_2") + "\n")
+    read = []
+    monkeypatch.setattr(agent_spend.AgentSpend, "_count",
+                        lambda self, line, path: read.append(line))
+    # The restarted process counts the saved turn without reading it again.
+    assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
+    assert len(read) == 1 and "req_2" in read[0]
+
+
+def test_saved_state_from_other_code_is_not_trusted(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("claude-opus-5", datetime.now().astimezone(), "req_1") + "\n")
+    agent_spend.AgentSpend(tmp_path, keep=True).totals()
+    monkeypatch.setattr(agent_spend.AgentSpend, "_stamp", lambda self: "other code")
+    assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
+    kept = tmp_path / "cache" / "hai" / "agent-spend.marshal"
+    kept.write_bytes(b"not marshal")
+    assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0

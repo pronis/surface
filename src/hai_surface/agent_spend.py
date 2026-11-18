@@ -48,11 +48,15 @@ records.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import marshal
 import os
 import re
+import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -177,8 +181,14 @@ class AgentSpend:
     appended since the first rather than the whole 46MB day.
     """
 
-    def __init__(self, root: Path = CLAUDE_PROJECTS) -> None:
+    def __init__(self, root: Path = CLAUDE_PROJECTS, keep: bool = False) -> None:
         self._root = root
+        # `keep`: the state is saved to disk and read back, so a restarted process
+        # resumes at its offsets instead of reading every transcript ever written
+        # again (5 GB, 9 to 20 s, measured 2026-11-18).
+        self._keep = keep
+        self._kept_loaded = not keep
+        self._saved_at = 0.0
         self._offsets: dict[Path, int] = {}
         self._by_day: dict[str, float] = {}
         # The same figure by where each turn worked, for the Day panel's
@@ -208,11 +218,11 @@ class AgentSpend:
             if "sync-conflict" not in path.name
         ]
 
-    def _ingest(self, path: Path) -> None:
+    def _ingest(self, path: Path) -> bool:
         offset = self._offsets.get(path, 0)
         size = path.stat().st_size
         if size == offset:
-            return
+            return False
         # A file that shrank was replaced, not appended to: start it over.
         if size < offset:
             offset = 0
@@ -226,6 +236,7 @@ class AgentSpend:
                 offset += len(raw)
                 self._count(raw.decode("utf-8", errors="replace"), path)
         self._offsets[path] = offset
+        return True
 
     def _count(self, line: str, path: Path) -> None:
         if '"assistant"' not in line:
@@ -280,16 +291,67 @@ class AgentSpend:
             self._by_place[where] = total
 
     def _refresh(self) -> None:
+        if not self._kept_loaded:
+            self._kept_loaded = True
+            self._load()
         try:
             files = self._files()
         except OSError as exc:
             logger.info("agent spend scan incomplete (%s)", exc)
             return
+        grew = False
         for path in files:
             try:
-                self._ingest(path)
+                grew = self._ingest(path) or grew
             except OSError as exc:  # a vanished session file, a permission change
                 logger.info("agent spend skipped %s (%s)", path.name, exc)
+        # At most every few minutes: the budget poll refreshes far more often, and
+        # what a restart loses since the last save is read again from the offsets.
+        if self._keep and grew and time.monotonic() - self._saved_at > SAVE_EVERY_S:
+            self._save()
+
+    def _kept_file(self) -> Path:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or "~/.cache").expanduser()
+        return base / "hai" / "agent-spend.marshal"
+
+    def _stamp(self) -> str:
+        # A change to how a turn is priced or placed (this file), another Python
+        # or another transcript folder makes the saved state wrong: start over.
+        source = Path(__file__).read_bytes()
+        return hashlib.sha256(source + f"{sys.version_info[:2]}{self._root}".encode()).hexdigest()
+
+    def _save(self) -> None:
+        state = (self._stamp(), {str(p): o for p, o in self._offsets.items()}, self._by_day,
+                 self._by_place, self._turns, {str(p): w for p, w in self._last.items()},
+                 self._seen, self._unpriced)
+        path = self._kept_file()
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            # marshal, not pickle: loading it runs no code, whatever the file holds.
+            tmp.write_bytes(marshal.dumps(state))
+            tmp.chmod(0o600)
+            tmp.replace(path)
+        except OSError as exc:
+            logger.warning("agent spend not saved (%s)", exc)
+        self._saved_at = time.monotonic()
+
+    def _load(self) -> None:
+        try:
+            stamp, offsets, by_day, by_place, turns, last, seen, unpriced = \
+                marshal.loads(self._kept_file().read_bytes())
+        except FileNotFoundError:
+            return
+        except (OSError, EOFError, ValueError, TypeError) as exc:
+            logger.warning("agent spend: saved state unreadable (%s), reading every transcript", exc)
+            return
+        if stamp != self._stamp():
+            logger.info("agent spend: saved state is from other code, reading every transcript")
+            return
+        self._offsets = {Path(p): o for p, o in offsets.items()}
+        self._by_day, self._by_place, self._turns = by_day, by_place, turns
+        self._last = {Path(p): w for p, w in last.items()}
+        self._seen, self._unpriced = seen, unpriced
 
     def by_place(self, day: str) -> dict[tuple[str, tuple[str, ...]], float]:
         """`{(cwd, places): list-price USD}` for one local day (`YYYY-MM-DD`):
@@ -355,8 +417,12 @@ def _places(record: dict) -> list[str]:
     return found
 
 
-#: One instance for the process: its offsets are what keep a pass cheap.
-SHARED = AgentSpend()
+#: Seconds between two saves of the shared instance's state.
+SAVE_EVERY_S = 300
+
+#: One instance for the process: its offsets are what keep a pass cheap, and
+#: its saved state what keeps the first pass after a restart cheap too.
+SHARED = AgentSpend(keep=True)
 
 #: omp's transcripts, the default profile's and each named profile's (`hai`).
 OMP_HOME = Path.home() / ".omp"

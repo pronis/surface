@@ -387,33 +387,69 @@ def _events(kind: str, start: datetime, end: datetime | None = None) -> list[dic
     """Every event of ActivityWatch bucket type `kind`: this box's bucket and each
     one aw-sync imported from another box (D.93), so the day spans both."""
     span = f"start={start.isoformat()}" + (f"&end={end.isoformat()}" if end else "")
-    return [e for bucket, info in _get("buckets/").items() if (info or {}).get("type") == kind
+    # `_host` is the bucket's own hostname field: an imported bucket's suffix is unreliable (D.93).
+    return [{**e, "_host": (info or {}).get("hostname") or bucket}
+            for bucket, info in _get("buckets/").items() if (info or {}).get("type") == kind
             for e in _get(f"buckets/{bucket}/events?{span}&limit=-1")]
 
 
+# What is on screen when no app is: time "in" these is the desk itself, never work.
+DESKTOP_APPS = frozenset({"plasmashell", "org.omarchy.screensaver"})
+
+
+def _span(e: dict) -> tuple[float, float]:
+    at = datetime.fromisoformat(e["timestamp"]).timestamp()
+    return at, at + e["duration"]
+
+
+def _merged(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _overlap(span: tuple[float, float], spans: list[tuple[float, float]]) -> float:
+    a, b = span
+    return sum(max(0.0, min(b, y) - max(a, x)) for x, y in spans if x < b and y > a)
+
+
 def activity(start: datetime, end: datetime | None = None) -> dict | None:
-    """Seconds at the desk (ActivityWatch's not-afk time) and the applications
-    with the most focused time, across every box. None when ActivityWatch is not running."""
+    """Seconds at the desk (ActivityWatch's not-afk time, one minute counted once
+    however many boxes saw it) and the applications with the most focused time while
+    the owner was there, across every box. None when ActivityWatch is not running."""
     try:
         afk = _events("afkstatus", start, end)
         windows = _events("currentwindow", start, end)
     except (OSError, ValueError):
         return None
-    # shortcut: two boxes both not-afk in the same minute count it twice; union
-    # the intervals if the owner ever works on both at once.
-    active = sum(e["duration"] for e in afk if e.get("data", {}).get("status") == "not-afk")
-    # ponytail: focused time includes minutes away from a window left in front,
-    # intersect with the afk bucket if the split ever needs to be exact.
+    # Each box's present time, merged; a minute both boxes saw the owner counts once.
+    present: dict[str, list[tuple[float, float]]] = {}
+    for e in afk:
+        if e.get("data", {}).get("status") == "not-afk":
+            present.setdefault(e["_host"], []).append(_span(e))
+    present = {host: _merged(spans) for host, spans in present.items()}
+    active = sum(b - a for a, b in _merged([s for spans in present.values() for s in spans]))
+    # A window counts only while its own box saw the owner: HAI OS left in front all
+    # night, or the bare desktop, is not where the day went.
     apps = Counter()
-    for e in windows:
-        apps[e.get("data", {}).get("app") or "?"] += e["duration"]
     # What the window said, for the evening reflection: where the time went inside
     # a browser or a terminal. Private text; it stays on this box with the local model.
     titles = Counter()
     for e in windows:
         data = e.get("data", {})
+        app = data.get("app") or "?"
+        if app in DESKTOP_APPS:
+            continue
+        seen = _overlap(_span(e), present.get(e["_host"], []))
+        if not seen:
+            continue
+        apps[app] += seen
         if data.get("title"):
-            titles[f"{data.get('app') or '?'}: {data['title'][:80]}"] += e["duration"]
+            titles[f"{app}: {data['title'][:80]}"] += seen
     return {"active_s": round(active), "apps": [[a, round(s)] for a, s in apps.most_common(5)],
             "titles": [[t, round(s)] for t, s in titles.most_common(8) if s >= 60]}
 

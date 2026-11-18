@@ -89,12 +89,44 @@ def test_commits_carry_their_body_line_their_size_and_never_the_stash(tmp_path):
     assert r["changed"] == {"files": 1, "added": 3, "removed": 0}
 
 
+T0 = "2026-10-21T09:00:00+00:00"
+
+
+def _at(minutes: float) -> str:
+    return (datetime.fromisoformat(T0) + timedelta(minutes=minutes)).isoformat()
+
+
+def test_activity_counts_a_minute_two_boxes_saw_once(monkeypatch):
+    # Here 09:00-09:30, there 09:20-09:40 (streaming one from the other): 40 min, not 50.
+    afk = [{"timestamp": _at(0), "duration": 1800, "data": {"status": "not-afk"}, "_host": "here"},
+           {"timestamp": _at(20), "duration": 1200, "data": {"status": "not-afk"}, "_host": "there"}]
+    monkeypatch.setattr(day, "_events", lambda kind, *a: afk if kind == "afkstatus" else [])
+    assert day.activity(NOW)["active_s"] == 2400
+
+
+def test_activity_leaves_out_windows_nobody_was_at_and_the_desktop(monkeypatch):
+    """HAI OS left in front all night counts only the minutes its box saw the owner;
+    the bare desktop never counts, and another box's presence does not lend it any."""
+    afk = [{"timestamp": _at(0), "duration": 600, "data": {"status": "not-afk"}, "_host": "here"},
+           {"timestamp": _at(10), "duration": 8 * 3600, "data": {"status": "afk"}, "_host": "here"},
+           {"timestamp": _at(60), "duration": 600, "data": {"status": "not-afk"}, "_host": "there"}]
+    windows = [{"timestamp": _at(0), "duration": 8 * 3600, "data": {"app": "Hai-window", "title": "HAI OS"},
+                "_host": "here"},
+               {"timestamp": _at(0), "duration": 600, "data": {"app": "plasmashell", "title": "Desktop"},
+                "_host": "here"}]
+    monkeypatch.setattr(day, "_events", lambda kind, *a: afk if kind == "afkstatus" else windows)
+    found = day.activity(NOW)
+    assert found["active_s"] == 1200
+    assert found["apps"] == [["Hai-window", 600]]
+    assert found["titles"] == [["Hai-window: HAI OS", 600]]
+
+
 def test_activity_names_the_windows_the_time_went_to(monkeypatch):
     def events(bucket, start, end=None):
         if "afk" in bucket:
-            return [{"duration": 600, "data": {"status": "not-afk"}}]
-        return [{"duration": 500, "data": {"app": "brave", "title": "Docs page"}},
-                {"duration": 10, "data": {"app": "brave", "title": "blip"}}]
+            return [{"timestamp": T0, "duration": 600, "data": {"status": "not-afk"}, "_host": "here"}]
+        return [{"timestamp": T0, "duration": 500, "data": {"app": "brave", "title": "Docs page"}, "_host": "here"},
+                {"timestamp": T0, "duration": 10, "data": {"app": "brave", "title": "blip"}, "_host": "here"}]
 
     monkeypatch.setattr(day, "_events", events)
     found = day.activity(NOW)
@@ -104,18 +136,19 @@ def test_activity_names_the_windows_the_time_went_to(monkeypatch):
 def test_activity_spans_every_box_aw_sync_brought_here(monkeypatch):
     """D.93: the other box's buckets arrive as `*-synced-from-<host>`; the day
     is read by bucket type, so its desk time and windows count too."""
-    buckets = {"aw-watcher-afk_here": {"type": "afkstatus"},
-               "aw-watcher-window_here": {"type": "currentwindow"},
-               "aw-watcher-afk_there-synced-from-there": {"type": "afkstatus"},
-               "aw-watcher-window_there-synced-from-there": {"type": "currentwindow"},
+    buckets = {"aw-watcher-afk_here": {"type": "afkstatus", "hostname": "here"},
+               "aw-watcher-window_here": {"type": "currentwindow", "hostname": "here"},
+               "aw-watcher-afk_there-synced-from-there": {"type": "afkstatus", "hostname": "there"},
+               "aw-watcher-window_there-synced-from-there": {"type": "currentwindow", "hostname": "there"},
                "aw-stopwatch": {"type": "general.stopwatch"}}
-    events = {"aw-watcher-afk_here": [{"duration": 600, "data": {"status": "not-afk"}}],
+    later = "2026-10-21T10:00:00+00:00"  # the other box's hour, apart from this one's
+    events = {"aw-watcher-afk_here": [{"timestamp": T0, "duration": 600, "data": {"status": "not-afk"}}],
               "aw-watcher-afk_there-synced-from-there": [
-                  {"duration": 900, "data": {"status": "not-afk"}},
-                  {"duration": 50, "data": {"status": "afk"}}],
-              "aw-watcher-window_here": [{"duration": 600, "data": {"app": "kitty"}}],
+                  {"timestamp": later, "duration": 900, "data": {"status": "not-afk"}},
+                  {"timestamp": "2026-10-21T10:15:00+00:00", "duration": 50, "data": {"status": "afk"}}],
+              "aw-watcher-window_here": [{"timestamp": T0, "duration": 600, "data": {"app": "kitty"}}],
               "aw-watcher-window_there-synced-from-there": [
-                  {"duration": 900, "data": {"app": "brave"}}]}
+                  {"timestamp": later, "duration": 900, "data": {"app": "brave"}}]}
 
     def get(path):
         return buckets if path == "buckets/" else events[path.split("/")[1]]

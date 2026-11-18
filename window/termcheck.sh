@@ -21,4 +21,4 @@ python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebK
 PY=../.venv/bin/python
 [ -x "$PY" ] || { echo "FAIL: $PY missing — run uv sync in hai-surface"; exit 1; }
 
-exec xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" "$PY" termcheck.py
+exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" "$PY" termcheck.py

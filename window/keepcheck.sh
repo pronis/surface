@@ -19,4 +19,4 @@ if ! command -v openbox >/dev/null 2>&1 \
   echo "SKIP: no window manager installed, keep check not run"
   exit 0
 fi
-exec xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 keepcheck.py
+exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" python3 keepcheck.py

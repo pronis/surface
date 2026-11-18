@@ -22,29 +22,45 @@ python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebK
 # the runner's gate is unsandboxed and does run this.
 [ -w /tmp ] || { echo "SKIP: /tmp is read-only, no X server can start here"; exit 0; }
 
+# Each check below runs its own X server, window state and bus, so they run side by side:
+# one after another they took 200 s of the gate. xvfb-run -a takes the first free display
+# from -n, and two started together can pick the same one, so each starts its search apart.
+[ -x ../.venv/bin/python ] || { echo "FAIL: ../.venv/bin/python missing — run uv sync in hai-surface"; exit 1; }
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+sub() {
+  name=$1; shift
+  ( if "$@"; then rc=0; else rc=$?; fi; echo "$rc" >"$out/$name.rc" ) >"$out/$name.log" 2>&1 &
+}
 # The music player, on a silent sink (musiccheck.py): needs no display.
 if command -v ffmpeg >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gst','1.0')" 2>/dev/null; then
-  python3 musiccheck.py
+  sub music python3 musiccheck.py
 else
   echo "SKIP: ffmpeg or the GStreamer typelib missing, music check not run"
 fi
-
 # GLX off: Xvfb segfaults in this box's EGL stack while initialising it, and
 # nothing here needs it — the page renders in software.
-xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
+sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
 # Messages (Cinny) keeps its storage across a window restart (cinnycheck.py).
-[ -x ../.venv/bin/python ] || { echo "FAIL: ../.venv/bin/python missing — run uv sync in hai-surface"; exit 1; }
-xvfb-run -a -s "-screen 0 1280x900x24 -extension GLX" \
+sub cinny xvfb-run -a -n 130 -s "-screen 0 1280x900x24 -extension GLX" \
   dbus-run-session -- env CINNYCHECK_BUS=private ../.venv/bin/python cinnycheck.py
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
-./keepcheck.sh
+sub keep env XVFB_FROM=150 ./keepcheck.sh
 # The window's mini orb, stays-put and minimise options (optionscheck.py).
-./optionscheck.sh
+sub options env XVFB_FROM=170 ./optionscheck.sh
 # A notification's app brought forward by a KWin script (kwinfocuscheck.sh).
-./kwinfocuscheck.sh
+sub kwinfocus ./kwinfocuscheck.sh
 # The window pinned against KWin's drag-to-edge tiling, unpinned for the grip (kwintilecheck.sh).
-./kwintilecheck.sh
+sub kwintile ./kwintilecheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
-exec ./termcheck.sh
+sub term env XVFB_FROM=190 ./termcheck.sh
+wait
+failed=""
+for name in music window cinny keep options kwinfocus kwintile term; do
+  [ -f "$out/$name.log" ] || continue
+  cat "$out/$name.log"
+  [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"
+done
+[ -z "$failed" ] || { echo "FAIL: window checks failed:$failed"; exit 1; }

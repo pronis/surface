@@ -133,7 +133,7 @@ export function libraryFile(value) {
     else {
       // A page keeps its own layout: it was written as one, and the Markdown
       // renderer would only show its tags.
-      if (value.kind === "html") renderDocPage(host, value.text);
+      if (value.kind === "html") renderDocPage(host, value.text, value.id);
       else renderMarkdown(host, value.text);
       readerBack(host, () => openLibrary(tabOf(value.id)), edit);
     }
@@ -152,6 +152,17 @@ export function librarySaved(value) {
       + (value.personas ? ` · ${value.personas}` : "")
       + (value.commit ? " · committed"
         : value.not_committed ? ` · not committed: ${value.not_committed}` : ""));
+}
+
+// A page's "Ask an AI": the gateway saves its Markdown, then the Terminal
+// panel's ask agent (Claude Code by default) opens in hai-os on a prefill naming it.
+document.addEventListener("hai:ask", (e) => send({ type: "library.ask", id: e.detail.id, text: e.detail.text }));
+
+export function libraryAsked(value) {
+  // A refusal goes in the reader's subtitle: the page stays as the owner left it.
+  if (value.error) { $("reader-sub").textContent = `Not asked: ${value.error}`; return; }
+  $("reader")?.close();
+  window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: value.prompt });
 }
 
 export function noteRead(value) {

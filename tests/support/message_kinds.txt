@@ -32,6 +32,7 @@ journal.save
 layout
 layout.save
 library
+library.ask
 library.read
 library.save
 mail.connect

@@ -228,6 +228,9 @@ COMPACT: dict = {"on": True, "tokens": 170_000}
 PACKUP: dict = {"at": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
+#: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
+ASK_FRAMES: list[dict] = []
+ASK_PROMPT = "Read /tmp/asks/blueprint-20261118-090000.md and answer the question at its top."
 #: The terminal row's save button beside stop, and the past session's saved star.
 SAVE_STATE = (
     "(() => { const b = document.getElementById('terminal-save');"
@@ -465,7 +468,11 @@ PAGE_VIEW = {
             "<script>document.addEventListener('click',e=>{const a=e.target.closest('a[data-doc]');"
             "if(!a||window.parent===window)return;e.preventDefault();"
             "window.parent.postMessage({hai:'doc',id:a.dataset.doc,title:a.textContent},'*');});"
-            "</script>",
+            "</script>"
+            # The blueprint's Ask an AI when framed (`pg-ask`): its Markdown posted as {hai: 'ask', text}.
+            "<button id=\"ask\" style=\"position:fixed;left:0;top:80px;width:240px;height:60px\" "
+            "onclick=\"window.parent.postMessage({hai:'ask',text:'# How much would it take?'},'*')\">"
+            "Ask an AI</button>",
 }
 HANDBOOK_VIEW = {
     "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
@@ -1939,6 +1946,13 @@ class Handler(BaseHTTPRequestHandler):
                 view = LIBRARY_FILES.get(message.get("id"))
                 reply = {"type": "CUSTOM", "name": "library.file",
                          "value": view or {"error": "no such file in the library"}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "library.ask":
+                ASK_FRAMES.append(message)
+                reply = {"type": "CUSTOM", "name": "library.asked",
+                         "value": {"id": message.get("id"), "prompt": ASK_PROMPT,
+                                   "path": "/tmp/asks/blueprint-20261118-090000.md"}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "library.save":
@@ -10219,6 +10233,43 @@ def main() -> int:
                             f"{launch} ({TERMINAL_LAUNCH_MSGS})")
         if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "omp-cloud":
             return fail("the ask-agent menu did not keep its pick in haiStore")
+        # A page's Ask an AI opens the same ask agent: the gateway saves the
+        # page's Markdown under the page's own id, the agent opens on the prefill
+        # naming the file, and the reader steps aside. A forged ask from the
+        # cockpit's own window is ignored.
+        reader_title = "document.getElementById('reader-title').textContent"
+        mode_before = cdp.evaluate("document.body.dataset.mode")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
+                     " {detail: {id: 'blueprint', title: 'HAI OS — Blueprint'}}))")
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5) \
+                != "HAI OS — Blueprint":
+            return fail("the blueprint did not open for its ask")
+        del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
+        cdp.evaluate("window.postMessage({hai: 'ask', text: 'forged'}, '*')")
+        time.sleep(0.5)
+        if ASK_FRAMES:
+            return fail(f"a forged ask from the cockpit's own window reached the gateway: {ASK_FRAMES}")
+        frame_at = until(lambda: cdp.evaluate(
+            "(() => { const f = document.querySelector('#reader-body iframe');"
+            " if (!f) return null; const r = f.getBoundingClientRect(); return {x: r.left, y: r.top}; })()"),
+            lambda v: bool(v), 5)
+        time.sleep(0.5)
+        cdp.click(frame_at["x"] + 60, frame_at["y"] + 110)
+        asked = until(lambda: list(ASK_FRAMES), lambda v: len(v) == 1, 5)
+        if asked != [{"type": "library.ask", "id": "blueprint", "text": "# How much would it take?"}]:
+            return fail(f"the page's ask did not reach the gateway under its own id: {asked}")
+        launched = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
+                         lambda v: len(v) == 1, 5)
+        if not launched or launched[0].get("prefill") != ASK_PROMPT:
+            return fail(f"the ask agent did not open on the saved file: {TERMINAL_LAUNCH_MSGS}")
+        if cdp.evaluate("document.getElementById('reader').open"):
+            return fail("the reader stayed over the terminal the ask opened")
+        # The ask moved the page to the terminal's and focused it; the legs below start where they were.
+        cdp.evaluate("document.activeElement?.blur(); null")
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(mode_before)}]')?.click()")
+        if until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda v: v == mode_before, 5) \
+                != mode_before:
+            return fail(f"the page did not return to {mode_before} after the ask")
         cdp.evaluate("window.haiStore.remove('hai.askAgent')")
 
         # Planted above, gone before the next leg: a remembered tab that does

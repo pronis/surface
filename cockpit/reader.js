@@ -368,7 +368,7 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
    the cockpit's static root does not serve the repo. */
 let onDoc = null; // the listener of the docs page on screen: at most one, the last opened
 
-export function renderDocPage(host, text) {
+export function renderDocPage(host, text, id) {
   const frame = node("iframe", "reader-frame");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("referrerpolicy", "no-referrer");
@@ -378,14 +378,20 @@ export function renderDocPage(host, text) {
   host.replaceChildren(frame);
   // A page was laid out for a screen, not for an overlay's box.
   host.closest("dialog")?.classList.add("full");
-  // The page's one way back in: a link carrying a library id asks for that
-  // entry. Only this frame's own window is heard. Opening another page takes
-  // the previous page's listener off first, so they never pile up.
+  // The page's two ways back in: a link carrying a library id asks for that
+  // entry, and an ask hands Markdown for an agent to read (the gateway saves it
+  // under this page's own id, never one the page names). Only this frame's own
+  // window is heard. Opening another page takes the previous page's listener
+  // off first, so they never pile up.
   if (onDoc) window.removeEventListener("message", onDoc);
   onDoc = (e) => {
     if (!frame.isConnected) { window.removeEventListener("message", onDoc); return; }
-    if (e.source !== frame.contentWindow || e.data?.hai !== "doc" || typeof e.data.id !== "string") return;
-    document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id) } }));
+    if (e.source !== frame.contentWindow) return;
+    if (e.data?.hai === "doc" && typeof e.data.id === "string") {
+      document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id) } }));
+    } else if (e.data?.hai === "ask" && typeof e.data.text === "string" && id) {
+      document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id, text: e.data.text } }));
+    }
   };
   window.addEventListener("message", onDoc);
 }

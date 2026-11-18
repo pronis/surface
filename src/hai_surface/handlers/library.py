@@ -224,6 +224,15 @@ def delete_transcript(gw, client: _Client, agent: str, session_id: str) -> dict:
     return transcripts.trash(agent, session_id)
 
 
+@handles("library.ask", principal=COCKPIT_ONLY)
+async def on_library_ask(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only: the file lands on disk and the cockpit then opens an agent on it.
+    await gw.private(connection, "library.asked",
+                       lambda: library.ask(message.get("id"), message.get("text")))
+
+
 def save_library(
     gw, client: _Client, file_id: object, text: object, base: object = None
 ) -> dict:

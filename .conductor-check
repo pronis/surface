@@ -160,7 +160,9 @@ for leg in $legs; do
   rc=died secs=?
   [ ! -f "$logs/$f.rc" ] || read -r rc secs <"$logs/$f.rc"
   echo "--- $leg (${secs}s)"
-  cat "$logs/$f.log"
+  # A passing leg prints its verdicts, not its hundreds of "ok" lines: every session that
+  # runs the gate reads this output whole. A failing leg prints all of it.
+  if [ "$rc" = 0 ]; then grep -v '^[[:space:]]*ok ' "$logs/$f.log" || true; else cat "$logs/$f.log"; fi
   case $rc in 124|137) echo "killed: $leg still running after ${GATE_LEG_TIMEOUT}s" ;; esac
   if [ "$rc" != 0 ]; then echo "FAIL: $leg (rc=$rc)"; failed="$failed $leg"; continue; fi
   if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi

@@ -21,6 +21,14 @@ OUT=$(mktemp -d)
 # removes them all; a bare `mktemp -d` per launch left ~3 MB in /tmp each time
 # and filled the tmpfs (1393 profiles, 4.5 GB, 2026-10-07).
 PROFILES=$(mktemp -d)
+# Every shot goes through a timeout: a headless shell once sat at 0 CPU for 10 minutes
+# under --virtual-time-budget (2026-11-18), holding the whole leg to its 900 s cap.
+# A hung shot prints nothing, so the check's own assertion on its output fails it.
+if [ -n "${B:-}" ]; then
+  printf '#!/bin/sh\nexec timeout -k 5 %s '"'"'%s'"'"' "$@"\n' "${HAI_SHOT_TIMEOUT:-90}" "$B" >"$PROFILES/chrome"
+  chmod +x "$PROFILES/chrome"
+  B="$PROFILES/chrome"
+fi
 _n=0
 _pids=""
 # A third of the cores: swiftshader Chromes are multi-threaded, and the gate

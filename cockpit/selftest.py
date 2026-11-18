@@ -5083,7 +5083,9 @@ def main() -> int:
         for want_mode, want_state in (("completion", ["one completion", "false", False]),
                                       ("agent", ["agent", "true", False])):
             cdp.evaluate("document.querySelector('#compose-mode').click()")
-            state = until(lambda: cdp.evaluate(mode), lambda v, w=want_state: v == w, 5)
+            # The frame too: the page can draw the state before its frame is sent.
+            state = until(lambda: cdp.evaluate(mode), lambda v, w=want_state, m=want_mode: v == w
+                          and model_frames[-1:] == [{"type": "chat.mode", "mode": m}], 5)
             if state != want_state or model_frames[-1] != {"type": "chat.mode", "mode": want_mode}:
                 return fail(f"pressing the chat switch to {want_mode}: {state}, {model_frames}")
 
@@ -5101,7 +5103,9 @@ def main() -> int:
                 ("#compose-think", {"type": "thinking.set", "lane": "chat", "on": False},
                  ["false", False, True])):
             cdp.evaluate(f"document.querySelector('{press}').click()")
-            state = until(lambda: cdp.evaluate(think), lambda v, w=want_state: v == w, 5)
+            # A checkbox is checked on the click itself, before its frame goes out.
+            state = until(lambda: cdp.evaluate(think), lambda v, w=want_state, f=want_frame: v == w
+                          and model_frames[-1:] == [f], 5)
             if state != want_state or model_frames[-1] != want_frame:
                 return fail(f"pressing {press}: {state}, {model_frames}")
 
@@ -5110,7 +5114,8 @@ def main() -> int:
         model_frames.clear()
         for want in (False, True):
             cdp.evaluate("document.querySelector('#compose-voice').click()")
-            state = until(lambda: cdp.evaluate(speak), lambda v, w=want: v == str(w).lower(), 5)
+            state = until(lambda: cdp.evaluate(speak), lambda v, w=want: v == str(w).lower()
+                          and model_frames[-1:] == [{"type": "voice.set", "on": w}], 5)
             if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
                 return fail(f"pressing speak to {want}: {state}, {model_frames}")
 

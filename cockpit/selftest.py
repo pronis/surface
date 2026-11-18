@@ -2313,6 +2313,16 @@ class CDP:
                            returnByValue=True, awaitPromise=True)
         return result["result"].get("value")
 
+    def evaluate_across_reload(self, expression: str):
+        """evaluate for a poll that spans a reload: None while the old document
+        is being replaced, so `until` asks the new one instead of the run dying."""
+        try:
+            return self.evaluate(expression)
+        except RuntimeError as e:
+            if "Inspected target navigated or closed" not in str(e):
+                raise
+            return None
+
     def key(self, key: str, code: str, *, text: str = "", modifiers: int = 0) -> None:
         for kind in ("keyDown", "keyUp"):
             self.call("Input.dispatchKeyEvent", type=kind, key=key, code=code,
@@ -6164,10 +6174,17 @@ def main() -> int:
                 lambda v: v and v["open"] and not v["others"], 3)
             step = int(tight or 0)
             fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
+            # The header and its open fold only: a whole-window shot under swiftshader cost ~3 s
+            # at each of these 24 widths, graded by eye alone.
+            head = cdp.evaluate(
+                "(() => { const b = [document.querySelector('header'),"
+                " document.getElementById('head-more-menu')].filter(e => e && e.checkVisibility())"
+                ".map(e => e.getBoundingClientRect().bottom);"
+                " return {x: 0, y: 0, width: innerWidth, height: Math.max(...b) + 8, scale: 1}; })()")
             shot.with_name(f"cockpit-header-{narrow}{'-edit' if edit else ''}.png").write_bytes(
-                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png",
+                                          clip=head)["data"]))
             close_fold()
-            cdp.call("Emulation.clearDeviceMetricsOverride")
             if tight != FIT.get((edit, narrow), tight):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
                             f" {tight!r}, not {FIT[(edit, narrow)]!r}")
@@ -6195,6 +6212,9 @@ def main() -> int:
                             f" {strip!r}")
             if strip is not None and edit and plus in (None, "0px"):
                 return fail(f"at {narrow}px in edit mode the strip's + shows no label: {plus!r}")
+        # Once, not per width: each clear relaid the whole dashboard at 1440px only for the
+        # next width to replace it.
+        cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("document.body.dataset.edit = 'on'" if editing
                      else "delete document.body.dataset.edit")
         chat_doc_btn = until(lambda: cdp.evaluate(
@@ -9854,7 +9874,7 @@ def main() -> int:
                 return fail(f"the cached render built {early['modes']} mode buttons, not {n_modes}")
         finally:
             LAYOUT_GATE.set()
-        replaced = until(lambda: cdp.evaluate(CACHE_STATE),
+        replaced = until(lambda: cdp.evaluate_across_reload(CACHE_STATE),
                          lambda v: v["talk"] == "0" and v["cachedTalk"] == 0, 10)
         # The reloaded document paints the stored layout before its own answer
         # arrives; switching the answer before it is sent hands that document a

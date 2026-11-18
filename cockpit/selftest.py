@@ -485,9 +485,16 @@ PROSPECT_VIEW = {
     "text": 'interests = ["ransomware this week", "CVE exploit"]\n',
 }
 DREAMING_VIEW = {
-    "id": "dreaming", "editable": True, "path": "/tmp/dreaming.md",
+    "id": "dreaming", "editable": True, "path": "/tmp/dreaming.md", "rel": "docs/dreaming.md",
     "title": "Dreaming", "max_chars": 0, "drift": False, "kind": "markdown",
-    "text": "# Dreaming\n\nWhile the owner is away from the machine, HAI OS can do quiet work.\n",
+    "text": "# Dreaming\n\nWhile the owner is away from the machine, HAI OS can do quiet work.\n\n"
+            "On Windows, see [the WSL page](windows.md#on-windows-use-wsl2).\n",
+}
+#: A document no library entry names, opened from the link above: read-only (library._linked).
+LINKED_VIEW = {
+    "id": "docs/windows.md", "editable": False, "path": "/tmp/windows.md", "rel": "docs/windows.md",
+    "title": "HAI OS and Windows", "max_chars": 0, "drift": False, "kind": "markdown",
+    "text": "# HAI OS and Windows\n\nUse WSL2.\n",
 }
 RESEARCH_DOC_VIEW = {
     "id": "research", "editable": True, "path": "/tmp/research.md",
@@ -496,7 +503,7 @@ RESEARCH_DOC_VIEW = {
 }
 LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
                  "handbook": HANDBOOK_VIEW, "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
-                 "research": RESEARCH_DOC_VIEW}
+                 "research": RESEARCH_DOC_VIEW, "docs/windows.md": LINKED_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
 jobs_frames: list[dict] = []
 #: What the fake gateway answers {type:"models"} with (gateway.model_menu's shape, `choices` being
@@ -5674,6 +5681,19 @@ def main() -> int:
             lambda t: bool(t) and "quiet work" in t, 5)
         if not explained or "quiet work" not in explained:
             return fail(f"How dreaming works did not open the dreaming page: {explained!r}")
+        # A relative link to a document the library does not list opens it in the
+        # same reader, resolved against the page's own path, with no Edit.
+        cdp.evaluate("document.querySelector('#reader-body a[data-doc]').click()")
+        linked = until(
+            lambda: cdp.evaluate("(() => { const r = document.querySelector('#reader');"
+                                 " return r.open ? {text: document.getElementById('reader-body').textContent,"
+                                 " buttons: [...r.querySelectorAll('.reader-back')].map(b => b.textContent),"
+                                 " url: location.hash} : null; })()"),
+            lambda v: bool(v) and "Use WSL2" in v["text"], 5)
+        if not linked or "Use WSL2" not in linked["text"]:
+            return fail(f"a relative link did not open the linked document: {linked!r}")
+        if "Edit" in linked["buttons"] or linked["url"]:
+            return fail(f"a linked document offered Edit or navigated the page: {linked!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
         # The Inbox: the fixture's threads as cards (strangers' markup as text,
         # the owner's own reply marked), an edit leaving once as inbox.draft, and

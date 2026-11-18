@@ -286,9 +286,52 @@ def _entry(entry_id: object) -> Entry:
     return BY_ID[entry_id]
 
 
+#: What a link inside a document may open by path: the same kinds `system_map.doc_paths` indexes.
+LINKED_SUFFIXES = (".md", ".html")
+
+
+def _rel(target: Path) -> str | None:
+    """The file's path from the composition root, which the reader resolves the
+    document's relative links against; None for a file outside it (the vault)."""
+    try:
+        return target.resolve().relative_to(root().resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _linked(asked: str) -> dict:
+    """A document a link names by path, opened read-only: only a file git tracks
+    under the composition root, since that is already published to every box, and
+    a gitignored one (USER.md) describes one person."""
+    top = root().resolve()
+    target = (top / asked).resolve()
+    if not target.is_relative_to(top) or target.suffix not in LINKED_SUFFIXES or not target.is_file():
+        raise LibraryError("no such file in the library")
+    rel = target.relative_to(top).as_posix()
+    listed = next((e for e in MANIFEST if not e.prospect and e.id not in ("why", "facts")
+                   and (top / e.relative).resolve() == target), None)
+    if listed:
+        return read(listed.id)
+    # A sidecar is its own repo: ask the one the file sits in.
+    if _git(target.parent, "ls-files", "--error-unmatch", "--", target.name).returncode != 0:
+        raise LibraryError("no such file in the library")
+    if target.stat().st_size > MAX_BYTES:
+        raise LibraryError(f"{rel} is too large to show")
+    text = target.read_text(encoding="utf-8", errors="replace")
+    heading = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), "")
+    return {
+        "id": rel, "path": str(target), "rel": rel, "title": heading or target.name,
+        "text": text, "chars": len(text), "max_chars": 0, "editable": False,
+        "kind": "html" if target.suffix == ".html" else "markdown", "drift": False,
+    }
+
+
 def read(entry_id: object) -> dict:
     """One entry's text, and what the reader needs to decide whether to offer
-    a Save: its cap, and for the constitution whether the vault has drifted."""
+    a Save: its cap, and for the constitution whether the vault has drifted.
+    An id the manifest lacks is a link's path (`_linked`), read-only."""
+    if isinstance(entry_id, str) and entry_id not in BY_ID and entry_id.endswith(LINKED_SUFFIXES):
+        return _linked(entry_id)
     entry = _entry(entry_id)
     if entry.id == "soul":
         return {"id": entry.id, "editable": True, **soul.read()}
@@ -303,6 +346,7 @@ def read(entry_id: object) -> dict:
     return {
         "id": entry.id,
         "path": str(target),
+        "rel": _rel(target),
         "title": entry.title,
         "text": text,
         "chars": len(text),

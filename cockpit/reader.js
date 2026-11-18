@@ -178,7 +178,8 @@ function summarise(ev) {
    checkboxes, code, links and tables. What is not handled renders as its own source
    line, which is still readable — that is the whole reason to prefer this
    over a parser that throws. */
-export function renderMarkdown(host, text) {
+export function renderMarkdown(host, text, base = null) {
+  linkBase = base;
   const lines = String(text || "").split("\n");
   let list = null;
   // The paragraph or list item a wrapped line continues: its element, what
@@ -276,6 +277,19 @@ export function renderMarkdown(host, text) {
   if (fence) host.append(fence);
 }
 
+/* A library document's path from the composition root, set for one synchronous
+   render: its relative links to another document open that document in the
+   reader (`data-doc`, library.js), which the gateway serves only if git tracks it. */
+let linkBase = null;
+
+function docLink(href) {
+  if (linkBase === null || /^[a-z][\w+.-]*:|^[#/]/i.test(href)) return null;
+  let path;
+  try { path = decodeURIComponent(new URL(href, `http://root/${linkBase}`).pathname.slice(1)); } catch { return null; }
+  // `../` past the root collapses to it here; the gateway refuses what is not tracked anyway.
+  return /\.(md|html)$/.test(path) ? path : null;
+}
+
 /* Inline spans as a fragment of text nodes and elements — never a string of
    HTML, because every character of this came out of a file. */
 function inline(text) {
@@ -298,6 +312,11 @@ function inline(text) {
         a.href = href;
         a.target = "_blank";
         a.rel = "noreferrer";
+        out.append(a);
+      } else if (docLink(href)) {
+        const a = node("a", null, label);
+        a.href = "#";
+        a.dataset.doc = docLink(href);
         out.append(a);
       } else out.append(document.createTextNode(label));
     }

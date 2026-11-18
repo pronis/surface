@@ -66,6 +66,7 @@ document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
+  if (btn) e.preventDefault();
   if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip });
 });
 
@@ -134,8 +135,9 @@ export function libraryFile(value) {
       // A page keeps its own layout: it was written as one, and the Markdown
       // renderer would only show its tags.
       if (value.kind === "html") renderDocPage(host, value.text, value.id);
-      else renderMarkdown(host, value.text);
-      readerBack(host, () => openLibrary(tabOf(value.id)), edit);
+      else renderMarkdown(host, value.text, value.rel ?? null);
+      // A document opened from a link is read-only: it has no save path.
+      readerBack(host, () => openLibrary(tabOf(value.id)), value.editable === false ? undefined : edit);
     }
   }
 }

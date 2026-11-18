@@ -240,6 +240,37 @@ class Messages:
             v.set_margin_end(want[2])
             v.set_margin_bottom(want[3])
 
+    def cinny_check_size(self, v, tries=5):
+        """WebKitGTK sizes a view it has not allocated yet from its toplevel (WebKit bug 226320),
+        and now and then the allocation that follows never reaches the web process, so Cinny
+        stays laid out at the window's size, cropped to the dialog (1 run in ~15 under load,
+        2026-11-18). Its own size is read back, and a mismatch is nudged a pixel and back, so
+        a fresh allocation is sent."""
+        def got(view, task):
+            rect = self.cinny["rect"]
+            if view is not self.cinny["view"] or not view.get_visible() or rect is None:
+                return
+            try:
+                size = view.run_javascript_finish(task).get_js_value().to_string()
+            except GLib.Error:
+                return
+            zoom = view.get_zoom_level() or 1
+            if size == f"{round(rect[2] / zoom)}x{round(rect[3] / zoom)}" or tries <= 1:
+                return
+            x, y, w, h = rect
+            self.cinny["rect"] = (x, y, max(1, w - 1), h)
+            self.cinny_place()
+
+            def back():
+                if self.cinny["rect"] == (x, y, max(1, w - 1), h):
+                    self.cinny["rect"] = rect
+                    self.cinny_place()
+                GLib.timeout_add(1000, lambda: self.cinny_check_size(view, tries - 1) and False)
+                return False
+            GLib.timeout_add(100, back)
+        v.run_javascript("innerWidth + 'x' + innerHeight", None, got)
+        return False
+
     def cinny_activate(self, v):
         """Make `v` the view Messages shows; the one it replaces goes."""
         old = self.cinny["view"]
@@ -280,6 +311,8 @@ class Messages:
                         v.reload()
                     v.show()
                     v.grab_focus()
+                    # Past the toplevel-sized first layout, which settles at once when it does.
+                    GLib.timeout_add(500, self.cinny_check_size, v)
         if isinstance(asked.get("hash"), str) and asked["hash"].startswith("/"):
             self.cinny["hash"] = asked["hash"]
             self.cinny_apply_hash()

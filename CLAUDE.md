@@ -168,6 +168,7 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 - A test `Config` speaks by default, so an `await` added inside `Gateway.run_chat` lets `_speak_turn` spawn `hai-voice --speak` and hangs the next test; keep that path's tail free of yields.
 - `conftest.no_real_speaker` points `HAI_VOICE_SPEAK` at a missing program for every test, or a plain chat turn loads Kokoro from hai-voice's live venv; a test that listens sets its own fake speaker.
 - A test's websocket that never reads opens with `max_queue=None`: with a full queue it never reads the server's close and waits out the 10 s `close_timeout` (`tests/test_talks.py`).
+- A headless Chrome check launches with `--disable-gpu` (Skia software raster) unless its page draws WebGL: swiftshader GL cost ~3 s a frame under load and doubled the cockpit leg (avatar's Rive legs keep it).
 - Every check binds ports the kernel hands out free (`free_port`), never a fixed number: that is what lets the gate run its legs at once and two gates share the box.
 - A browser leg that fails differently on each run is the gate starved of CPU at nice 19: the gate closes `BUSY` (exit 75) for that (`gate-cpu.sh`); rerun on a quieter box, never raise a check's `until` bound or `app.js`'s timing for it.
 - Before blaming your change for a red leg while a peer's gate runs, run that leg on HEAD in a throwaway `git worktree` with its own venv (a shared `.venv` symlink breaks the service); same failure means load, not code.

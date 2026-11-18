@@ -14,6 +14,7 @@ export const MAX_ROWS = 300;
 export const MAX_SENSES = 50;
 export const MAX_RUNS = 200;
 export const MAX_CHAT = 40; // messages a turn carries as context; the gateway's snapshot is the whole transcript
+export const STOPPED_REPLY = "(stopped before answering)"; // what a reply stopped before its first word tells the model
 export const MAX_PANELS = 20;
 export const OK_STATUS = ["ok", "pass", "up", "green", "healthy", "wired"];
 

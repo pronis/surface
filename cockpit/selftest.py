@@ -7906,6 +7906,10 @@ def main() -> int:
             if not said or not all(m["content"] for m in said):
                 STOPPED_TURN.clear()
                 return fail(f"the turn after a stopped reply carried an empty message: {said}")
+            # Two user turns back to back read as one unanswered question: the stop goes in between.
+            if said[-2:-1] != [{"role": "assistant", "content": "(stopped before answering)"}]:
+                STOPPED_TURN.clear()
+                return fail(f"a reply stopped before its first word left no placeholder: {said[-3:]}")
             # A research run's end draws in the talk, never in what the model is sent.
             send_frame(PAGE_SOCKET[0], json.dumps({"type": AG.CUSTOM, "name": "talk.note",
                                                    "value": {"text": "Research failed: timed out"}}).encode(),
@@ -7935,6 +7939,8 @@ def main() -> int:
             STOPPED_TURN.clear()
             if not said or not all(m["content"] and "timed out" not in m["content"] for m in said):
                 return fail(f"a reload brought an empty message or a note into the history: {said}")
+            if said[-2:-1] != [{"role": "assistant", "content": "(stopped before answering)"}]:
+                return fail(f"a reload dropped the stopped reply's placeholder: {said[-3:]}")
             # A research run outlives the turn that asked for it, so it has its own button on both pages.
             send_frame(PAGE_SOCKET[0], researching_frame(True), mask=False)
             shown = until(lambda: cdp.evaluate(RESEARCH_STOPS), lambda v: "none" not in v, 5)

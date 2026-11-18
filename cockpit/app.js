@@ -33,7 +33,7 @@ import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   journalRead, morningRead, prospectsRead, readJournal, setSpeaking, workRead } from "./morning.js";
-import { qs, GATEWAY, MAX_CHAT, $, el, model, applyPatch, tokensOf } from "./model.js";
+import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
 import {
@@ -212,10 +212,10 @@ function handle(ev) {
     case "MESSAGES_SNAPSHOT":
       // The truth on connect (and reconnect): resume the transcript from here,
       // never from whatever the client happened to send itself meanwhile.
-      // A reply stopped before its first word said nothing, so the next turn does not carry it.
-      // A note is for the owner, not the model.
-      model.chatMessages = (ev.messages || []).filter((m) => m.content && m.role !== "note").slice(-MAX_CHAT)
-        .map((m) => ({ role: m.role, content: m.content }));
+      // A reply stopped before its first word goes back as STOPPED_REPLY: user turns left back
+      // to back read to the model as one question it never answered. A note is for the owner.
+      model.chatMessages = (ev.messages || []).filter((m) => (m.content || m.stopped) && m.role !== "note").slice(-MAX_CHAT)
+        .map((m) => ({ role: m.role, content: m.content || STOPPED_REPLY }));
       transcriptReset(ev.messages || []);
       break;
     case "ACTIVITY_SNAPSHOT":
@@ -314,7 +314,7 @@ function handle(ev) {
       // A reply that ended with no text stops showing its dots (style.css).
       bubble?.classList.add("ended");
       if (bubble && !ev.replay) {
-        const content = saidSoFar(ev.messageId);
+        const content = saidSoFar(ev.messageId) || (bubble.classList.contains("stopped") ? STOPPED_REPLY : "");
         if (content) {
           model.chatMessages.push({
             role: bubble.classList.contains("msg-user") ? "user" : "assistant",

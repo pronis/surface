@@ -518,6 +518,7 @@ def test_a_link_to_a_listed_doc_opens_its_entry(box):
 @pytest.mark.parametrize("asked", [
     "docs/untracked.md",            # on disk, never committed
     "docs/private.md",              # gitignored: one person's file
+    "machine/alignment/proposals/USER.md",  # listed, but by its id only
     "../outside.md",
     "docs/../../outside.md",
     "docs/script.js",

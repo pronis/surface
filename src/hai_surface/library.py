@@ -37,10 +37,11 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import facts, prospects, soul
+from . import facts, prospects, soul, statefile
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -403,6 +404,35 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
         # The vault is the owner's, synced by Obsidian rather than git; WHY.md is in no repo.
         return {**result, "commit": None, "not_committed": ""}
     return {**result, **commit_saved([target], entry.title)}
+
+
+ASK_MAX_BYTES = 256 * 1024
+
+
+def asks_dir() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "hai" / "asks"
+
+
+def ask(entry_id: object, text: object) -> dict:
+    """Save what a page wants an agent to read, and the line that hands it over.
+
+    A page in the reader runs in an opaque-origin frame and cannot write a file;
+    the agent's prefill is one capped line (`tmux.PREFILL_MAX`), too short for a
+    selection. So the page sends its Markdown here, the file gets a name chosen
+    here under `asks_dir()`, and the prefill only names it. Only a page entry
+    (`kind="html"`) may ask."""
+    entry = _entry(entry_id)
+    if entry.kind != "html":
+        raise LibraryError(f"{entry.title} is not a page that can ask")
+    if not isinstance(text, str) or not text.strip():
+        raise LibraryError("an empty ask")
+    if len(text.encode("utf-8")) > ASK_MAX_BYTES:
+        raise LibraryError(f"the ask is over {ASK_MAX_BYTES} bytes")
+    target = asks_dir() / f"{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.md"
+    statefile.write_text(target, text)
+    return {"id": entry.id, "path": str(target),
+            "prompt": f"Read {target} and answer the question at its top."}
 
 
 def job_config(job_id: str) -> dict | None:

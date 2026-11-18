@@ -195,6 +195,29 @@ def test_a_page_saves_under_its_own_name(box):
     assert (box / "docs/HAI-OS.html").read_text() == "<!DOCTYPE html><title>edited</title>"
 
 
+def test_a_page_asks_through_a_file_the_gateway_names(box, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    out = library.ask("blueprint", "# Ask\nHow much effort?\n")
+    saved = Path(out["path"])
+    assert saved.parent == tmp_path / "state/hai/asks" and saved.name.startswith("blueprint-")
+    assert saved.read_text() == "# Ask\nHow much effort?\n"
+    assert out["prompt"] == f"Read {saved} and answer the question at its top."
+
+
+@pytest.mark.parametrize(("entry", "text", "refusal"), [
+    ("claude", "# not a page", "not a page that can ask"),
+    ("nope", "x", "no such file"),
+    ("blueprint", "   ", "an empty ask"),
+    ("blueprint", 42, "an empty ask"),
+    ("blueprint", "x" * (library.ASK_MAX_BYTES + 1), "over"),
+])
+def test_an_ask_that_is_not_a_pages_bounded_text_is_refused(box, tmp_path, monkeypatch, entry, text, refusal):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    with pytest.raises(LibraryError, match=refusal):
+        library.ask(entry, text)
+    assert not (tmp_path / "state").exists()
+
+
 def test_a_save_never_creates_a_file_the_box_does_not_have(box):
     with pytest.raises(LibraryError, match="not on this box"):
         library.write("claude-voice", "# hai-voice\n")
@@ -418,6 +441,25 @@ def test_the_blueprint_points_only_at_pages_the_library_has():
     docs_dir = Path(__file__).parents[2] / "docs"
     missing = sorted(p for p in entries.values() if not (docs_dir / p).is_file())
     assert missing == [], f"blueprint doc paths that are not files: {missing}"
+
+
+def test_every_blueprint_default_points_at_a_decision_or_page_that_exists():
+    """A default option's `why` holds pointers only: a `## D.<n> — ` heading in
+    DECISIONS.md or a key of the blueprint's DOC table. A renumbered decision or a
+    renamed page fails here, not as a dead link in the inspector."""
+    import re
+    root = Path(__file__).parents[2]
+    page = (root / "docs" / "hai-os-blueprint.html").read_text()
+    decided = set(re.findall(r"^## (D\.\d+) — ", (root / "DECISIONS.md").read_text(), re.M))
+    doc_block = re.search(r"^const DOC = \{.*?\n\};$", page, re.M | re.S)
+    entries = set(re.findall(r"'?([a-z-]+)'?:\['[^']*','[^']+'\]", doc_block.group(0)))
+    whys = re.findall(r"^  \{id:'(\w+)', name:'(?:[^'\\]|\\.)*', tag:'default', why:\[([^\]]*)\]", page, re.M)
+    defaults = re.findall(r"^  \{id:'\w+', name:'(?:[^'\\]|\\.)*', tag:'default'", page, re.M)
+    assert len(decided) > 100 and len(whys) > 20, "the tables are nearly empty: the markup changed shape"
+    assert len(whys) == len(defaults), "a default option without a why"
+    broken = sorted(f"{oid}:{w}" for oid, ws in whys for w in re.findall(r"'([^']+)'", ws)
+                    if w not in (decided if w.startswith("D.") else entries))
+    assert broken == [], f"blueprint why pointers that resolve to nothing: {broken}"
 
 
 def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):

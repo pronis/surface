@@ -47,7 +47,7 @@ import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
-import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, noteRead } from "./library.js";
+import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
@@ -405,6 +405,8 @@ function custom(ev) {
     libraryFile(value);
   } else if (ev.name === "library.saved") {
     librarySaved(value);
+  } else if (ev.name === "library.asked") {
+    libraryAsked(value);
   } else if (ev.name === "note.read") {
     noteRead(value);
   } else if (ev.name === "talk.list") {

@@ -3278,8 +3278,10 @@ def main() -> int:
     shot = Path(tempfile.gettempdir()) / "cockpit-selftest.png"
     browser = subprocess.Popen(
         [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
-         # A check plays the morning music; it must never reach the speakers.
-         "--mute-audio",
+         # A check plays the morning music; it must never reach the speakers. Nor the box's
+         # sound server at all: a fake output still runs the mic's audio callbacks, where
+         # PipeWire stuck in D state starved them ("no voice frame", 2026-11-1x).
+         "--mute-audio", "--disable-audio-output",
          # Skia's software raster, not GL emulated by swiftshader: the page draws no WebGL,
          # and swiftshader cost ~3 s a frame at load 20, more than half the leg (2026-11-18).
          "--ozone-platform=headless", "--disable-gpu", "--hide-scrollbars",

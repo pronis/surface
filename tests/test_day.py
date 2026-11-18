@@ -558,3 +558,20 @@ def test_midnight_on_a_clock_change_day_is_the_real_local_midnight(monkeypatch, 
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_the_journal_read_takes_an_obsidian_edit_and_nothing_of_the_day(quiet_day, monkeypatch):
+    from hai_surface.handlers.pages import read_journal
+
+    def slow(*args, **kwargs):
+        raise AssertionError("the journal read priced the day's commits")
+
+    monkeypatch.setattr(day, "priced", slow)
+    monkeypatch.setattr(day, "commits", slow)
+    quiet_day.mkdir()
+    note = quiet_day / f"{date.today():%Y-%m-%d}.md"
+    note.write_text("## Objective\n\nShip it.\n\n## Journal\n\nTyped in Obsidian.\n")
+    found = read_journal(None, None)
+    assert found == {"date": f"{date.today():%Y-%m-%d}",
+                     "journal": {"on": True, "written": True, "text": "Typed in Obsidian."},
+                     "objective": {"on": True, "text": "Ship it."}}

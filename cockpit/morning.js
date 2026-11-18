@@ -512,6 +512,17 @@ function maybeWake() {
   if (phase() === "dawn" && stored(DAWN_KEY) !== today() && visible($("dawn"))) wake();
 }
 
+// The box reads its note again, so a line typed in Obsidian shows: the note alone,
+// never the whole day. On connect whatever page is up (the layout may not have
+// shown this one yet), then whenever the page comes on screen.
+export function readJournal() {
+  if (!viewDate) send?.({ type: "journal.read" });
+}
+
+function askJournal() {
+  if (visible($("dawn"))) readJournal();
+}
+
 // -- the ring ------------------------------------------------------------------
 
 const ring = { canvas: null, ctx: null, shown: false, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
@@ -1628,7 +1639,9 @@ export function initMorning(sendFn) {
   addEventListener("pagehide", saveJournal);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") saveJournal();
+    else askJournal();
   });
+  addEventListener("focus", askJournal);
 
   $("mail-plus").onclick = () => {
     const open = $("mail-add").hidden;
@@ -1682,7 +1695,7 @@ export function initMorning(sendFn) {
   new MutationObserver(() => {
     follow(document.body.dataset.mode);
     // A frame later: modes.js unhides the page's panels after setting the mode.
-    requestAnimationFrame(() => requestAnimationFrame(maybeWake));
+    requestAnimationFrame(() => requestAnimationFrame(() => { maybeWake(); askJournal(); }));
   }).observe(document.body, { attributes: true, attributeFilter: ["data-mode"] });
   requestAnimationFrame(() => requestAnimationFrame(maybeWake));
 }
@@ -1786,6 +1799,11 @@ export function dayRead(value) {
     return;
   }
   if (boxSection === "journal") fillBox(value.journal.text);
+}
+
+export function journalRead(value) {
+  if (!onScreen(value) || value.error || viewDate) return;
+  fillBox(boxSection === "objective" ? value.objective.text : value.journal.text);
 }
 
 // The box follows the note's section unless it holds edits not saved yet.

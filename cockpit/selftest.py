@@ -795,6 +795,11 @@ JOURNAL_SAVES: list[str] = []
 PAST_JOURNAL_SAVES: list[dict] = []
 #: The texts it asked to save as the day's objective, the morning's section.
 OBJECTIVE_SAVES: list[str] = []
+#: Today's note as the fake gateway keeps it ({type:"journal.read"}): what the page
+#: saved into it, or what a leg typed there as the owner would in Obsidian.
+TODAY_NOTE = {"journal": "", "objective": ""}
+#: The order the page asked for its journal note and the morning in.
+READ_ORDER: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
 CALENDAR_ASKS: list[dict] = []
@@ -1695,6 +1700,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("morning", "brief") and MORNING_HELD.is_set():
                 continue
             if message.get("type") == "morning":
+                READ_ORDER.append("morning")
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1836,6 +1842,14 @@ class Handler(BaseHTTPRequestHandler):
                                    "date": time.strftime("%Y-%m-%d")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "journal.read":
+                READ_ORDER.append("journal.read")
+                reply = {"type": "CUSTOM", "name": "journal.read", "value": {
+                    "date": time.strftime("%Y-%m-%d"),
+                    "journal": {"on": True, "written": True, "text": TODAY_NOTE["journal"]},
+                    "objective": {"on": True, "text": TODAY_NOTE["objective"]}}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "journal.save" and message.get("date"):
                 PAST_JOURNAL_SAVES.append(message)
                 reply = {"type": "CUSTOM", "name": "journal.saved",
@@ -1845,6 +1859,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "journal.save":
                 (OBJECTIVE_SAVES if message.get("section") == "objective"
                  else JOURNAL_SAVES).append(message.get("text"))
+                TODAY_NOTE[message.get("section") or "journal"] = message.get("text", "").strip()
                 reply = {"type": "CUSTOM", "name": "journal.saved",
                          "value": {"note": "2026-10-07.md", "created": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -7506,6 +7521,15 @@ def main() -> int:
                 or reflected != [mine, 0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "
                         f"{BRIEF_EDITS} {reflected}")
+        # A line typed into the note in Obsidian shows once the page is back on screen.
+        TODAY_NOTE["journal"] = "Typed in Obsidian."
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        pulled = until(lambda: cdp.evaluate("document.getElementById('journal-entry').value"),
+                       lambda v: v == TODAY_NOTE["journal"], 5)
+        if pulled != TODAY_NOTE["journal"]:
+            return fail(f"the Morning page back on screen did not read the note's journal again: {pulled!r}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
                      f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input')); }})()")
@@ -10451,6 +10475,9 @@ def check_render(s: dict) -> list[str]:
     bad = []
     if "live" not in s["link"]:
         bad.append(f"socket is {s['link']!r}")
+    # The journal box is filled from the note before the slow reads, from the first connect.
+    if READ_ORDER[:2] != ["journal.read", "morning"]:
+        bad.append(f"the page did not ask for its journal note first: {READ_ORDER[:4]}")
     if "bad" not in s["stripClass"]:
         bad.append("impaired strip is not raised")
     for part in ("tools", "senses", "voice"):

@@ -1452,7 +1452,7 @@ GUARDED = (
     "dnd.set",
     "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
-    "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",
+    "journal.read", "journal.save", "library.save", "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",

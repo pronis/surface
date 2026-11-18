@@ -32,7 +32,7 @@ import { initChat } from "./chat.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
-  morningRead, prospectsRead, setSpeaking, workRead } from "./morning.js";
+  journalRead, morningRead, prospectsRead, readJournal, setSpeaking, workRead } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
@@ -138,6 +138,8 @@ useLink(createLink({
     link.send({ type: "tailnet" });
     // What this box lends to friends (sharing.js asks again each minute).
     link.send({ type: "sharing" });
+    // The Morning page's journal box first: the note alone answers in a millisecond.
+    readJournal();
     // The Morning page's greeting and mail; morning.js asks again on its own timer.
     link.send({ type: "morning" });
     // The local model's text for the Morning page, written once a day and cached.
@@ -483,6 +485,8 @@ function custom(ev) {
     workRead(value);
   } else if (ev.name === "day.read") {
     dayRead(value);
+  } else if (ev.name === "journal.read") {
+    journalRead(value);
   } else if (ev.name === "journal.saved") {
     journalSaved(value);
   } else if (ev.name === "memory.reviewed" || ev.name === "memory.archived") {

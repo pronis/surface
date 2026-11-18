@@ -308,7 +308,8 @@ def _linked(asked: str) -> dict:
     if not target.is_relative_to(top) or target.suffix not in LINKED_SUFFIXES or not target.is_file():
         raise LibraryError("no such file in the library")
     rel = target.relative_to(top).as_posix()
-    listed = next((e for e in MANIFEST if not e.prospect and e.id not in ("why", "facts")
+    # SOUL.md and USER.md (the capped entries) stay reachable by their id alone.
+    listed = next((e for e in MANIFEST if not e.prospect and not e.max_chars and e.id not in ("why", "facts")
                    and (top / e.relative).resolve() == target), None)
     if listed:
         return read(listed.id)

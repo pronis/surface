@@ -569,6 +569,9 @@ MODELS_VIEW = {
 model_frames: list[dict] = []
 #: Jobs the page added through jobs.add, by id, as jobs.py's rows: the fake's only state.
 jobs_added: dict[str, dict] = {}
+# The view the fake last answered a change with. The page re-asks every 60 s; a read that
+# answered JOBS_VIEW afresh would undo the change on the page, which the real gateway never does.
+jobs_answered: list[dict] = []
 JOBS_VIEW = {
     "gates": ["afk", "change", "battery", "signed-in", "soft-budget"],
     "jobs": [
@@ -1555,6 +1558,8 @@ class Handler(BaseHTTPRequestHandler):
                     jobs_added.pop(message.get("job"), None)
                 view = json.loads(json.dumps(JOBS_VIEW))
                 view["jobs"] += [json.loads(json.dumps(j)) for j in jobs_added.values()]
+                if message["type"] == "jobs" and jobs_answered:
+                    view = json.loads(json.dumps(jobs_answered[-1]))
                 name = "jobs.saved" if message["type"] in ("jobs.add", "jobs.remove") else "jobs.read"
                 if message["type"] in ("jobs.stop", "jobs.start"):
                     jobs_frames.append(message)
@@ -1586,6 +1591,8 @@ class Handler(BaseHTTPRequestHandler):
                     # order it is given rather than the one it drew before.
                     view["jobs"].sort(key=lambda job: -job["priority"])
                     name = "jobs.saved"
+                if message["type"] != "jobs":
+                    jobs_answered[:] = [view]
                 reply = {"type": "CUSTOM", "name": name, "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue

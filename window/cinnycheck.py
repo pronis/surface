@@ -434,9 +434,10 @@ def main() -> int:
                       f"opening Messages reloads the start page that asked too early: "
                       f"{seen.get('/report')}")
                 run("xdotool", "type", "--delay", "40", "abc")
-                typed = until(lambda: seen.get("/typed"), 5)
-                check(bool(typed) and typed[-1]["len"] == "3",
-                      f"typing reaches the Cinny view (length only): {typed and typed[-1]}")
+                # Each key reports on its own: wait for the third, not the first report.
+                typed = until(lambda: seen.get("/typed") and seen["/typed"][-1]["len"] == "3", 5)
+                check(bool(typed),
+                      f"typing reaches the Cinny view (length only): {(seen.get('/typed') or [None])[-1]}")
                 tok = until(lambda: [t for t in seen.get("/token", []) if t["ok"] != "off"], 5)
                 check(bool(tok) and tok[0]["ok"] == "true",
                       f"the sign-in hand-off reached the start page with the minted token: {tok}")

@@ -175,7 +175,7 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 - Before blaming your change for a red leg while a peer's gate runs, run that leg on HEAD in a throwaway `git worktree` with its own venv (a shared `.venv` symlink breaks the service); same failure means load, not code.
 - A check's browser runs with `--mute-audio` and its window with `--mute` (which also skips `window/music.py`'s player); a new check that opens either does the same.
 - `./.conductor-check <leg>...` runs only the named legs and closes `PARTIAL OK`; only the no-argument run is the gate, and only its closing line is quoted.
-- The gate skips a browser leg whose inputs are unchanged since it passed (`leg_key` in `.conductor-check`): a check that starts reading a path outside its leg's key list goes into `leg_key` in the same change, or edits there never rerun it.
+- The gate skips a browser leg whose files in `gate-inputs` are unchanged since it passed, and runs every leg listed there under strace, failing it on a tracked file it read that its rows miss: add that file to `gate-inputs` in the same change (`scripts/gate_trace.py`).
 - A failing cockpit leg still leaves its `python3 selftest.py` and `chrome-headless-shell` running; they no longer block the next run, but kill them by pid.
 - A click target can move after the change that revealed it: grade it with `elementFromPoint` and a position held across two polls before clicking (`cockpit/selftest.py`'s maximise leg).
 - swiftshader redraws a `backdrop-filter` on the CPU for every screenshot, past the 20s devtools timeout with the reader open; `cockpit/selftest.py` turns it off in every document, so the blur is never graded.

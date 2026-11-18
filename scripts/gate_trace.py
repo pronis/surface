@@ -1,0 +1,159 @@
+"""Check that `gate-inputs` names every repo file a gate leg reads.
+
+The gate (`.conductor-check`) skips a browser leg whose inputs are byte-for-byte the ones
+it last passed on, and `gate-inputs` says which files those are. A file the leg reads
+but the table leaves out is a change that would skip the leg grading it. So the gate
+runs each such leg under strace and hands the trace to this script, which keeps every
+tracked file the leg opened, stat'ed or executed and fails on any the table misses.
+
+    python3 scripts/gate_trace.py cockpit window         # run and trace those legs
+    python3 scripts/gate_trace.py                        # every leg gate-inputs names
+    python3 scripts/gate_trace.py --from t.tr cockpit    # judge a trace already taken
+    python3 scripts/gate_trace.py --list cockpit         # the files the table gives a leg
+
+Run it unsandboxed. A traced leg must pass for its trace to count: one that stops early
+has read less. `--verbose` also names table entries the run never read and the repo
+directories it listed (a new file there could change the leg without rerunning it).
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TABLE = ROOT / "gate-inputs"
+SYSCALLS = "openat,open,execve,newfstatat,statx,stat,lstat,readlink,access,faccessat2"
+# pid name(dirfd<dir>, "path", ...) = result   — strace -f -y output.
+LINE = re.compile(r'^\d+ +(\w+)\((?:(?:AT_FDCWD|\d+)<([^>]*)>, )?"([^"]*)"(.*)\) += (-?\d+)')
+
+
+def table(path: Path = TABLE) -> dict[str, list[str]]:
+    """`leg pathspec` per line; a `*` line is read by every leg. # starts a comment."""
+    out: dict[str, list[str]] = {}
+    for raw in path.read_text().splitlines():
+        words = raw.split("#", 1)[0].split()
+        if not words:
+            continue
+        if len(words) != 2:
+            raise SystemExit(f"gate-inputs: want `leg pathspec`, got {raw!r}")
+        out.setdefault(words[0], []).append(words[1])
+    return out
+
+
+def pathspecs(leg: str, rows: dict[str, list[str]]) -> list[str]:
+    return rows.get("*", []) + rows[leg]
+
+
+def files(specs: list[str] | None = None) -> set[str]:
+    """Tracked files, all or those the pathspecs match: the very set the gate hashes."""
+    cmd = ["git", "ls-files", "-z", "--", *(specs or [])]
+    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+    return set(filter(None, out.stdout.split("\0")))
+
+
+def parse(lines, root: Path, tracked: set[str]) -> tuple[set[str], set[str]]:
+    """Tracked files a trace touched successfully, and the repo directories it listed."""
+    read: set[str] = set()
+    listed: set[str] = set()
+    dirs = {str(Path(f).parent) for f in tracked}
+    pending: dict[str, str] = {}
+    for line in lines:
+        line = line.rstrip("\n")
+        # Another process's call can land between a call and its result: strace splits it
+        # in two, "pid call(args <unfinished ...>" then "pid <... call resumed>rest".
+        pid, _, body = line.partition(" ")
+        if body.endswith("<unfinished ...>"):
+            pending[pid] = line[: -len("<unfinished ...>")].rstrip()
+            continue
+        if body.lstrip().startswith("<... ") and "resumed>" in body:
+            if pid not in pending:
+                continue
+            line = pending.pop(pid) + body.split("resumed>", 1)[1]
+        m = LINE.match(line)
+        if not m or int(m[5]) < 0:
+            continue
+        call, base, arg, rest = m[1], m[2], m[3], m[4]
+        if not arg.startswith("/") and not base:
+            continue  # a bare relative path: its process's directory is not in the line
+        path = Path(arg) if arg.startswith("/") else Path(base) / arg
+        try:
+            rel = str(path.resolve(strict=False).relative_to(root))
+        except ValueError:
+            continue
+        if call in ("openat", "open") and "O_DIRECTORY" in rest:
+            if rel in dirs:
+                listed.add(rel)
+        elif rel in tracked:
+            read.add(rel)
+    return read, listed
+
+
+def trace_command(leg: str, out: Path) -> list[str]:
+    """The leg's check.sh under strace, the trace filtered to lines naming this tree as it
+    is written: a browser leg's whole trace runs to gigabytes. --seccomp-bpf stops only on
+    the traced calls, so the leg runs at its usual speed."""
+    keep = f"|grep -F -e {shlex.quote(str(ROOT))} -e 'resumed>' > {shlex.quote(str(out))}"
+    return ["strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "400",
+            "-e", f"trace={SYSCALLS}", "-o", keep, f"./{leg}/check.sh"]
+
+
+def judge(leg: str, lines, rows: dict[str, list[str]], verbose: bool) -> bool:
+    tracked = files()
+    read, listed = parse(lines, ROOT, tracked)
+    if not read:
+        print(f"FAIL {leg}: the trace names no tracked file, so the leg did not run under it")
+        return False
+    have = files(pathspecs(leg, rows))
+    missing = sorted(read - have)
+    for p in missing:
+        print(f"FAIL {leg}: reads {p}, which gate-inputs does not give it — add it there")
+    if verbose:
+        for spec in rows[leg]:
+            if not read & files([spec]):
+                print(f"note {leg}: gate-inputs gives it {spec}, which this run never read")
+        for d in sorted(listed):
+            print(f"note {leg}: listed {d}/ — would a new file there change the leg?")
+    if not missing:
+        print(f"OK {leg}: the {len(read)} tracked files it read are all in gate-inputs")
+    return not missing
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("legs", nargs="*")
+    ap.add_argument("--from", dest="trace_file", type=Path, help="judge this trace instead of running the leg")
+    ap.add_argument("--list", action="store_true", help="print the files gate-inputs gives each leg")
+    ap.add_argument("--verbose", action="store_true")
+    a = ap.parse_args(argv)
+    rows = table()
+    legs = a.legs or [leg for leg in rows if leg != "*"]
+    ok = True
+    for leg in legs:
+        if leg not in rows or leg == "*":
+            print(f"FAIL {leg}: no such leg in gate-inputs")
+            ok = False
+        elif a.list:
+            print("\n".join(sorted(files(pathspecs(leg, rows)))))
+        elif a.trace_file:
+            ok &= judge(leg, a.trace_file.open(errors="replace"), rows, a.verbose)
+        else:
+            # The leg's own output passes through: the gate runs a leg this way and logs it.
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "trace"
+                sys.stdout.flush()
+                rc = subprocess.run(trace_command(leg, out), cwd=ROOT).returncode
+                if rc:
+                    # Its trace is partial, and its own rc is what the gate must see.
+                    return rc
+                ok &= judge(leg, out.open(errors="replace"), rows, a.verbose)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

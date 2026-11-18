@@ -97,25 +97,38 @@ python_leg() {
 }
 
 # A leg is not run again over inputs byte-for-byte the ones it last passed on
-# this box: its key hashes the git trees of every path it reads, the gate's own
-# files and the browser build, and a pass stamps that key under .git. Only a
-# clean tree is keyed (an uncommitted edit is not what HEAD names); the python
+# this box: its key hashes the files gate-inputs gives it (the gate's own files
+# among them) and the browser build, and a pass stamps that key under .git. Only
+# a clean tree is keyed (an uncommitted edit is not what HEAD names); the python
 # leg, named legs and GATE_ALL=1 always run, and a forced run still stamps its pass.
 stamps=$(git rev-parse --git-path hai-gate)
 mkdir -p "$stamps"
 keyed=""
 [ -n "$(git status --porcelain)" ] || keyed=1
-leg_key() {
-  case $1 in
-    avatar|avatar/rive) paths=avatar ;;
-    cockpit|integration) paths=$(git ls-tree --name-only HEAD | grep -vxE 'window|tests') ;;
-    window) paths=$(git ls-tree --name-only HEAD | grep -vxE 'tests|integration') ;;
-    *) return 1 ;;
-  esac
-  for p in $paths .conductor-check gpu-quiet.sh gate-cpu.sh pyproject.toml uv.lock; do
-    echo "$p $(git rev-parse -q --verify "HEAD:$p" || echo none)"
-  done | { cat; ls "$HOME/.cache/ms-playwright"; } | git hash-object --stdin
+# The pathspecs gate-inputs gives a leg, `*` rows included; nothing for a leg it does not name.
+gate_specs() {
+  sed 's/#.*//' gate-inputs | awk -v l="$1" 'NF == 2 && $1 == l { found = 1 }
+    NF == 2 && ($1 == l || $1 == "*") { out = out " " $2 } END { if (found) print out }'
 }
+leg_key() {
+  specs=$(gate_specs "$1")
+  set -f  # the pathspecs are git's to expand, not the shell's
+  if [ -n "$specs" ]; then
+    # shellcheck disable=SC2086
+    files=$(git ls-files -s -- $specs)
+  elif [ "$1" = integration ]; then
+    # It drives the real gateway, which reads most of the tree.
+    files=$(git ls-files -s -- . ':(exclude)tests')
+  else
+    set +f; return 1
+  fi
+  set +f
+  { echo "$files"; ls "$HOME/.cache/ms-playwright"; } | git hash-object --stdin
+}
+# A leg gate-inputs names runs under strace, and fails on any tracked file it read that the
+# table does not give it (scripts/gate_trace.py), so a new read cannot slip past its key.
+tracer=""
+if strace -f --seccomp-bpf -qq -o /dev/null true 2>/dev/null; then tracer=1; fi
 skipped=""
 
 # Every leg at once, each into its own log, printed whole once all are done so
@@ -138,10 +151,13 @@ if [ -n "$legs" ] && ! wait_for_cpu; then
   exit 75
 fi
 echo "--- running at once:$legs${skipped:+ (unchanged since they passed:$skipped)}"
+[ -n "$tracer" ] || echo "WARN: strace cannot run here, so no leg's reads were checked against gate-inputs"
 t0=$(date +%s) s0=$(stall_us)
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
-  if [ "$leg" = python ]; then set -- python_leg; else set -- leg_timeout "./$leg/check.sh"; fi
+  if [ "$leg" = python ]; then set -- python_leg
+  elif [ -n "$tracer" ] && [ -n "$(gate_specs "$leg")" ]; then set -- leg_timeout python3 scripts/gate_trace.py "$leg"
+  else set -- leg_timeout "./$leg/check.sh"; fi
   (
     t0=$(date +%s)
     # Its own subshell, so a leg can `exit` as a gate script does.

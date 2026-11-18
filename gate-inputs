@@ -1,0 +1,80 @@
+# The tracked files each browser leg of the gate reads, as git pathspecs: `leg pathspec`,
+# and `*` for every leg. A leg is skipped when these files are byte-for-byte the ones it
+# last passed on (.conductor-check leg_key), so a file a leg reads and this table leaves out
+# is an edit that never reruns it. The gate runs each leg below under strace and fails it
+# on any tracked file it read that is not here (scripts/gate_trace.py): add that file.
+# A leg not named here (integration) is keyed on the whole tree but tests/.
+
+* .conductor-check
+* gate-cpu.sh
+* gpu-quiet.sh
+* gate-inputs
+* scripts/gate_trace.py
+* pyproject.toml
+* uv.lock
+
+avatar avatar
+avatar :(exclude)avatar/rive
+avatar cockpit/gateway.js
+
+avatar/rive avatar/rive
+avatar/rive avatar/checklib.sh
+avatar/rive avatar/body.js
+avatar/rive avatar/state.js
+
+# cockpit/selftest.py serves a fixed whitelist: the page, its avatar scripts, the fixtures.
+cockpit cockpit
+cockpit :(exclude)cockpit/*.md
+cockpit :(exclude)cockpit/bench.py
+cockpit :(exclude)cockpit/lighthouse.py
+cockpit :(exclude)cockpit/loadtime.py
+cockpit :(exclude)cockpit/promote_layout.py
+cockpit :(exclude)cockpit/talkshot.py
+cockpit avatar/body.js
+cockpit avatar/mic.js
+cockpit avatar/state.js
+# The modules cockpit/selftest.py imports, and theirs.
+cockpit src/hai_surface/__init__.py
+cockpit src/hai_surface/agui.py
+cockpit src/hai_surface/layout.py
+cockpit src/hai_surface/state.py
+cockpit src/hai_surface/translate.py
+
+# The window loads the real cockpit and orb pages, but none of the cockpit's own checks.
+window window
+window cockpit
+window :(exclude)cockpit/*.py
+window :(exclude)cockpit/*.md
+window :(exclude)cockpit/check.sh
+window :(exclude)cockpit/fixtures
+window :(exclude)cockpit/music
+window avatar/index.html
+window avatar/body.js
+window avatar/link.js
+window avatar/mic.js
+window avatar/state.js
+# termcheck.py runs the terminal bridge in-process on tests/tui_fixture.py; cinnycheck.py
+# imports the notification service. These are those imports and theirs.
+window terminal.tmux.conf
+window tests/tui_fixture.py
+window src/hai_surface/__init__.py
+window src/hai_surface/agent_spend.py
+window src/hai_surface/caps.py
+window src/hai_surface/choices.py
+window src/hai_surface/config.py
+window src/hai_surface/dbus_daemon.py
+window src/hai_surface/dbus_notify.py
+window src/hai_surface/dreamfile.py
+window src/hai_surface/favorites.py
+window src/hai_surface/llm.py
+window src/hai_surface/models.py
+window src/hai_surface/sources.py
+window src/hai_surface/statefile.py
+window src/hai_surface/subscription.py
+window src/hai_surface/terminal.py
+window src/hai_surface/terminals/__init__.py
+window src/hai_surface/terminals/records.py
+window src/hai_surface/terminals/serve.py
+window src/hai_surface/terminals/table.py
+window src/hai_surface/terminals/tmux.py
+window src/hai_surface/transcripts.py

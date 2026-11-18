@@ -3,10 +3,10 @@
 The engine runs on another venv and cannot import `agenda`, so its tool runs this module
 (`scripts/today.py`) here and repeats what it prints. It says the same things as the
 Morning page's Today panel: the calendar's events (Thunderbird's, the calendars HAI OS
-keeps, accepted suggestions), the tasks dated today or earlier, and the morning's
-direction when the day's brief is already cached (it never asks the model). The owner's
-planning files (`HAI_BRIEF_FILES`) stay out: the direction is the brief's reading of them,
-and pasted whole they made a greeting re-read the entire task list on a box model.
+keeps, accepted suggestions), the tasks dated today or earlier, the Priority sections of
+the owner's planning files (`HAI_BRIEF_FILES`), and the morning's direction when the day's
+brief is already cached (it never asks the model). The rest of those files stays out:
+pasted whole they made a greeting re-read the entire task list on a box model.
 
 A source that could not be read is named under "Not read", never left to look like an
 empty day. Calendar text is strangers' text (invites): titles and places are cut to one
@@ -25,6 +25,8 @@ from . import agenda, brief, calendars, morning, prospects
 MAX_DAYS = 7
 #: One event's title or place: an invite can carry a paragraph there.
 MAX_FIELD = 120
+#: The planning files' Priority sections: a box model reads them on every greeting.
+MAX_PRIORITIES = 1500
 
 
 def _line(text: object) -> str:
@@ -81,8 +83,13 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
     except OSError as exc:
         unread.append(f"tasks: {exc.__class__.__name__}")
 
+    priorities = brief._not_later(brief._priorities(today), today).strip()  # type: ignore[arg-type]
+    if priorities:
+        out += ["", "The owner's priorities:",
+                priorities if len(priorities) <= MAX_PRIORITIES else priorities[: MAX_PRIORITIES - 1] + "…"]
+
     try:
-        direction = ((brief.cached(today.isoformat()).get("dawn") or {}).get("text") or "").strip()
+        direction =((brief.cached(today.isoformat()).get("dawn") or {}).get("text") or "").strip()
     except (OSError, ValueError):
         direction = ""
         unread.append("the morning's direction: the brief cache could not be read")

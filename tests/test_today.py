@@ -51,6 +51,14 @@ def test_events_tasks_and_direction_are_in_the_answer_but_not_the_planning_files
     assert len(text) < 1000
     assert "Review" not in text  # tomorrow's, not asked for
 
+    # Only the planning files' Priority section reaches the model, dated-later lines cut.
+    plan = tmp_path / "Focus.md"
+    plan.write_text("## Priority\n- ship the door\n- [ ] audit (@2026-12-01)\n\n## Backlog\n- repaint the shed\n")
+    monkeypatch.setenv("HAI_BRIEF_FILES", f"{why}:{plan}")
+    ranked = today.render(1, DAY, profile=profile)
+    assert "The owner's priorities:\n## Priority\n- ship the door" in ranked
+    assert "audit" not in ranked and "repaint the shed" not in ranked and "Be present." not in ranked
+
     week = today.render(2, DAY, profile=profile)
     long = [line for line in week.splitlines() if line.startswith("- 09:00")]
     assert long and "\n" not in long[0] and len(long[0]) < 160  # an invite's paragraph is one short line

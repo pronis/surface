@@ -452,6 +452,7 @@ def test_every_blueprint_default_points_at_a_decision_or_page_that_exists():
     page = (root / "docs" / "hai-os-blueprint.html").read_text()
     decided = set(re.findall(r"^## (D\.\d+) — ", (root / "DECISIONS.md").read_text(), re.M))
     doc_block = re.search(r"^const DOC = \{.*?\n\};$", page, re.M | re.S)
+    assert doc_block, "no DOC table: the markup changed shape"
     entries = set(re.findall(r"'?([a-z-]+)'?:\['[^']*','[^']+'\]", doc_block.group(0)))
     whys = re.findall(r"^  \{id:'(\w+)', name:'(?:[^'\\]|\\.)*', tag:'default', why:\[([^\]]*)\]", page, re.M)
     defaults = re.findall(r"^  \{id:'\w+', name:'(?:[^'\\]|\\.)*', tag:'default'", page, re.M)
@@ -460,6 +461,19 @@ def test_every_blueprint_default_points_at_a_decision_or_page_that_exists():
     broken = sorted(f"{oid}:{w}" for oid, ws in whys for w in re.findall(r"'([^']+)'", ws)
                     if w not in (decided if w.startswith("D.") else entries))
     assert broken == [], f"blueprint why pointers that resolve to nothing: {broken}"
+
+
+def test_the_blueprint_says_one_line_per_option_and_points_at_the_rest():
+    """D.143: an option is one line; the research it came from is the slot's vault
+    note, linked from the panel, never a second copy of it on the page."""
+    import re
+    page = (Path(__file__).parents[2] / "docs" / "hai-os-blueprint.html").read_text()
+    plains = re.findall(r"^  \{id:'(\w+)', .*? plain:'((?:[^'\\]|\\.)*)'", page, re.M)
+    assert len(plains) > 100, "no options found: the markup changed shape"
+    long = [oid for oid, text in plains if len(text) > 200]
+    assert long == [], f"options longer than one line: {long}"
+    assert not re.search(r"^  \{id:'\w+', .*? note:'", page, re.M), "an option carries a note again"
+    assert "const WHY = {" not in page and '"built":' not in page, "research text is back on the page"
 
 
 def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):

@@ -8805,7 +8805,11 @@ def main() -> int:
                 # A saved entry leaves no draft, only the base: a reload showed the draft
                 # alone, an empty box until day.read answered, ~20 s live (2026-11-13).
                 cdp.evaluate("localStorage.setItem('hai.objective.base', 'kept objective');"
-                             " localStorage.setItem('hai.objective.draft', '')")
+                             " localStorage.setItem('hai.objective.draft', '');"
+                             " document.getElementById('journal-entry').value = 'kept objective'")
+                # Saved means in the note too, which journal.read answers from on connect,
+                # and in the box: other text there would be an edit the reload saves.
+                TODAY_NOTE["objective"] = "kept objective"
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),

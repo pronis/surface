@@ -20,9 +20,10 @@ def main() -> int:
     faulthandler.dump_traceback_later(60, exit=True)
     root = pathlib.Path(tempfile.mkdtemp(prefix="hai-music-"))
     (root / "music").mkdir()
-    # One second, so a few seconds of playing must have looped.
-    for name, f in (("tone", 440), ("tone-b", 660)):
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f={f}:d=1",
+    # One second, so a few seconds of playing must have looped. Two rates, as the
+    # shipped tracks have: the output must not change format between them.
+    for name, f, rate in (("tone", 440, 48000), ("tone-b", 660, 44100)):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f={f}:d=1:r={rate}",
                         "-q:a", "5", str(root / "music" / f"{name}.mp3")], check=True)
     Gst.init(None)
     sink = Gst.ElementFactory.make("fakesink")
@@ -96,6 +97,11 @@ def main() -> int:
               f"a playlist keeps only shipped tracks: {music.queue}")
         check(any(s.get("src") == "music/tone-b.mp3" and "bands" not in s for s in states),
               "the end of a track plays the next in the list, and the page hears it")
+        caps = sink.get_static_pad("sink").get_current_caps()
+        rate = caps.get_structure(0).get_value("rate") if caps else None
+        # A rate change makes pulsesink reconnect, and PipeWire pins the new stream
+        # to the output current then: it never follows a speaker connected later.
+        check(rate == 48000, f"the output keeps one rate across tracks of different rates: {rate}")
         music.handle({"pause": True})
         music.handle({"play": music.src})
         check(len(music.queue) == 2, "the orb's resume, naming no list, keeps the playlist")

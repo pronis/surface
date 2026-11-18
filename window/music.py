@@ -38,6 +38,7 @@ from gi.repository import GLib, Gst  # noqa: E402
 #: it to a file, and nothing else on disk can be asked for.
 TRACK = re.compile(r"music/[a-z0-9-]+\.mp3")
 BANDS = 64
+OUTPUT_CAPS = "audio/x-raw,rate=48000,channels=2"
 #: dB under which a band reads as silent.
 FLOOR_DB = -70
 SPECTRUM_NS = 50_000_000  # 20 frames a second for the ring
@@ -72,7 +73,22 @@ class Music:
         spectrum.set_property("threshold", FLOOR_DB)
         spectrum.set_property("interval", SPECTRUM_NS)
         spectrum.set_property("post-messages", True)
-        self.bin.set_property("audio-filter", spectrum)
+        # One output format for every track: a rate change at a track boundary (48 kHz
+        # to 44.1 kHz) made pulsesink reconnect, and PipeWire pinned the new stream to
+        # the output current then, so it never followed a speaker connected later.
+        chain = Gst.Bin.new("hai-music-filter")
+        steps = [spectrum] + [Gst.ElementFactory.make(n, None)
+                              for n in ("audioconvert", "audioresample", "capsfilter")]
+        if None in steps:
+            raise ValueError("GStreamer's audioconvert, audioresample or capsfilter is missing")
+        steps[-1].set_property("caps", Gst.Caps.from_string(OUTPUT_CAPS))
+        for element in steps:
+            chain.add(element)
+        for a, b in zip(steps, steps[1:]):
+            a.link(b)
+        chain.add_pad(Gst.GhostPad.new("sink", spectrum.get_static_pad("sink")))
+        chain.add_pad(Gst.GhostPad.new("src", steps[-1].get_static_pad("src")))
+        self.bin.set_property("audio-filter", chain)
         if sink is not None:
             self.bin.set_property("audio-sink", sink)
         self.bin.set_property("volume", 0.0)

@@ -79,7 +79,7 @@ python_leg() {
   npx -y prettier@3.9.10 --check --log-level warn "**/*.md" || exit 1
   if [ ! -d tests ]; then echo "ruff(no-tests-dir)" >"$logs/python.ran"; exit 0; fi
   set +e
-  leg_timeout "$UV" run --no-sync pytest -q -p no:cacheprovider tests
+  leg_timeout "$UV" run --no-sync pytest -q -p no:cacheprovider -n auto tests
   rc=$?
   set -e
   if [ "$rc" = 5 ]; then

@@ -10040,8 +10040,14 @@ def main() -> int:
             ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
                        "timestamp": time.time()},
                       {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
-            ("talk", [{"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
-                       "result": {"status": "done"}, "timestamp": time.time()}]),
+            # A chat turn's start and finish draw no run row; a finish replayed onto a page
+            # that never saw the reply draws the reply from the answer it carries.
+            ("talk", [{"type": "RUN_STARTED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                       "timestamp": time.time()},
+                      {"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                       "result": {"status": "done", "text": "the replayed answer"},
+                       "talk": "any mail?",
+                       "timestamp": time.time(), "replay": True}]),
         ):
             away = cdp.evaluate(f"""(() => {{
               const p = window.HaiLayout.pages.find(
@@ -10051,10 +10057,18 @@ def main() -> int:
             for frame in frames:
                 send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
-                   else '#stream .kind-run[title="Double-click to open the chat"]'
-                   if frames[0]["type"] == "RUN_FINISHED" else '#stream .kind-say')
+                   else '#stream .kind-say[title="Double-click to open the chat"]'
+                   if frames[0]["type"] == "RUN_STARTED" else '#stream .kind-say')
             until(lambda row=row: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"),
                   bool, 5)
+            if frames[0]["type"] == "RUN_STARTED":
+                drawn = cdp.evaluate(f"""({{runs: [...document.querySelectorAll('#stream .kind-run .label')]
+                  .some(l => l.textContent === 'chatcmpl-dbl'),
+                  said: document.querySelector({json.dumps(row)}).textContent,
+                  label: document.querySelector({json.dumps(row)} + ' .label').textContent}})""")
+                if drawn["runs"] or "the replayed answer" not in drawn["said"] \
+                        or drawn["label"] != "any mail?":
+                    return fail(f"a chat turn's rows were not its answer alone: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

@@ -365,6 +365,17 @@ def test_a_chat_turn_is_one_text_message():
     assert only(tail, AG.RUN_FINISHED)["result"]["usage"] == {"total_tokens": 9}
 
 
+def test_a_chat_runs_finish_carries_its_answer_without_the_narration():
+    # The Activity feed replays runs, not messages: after a reload the finish row is the
+    # only place the answer can come back from, and the text before a tool call is narration.
+    t = Translator()
+    t.chat_chunk(chunk("chatcmpl-abc", content="Let me look."))
+    t.named("tool_call_start", {"tool": "today"})
+    t.chat_chunk(chunk("chatcmpl-abc", content="You have two meetings."))
+    tail = t.chat_chunk(chunk("chatcmpl-abc", finish="stop"))
+    assert only(tail, AG.RUN_FINISHED)["result"]["text"] == "You have two meetings."
+
+
 def test_the_agent_branchs_single_content_chunk_is_a_whole_message():
     # `_handle_agent_stream` without `server.stream_events` sends the answer once.
     t = Translator()

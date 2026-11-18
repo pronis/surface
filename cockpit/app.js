@@ -162,14 +162,18 @@ window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens 
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
 window.installCompanion = (id) => link.send({ type: "setup.companions", ids: [id], add: true });
 
+// The reply being written: a tool call cuts its narration from its Activity row too.
+let replyRow = null;
+const isChat = (runId) => String(runId).startsWith("chatcmpl-");
 /* A chat turn's run (translate.py mints its id from the reply's chatcmpl-) is
    the conversation to the owner: its row opens Talk, not the run ledger, which
    the first page holding it (setup) would show. */
 function chatRun(li, runId) {
-  if (!String(runId).startsWith("chatcmpl-")) return;
+  if (!isChat(runId)) return li;
   li._open = { surface: "talk" };
   li.title = "Double-click to open the chat";
   li.classList.add("to-terminal");
+  return li;
 }
 
 function handle(ev) {
@@ -227,7 +231,8 @@ function handle(ev) {
       ledgerRow(ev.runId).status = "running";
       renderLedger();
       if (!doing.some((d) => d.key === "run:" + ev.runId)) startDoing("run:" + ev.runId, "run " + ev.runId);
-      chatRun(pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp), ev.runId);
+      // A chat turn's start says nothing: its reply's row is what the owner reads.
+      if (!isChat(ev.runId)) pushRow("run", ev.runId, "started on " + ev.threadId, ev.timestamp);
       break;
     case "RUN_FINISHED": {
       const result = ev.result || {};
@@ -240,9 +245,17 @@ function handle(ev) {
       });
       renderLedger();
       endDoing("run:" + ev.runId);
-      chatRun(pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
+      // A chat turn's reply row is drawn live by TEXT_MESSAGE_*; the feed replays only runs,
+      // so a page opened later draws it from the answer the finish carries (translate.py).
+      if (isChat(ev.runId)) {
+        if (!rows.has(ev.runId) && result.text) {
+          chatRun(pushRow("say", ev.talk || "Talk", result.text, ev.timestamp, ev.runId), ev.runId)._msg = ev.runId;
+        }
+        break;
+      }
+      pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
         row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
-        .filter(Boolean).join(" · "), ev.timestamp), ev.runId);
+        .filter(Boolean).join(" · "), ev.timestamp);
       break;
     }
     case "RUN_ERROR":
@@ -262,7 +275,11 @@ function handle(ev) {
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
       // A replayed tool is in the MESSAGES_SNAPSHOT that precedes it already.
       // The dock showed the narration as it streamed; nothing else replaces it until the answer.
-      if (!ev.replay && toolCallStarted(ev.toolCallId, ev.toolCallName)) showSaid("");
+      if (!ev.replay && toolCallStarted(ev.toolCallId, ev.toolCallName)) {
+        showSaid("");
+        const said = rows.get(replyRow);
+        if (said) setPreview(said, "");
+      }
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);
@@ -274,7 +291,10 @@ function handle(ev) {
       if (!ev.replay) toolCallDone(ev.toolCallId, ev.content);
       break;
     case "TEXT_MESSAGE_START":
-      pushRow("say", ev.role || "assistant", "", ev.timestamp, ev.messageId)._msg = ev.messageId;
+      // A reply is named by its talk (gateway.ingest_chat_chunk); the owner's own line is "you".
+      pushRow("say", ev.role === "user" ? "you" : ev.talk || ev.role || "assistant", "", ev.timestamp,
+        ev.messageId)._msg = ev.messageId;
+      if (ev.role !== "user") replyRow = ev.messageId;
       addBubble(ev.messageId, ev.role || "assistant", "");
       if (ev.role !== "user") talkReplyOpened(ev.messageId);
       break;

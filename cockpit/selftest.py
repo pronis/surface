@@ -3996,7 +3996,10 @@ def main() -> int:
         reopened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5)
         if reopened != "HAI OS — Blueprint":
             return fail("the blueprint did not reopen after its link was followed")
-        page_box = cdp.evaluate(reader_box)
+        # Past the reader's open animation: read at its first frame the box was 0.75 of the
+        # window (1080x774 of 1440x900), every one of 70 logged reds.
+        page_box = until(lambda: cdp.evaluate(reader_box),
+                         lambda b: (b["w"], b["h"]) == (b["vw"], b["vh"]), 5)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
             return fail(f"the reopened page did not fill the window: {page_box}")
         missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))

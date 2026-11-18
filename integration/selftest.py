@@ -28,7 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -288,7 +288,7 @@ def main() -> int:
     token_file.write_text(TOKEN)
     pending[:] = [dict(a) for a in ACTIONS]
 
-    server = ThreadingHTTPServer(("127.0.0.1", FAKE_PORT), Engine)
+    server = cockpit.QuietServer(("127.0.0.1", FAKE_PORT), Engine)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
 

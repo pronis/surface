@@ -43,6 +43,17 @@ from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 
 
+class QuietServer(ThreadingHTTPServer):
+    """A browser drops connections it no longer needs; the stock server printed a traceback
+    for each, hundreds of lines in a gate log that hid the one that mattered."""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
+
 def free_port() -> int:
     """A port nothing holds right now, so two gates on one box never share one."""
     with socket.socket() as s:
@@ -2503,7 +2514,7 @@ SUMMARY = """(() => {
     approvalMessages: [...document.querySelectorAll('.approval .message')].map(m => m.textContent),
     // The last column is the clock at arrival: graded for its shape only.
     senses: [...document.querySelectorAll('#senses-body tr')].map(tr =>
-      [...tr.children].map((td, i) => i === 4 ? /^\d\d:\d\d/.test(td.textContent) : td.textContent)),
+      [...tr.children].map((td, i) => i === 4 ? /^\\d\\d:\\d\\d/.test(td.textContent) : td.textContent)),
     sensesTip: document.querySelector('#senses-body tr')?.title ?? null,
     sensesDrops: document.getElementById('senses-drops').textContent,
     panels: [...document.querySelectorAll('#panels .a2ui-panel')].map(p => ({
@@ -3270,7 +3281,7 @@ def chrome_binary() -> str:
 
 
 def main() -> int:
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = QuietServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
 

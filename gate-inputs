@@ -4,6 +4,8 @@
 # is an edit that never reruns it. The gate runs each leg below under strace and fails it
 # on any tracked file it read that is not here (scripts/gate_trace.py): add that file.
 # A leg not named here (integration) is keyed on the whole tree but tests/.
+# `untraced leg` keys a leg on its rows without the strace audit; audit it by hand with
+# `python3 scripts/gate_trace.py leg` after changing what it reads.
 
 * .conductor-check
 * gate-cpu.sh
@@ -13,6 +15,9 @@
 * pyproject.toml
 * uv.lock
 
+# Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
+# (even tracing execve alone), while its rows are its whole folder.
+untraced avatar
 avatar avatar
 avatar :(exclude)avatar/rive
 avatar cockpit/gateway.js

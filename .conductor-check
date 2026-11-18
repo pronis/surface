@@ -156,7 +156,8 @@ t0=$(date +%s) s0=$(stall_us)
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
   if [ "$leg" = python ]; then set -- python_leg
-  elif [ -n "$tracer" ] && [ -n "$(gate_specs "$leg")" ]; then set -- leg_timeout python3 scripts/gate_trace.py "$leg"
+  elif [ -n "$tracer" ] && [ -n "$(gate_specs "$leg")" ] && ! grep -qx "untraced $leg" gate-inputs; then
+    set -- leg_timeout python3 scripts/gate_trace.py "$leg"
   else set -- leg_timeout "./$leg/check.sh"; fi
   (
     t0=$(date +%s)

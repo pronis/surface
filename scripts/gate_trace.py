@@ -34,7 +34,8 @@ LINE = re.compile(r'^\d+ +(\w+)\((?:(?:AT_FDCWD|\d+)<([^>]*)>, )?"([^"]*)"(.*)\)
 
 
 def table(path: Path = TABLE) -> dict[str, list[str]]:
-    """`leg pathspec` per line; a `*` line is read by every leg. # starts a comment."""
+    """`leg pathspec` per line; a `*` line is read by every leg, and `untraced leg` names a
+    leg the gate keys without the audit. # starts a comment."""
     out: dict[str, list[str]] = {}
     for raw in path.read_text().splitlines():
         words = raw.split("#", 1)[0].split()
@@ -132,10 +133,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args(argv)
     rows = table()
-    legs = a.legs or [leg for leg in rows if leg != "*"]
+    legs = a.legs or [leg for leg in rows if leg not in ("*", "untraced")]
     ok = True
     for leg in legs:
-        if leg not in rows or leg == "*":
+        if leg not in rows or leg in ("*", "untraced"):
             print(f"FAIL {leg}: no such leg in gate-inputs")
             ok = False
         elif a.list:

@@ -148,11 +148,11 @@ def _fold(chunks: list[dict]) -> dict:
     for frame in chunks:
         data = frame.get("data") or {}
         if frame.get("event") == "tool_call_start":
-            drop_narration(reply)
+            said = drop_narration(reply)
             reply.setdefault("tools", []).append({
                 "id": f"call-{talks.new_id()}", "name": str(data.get("tool", "tool")),
                 "args": _preview(data.get("arguments", "")), "result": None,
-                "at": len(reply["content"])})
+                "at": len(reply["content"]), **({"said": said} if said.strip() else {})})
         elif frame.get("event") == "tool_call_end":
             row = next((r for r in reply.get("tools", [])
                         if r["name"] == data.get("tool") and r["result"] is None), None)

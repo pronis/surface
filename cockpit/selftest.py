@@ -1118,6 +1118,7 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > :not(.msg-actions)
        state: n.querySelector('.msg-tool-state').textContent,
        result: n.querySelector('.msg-tool-result').textContent,
        open: n.open}
+    : n.classList.contains('msg-said') ? {said: n.textContent}
     : {role: n.classList.contains('msg-user') ? 'user' : 'assistant',
        note: n.classList.contains('msg-note'),
        stopped: n.classList.contains('stopped'), text: n.textContent})"""
@@ -6617,20 +6618,22 @@ def main() -> int:
                 or "2025" not in dates[3] or dates[4] != "":
             return fail(f"a list row's short date is wrong: {dates}")
         # The turn's tool call sits in the thread between the question and the answer.
+        # What it said before the call, heard aloud, is a dim line just above the row.
         thread = until(lambda: cdp.evaluate(TALK_THREAD),
-                       lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)
-        if not thread or len(thread) < 3 or thread[-3].get("role") != "user" \
+                       lambda t: len(t) >= 4 and t[-2].get("state") == "done", 5)
+        if not thread or len(thread) < 4 or thread[-4].get("role") != "user" \
+                or "hi back" not in thread[-3].get("said", "") \
                 or thread[-1].get("role") != "assistant" or thread[-2].get("tool") != "research" \
                 or "extended" not in thread[-2].get("args", "") \
                 or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
-            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
-        # A tool called after the reply began drops the text before it, the model narrating
-        # its step (state.py drop_narration): live, every row sits above the answer and the
-        # history keeps the answer only. An older talk's snapshot still cuts on a row's `at`.
+            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-4:]}")
+        # A tool called after the reply began moves the text before it, the model narrating
+        # its step (state.py drop_narration), into a dim line above that row: heard aloud, so
+        # shown, but the history keeps the answer only. An older talk's snapshot still cuts on `at`.
         cut = cdp.evaluate("""import('./compose.js').then((c) => {
           const shape = (nodes) => nodes.filter(n => !n.classList.contains('msg-actions')).map(n => n.classList.contains('msg-tool')
             ? 'tool:' + n.querySelector('.msg-tool-name').textContent
-            : (getComputedStyle(n).display === 'none' ? 'hidden:' : 'text:') + n.textContent);
+            : (getComputedStyle(n).display === 'none' ? 'hidden:' : n.classList.contains('msg-said') ? 'said:' : 'text:') + n.textContent);
           const t = document.getElementById('transcript'), before = t.children.length;
           c.addBubble('cut-live', 'assistant', ''); c.talkReplyOpened('cut-live');
           c.appendBubble('cut-live', 'Let me look.'); const cuts = [c.toolCallStarted('cut-t1', 'today')];
@@ -6643,12 +6646,14 @@ def main() -> int:
           const box = document.createElement('div'); t.append(box);
           c.drawThread(box, [{id: 'cut-snap', role: 'assistant', content: 'Let me look. Found it.',
             tools: [{id: 'a', name: 'thinking', kind: 'thinking', args: '', result: 'hm', at: 0},
-                    {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12}]}]);
+                    {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12, said: 'Checking.'}]}]);
           const snap = shape([...box.children]); box.remove();
           return {live, snap, said: c.saidSoFar('cut-live'), cuts}; })""")
         # `cuts`: app.js clears the dock's line only on a call that cut narration out.
-        if cut != {"live": ["tool:today", "tool:today", "tool:today", "text:Done."],
-                   "snap": ["tool:thinking", "text:Let me look.", "tool:today", "text:Found it."],
+        if cut != {"live": ["said:Let me look.", "tool:today", "tool:today", "said:Found it.",
+                            "tool:today", "text:Done."],
+                   "snap": ["tool:thinking", "text:Let me look.", "said:Checking.", "tool:today",
+                            "text:Found it."],
                    "said": "Done.", "cuts": [True, False, True]}:
             return fail(f"a tool called mid-reply keeps the narration before it: {cut}")
         # Text boxes wrap, so none may scroll sideways: at WebKit's fractional zooms a rounded

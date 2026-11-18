@@ -130,11 +130,14 @@ export function toolCallStarted(id, name) {
   thoughtDone();
   // The text before a tool call is the model narrating its step, not the answer (state.py
   // drop_narration): it leaves the bubble and the history, and the row goes above the answer.
-  const narrated = Boolean(said.get(openId));
+  const narration = said.get(openId) || "";
+  const narrated = Boolean(narration);
   if (narrated) {
     said.set(openId, "");
     fill(openReply, "");
   }
+  // The voice has read it aloud already: it stays on the page, dimmed, outside the history.
+  if (narration.trim()) placeRow(node("p", "msg-said", narration.trim()));
   const row = toolRow(name, "", "running", "");
   placeRow(row);
   toolNodes.set(id, row);
@@ -198,6 +201,7 @@ export function drawThread(box, messages) {
         addBubble(null, m.role, text.slice(from, at), box).classList.toggle("msg-more", from > 0);
         from = at;
       }
+      if (t.said?.trim()) box.append(node("p", "msg-said", t.said.trim()));
       const running = t.result === null;
       const row = toolRow(t.name, t.args, !running ? "done" : m.open ? "running" : m.stopped ? "stopped" : "no result",
         t.result || (running ? "" : "(no result)"));

@@ -366,6 +366,10 @@ async def _drop_speaker(gw) -> None:
         await speaker.close()
 
 
+#: Seconds of silence, with every line sent already heard, before the box stops speaking.
+QUIET_S = 2.0
+
+
 async def _speak_turn(
     gw, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
 ) -> None:
@@ -375,17 +379,38 @@ async def _speak_turn(
     plays, so a reply runs on without a pause per sentence. Never more than
     one ahead: `hush()` setting `hushed` stops the turn sending a third, and
     hai-voice's stop cuts the one playing and the one queued behind it, each
-    answered "stopped". `voice.speaking` brackets the whole turn, once,
-    regardless of how many sentences it took: announcing per utterance was
-    the thing worth avoiding here, or the orb would strobe between every
-    sentence.
+    answered "stopped". `voice.speaking` brackets each stretch of speech, not
+    each utterance, or the orb would strobe between every sentence: it goes off
+    only once all that was sent is heard and no line follows for QUIET_S, as
+    when the model stops talking to call a tool.
     """
     prewarm(gw)
     started = False
     interrupted = False
     in_flight: deque[asyncio.Future[bool]] = deque()
+
+    async def stopped(interrupted: bool) -> None:
+        await gw.emit(
+            gw.translator.speaking(False)
+            + [event(AG.CUSTOM, gw.translator.session_id, name="voice.speaking",
+                     value={"on": False, "interrupted": interrupted})]
+        )
+
     while True:
-        sentence = await sentences.get()
+        get = asyncio.ensure_future(sentences.get())
+        # A tool call can hold the next line back for minutes: once everything sent is heard
+        # and nothing new comes for QUIET_S, the box is not speaking until it has a line again.
+        while started and not get.done():
+            playing = [w for w in in_flight if not w.done()]
+            await asyncio.wait([get, *playing], timeout=None if playing else QUIET_S,
+                               return_when=asyncio.FIRST_COMPLETED)
+            if playing or get.done():
+                continue
+            interrupted = any(not w.cancelled() and w.result() for w in in_flight)
+            in_flight.clear()
+            started = False
+            await stopped(interrupted)
+        sentence = await get
         if sentence is None or hushed.is_set():
             break
         waiter = await say(gw, sentence)
@@ -408,11 +433,7 @@ async def _speak_turn(
         if await waiter:
             interrupted = True
     if started:
-        await gw.emit(
-            gw.translator.speaking(False)
-            + [event(AG.CUSTOM, gw.translator.session_id, name="voice.speaking",
-                     value={"on": False, "interrupted": interrupted})]
-        )
+        await stopped(interrupted)
 
 
 class _SentenceSplitter:

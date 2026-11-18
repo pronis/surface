@@ -389,8 +389,12 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
     which does. A session with no live window, or a server that was never
     started, is simply absent.
     """
+    # A hooked agent reports its session id at start but no state until its
+    # first prompt: read as `idle`, or the owner typing into a fresh tab lit
+    # the orb as working.
+    state = f"#{{?{STATE_OPTION},#{{{STATE_OPTION}}},#{{?@hai_session,idle,}}}}"
     result = _tmux(
-        "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t#{{{STATE_OPTION}}}"
+        "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t{state}"
     )
     if result.returncode != 0:
         return []
@@ -416,7 +420,7 @@ def active_sessions(within_s: float = ACTIVE_WITHIN_S, *, now: float | None = No
         name
         for name, state, activity in _listed_sessions()
         if activity is not None and activity >= cutoff
-        and state not in ("done", "waiting")
+        and state not in ("done", "waiting", "idle")
     )
 
 

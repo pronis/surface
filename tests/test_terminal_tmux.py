@@ -387,6 +387,22 @@ def test_active_sessions_sees_output_and_not_a_session_sitting_quiet():
     assert "hai-omp-2" not in active, "a quiet session must not pin the orb to working"
 
 
+def test_a_fresh_agent_tab_drawing_before_its_first_prompt_is_not_working():
+    """SessionStart reports only the session id; the first state comes with the
+    first prompt. The owner typing into a fresh Claude tab redraws its window,
+    and that read as a turn and lit the orb (2026-11-18)."""
+    for name in ("hai-claude-1", "hai-claude-2"):
+        terminal_tmux._tmux(
+            "new-session", "-d", "-s", name,
+            "sh", "-c", "while true; do echo tick; sleep 0.1; done",
+        )
+        terminal_tmux._tmux("set-option", "-p", "-t", name, "@hai_session", "abc")
+    terminal_tmux._tmux("set-option", "-p", "-t", "hai-claude-2", "@hai_state", "working")
+    time.sleep(0.5)
+
+    assert terminal_tmux.active_sessions(within_s=2.0) == ["hai-claude-2"]
+
+
 def test_active_sessions_reads_the_stamp_and_ignores_what_is_not_ours(monkeypatch):
     """The parse, with no timing in it: only our own session names count, a
     stamp tmux could not print is skipped rather than raising, and the cutoff

@@ -416,13 +416,13 @@ CLAUDE_VIEW = {
 }
 LIBRARY_INDEX = {"tabs": [
     {"id": "how-to", "title": "How-to", "groups": [
-        {"title": "Start here", "entries": [
-            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
-             "editable": True, "kind": "html"},
-        ]},
         {"title": "Step by step", "entries": [
             {"id": "backup", "title": "Back up and restore", "blurb": "What to save",
              "editable": True},
+        ]},
+        {"title": "User guides", "entries": [
+            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
+             "editable": True, "kind": "html"},
         ]},
     ]},
     {"id": "documentation", "title": "Documentation", "groups": [
@@ -3913,7 +3913,7 @@ def main() -> int:
             return fail(f"the open reader never claimed Escape from the window: {claim!r}")
         if not index or index.get("tabs") != ["How-to", "Documentation", "Instructions"]:
             return fail(f"a click on the face did not open the library: {index}")
-        how_to_rows = ["HAI OS — Blueprint", "Back up and restore"]
+        how_to_rows = ["Back up and restore", "HAI OS — Blueprint"]
         if index.get("active") != ["How-to"] or index.get("rows") != how_to_rows:
             return fail(f"the library did not open on the how-to guides alone: {index}")
         if index.get("span", 0) < 0.95:

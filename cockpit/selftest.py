@@ -6022,8 +6022,10 @@ def main() -> int:
             if any(text != full.split(" ")[0] for text, full in opts):
                 return f"model names are not cut to their first word at step {step}: {opts!r}"
             button = reachable("#head-more")
+            # tip.js parks a hovered element's title in data-tip, and the pointer rests where
+            # the last click left it, often on this button once the width changes.
             if not button or not cdp.evaluate(
-                    "!!document.getElementById('head-more').title"
+                    "(b => !!(b.title || b.dataset.tip))(document.getElementById('head-more'))"
                     " && !!document.getElementById('head-more').getAttribute('aria-label')"):
                 return f"the menu button is missing, covered or unnamed at step {step}: {button!r}"
             cdp.click(button["x"], button["y"])

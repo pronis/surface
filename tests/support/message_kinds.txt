@@ -27,6 +27,7 @@ jobs
 jobs.save
 jobs.start
 jobs.stop
+journal.read
 journal.save
 layout
 layout.save

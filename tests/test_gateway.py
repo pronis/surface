@@ -194,6 +194,28 @@ async def test_a_tool_call_the_stream_and_the_bus_both_carry_is_one_row():
     assert [row["name"] for row in reply.get("tools", [])] == ["mail"]
 
 
+async def test_a_chat_reply_is_named_by_its_talk_not_its_chatcmpl_id():
+    # Activity named a reply "chatcmpl-df53…" (2026-11-18); the owner's own first words name it.
+    async def turn(request, **_):
+        yield chunk("chatcmpl-abc", content="two unread")
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=turn)
+    seen: list[dict] = []
+    emit = gateway.emit
+
+    async def spy(events):
+        seen.extend(events)
+        return await emit(events)
+
+    gateway.emit = spy
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "any mail?"}]})
+    named = [(e["type"], e.get("talk")) for e in seen
+             if e["type"] == AG.RUN_FINISHED
+             or (e["type"] == AG.TEXT_MESSAGE_START and e.get("role") == "assistant")]
+    assert named == [(AG.TEXT_MESSAGE_START, "any mail?"), (AG.RUN_FINISHED, "any mail?")]
+
+
 async def test_a_talk_turn_is_a_running_row_while_it_runs():
     # 2026-11-14: a restart between a turn's model calls cut its reply off; git_sync holds on this.
     seen: list[dict] = []
@@ -1452,7 +1474,8 @@ GUARDED = (
     "dnd.set",
     "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
-    "journal.save", "library.ask", "library.save", "mail.connect", "mail.rank", "mail.seen",
+    "journal.read", "journal.save", "library.ask", "library.save",
+    "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",

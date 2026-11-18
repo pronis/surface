@@ -802,6 +802,11 @@ JOURNAL_SAVES: list[str] = []
 PAST_JOURNAL_SAVES: list[dict] = []
 #: The texts it asked to save as the day's objective, the morning's section.
 OBJECTIVE_SAVES: list[str] = []
+#: Today's note as the fake gateway keeps it ({type:"journal.read"}): what the page
+#: saved into it, or what a leg typed there as the owner would in Obsidian.
+TODAY_NOTE = {"journal": "", "objective": ""}
+#: The order the page asked for its journal note and the morning in.
+READ_ORDER: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
 CALENDAR_ASKS: list[dict] = []
@@ -1120,6 +1125,7 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > :not(.msg-actions)
        state: n.querySelector('.msg-tool-state').textContent,
        result: n.querySelector('.msg-tool-result').textContent,
        open: n.open}
+    : n.classList.contains('msg-said') ? {said: n.textContent}
     : {role: n.classList.contains('msg-user') ? 'user' : 'assistant',
        note: n.classList.contains('msg-note'),
        stopped: n.classList.contains('stopped'), text: n.textContent})"""
@@ -1702,6 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("morning", "brief") and MORNING_HELD.is_set():
                 continue
             if message.get("type") == "morning":
+                READ_ORDER.append("morning")
                 reply = {"type": "CUSTOM", "name": "morning.read", "value": MORNING_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1843,6 +1850,14 @@ class Handler(BaseHTTPRequestHandler):
                                    "date": time.strftime("%Y-%m-%d")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
+            if message.get("type") == "journal.read":
+                READ_ORDER.append("journal.read")
+                reply = {"type": "CUSTOM", "name": "journal.read", "value": {
+                    "date": time.strftime("%Y-%m-%d"),
+                    "journal": {"on": True, "written": True, "text": TODAY_NOTE["journal"]},
+                    "objective": {"on": True, "text": TODAY_NOTE["objective"]}}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") == "journal.save" and message.get("date"):
                 PAST_JOURNAL_SAVES.append(message)
                 reply = {"type": "CUSTOM", "name": "journal.saved",
@@ -1852,6 +1867,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "journal.save":
                 (OBJECTIVE_SAVES if message.get("section") == "objective"
                  else JOURNAL_SAVES).append(message.get("text"))
+                TODAY_NOTE[message.get("section") or "journal"] = message.get("text", "").strip()
                 reply = {"type": "CUSTOM", "name": "journal.saved",
                          "value": {"note": "2026-10-07.md", "created": True}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -6616,20 +6632,22 @@ def main() -> int:
                 or "2025" not in dates[3] or dates[4] != "":
             return fail(f"a list row's short date is wrong: {dates}")
         # The turn's tool call sits in the thread between the question and the answer.
+        # What it said before the call, heard aloud, is a dim line just above the row.
         thread = until(lambda: cdp.evaluate(TALK_THREAD),
-                       lambda t: len(t) >= 3 and t[-2].get("state") == "done", 5)
-        if not thread or len(thread) < 3 or thread[-3].get("role") != "user" \
+                       lambda t: len(t) >= 4 and t[-2].get("state") == "done", 5)
+        if not thread or len(thread) < 4 or thread[-4].get("role") != "user" \
+                or "hi back" not in thread[-3].get("said", "") \
                 or thread[-1].get("role") != "assistant" or thread[-2].get("tool") != "research" \
                 or "extended" not in thread[-2].get("args", "") \
                 or thread[-2].get("state") != "done" or "Researching" not in thread[-2]["result"]:
-            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-3:]}")
-        # A tool called after the reply began drops the text before it, the model narrating
-        # its step (state.py drop_narration): live, every row sits above the answer and the
-        # history keeps the answer only. An older talk's snapshot still cuts on a row's `at`.
+            return fail(f"the turn's tool call is not drawn in the thread: {(thread or [])[-4:]}")
+        # A tool called after the reply began moves the text before it, the model narrating
+        # its step (state.py drop_narration), into a dim line above that row: heard aloud, so
+        # shown, but the history keeps the answer only. An older talk's snapshot still cuts on `at`.
         cut = cdp.evaluate("""import('./compose.js').then((c) => {
           const shape = (nodes) => nodes.filter(n => !n.classList.contains('msg-actions')).map(n => n.classList.contains('msg-tool')
             ? 'tool:' + n.querySelector('.msg-tool-name').textContent
-            : (getComputedStyle(n).display === 'none' ? 'hidden:' : 'text:') + n.textContent);
+            : (getComputedStyle(n).display === 'none' ? 'hidden:' : n.classList.contains('msg-said') ? 'said:' : 'text:') + n.textContent);
           const t = document.getElementById('transcript'), before = t.children.length;
           c.addBubble('cut-live', 'assistant', ''); c.talkReplyOpened('cut-live');
           c.appendBubble('cut-live', 'Let me look.'); const cuts = [c.toolCallStarted('cut-t1', 'today')];
@@ -6642,12 +6660,14 @@ def main() -> int:
           const box = document.createElement('div'); t.append(box);
           c.drawThread(box, [{id: 'cut-snap', role: 'assistant', content: 'Let me look. Found it.',
             tools: [{id: 'a', name: 'thinking', kind: 'thinking', args: '', result: 'hm', at: 0},
-                    {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12}]}]);
+                    {id: 'b', name: 'today', args: '{}', result: 'ok', at: 12, said: 'Checking.'}]}]);
           const snap = shape([...box.children]); box.remove();
           return {live, snap, said: c.saidSoFar('cut-live'), cuts}; })""")
         # `cuts`: app.js clears the dock's line only on a call that cut narration out.
-        if cut != {"live": ["tool:today", "tool:today", "tool:today", "text:Done."],
-                   "snap": ["tool:thinking", "text:Let me look.", "tool:today", "text:Found it."],
+        if cut != {"live": ["said:Let me look.", "tool:today", "tool:today", "said:Found it.",
+                            "tool:today", "text:Done."],
+                   "snap": ["tool:thinking", "text:Let me look.", "said:Checking.", "tool:today",
+                            "text:Found it."],
                    "said": "Done.", "cuts": [True, False, True]}:
             return fail(f"a tool called mid-reply keeps the narration before it: {cut}")
         # Text boxes wrap, so none may scroll sideways: at WebKit's fractional zooms a rounded
@@ -7520,6 +7540,15 @@ def main() -> int:
                 or reflected != [mine, 0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "
                         f"{BRIEF_EDITS} {reflected}")
+        # A line typed into the note in Obsidian shows once the page is back on screen.
+        TODAY_NOTE["journal"] = "Typed in Obsidian."
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        pulled = until(lambda: cdp.evaluate("document.getElementById('journal-entry').value"),
+                       lambda v: v == TODAY_NOTE["journal"], 5)
+        if pulled != TODAY_NOTE["journal"]:
+            return fail(f"the Morning page back on screen did not read the note's journal again: {pulled!r}")
         entry = "A <b>good</b> day.\nTwo lines."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
                      f" t.value = {json.dumps(entry)}; t.dispatchEvent(new Event('input')); }})()")
@@ -8795,7 +8824,11 @@ def main() -> int:
                 # A saved entry leaves no draft, only the base: a reload showed the draft
                 # alone, an empty box until day.read answered, ~20 s live (2026-11-13).
                 cdp.evaluate("localStorage.setItem('hai.objective.base', 'kept objective');"
-                             " localStorage.setItem('hai.objective.draft', '')")
+                             " localStorage.setItem('hai.objective.draft', '');"
+                             " document.getElementById('journal-entry').value = 'kept objective'")
+                # Saved means in the note too, which journal.read answers from on connect,
+                # and in the box: other text there would be an edit the reload saves.
+                TODAY_NOTE["objective"] = "kept objective"
                 cdp.evaluate("window.__preReload = true")
                 cdp.call("Page.reload")
                 if until(lambda: cdp.evaluate("window.__preReload === undefined"),
@@ -10026,8 +10059,14 @@ def main() -> int:
             ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
                        "timestamp": time.time()},
                       {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
-            ("talk", [{"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
-                       "result": {"status": "done"}, "timestamp": time.time()}]),
+            # A chat turn's start and finish draw no run row; a finish replayed onto a page
+            # that never saw the reply draws the reply from the answer it carries.
+            ("talk", [{"type": "RUN_STARTED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                       "timestamp": time.time()},
+                      {"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                       "result": {"status": "done", "text": "the replayed answer"},
+                       "talk": "any mail?",
+                       "timestamp": time.time(), "replay": True}]),
         ):
             away = cdp.evaluate(f"""(() => {{
               const p = window.HaiLayout.pages.find(
@@ -10037,10 +10076,18 @@ def main() -> int:
             for frame in frames:
                 send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
-                   else '#stream .kind-run[title="Double-click to open the chat"]'
-                   if frames[0]["type"] == "RUN_FINISHED" else '#stream .kind-say')
+                   else '#stream .kind-say[title="Double-click to open the chat"]'
+                   if frames[0]["type"] == "RUN_STARTED" else '#stream .kind-say')
             until(lambda row=row: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"),
                   bool, 5)
+            if frames[0]["type"] == "RUN_STARTED":
+                drawn = cdp.evaluate(f"""({{runs: [...document.querySelectorAll('#stream .kind-run .label')]
+                  .some(l => l.textContent === 'chatcmpl-dbl'),
+                  said: document.querySelector({json.dumps(row)}).textContent,
+                  label: document.querySelector({json.dumps(row)} + ' .label').textContent}})""")
+                if drawn["runs"] or "the replayed answer" not in drawn["said"] \
+                        or drawn["label"] != "any mail?":
+                    return fail(f"a chat turn's rows were not its answer alone: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")
@@ -10502,6 +10549,10 @@ def check_render(s: dict) -> list[str]:
     bad = []
     if "live" not in s["link"]:
         bad.append(f"socket is {s['link']!r}")
+    # The journal box is filled from the note before the slow reads, from the first connect.
+    # Empty under integration/selftest.py, whose real gateway records nothing here.
+    if READ_ORDER and READ_ORDER[:2] != ["journal.read", "morning"]:
+        bad.append(f"the page did not ask for its journal note first: {READ_ORDER[:4]}")
     if "bad" not in s["stripClass"]:
         bad.append("impaired strip is not raised")
     for part in ("tools", "senses", "voice"):

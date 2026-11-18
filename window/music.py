@@ -84,7 +84,7 @@ class Music:
         steps[-1].set_property("caps", Gst.Caps.from_string(OUTPUT_CAPS))
         for element in steps:
             chain.add(element)
-        for a, b in zip(steps, steps[1:]):
+        for a, b in zip(steps, steps[1:], strict=False):
             a.link(b)
         chain.add_pad(Gst.GhostPad.new("sink", spectrum.get_static_pad("sink")))
         chain.add_pad(Gst.GhostPad.new("src", steps[-1].get_static_pad("src")))

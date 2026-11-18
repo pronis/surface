@@ -888,6 +888,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-tool-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
 /* A reply is rendered Markdown (compose.js): its blocks space it, not the source's newlines. */
+/* What the model said before a tool call (compose.js): heard aloud, kept out of the history. */
+.msg-said { align-self: flex-start; margin: 0; max-width: 92%; color: var(--dim); font-size: var(--fs-2); white-space: pre-wrap; }
 .msg-note { align-self: center; margin: 0; max-width: 92%; color: var(--dim); font-size: var(--fs-2); text-align: center; }
 .msg-assistant { align-self: flex-start; max-width: 92%; padding: 8px 12px; white-space: normal; background: var(--layer-2); border: 1px solid var(--hair); color: var(--ink); line-height: 1.55; }
 /* Drawn, not written: the word must stay out of textContent, which is what the history sends. */

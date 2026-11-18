@@ -430,6 +430,43 @@ async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, m
     await drop_prewarmed(gateway)
 
 
+async def test_the_box_stops_speaking_between_lines_a_tool_call_holds_apart(tmp_path, monkeypatch):
+    """2026-11-18: a line said before a tool call left the orb on "speaking" through
+    minutes of tool calls with nothing heard. Speaking follows the audio: off once all
+    that was sent is heard and nothing new comes for a moment, on again with the next."""
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    monkeypatch.setattr(speech_area, "QUIET_S", 0.05)
+    waiters: list[asyncio.Future[bool]] = []
+
+    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
+        waiters.append(asyncio.get_running_loop().create_future())
+        return waiters[-1]
+
+    monkeypatch.setattr(speech_area, "say", fake_say)
+    spoken: list[dict] = []
+    emit = gateway.emit
+
+    async def spy(events):
+        spoken.extend(e["value"] for e in events if e.get("name") == "voice.speaking")
+        return await emit(events)
+
+    gateway.emit = spy
+    sentences: asyncio.Queue[str | None] = asyncio.Queue()
+    sentences.put_nowait("Too broad, narrowing it. ")
+    task = asyncio.create_task(speech_area._speak_turn(gateway, sentences, asyncio.Event()))
+    await until(lambda: len(waiters) == 1 or None)
+    waiters[0].set_result(False)
+    await until(lambda: len(spoken) == 2 or None)
+    assert gateway.translator._avatar_mode != "speaking"
+    sentences.put_nowait("Found ten links. ")
+    await until(lambda: len(waiters) == 2 or None)
+    waiters[1].set_result(False)
+    sentences.put_nowait(None)
+    await asyncio.wait_for(task, 2.0)
+    assert [v["on"] for v in spoken] == [True, False, True, False]
+    await drop_prewarmed(gateway)
+
+
 async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
     """hai-voice's stop cuts the line playing and the one sent ahead behind it, but
     not a line sent after the stop. So the gateway's own stop switch is what keeps

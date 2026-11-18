@@ -241,6 +241,8 @@ class Translator:
             type_ = AG.STEP_STARTED if phase == "STARTED" else AG.STEP_FINISHED
             return [event(type_, thread, stepName=str(step))]
         if name == "tool_call_start":
+            # The text before a tool call is narration (state.py drop_narration), not the answer.
+            self._messages = dict.fromkeys(self._messages, "")
             return self._tool_start(thread, data)
         if name == "tool_call_end":
             return self._tool_end(thread, data)
@@ -567,17 +569,13 @@ class Translator:
             )
         if finish:
             out.append(event(AG.TEXT_MESSAGE_END, thread, messageId=message_id))
-            self._messages.pop(message_id, None)
+            # The answer rides on the finish: the feed replays runs, not messages, so after a
+            # reload this is the only place the cockpit's Activity row can read it back from.
+            result = {"finish_reason": finish, "text": self._messages.pop(message_id, "")}
             usage = chunk.get("usage")
-            out.append(
-                event(
-                    AG.RUN_FINISHED,
-                    thread,
-                    runId=message_id,
-                    result={"finish_reason": finish, "usage": usage} if usage else
-                    {"finish_reason": finish},
-                )
-            )
+            if usage:
+                result["usage"] = usage
+            out.append(event(AG.RUN_FINISHED, thread, runId=message_id, result=result))
             self._runs.pop(thread, None)
             out.extend(self._mode(self._rest(), thread))
         return out

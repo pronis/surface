@@ -167,7 +167,7 @@ async def test_run_hit_leaves_a_local_only_talk_that_a_plain_save_keeps():
     assert (user["role"], user["content"]) == ("user", "@jarvis hi")
     # "Hello " came before the tool call: narration, not the answer (state.drop_narration).
     assert (reply["role"], reply["content"]) == ("assistant", "owner")
-    assert [(t["name"], t["result"]) for t in reply["tools"]] == [("today", "Thu")]
+    assert [(t["name"], t["result"], t.get("said")) for t in reply["tools"]] == [("today", "Thu", "Hello ")]
     talks.save(talk_id, [*saved["messages"], {"id": "u2", "role": "user", "content": "more"}])
     again = talks.load(talk_id)
     assert (again["local_only"], again["agent_id"], again["source"]) == (True, "ag1", source)

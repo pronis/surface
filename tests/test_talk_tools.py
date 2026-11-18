@@ -111,3 +111,6 @@ def test_a_tool_called_mid_reply_drops_the_narration_before_it():
     assert message["content"] == "Found it."
     assert [(t["name"], t["at"]) for t in message["tools"]] == [("thinking", 0), ("research", 0)]
     assert message["tools"][0]["result"] == "hm"  # the step's reasoning stays in its row
+    # 2026-11-18: the owner heard it spoken and could not find it; it is kept on the row it
+    # led to, which the page draws and the next turn's history never carries.
+    assert [t.get("said") for t in message["tools"]] == [None, "Let me look. "]

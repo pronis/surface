@@ -297,7 +297,12 @@ class Gateway:
         return events
 
     async def ingest_chat_chunk(self, chunk: dict) -> list[dict]:
-        return await self.emit(self.translator.chat_chunk(chunk))
+        # Activity names a reply by its talk's title, the owner's own first words, never its chatcmpl- id.
+        events = self.translator.chat_chunk(chunk)
+        for ev in events:
+            if ev["type"] in (AG.TEXT_MESSAGE_START, AG.RUN_FINISHED):
+                ev["talk"] = talks.title_of(self.state.messages)
+        return await self.emit(events)
 
     def _set_subscription_limit(self, client: _Client, value: object) -> int | None:
         if client.principal != COCKPIT:

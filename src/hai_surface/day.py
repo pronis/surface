@@ -114,17 +114,25 @@ def read(now: datetime | None = None) -> dict:
     start = midnight(now)
     # A past day is cut at its own midnight; today runs to now.
     end = midnight(start + timedelta(hours=36)) if start < midnight() else None
-    folder = journal_dir()
-    note = folder / f"{start:%Y-%m-%d}.md" if folder else None
     return {
         "date": f"{start:%Y-%m-%d}",
         "commits": priced(commits(code_root(), start, end), code_root(), f"{start:%Y-%m-%d}"),
         "activity": activity(start, end),
         "runs": agent_runs(start, end),
         "browsing": browsing(start, end),
-        "journal": {"on": folder is not None, "written": bool(note and note.is_file()),
-                    "text": _load(note)[1] if note and note.is_file() else ""},
+        "journal": journal(now),
     }
+
+
+def journal(now: datetime | None = None) -> dict:
+    """The owner's journal as the day's note holds it: what the page's box
+    reads again whenever the Morning page comes on screen, without the rest of
+    the day (pricing the agents' turns alone takes seconds)."""
+    folder = journal_dir()
+    note = folder / f"{midnight(now):%Y-%m-%d}.md" if folder else None
+    written = bool(note and note.is_file())
+    return {"on": folder is not None, "written": written,
+            "text": _load(note)[1] if written else ""}
 
 
 def journal_text(note: str) -> str:

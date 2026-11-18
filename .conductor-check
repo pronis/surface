@@ -100,11 +100,11 @@ python_leg() {
 # this box: its key hashes the git trees of every path it reads, the gate's own
 # files and the browser build, and a pass stamps that key under .git. Only a
 # clean tree is keyed (an uncommitted edit is not what HEAD names); the python
-# leg, named legs and GATE_ALL=1 always run.
+# leg, named legs and GATE_ALL=1 always run, and a forced run still stamps its pass.
 stamps=$(git rev-parse --git-path hai-gate)
 mkdir -p "$stamps"
 keyed=""
-[ -n "${GATE_ALL:-}" ] || [ -n "$(git status --porcelain)" ] || keyed=1
+[ -n "$(git status --porcelain)" ] || keyed=1
 leg_key() {
   case $1 in
     avatar|avatar/rive) paths=avatar ;;
@@ -126,7 +126,7 @@ for leg in $legs; do
   k=""
   [ -z "$keyed" ] || k=$(leg_key "$leg") || k=""
   echo "$k" >"$logs/$f.key"
-  if [ -n "$k" ] && [ "$partial" = 0 ] && [ "$(cat "$stamps/$f" 2>/dev/null)" = "$k" ]; then
+  if [ -n "$k" ] && [ "$partial" = 0 ] && [ -z "${GATE_ALL:-}" ] && [ "$(cat "$stamps/$f" 2>/dev/null)" = "$k" ]; then
     skipped="$skipped $leg"
   else
     torun="$torun $leg"

@@ -3999,7 +3999,9 @@ def main() -> int:
         opened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "SOUL.md", 5)
         if opened != "SOUL.md":
             return fail(f"a details link inside the page did not open its entry: {opened!r}")
-        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        # Polled: the reader draws its back row a moment after the entry opens.
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
+                       lambda v: v == "", 5)
         if missed:
             return fail(missed)
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-row", "Blueprint")),
@@ -4015,7 +4017,8 @@ def main() -> int:
                          lambda b: (b["w"], b["h"]) == (b["vw"], b["vh"]), 5)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
             return fail(f"the reopened page did not fill the window: {page_box}")
-        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
+                       lambda v: v == "", 5)
         if missed:
             return fail(missed)
         from_page = until(lambda: cdp.evaluate(LIBRARY_OPEN),
@@ -4037,7 +4040,8 @@ def main() -> int:
             return fail(f"the hai title did not open the documentation page: {intro}")
         if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
             return fail("the hai title does not say it opens anything")
-        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
+                       lambda v: v == "", 5)
         if missed:
             return fail(missed)
         if not until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5):
@@ -4101,7 +4105,8 @@ def main() -> int:
                       lambda v: bool(v and v.get("status").startswith("Saved")), 5)
         if not saved or saved.get("status") != "Saved" or not saved.get("disabled"):
             return fail(f"the CLAUDE.md save did not settle: {saved}")
-        missed = cdp.evaluate(library_click_expr("#reader .reader-back", "All files"))
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
+                       lambda v: v == "", 5)
         if missed:
             return fail(missed)
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)

@@ -1090,9 +1090,9 @@ function docLink(l) {
   return a;
 }
 
-// The Prospects panel sits below on this page: Sites scrolls to it, on its Sources tab.
+// The Prospects panel sits below on this page: Sources scrolls to it, on its Sources tab.
 function sitesLink() {
-  const a = node("a", "dawn-link", "Sites");
+  const a = node("a", "dawn-link", "Sources");
   a.href = "#";
   a.title = "The sites and feeds the prospecting jobs read, and what they found, below";
   a.onclick = (e) => {

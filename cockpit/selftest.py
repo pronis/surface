@@ -4013,17 +4013,14 @@ def main() -> int:
         if opened != "SOUL.md":
             return fail(f"a details link inside the page did not open its entry: {opened!r}")
         # Polled: the reader draws its back row a moment after the entry opens.
-        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
-                       lambda v: v == "", 5)
-        if missed:
-            return fail(missed)
-        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-row", "Blueprint")),
+        # A link followed from a page goes back to that page, not to the index.
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "‹ Back")),
                        lambda v: v == "", 5)
         if missed:
             return fail(missed)
         reopened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5)
         if reopened != "HAI OS — Blueprint":
-            return fail("the blueprint did not reopen after its link was followed")
+            return fail(f"Back from a followed link did not reopen the blueprint: {reopened!r}")
         # Past the reader's open animation: read at its first frame the box was 0.75 of the
         # window (1080x774 of 1440x900), every one of 70 logged reds.
         page_box = until(lambda: cdp.evaluate(reader_box),
@@ -5744,6 +5741,19 @@ def main() -> int:
             return fail(f"a relative link did not open the linked document: {linked!r}")
         if "Edit" in linked["buttons"] or linked["url"]:
             return fail(f"a linked document offered Edit or navigated the page: {linked!r}")
+        # Its button goes back to the file the link was in, and only from there to the index.
+        if "‹ Back" not in linked["buttons"]:
+            return fail(f"a followed link's file offered no way back to its page: {linked!r}")
+        cdp.evaluate("[...document.querySelectorAll('#reader .reader-back')]"
+                     ".find(b => b.textContent === '‹ Back').click()")
+        returned = until(
+            lambda: cdp.evaluate("(() => { const r = document.querySelector('#reader');"
+                                 " return r.open ? {text: document.getElementById('reader-body').textContent,"
+                                 " buttons: [...r.querySelectorAll('.reader-back')].map(b => b.textContent)}"
+                                 " : null; })()"),
+            lambda v: bool(v) and "quiet work" in v["text"], 5)
+        if not returned or "quiet work" not in returned["text"] or "‹ All files" not in returned["buttons"]:
+            return fail(f"Back did not return to the dreaming page, then offer All files: {returned!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
         # The Inbox: the fixture's threads as cards (strangers' markup as text,
         # the owner's own reply marked), an edit leaving once as inbox.draft, and
@@ -7438,7 +7448,7 @@ def main() -> int:
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Instructions", "Sites", "Tasks"]):
+                or suggest["links"] != ["Instructions", "Sources", "Tasks"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -7456,17 +7466,17 @@ def main() -> int:
         cdp.evaluate(CLOSE_READER)
         if not sources["open"] or sources["tab"] != "Instructions":
             return fail(f"Instructions did not open the library on Instructions: {sources}")
-        # Sites, beside it, goes to the Prospects panel on its Sources tab, then back.
+        # Sources, beside it, goes to the Prospects panel on its Sources tab, then back.
         cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
                      " [...document.querySelectorAll('#dawn-links a')]"
-                     ".find((a) => a.textContent === 'Sites').click()")
+                     ".find((a) => a.textContent === 'Sources').click()")
         sites = until(lambda: cdp.evaluate(
             "[document.body.dataset.mode, !document.getElementById('prospects-sources').hidden,"
             " document.querySelector('[data-surface=\"prospects\"]').checkVisibility()]"),
             lambda v: v[1] and v[2], 5)
         cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'dawn'}}))")
         if not sites[1] or not sites[2]:
-            return fail(f"Sites did not show the Prospects panel on Sources: {sites}")
+            return fail(f"Sources did not show the Prospects panel on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:

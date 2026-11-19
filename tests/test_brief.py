@@ -33,6 +33,7 @@ def box(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_CODE_ROOT", str(tmp_path / "code"))
     monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
     monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
+    monkeypatch.setenv(brief.WHY_ENV, str(tmp_path / "WHY.md"))  # never the owner's own
     monkeypatch.setattr(brief.morning, "find_profile", lambda root: None)
     monkeypatch.setattr(day, "activity", lambda start, end=None: None)
     monkeypatch.setattr(day.runs, "read", lambda: [])
@@ -444,11 +445,14 @@ def test_each_section_is_read_alone_and_skipped_ones_never(box, monkeypatch, tmp
                      "## Backlog\n- [ ] someday\n")
     monkeypatch.setenv(brief.FILES_ENV, str(focus))
     monkeypatch.setenv(brief.SKIP_ENV, "AI written, backlog")
+    (tmp_path / "WHY.md").write_text("Money first, then the home.\n")
     brief.read("tok", "dawn", now=NOW)
     calls = box.of(brief.TASKS_SYSTEM)
     assert len(calls) == 2  # Money and Home, one call each
     money, home = (c["user"] for c in calls)
-    assert "invoice Ana" in money and "fix the tap" not in money and "Income first." in money
+    assert "invoice Ana" in money and "fix the tap" not in money
+    # Ranked by WHY.md, no longer by a sentence under the task file's Priority heading.
+    assert "Money first, then the home." in money and "Income first." not in money
     assert "chase leads" not in money  # the priorities' tasks stay in their own block
     assert "cancel the trial" not in money  # dated after today: not the day's
     assert "fix the tap" in home and "invoice Ana" not in home

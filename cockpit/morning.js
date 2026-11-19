@@ -1082,6 +1082,7 @@ function libraryLink(l) {
 function docLink(l) {
   const a = node("a", "dawn-link", l.label);
   a.href = "#";
+  if (l.title) a.title = l.title;
   a.onclick = (e) => {
     e.preventDefault();
     document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: l.doc, title: l.label } }));

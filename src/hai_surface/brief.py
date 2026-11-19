@@ -418,14 +418,14 @@ def _priorities(now: datetime) -> str:
 
 def _tasks(now: datetime) -> dict[str, str]:
     """Every other section of the listed files, one model call each and never the
-    whole file, beside the priorities that say what comes first; skipped headings
+    whole file, beside the owner's WHY.md, which says what comes first; skipped headings
     (`HAI_BRIEF_SKIP_SECTIONS`) are never read."""
     skip = {h.strip().lower() for h in os.environ.get(SKIP_ENV, DEFAULT_SKIP).split(",")}
-    # The priorities' own sentences, not their tasks: given those, the 4B model
-    # named them back for every section.
-    said = [line for line in _priorities(now).splitlines()[1:]
-            if line.strip() and not LIST_ITEM.match(line)]
-    context = "What comes first for the owner:\n" + "\n".join(said) + "\n\n" if said else ""
+    # WHY.md, not a sentence under the task file's Priority heading: that sentence was
+    # the ranking until WHY.md took the job (2026-11-19). Never the priorities' tasks:
+    # given those, the 4B model named them back for every section.
+    why = _why(now).strip()
+    context = f"What comes first for the owner (their WHY.md):\n{why}\n\n" if why else ""
     return {f"{f['name']} {h}".strip():
             f"{context}The section:\n{_not_later(body, now)[:MAX_STAGE_CHARS]}"
             for f in load_files()[0] for h, body in _sections(f["text"])

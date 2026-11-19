@@ -243,7 +243,9 @@ def links() -> list[dict]:
             out.append({"label": "Sources", "library": "instructions"})
     if why_path().is_file():
         # Opens in the cockpit's library, where it saves (library.py `why`).
-        out.append({"label": "WHY.md", "doc": "why"})
+        out.append({"label": "WHY.md", "doc": "why", "title": (
+            "What your work is for, in order. The morning direction and the week review rank "
+            "by it, and each section of your task list is read beside it")})
     tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):

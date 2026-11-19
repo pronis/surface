@@ -260,7 +260,7 @@ function handle(ev) {
       // The reply's text so far narrated this step, not the answer (state.py drop_narration):
       // off the line and out of the history the next turn sends.
       for (const [id, role] of roles) {
-        if (role === "assistant" && said.get(id)) { said.set(id, ""); showSaid(""); }
+        if (role === "assistant" && said.get(id)) said.set(id, "");
       }
       break;
     case "TOOL_CALL_END":
@@ -301,8 +301,9 @@ function handle(ev) {
       break;
     case "TEXT_MESSAGE_CONTENT": {
       const text = (said.get(ev.messageId) || "") + (ev.delta || "");
+      // Kept for the history, never drawn under the orb: the finished answer comes back as a
+      // notice (gateway `_announce_reply`), with a card and a read state.
       said.set(ev.messageId, text);
-      showSaid(text);
       break;
     }
     case "TEXT_MESSAGE_END":

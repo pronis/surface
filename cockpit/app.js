@@ -404,6 +404,8 @@ function custom(ev) {
     notificationSeen(value, ev);
   } else if (ev.name === "notification") {
     notificationRead(value, ev);
+    // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
+    if (value.open?.talk && value.app === "HAI OS" && !ev.replay) noticesSeen();
   } else if (ev.name === "models.list") {
     modelsList(value);
   } else if (ev.name === "session.list") {

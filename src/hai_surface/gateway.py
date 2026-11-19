@@ -1006,7 +1006,27 @@ class Gateway:
             runs.finish(runs.TALK_TURNS, record, status)
             self._talk_at = time.monotonic()
             self._turn = None
+            if status == "done":
+                self._announce_reply(request)
             await self.emit(self.translator.flag("chat_turn", False))
+
+    def _announce_reply(self, request: dict) -> None:
+        """The answer as a notice, so it toasts beside the orb, waits unread on its line and in
+        Activity, and opens its talk like any other. An @jarvis talk (`local_only`) is someone
+        else's room: its notice names no text, as `jarvis_live.on_hit`'s does. Read now and
+        sent from its own task: a question sent the moment the turn ends must not find the
+        turn still running and be refused, nor move the thread under this read."""
+        last = self.state.messages[-1] if self.state.messages else {}
+        answer = str(last.get("content") or "").strip() if last.get("role") == "assistant" else ""
+        if not answer:
+            return
+        asked = str(((request.get("messages") or [{}])[-1]).get("content") or "").strip()
+        if self._talk_meta.get("local_only"):
+            asked, answer = "@jarvis", "Answered in Talk"
+        task = asyncio.create_task(self._announce(
+            asked or "Talk", answer, opens={"surface": "talk", "talk": self._talk_id}))
+        self._brief_tasks.add(task)
+        task.add_done_callback(self._brief_tasks.discard)
 
     async def stop_turn(self) -> None:
         """The owner pressed Stop: everything the running turn started goes."""

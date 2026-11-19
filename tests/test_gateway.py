@@ -216,6 +216,48 @@ async def test_a_chat_reply_is_named_by_its_talk_not_its_chatcmpl_id():
     assert named == [(AG.TEXT_MESSAGE_START, "any mail?"), (AG.RUN_FINISHED, "any mail?")]
 
 
+async def test_a_finished_reply_is_a_notification_naming_its_talk():
+    # 2026-11-19: the orb printed a streaming reply under itself, with no read state;
+    # a reply is announced like any notice, so it toasts, waits unread, and opens its talk.
+    async def turn(request, **_):
+        yield chunk("chatcmpl-abc", content="two unread")
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=turn)
+    seen: list[dict] = []
+    emit = gateway.emit
+
+    async def spy(events):
+        seen.extend(events)
+        return await emit(events)
+
+    gateway.emit = spy
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "any mail?"}]})
+    await asyncio.gather(*gateway._brief_tasks)
+    told = [e["value"] for e in seen if e.get("name") == "notification"]
+    assert [(v["app"], v["summary"], v["body"], v["open"]) for v in told] == [
+        ("HAI OS", "any mail?", "two unread", {"surface": "talk", "talk": gateway._talk_id})]
+
+
+async def test_a_turn_with_no_answer_is_not_announced():
+    async def turn(request, **_):
+        yield chunk("chatcmpl-abc", finish="stop")
+
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=turn)
+    seen: list[dict] = []
+    emit = gateway.emit
+
+    async def spy(events):
+        seen.extend(events)
+        return await emit(events)
+
+    gateway.emit = spy
+    await gateway._chat_turn({"messages": [{"role": "user", "content": "hey"}]})
+    await asyncio.gather(*gateway._brief_tasks)
+    assert any(e["type"] == AG.RUN_FINISHED for e in seen)
+    assert not [e for e in seen if e.get("name") == "notification"]
+
+
 async def test_a_talk_turn_is_a_running_row_while_it_runs():
     # 2026-11-14: a restart between a turn's model calls cut its reply off; git_sync holds on this.
     seen: list[dict] = []

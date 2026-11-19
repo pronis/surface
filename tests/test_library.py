@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -534,3 +536,53 @@ def test_a_link_reaches_only_tracked_docs_under_the_root(box, asked):
 
     with pytest.raises(LibraryError):
         library.read(asked)
+
+
+#: Reference pages read whole by agents and people alike: listed on their own, with no hub.
+REFERENCE = {"readme", "system", "rules", "where", "decisions"}
+DOCS_DIR = Path(__file__).parents[2] / "docs"
+
+
+def test_every_documentation_page_is_a_hub_or_reached_from_one():
+    """The Documentation tab lists the hubs and the reference pages only; any other page
+    names the hub that links it, so it is never listed flat beside them."""
+    docs = [e for e in library.MANIFEST if e.tab == library.DOCUMENTATION]
+    hubs = {e.id for e in docs if e.group == library._HUBS}
+    assert len(hubs) >= 6 and len(docs) > len(hubs) + len(REFERENCE), "the manifest changed shape"
+    for entry in docs:
+        if entry.id in hubs or entry.id in REFERENCE:
+            assert entry.hub == "", f"{entry.id} is listed on its own and cannot have a hub"
+        else:
+            assert entry.hub in hubs, f"{entry.id} names no hub (or one that is not a hub)"
+
+
+def test_each_hub_links_every_page_that_names_it():
+    subs = [e for e in library.MANIFEST if e.hub]
+    assert subs, "no page names a hub"
+    for entry in subs:
+        hub = library.BY_ID[entry.hub]
+        text = (DOCS_DIR.parent / hub.relative).read_text()
+        target = os.path.relpath(entry.relative, Path(hub.relative).parent)
+        assert f"]({target})" in text or f"]({target}#" in text, (
+            f"{hub.relative} does not link {target}")
+
+
+def test_every_relative_link_between_docs_resolves():
+    """A hub is only as good as its links: a moved page fails here, not under a click."""
+    pages = [p for p in DOCS_DIR.rglob("*.md")
+             if not {"plans", "superpowers", "research"} & set(p.relative_to(DOCS_DIR).parts)]
+    assert len(pages) > 20, "the docs directory changed shape"
+    broken = []
+    for page in pages:
+        for link in re.findall(r"\]\(([^)\s#]+\.(?:md|html))(?:#[^)]*)?\)", page.read_text()):
+            if "://" not in link and not (page.parent / link).is_file():
+                broken.append(f"{page.relative_to(DOCS_DIR)} -> {link}")
+    assert broken == [], f"links to files that do not exist: {broken}"
+
+
+def test_a_page_with_a_hub_stays_in_the_index_so_its_panels_keep_their_question_mark(box):
+    shown = entries(library.index(), library.DOCUMENTATION)
+
+    assert shown["terminal"]["hub"] == "agents-and-coding"
+    assert shown["terminal"]["panels"] == ["terminal", "history"]
+    assert shown["readme"]["hub"] == ""

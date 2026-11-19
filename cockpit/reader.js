@@ -429,8 +429,11 @@ export function renderLibrary(host, data, onPick, tabId) {
     label.onclick = () => select(index);
     const pane = node("div", "reader-pane");
     for (const group of tab.groups || []) {
+      // A sub page stays in the index (its panel's `?` opens it) but is reached from its hub.
+      const listed = (group.entries || []).filter((entry) => !entry.hub);
+      if (!listed.length) continue;
       pane.append(node("h3", "reader-group", group.title));
-      for (const entry of group.entries || []) {
+      for (const entry of listed) {
         const row = node("button", "reader-row");
         row.type = "button";
         row.append(

@@ -437,10 +437,16 @@ LIBRARY_INDEX = {"tabs": [
         ]},
     ]},
     {"id": "documentation", "title": "Documentation", "groups": [
+        {"title": "By subject", "entries": [
+            {"id": "talk-and-models", "title": "Talk and models",
+             "blurb": "The conversation and the models", "editable": True, "hub": ""},
+        ]},
         {"title": "How it is put together", "entries": [
             {"id": "readme", "title": "README.md", "blurb": "What HAI OS is", "editable": True},
+            # A sub page: its hub links it, so the list leaves it out, while the research
+            # panel's `?` (drawn from this same index) still opens it.
             {"id": "research", "title": "Research", "blurb": "Web questions into cited pages",
-             "editable": True, "panels": ["research"]},
+             "editable": True, "panels": ["research"], "hub": "talk-and-models"},
             {"id": "prospects", "title": "Prospecting", "blurb": "Events and news it found",
              "editable": True, "panels": ["prospects"]},
             {"id": "memory", "title": "Memory", "blurb": "What the box remembers",
@@ -453,7 +459,7 @@ LIBRARY_INDEX = {"tabs": [
             # Mirrors library.py's real entry (D.73): the chat button's dialog
             # carries data-surface="messages" for this doc button the same way
             # every grid panel does.
-            {"id": "messaging", "title": "Messages",
+            {"id": "messages", "title": "Messages",
              "blurb": "Encrypted chat between the people on the Forgejo server",
              "editable": True, "panels": ["messages"]},
         ]},
@@ -3952,9 +3958,9 @@ def main() -> int:
         docs = cdp.evaluate(LIBRARY_OPEN)
         if not docs or docs.get("active") != ["Documentation"]:
             return fail(f"the Documentation tab did not come forward: {docs}")
-        if docs.get("rows") != ["README.md", "Research", "Prospecting", "Memory", "Trust",
-                                "The terminal", "Messages"]:
-            return fail(f"the Documentation tab did not show its own files alone: {docs}")
+        if docs.get("rows") != ["Talk and models", "README.md", "Prospecting", "Memory",
+                                "Trust", "The terminal", "Messages"]:
+            return fail(f"the Documentation tab did not show its hubs and unhubbed files: {docs}")
         missed = cdp.evaluate(library_click_expr("#reader .reader-tab", "How-to"))
         if missed:
             return fail(missed)

@@ -18,6 +18,9 @@ import { link } from "./wire.js";
 // growing partial — and then the final transcript — appends after it rather
 // than after its own last partial, which would double it up.
 let voicePrefix = null;
+// The same for the wake word's service, which records with no page of its own: the
+// box as it was when the phrase was heard, put back once the question has gone out.
+let wakeDraft = null;
 
 const microphone = createMicrophone({
   send: (message) => link.send(message),
@@ -67,8 +70,8 @@ export function voicePartial(value) {
   // one uses. One line that refreshes: the partial is what the box has so
   // far, the final overwrites it in place, and the owner reads the same spot
   // throughout rather than watching two of them disagree.
-  if (typeof value.text === "string") {
-    const prefix = voicePrefix || "";
+  const prefix = voicePrefix ?? wakeDraft;
+  if (typeof value.text === "string" && prefix !== null) {
     el.composeInput.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
     fitInput();
     if (value.text) showSaid(`Heard: ${value.text}`);
@@ -120,5 +123,11 @@ export function voiceListening(value) {
   if (microphone.recording) return;
   el.composeMic.classList.toggle("recording", !!value.active);
   el.headMic.classList.toggle("recording", !!value.active);
+  if (value.active) wakeDraft ??= el.composeInput.value;
+  else if (wakeDraft !== null) {
+    el.composeInput.value = wakeDraft;
+    fitInput();
+    wakeDraft = null;
+  }
   showSaid(value.active ? "Listening…" : "");
 }

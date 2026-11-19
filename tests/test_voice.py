@@ -294,6 +294,59 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
                             )
 
 
+async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
+    tmp_path, monkeypatch
+):
+    """The wake word's service has no box: its words grow in the owner's pages instead,
+    while another token's socket still sees nothing of them."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stream = tmp_path / "stream.py"
+    stream.write_text(STREAMS_PARTIALS)
+    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+    log = SessionLog(str(tmp_path / "s.db"))
+    gateway = Gateway(
+        Config(tokens={"cockpit": "t", "notes": "n"}, host="127.0.0.1", port=0), log=log
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with (
+            connect(url, additional_headers={"x-hai-token": "t"}) as service,
+            connect(url, additional_headers={"x-hai-token": "t"}) as page,
+            connect(url, additional_headers={"x-hai-token": "n"}) as guest,
+        ):
+            for ws in (service, page, guest):
+                seen = set()
+                while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                    seen.add(json.loads(await ws.recv())["type"])
+            await service.send(json.dumps(
+                {"type": "voice", "rate": voice.RATE, "chunk": "", "wake": True}
+            ))
+            await service.send(json.dumps({
+                "type": "voice", "rate": voice.RATE,
+                "chunk": base64.b64encode(tone(0.5)).decode(),
+            }))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await page.recv())
+                    if ev.get("name") == "voice.partial":
+                        break
+            assert "heard" in ev["value"]["text"]
+            await service.send(json.dumps({"type": "voice", "end": True}))
+
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(1):
+                    while True:
+                        ev = json.loads(await guest.recv())
+                        assert ev.get("name") != "voice.partial", f"a guest got {ev}"
+    logged = [json.loads(row[0]) for row in log._conn.execute("SELECT payload FROM events")]
+    assert not [e for e in logged if e.get("name") == "voice.partial"]
+
+
 async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch):
     """The cap applies to accumulated PCM the same way it does a one-shot upload."""
     from websockets.asyncio.client import connect

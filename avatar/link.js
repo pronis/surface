@@ -402,6 +402,8 @@ function dragRegion(region) {
 // so a growing partial — and then the final transcript — is appended after
 // it rather than after its own last partial, which would double it up.
 let voicePrefix = null;
+//: The box as it was when the wake word's service began recording (`serviceListening`).
+let wakeDraft = null;
 /* The page's microphone, reachable from the socket handler: the global hotkey
    arrives as an event rather than as a key, and `handle` is not inside the
    block that builds the recorder. Null wherever there is no microphone to
@@ -417,8 +419,8 @@ let recording = null;
 
 function heardPartial(value) {
   const input = $("compose-input");
-  if (!input || typeof value.text !== "string") return;
-  const prefix = voicePrefix || "";
+  const prefix = voicePrefix ?? wakeDraft;
+  if (!input || typeof value.text !== "string" || prefix === null) return;
   input.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
   input.dispatchEvent(new Event("input"));
 }
@@ -431,6 +433,16 @@ function serviceListening(value) {
   if (!mic || (recording && recording())) return;
   mic.classList.toggle("recording", !!value.active);
   showSaid(value.active ? "listening…" : "");
+  // Its words grow in the box as this page's own would; the question goes out without
+  // it (the gateway asks), so the box gets back whatever was typed there before.
+  const input = $("compose-input");
+  if (!input) return;
+  if (value.active) wakeDraft ??= input.value;
+  else if (wakeDraft !== null) {
+    input.value = wakeDraft;
+    input.dispatchEvent(new Event("input"));
+    wakeDraft = null;
+  }
 }
 
 function heard(value) {

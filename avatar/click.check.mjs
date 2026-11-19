@@ -105,6 +105,20 @@ try {
   assert.equal(await lit(false), false, "and goes dark when it stops");
   console.log("ok mic       lit while the wake word's service records");
 
+  // Its words grow in the box as the page's own would, after whatever was typed there,
+  // which is all the box holds again once the question has gone out (2026-11-19).
+  const box = (expr) => value(`${expr}; document.getElementById('compose-input').value`);
+  const feed = (name, v) => `__link.feed({ type: "CUSTOM", name: "${name}", value: ${JSON.stringify(v)} })`;
+  await box("document.getElementById('compose-input').value = 'draft'");
+  assert.equal(await box(feed("voice.partial", { text: "stray" })), "draft",
+    "a partial with nothing recording leaves the box alone");
+  await box(feed("sense.listening", { active: true }));
+  assert.equal(await box(feed("voice.partial", { text: "what time" })), "draft what time",
+    "the service's words grow in the box");
+  assert.equal(await box(feed("sense.listening", { active: false })), "draft",
+    "and the box is back to the draft when it stops");
+  console.log("ok mic       the service's words grow in the box, the draft stays");
+
   // The dock tells the window its height as the chat grows, and again when it
   // shrinks: it was said only at load, so a long draft scrolled in a two-line
   // box under a window that never grew (2026-11-13).

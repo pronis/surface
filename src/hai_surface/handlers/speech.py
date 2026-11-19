@@ -101,10 +101,12 @@ async def voice_chunk(
         # A spoken question is a chat starting: the voice loads while the owner talks.
         prewarm(gw)
         utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
+        # The wake word's service has no box to write in: the owner's pages are its box.
+        shown = client if message.get("wake") and gw.owner(client.principal) else None
         _listening(gw, True)
         utt.live = await _take_live(gw)
         if utt.live is not None:
-            utt.pump = asyncio.create_task(_pump_partials(gw, connection, utt.live))
+            utt.pump = asyncio.create_task(_pump_partials(gw, connection, utt.live, shown))
     if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
         utt.over_budget = True
         await _stop_voice(gw, client)
@@ -235,19 +237,26 @@ async def _take_live(gw) -> voice.LiveTranscriber | None:
 
 
 async def _pump_partials(
-    gw, connection: ServerConnection, live: voice.LiveTranscriber
+    gw, connection: ServerConnection, live: voice.LiveTranscriber, shown: _Client | None = None
 ) -> None:
     """Fan the live process's growing hypothesis to the one connection that started it.
 
     Same private, never-broadcast, never-logged path as `transcribe()` — a
-    partial is even more of a half-formed sentence than a final one.
+    partial is even more of a half-formed sentence than a final one. The one
+    exception is `shown`, the wake word's service: it has no page, so its
+    partials go to the owner's pages as well, still never logged.
     """
     thread = gw.translator.session_id
     try:
         async for partial in live.partials():
-            await connection.send(json.dumps(gw.stamp(
+            frame = gw.stamp(
                 event(AG.CUSTOM, thread, name="voice.partial", value={"text": partial})
-            )))
+            )
+            await connection.send(json.dumps(frame))
+            if shown is not None:
+                for peer in gw._clients:
+                    if peer is not shown and gw.owner(peer.principal):
+                        peer.offer(frame)
     except ConnectionClosed:
         pass
 

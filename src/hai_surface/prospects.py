@@ -8,7 +8,7 @@ take an flock on the store's `.lock` across read-modify-write, so an answer give
 while the job merges new finds is never lost.
 
 The links are the owner's ways out of the page: the vault's `Prospects` view (the
-clippings the prospecting jobs write), Sources (the notes steering the jobs, which
+clippings the prospecting jobs write), Instructions (the notes steering the jobs, which
 open in the cockpit's library: `library.py`), Tasks (the note `HAI_TASKS_FILE` names) and any he
 adds in `HAI_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
 `https` and `obsidian` links pass: the variable is his, but a link the page draws
@@ -225,7 +225,7 @@ def why_path() -> Path:
 
 
 def links() -> list[dict]:
-    """The row under the clock: Sources, WHY.md, Tasks, then the owner's own; the drawer's
+    """The row under the clock: Instructions, WHY.md, Tasks, then the owner's own; the drawer's
     tabs have their own buttons beside the clock."""
     vault = notes.root()
     out = []
@@ -240,7 +240,7 @@ def links() -> list[dict]:
                 statefile.write_text(view, BASE.format(folder=where.name))
         # The notes steering the jobs open in the cockpit's library, where they save.
         if (where / "Profile").is_dir():
-            out.append({"label": "Sources", "library": "instructions"})
+            out.append({"label": "Instructions", "library": "instructions"})
     if why_path().is_file():
         # Opens in the cockpit's library, where it saves (library.py `why`).
         out.append({"label": "WHY.md", "doc": "why", "title": (

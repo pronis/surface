@@ -1107,7 +1107,7 @@ function renderLinks(links) {
   const nav = $("dawn-links");
   const row = (links || []).map((l) => l.doc ? docLink(l)
     : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link"));
-  // Beside Sources (the notes steering the jobs) when that link is there, else first.
+  // Beside Instructions (the notes steering the jobs) when that link is there, else first.
   const at = (links || []).findIndex((l) => l.library === "instructions") + 1;
   row.splice(at, 0, sitesLink());
   nav.replaceChildren(...row);

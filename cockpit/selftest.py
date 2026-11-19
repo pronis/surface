@@ -7446,16 +7446,16 @@ def main() -> int:
             lambda ids: "p1" not in ids, 5)
         if PROSPECT_ANSWERS != [("p1", "accepted")] or left != ["p2", "a1"]:
             return fail(f"accepting a suggestion did not answer it: {PROSPECT_ANSWERS} {left}")
-        # Sources opens the library on the tab the prospecting notes are listed under.
+        # Instructions opens the library on the tab the prospecting notes are listed under.
         cdp.evaluate("[...document.querySelectorAll('#dawn-links a')]"
-                     ".find((a) => a.textContent === 'Sources').click()")
+                     ".find((a) => a.textContent === 'Instructions').click()")
         sources = until(lambda: cdp.evaluate(
             "(() => ({open: document.getElementById('reader').open,"
             " tab: document.querySelector('#reader .reader-tab.on')?.textContent}))()"),
             lambda r: r["open"] and r["tab"] == "Instructions", 5)
         cdp.evaluate(CLOSE_READER)
         if not sources["open"] or sources["tab"] != "Instructions":
-            return fail(f"Sources did not open the library on Instructions: {sources}")
+            return fail(f"Instructions did not open the library on Instructions: {sources}")
         # Sites, beside it, goes to the Prospects panel on its Sources tab, then back.
         cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
                      " [...document.querySelectorAll('#dawn-links a')]"

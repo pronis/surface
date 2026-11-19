@@ -400,6 +400,19 @@ async def test_an_abbreviation_is_not_read_as_a_sentence_break(tmp_path, monkeyp
     await speech_area._drop_speaker(gateway)
 
 
+async def test_the_replys_markdown_is_not_read_aloud(tmp_path, monkeypatch):
+    """The reply is written for the screen; the voice says its words, never its stars."""
+    reply = "## Plan\n- **Check** the `log` in [the docs](https://x.invalid/a).\n> Keep my_file."
+    gateway, log = multi_sentence_gateway(tmp_path, monkeypatch, [reply])
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
+
+    spoken = await until(lambda: said(log) if len(said(log)) >= 2 else None)
+    assert [m["text"] for m in spoken] == [
+        "Plan\nCheck the log in the docs.\n", "Keep my_file.",
+    ]
+    await speech_area._drop_speaker(gateway)
+
+
 async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, monkeypatch):
     """hai-voice synthesizes a line sent ahead while the one before it plays, so the
     turn sends the second sentence before the first is heard — and no third until

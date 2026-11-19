@@ -308,6 +308,22 @@ async def _send_voice(gw, connection: ServerConnection, value: dict) -> None:
     )))
 
 
+# A reply is written for the screen: the synthesizer would read its Markdown aloud.
+_MARKUP = (
+    (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),  # a link says its words, not its address
+    (re.compile(r"(?m)^[ \t]*(?:[-*_]{3,}[ \t]*$|(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+)"), ""),
+    (re.compile(r"[*`~|]+|(?<!\w)_+|_+(?!\w)"), ""),  # snake_case keeps its underscores
+)
+
+
+def spoken(text: str) -> str:
+    """`text` without the Markdown a reply carries: emphasis, code ticks, headings, list
+    markers, quotes, rules, table bars, and link addresses."""
+    for pattern, replacement in _MARKUP:
+        text = pattern.sub(replacement, text)
+    return text
+
+
 async def say(gw, text: str) -> asyncio.Future[bool] | None:
     """Queue one piece of a reply to be spoken, if this box speaks at all.
 
@@ -321,6 +337,7 @@ async def say(gw, text: str) -> asyncio.Future[bool] | None:
     answers in text, which is what it did before it could talk, and not a
     failed turn.
     """
+    text = spoken(text)
     # The speak switch is read per sentence, so turning it off quiets the rest of a reply.
     if not gw.config.speak or gw._voice == "off" or not text.strip():
         return None

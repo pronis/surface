@@ -1419,6 +1419,7 @@ async def test_a_bad_date_is_refused_before_anything_is_read(monkeypatch, kind, 
 
 async def test_a_past_day_is_read_from_the_cache_and_asks_no_model(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))  # never the owner's notes
     brief._put("2026-10-07", "dusk", {"text": "Kept.", "at": "2026-10-07T22:00:00+00:00"})
 
     def never(*args, **kwargs):

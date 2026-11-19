@@ -41,8 +41,8 @@ from wake_live_check import (  # noqa: E402  # pyright: ignore[reportMissingImpo
     chrome,
 )
 
-HUBS = ["Messaging and mail", "Talk and models", "Memory and learning", "Agents and coding",
-        "Your day", "The box"]
+HUBS = ["The box", "Messaging and mail", "Talk and models", "Memory and learning",
+        "Agents and coding", "Your day"]
 SUB_PAGES = ["Messages", "Mail", "Talk", "Research", "Memory", "The terminal", "The Morning page"]
 
 PRELUDE = """

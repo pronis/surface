@@ -149,7 +149,9 @@ MANIFEST: tuple[Entry, ...] = (
           "background/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-engine", "EvolveJarvis", "The engine fork",
           "EvolveJarvis/CLAUDE.md", INSTRUCTIONS, _AGENT),
-    # The hubs: one short page per subject, linking its sub pages (`hub=` below).
+    # The hubs: one short page per subject, linking its sub pages (`hub=` below); the box first, where a newcomer starts.
+    Entry("the-box", "The box", "Start here: setting it up, the surface, what it records, and the guides for when it breaks",
+          "docs/the-box.md", DOCUMENTATION, _HUBS),
     Entry("messaging", "Messaging and mail",
           "Your chats, chat between boxes, @jarvis, the Inbox, mail and notifications",
           "docs/messaging.md", DOCUMENTATION, _HUBS),
@@ -164,8 +166,6 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/agents-and-coding.md", DOCUMENTATION, _HUBS),
     Entry("your-day", "Your day", "The Morning page, prospecting, and the jobs that run on a schedule",
           "docs/your-day.md", DOCUMENTATION, _HUBS),
-    Entry("the-box", "The box", "The surface, what it records, and the guides for when it breaks",
-          "docs/the-box.md", DOCUMENTATION, _HUBS),
     Entry("readme", "README.md", "What HAI OS is",
           "README.md", DOCUMENTATION, _DOCS),
     Entry("system", "SYSTEM.md", "The processes and what each one owns",

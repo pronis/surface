@@ -306,11 +306,15 @@ el.composeForm.onsubmit = (e) => {
 // bar: at a fractional zoom its scrollHeight rounds a pixel over the height it was just given.
 export function fitInput() {
   const box = el.composeInput;
+  // Hidden (Talk on another page, filled by "hey jarvis"), it measures 0 and would stay half a
+  // line tall: it is measured again once it shows.
+  if (!box.offsetParent) return;
   box.style.height = "auto";
   box.style.height = `${Math.min(box.scrollHeight, 160)}px`;
   box.style.overflowY = box.scrollHeight > 161 ? "auto" : "hidden";
 }
 el.composeInput.addEventListener("input", fitInput);
+new IntersectionObserver(fitInput).observe(el.composeInput);
 
 /* Talk's research switch. deep and think stand in for the Research panel's two
    checkboxes, which stay the only state: a press clicks the box, so its own handler

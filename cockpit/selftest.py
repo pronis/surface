@@ -5192,6 +5192,22 @@ def main() -> int:
         state = until(lambda: cdp.evaluate(rmode), lambda v: v and v[0] == "false", 5)
         if state != ["false", False, False, True, True, "Message hai…"]:
             return fail(f"turning Talk's research switch off: {state}")
+        # "hey jarvis" fills the box while Talk's page is hidden: shown again, its line is whole.
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'talk'}}))")
+        until(lambda: cdp.evaluate("!!document.querySelector('#compose-input').offsetParent"), bool, 5)
+        cdp.evaluate("(() => { const i = document.querySelector('#compose-input');"
+                     " i.closest('.panel').style.display = 'none';"
+                     " i.value = 'hello'; i.dispatchEvent(new Event('input')); })()")
+        until(lambda: cdp.evaluate("document.querySelector('#compose-input').clientHeight"),
+              lambda h: h == 0, 5)
+        cdp.evaluate("document.querySelector('#compose-input').closest('.panel').style.display = ''")
+        fit = until(lambda: cdp.evaluate(
+            "(() => { const i = document.querySelector('#compose-input');"
+            " return [i.clientHeight, i.scrollHeight]; })()"),
+            lambda v: v and v[0] >= v[1] > 20, 5)
+        if not (fit and fit[0] >= fit[1] > 20):
+            return fail(f"Talk's box filled while hidden is cut once shown: {fit}")
+        cdp.evaluate(CLEAR_COMPOSE)
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"

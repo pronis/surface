@@ -337,6 +337,10 @@ function inline(text) {
    the number is live and the gateway refuses the save as well. */
 export function renderEditor(host, { text, max, drift, note }, onSave) {
   host.replaceChildren();
+  // The count and Save sit in one row above the text, where readerBack puts its
+  // button too, so the box below takes the rest and Save never scrolls away.
+  const foot = node("div", "reader-foot");
+  host.append(foot);
   if (drift) {
     host.append(node("p", "reader-note",
       `${note} has drifted from this file — an edit in Obsidian. Saving here overwrites it.`));
@@ -361,9 +365,8 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
     status.textContent = "Saving…";
     onSave(area.value);
   };
-  const foot = node("div", "reader-foot");
   foot.append(count, status, save);
-  host.append(area, foot);
+  host.append(area);
   tally();
   return { status, done: (msg) => { status.textContent = msg; text = area.value; tally(); } };
 }
@@ -462,6 +465,12 @@ export function readerBack(host, onBack, onEdit, toFile = false) {
   const back = node("button", "reader-back", toFile ? "‹ Back" : "‹ All files");
   back.type = "button";
   back.onclick = onBack;
+  const row = host.querySelector(":scope > .reader-foot");
+  if (row) {
+    // The editor's row: the rendered page's buttons in the heading are stale now.
+    host.closest("dialog")?.querySelector(".reader-head .reader-nav")?.remove();
+    return row.prepend(back);
+  }
   const head = host.closest("dialog.full")?.querySelector(".reader-head");
   if (!onEdit && !head) return host.prepend(back);
   const bar = node("div", "reader-bar");

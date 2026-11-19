@@ -464,6 +464,52 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
             assert ev["value"]["text"] == "the streamed transcript"
 
 
+async def test_a_streaming_process_that_falls_behind_never_stops_the_socket(tmp_path, monkeypatch):
+    """A live process that reads nothing (loading, or starved by a busy box) must not stop the
+    gateway reading the recorder's socket: it stopped answering pings, and the wake word's
+    service dropped a 50-second question on its keepalive timeout (2026-11-19). The batch
+    engine answers instead."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stalls = tmp_path / "stalls.py"
+    stalls.write_text("import time; time.sleep(60)\n")
+    batch = tmp_path / "batch.py"
+    batch.write_text("print('the batch transcript')\n")
+    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stalls}")
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
+    monkeypatch.setattr(speech_area, "STREAM_DRAIN_S", 0.5)
+
+    gateway = Gateway(
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+
+            # 20 s of audio: far past what the pipe and the socket's queue hold unread.
+            chunk = base64.b64encode(tone(0.5)).decode()
+            for _ in range(40):
+                await ws.send(json.dumps({"type": "voice", "rate": voice.RATE, "chunk": chunk}))
+            pong = await ws.ping()
+            await asyncio.wait_for(pong, 5)
+
+            await ws.send(json.dumps({"type": "voice", "end": True}))
+            async with asyncio.timeout(20):
+                while True:
+                    ev = json.loads(await ws.recv())
+                    if ev.get("name") == "voice.transcript":
+                        break
+            assert ev["value"]["text"] == "the batch transcript"
+
+
 async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_path, monkeypatch):
     """On, a process is waiting before the first press and another after it.
 

@@ -107,6 +107,7 @@ async def voice_chunk(
         utt.live = await _take_live(gw)
         if utt.live is not None:
             utt.pump = asyncio.create_task(_pump_partials(gw, connection, utt.live, shown))
+            utt.feeder = asyncio.create_task(_feed_live(utt.live, utt.chunks))
     if len(utt.pcm) + len(pcm) > voice.MAX_BYTES:
         utt.over_budget = True
         await _stop_voice(gw, client)
@@ -115,9 +116,18 @@ async def voice_chunk(
         })
         return
     utt.pcm.extend(pcm)
+    # Queued, never awaited here: waiting on a live process that reads slowly stopped this
+    # socket being read, its pings went unanswered, and the wake word's service dropped the
+    # question (2026-11-19). The queue holds no more than `pcm`, which the cap bounds.
     if utt.live is not None:
+        utt.chunks.put_nowait(pcm)
+
+
+async def _feed_live(live: voice.LiveTranscriber, chunks: asyncio.Queue) -> None:
+    """The live process's stdin, written at whatever pace it reads; `None` ends it."""
+    while (pcm := await chunks.get()) is not None:
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            await utt.live.feed(pcm)
+            await live.feed(pcm)
 
 
 async def voice_end(
@@ -197,9 +207,18 @@ async def _stop_voice(
         return None
     _listening(gw, False)
     if drain and utt.live is not None and utt.pump is not None:
-        utt.live.close_stdin()
+        utt.chunks.put_nowait(None)
+        # One budget for both: a process still behind on the queue is not answering either.
         with contextlib.suppress(TimeoutError, asyncio.CancelledError):
-            await asyncio.wait_for(utt.pump, STREAM_DRAIN_S)
+            async with asyncio.timeout(STREAM_DRAIN_S):
+                if utt.feeder is not None:
+                    await utt.feeder
+                utt.live.close_stdin()
+                await utt.pump
+    if utt.feeder is not None:
+        utt.feeder.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await utt.feeder
     if utt.live is not None:
         await utt.live.close()
     if utt.pump is not None:
@@ -521,7 +540,7 @@ class _VoiceUtterance:
     disk here, never logged, same rule as the one-shot path.
     """
 
-    __slots__ = ("live", "pcm", "rate", "pump", "over_budget")
+    __slots__ = ("live", "pcm", "rate", "pump", "over_budget", "chunks", "feeder")
 
     def __init__(self, rate: int) -> None:
         self.live: voice.LiveTranscriber | None = None
@@ -529,6 +548,8 @@ class _VoiceUtterance:
         self.rate = rate
         self.pump: asyncio.Task | None = None
         self.over_budget = False
+        self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.feeder: asyncio.Task | None = None
 
 
 # How long the streaming process gets to pad its tail and print its closing line

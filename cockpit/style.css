@@ -1084,15 +1084,22 @@ select.chat-mode[data-state="armed"], select.chat-mode[data-state="awake"] { bor
 }
 
 /* The reader: the overlay for anything long enough to actually read — a past
-   session, a logged run, a note. Translucent over the page it was opened from,
-   because it is a layer on the dashboard and not a replacement for it. */
+   session, a logged run, a note. Glass over the bench, with the dashboard it
+   was opened from hidden while it is open (below). */
 .reader {
   width: min(1080px, 92vw); height: min(860px, 86vh); max-width: 92vw; padding: 0;
   border: 1px solid rgba(var(--teal), .3); border-radius: 10px;
   background: var(--layer-1); backdrop-filter: blur(16px); color: var(--ink);
-  box-shadow: 0 0 0 1px var(--edge), 0 0 40px var(--glow), 0 30px 80px rgba(0, 0, 0, .6);
+  /* A hairline, no blurred glow or drop shadow: the window paints without
+     compositing, so each scrolled frame redrew both blurs on the CPU. */
+  box-shadow: 0 0 0 1px var(--edge);
   overflow: hidden;
 }
+/* The dashboard is not painted under an open reader: every scrolled frame
+   repainted it: 18 fps, 54-63 without it and the shadows (WebKitGTK 4.1
+   under Xvfb, a doc scrolled in the real page, 2026-11-19). The notifications stay, so an approval still shows. */
+body:has(> .reader[open]) > :is(header, main) { visibility: hidden; }
+body:has(> .reader[open]) #notify-stack { visibility: visible; }
 .reader.full {
   width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0;
   border: 0; border-radius: 0;

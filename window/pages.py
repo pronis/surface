@@ -35,7 +35,7 @@ class Pages:
     """Hooks, set by `main()` before the pages load: `orb_view`, `cockpit_view`,
     `cockpit_url`, `placement`, `shown`, `music`, `show_dashboard`, `show_ask`,
     `show_toast`, `focus_source`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
-    `name_project`, `on_window_message`, `grab`, `on_press`,
+    `open_talk`, `name_project`, `on_window_message`, `grab`, `on_press`,
     `on_motion`, `on_release`."""
 
     def __init__(self, win, state, context, page_origins, hand_token, token_pages, on_hyprland):
@@ -223,6 +223,8 @@ class Pages:
             self.open_terminal(asked["terminal"])  # the page's own toast, clicked (Hyprland)
         elif isinstance(asked.get("messages"), str):
             self.open_messages(asked["messages"])  # the same, for a Messages notice
+        elif isinstance(asked.get("talk"), str):
+            self.open_talk(asked["talk"])  # the same, for an answer's notice
         elif isinstance(asked.get("focus"), list):
             self.focus_source(asked["focus"], True)  # an Activity row whose app took the click
         elif isinstance(asked.get("cinny"), dict):

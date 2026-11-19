@@ -872,3 +872,12 @@ def test_window_open_goes_to_the_browser(monkeypatch):
     assert page.on_create(None, Action("https://meet.google.com/kht-uqwm-ygc")) is None
     page.on_create(None, Action("file:///etc/passwd"))
     assert launched == ["https://meet.google.com/kht-uqwm-ygc", None]
+
+
+def test_a_talk_id_a_page_hands_the_cockpit_is_one_the_gateway_mints():
+    """`open_talk` puts the id in the cockpit's JS: only `talks.py`'s own shape passes."""
+    from hai_surface import talks
+
+    assert hai_window.TALK_ID.pattern == talks._ID.pattern
+    assert hai_window.TALK_ID.fullmatch("843532e1710b")
+    assert not hai_window.TALK_ID.fullmatch('a"); alert(1); ("')

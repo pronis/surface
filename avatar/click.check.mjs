@@ -61,6 +61,9 @@ try {
     { type: "CUSTOM", name: "notification", timestamp: now - 10,
       value: { app: "Claude", summary: "Waiting", body: "", urgency: 1, importance: 1,
                terminal: "hai-2" } },
+    { type: "CUSTOM", name: "notification", timestamp: now - 5,
+      value: { app: "HAI OS", summary: "any mail?", body: "none", urgency: 1, importance: 1,
+               open: { surface: "talk", talk: "aaaaaaaaaaaa" } } },
   ];
   await call("Page.navigate",
     { url: `${origin}/avatar/index.html?events=${encodeURIComponent(JSON.stringify(events))}&step=50` });
@@ -77,7 +80,7 @@ try {
   };
   const clicked = async (n) => {
     await value(`__posts.length = 0; showToastHere(__toasts[${n}]); document.getElementById('toast').click()`);
-    return value("__posts.filter((m) => m.messages || m.terminal)");
+    return value("__posts.filter((m) => m.messages || m.terminal || m.talk)");
   };
   await toasts();
   assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:hai/$event" }],
@@ -86,6 +89,11 @@ try {
   assert.deepEqual(await clicked(1), [{ terminal: "hai-2" }],
     "a terminal's notice's toast clicked opens that terminal");
   console.log("ok toast     a terminal's notice opens its terminal");
+  // The window's own card (Hyprland, cards.open_notice) reads the talk off the toast it was handed.
+  assert.equal(await value("__toasts[2].open.talk"), "aaaaaaaaaaaa", "an answer's toast names no talk");
+  assert.deepEqual(await clicked(2), [{ talk: "aaaaaaaaaaaa" }],
+    "an answer's toast clicked opens the talk it was written into");
+  console.log("ok toast     an answer's notice opens its talk");
 
   // Nothing is written under the orb (2026-11-19): not the notices above, not a turn
   // running, not a reply streaming. Only the label's line and the compose row are in the dock.

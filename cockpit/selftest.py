@@ -10221,6 +10221,17 @@ def main() -> int:
         if not landed or landed["mode"] == away or landed["jumped"] != "talk" \
                 or asked != [("talk.open", "jjjjjjjjjjjj")]:
             return fail(f"an @jarvis notice's double-click did not open its talk: {landed} {asked}")
+        # Its card beside the orb, clicked: the window calls this (hai_window.open_talk).
+        del TALK_ASKS[:]
+        cdp.evaluate("""(() => {
+          const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
+          for (const j of document.querySelectorAll('.jump')) j.classList.remove('jump');
+          window.openTalk('kkkkkkkkkkkk'); })()""")
+        asked = until(lambda: [(m["type"], m.get("id")) for m in TALK_ASKS], bool, 5)
+        jumped = cdp.evaluate("document.querySelector('.jump')?.dataset.surface || null")
+        if asked != [("talk.open", "kkkkkkkkkkkk")] or jumped != "talk":
+            return fail(f"window.openTalk did not open its talk: {asked} {jumped}")
         # An app that takes the click (Thunderbird, 2026-10-28) cannot raise its own
         # window without an activation token: the window is asked to (kwin.py).
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"

@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import signal
 import socket
 import sys
@@ -117,6 +118,9 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     write_window_options,
     write_window_size,
 )
+
+#: A talk's id as `talks.py` mints it: all a page may hand the cockpit's JS.
+TALK_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
 def parse_args(argv=None):
@@ -622,6 +626,19 @@ def main(argv=None):
         cockpit_view.run_javascript(
             f"window.openMessages && window.openMessages({json.dumps(path)})", None, None, None)
 
+    def open_talk(talk_id):
+        """Open the cockpit's Talk on the talk an answer's notice came from, through the
+        page's `window.openTalk`. shortcut: a cockpit not loaded yet opens on the gateway's
+        live talk, which is the answer's unless the owner switched since; pass `?talk=` if
+        that matters."""
+        if not (isinstance(talk_id, str) and TALK_ID.fullmatch(talk_id) and cockpit_url):
+            return
+        stale = pages.cockpit_stale()
+        show(1)
+        if not stale:
+            cockpit_view.run_javascript(
+                f"window.openTalk && window.openTalk({json.dumps(talk_id)})", None, None, None)
+
     def set_options(new):
         was = wstate.small()
         for name in OPTION_NAMES:
@@ -889,6 +906,7 @@ def main(argv=None):
     pages.on_cinny = messages.on_cinny
     pages.open_terminal = open_terminal
     pages.open_messages = open_messages
+    pages.open_talk = open_talk
     pages.name_project = name_project
     pages.on_window_message = on_window_message
     pages.grab = grab
@@ -909,6 +927,7 @@ def main(argv=None):
     cards.placement = placement
     cards.open_terminal = open_terminal
     cards.open_messages = open_messages
+    cards.open_talk = open_talk
     cards.open_link = pages.launch_external
     cards.show = show
     cards.summon = summon

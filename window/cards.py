@@ -35,7 +35,7 @@ MESSAGE_LINES = 14
 
 class Cards:
     """Hooks, set by `main()` before a card shows: `placement`, `open_terminal`,
-    `open_messages`, `open_link`, `show`, `summon`, `css_scale`."""
+    `open_messages`, `open_talk`, `open_link`, `show`, `summon`, `css_scale`."""
 
     def __init__(self, win, state, orb_view, visual, screen, on_hyprland):
         self.win = win
@@ -162,6 +162,8 @@ class Cards:
         if notice.get("url"):
             # A calendar reminder's meeting or map: the browser, not the cockpit.
             self.open_link(external_url(notice["url"]))
+        elif notice.get("talk"):
+            self.open_talk(notice["talk"])  # an answer's notice: the talk it was written into
         elif not self.focus_source(notice.get("pids"), took) and not took:
             # Nothing on screen sent it (HAI OS's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.

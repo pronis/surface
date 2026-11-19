@@ -184,6 +184,7 @@ function clickNotice(open, terminal) {
   if (terminal && hai) return hai.postMessage({ terminal });
   openNotice(open);
   if (open?.cinny && hai) hai.postMessage({ messages: open.cinny });
+  if (open?.talk && hai) hai.postMessage({ talk: open.talk });
   if (open?.url) window.open(open.url, "_blank", "noopener");
 }
 

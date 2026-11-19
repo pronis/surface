@@ -133,6 +133,26 @@ async def test_the_next_question_goes_through_after_a_stop():
         assert len(h.requests) == 2 and h.requests[0]["turn"] != h.requests[1]["turn"]
 
 
+async def test_send_comes_back_before_a_slow_engine_takes_the_stop():
+    async with Harness([chunk()]) as h, h.connect() as ws:
+        taken = asyncio.Event()
+
+        async def slow_stop(turn: str) -> None:
+            await taken.wait()
+        h.gateway._stop = slow_stop
+        await started(ws)
+        await ws.send(json.dumps({"type": "chat.stop"}))
+        try:
+            await recv_until(ws, lambda ev: turn_flag(ev) is False, timeout=2)
+        finally:
+            taken.set()
+        # Asked right away: the stopped turn has closed by the time it is read, so it is not refused.
+        await ws.send(json.dumps(ASKED))
+        answer = await recv_until(ws, lambda ev: turn_flag(ev) is True
+                                  or ev.get("name") == "refused")
+        assert turn_flag(answer) is True and len(h.requests) == 2
+
+
 async def test_stop_with_no_turn_does_nothing():
     async with Harness([]) as h, h.connect() as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)

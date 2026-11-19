@@ -1043,6 +1043,9 @@ class Gateway:
         turn, self._turn = self._turn, None
         if turn is None or turn.done():
             return
+        # Send comes back now, not once the engine has taken the stop (~1 s). A question sent
+        # on this socket is read only once this returns and the cancelled turn has closed.
+        await self.emit(self.translator.flag("chat_turn", False))
         await speech_area.hush(self)
         if self._stop is not None:
             began = time.monotonic()

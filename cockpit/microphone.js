@@ -74,6 +74,8 @@ export function voicePartial(value) {
   if (typeof value.text === "string" && prefix !== null) {
     el.composeInput.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
     fitInput();
+    // Past its few lines the box scrolls: the newest words are the ones to see.
+    el.composeInput.scrollTop = el.composeInput.scrollHeight;
     if (value.text) showSaid(`Heard: ${value.text}`);
   }
 }

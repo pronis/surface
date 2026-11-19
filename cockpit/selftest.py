@@ -5208,6 +5208,19 @@ def main() -> int:
         if not (fit and fit[0] >= fit[1] > 20):
             return fail(f"Talk's box filled while hidden is cut once shown: {fit}")
         cdp.evaluate(CLEAR_COMPOSE)
+        # A long spoken question outgrows the box: it scrolls to the newest words.
+        for name, value in (("sense.listening", {"active": True}),
+                            ("voice.partial", {"text": "word " * 400})):
+            send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": name,
+                                                   "value": value}).encode(), mask=False)
+        tail = until(lambda: cdp.evaluate(
+            "(() => { const i = document.querySelector('#compose-input');"
+            " return [i.scrollTop + i.clientHeight, i.scrollHeight]; })()"),
+            lambda v: v and v[1] > 400 and v[0] >= v[1] - 2, 5)
+        if not (tail and tail[1] > 400 and tail[0] >= tail[1] - 2):
+            return fail(f"a long spoken question does not show its newest words: {tail}")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "sense.listening",
+                                               "value": {"active": False}}).encode(), mask=False)
 
         def pick_in(query, value):
             cdp.evaluate(f"(() => {{ const s = document.querySelector('{query}');"

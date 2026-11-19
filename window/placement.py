@@ -16,7 +16,6 @@ import hypr
 from gi.repository import Gdk, GLib
 from shared import (
     MIN_DASHBOARD,
-    ORB_CENTRE,
     PLACEMENT_RETRY_MS,
     PLACEMENT_TRIES,
     STATE_SAVE_DEBOUNCE_MS,
@@ -28,6 +27,7 @@ from shared import (
     comfortable_zoom,
     dock_height,
     fitted_size,
+    level_with,
     mini_size,
     read_window_zoom,
     step_zoom,
@@ -229,10 +229,13 @@ class Placement:
         The height is asked for after the caller has filled the card, so it is
         this card's.
         """
-        x = beside(area, frame, self.card_metrics["width"], self.card_metrics["gap"])
-        _minimum, natural = popup.get_preferred_size()
-        y = max(area[1], frame[1] + round(frame[2] * ORB_CENTRE) - natural.height // 2)
-        return x, y, natural.height
+        width = self.card_metrics["width"]
+        x = beside(area, frame, width, self.card_metrics["gap"])
+        # At the cards' own width: `get_preferred_size` measured a wrapped answer at its
+        # one-line width (2360px, 66px tall where 320px wide is 88), and the stack sized
+        # to that was cut off (2026-11-19).
+        _minimum, height = popup.get_preferred_height_for_width(width)
+        return x, level_with(area, frame, height), height
 
     def place_beside(self, popup):
         """X11: the frame's own position, not `ui["inset"]` — a dragged window

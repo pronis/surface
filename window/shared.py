@@ -377,6 +377,16 @@ def beside(workarea, window, width, gap):
     return max(ax, min(want, ax + aw - width))
 
 
+def level_with(workarea, window, height):
+    """y for a `height`-tall stack beside `window` = (x, y, w, h): its middle on the
+    ring's centre, moved down or up as far as it takes to stay whole on `workarea`;
+    a stack taller than the area starts at its top."""
+    _ax, ay, _aw, ah = workarea
+    _x, y, w, _h = window
+    want = y + round(w * ORB_CENTRE) - height // 2
+    return max(ay, min(want, ay + ah - height))
+
+
 def parse_size(text):
     """`WxH`, or `auto` — resolved from the monitor once there is one."""
     if text is None or str(text).strip().lower() == "auto":

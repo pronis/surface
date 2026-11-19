@@ -82,6 +82,19 @@ def test_a_toast_with_no_room_either_side_stays_on_the_area():
     assert hai_window.beside((0, 0, 500, 400), (100, 0, 320, 280), 300, 12) == 0
 
 
+def test_a_toast_is_level_with_the_ring_where_it_fits():
+    # The orb at the top right (1746, 24), 150 wide: the ring's centre is 60 below its top.
+    assert shared.level_with((0, 0, 1920, 1080), (1746, 24, 150, 209), 88) == 40
+
+
+def test_a_toast_taller_than_the_room_above_the_ring_starts_at_the_top():
+    assert shared.level_with((0, 0, 1920, 1080), (1746, 24, 150, 209), 400) == 0
+
+
+def test_a_toast_beside_a_low_orb_stays_above_the_bottom_edge():
+    assert shared.level_with((0, 0, 1920, 1080), (1746, 1000, 150, 209), 300) == 780
+
+
 def test_parse_size():
     assert hai_window.parse_size("320x240") == (320, 240)
     assert hai_window.parse_size("300X300") == (300, 300)

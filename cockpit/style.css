@@ -1222,7 +1222,8 @@ body:has(> .reader[open]) #notify-stack { visibility: visible; }
   border: 1px solid var(--hair); border-radius: var(--r-s);
   font: var(--fs-2)/1.6 var(--mono); white-space: pre-wrap;
 }
-.reader-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.reader-foot { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
+.reader-foot .reader-back { margin: 0; }
 .reader-foot .reader-note { margin: 0; flex: 1; }
 .reader-count { color: var(--dim); font-size: var(--fs-1); }
 .reader-count.over { color: var(--bad); }

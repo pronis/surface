@@ -4101,6 +4101,19 @@ def main() -> int:
         source = until(lambda: cdp.evaluate(SOUL_OPEN), lambda v: bool(v and v.get("text")), 5)
         if not source or source.get("text") != CLAUDE_VIEW["text"]:
             return fail(f"Edit did not open the CLAUDE.md's source: {source}")
+        # Save shares the top row with the way back, both on screen and pressable at once.
+        top_row = until(lambda: cdp.evaluate(
+            "(() => { const at = (s) => { const e = document.querySelector(s);"
+            " const r = e.getBoundingClientRect();"
+            " return {top: Math.round(r.top), hit: document.elementFromPoint(r.left + r.width / 2,"
+            " r.top + r.height / 2) === e}; };"
+            " return {back: at('#reader .reader-back'), save: at('#reader .reader-save'),"
+            " area: at('#reader .reader-edit')}; })()"),
+            lambda v: v["back"]["hit"] and v["save"]["hit"], 5)
+        if (not (top_row["back"]["hit"] and top_row["save"]["hit"])
+                or abs(top_row["back"]["top"] - top_row["save"]["top"]) > 2
+                or top_row["save"]["top"] >= top_row["area"]["top"]):
+            return fail(f"the editor's Save and its way back are not one reachable row: {top_row}")
         if "/" in cdp.evaluate("document.querySelector('#reader .reader-count').textContent"):
             return fail("a file no prompt reads was counted against a cap")
         edited_claude = CLAUDE_VIEW["text"] + "- a rule typed in the cockpit\n"

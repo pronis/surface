@@ -12,13 +12,11 @@
    lines, and the heavy page stays where it is useful — one click away, at a
    size that can actually show it.
 
-   The dock is always on screen: the closed window is an orb over the line
-   saying what is running, the last thing said, and a row that takes a sentence
-   typed or spoken. The cockpit is one click on the orb away, and is the only
-   thing here that loads another page. */
+   The dock is always on screen: the closed window is an orb over a row that
+   takes a sentence typed or spoken, and nothing under it. The cockpit is one
+   click on the orb away, and is the only thing here that loads another page. */
 
 import { createMicrophone } from "./mic.js";
-import { noticeOpen } from "./state.js";
 import { createLink } from "../gateway.js";
 
 const qs = new URLSearchParams(location.search);
@@ -29,28 +27,11 @@ const $ = (id) => document.getElementById(id);
 const chat = [];
 const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as context
 
-/* What the box is doing, as a stack rather than a value: a tool call finishing
-   reveals the step still running underneath, where a single slot would report
-   an idle box the moment anything nested finished. Same derivation the
-   cockpit's dock uses — nothing has to announce its own progress. */
-const doing = [];
-
-function showDoing() {
-  const line = $("doing");
-  if (!line) return;
-  const top = doing[doing.length - 1];
-  // Nothing running is not news: the orb is already drawing idle, and a line
-  // saying so under it is the same fact twice in a window this small.
-  line.hidden = !top;
-  line.textContent = top ? top.label : "";
-  line.classList.toggle("busy", Boolean(top));
-}
-
-function showSaid(text, notice = false) {
-  const line = $("say");
-  if (!line) return;
-  line.textContent = text || "";
-  line.classList.toggle("notice", notice);
+/* Nothing is written under the orb (2026-11-19, the owner: "doesn't make it very clean"):
+   the face's own state says thinking, listening and speaking, an answer arrives as a
+   notice, and only a failure he must know about is said, as a toast beside the orb. */
+function warn(text) {
+  window.showToast?.("HAI OS", text, "", 1);
 }
 
 /* The dot on the orb's ring is this window's whole health readout — the point of
@@ -193,25 +174,7 @@ function answerAsk(decision, message = "") {
   // so a POST that failed leaves the question on screen instead of losing it.
 }
 
-/* The notices he has not seen, for the orange line under the orb: the most
-   personal one (translate.importance), the newer of two equals, from the last
-   twelve hours. The cockpit coming on screen clears them all and a click on
-   one clears that one (gateway.notice_seen), so the line holds what was missed
-   while he was away from it — replayed on reconnect, so a reload keeps it. */
-const NOTICE_HOLD_S = 12 * 3600;
-let notices = [];
-
-function showNotice() {
-  const line = $("notice");
-  if (!line) return;
-  const now = Date.now() / 1000;
-  notices = notices.filter((n) => now - n.key < NOTICE_HOLD_S);
-  const top = notices.reduce((a, n) => (!a || n.rank >= a.rank ? n : a), null);
-  line.textContent = top ? top.text : "";
-  line.onclick = top ? () => clickNotice(top.open, top.terminal) : null;
-}
-
-/* A notice clicked, on its toast or on the line: a terminal's opens that terminal;
+/* A notice clicked on its toast: a terminal's opens that terminal;
    anything else is seen (and its app's default action taken), and a Messages
    notice opens the cockpit's Messages on it, and one with a web link (a calendar
    reminder) opens it in the browser. Only the window can grow into the
@@ -226,8 +189,6 @@ function clickNotice(open, terminal) {
 
 function openNotice(notice) {
   if (!notice) return;
-  notices = notices.filter((n) => n.key !== notice.key);
-  showNotice();
   link.send({ type: "notification.open", key: notice.key, id: notice.id });
 }
 
@@ -239,45 +200,17 @@ const roles = new Map(); // message id -> user | assistant, for the history fold
 
 function handle(ev) {
   switch (ev.type) {
-    case "RUN_STARTED":
-      if (!doing.some((d) => d.key === `run:${ev.runId}`)) doing.push({ key: `run:${ev.runId}`, label: "thinking" });
-      showDoing();
-      break;
-    case "RUN_FINISHED":
-    case "RUN_ERROR":
-      drop(`run:${ev.runId}`);
-      break;
-    case "STEP_STARTED":
-      doing.push({ key: `step:${ev.stepName}`, label: ev.stepName });
-      showDoing();
-      break;
-    case "STEP_FINISHED":
-      drop(`step:${ev.stepName}`);
-      break;
     case "TOOL_CALL_START":
-      doing.push({ key: `tool:${ev.toolCallId}`, label: ev.toolCallName || "a tool" });
-      showDoing();
       // The reply's text so far narrated this step, not the answer (state.py drop_narration):
       // off the line and out of the history the next turn sends.
       for (const [id, role] of roles) {
         if (role === "assistant" && said.get(id)) said.set(id, "");
       }
       break;
-    case "TOOL_CALL_END":
-    case "TOOL_CALL_RESULT":
-      drop(`tool:${ev.toolCallId}`);
-      break;
     // What is impaired, the two ways the gateway says it: the whole map on
     // connect, one path per part after that (`translate.py::_impaired`). Only
     // /impaired is read — the rest of the state is the cockpit's business.
     case "STATE_SNAPSHOT":
-      // What is running is what the snapshot says: a RUN_FINISHED missed offline would pin the
-      // dock busy. A RUN_STARTED the replay drops as drawn is put back here, never doubled below.
-      doing.length = 0;
-      for (const [id, row] of Object.entries(ev.snapshot?.activity || {})) {
-        if (row.activityType === "run" && row.status === "running") doing.push({ key: `run:${id}`, label: "thinking" });
-      }
-      showDoing();
       impaired.clear();
       for (const [part, why] of Object.entries(ev.snapshot?.impaired || {})) impaired.set(part, why);
       showLink();
@@ -332,22 +265,6 @@ function handle(ev) {
       }
       else if (ev.name === "dnd.read") {
         if (!(ev.value || {}).error) showDnd(ev.value.on);
-      } else if (ev.name === "notification") {
-        const v = ev.value || {};
-        if (v.quiet) return; // no orange line under the orb
-        const said = [v.summary === v.app && v.body ? "" : v.summary, v.body].filter(Boolean).join(" — ");
-        const text = `${v.app || "hai"}: ${said}`;
-        // The same notice sent again is one notice, the newest (as the cockpit's row).
-        notices = notices.filter((n) => n.text !== text);
-        notices.push({ key: ev.timestamp, rank: v.importance ?? 1, nid: v.id, thread: ev.threadId,
-                       text, open: noticeOpen(ev), terminal: v.terminal || "" });
-        showNotice();
-      } else if (ev.name === "notification.seen") {
-        const v = ev.value || {};
-        notices = notices.filter((n) => (v.before ? n.key > v.before
-          : v.id ? n.nid !== v.id || n.thread !== ev.threadId
-          : v.keys ? !v.keys.includes(n.key) : n.key !== v.key));
-        showNotice();
       }
       // A question waiting on him stays on the card until it is answered —
       // anywhere: the cockpit, the terminal the agent is in, or this card.
@@ -362,7 +279,7 @@ function handle(ev) {
       } else if (ev.name === "approval.failed") {
         // The answer never landed upstream, so the question is still open.
         showAsk();
-        showSaid(`approval not recorded: ${(ev.value || {}).reason || "unknown"}`, true);
+        warn(`approval not recorded: ${(ev.value || {}).reason || "unknown"}`, true);
       }
       // The growing hypothesis while he is still speaking, in the same box
       // the final transcript lands in — never on the status line beside it.
@@ -433,7 +350,6 @@ function serviceListening(value) {
   const mic = $("mic");
   if (!mic || (recording && recording())) return;
   mic.classList.toggle("recording", !!value.active);
-  showSaid(value.active ? "listening…" : "");
   // Its words grow in the box as this page's own would; the question goes out without
   // it (the gateway asks), so the box gets back whatever was typed there before.
   const input = $("compose-input");
@@ -452,8 +368,8 @@ function heard(value) {
   const prefix = voicePrefix || "";
   voicePrefix = null;
   if (mic) mic.disabled = false;
-  if (value.error) return showSaid(`could not transcribe that: ${value.error}`, true);
-  if (!value.text) return showSaid("heard nothing", true);
+  if (value.error) return warn(`could not transcribe that: ${value.error}`);
+  if (!value.text) return warn("heard nothing");
   if (!input) return;
   input.value = prefix ? `${prefix} ${value.text}` : value.text;
   input.dispatchEvent(new Event("input"));
@@ -461,13 +377,9 @@ function heard(value) {
   // rather than waiting for Enter on a box the owner is not looking at.
   if (sendCompose) sendCompose();
   else input.focus();
-  // No "heard: …" line: the words are in the box, which is the same words twice
-  // in a window this small.
-  showSaid("");
 }
 
 function spoke(value) {
-  showSaid(value.on ? "speaking…" : "");
   speaking = !!value.on;
   // The music never plays under the box's voice (window/music.py's `hold`).
   window.webkit?.messageHandlers?.hai?.postMessage({ music: { hold: speaking } });
@@ -535,12 +447,6 @@ function hush() {
 function firstTrack() {
   const h = new Date().getHours();
   return h >= 17 || h < 4 ? "music/research.mp3" : "music/morning.mp3";
-}
-
-function drop(key) {
-  const i = doing.findIndex((d) => d.key === key);
-  if (i >= 0) doing.splice(i, 1);
-  showDoing();
 }
 
 const link = createLink({
@@ -618,11 +524,8 @@ export function attachLink() {
       report: (state, detail) => {
         mic.classList.toggle("recording", state === "recording");
         mic.disabled = state === "sending";
-        if (state === "recording") {
-          voicePrefix = input ? input.value : "";
-          showSaid("listening…");
-        } else if (state === "sending") showSaid("transcribing…");
-        else if (state === "error") showSaid(detail, true);
+        if (state === "recording") voicePrefix = input ? input.value : "";
+        else if (state === "error") warn(detail);
       },
     });
     mic.hidden = false;
@@ -660,7 +563,7 @@ export function attachLink() {
   // A page loaded into a window that is already the wrong height for it — the
   // window resets to the closed size on every collapse — says so once itself,
   // and again whenever a line of the dock changes height: the draft growing a
-  // line, a reply landing, a running task's line appearing. The window grows
+  // line. The window grows
   // as the chat does and shrinks back when it is sent.
   const dockLines = new ResizeObserver(reportDock);
   for (const el of $("dock")?.children || []) dockLines.observe(el);
@@ -684,7 +587,6 @@ export function attachLink() {
       }
     };
   }
-  showDoing();
   showAsk();
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without
@@ -701,5 +603,5 @@ export function attachLink() {
   window.openNotice = openNotice;
   window.clickNotice = clickNotice;
   // For the checks: what the window believes, without scraping its pixels.
-  window.__link = { doing, said, asks, socket: link.socket, feed: handle, setLink };
+  window.__link = { said, asks, socket: link.socket, feed: handle, setLink };
 }

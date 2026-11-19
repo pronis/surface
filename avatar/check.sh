@@ -34,8 +34,8 @@ PORT=$(free_port)
 python3 -m http.server $PORT --bind 127.0.0.1 --directory ../cockpit >/dev/null 2>&1 & srv=$!
 trap 'kill $srv 2>/dev/null; rm -rf "$OUT" "$PROFILES"' EXIT
 sleep 0.5
-# The line under the orb, pressed: the dumps below read the DOM and never click.
-timeout 120 node click.check.mjs "$B" "http://127.0.0.1:$PORT" || { echo "FAIL: notice line click"; exit 1; }
+# The toasts pressed, and nothing under the orb: the dumps below read the DOM and never click.
+timeout 120 node click.check.mjs "$B" "http://127.0.0.1:$PORT" || { echo "FAIL: avatar clicks"; exit 1; }
 # One headless run, bounded. A --dump-dom run with a virtual-time budget can
 # hang for good when the box is busy (seen beside the cockpit leg in the full
 # gate, 2026-10-15), and an unbounded one held the gate for 40 minutes: each
@@ -75,15 +75,6 @@ dumpToast() {
     | grep -o '<pre id="toast-out"[^>]*>.*</pre>' | sed 's/<[^>]*>//g'
 }
 
-dumpNotice() {
-  # The orange line under the orb: the notice he has not seen yet.
-  chrome --headless=old --no-sandbox --disable-crash-reporter --ozone-platform=headless \
-    --enable-unsafe-swiftshader --use-angle=swiftshader --in-process-gpu \
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" --virtual-time-budget="$2" \
-    --user-data-dir="$(mktemp -d -p "$PROFILES")" --dump-dom "http://127.0.0.1:$PORT/avatar/index.html?$1" 2>/dev/null \
-    | grep -o '<p id="notice"[^>]*>[^<]*</p>' | sed 's/<[^>]*>//g'
-}
-
 enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 
 # The gateway's own shape for this CUSTOM event (translate.py): app/summary/
@@ -104,22 +95,6 @@ NOTIF2_Q="events=$(enc "$NOTIF2")&step=50"
 ASK='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","description":"claude-code asks to run Bash","tier":"high","payload":{"agent":"claude-code","tool":"Bash","arguments":{"command":"touch hello.txt"},"preview":"To Ana:\nhello there"}}}]'
 ASK_Q="events=$(enc "$ASK")&step=50"
 
-# Three notices, the direct message first: the line keeps it over the group
-# message and the build that came after it, then lets all go once seen.
-NOW=$(date +%s)
-NOTICES='[{"type":"CUSTOM","name":"notification","timestamp":'$((NOW-30))',"value":{"app":"Signal","summary":"Ana","body":"call me","urgency":1,"importance":3}},
-          {"type":"CUSTOM","name":"notification","timestamp":'$((NOW-20))',"value":{"app":"Signal","summary":"Team","body":"Ana: hi all","urgency":1,"importance":2}},
-          {"type":"CUSTOM","name":"notification","timestamp":'$((NOW-10))',"value":{"app":"CI","summary":"Build done","body":"","urgency":1,"importance":1}}]'
-NOTICES_Q="events=$(enc "$NOTICES")&step=50"
-SEEN=$(printf '%s' "$NOTICES" | sed 's/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"before":'$((NOW-15))'}}]/')
-SEEN_Q="events=$(enc "$SEEN")&step=50"
-# Signal taking Ana's card back once she was read there (dbus_daemon's
-# CloseNotification): that notice alone goes, by the daemon's id for it.
-CLOSED=$(printf '%s' "$NOTICES" | sed 's/"importance":3}}/"importance":3,"id":5}}/; s/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"id":5}}]/')
-CLOSED_Q="events=$(enc "$CLOSED")&step=50"
-# The cockpit's "mark all read": the keys of Ana's message and the build at once.
-ALLREAD=$(printf '%s' "$NOTICES" | sed 's/}]$/},{"type":"CUSTOM","name":"notification.seen","value":{"keys":['$((NOW-30))','$((NOW-10))']}}]/')
-ALLREAD_Q="events=$(enc "$ALLREAD")&step=50"
 ASK2='[{"type":"CUSTOM","name":"approval.requested","value":{"id":"r1","payload":{"tool":"Bash"}}},
        {"type":"CUSTOM","name":"approval.requested","value":{"id":"r2","payload":{"tool":"Write"}}},
        {"type":"CUSTOM","name":"approval.resolved","value":{"id":"r1"}}]'
@@ -165,10 +140,6 @@ run d dumpAsk "$ASK_Q" 700
 run d dumpAsk "$ASK_Q" 14000
 run d dumpToast "$ASK_Q" 700
 run d dumpAsk "$ASK2_Q" 900
-run d dumpNotice "$NOTICES_Q" 900
-run d dumpNotice "$SEEN_Q" 900
-run d dumpNotice "$CLOSED_Q" 900
-run d dumpNotice "$ALLREAD_Q" 900
 for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done
 run s shoot notification "$NOTIF_Q"
 run s shoot notification2 "$NOTIF2_Q"
@@ -240,19 +211,6 @@ print("ok ask       raises no toast of its own: the question is the notification
 a3 = json.loads(sys.argv[18])
 assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)
 print("ok ask       second queues behind the first, resolving the first promotes it")
-
-notice = sys.argv[19].strip()
-assert notice == "Signal: Ana — call me", ("the line did not keep the direct message", notice)
-print(f"ok notice    keeps the most personal unseen one: {notice!r}")
-notice = sys.argv[20].strip()
-assert notice == "CI: Build done", ("seen notices stayed, or a later one went", notice)
-print("ok notice    seen ones go, the one after stays")
-notice = sys.argv[21].strip()
-assert notice == "Signal: Team — Ana: hi all", ("a notice its app closed stayed", notice)
-print("ok notice    one its app closed goes by id, the next most personal takes the line")
-notice = sys.argv[22].strip()
-assert notice == "Signal: Team — Ana: hi all", ("a notice marked read with the rest stayed", notice)
-print("ok notice    mark all read lets go of every key it names, the rest stays")
 
 names = names + ["notification", "notification2", "approval"]
 floor = 8000

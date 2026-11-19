@@ -64,27 +64,37 @@ try {
   ];
   await call("Page.navigate",
     { url: `${origin}/avatar/index.html?events=${encodeURIComponent(JSON.stringify(events))}&step=50` });
-  const shown = async (text) => {
+  // Each notice is handed to the window as a toast; drawn over the page (Hyprland's
+  // way, showToastHere) and clicked, it opens where it came from.
+  const toasts = async () => {
     for (let i = 0; i < 100; i++) {
-      if ((await value("document.getElementById('notice')?.textContent")) === text) return;
+      if ((await value("__posts.filter((m) => m.toast).length")) === events.length) {
+        return value("window.__toasts = __posts.filter((m) => m.toast).map((m) => m.toast); true");
+      }
       await until(100);
     }
-    assert.fail(`the line never showed ${JSON.stringify(text)}`);
+    assert.fail("the notices never reached the window as toasts");
   };
-  const clicked = async () => {
-    await value("__posts.length = 0; document.getElementById('notice').click()");
+  const clicked = async (n) => {
+    await value(`__posts.length = 0; showToastHere(__toasts[${n}]); document.getElementById('toast').click()`);
     return value("__posts.filter((m) => m.messages || m.terminal)");
   };
+  await toasts();
+  assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:hai/$event" }],
+    "a Messages notice's toast clicked opens Messages on its message");
+  console.log("ok toast     a Messages notice opens Messages on it");
+  assert.deepEqual(await clicked(1), [{ terminal: "hai-2" }],
+    "a terminal's notice's toast clicked opens that terminal");
+  console.log("ok toast     a terminal's notice opens its terminal");
 
-  await shown("Messages: Ana — call me");
-  assert.deepEqual(await clicked(), [{ messages: "/direct/!room:hai/$event" }],
-    "a Messages notice clicked on the line opens Messages on its message");
-  console.log("ok line      a Messages notice opens Messages on it");
-
-  await shown("Claude: Waiting");
-  assert.deepEqual(await clicked(), [{ terminal: "hai-2" }],
-    "a terminal's notice clicked on the line opens that terminal");
-  console.log("ok line      a terminal's notice opens its terminal");
+  // Nothing is written under the orb (2026-11-19): not the notices above, not a turn
+  // running, not a reply streaming. Only the label's line and the compose row are in the dock.
+  await value(`["RUN_STARTED", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT"].forEach((type) =>
+    __link.feed({ type, runId: "chatcmpl-x", messageId: "m-x", role: "assistant", delta: "a reply" }))`);
+  assert.deepEqual(await value("[...document.getElementById('dock').children].map((e) => e.id)"),
+    ["status", "compose"], "something is drawn under the compose row");
+  assert.ok(!(await value("document.getElementById('dock').innerText")).includes("a reply"), "the reply is in the dock");
+  console.log("ok dock      nothing under the compose row");
 
   // The dot's order: down and unfinished outrank stale, stale outranks live.
   const dot = (expr) => value(`${expr}; document.getElementById('link').className`);
@@ -101,7 +111,6 @@ try {
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",
     value: { active: ${active} } }); document.getElementById('mic').classList.contains('recording')`);
   assert.equal(await lit(true), true, "the mic lights while the service records");
-  assert.equal(await value("document.getElementById('say').textContent"), "listening…");
   assert.equal(await lit(false), false, "and goes dark when it stops");
   console.log("ok mic       lit while the wake word's service records");
 
@@ -137,9 +146,7 @@ try {
   const draft = await lastDock(type("a long sentence that wraps ".repeat(12)));
   assert.ok(draft > empty + 40, `a long draft asks for more window: ${empty} -> ${draft}`);
   assert.ok(await lastDock(type("")) < draft, "a sent draft gives the height back");
-  const reply = await lastDock("document.getElementById('say').textContent = 'a reply '.repeat(40)");
-  assert.ok(reply > empty + 40, `a long reply asks for more window: ${empty} -> ${reply}`);
-  console.log(`ok dock      the window is asked to grow with the chat: ${empty} -> ${draft}/${reply}`);
+  console.log(`ok dock      the window is asked to grow with the draft: ${empty} -> ${draft}`);
   page.close();
 } finally {
   // The profile is still being written until the browser has gone.

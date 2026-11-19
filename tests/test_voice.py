@@ -520,3 +520,98 @@ async def test_a_chatty_stderr_does_not_stall_the_transcriber():
     finally:
         await live.close()
     assert got == "hi"
+
+
+async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path, monkeypatch):
+    """The wake word's service has no page and no history: `end` with `ask` makes the
+    transcript the next user turn of the live talk, carried with what was said before."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+    from tests.fakes import chunk
+
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    stub = tmp_path / "stt.py"
+    stub.write_text("print('hello from the microphone')\n")
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    asked: list[list[dict]] = []
+
+    async def answers(request, **_):
+        asked.append(request["messages"])
+        yield chunk("chatcmpl-a", content=f"reply {len(asked)}")
+        yield chunk("chatcmpl-a", finish="stop")
+
+    gateway = Gateway(
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    gateway._chat = answers
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+            await ws.send(json.dumps({"type": "chat", "messages": [
+                {"role": "user", "content": "typed first"}]}))
+            async with asyncio.timeout(10):
+                while len(gateway.state.messages) < 2 or gateway.state.replying():
+                    await asyncio.sleep(0.02)
+
+            await ws.send(json.dumps({
+                "type": "voice", "rate": voice.RATE,
+                "chunk": base64.b64encode(tone(0.2)).decode(),
+            }))
+            await ws.send(json.dumps({"type": "voice", "end": True, "ask": True}))
+            async with asyncio.timeout(20):
+                while len(asked) < 2:
+                    await asyncio.sleep(0.02)
+
+    assert asked[1] == [
+        {"role": "user", "content": "typed first"},
+        {"role": "assistant", "content": "reply 1"},
+        {"role": "user", "content": "hello from the microphone"},
+    ]
+
+
+async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypatch):
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    stub = tmp_path / "stt.py"
+    stub.write_text("print()\n")
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    asked: list = []
+
+    async def answers(request, **_):
+        asked.append(request)
+        yield {}
+
+    gateway = Gateway(
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    gateway._chat = answers
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+            seen = set()
+            while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                seen.add(json.loads(await ws.recv())["type"])
+            await ws.send(json.dumps({
+                "type": "voice", "rate": voice.RATE,
+                "chunk": base64.b64encode(tone(0.2)).decode(),
+            }))
+            await ws.send(json.dumps({"type": "voice", "end": True, "ask": True}))
+            async with asyncio.timeout(20):
+                while json.loads(await ws.recv()).get("name") != "voice.transcript":
+                    pass
+            await asyncio.sleep(0.3)
+
+    assert asked == [] and gateway.state.messages == []

@@ -21,6 +21,7 @@ from hai_surface import sources, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.handlers import handles
+from hai_surface.handlers.chat import ask_in_talk
 
 if TYPE_CHECKING:
     from hai_surface.gateway import _Client
@@ -48,7 +49,7 @@ async def on_voice(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     if message.get("end"):
-        await voice_end(gw, connection, client)
+        await voice_end(gw, connection, client, ask=message.get("ask") is True)
     elif "chunk" in message:
         await voice_chunk(gw, connection, client, message)
     else:
@@ -116,8 +117,13 @@ async def voice_chunk(
             await utt.live.feed(pcm)
 
 
-async def voice_end(gw, connection: ServerConnection, client: _Client) -> None:
+async def voice_end(
+    gw, connection: ServerConnection, client: _Client, *, ask: bool = False
+) -> None:
     """Stop the live process and answer with the transcript of the whole utterance.
+
+    `ask` makes the transcript the live talk's next question as well: the wake word's
+    service has no compose box to put it in. Nothing heard asks nothing.
 
     Which process answers is `HAI_VOICE_DOUBLE_SHOT` (`voice.py` says why).
     The batch engine is also the fallback whenever the streaming one never
@@ -137,6 +143,8 @@ async def voice_end(gw, connection: ServerConnection, client: _Client) -> None:
     else:
         value = await _transcribe(gw, bytes(utt.pcm), utt.rate)
     await _send_voice(gw, connection, value)
+    if ask and (text := str(value.get("text") or "").strip()):
+        await ask_in_talk(gw, connection, client, text)
 
 
 async def transcribe(gw, connection: ServerConnection, message: dict) -> None:

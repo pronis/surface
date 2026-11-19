@@ -51,6 +51,22 @@ async def on_chat(
         client.turn.add_done_callback(gw._brief_tasks.discard)
 
 
+#: The page's own context rules (cockpit/model.js `MAX_CHAT`, `STOPPED_REPLY`): a turn
+#: asked with no page behind it carries the context a page would have sent.
+MAX_CHAT = 40
+STOPPED_REPLY = "(stopped before answering)"
+
+
+async def ask_in_talk(gw, connection: ServerConnection, client: _Client, text: str) -> None:
+    """`text` as the live talk's next question, its context taken from the gateway's
+    own transcript: how the wake word's service, which has no page, asks."""
+    said = [m for m in gw.state.messages
+            if (m.get("content") or m.get("stopped")) and m.get("role") != "note"][-MAX_CHAT:]
+    history = [{"role": m["role"], "content": m.get("content") or STOPPED_REPLY} for m in said]
+    await on_chat(gw, connection, client,
+                  {"type": "chat", "messages": [*history, {"role": "user", "content": text}]})
+
+
 @handles("chat.regenerate", principal=TALK)
 async def on_chat_regenerate(
     gw, connection: ServerConnection, client: _Client, message: dict

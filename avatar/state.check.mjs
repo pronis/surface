@@ -48,6 +48,18 @@ const last = () => seen[seen.length - 1];
   assert.equal(last(), "working");
 }
 
+// The wake word's service recording (sense.listening) shows over the server's mode,
+// and gives it back when the recording ends.
+{
+  const b = createAvatarBridge();
+  seen.length = 0;
+  b.feed(delta("idle"));
+  b.feed({ type: "CUSTOM", name: "sense.listening", value: { active: true } });
+  assert.equal(last(), "listening");
+  b.feed({ type: "CUSTOM", name: "sense.listening", value: { active: false } });
+  assert.equal(last(), "idle");
+}
+
 // With no server on the other end — a scripted check, a fixture — the local
 // counters are still the whole state machine.
 {

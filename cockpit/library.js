@@ -9,6 +9,7 @@ import { send } from "./wire.js";
 // vault tile with no socket of its own (it must render with the gateway down),
 // so it asks for a note by event and this is what answers.
 document.addEventListener("hai:note", (e) => {
+  current = null;
   openReader(e.detail.title || e.detail.path, "vault note");
   readerMessage("Reading the note…");
   send({ type: "note", path: e.detail.path });
@@ -36,6 +37,8 @@ const LIBRARY_SUB = "the files every agent here is handed, and the ones that des
 
 function openLibrary(tabId = null) {
   fileEditor = null;
+  trail = [];
+  current = null;
   libraryWanted = true;
   libraryTab = tabId;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
@@ -44,7 +47,28 @@ function openLibrary(tabId = null) {
   send({ type: "library" });
 }
 
+// The files left by following a link inside the reader, oldest first: the
+// file's button walks back through them before it falls back to the index.
+let trail = [];
+let current = null;
+
 function openGoverning(entry) {
+  trail = [];
+  show(entry);
+}
+
+function follow(entry) {
+  if (current) trail.push(current);
+  show(entry);
+}
+
+function back(id) {
+  if (trail.length) show(trail.pop());
+  else openLibrary(tabOf(id));
+}
+
+function show(entry) {
+  current = entry;
   fileEditor = null;
   libraryWanted = false;
   openReader(entry.title, entry.blurb || "");
@@ -60,14 +84,18 @@ el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: "
 const tabOf = (id) => libraryIndex?.tabs.find((t) =>
   t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;
 // The jobs panel opens a job's config file here, where the library's answers land.
-document.addEventListener("hai:library", (e) => openGoverning(e.detail));
+// A docs page in the reader asks with `follow`, so its link joins the way back.
+document.addEventListener("hai:library", (e) => (e.detail.follow ? follow : openGoverning)(e.detail));
 // The Morning page's Sources link opens the library on the tab its notes are under.
 document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
   if (btn) e.preventDefault();
-  if (btn) openGoverning({ id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip });
+  if (!btn) return;
+  const entry = { id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip };
+  // A link inside the reader is followed; a button on the page starts afresh.
+  (btn.closest("#reader") ? follow : openGoverning)(entry);
 });
 
 // A library entry names the panels it explains (`panels` in library.py), and
@@ -126,7 +154,7 @@ export function libraryFile(value) {
         (text) => send({ type: "library.save", id: value.id, text,
                          ...(value.id === "facts" && { base: value.text }) }),
       );
-      readerBack(host, () => openLibrary(tabOf(value.id)));
+      readerBack(host, () => back(value.id), undefined, trail.length > 0);
     };
     // A file the prompt reads verbatim, or a config file, opens as its source;
     // everything else is read far more than written, so it renders and offers an Edit.
@@ -137,7 +165,7 @@ export function libraryFile(value) {
       if (value.kind === "html") renderDocPage(host, value.text, value.id);
       else renderMarkdown(host, value.text, value.rel ?? null);
       // A document opened from a link is read-only: it has no save path.
-      readerBack(host, () => openLibrary(tabOf(value.id)), value.editable === false ? undefined : edit);
+      readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0);
     }
   }
 }

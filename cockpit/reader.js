@@ -407,7 +407,7 @@ export function renderDocPage(host, text, id) {
     if (!frame.isConnected) { window.removeEventListener("message", onDoc); return; }
     if (e.source !== frame.contentWindow) return;
     if (e.data?.hai === "doc" && typeof e.data.id === "string") {
-      document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id) } }));
+      document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id), follow: true } }));
     } else if (e.data?.hai === "ask" && typeof e.data.text === "string" && id) {
       document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id, text: e.data.text } }));
     }
@@ -454,12 +454,12 @@ export function renderLibrary(host, data, onPick, tabId) {
   select(Math.max(0, (data.tabs || []).findIndex((t) => t.id === tabId)));
 }
 
-/** A way back to the index from a file, put above whatever was rendered,
+/** A way back from a file (to the file a link was followed from, else the index), put above whatever was rendered,
     and an Edit beside it when the file is shown rendered rather than as source.
     A page filling the window gets them in the heading row instead, so the page
     keeps the height a row of its own would take. */
-export function readerBack(host, onBack, onEdit) {
-  const back = node("button", "reader-back", "‹ All files");
+export function readerBack(host, onBack, onEdit, toFile = false) {
+  const back = node("button", "reader-back", toFile ? "‹ Back" : "‹ All files");
   back.type = "button";
   back.onclick = onBack;
   const head = host.closest("dialog.full")?.querySelector(".reader-head");

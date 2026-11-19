@@ -6,11 +6,11 @@ in-process, never printed), and lets only read frames leave the page: the socket
 `resync`, and the library's `library`/`library.read`. Nothing is saved, asked or sent.
 
 Then it reads the Documentation tab's rows, opens the Messaging and mail hub, follows its Mail
-link inside the reader, and presses the research panel's `?` (a sub page of Talk and models).
+link inside the reader, goes Back to the hub, and presses the research panel's `?` (a sub page of Talk and models).
 
     .venv/bin/python scripts/library_live_check.py [--shots DIR]
 
-Exits 1 unless the tab lists the six hubs and no sub page, the hub's link opens Mail, and the
+Exits 1 unless the tab lists the six hubs and no sub page, the hub's link opens Mail and Back returns to the hub, and the
 research `?` opens Research.
 """
 
@@ -122,6 +122,14 @@ async def run(port: int, shots: pathlib.Path | None) -> int:
         await shot(page, shots, "sub-mail.png")
         if not mail or "Where the mail comes from" not in mail:
             failures.append("the hub's Mail link did not open the Mail page")
+        await page.eval("[...document.querySelectorAll('#reader .reader-back')]"
+                        ".find((b) => b.textContent === '‹ Back')?.click()")
+        back = await until(page, BODY, lambda t: bool(t) and "Each part has its own page" in t)
+        buttons = await page.eval("[...document.querySelectorAll('#reader .reader-back')]"
+                                  ".map((b) => b.textContent)")
+        await shot(page, shots, "back-to-hub.png")
+        if not back or "Each part has its own page" not in back or "‹ All files" not in (buttons or []):
+            failures.append(f"Back from Mail did not return to the hub, then offer All files: {buttons}")
         await page.eval("document.querySelector('#reader').close()")
 
         print(f"research panel's button: {label!r}")
@@ -143,7 +151,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.shots:
         args.shots.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as profile:
+    # Chrome can still be writing its profile as it dies.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         browser = subprocess.Popen([
             chrome(), "--headless", "--no-sandbox", "--mute-audio", "--no-first-run",
             "--disable-gpu", f"--user-data-dir={profile}", "--remote-debugging-port=0", "about:blank",

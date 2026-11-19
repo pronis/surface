@@ -96,6 +96,7 @@ transcript.save
 transcripts
 voice
 voice.hush
+voice.say
 voice.set
 voice.stt
 fresh.set

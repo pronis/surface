@@ -44,6 +44,24 @@ async def on_voice_hush(
     await hush(gw)
 
 
+@handles("voice.say")
+async def on_voice_say(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # An answer's Speak button: what is being said stops, and this answer is read instead.
+    text = message.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return
+    await hush(gw)
+    hushed = asyncio.Event()
+    gw._active_speech_hush = hushed
+    sentences: asyncio.Queue[str | None] = asyncio.Queue()
+    splitter = _SentenceSplitter()
+    for sentence in [*splitter.feed(text), splitter.flush(), None]:
+        sentences.put_nowait(sentence)
+    gw._speak_task = asyncio.create_task(_speak_turn(gw, sentences, hushed, asked=True))
+
+
 @handles("voice")
 async def on_voice(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -324,7 +342,7 @@ def spoken(text: str) -> str:
     return text
 
 
-async def say(gw, text: str) -> asyncio.Future[bool] | None:
+async def say(gw, text: str, *, asked: bool = False) -> asyncio.Future[bool] | None:
     """Queue one piece of a reply to be spoken, if this box speaks at all.
 
     Returns as soon as it is queued, never when it is heard — same
@@ -338,8 +356,9 @@ async def say(gw, text: str) -> asyncio.Future[bool] | None:
     failed turn.
     """
     text = spoken(text)
-    # The speak switch is read per sentence, so turning it off quiets the rest of a reply.
-    if not gw.config.speak or gw._voice == "off" or not text.strip():
+    # The speak switch is read per sentence, so turning it off quiets the rest of a reply;
+    # `asked` (a Speak press) is said with it off, never on a box that does not speak.
+    if not gw.config.speak or (gw._voice == "off" and not asked) or not text.strip():
         return None
     speaker = await _voice_out(gw)
     if speaker is None:
@@ -438,7 +457,7 @@ QUIET_S = 2.0
 
 
 async def _speak_turn(
-    gw, sentences: asyncio.Queue[str | None], hushed: asyncio.Event
+    gw, sentences: asyncio.Queue[str | None], hushed: asyncio.Event, *, asked: bool = False
 ) -> None:
     """Feed one turn's sentences to the speaker, one ahead of the one being heard.
 
@@ -480,7 +499,7 @@ async def _speak_turn(
         sentence = await get
         if sentence is None or hushed.is_set():
             break
-        waiter = await say(gw, sentence)
+        waiter = await say(gw, sentence, asked=asked)
         if waiter is None:
             continue
         in_flight.append(waiter)

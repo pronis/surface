@@ -312,6 +312,38 @@ async def test_the_orbs_stop_button_stops_it_without_the_microphone(tmp_path, mo
     await speech_area._drop_speaker(gateway)
 
 
+async def test_an_answers_speak_button_reads_it_with_the_speak_switch_off(tmp_path, monkeypatch):
+    """Speak under an answer reads that answer, sentence by sentence and without its
+    Markdown, even with replies set to stay text."""
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    gateway._voice = "off"
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "voice.say", "text": "**First** one. Second one."}))
+
+    spoken = await until(lambda: said(log) if len(said(log)) >= 2 else None)
+    assert [m["text"] for m in spoken] == ["First one. ", "Second one."]
+    await speech_area._drop_speaker(gateway)
+
+
+async def test_a_box_that_never_speaks_ignores_the_speak_button(tmp_path, monkeypatch):
+    gateway, log = speaking_gateway(tmp_path, monkeypatch, speak=False)
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "voice.say", "text": "Hello there."}))
+    await asyncio.sleep(0.3)
+    assert said(log) == [] and gateway._speaker is None
+
+
+async def test_a_message_that_holds_its_socket_is_named_in_the_log(tmp_path, monkeypatch, caplog):
+    """One socket's messages are read in turn, so a slow one delays a Stop behind it: the
+    log names it, with how long it took."""
+    import hai_surface.gateway as gateway_module
+
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    monkeypatch.setattr(gateway_module, "SLOW_MESSAGE_S", 0.0)
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps({"type": "voice.hush"}))
+    assert "message 'voice.hush' held its socket for" in caplog.text
+
+
 async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path, monkeypatch):
     """A box that cannot speak answers in text, which is what it did before it
     could talk. The turn itself must not fail."""
@@ -421,7 +453,7 @@ async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, m
     calls: list[str] = []
     waiters: list[asyncio.Future[bool]] = []
 
-    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
+    async def fake_say(gw, text: str, **_) -> asyncio.Future[bool] | None:
         calls.append(text)
         waiters.append(asyncio.get_running_loop().create_future())
         return waiters[-1]
@@ -451,7 +483,7 @@ async def test_the_box_stops_speaking_between_lines_a_tool_call_holds_apart(tmp_
     monkeypatch.setattr(speech_area, "QUIET_S", 0.05)
     waiters: list[asyncio.Future[bool]] = []
 
-    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
+    async def fake_say(gw, text: str, **_) -> asyncio.Future[bool] | None:
         waiters.append(asyncio.get_running_loop().create_future())
         return waiters[-1]
 
@@ -492,7 +524,7 @@ async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monk
     second_queued = asyncio.Event()
     cut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
 
-    async def fake_say(gw, text: str) -> asyncio.Future[bool] | None:
+    async def fake_say(gw, text: str, **_) -> asyncio.Future[bool] | None:
         calls.append(text)
         if len(calls) == 2:
             second_queued.set()

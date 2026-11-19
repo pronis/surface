@@ -1411,7 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
-            if message.get("type") == "chat.regenerate":
+            if message.get("type") in ("chat.regenerate", "voice.say"):
                 regen_frames.append(message)
                 continue
             if message.get("type") == "chat.stop":
@@ -8108,16 +8108,22 @@ def main() -> int:
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
                 " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
-                lambda r: r.count("Copy") + r.count("CopyRegenerate") == 2, 5)
-            if rows != ["msg", "msg", "Copy", "msg", "msg", "CopyRegenerate"]:
-                return fail(f"the answer buttons are not Copy under each answer, Regenerate under the last: {rows}")
+                lambda r: r.count("CopySpeak") + r.count("CopySpeakRegenerate") == 2, 5)
+            if rows != ["msg", "msg", "CopySpeak", "msg", "msg", "CopySpeakRegenerate"]:
+                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last: {rows}")
+            known = len(regen_frames)
+            cdp.evaluate("[...document.querySelectorAll('#transcript .msg-action')]"
+                         ".find((b) => b.textContent === 'Speak').click()")
+            sent = until(lambda: regen_frames[known:], bool, 5)
+            if sent != [{"type": "voice.say", "text": "first answer"}]:
+                return fail(f"Speak did not ask the box to read that answer: {sent}")
             known = len(regen_frames)
             cdp.evaluate("document.querySelector('#transcript .msg-regen').click()")
             sent = until(lambda: regen_frames[known:], bool, 5)
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy under each answer, Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer, Regenerate under the last asks it again", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed

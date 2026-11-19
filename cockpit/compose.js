@@ -39,7 +39,7 @@ export function talkReplyClosed(id) {
   if (bubble?.classList.contains("msg-assistant")) answerActions(bubble, said.get(id) ?? "", el.transcript);
 }
 
-/** Under a finished answer: Copy, and on the live thread's last answer, Regenerate. The row is
+/** Under a finished answer: Copy, Speak, and on the live thread's last answer, Regenerate. The row is
     beside the bubble, never in it: the history reads the bubble's text. */
 function answerActions(bubble, text, box) {
   if (!text) return;
@@ -52,7 +52,14 @@ function answerActions(bubble, text, box) {
     copied.textContent = "Copied";
     setTimeout(() => { copied.textContent = "Copy"; }, 1500);
   };
-  row.append(copied);
+  const speak = node("button", "msg-action", "Speak");
+  speak.type = "button";
+  speak.title = "Read this answer aloud; whatever is being said stops";
+  speak.onclick = () => {
+    if (el.composeVoice?.disabled) speak.textContent = "This box does not speak";
+    else if (link.isOpen()) link.send({ type: "voice.say", text });
+  };
+  row.append(copied, speak);
   if (box === el.transcript) {
     for (const old of box.querySelectorAll(".msg-regen")) old.remove();
     const again = node("button", "msg-action msg-regen", "Regenerate");

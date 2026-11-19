@@ -84,6 +84,8 @@ async def _leaves_box(model: str) -> bool:
 # An OpenAI-shaped client sends its token as a bearer; a body sends the header.
 CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
+#: Seconds a socket message, or the engine taking a stop, may take before the log names it.
+SLOW_MESSAGE_S = 0.5
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
@@ -501,6 +503,7 @@ class Gateway:
     async def _on_client_message(
         self, connection: ServerConnection, client: _Client, raw: str | bytes
     ) -> None:
+        began = time.monotonic()
         try:
             await self._dispatch(connection, client, raw)
         except ConnectionClosed:
@@ -514,6 +517,12 @@ class Gateway:
                 AG.CUSTOM, self.translator.session_id, name="error",
                 value={"type": kind, "error": f"{type(exc).__name__}: {exc}"},
             ))))
+        # One socket's messages are read in turn: a slow one holds back the next (a Stop among them).
+        if (took := time.monotonic() - began) > SLOW_MESSAGE_S:
+            kind = None
+            with contextlib.suppress(ValueError, AttributeError):
+                kind = json.loads(raw).get("type")
+            logger.warning("message %r held its socket for %.1f s", kind, took)
 
     async def _dispatch(
         self, connection: ServerConnection, client: _Client, raw: str | bytes
@@ -1036,7 +1045,10 @@ class Gateway:
             return
         await speech_area.hush(self)
         if self._stop is not None:
+            began = time.monotonic()
             await self._stop(self._turn_id)
+            if (took := time.monotonic() - began) > SLOW_MESSAGE_S:
+                logger.warning("the engine took %.1f s to take a stop", took)
         if self._research_turn is turn and self._research_task is not None:
             self._research_task.cancel()
         turn.cancel()

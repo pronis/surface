@@ -114,7 +114,11 @@ export function voiceSpeaking(value) {
 /* The wake word is hai-voice's `hai-wake.service`, not this page (hai-os D.145): it
    listens whether or not a page is open, on a microphone that is never a Bluetooth
    headset. Its recording has no page, so the gateway tells every page while one
-   runs; this page's own recording already says so itself. */
+   runs, and both microphone buttons light as if this page were recording; this
+   page's own recording already lights them itself. */
 export function voiceListening(value) {
-  if (!microphone.recording) showSaid(value.active ? "Listening…" : "");
+  if (microphone.recording) return;
+  el.composeMic.classList.toggle("recording", !!value.active);
+  el.headMic.classList.toggle("recording", !!value.active);
+  showSaid(value.active ? "Listening…" : "");
 }

@@ -96,6 +96,15 @@ try {
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline and unfinished");
 
+  // The wake word's service records with no page of its own (hai-os D.145): the
+  // mic lights while it does, as if this page were recording (2026-11-19).
+  const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",
+    value: { active: ${active} } }); document.getElementById('mic').classList.contains('recording')`);
+  assert.equal(await lit(true), true, "the mic lights while the service records");
+  assert.equal(await value("document.getElementById('say').textContent"), "listening…");
+  assert.equal(await lit(false), false, "and goes dark when it stops");
+  console.log("ok mic       lit while the wake word's service records");
+
   // The dock tells the window its height as the chat grows, and again when it
   // shrinks: it was said only at load, so a long draft scrolled in a two-line
   // box under a window that never grew (2026-11-13).

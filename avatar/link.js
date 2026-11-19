@@ -378,6 +378,7 @@ function handle(ev) {
       // the microphone, so talking over the reply cuts it off; the recording's
       // first chunk is what stops it.
       else if (ev.name === "voice.speaking") spoke(ev.value || {});
+      else if (ev.name === "sense.listening") serviceListening(ev.value || {});
       break;
     default:
       break;
@@ -420,6 +421,16 @@ function heardPartial(value) {
   const prefix = voicePrefix || "";
   input.value = prefix && value.text ? `${prefix} ${value.text}` : (value.text || prefix);
   input.dispatchEvent(new Event("input"));
+}
+
+/* The wake word's service recording (hai-os D.145): it has no page, so the gateway
+   says when it records, and the mic lights as if this page were. A recording of
+   this page's own already lit it. */
+function serviceListening(value) {
+  const mic = $("mic");
+  if (!mic || (recording && recording())) return;
+  mic.classList.toggle("recording", !!value.active);
+  showSaid(value.active ? "listening…" : "");
 }
 
 function heard(value) {

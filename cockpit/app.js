@@ -54,7 +54,7 @@ import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, app
 import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
-import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking } from "./microphone.js";
+import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
 import { renderShutdown, renderPackUp, renderDnd, renderGpu, stackChecked, stackRefreshed } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
@@ -398,6 +398,8 @@ function custom(ev) {
     voiceTranscript(value);
   } else if (ev.name === "voice.speaking") {
     voiceSpeaking(value);
+  } else if (ev.name === "sense.listening") {
+    voiceListening(value);
   } else if (ev.name === "notification.seen") {
     notificationSeen(value, ev);
   } else if (ev.name === "notification") {

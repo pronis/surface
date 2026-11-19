@@ -101,6 +101,7 @@ async def voice_chunk(
         # A spoken question is a chat starting: the voice loads while the owner talks.
         prewarm(gw)
         utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
+        _listening(gw, True)
         utt.live = await _take_live(gw)
         if utt.live is not None:
             utt.pump = asyncio.create_task(_pump_partials(gw, connection, utt.live))
@@ -147,6 +148,18 @@ async def voice_end(
         await ask_in_talk(gw, connection, client, text)
 
 
+def _listening(gw, on: bool) -> None:
+    """The orb's listening mode (avatar/state.js) while an utterance records, on every
+    page: the wake word's service records with no page of its own to show it.
+
+    Offered, not `emit`: a replayed `active: true` would leave the orb listening.
+    """
+    frame = gw.stamp(event(AG.CUSTOM, gw.translator.session_id, name="sense.listening",
+                           value={"active": on}))
+    for client in gw._clients:
+        client.offer(frame)
+
+
 async def transcribe(gw, connection: ServerConnection, message: dict) -> None:
     """Turn the dock's recording into text, and answer only the page that sent it.
 
@@ -180,6 +193,7 @@ async def _stop_voice(
     client.voice = None
     if utt is None:
         return None
+    _listening(gw, False)
     if drain and utt.live is not None and utt.pump is not None:
         utt.live.close_stdin()
         with contextlib.suppress(TimeoutError, asyncio.CancelledError):

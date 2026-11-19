@@ -615,3 +615,46 @@ async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypat
             await asyncio.sleep(0.3)
 
     assert asked == [] and gateway.state.messages == []
+
+
+async def test_every_page_sees_listening_while_an_utterance_records_and_no_replay_keeps_it(
+    tmp_path, monkeypatch
+):
+    """The wake word's service records with no page of its own: the orb's listening mode
+    (avatar/state.js `sense.listening`) is how the owner sees the phrase was heard. Kept
+    out of the session log: a replayed `active: true` would leave the orb listening."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    stub = tmp_path / "stt.py"
+    stub.write_text("print('hello')\n")
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    log = SessionLog(str(tmp_path / "s.db"))
+    gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-hai-token": "t"}) as service:
+                for ws in (page, service):
+                    seen = set()
+                    while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                        seen.add(json.loads(await ws.recv())["type"])
+                chunk = base64.b64encode(tone(0.2)).decode()
+                for _ in range(2):
+                    await service.send(json.dumps({"type": "voice", "rate": voice.RATE,
+                                                   "chunk": chunk}))
+                await service.send(json.dumps({"type": "voice", "end": True}))
+                states = []
+                async with asyncio.timeout(20):
+                    while len(states) < 2:
+                        ev = json.loads(await page.recv())
+                        if ev.get("name") == "sense.listening":
+                            states.append(ev["value"]["active"])
+
+    assert states == [True, False], "one on at the first chunk, one off at the end"
+    logged = [json.loads(row[0]) for row in log._conn.execute("SELECT payload FROM events")]
+    assert not [e for e in logged if e.get("name") == "sense.listening"]

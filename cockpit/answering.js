@@ -4,7 +4,6 @@ import { feedModels, feedShared, mount as mountModelSelect } from "./model-selec
 import { el, model } from "./model.js";
 import { setThinking } from "./research.js";
 import { link, sendQuiet } from "./wire.js";
-import { setWake } from "./microphone.js";
 
 // -- which model answers ----------------------------------------------------
 
@@ -89,7 +88,6 @@ function renderVoice(voice) {
   btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
     : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
   if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
-  setWake(voice.wake || 0);
 }
 
 /* "new talk after": the gateway keeps the minutes and starts the new talk itself (chat.py
@@ -105,7 +103,7 @@ if (el.talkFresh) {
   };
 }
 
-/* "hey jarvis": the gateway keeps the seconds as the box's pick, the page does the listening. */
+/* "hey jarvis": the gateway keeps the seconds as the box's pick; hai-wake.service listens. */
 if (el.composeWake) {
   el.composeWake.onchange = () => {
     if (!link.isOpen()) return;
